@@ -18,7 +18,7 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::file_drag::{shown_drag_glyph, shown_drag_label};
 
 /// A folder whose rows fill the details view.
-const FULL_FOLDER: usize = 120;
+pub(super) const FULL_FOLDER: usize = 120;
 
 /// A real drag of a file over a folder of its drive says "Move to" that
 /// folder, "Copy to" it while Ctrl is held, and nothing over blank space of
@@ -64,14 +64,14 @@ fn a_real_drag_says_what_a_release_would_do_and_follows_the_keys() {
     assert!(fixture.path("Notes 2.txt").is_file(), "nothing moved");
 }
 
-/// Points on the details row at `position`, in `view`'s coordinates, each
-/// with what it is on: the name, the empty end of the Name column past
-/// the name, and the middle of each other shown column, by its title.
-pub(super) fn points_on_row(
+/// The details row at `position` in `view`: the y of its middle, the x
+/// of a point on its name, and its cells, one per shown column in order,
+/// each with the column's title.
+fn row_columns(
     test: &TestWindow,
     view: &gtk::Widget,
     position: u32,
-) -> Vec<(String, (f64, f64))> {
+) -> (f64, f64, Vec<(String, gtk::Widget)>) {
     let cell = test
         .window
         .folder_pane()
@@ -80,7 +80,7 @@ pub(super) fn points_on_row(
         .expect("the row is shown");
     let bounds = cell.compute_bounds(view).expect("the row is laid out");
     let y = f64::from(bounds.y() + bounds.height() / 2.0);
-    let mut points = vec![("the name".to_owned(), (f64::from(bounds.x()) + 30.0, y))];
+    let name_x = f64::from(bounds.x()) + 30.0;
     let row = cell
         .ancestor(gtk::ListView::static_type())
         .and_then(|list| {
@@ -97,8 +97,27 @@ pub(super) fn points_on_row(
         .filter_map(|index| columns.item(index).and_downcast::<gtk::ColumnViewColumn>())
         .filter(gtk::ColumnViewColumn::is_visible);
     let cells = std::iter::successors(row.first_child(), WidgetExt::next_sibling);
-    for (column, row_cell) in shown.zip(cells) {
-        let title = column.title().map(|title| title.to_string()).unwrap_or_default();
+    let titled = shown
+        .zip(cells)
+        .map(|(column, row_cell)| {
+            let title = column.title().map(|title| title.to_string()).unwrap_or_default();
+            (title, row_cell)
+        })
+        .collect();
+    (y, name_x, titled)
+}
+
+/// Points on the details row at `position`, in `view`'s coordinates, each
+/// with what it is on: the name, the empty end of the Name column past
+/// the name, and the middle of each other shown column, by its title.
+pub(super) fn points_on_row(
+    test: &TestWindow,
+    view: &gtk::Widget,
+    position: u32,
+) -> Vec<(String, (f64, f64))> {
+    let (y, name_x, cells) = row_columns(test, view, position);
+    let mut points = vec![("the name".to_owned(), (name_x, y))];
+    for (title, row_cell) in cells {
         let cell_bounds = row_cell.compute_bounds(view).expect("the cell is laid out");
         if title == "Name" {
             let x = f64::from(cell_bounds.x() + cell_bounds.width()) - 8.0;
@@ -199,33 +218,10 @@ const BLANK_GAP: f64 = 16.0;
 /// ([`crate::folder_view::cells::cell_text_span`]), at the right end in
 /// Size, and its empty part is the wider room beside it.
 pub(super) fn row_cells(test: &TestWindow, view: &gtk::Widget, position: u32) -> Vec<RowCell> {
-    let points = points_on_row(test, view, position);
-    let (_, (name_x, y)) = points.first().cloned().expect("the row has its name");
-    let cell = test
-        .window
-        .folder_pane()
-        .owners()
-        .file_cell_at(position, view)
-        .expect("the row is shown");
-    let row = cell
-        .ancestor(gtk::ListView::static_type())
-        .and_then(|list| {
-            std::iter::successors(Some(cell.clone().upcast::<gtk::Widget>()), WidgetExt::parent)
-                .find(|widget| widget.parent().as_ref() == Some(&list))
-        })
-        .expect("the cell is in a row");
-    let column_view = view
-        .downcast_ref::<gtk::ColumnView>()
-        .expect("the details view is a column view");
-    let columns = column_view.columns();
-    let shown = (0..columns.n_items())
-        .filter_map(|index| columns.item(index).and_downcast::<gtk::ColumnViewColumn>())
-        .filter(gtk::ColumnViewColumn::is_visible);
-    let cells = std::iter::successors(row.first_child(), WidgetExt::next_sibling);
-    shown
-        .zip(cells)
-        .map(|(column, row_cell)| {
-            let title = column.title().map(|title| title.to_string()).unwrap_or_default();
+    let (y, name_x, cells) = row_columns(test, view, position);
+    cells
+        .into_iter()
+        .map(|(title, row_cell)| {
             let bounds = row_cell.compute_bounds(view).expect("the cell is laid out");
             let (start, end) = (f64::from(bounds.x()), f64::from(bounds.x() + bounds.width()));
             if title == "Name" {
@@ -265,15 +261,22 @@ pub(super) fn row_cells(test: &TestWindow, view: &gtk::Widget, position: u32) ->
         .collect()
 }
 
+/// The cell of the details row at `position` in `view` under the column
+/// titled `title` ([`row_cells`]).
+pub(super) fn row_cell(test: &TestWindow, view: &gtk::Widget, position: u32, title: &str) -> RowCell {
+    row_cells(test, view, position)
+        .into_iter()
+        .find(|cell| cell.title == title)
+        .unwrap_or_else(|| panic!("{title} is shown"))
+}
+
 /// The point of the details row at `position` in `view` on the empty
 /// part of its Size cell, left of the size, which Size draws at the
 /// cell's right end: past the end of the name, and off every text.
 pub(super) fn beside_size(test: &TestWindow, view: &gtk::Widget, position: u32) -> (f64, f64) {
-    row_cells(test, view, position)
-        .into_iter()
-        .find(|cell| cell.title == "Size")
-        .and_then(|cell| cell.blank)
-        .expect("Size is shown, with room beside its text")
+    row_cell(test, view, position, "Size")
+        .blank
+        .expect("Size has room beside its text")
 }
 
 /// The screen point of the Size column of the row at `position`, past the

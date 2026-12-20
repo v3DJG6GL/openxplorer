@@ -530,12 +530,7 @@ fn pointing_at_a_details_rows_text_selects_it_and_beside_it_nothing() {
     wait_for_frames(&test.window, 3);
     super::pointer_feedback::widen_text_columns(&test);
     let view = test.window.folder_pane().input_widget();
-    let cell = |position: u32, title: &str| {
-        super::pointer_feedback::row_cells(&test, &view, position)
-            .into_iter()
-            .find(|cell| cell.title == title)
-            .unwrap_or_else(|| panic!("{title} is shown"))
-    };
+    let cell = |position: u32, title: &str| super::pointer_feedback::row_cell(&test, &view, position, title);
     let on_date = cell(3, "Date modified").text.expect("the row has a date");
     let beside_type = cell(5, "Type").blank.expect("room beside the type");
     pointer.move_to(720, 500);

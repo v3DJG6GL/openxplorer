@@ -64,18 +64,14 @@ fn is_on_focusable_part(area: &gtk::Widget, x: f64, y: f64) -> bool {
     })
 }
 
-/// Whether `y` in the details view `view` is level with its column
-/// titles, in the strip left of them too, which is the view's padding: a
-/// press there is no press on the list's blank space, as Windows 11 takes
-/// no click on its titles' row. A right-click there opens the columns'
-/// menu (`view_options.rs`).
-fn is_level_with_titles(view: &gtk::Widget, y: f64) -> bool {
-    if !view.is::<gtk::ColumnView>() {
-        return false;
-    }
-    std::iter::successors(view.first_child(), WidgetExt::next_sibling)
-        .find(|child| child.css_name() == "header")
-        .filter(WidgetExt::is_visible)
+/// Whether `y` in `view` is level with `titles`, the details view's row
+/// of column titles, when `view` is that details view, the strip left of
+/// them included, which is the view's padding: a press there is no press
+/// on the list's blank space, as Windows 11 takes no click on its titles'
+/// row. A right-click there opens the columns' menu (`view_options.rs`).
+fn is_level_with_titles(view: &gtk::Widget, titles: Option<gtk::Widget>, y: f64) -> bool {
+    titles
+        .filter(|header| header.parent().as_ref() == Some(view) && header.is_visible())
         .and_then(|header| header.compute_bounds(view))
         .is_some_and(|titles| y < f64::from(titles.y() + titles.height()))
 }
@@ -761,7 +757,7 @@ impl BrowserWindow {
         if super::group_headings::heading_at(view, x, y).is_some() {
             return false;
         }
-        if is_level_with_titles(view, y) {
+        if is_level_with_titles(view, self.folder_pane().details().header(), y) {
             return false;
         }
         let owners = self.folder_pane().owners();

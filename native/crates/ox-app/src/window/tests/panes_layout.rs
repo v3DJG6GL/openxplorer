@@ -16,9 +16,11 @@ use crate::window::widget_tree::children;
 
 /// The column titles of the details view, left to right.
 fn column_titles(test: &TestWindow) -> Vec<gtk::Widget> {
-    let details = test.window.folder_pane().details().column_view();
-    let header = children(details)
-        .find(|child| child.css_name() == "header")
+    let header = test
+        .window
+        .folder_pane()
+        .details()
+        .header()
         .expect("the details view has a header");
     // The Folder path title of a search is there but hidden.
     children(&header).filter(WidgetExt::is_visible).collect()
@@ -28,9 +30,11 @@ fn column_titles(test: &TestWindow) -> Vec<gtk::Widget> {
 /// column view's own bounds take in the table's 12-pixel inset, which is
 /// the view's padding, so that strip takes the view's clicks.
 fn table(test: &TestWindow) -> Bounds {
-    let details = test.window.folder_pane().details().column_view();
-    let header = children(details)
-        .find(|child| child.css_name() == "header")
+    let header = test
+        .window
+        .folder_pane()
+        .details()
+        .header()
         .expect("the details view has a header");
     bounds(test, &header)
 }

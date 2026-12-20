@@ -17,14 +17,11 @@ use gtk::subclass::prelude::*;
 use ox_core::settings::ContextMenu;
 
 use super::context_menus::choose_menu_style;
-use super::pointer_feedback::{points_on_row, row_cells, widen_text_columns, RowCell};
+use super::pointer_feedback::{points_on_row, row_cell, row_cells, widen_text_columns, RowCell, FULL_FOLDER};
 use super::right_drag::{HOLD, PROBE};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::menu_popover::MenuPopover;
-
-/// A folder whose rows fill the details view.
-const FULL_FOLDER: usize = 120;
 
 /// How far into the folder pane the strip's point is, left of the
 /// table's 12px inset.
@@ -233,14 +230,8 @@ fn a_real_click_on_a_date_selects_its_row_and_a_band_starts_beside_a_type() {
     let model = test.window.folder_model();
     let pane = test.window.folder_pane();
     let view = pane.input_widget();
-    let cells = checked_cells(&test, &view, 3);
-    let cell = |title: &str| {
-        cells
-            .iter()
-            .find(|cell| cell.title == title)
-            .cloned()
-            .expect("checked")
-    };
+    checked_cells(&test, &view, 3);
+    let cell = |title: &str| row_cell(&test, &view, 3, title);
 
     model.select_only(0);
     let date = cell("Date modified").text.expect("checked");
@@ -261,11 +252,8 @@ fn a_real_click_on_a_date_selects_its_row_and_a_band_starts_beside_a_type() {
 
     model.select_only(0);
     let from = screen_point(&mut pointer, &view, cell("Type").blank.expect("checked"), PROBE);
-    let to_cells = row_cells(&test, &view, 6);
-    let to = to_cells
-        .iter()
-        .find(|cell| cell.title == "Type")
-        .and_then(|cell| cell.blank)
+    let to = row_cell(&test, &view, 6, "Type")
+        .blank
         .expect("row 6 has room beside its type");
     let to = screen_point(&mut pointer, &view, to, PROBE);
     pointer.move_to(from.0, from.1);
@@ -300,12 +288,8 @@ fn a_real_right_drag_beside_a_rows_text_drags_nothing() {
     let (_fixture, test) = open_full_folder();
     let model = test.window.folder_model();
     let view = test.window.folder_pane().input_widget();
-    let cells = checked_cells(&test, &view, 3);
-    let blank = cells
-        .iter()
-        .find(|cell| cell.title == "Type")
-        .and_then(|cell| cell.blank)
-        .expect("checked");
+    checked_cells(&test, &view, 3);
+    let blank = row_cell(&test, &view, 3, "Type").blank.expect("checked");
     let selected_row = std::rc::Rc::new(std::cell::Cell::new(false));
     let watch = model.selection().connect_selection_changed(glib::clone!(
         #[strong]
@@ -419,9 +403,7 @@ fn a_real_click_left_of_the_titles_does_nothing() {
     let pane = test.window.folder_pane();
     let view = pane.input_widget();
     let scroller = view.parent().expect("the column view is in its scroller");
-    let header = std::iter::successors(view.first_child(), WidgetExt::next_sibling)
-        .find(|child| child.css_name() == "header")
-        .expect("the details view has its titles");
+    let header = pane.details().header().expect("the details view has its titles");
     let titles = header.compute_bounds(&view).expect("the titles are laid out");
     let level = f64::from(titles.y() + titles.height() / 2.0);
     let in_strip = view
