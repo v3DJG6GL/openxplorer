@@ -244,6 +244,9 @@ pub(crate) struct CellOwners {
     counts_items: Cell<bool>,
     /// Item check boxes are off (SEL-014); on by default, as in Windows 11.
     hides_item_checks: Cell<bool>,
+    /// The Details view shows its Status column, so its rows leave out
+    /// the cloud emblem (DEV-017).
+    cloud_column: Cell<bool>,
     /// Item check boxes let clicks through to their rows: they wait for
     /// Ctrl and it is not held.
     item_checks_pass_clicks: Cell<bool>,
@@ -401,18 +404,35 @@ impl CellOwners {
         if self.file_icons.replace(generation) == generation {
             return;
         }
-        let showing: Vec<(gtk::Widget, FileItem)> = self
-            .owners
-            .borrow()
-            .iter()
-            .filter_map(CellOwner::bound_cell)
-            .collect();
         let previews = self.previews();
-        for (cell, item) in showing {
-            if let Some(cell) = cell.downcast_ref::<FileCell>() {
-                cell.show_art(&item);
-                cell.look_up_picture(&item, previews);
-            }
+        for (cell, item) in self.bound_file_cells(|_| true) {
+            cell.show_art(&item);
+            cell.look_up_picture(&item, previews);
+        }
+    }
+
+    /// Whether the Details view shows its Status column.
+    pub(crate) fn cloud_column_shown(&self) -> bool {
+        self.cloud_column.get()
+    }
+
+    /// Records whether the Details view shows its Status column, and has
+    /// the cells shown draw their emblems again for it.
+    pub(crate) fn set_cloud_column_shown(&self, shown: bool) {
+        if self.cloud_column.replace(shown) == shown {
+            return;
+        }
+        for (cell, item) in self.bound_file_cells(|_| true) {
+            cell.set_hides_cloud_emblem(shown);
+            cell.show_art(&item);
+        }
+    }
+
+    /// Draws the art and emblems of every cell on screen whose item
+    /// `matches` again, as after its sync status changed (DEV-017).
+    pub(crate) fn show_art_again(&self, matches: impl Fn(&FileItem) -> bool) {
+        for (cell, item) in self.bound_file_cells(matches) {
+            cell.show_art(&item);
         }
     }
 
@@ -425,19 +445,22 @@ impl CellOwners {
     /// Looks up the custom icon or preview again in every cell on screen
     /// whose item `matches`.
     fn look_up_pictures(&self, matches: impl Fn(&FileItem) -> bool) {
-        let showing: Vec<(gtk::Widget, FileItem)> = self
-            .owners
+        let previews = self.previews();
+        for (cell, item) in self.bound_file_cells(matches) {
+            cell.look_up_picture(&item, previews);
+        }
+    }
+
+    /// The file cells on screen whose item `matches`, with their items;
+    /// collected first, so drawing them does not hold the owners.
+    fn bound_file_cells(&self, matches: impl Fn(&FileItem) -> bool) -> Vec<(FileCell, FileItem)> {
+        self.owners
             .borrow()
             .iter()
             .filter_map(CellOwner::bound_cell)
             .filter(|(_, item)| matches(item))
-            .collect();
-        let previews = self.previews();
-        for (cell, item) in showing {
-            if let Some(cell) = cell.downcast_ref::<FileCell>() {
-                cell.look_up_picture(&item, previews);
-            }
-        }
+            .filter_map(|(cell, item)| Some((cell.downcast::<FileCell>().ok()?, item)))
+            .collect()
     }
 
     /// Dims the cells of the items at `uris` and no others: the items a cut

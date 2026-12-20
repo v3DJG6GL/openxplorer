@@ -192,7 +192,8 @@ mod tests {
 
     /// A new view lays its columns out with the listings' own after Name:
     /// in the Recycle Bin, Original location and Date deleted come before
-    /// Date modified, as in Windows 11, not in the order they were made.
+    /// Status (shown only in cloud folders) and Date modified, as in
+    /// Windows 11, not in the order they were made.
     ///
     /// parity: VIEW-062
     #[gtk::test]
@@ -206,8 +207,8 @@ mod tests {
                 SortColumn::FolderPath,
                 SortColumn::OriginalLocation,
                 SortColumn::Deleted,
+                SortColumn::Status,
                 SortColumn::Modified,
-                SortColumn::Type,
             ]
         );
     }
@@ -230,7 +231,12 @@ mod tests {
         view.column_view().insert_column(0, &size);
         crate::test_support::harness::wait_until("the drag to be read", || reported.borrow().is_some());
 
-        let expected = [SortColumn::Size, SortColumn::Modified, SortColumn::Type];
+        let expected = [
+            SortColumn::Size,
+            SortColumn::Status,
+            SortColumn::Modified,
+            SortColumn::Type,
+        ];
         assert_eq!(reported.borrow().as_deref(), Some(&expected[..]));
         assert_eq!(
             view.column_order()[..5],

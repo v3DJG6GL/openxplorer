@@ -179,6 +179,28 @@ fn the_longest_mount_point_holds_a_path_and_names_are_whole() {
     assert_eq!(holder("/mnt/nas-other/file"), Some("/"));
 }
 
+/// Of two mounts at the same point, the one mounted last, later in the
+/// table, holds the path: it hides the one below it, as an `OpenVFS`
+/// mount hides the folder it was mounted over.
+///
+/// parity: DEV-016
+#[test]
+fn the_mount_made_last_at_a_point_holds_it() {
+    let mounts = parse_mount_table(
+        "\
+22 1 8:1 / / rw - ext4 /dev/sda1 rw
+40 22 0:40 / /home/demo/Cloud rw - fuse.sshfs demo@files.example: rw
+61 40 0:61 / /home/demo/Cloud rw,nosuid,nodev - fuse.openvfs openvfs rw,user_id=1000,group_id=1000",
+    );
+
+    let holder = mount_for_path("/home/demo/Cloud/Reports/plan.pdf", &mounts);
+
+    assert_eq!(
+        holder.map(|mount| mount.filesystem.as_str()),
+        Some("fuse.openvfs")
+    );
+}
+
 /// Only kernel SMB mounts become Network rows, named after their mount
 /// point (`stable` in `environment` of `v2.0.0:desktop/winspace.py`).
 ///

@@ -360,6 +360,16 @@ const GIT_STATUS: RowText = RowText {
                version control developer column",
 };
 
+const CLASSIC_SYNC_STATUS_COLUMN: RowText = RowText {
+    title: "Show the Status column in folders synced without virtual files",
+    description: "In a folder a sync client such as Nextcloud keeps in full on this computer, \
+                  without virtual files, the Details view shows the Status column, as in folders \
+                  of virtual files. Off, as in Windows, only the emblems over the icons show the \
+                  sync state.",
+    keywords: "sync status column cloud nextcloud opencloud owncloud classic virtual files \
+               emblem overlay synced details windows",
+};
+
 const ITEM_COUNTS: RowText = RowText {
     title: "Show the number of items in folders",
     description: "The Size column says how many items a folder on this computer holds.",
@@ -596,6 +606,18 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     git_status.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&git_status);
+    // On by default, the owner's choice; off, as Windows, whose Status
+    // column is empty in a folder a client syncs without cloud files.
+    let classic_status = SettingRow::new(CLASSIC_SYNC_STATUS_COLUMN);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.classic_sync_status_column,
+        write: |on| PreferencesUpdate {
+            classic_sync_status_column: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    classic_status.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&classic_status);
     add_folder_size_rows(page, &group);
     group
 }

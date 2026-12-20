@@ -26,12 +26,14 @@ use crate::icons::Icon;
 use crate::thumbnails::PreviewPolicy;
 
 /// The columns the titles' menu shows and hides, in its order: Windows
-/// 11 File Explorer's Name, Date modified, Type, Size and Date created,
+/// 11 File Explorer's Name, Status (in a folder a cloud client keeps,
+/// DEV-017), Date modified, Type, Size and Date created,
 /// then the app's own columns ([`APP_MENU_COLUMNS`]), with Tags, the
 /// colour tags, only while they are on. Windows' Authors and Title are
 /// left out, as the listing does not read them.
-const MENU_COLUMNS: [SortColumn; 9] = [
+const MENU_COLUMNS: [SortColumn; 10] = [
     SortColumn::Name,
+    SortColumn::Status,
     SortColumn::Modified,
     SortColumn::Type,
     SortColumn::Size,
@@ -75,12 +77,14 @@ fn menu_columns(listing: DetailsListing) -> Vec<SortColumn> {
 /// be hidden), and "More...", which opens Choose Details. The rows show
 /// check marks only, no icons. With `showing`, the columns showing now,
 /// as while Settings leaves the app's own items out, the app's own
-/// columns are listed only while they show, as Windows lists them.
+/// columns are listed only while they show, as Windows lists them. Status
+/// is listed only `in_cloud`, a folder a cloud client keeps.
 fn column_menu_entries(
     chosen: &[SortColumn],
     listing: DetailsListing,
     under: Option<SortColumn>,
     showing: Option<&[SortColumn]>,
+    in_cloud: bool,
 ) -> Vec<MenuEntry> {
     let fit_one = MenuItem::with_text_target(
         &gettext("Size Column to Fit"),
@@ -103,7 +107,7 @@ fn column_menu_entries(
         MenuEntry::Item(fit_all),
         MenuEntry::Divider,
     ];
-    entries.extend(column_toggle_entries(chosen, listing, showing));
+    entries.extend(column_toggle_entries(chosen, listing, showing, in_cloud));
     entries.push(MenuEntry::Divider);
     entries.push(MenuEntry::Item(more));
     entries
@@ -112,11 +116,13 @@ fn column_menu_entries(
 /// The titles' menu items that show and hide the columns `listing` has.
 /// Name and the listing's own columns are checked and grayed, as they
 /// cannot be hidden. With `showing`, the columns showing now, the app's
-/// own columns are listed only while they show.
+/// own columns are listed only while they show, and Status only
+/// `in_cloud`.
 fn column_toggle_entries(
     chosen: &[SortColumn],
     listing: DetailsListing,
     showing: Option<&[SortColumn]>,
+    in_cloud: bool,
 ) -> Vec<MenuEntry> {
     let item = |column: SortColumn| {
         let always = !SortColumn::CHOOSABLE.contains(&column);
@@ -134,7 +140,9 @@ fn column_toggle_entries(
         })
     };
     let listed = |column: &SortColumn| {
-        !APP_MENU_COLUMNS.contains(column) || showing.is_none_or(|showing| showing.contains(column))
+        let shows =
+            !APP_MENU_COLUMNS.contains(column) || showing.is_none_or(|showing| showing.contains(column));
+        shows && (*column != SortColumn::Status || in_cloud)
     };
     menu_columns(listing)
         .into_iter()
@@ -274,6 +282,7 @@ impl BrowserWindow {
             details.listing(),
             details.column_at(x),
             (!more_items).then_some(showing.as_slice()),
+            details.in_cloud(),
         ));
         #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
         popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
@@ -391,7 +400,13 @@ mod tests {
         // Colour tags on, as by default: Tags is listed after Permissions.
         ox_core::tags::set_enabled(true);
         let chosen = chosen_from_keys(&ViewOptions::default().details_columns);
-        let entries = column_menu_entries(&chosen, DetailsListing::Folder, Some(SortColumn::Size), None);
+        let entries = column_menu_entries(
+            &chosen,
+            DetailsListing::Folder,
+            Some(SortColumn::Size),
+            None,
+            false,
+        );
         let item = |label: &str, checked: bool, disabled: bool| {
             Some((label.to_owned(), ItemCheck::Fixed(checked), disabled))
         };
@@ -427,7 +442,7 @@ mod tests {
         // Without the app's own items, the menu lists Windows' columns,
         // and one of the app's only while it shows.
         let windows = |chosen: &[SortColumn]| {
-            let entries = column_toggle_entries(chosen, DetailsListing::Folder, Some(chosen));
+            let entries = column_toggle_entries(chosen, DetailsListing::Folder, Some(chosen), false);
             shown(&entries)
                 .into_iter()
                 .flatten()
@@ -479,11 +494,17 @@ mod tests {
             &chosen,
             DetailsListing::SearchResults,
             None,
+            true,
         ));
         let mut expected = vec![item("Name", true, true), item("Folder path", true, true)];
         expected.extend(rest.clone());
         assert_eq!(search, expected);
-        let bin = shown(&column_toggle_entries(&chosen, DetailsListing::RecycleBin, None));
+        let bin = shown(&column_toggle_entries(
+            &chosen,
+            DetailsListing::RecycleBin,
+            None,
+            false,
+        ));
         let mut expected = vec![
             item("Name", true, true),
             item("Original location", true, true),

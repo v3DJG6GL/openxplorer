@@ -29,6 +29,14 @@ License: MIT
  Their MIT notices are in licenses/Fluent-Emoji-MIT.txt and
  licenses/Fluent-UI-System-Icons-MIT.txt.
 
+Files: native/crates/ox-app/resources/icons/hicolor/scalable/emblems/ox-cloud-status-*
+Copyright: 2026 OpenXplorer contributors
+License: AGPL-3.0-only
+ The cloud status icons are OpenXplorer's own drawings, not after
+ OneDrive's or Fluent's (native/icon-sources/cloud-status-*.svg). This
+ paragraph follows the one above, which it narrows: the last paragraph
+ that matches a file applies.
+
 Files: licenses/Winspace-MIT.txt
 Copyright: 2026 Winspace contributors
 License: MIT

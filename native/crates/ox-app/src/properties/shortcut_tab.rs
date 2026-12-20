@@ -380,19 +380,14 @@ impl Shown {
             .and_then(Path::file_name)
             .map_or_else(|| String::from("/"), |name| name.to_string_lossy().into_owned());
         glib::spawn_future_local(async move {
-            let read = file
-                .query_info_future(
-                    ox_core::entry::ATTRIBUTES,
-                    gio::FileQueryInfoFlags::NONE,
-                    glib::Priority::DEFAULT,
-                )
-                .await;
-            let Ok(info) = read else {
+            // A target on an `OpenVFS` mount is typed by its name and never
+            // read (DEV-016).
+            let read = crate::online_only::query_entry(&file).await.ok();
+            let Some(entry) = read else {
                 self.target_type
                     .set_text(&ox_core::i18n::gettext("The target cannot be found."));
                 return;
             };
-            let entry = ox_core::entry::entry_from_info(&file, &info);
             let type_label = if kind == ShortcutKind::Application {
                 ox_core::i18n::gettext("Application")
             } else {

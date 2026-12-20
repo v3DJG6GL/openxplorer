@@ -45,6 +45,9 @@ pub(super) fn compare_column(column: SortColumn, a: &FileItem, b: &FileItem) -> 
         SortColumn::GitStatus => a.git_status().cmp(&b.git_status()),
         // By the colours in their order, untagged items first.
         SortColumn::Tags => tag_sort_key(a).cmp(&tag_sort_key(b)),
+        // Items with no status first, then from available when online to
+        // a sync error, shared after unshared.
+        SortColumn::Status => a.cloud_shown().cmp(&b.cloud_shown()),
     }
 }
 

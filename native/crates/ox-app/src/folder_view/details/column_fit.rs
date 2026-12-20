@@ -21,7 +21,7 @@
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::{shown_cell_text, DetailsView};
+use super::{shown_cell_text, status_column_width, DetailsView};
 use crate::folder_view::column_widths;
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
@@ -312,8 +312,12 @@ impl DetailsView {
     }
 
     /// The width in pixels of the widest text `column` shows for the first
-    /// [`FIT_ITEM_LIMIT`] items.
+    /// [`FIT_ITEM_LIMIT`] items; for Status, which draws icons, the width
+    /// of its icons ([`status_column_width`]).
     pub(crate) fn widest_text(&self, column: SortColumn) -> f64 {
+        if column == SortColumn::Status {
+            return status_column_width();
+        }
         let view = self.column_view();
         let Some(model) = view.model() else { return 0.0 };
         let shown = model.n_items().min(FIT_ITEM_LIMIT);
@@ -358,7 +362,7 @@ mod tests {
     use crate::folder_view::cells::CellOwners;
     use crate::folder_view::model::FolderModel;
     use crate::test_support::file_entry;
-    use crate::test_support::harness::wait_until;
+    use crate::test_support::harness::{press_on, wait_until};
     use crate::test_support::{window_font, WINDOW_FONT_STACK};
 
     /// A details view showing files named `names`.
@@ -558,6 +562,94 @@ mod tests {
             let view_column = view.column(column).expect("the column");
             assert_eq!(view_column.fixed_width(), width, "{column:?} stays as it was");
         }
+        window.destroy();
+    }
+
+    /// The Status column is fitted to its icons, never to the words that
+    /// name its states, which only screen readers and tooltips give: a
+    /// fitted column with the longest states reported stays about as wide
+    /// as its title, as Windows 11's, not as wide as "Always available on
+    /// this device, Shared".
+    ///
+    /// parity: DEV-017, VIEW-072
+    #[gtk::test]
+    fn a_fitted_status_column_is_as_wide_as_its_icons_or_title() {
+        use ox_core::cloud_files::sync::Reported;
+        use ox_core::cloud_files::{Availability, CloudState, Pin};
+        let (view, model) = view_of(&["Plans.odt", "Budget.ods"]);
+        view.show_cloud_status_column(true);
+        let window = gtk::Window::builder()
+            .default_width(900)
+            .default_height(300)
+            .child(&view)
+            .build();
+        window.present();
+        assert!(view.shows_cloud_status_column());
+        for position in 0..model.n_items() {
+            let item = model.item(position).expect("an item");
+            item.set_cloud_state(Some(CloudState {
+                availability: Availability::Local,
+                pin: Pin::AlwaysLocal,
+            }));
+            item.set_cloud_reported(Reported::parse("OK+AL+SWM"));
+        }
+        let header = view.header().expect("column titles");
+        wait_until("the Status title to be laid out", || {
+            view.titles(&header)
+                .iter()
+                .any(|(column, title)| *column == SortColumn::Status && title.width() > 0)
+        });
+        let words = shown_cell_text(
+            SortColumn::Status,
+            &model.item(0).expect("an item"),
+            view.date_style(),
+            view.counts_items(),
+        );
+        assert_eq!(words, "Always available on this device, Shared");
+        let words_width = f64::from(
+            view.column_view()
+                .create_pango_layout(Some(&words))
+                .pixel_size()
+                .0,
+        );
+
+        view.fit_all_columns();
+        let status = view.column(SortColumn::Status).expect("a Status column");
+        let icons = column_widths::fixed_width(
+            SortColumn::Status,
+            Some(column_widths::fitted_width(
+                SortColumn::Status,
+                status_column_width(),
+            )),
+        );
+        let title =
+            column_widths::clamped_fixed_width(SortColumn::Status, view.title_width(SortColumn::Status));
+        assert_eq!(status.fixed_width(), icons.max(title));
+        assert!(
+            f64::from(status.fixed_width()) < words_width,
+            "{} pixels, not the {words_width} of its words",
+            status.fixed_width()
+        );
+        view.fit_column(SortColumn::Status);
+        assert_eq!(
+            status.fixed_width(),
+            icons.max(title),
+            "a double-click fits it the same"
+        );
+
+        // Home on its focused title fits it by its icons too.
+        status.set_fixed_width(400);
+        let order = view.column_order();
+        let at = order.iter().position(|column| *column == SortColumn::Status);
+        let buttons = crate::folder_view::column_titles::title_buttons(view.column_view());
+        let button = &buttons[at.expect("a Status title")];
+        let handled = press_on(button, gdk::Key::Home, gdk::ModifierType::empty());
+        assert!(handled, "Home on the Status title");
+        assert!(
+            status.fixed_width() <= icons.max(title),
+            "Home fits it to its icons: {} pixels",
+            status.fixed_width()
+        );
         window.destroy();
     }
 

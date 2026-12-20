@@ -40,6 +40,24 @@ GTK can recolour them, and the blue kept through its icon palette. As
 CONTRIBUTING.md asks for Fluent icons only, they await the owner's
 acceptance.
 
+**Not Fluent, for cloud folders:** `ox-cloud-status-online-16-symbolic.svg`,
+`ox-cloud-status-local-16-symbolic.svg`, `ox-cloud-status-pinned-16-symbolic.svg`,
+`ox-cloud-status-syncing-16-symbolic.svg`, `ox-cloud-status-warning-16-symbolic.svg`,
+`ox-cloud-status-error-16-symbolic.svg` and `ox-cloud-status-shared-16-symbolic.svg`
+(the Status column, the emblem over an item's icon and the menus' "Always keep
+on this device" and "Free up space" in a folder a cloud client keeps, DEV-017)
+are OpenXplorer's own drawings, not after OneDrive's: they carry the meanings
+Windows 11 gives its status icons in shapes drawn here, a cloud outline, a check
+in a ring, a check cut out of a disc, two arrows on a circle (syncing, and sync
+pending), an exclamation mark and a cross cut out of a disc, and two people. No
+Microsoft, OneDrive or KDE drawing is their source; they are under the
+project's licence (AGPL-3.0-only), as `packaging/debian/copyright` says. They are drawn as fills on a 16-unit
+grid, so GTK recolours them: the cloud and the people follow the text colour,
+and the rest carry GTK's palette classes (`success`, `warning`, `error`), whose
+colours `resources/skin/folder-views.css` sets for each state. Each file here is
+its drawing in `native/icon-sources/`, byte for byte. They await the owner's
+acceptance.
+
 **Not Fluent either:** `ox-desktop-20-color.svg`, `ox-downloads-20-color.svg`,
 `ox-music-20-color.svg` and `ox-network-20-color.svg` (Desktop, Downloads,
 Music and Network in colour in the navigation pane and on tabs, issue #526)
@@ -173,6 +191,13 @@ it.
 | `devices/ox-phone-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/phone_20_regular.svg` | 3ee7532f1327fcd58e57b51fd523ef4bc781780bd9cd59b60fc67e02f10554f0 |
 | `devices/ox-server-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/server_20_regular.svg` | 13fb53a15a383d600d24062d14a92b6df8e47d65f01b81af23cc47c54009b7a7 |
 | `emblems/ox-circle-small-20-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/circle_small_20_filled.svg` | 2c66febb23b8b5f7233500418e110ecb83c3b3afccefd6f86cc784f99a184bfa |
+| `emblems/ox-cloud-status-error-16-symbolic.svg` | OpenXplorer, original | `native/icon-sources/cloud-status-error.svg` | c806c5468f4856b599b78cc6f0866c593635490845967e7c1779d4e2057c920a |
+| `emblems/ox-cloud-status-local-16-symbolic.svg` | OpenXplorer, original | `native/icon-sources/cloud-status-local.svg` | 11b67e82c622c63be0ca4a2db0db070c7a0e1de48f40d2cbb719b90f5f5a0696 |
+| `emblems/ox-cloud-status-online-16-symbolic.svg` | OpenXplorer, original | `native/icon-sources/cloud-status-online.svg` | 8f7264d413811ba418c5b6388cb578e2a44ef41328362a57cf111dcc34fb661d |
+| `emblems/ox-cloud-status-pinned-16-symbolic.svg` | OpenXplorer, original | `native/icon-sources/cloud-status-pinned.svg` | 17efc8d71ebbef432fc75a12f985e504fc2aea2f355f0c5c6536e83e234ca4ca |
+| `emblems/ox-cloud-status-shared-16-symbolic.svg` | OpenXplorer, original | `native/icon-sources/cloud-status-shared.svg` | 88d26f39d070c3c19c951b1b38b3a0fdd40bee3d9558275b9a73d7a37cf4b11f |
+| `emblems/ox-cloud-status-syncing-16-symbolic.svg` | OpenXplorer, original | `native/icon-sources/cloud-status-syncing.svg` | 64fc870ad7c655a05ef1f74492e3b3e88e90ebe6271086a3cc5ca899c55651f4 |
+| `emblems/ox-cloud-status-warning-16-symbolic.svg` | OpenXplorer, original | `native/icon-sources/cloud-status-warning.svg` | 9c62852fdbef99e88639fc3a4c698a01cb3c717fcf0a8209fdfd18f45e08b208 |
 | `emblems/ox-dismiss-circle-16-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/dismiss_circle_16_filled.svg` | 9e28ebc2b04e1a528968f227ba83d5a54ea2657305ef0cafd44440a93917a3bf |
 | `emblems/ox-folder-zip-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/folder_zip_20_regular.svg` | 7fa45a1da754ab612939a3806d6a5079642c0a2d897db59da2f9be5034e8870c |
 | `emblems/ox-pin-16-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/pin_16_filled.svg` | 1e9fc8cf55a9d40372e95d7a2bab6299606163497649eae2c337820504173ec7 |

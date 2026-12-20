@@ -25,7 +25,7 @@
 
 use gtk::gio::prelude::*;
 use gtk::{gio, glib};
-use ox_core::entry::{entry_from_info, Entry, ATTRIBUTES};
+use ox_core::entry::{entry_from_info, Entry};
 use ox_core::location::{name_with_copy_marker, ItemKind};
 
 use gtk::prelude::*;
@@ -140,8 +140,9 @@ fn numbered_name(name: &str, number: u32, is_shortcut: bool) -> Option<String> {
 
 /// The item at `file`, or `None` when it cannot be read.
 async fn entry_at(file: &gio::File) -> Option<Entry> {
+    let attributes = crate::online_only::attributes_for(file).await;
     let info = file
-        .query_info_future(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT)
+        .query_info_future(attributes, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT)
         .await
         .ok()?;
     Some(entry_from_info(file, &info))

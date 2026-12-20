@@ -17,8 +17,17 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::choose_details::{ChooseDetails, DetailsChoice};
 use crate::window::menu_popover::{ItemAvailability, MenuPopover};
 
+/// Columns chosen without Status, for the tests of how the list moves
+/// rows, which Status, shown only in cloud folders, would only crowd.
+const WITHOUT_STATUS: [SortColumn; 3] = [SortColumn::Modified, SortColumn::Type, SortColumn::Size];
+
 /// The columns of a new window's details view, after Name.
-const DEFAULT_CHOSEN: [SortColumn; 3] = [SortColumn::Modified, SortColumn::Type, SortColumn::Size];
+const DEFAULT_CHOSEN: [SortColumn; 4] = [
+    SortColumn::Status,
+    SortColumn::Modified,
+    SortColumn::Type,
+    SortColumn::Size,
+];
 
 /// The columns of `choice`'s rows, in order.
 fn columns(choice: &DetailsChoice) -> Vec<SortColumn> {
@@ -97,7 +106,7 @@ fn the_choice_lists_the_shown_columns_first_then_the_rest_alphabetically() {
 /// parity: VIEW-033, VIEW-034
 #[test]
 fn showing_hiding_and_moving_change_the_columns_chosen() {
-    let mut choice = DetailsChoice::new(&DEFAULT_CHOSEN, |_| 120);
+    let mut choice = DetailsChoice::new(&WITHOUT_STATUS, |_| 120);
     choice.set_shown(4, true);
     assert_eq!(choice.move_up(4), 3);
     assert_eq!(
@@ -333,7 +342,12 @@ fn ok_applies_the_choice_and_cancel_discards_it() {
     });
     assert_eq!(
         details.chosen_columns(),
-        [SortColumn::Type, SortColumn::Created, SortColumn::Size]
+        [
+            SortColumn::Status,
+            SortColumn::Type,
+            SortColumn::Created,
+            SortColumn::Size
+        ]
     );
     assert_eq!(
         created.fixed_width(),
@@ -348,7 +362,14 @@ fn ok_applies_the_choice_and_cancel_discards_it() {
     };
     wait_until("the folder's columns to be saved", || {
         saved().details_columns.as_deref()
-            == Some(&["type".to_owned(), "created".to_owned(), "size".to_owned()][..])
+            == Some(
+                &[
+                    "status".to_owned(),
+                    "type".to_owned(),
+                    "created".to_owned(),
+                    "size".to_owned(),
+                ][..],
+            )
     });
     assert_eq!(saved().column_widths.and_then(|widths| widths.created), Some(222));
 
@@ -395,6 +416,7 @@ fn name_moved_down_shows_after_the_column_above_it() {
         [
             SortColumn::Modified,
             SortColumn::Name,
+            SortColumn::Status,
             SortColumn::Type,
             SortColumn::Size
         ]
@@ -446,6 +468,7 @@ fn name_moved_down_shows_after_the_column_above_it() {
                 &[
                     "modified".to_owned(),
                     "name".to_owned(),
+                    "status".to_owned(),
                     "type".to_owned(),
                     "size".to_owned(),
                 ][..],
@@ -463,7 +486,7 @@ fn name_moved_down_shows_after_the_column_above_it() {
     again.move_up.emit_clicked();
     again.ok.emit_clicked();
     wait_until("Name back in front", || {
-        details.chosen_columns() == [SortColumn::Modified, SortColumn::Type, SortColumn::Size]
+        details.chosen_columns() == DEFAULT_CHOSEN
     });
 }
 
@@ -485,7 +508,7 @@ fn ok_saves_the_shared_view_when_folders_share_one() {
             .preferences
             .view_options
             .details_columns
-            == ["modified", "type", "size", "owner"]
+            == ["status", "modified", "type", "size", "owner"]
     });
 }
 
@@ -601,6 +624,7 @@ fn choose_details_works_with_the_keyboard_alone() {
     assert_eq!(
         details.chosen_columns(),
         [
+            SortColumn::Status,
             SortColumn::Modified,
             SortColumn::Type,
             SortColumn::Created,
@@ -872,7 +896,8 @@ fn choose_details_is_freed_once_it_closes() {
 fn a_search_and_the_recycle_bin_list_their_own_columns() {
     // Without colour tags, whose Tags column would be listed too.
     ox_core::tags::set_enabled(false);
-    let mut search = DetailsChoice::for_listing(&DEFAULT_CHOSEN, DetailsListing::SearchResults, |_| 120);
+    let mut search =
+        DetailsChoice::for_listing(&WITHOUT_STATUS, DetailsListing::SearchResults, false, |_| 120);
     assert_eq!(
         columns(&search),
         [
@@ -889,7 +914,7 @@ fn a_search_and_the_recycle_bin_list_their_own_columns() {
     assert!(search.rows()[1].shown);
     assert!(!search.can_hide(1) && !search.can_move_up(1) && !search.can_move_down(1));
     assert!(search.can_move_down(0), "Name moves past Folder path");
-    assert_eq!(search.chosen(), DEFAULT_CHOSEN, "Date modified stays chosen");
+    assert_eq!(search.chosen(), WITHOUT_STATUS, "Date modified stays chosen");
     assert_eq!(search.move_up(2), 0, "Type moves above Name");
     assert_eq!(
         columns(&search)[..4],
@@ -911,7 +936,7 @@ fn a_search_and_the_recycle_bin_list_their_own_columns() {
         ]
     );
 
-    let mut bin = DetailsChoice::for_listing(&DEFAULT_CHOSEN, DetailsListing::RecycleBin, |_| 120);
+    let mut bin = DetailsChoice::for_listing(&WITHOUT_STATUS, DetailsListing::RecycleBin, false, |_| 120);
     assert_eq!(
         columns(&bin),
         [
@@ -1001,6 +1026,7 @@ fn choose_details_lists_a_search_s_columns() {
     assert_eq!(
         details.chosen_columns(),
         [
+            SortColumn::Status,
             SortColumn::Modified,
             SortColumn::Type,
             SortColumn::Size,
@@ -1158,13 +1184,14 @@ fn accepting_an_unchanged_choice_keeps_a_placed_name_where_it_was() {
         SortColumn::Type,
         SortColumn::Size,
     ];
-    let search = DetailsChoice::for_listing(&arranged, DetailsListing::SearchResults, |_| 120);
+    let search = DetailsChoice::for_listing(&arranged, DetailsListing::SearchResults, false, |_| 120);
     assert_eq!(search.rows()[0].column, SortColumn::Name);
     assert_eq!(search.chosen(), arranged);
-    let bin = DetailsChoice::for_listing(&arranged, DetailsListing::RecycleBin, |_| 120);
+    let bin = DetailsChoice::for_listing(&arranged, DetailsListing::RecycleBin, false, |_| 120);
     assert_eq!(bin.rows()[0].column, SortColumn::Modified);
     assert_eq!(bin.chosen(), arranged);
-    let default_name = DetailsChoice::for_listing(&DEFAULT_CHOSEN, DetailsListing::SearchResults, |_| 120);
+    let default_name =
+        DetailsChoice::for_listing(&DEFAULT_CHOSEN, DetailsListing::SearchResults, false, |_| 120);
     assert_eq!(default_name.chosen(), DEFAULT_CHOSEN);
 }
 
@@ -1190,7 +1217,7 @@ fn ok_in_a_search_keeps_the_shared_order_with_name_moved_down() {
     shown.move_down.emit_clicked();
     shown.ok.emit_clicked();
     wait_until("Name after Date modified to be saved", || {
-        saved() == ["modified", "name", "type", "size"]
+        saved() == ["modified", "name", "status", "type", "size"]
     });
     test.search_for("Garden");
     wait_until("the search result", || test.names() == ["Garden plan.txt"]);
@@ -1206,9 +1233,52 @@ fn ok_in_a_search_keeps_the_shared_order_with_name_moved_down() {
         [
             SortColumn::Modified,
             SortColumn::Name,
+            SortColumn::Status,
             SortColumn::Type,
             SortColumn::Size
         ]
     );
-    assert_eq!(saved(), ["modified", "name", "type", "size"]);
+    assert_eq!(saved(), ["modified", "name", "status", "type", "size"]);
+}
+
+/// Status is listed only in a folder a cloud client keeps, the only one
+/// whose view shows it, after Name as chosen; elsewhere it is not listed,
+/// and accepting the choice keeps it chosen in its place, so cloud
+/// folders keep showing it.
+///
+/// parity: DEV-017
+#[test]
+fn status_is_listed_only_in_a_cloud_folder_and_kept_chosen_elsewhere() {
+    let in_cloud = DetailsChoice::for_listing(&DEFAULT_CHOSEN, DetailsListing::Folder, true, |_| 120);
+    assert_eq!(
+        columns(&in_cloud)[..3],
+        [SortColumn::Name, SortColumn::Status, SortColumn::Modified]
+    );
+    assert!(in_cloud.rows()[1].shown);
+    let mut elsewhere = DetailsChoice::new(&DEFAULT_CHOSEN, |_| 120);
+    assert!(!columns(&elsewhere).contains(&SortColumn::Status));
+    assert_eq!(elsewhere.chosen(), DEFAULT_CHOSEN);
+    let size = elsewhere.index_of(SortColumn::Size).expect("Size is listed");
+    elsewhere.set_shown(size, false);
+    assert_eq!(
+        elsewhere.chosen(),
+        [SortColumn::Status, SortColumn::Modified, SortColumn::Type]
+    );
+    // Name moved down there takes Status along, right after it.
+    let mut moved = DetailsChoice::new(&DEFAULT_CHOSEN, |_| 120);
+    assert_eq!(moved.move_down(0), 1);
+    let chosen = moved.chosen();
+    assert_eq!(
+        chosen,
+        [
+            SortColumn::Modified,
+            SortColumn::Name,
+            SortColumn::Status,
+            SortColumn::Type,
+            SortColumn::Size
+        ]
+    );
+    let mut back = DetailsChoice::new(&chosen, |_| 120);
+    assert_eq!(back.move_up(1), 0);
+    assert_eq!(back.chosen(), DEFAULT_CHOSEN);
 }

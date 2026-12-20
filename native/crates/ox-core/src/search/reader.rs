@@ -12,7 +12,7 @@ use gio::prelude::*;
 use super::error::{check_cancelled, SearchError};
 use super::root::HiddenItems;
 use super::scan::ListedItem;
-use crate::entry::{entry_from_info, EntryError, FolderSpelling, ATTRIBUTES};
+use crate::entry::{attributes_for, entry_from_info, EntryError, FolderSpelling};
 use crate::location::normalise;
 
 /// Items handed to the index at once.
@@ -56,9 +56,11 @@ impl FolderReader for GioFolderReader {
     ) -> Result<(), SearchError> {
         let folder = normalise(folder)?;
         let file = gio::File::for_uri(&folder);
+        // A folder a cloud client keeps as virtual files is read by name
+        // only: the full content type reads the files.
         let enumerator = file
             .enumerate_children(
-                ATTRIBUTES,
+                attributes_for(&file),
                 gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
                 Some(cancellable),
             )

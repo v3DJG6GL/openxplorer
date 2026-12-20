@@ -39,6 +39,7 @@ pub(crate) const fn settings_column(column: SortColumn) -> Column {
         SortColumn::Permissions => Column::Permissions,
         SortColumn::GitStatus => Column::GitStatus,
         SortColumn::Tags => Column::Tags,
+        SortColumn::Status => Column::Status,
     }
 }
 
@@ -74,6 +75,8 @@ const fn default_width(column: SortColumn) -> Option<u32> {
         SortColumn::Type => Some(135),
         SortColumn::Size | SortColumn::Extension => Some(90),
         SortColumn::GitStatus => Some(100),
+        // Icons only, as Windows 11's Status column.
+        SortColumn::Status => Some(70),
         SortColumn::Owner | SortColumn::Permissions | SortColumn::Tags => Some(110),
     }
 }

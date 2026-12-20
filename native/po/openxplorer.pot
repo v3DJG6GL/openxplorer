@@ -1046,6 +1046,14 @@ msgid "Added"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Always available on this device"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Available on this device"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Conflicted"
 msgstr ""
 
@@ -1062,7 +1070,27 @@ msgid "Modified"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Not synced"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Renamed"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/sharing_panel.rs
+msgid "Shared"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Sync error"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Sync pending"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Syncing"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
@@ -1070,7 +1098,7 @@ msgid "Untracked"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/share_window.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] ""
@@ -1168,6 +1196,10 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/groups.rs
 msgid "No extension"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/groups.rs
+msgid "No status"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/groups.rs
@@ -1288,6 +1320,10 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
 msgid "Original location"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/sorting.rs
+msgid "Status"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/entries.rs
@@ -1762,6 +1798,22 @@ msgstr ""
 
 #: crates/ox-app/src/network/discovery.rs
 msgid "The GVfs network browser is not installed."
+msgstr ""
+
+#: crates/ox-app/src/online_only.rs
+msgid "Available when online"
+msgstr ""
+
+#: crates/ox-app/src/online_only.rs
+msgid "Download and preview"
+msgstr ""
+
+#: crates/ox-app/src/online_only.rs
+msgid "Downloading…"
+msgstr ""
+
+#: crates/ox-app/src/online_only.rs
+msgid "The file is not on this computer."
 msgstr ""
 
 #: crates/ox-app/src/properties.rs
@@ -2999,10 +3051,6 @@ msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
 msgid "Share..."
-msgstr ""
-
-#: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Shared"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -4852,6 +4900,10 @@ msgid "How sizes are counted"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In a folder a sync client such as Nextcloud keeps in full on this computer, without virtual files, the Details view shows the Status column, as in folders of virtual files. Off, as in Windows, only the emblems over the icons show the sync state."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
 msgstr ""
 
@@ -5005,6 +5057,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show previews"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the Status column in folders synced without virtual files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5197,6 +5253,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "sort folder shortcuts symbolic links symlinks folders first above files order windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "sync status column cloud nextcloud opencloud owncloud classic virtual files emblem overlay synced details windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5912,6 +5972,10 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Lists the menu of the sync client that keeps a folder, such as Nextcloud or ownCloud, as a submenu of the Windows 11 right-click menu for the items in that folder, with commands such as Share options and Open in browser. Off, it is only under Show more options."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Near the pointer (default)"
 msgstr ""
 
@@ -5949,6 +6013,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Show more items in the tab menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show the sync client's menu in the context menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6041,6 +6109,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "sort menu folders first more permissions user group owner column titles header details columns extra items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "sync client cloud nextcloud opencloud owncloud share options copy link open in browser activity lock submenu context menu right-click show more options classic windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6802,6 +6874,31 @@ msgstr ""
 msgid "{len} windows have {tabs} tabs open. Close them all and quit?"
 msgstr ""
 
+#: crates/ox-app/src/window/cloud_menu.rs
+msgid "Sync client"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/cloud_status.rs
+msgid "Could not change {names}: the sync app cannot be given this name."
+msgid_plural "Could not change {names}: the sync app cannot be given these names."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/cloud_status.rs
+msgid "Could not change {names}: the sync app could not be reached."
+msgid_plural "Could not change {names}: the sync app could not be reached."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/cloud_status.rs
+msgid "{names} and {count} more"
+msgid_plural "{names} and {count} more"
+msgstr[0] ""
+msgstr[1] ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/colour_tags.rs
 msgid "The colour tag could not be changed. {reason}"
@@ -7263,6 +7360,18 @@ msgstr ""
 msgid "Recent locations cleared."
 msgstr ""
 
+#: crates/ox-app/src/window/context_menu/client_menu.rs
+msgid "The sync client did not answer"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/client_menu.rs
+msgid "The sync client offers nothing here"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/client_menu.rs
+msgid "Waiting for the sync client"
+msgstr ""
+
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "7z File"
 msgstr ""
@@ -7275,12 +7384,20 @@ msgstr ""
 msgid "Additional options"
 msgstr ""
 
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Always keep on this device"
+msgstr ""
+
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_tools.rs
 msgid "Analyse disk usage"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Calculate folder size"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Choose Free up space to keep it online only"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
@@ -7314,6 +7431,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Extract here"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Free up space"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs

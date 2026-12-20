@@ -254,6 +254,9 @@ pub(crate) struct BrowserWindow {
     /// The group heading the heading menu opened on, which its commands
     /// act on (VIEW-022).
     pub(super) menu_heading: RefCell<Option<crate::folder_view::grid::GroupSlot>>,
+    /// The sync client's menu the context menu shows or waits for
+    /// (DEV-018).
+    pub(super) client_menu: RefCell<super::cloud_menu::ClientMenuState>,
     /// The header class of This PC's group whose heading menu opened
     /// last, which its Collapse group and Expand group act on.
     pub(super) this_pc_menu_group: RefCell<Option<String>>,

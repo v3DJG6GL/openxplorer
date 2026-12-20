@@ -63,6 +63,8 @@ mod caller_window;
 mod caption_buttons;
 mod choose_details;
 mod closing;
+mod cloud_menu;
+pub(crate) mod cloud_status;
 mod colour_tags;
 mod column_header_style;
 mod command_bar;

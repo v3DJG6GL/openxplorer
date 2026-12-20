@@ -605,6 +605,18 @@ pub(crate) enum WindowAction {
     /// target ([`ox_core::integration::Phone::target`]): the selected
     /// files to that phone.
     SendToPhone,
+    /// "Always keep on this device" for the selected items in a folder a
+    /// cloud client keeps (DEV-017).
+    KeepOnDevice,
+    /// "Free up space" for the selected items in such a folder.
+    FreeUpSpace,
+    /// The sync client's own submenu, named as the client names it, for
+    /// items in its folders (DEV-018); the row only opens the submenu.
+    SyncClientMenu,
+    /// An item of the sync client's submenu, whose string target names the
+    /// menu and the item (`<menu>:<item>`): sends the item's command back
+    /// to the client for the paths the menu was for.
+    SyncClientCommand,
     /// The item menu's Tags ▸ a colour, whose key is the string target
     /// (`red`): tags every selected item with it, or takes it off when
     /// each one has it already.
@@ -890,6 +902,10 @@ impl WindowAction {
             WindowAction::CreateShortcut => "create-shortcut",
             WindowAction::SendToBluetooth => "send-to-bluetooth",
             WindowAction::SendToPhone => "send-to-phone",
+            WindowAction::KeepOnDevice => "keep-on-device",
+            WindowAction::FreeUpSpace => "free-up-space",
+            WindowAction::SyncClientMenu => "sync-client-menu",
+            WindowAction::SyncClientCommand => "sync-client-command",
             WindowAction::ToggleColourTag => "toggle-colour-tag",
             WindowAction::SearchColourTag => "search-colour-tag",
             WindowAction::OpenWith => "open-with",

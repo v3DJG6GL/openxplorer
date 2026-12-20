@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use ox_core::cloud_files::sync::{CloudStatus, Shown};
 use ox_core::format::{self, DateStyle};
 use ox_core::git::GitStatus;
 use ox_core::search::display_path;
@@ -92,6 +93,7 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
             .map(git_status_text)
             .unwrap_or_default()
             .to_owned(),
+        SortColumn::Status => cloud_status_text(item.cloud_shown()),
     }
 }
 
@@ -132,6 +134,9 @@ pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
             )
         },
         SortColumn::Size => |item| item.folder_size().map(|measured| measured.cell_tooltip()),
+        SortColumn::Status => {
+            |item| Some(cloud_status_text(item.cloud_shown())).filter(|text| !text.is_empty())
+        }
         SortColumn::OriginalLocation => |item| {
             item.entry()
                 .trash_orig_path
@@ -154,6 +159,26 @@ pub(crate) fn git_status_text(status: GitStatus) -> &'static str {
         GitStatus::Modified => gettext_static("Modified"),
         GitStatus::Conflicted => gettext_static("Conflicted"),
     }
+}
+
+/// What the Status column says of an item that shows `status` (its
+/// icon's name), as Windows names `OneDrive`'s states, and "Shared" for an
+/// item shared with or by the user (DEV-017). A failed sync reads "Sync
+/// error", short as the other names, where Windows' tooltip says "There's
+/// a problem syncing this item".
+pub(crate) fn cloud_status_text(shown: Shown) -> String {
+    use ox_core::i18n::gettext_static;
+    let status = shown.status.map(|status| match status {
+        CloudStatus::OnlineOnly => gettext_static(crate::online_only::ONLINE_ONLY),
+        CloudStatus::Local => gettext_static("Available on this device"),
+        CloudStatus::AlwaysLocal => gettext_static("Always available on this device"),
+        CloudStatus::Syncing => gettext_static("Syncing"),
+        CloudStatus::Pending => gettext_static("Sync pending"),
+        CloudStatus::NotSynced => gettext_static("Not synced"),
+        CloudStatus::Error => gettext_static("Sync error"),
+    });
+    let shared = shown.shared.then(|| gettext_static("Shared"));
+    status.into_iter().chain(shared).collect::<Vec<_>>().join(", ")
 }
 
 /// "1 item" or "12 items".

@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::entry::{self, Entry, EntryError, EntryKind};
+use ox_core::entry::{Entry, EntryError, EntryKind};
 use ox_core::integration;
 use ox_core::location::{typed_address, VirtualPlace};
 use ox_core::ops::is_recycle_bin_item;
@@ -173,15 +173,7 @@ pub(super) async fn query_entry(uri: &str) -> Result<Entry, EntryError> {
     crate::test_support::held::wait_while_held(uri).await;
     #[cfg(test)]
     crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(uri)).await;
-    let file = gio::File::for_uri(uri);
-    let info = file
-        .query_info_future(
-            entry::ATTRIBUTES,
-            gio::FileQueryInfoFlags::NONE,
-            glib::Priority::DEFAULT,
-        )
-        .await?;
-    Ok(entry::entry_from_info(&file, &info))
+    crate::online_only::query_entry(&gio::File::for_uri(uri)).await
 }
 
 /// Counts a typed address's lookup as answered once it ends, answered

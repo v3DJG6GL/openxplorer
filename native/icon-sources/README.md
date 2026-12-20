@@ -18,6 +18,13 @@ icon set has. Every other icon is a Fluent file, listed in
 | `downloads-color.svg` | `ox-downloads-20-color.svg` | Downloads in colour, in the same places |
 | `music-color.svg` | `ox-music-20-color.svg` | Music in colour, in the same places |
 | `network-color.svg` | `ox-network-20-color.svg` | Network in colour, in the same places |
+| `cloud-status-online.svg` | `ox-cloud-status-online-16-symbolic.svg` | "Available when online" in a cloud folder's Status column and over icons |
+| `cloud-status-local.svg` | `ox-cloud-status-local-16-symbolic.svg` | "Available on this device", in the same places |
+| `cloud-status-pinned.svg` | `ox-cloud-status-pinned-16-symbolic.svg` | "Always available on this device", in the same places, and the menus' "Always keep on this device" |
+| `cloud-status-syncing.svg` | `ox-cloud-status-syncing-16-symbolic.svg` | "Syncing" and "Sync pending", in the same places |
+| `cloud-status-warning.svg` | `ox-cloud-status-warning-16-symbolic.svg` | "Not synced", in the same places |
+| `cloud-status-error.svg` | `ox-cloud-status-error-16-symbolic.svg` | "Sync error", in the same places |
+| `cloud-status-shared.svg` | `ox-cloud-status-shared-16-symbolic.svg` | "Shared", in the Status column |
 
 The first seven are original icons made for OpenXplorer to match Windows 11 File
 Explorer's command-bar glyphs: Microsoft publishes no Fluent design of
@@ -31,6 +38,15 @@ download, music note or network. They are drawn on Fluent's 20-unit grid
 with Fluent's colour-icon gradients, and the app ships each one unchanged
 (`crates/ox-app/resources/icons/hicolor/scalable/places/`): after changing
 one, copy it there and record its new checksum in `SOURCES.md`.
+
+The seven cloud status drawings (`cloud-status-*.svg`, DEV-017) are
+OpenXplorer's own drawings, not after OneDrive's, for the Status column of a
+folder a cloud client keeps: they carry the meanings Windows 11 gives its status
+icons, with no Microsoft, OneDrive or KDE drawing as their source. The error's
+cross is cut 2 px wide, so it stays clear at 16 px in dark mode too. They are already fills on a 16-unit grid, the coloured
+ones marked with GTK's palette classes, and the app ships each one unchanged
+(`crates/ox-app/resources/icons/hicolor/scalable/emblems/`): after changing one,
+copy it there and record its new checksum in `SOURCES.md`.
 
 These drawings are the form to edit. The first three are rounded
 rectangles; the other four are traced as filled paths, on a 600 by 600
