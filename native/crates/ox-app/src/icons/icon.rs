@@ -17,6 +17,19 @@ use ox_core::places::KnownFolder;
 /// icons saves for the type (so [`Icon::TypeScriptColor20`] is the script
 /// picture, not a `TypeScript` file's).
 ///
+/// Each file-type picture is Fluent's colour page in the type's colours with
+/// a white Fluent glyph, or a zipper drawn for the project, written by
+/// `native/tools/build_file_type_icons.py`. `Type<Kind>` is the family's
+/// picture, which Settings > File icons offers for the kind and formats
+/// without a picture of their own show at every size. A format with one,
+/// `Type<Kind><Format>`, adds its name as a label from 32 pixels up, or at 48
+/// only where the name is too wide for 32; at the sizes it has no design for,
+/// and with "Show format names on file icons" off, the format shows its
+/// family's picture. Design formats differ: each keeps its own colour and
+/// glyph at every size, labelled from 32 pixels up, and
+/// `TypeDesign<Format>Plain` is its 32- and 48-pixel design without the
+/// label, for format names off.
+///
 /// Monochrome glyphs (Fluent's regular and filled styles) are symbolic
 /// icons: GTK paints them in the CSS `color` of their image, so they follow
 /// the theme and the hover and disabled states. Colour art (the `...Color...`
@@ -242,490 +255,317 @@ pub(crate) enum Icon {
     DocumentTextColor32,
     /// `document_text_48_color`: the same at large sizes.
     DocumentTextColor48,
-    /// The colour icon of PDFs without their format name: at small sizes, and at every size with
-    /// format names off at small sizes: Fluent's colour page in the type's colours with text lines,
-    /// written by `native/tools/build_file_type_icons.py`. Their family's picture, which Settings >
-    /// File icons offers for the kind and every format of the family shows where its name is not
-    /// drawn.
+    /// PDFs: text lines without "PDF", at small sizes.
     TypePdfColor20,
     /// The same at medium sizes.
     TypePdfColor32,
     /// The same at large sizes.
     TypePdfColor48,
-    /// The colour icon of PDFs at medium sizes: Fluent's colour page in the type's colours with
-    /// text lines and the label "PDF", written by `native/tools/build_file_type_icons.py`. At small
-    /// sizes, where the label is not drawn, and with format names off, they show their family's
-    /// picture, [`Icon::TypePdfColor20`].
+    /// PDFs with the label "PDF" at medium sizes.
     TypePdfPdfColor32,
     /// The same at large sizes.
     TypePdfPdfColor48,
-    /// The colour icon of word-processing documents without a picture of their own (`.pages`,
-    /// `.abw`, `.wpd`) at small sizes: Fluent's colour page in the type's colours with a paragraph
-    /// mark, written by `native/tools/build_file_type_icons.py`. Their family's picture, which
-    /// Settings > File icons offers for the kind and every format of the family shows where its
-    /// name is not drawn.
+    /// Word-processing documents (and `.pages`, `.abw`, `.wpd`): a paragraph mark, at small sizes.
     TypeWordProcessingColor20,
     /// The same at medium sizes.
     TypeWordProcessingColor32,
     /// The same at large sizes.
     TypeWordProcessingColor48,
-    /// The colour icon of Word's documents at medium sizes: Fluent's colour page in the type's
-    /// colours with a paragraph mark and the label "DOC", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture,
-    /// [`Icon::TypeWordProcessingColor20`].
+    /// Word's documents with the label "DOC" at medium sizes.
     TypeWordProcessingDocColor32,
     /// The same at large sizes.
     TypeWordProcessingDocColor48,
-    /// The colour icon of `OpenDocument` text at medium sizes: Fluent's colour page in the type's
-    /// colours with a paragraph mark and the label "ODT", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture,
-    /// [`Icon::TypeWordProcessingColor20`].
+    /// `OpenDocument` text with the label "ODT" at medium sizes.
     TypeWordProcessingOdtColor32,
     /// The same at large sizes.
     TypeWordProcessingOdtColor48,
-    /// The colour icon of Rich Text Format documents at medium sizes: Fluent's colour page in the
-    /// type's colours with a paragraph mark and the label "RTF", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture,
-    /// [`Icon::TypeWordProcessingColor20`].
+    /// Rich Text Format documents with the label "RTF" at medium sizes.
     TypeWordProcessingRtfColor32,
     /// The same at large sizes.
     TypeWordProcessingRtfColor48,
-    /// The colour icon of spreadsheets without a picture of their own (`.numbers`, `.tsv`) at small
-    /// sizes: Fluent's colour page in the type's colours with a table, written by
-    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
-    /// offers for the kind and every format of the family shows where its name is not drawn.
+    /// Spreadsheets (and `.numbers`, `.tsv`): a table, at small sizes.
     TypeSpreadsheetColor20,
     /// The same at medium sizes.
     TypeSpreadsheetColor32,
     /// The same at large sizes.
     TypeSpreadsheetColor48,
-    /// The colour icon of Excel's spreadsheets at medium sizes: Fluent's colour page in the type's
-    /// colours with a table and the label "XLS", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeSpreadsheetColor20`].
+    /// Excel's spreadsheets with the label "XLS" at medium sizes.
     TypeSpreadsheetXlsColor32,
     /// The same at large sizes.
     TypeSpreadsheetXlsColor48,
-    /// The colour icon of `OpenDocument` spreadsheets at medium sizes: Fluent's colour page in the
-    /// type's colours with a table and the label "ODS", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeSpreadsheetColor20`].
+    /// `OpenDocument` spreadsheets with the label "ODS" at medium sizes.
     TypeSpreadsheetOdsColor32,
     /// The same at large sizes.
     TypeSpreadsheetOdsColor48,
-    /// The colour icon of comma-separated values at medium sizes: Fluent's colour page in the
-    /// type's colours with a table and the label "CSV", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeSpreadsheetColor20`].
+    /// Comma-separated values with the label "CSV" at medium sizes.
     TypeSpreadsheetCsvColor32,
     /// The same at large sizes.
     TypeSpreadsheetCsvColor48,
-    /// The colour icon of presentations without a picture of their own (Keynote) at small sizes:
-    /// Fluent's colour page in the type's colours with a bar chart, written by
-    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
-    /// offers for the kind and every format of the family shows where its name is not drawn.
+    /// Presentations (and Keynote): a bar chart, at small sizes.
     TypePresentationColor20,
     /// The same at medium sizes.
     TypePresentationColor32,
     /// The same at large sizes.
     TypePresentationColor48,
-    /// The colour icon of `PowerPoint`'s presentations at medium sizes: Fluent's colour page in the
-    /// type's colours with a bar chart and the label "PPT", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypePresentationColor20`].
+    /// `PowerPoint`'s presentations with the label "PPT" at medium sizes.
     TypePresentationPptColor32,
     /// The same at large sizes.
     TypePresentationPptColor48,
-    /// The colour icon of `OpenDocument` presentations at medium sizes: Fluent's colour page in the
-    /// type's colours with a bar chart and the label "ODP", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypePresentationColor20`].
+    /// `OpenDocument` presentations with the label "ODP" at medium sizes.
     TypePresentationOdpColor32,
     /// The same at large sizes.
     TypePresentationOdpColor48,
-    /// The colour icon of design files as a family at small sizes: Fluent's colour page in the
-    /// type's colours with a drawn shape, written by `native/tools/build_file_type_icons.py`. The
-    /// picture Settings > File icons offers for the kind.
+    /// Design files: a drawn shape, at small sizes.
     TypeDesignColor20,
     /// The same at medium sizes.
     TypeDesignColor32,
     /// The same at large sizes.
     TypeDesignColor48,
-    /// The colour icon of Photoshop documents at small sizes: Fluent's colour page in the type's
-    /// colours with a picture (and the label "PSD" at medium and large sizes), written by
-    /// `native/tools/build_file_type_icons.py`.
+    /// Photoshop documents: a picture, at small sizes.
     TypeDesignPsdColor20,
     /// The same at medium sizes.
     TypeDesignPsdColor32,
     /// The same at large sizes.
     TypeDesignPsdColor48,
-    /// The colour icon of Photoshop documents at medium sizes with Settings' "Show format names on
-    /// file icons" off: [`Icon::TypeDesignPsdColor32`] without its label, written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
-    /// [`Icon::TypeDesignPsdColor20`] serves, which has none.
+    /// Photoshop documents without "PSD", for format names off, at medium sizes.
     TypeDesignPsdPlainColor32,
     /// The same at large sizes.
     TypeDesignPsdPlainColor48,
-    /// The colour icon of Illustrator drawings at small sizes: Fluent's colour page in the type's
-    /// colours with a pen (and the label "AI" at medium and large sizes), written by
-    /// `native/tools/build_file_type_icons.py`.
+    /// Illustrator drawings: a pen, at small sizes.
     TypeDesignAiColor20,
     /// The same at medium sizes.
     TypeDesignAiColor32,
     /// The same at large sizes.
     TypeDesignAiColor48,
-    /// The colour icon of Illustrator drawings at medium sizes with Settings' "Show format names on
-    /// file icons" off: [`Icon::TypeDesignAiColor32`] without its label, written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
-    /// [`Icon::TypeDesignAiColor20`] serves, which has none.
+    /// Illustrator drawings without "AI", for format names off, at medium sizes.
     TypeDesignAiPlainColor32,
     /// The same at large sizes.
     TypeDesignAiPlainColor48,
-    /// The colour icon of Encapsulated `PostScript` files at small sizes: Fluent's colour page in
-    /// the type's colours with shapes (and the label "EPS" at medium and large sizes), written by
-    /// `native/tools/build_file_type_icons.py`.
+    /// Encapsulated `PostScript` files: shapes, at small sizes.
     TypeDesignEpsColor20,
     /// The same at medium sizes.
     TypeDesignEpsColor32,
     /// The same at large sizes.
     TypeDesignEpsColor48,
-    /// The colour icon of Encapsulated `PostScript` files at medium sizes with Settings' "Show
-    /// format names on file icons" off: [`Icon::TypeDesignEpsColor32`] without its label, written
-    /// by `native/tools/build_file_type_icons.py`. At small sizes the format's own
-    /// [`Icon::TypeDesignEpsColor20`] serves, which has none.
+    /// Encapsulated `PostScript` files without "EPS", for format names off, at medium sizes.
     TypeDesignEpsPlainColor32,
     /// The same at large sizes.
     TypeDesignEpsPlainColor48,
-    /// The colour icon of `InDesign` layouts at small sizes: Fluent's colour page in the type's
-    /// colours with two text columns (and the label "INDD" at medium and large sizes), written by
-    /// `native/tools/build_file_type_icons.py`.
+    /// `InDesign` layouts: two text columns, at small sizes.
     TypeDesignInddColor20,
     /// The same at medium sizes.
     TypeDesignInddColor32,
     /// The same at large sizes.
     TypeDesignInddColor48,
-    /// The colour icon of `InDesign` layouts at medium sizes with Settings' "Show format names on
-    /// file icons" off: [`Icon::TypeDesignInddColor32`] without its label, written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
-    /// [`Icon::TypeDesignInddColor20`] serves, which has none.
+    /// `InDesign` layouts without "INDD", for format names off, at medium sizes.
     TypeDesignInddPlainColor32,
     /// The same at large sizes.
     TypeDesignInddPlainColor48,
-    /// The colour icon of GIMP images at small sizes: Fluent's colour page in the type's colours
-    /// with a paint brush (and the label "XCF" at medium and large sizes), written by
-    /// `native/tools/build_file_type_icons.py`.
+    /// GIMP images: a paint brush, at small sizes.
     TypeDesignXcfColor20,
     /// The same at medium sizes.
     TypeDesignXcfColor32,
     /// The same at large sizes.
     TypeDesignXcfColor48,
-    /// The colour icon of GIMP images at medium sizes with Settings' "Show format names on file
-    /// icons" off: [`Icon::TypeDesignXcfColor32`] without its label, written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
-    /// [`Icon::TypeDesignXcfColor20`] serves, which has none.
+    /// GIMP images without "XCF", for format names off, at medium sizes.
     TypeDesignXcfPlainColor32,
     /// The same at large sizes.
     TypeDesignXcfPlainColor48,
-    /// The colour icon of Krita images at small sizes: Fluent's colour page in the type's colours
-    /// with a palette (and the label "KRA" at medium and large sizes), written by
-    /// `native/tools/build_file_type_icons.py`.
+    /// Krita images: a palette, at small sizes.
     TypeDesignKraColor20,
     /// The same at medium sizes.
     TypeDesignKraColor32,
     /// The same at large sizes.
     TypeDesignKraColor48,
-    /// The colour icon of Krita images at medium sizes with Settings' "Show format names on file
-    /// icons" off: [`Icon::TypeDesignKraColor32`] without its label, written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
-    /// [`Icon::TypeDesignKraColor20`] serves, which has none.
+    /// Krita images without "KRA", for format names off, at medium sizes.
     TypeDesignKraPlainColor32,
     /// The same at large sizes.
     TypeDesignKraPlainColor48,
-    /// The colour icon of `OpenRaster` images at small sizes: Fluent's colour page in the type's
-    /// colours with layers (and the label "ORA" at medium and large sizes), written by
-    /// `native/tools/build_file_type_icons.py`.
+    /// `OpenRaster` images: layers, at small sizes.
     TypeDesignOraColor20,
     /// The same at medium sizes.
     TypeDesignOraColor32,
     /// The same at large sizes.
     TypeDesignOraColor48,
-    /// The colour icon of `OpenRaster` images at medium sizes with Settings' "Show format names on
-    /// file icons" off: [`Icon::TypeDesignOraColor32`] without its label, written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
-    /// [`Icon::TypeDesignOraColor20`] serves, which has none.
+    /// `OpenRaster` images without "ORA", for format names off, at medium sizes.
     TypeDesignOraPlainColor32,
     /// The same at large sizes.
     TypeDesignOraPlainColor48,
-    /// The colour icon of archives without a picture of their own (`.Z`, `.taz`) at small sizes:
-    /// Fluent's colour page in the type's colours with a zipper, written by
-    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
-    /// offers for the kind and every format of the family shows where its name is not drawn.
+    /// Archives (and `.Z`, `.taz`): a zipper, at small sizes.
     TypeArchiveColor20,
     /// The same at medium sizes.
     TypeArchiveColor32,
     /// The same at large sizes.
     TypeArchiveColor48,
-    /// The colour icon of 7z archives at medium sizes: Fluent's colour page in the type's colours
-    /// with a zipper and the label "7Z", written by `native/tools/build_file_type_icons.py`. At
-    /// small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeArchiveColor20`].
+    /// 7z archives with the label "7Z" at medium sizes.
     TypeArchive7zColor32,
     /// The same at large sizes.
     TypeArchive7zColor48,
-    /// The colour icon of RAR archives at medium sizes: Fluent's colour page in the type's colours
-    /// with a zipper and the label "RAR", written by `native/tools/build_file_type_icons.py`. At
-    /// small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeArchiveColor20`].
+    /// RAR archives with the label "RAR" at medium sizes.
     TypeArchiveRarColor32,
     /// The same at large sizes.
     TypeArchiveRarColor48,
-    /// The colour icon of TAR archives at medium sizes: Fluent's colour page in the type's colours
-    /// with a zipper and the label "TAR", written by `native/tools/build_file_type_icons.py`. At
-    /// small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeArchiveColor20`].
+    /// TAR archives with the label "TAR" at medium sizes.
     TypeArchiveTarColor32,
     /// The same at large sizes.
     TypeArchiveTarColor48,
-    /// The colour icon of gzip files, `.tar.gz` ones too at medium sizes: Fluent's colour page in
-    /// the type's colours with a zipper and the label "GZ", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// gzip files, `.tar.gz` ones too, with the label "GZ" at medium sizes.
     TypeArchiveGzColor32,
     /// The same at large sizes.
     TypeArchiveGzColor48,
-    /// The colour icon of `.tgz` archives at medium sizes: Fluent's colour page in the type's
-    /// colours with a zipper and the label "TGZ", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// `.tgz` archives with the label "TGZ" at medium sizes.
     TypeArchiveTgzColor32,
     /// The same at large sizes.
     TypeArchiveTgzColor48,
-    /// The colour icon of bzip2 files, `.tar.bz2` ones too at medium sizes: Fluent's colour page in
-    /// the type's colours with a zipper and the label "BZ2", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// bzip2 files, `.tar.bz2` ones too, with the label "BZ2" at medium sizes.
     TypeArchiveBz2Color32,
     /// The same at large sizes.
     TypeArchiveBz2Color48,
-    /// The colour icon of `.tbz2` archives at medium sizes: Fluent's colour page in the type's
-    /// colours with a zipper and the label "TBZ2", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// `.tbz2` archives with the label "TBZ2" at medium sizes.
     TypeArchiveTbz2Color32,
     /// The same at large sizes.
     TypeArchiveTbz2Color48,
-    /// The colour icon of xz files, `.tar.xz` ones too at medium sizes: Fluent's colour page in the
-    /// type's colours with a zipper and the label "XZ", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// xz files, `.tar.xz` ones too, with the label "XZ" at medium sizes.
     TypeArchiveXzColor32,
     /// The same at large sizes.
     TypeArchiveXzColor48,
-    /// The colour icon of `.txz` archives at medium sizes: Fluent's colour page in the type's
-    /// colours with a zipper and the label "TXZ", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// `.txz` archives with the label "TXZ" at medium sizes.
     TypeArchiveTxzColor32,
     /// The same at large sizes.
     TypeArchiveTxzColor48,
-    /// The colour icon of Zstandard files, `.tar.zst` ones too at medium sizes: Fluent's colour
-    /// page in the type's colours with a zipper and the label "ZST", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// Zstandard files, `.tar.zst` ones too, with the label "ZST" at medium sizes.
     TypeArchiveZstColor32,
     /// The same at large sizes.
     TypeArchiveZstColor48,
-    /// The colour icon of `.tzst` archives at medium sizes: Fluent's colour page in the type's
-    /// colours with a zipper and the label "TZST", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    /// `.tzst` archives with the label "TZST" at medium sizes.
     TypeArchiveTzstColor32,
     /// The same at large sizes.
     TypeArchiveTzstColor48,
-    /// The colour icon of lzip files at medium sizes: Fluent's colour page in the type's colours
-    /// with a zipper and the label "LZ", written by `native/tools/build_file_type_icons.py`. At
-    /// small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeArchiveColor20`].
+    /// lzip files with the label "LZ" at medium sizes.
     TypeArchiveLzColor32,
     /// The same at large sizes.
     TypeArchiveLzColor48,
-    /// The colour icon of LZ4 files at medium sizes: Fluent's colour page in the type's colours
-    /// with a zipper and the label "LZ4", written by `native/tools/build_file_type_icons.py`. At
-    /// small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeArchiveColor20`].
+    /// LZ4 files with the label "LZ4" at medium sizes.
     TypeArchiveLz4Color32,
     /// The same at large sizes.
     TypeArchiveLz4Color48,
-    /// The colour icon of Cabinet files at medium sizes: Fluent's colour page in the type's colours
-    /// with a zipper and the label "CAB", written by `native/tools/build_file_type_icons.py`. At
-    /// small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeArchiveColor20`].
+    /// Cabinet files with the label "CAB" at medium sizes.
     TypeArchiveCabColor32,
     /// The same at large sizes.
     TypeArchiveCabColor48,
-    /// The colour icon of LZMA files at large sizes: Fluent's colour page in the type's colours
-    /// with a zipper and the label "LZMA", written by `native/tools/build_file_type_icons.py`. At
-    /// small and medium sizes, where the label is not drawn, and with format names off, they show
-    /// their family's picture, [`Icon::TypeArchiveColor20`].
+    /// LZMA files with the label "LZMA", at large sizes only.
     TypeArchiveLzmaColor48,
-    /// The colour icon of disc and disk images without a picture of their own (`.qcow2`) at small
-    /// sizes: Fluent's colour page in the type's colours with a disc, written by
-    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
-    /// offers for the kind and every format of the family shows where its name is not drawn.
+    /// Disc and disk images (and `.qcow2`): a disc, at small sizes.
     TypeDiscImageColor20,
     /// The same at medium sizes.
     TypeDiscImageColor32,
     /// The same at large sizes.
     TypeDiscImageColor48,
-    /// The colour icon of ISO disc images at medium sizes: Fluent's colour page in the type's
-    /// colours with a disc and the label "ISO", written by `native/tools/build_file_type_icons.py`.
-    /// At small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    /// ISO disc images with the label "ISO" at medium sizes.
     TypeDiscImageIsoColor32,
     /// The same at large sizes.
     TypeDiscImageIsoColor48,
-    /// The colour icon of raw disk images at medium sizes: Fluent's colour page in the type's
-    /// colours with a disc and the label "IMG", written by `native/tools/build_file_type_icons.py`.
-    /// At small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    /// Raw disk images with the label "IMG" at medium sizes.
     TypeDiscImageImgColor32,
     /// The same at large sizes.
     TypeDiscImageImgColor48,
-    /// The colour icon of virtual hard disks at medium sizes: Fluent's colour page in the type's
-    /// colours with a disc and the label "VHD", written by `native/tools/build_file_type_icons.py`.
-    /// At small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    /// Virtual hard disks with the label "VHD" at medium sizes.
     TypeDiscImageVhdColor32,
     /// The same at large sizes.
     TypeDiscImageVhdColor48,
-    /// The colour icon of `VirtualBox` disk images at medium sizes: Fluent's colour page in the
-    /// type's colours with a disc and the label "VDI", written by
-    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
-    /// with format names off, they show their family's picture, [`Icon::TypeDiscImageColor20`].
+    /// `VirtualBox` disk images with the label "VDI" at medium sizes.
     TypeDiscImageVdiColor32,
     /// The same at large sizes.
     TypeDiscImageVdiColor48,
-    /// The colour icon of Apple disk images at medium sizes: Fluent's colour page in the type's
-    /// colours with a disc and the label "DMG", written by `native/tools/build_file_type_icons.py`.
-    /// At small sizes, where the label is not drawn, and with format names off, they show their
-    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    /// Apple disk images with the label "DMG" at medium sizes.
     TypeDiscImageDmgColor32,
     /// The same at large sizes.
     TypeDiscImageDmgColor48,
-    /// The colour icon of Hyper-V virtual hard disks (VHDX) at large sizes: Fluent's colour page in
-    /// the type's colours with a disc and the label "VHDX", written by
-    /// `native/tools/build_file_type_icons.py`. At small and medium sizes, where the label is not
-    /// drawn, and with format names off, they show their family's picture,
-    /// [`Icon::TypeDiscImageColor20`].
+    /// Hyper-V virtual hard disks with the label "VHDX", at large sizes only.
     TypeDiscImageVhdxColor48,
-    /// The colour icon of `VMware` virtual disks at large sizes: Fluent's colour page in the type's
-    /// colours with a disc and the label "VMDK", written by
-    /// `native/tools/build_file_type_icons.py`. At small and medium sizes, where the label is not
-    /// drawn, and with format names off, they show their family's picture,
-    /// [`Icon::TypeDiscImageColor20`].
+    /// `VMware` virtual disks with the label "VMDK", at large sizes only.
     TypeDiscImageVmdkColor48,
-    /// The colour icon of QEMU disk images (`.qcow`) at large sizes: Fluent's colour page in the
-    /// type's colours with a disc and the label "QCOW", written by
-    /// `native/tools/build_file_type_icons.py`. At small and medium sizes, where the label is not
-    /// drawn, and with format names off, they show their family's picture,
-    /// [`Icon::TypeDiscImageColor20`].
+    /// QEMU disk images (`.qcow`) with the label "QCOW", at large sizes only.
     TypeDiscImageQcowColor48,
-    /// The colour icon of fonts at small sizes: Fluent's colour page in the type's colours with
-    /// "Aa", written by `native/tools/build_file_type_icons.py`.
+    /// Fonts: "Aa", at small sizes.
     TypeFontColor20,
     /// The same at medium sizes.
     TypeFontColor32,
     /// The same at large sizes.
     TypeFontColor48,
-    /// The colour icon of settings and system files at small sizes: Fluent's colour page in the
-    /// type's colours with a gear, written by `native/tools/build_file_type_icons.py`.
+    /// Settings and system files: a gear, at small sizes.
     TypeConfigColor20,
     /// The same at medium sizes.
     TypeConfigColor32,
     /// The same at large sizes.
     TypeConfigColor48,
-    /// The colour icon of certificates and keys at small sizes: Fluent's colour page in the type's
-    /// colours with a certificate, written by `native/tools/build_file_type_icons.py`.
+    /// Certificates and keys: a certificate, at small sizes.
     TypeCertificateColor20,
     /// The same at medium sizes.
     TypeCertificateColor32,
     /// The same at large sizes.
     TypeCertificateColor48,
-    /// The colour icon of shortcuts at small sizes: Fluent's colour page in the type's colours with
-    /// a link, written by `native/tools/build_file_type_icons.py`.
+    /// Shortcuts: a link, at small sizes.
     TypeShortcutColor20,
     /// The same at medium sizes.
     TypeShortcutColor32,
     /// The same at large sizes.
     TypeShortcutColor48,
-    /// The colour icon of programs at small sizes: Fluent's colour page in the type's colours with
-    /// an application window, written by `native/tools/build_file_type_icons.py`.
+    /// Programs: an application window, at small sizes.
     TypeProgramColor20,
     /// The same at medium sizes.
     TypeProgramColor32,
     /// The same at large sizes.
     TypeProgramColor48,
-    /// The colour icon of scripts at small sizes: Fluent's colour page in the type's colours with a
-    /// console window, written by `native/tools/build_file_type_icons.py`.
+    /// Scripts: a console window, at small sizes.
     TypeScriptColor20,
     /// The same at medium sizes.
     TypeScriptColor32,
     /// The same at large sizes.
     TypeScriptColor48,
-    /// The colour icon of web pages and Internet shortcuts at small sizes: Fluent's colour page in
-    /// the type's colours with a globe, written by `native/tools/build_file_type_icons.py`.
+    /// Web pages and Internet shortcuts: a globe, at small sizes.
     TypeWebColor20,
     /// The same at medium sizes.
     TypeWebColor32,
     /// The same at large sizes.
     TypeWebColor48,
-    /// The colour icon of installer packages at small sizes: Fluent's colour page in the type's
-    /// colours with a box, written by `native/tools/build_file_type_icons.py`.
+    /// Installer packages: a box, at small sizes.
     TypePackageColor20,
     /// The same at medium sizes.
     TypePackageColor32,
     /// The same at large sizes.
     TypePackageColor48,
-    /// The colour icon of e-books at small sizes: Fluent's colour page in the type's colours with a
-    /// book, written by `native/tools/build_file_type_icons.py`.
+    /// E-books: a book, at small sizes.
     TypeEbookColor20,
     /// The same at medium sizes.
     TypeEbookColor32,
     /// The same at large sizes.
     TypeEbookColor48,
-    /// The colour icon of calendars at small sizes: Fluent's colour page in the type's colours with
-    /// a calendar, written by `native/tools/build_file_type_icons.py`.
+    /// Calendars: a calendar, at small sizes.
     TypeCalendarColor20,
     /// The same at medium sizes.
     TypeCalendarColor32,
     /// The same at large sizes.
     TypeCalendarColor48,
-    /// The colour icon of contacts at small sizes: Fluent's colour page in the type's colours with
-    /// a contact card, written by `native/tools/build_file_type_icons.py`.
+    /// Contacts: a contact card, at small sizes.
     TypeContactColor20,
     /// The same at medium sizes.
     TypeContactColor32,
     /// The same at large sizes.
     TypeContactColor48,
-    /// The colour icon of e-mail messages and mailboxes at small sizes: Fluent's colour page in the
-    /// type's colours with an envelope, written by `native/tools/build_file_type_icons.py`.
+    /// E-mail messages and mailboxes: an envelope, at small sizes.
     TypeMailColor20,
     /// The same at medium sizes.
     TypeMailColor32,
     /// The same at large sizes.
     TypeMailColor48,
-    /// The colour icon of databases at small sizes: Fluent's colour page in the type's colours with
-    /// a database, written by `native/tools/build_file_type_icons.py`.
+    /// Databases: a database, at small sizes.
     TypeDatabaseColor20,
     /// The same at medium sizes.
     TypeDatabaseColor32,
     /// The same at large sizes.
     TypeDatabaseColor48,
-    /// The colour icon of 3D models at small sizes: Fluent's colour page in the type's colours with
-    /// a cube, written by `native/tools/build_file_type_icons.py`.
+    /// 3D models: a cube, at small sizes.
     Type3dModelColor20,
     /// The same at medium sizes.
     Type3dModelColor32,

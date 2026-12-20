@@ -308,12 +308,10 @@ fn turning_format_names_off_redraws_the_open_folder_at_once() {
             .and_then(|cell| cell.picture_name())
     };
     let show_names = |on: bool| {
-        let update = PreferencesUpdate {
+        test.change_preferences(&PreferencesUpdate {
             format_names_on_icons: Some(on),
             ..PreferencesUpdate::default()
-        };
-        test.context
-            .update_preferences(update, |result| result.expect("saved"));
+        });
     };
     wait_until("the PDF to show its name", || {
         picture_of("Report").as_deref() == Some("ox-type-pdf-pdf-48-color")

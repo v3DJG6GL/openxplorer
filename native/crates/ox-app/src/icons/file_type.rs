@@ -1043,11 +1043,7 @@ impl DesignFormat {
     /// and its larger ones drawn without the label.
     const fn plain_designs(self) -> [Icon; 3] {
         match self {
-            DesignFormat::Other => [
-                Icon::TypeDesignColor20,
-                Icon::TypeDesignColor32,
-                Icon::TypeDesignColor48,
-            ],
+            DesignFormat::Other => FileType::Design(DesignFormat::Other).designs(),
             DesignFormat::Psd => [
                 Icon::TypeDesignPsdColor20,
                 Icon::TypeDesignPsdPlainColor32,

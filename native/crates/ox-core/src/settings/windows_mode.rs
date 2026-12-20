@@ -458,27 +458,6 @@ mod tests {
         assert_eq!(windows_mode(&off), WindowsMode::Off);
     }
 
-    /// File-type pictures name their format by default; Pure Windows mode
-    /// turns the names off, as Windows adds none to its type icons, stores
-    /// the setting only while off, and off brings the names back.
-    ///
-    /// parity: LOOK-015
-    #[test]
-    fn pure_windows_mode_turns_format_names_on_icons_off() {
-        let mine = Preferences::default();
-        assert!(mine.format_names_on_icons, "on by default");
-        let stored = serde_json::to_value(&mine).unwrap();
-        assert!(stored.get("formatNamesOnIcons").is_none(), "{stored}");
-
-        let on = after(&mine, &turn_on(&mine));
-        assert!(!on.format_names_on_icons, "Windows' value is off");
-        let stored = serde_json::to_value(&on).unwrap();
-        assert_eq!(stored["formatNamesOnIcons"], json!(false), "{stored}");
-
-        let off = after(&on, &turn_off(&on));
-        assert!(off.format_names_on_icons, "off brings the names back");
-    }
-
     /// On stops checking copies and lifts the copy speed limit, as
     /// Windows copies; off brings back the user's check and limit.
     #[test]

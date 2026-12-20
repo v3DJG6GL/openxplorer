@@ -360,6 +360,8 @@ const ENDINGS: RowText = RowText {
 /// The Icons group, folded away: what most people never change.
 pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Icons"));
+    // Before the rows' own followers, which draw file-type pictures.
+    page.follow_preferences(follow_format_names);
     for kind in &KINDS {
         group.add_row(&kind_row(page, kind));
         if kind.key == "folder" {
@@ -419,7 +421,6 @@ fn kind_row(page: &SettingsPage, kind: &'static Kind) -> SettingRow {
         #[strong]
         shown,
         move |preferences| {
-            follow_format_names(preferences);
             let chosen = preferences.file_icons.get(kind.key);
             shown.show(chosen.map(String::as_str));
             reset.set_visible(chosen.is_some());
@@ -476,7 +477,6 @@ fn endings_row(page: &SettingsPage) -> SettingRow {
         #[weak]
         entry,
         move |preferences| {
-            follow_format_names(preferences);
             show_endings(&page, &lines, preferences);
             // An ending just given an icon has its own line now.
             if file_name_ending(&entry.text())

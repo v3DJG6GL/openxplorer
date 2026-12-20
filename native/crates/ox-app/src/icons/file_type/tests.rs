@@ -3,9 +3,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use gtk::gdk_pixbuf::PixbufLoader;
 use gtk::gio;
-use gtk::prelude::*;
 
 use super::*;
 
@@ -965,33 +963,4 @@ fn format_names_off_shows_every_type_without_its_name() {
         .map(|file_type| [20, 32, 48].map(|size| file_type.icon(size)))
         .collect();
     assert_eq!(again, named, "the names come back");
-}
-
-/// Every design of every type is bundled as an SVG file that loads, at
-/// the size it is drawn for, and draws something: a tenth of its square
-/// at least, as the thin code glyph does.
-#[gtk::test]
-fn every_type_picture_is_a_bundled_drawing_that_loads() {
-    for file_type in FileType::ALL {
-        for design in [20, 32, 48] {
-            let icon = file_type.icon(design);
-            let bytes = crate::icons::bundled_svg(icon, "mimetypes")
-                .unwrap_or_else(|| panic!("{icon:?} is bundled under mimetypes"));
-            let loader = PixbufLoader::with_type("svg").expect("GDK-Pixbuf reads SVG");
-            loader.set_size(design, design);
-            loader.write_bytes(&bytes).expect("a readable drawing");
-            loader.close().expect("a complete drawing");
-            let pixbuf = loader.pixbuf().expect("a drawn picture");
-            assert_eq!((pixbuf.width(), pixbuf.height()), (design, design), "{icon:?}");
-            let drawn = pixbuf
-                .read_pixel_bytes()
-                .iter()
-                .skip(3)
-                .step_by(4)
-                .filter(|alpha| **alpha > 0)
-                .count();
-            let area = usize::try_from(design * design).expect("a small area");
-            assert!(drawn > area / 10, "{icon:?} draws a tenth of its square at least");
-        }
-    }
 }

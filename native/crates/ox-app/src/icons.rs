@@ -56,7 +56,7 @@ pub(crate) use art::{Art, Connection, Medium, Storage};
 pub(crate) use art_image::ArtImage;
 pub(crate) use emblem::{follow_lock_emblems, Emblems};
 pub(crate) use file_type::{
-    follow_format_names, ArchiveFormat, DesignFormat, DiscFormat, FileType, SheetFormat, SlideFormat,
+    follow_format_names, is_zip, ArchiveFormat, DesignFormat, DiscFormat, FileType, SheetFormat, SlideFormat,
     TextFormat,
 };
 pub(crate) use icon::Icon;
@@ -91,35 +91,16 @@ pub(crate) fn set_high_contrast(high_contrast: bool) {
 /// If the bundle compiled into the binary cannot be registered, which only
 /// a corrupt build causes.
 pub(crate) fn register(display: &gdk::Display) {
-    register_bundle();
-    let theme = gtk::IconTheme::for_display(display);
-    let is_added = theme.resource_path().iter().any(|path| path == RESOURCE_PATH);
-    if !is_added {
-        theme.add_resource_path(RESOURCE_PATH);
-    }
-}
-
-/// Registers the icon bundle compiled into the binary with GIO, once.
-///
-/// # Panics
-///
-/// If the bundle cannot be registered, which only a corrupt build causes.
-fn register_bundle() {
     static REGISTER_BUNDLE: Once = Once::new();
     REGISTER_BUNDLE.call_once(|| {
         gio::resources_register_include!("icons.gresource")
             .expect("build.rs compiles a valid icon bundle into the binary");
     });
-}
-
-/// The bytes of the bundled icon `icon`, as GIO's resources hold them, for
-/// the tests that read the drawings themselves; `None` when it is not
-/// bundled under `context`.
-#[cfg(test)]
-pub(crate) fn bundled_svg(icon: Icon, context: &str) -> Option<glib::Bytes> {
-    register_bundle();
-    let path = format!("{RESOURCE_PATH}/scalable/{context}/{}.svg", icon.name());
-    gio::resources_lookup_data(&path, gio::ResourceLookupFlags::NONE).ok()
+    let theme = gtk::IconTheme::for_display(display);
+    let is_added = theme.resource_path().iter().any(|path| path == RESOURCE_PATH);
+    if !is_added {
+        theme.add_resource_path(RESOURCE_PATH);
+    }
 }
 
 /// A new image of `icon` at `size` logical pixels, centred in its
