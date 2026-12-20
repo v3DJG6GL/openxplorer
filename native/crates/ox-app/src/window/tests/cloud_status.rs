@@ -23,32 +23,32 @@ use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{descendants, settle, wait_until, Fixture, TestWindow};
 
 /// The registration's owner, a fictional client.
-const OWNER: &str = "ExampleCloud:00000000-0000-4000-8000-000000000042";
+pub(super) const OWNER: &str = "ExampleCloud:00000000-0000-4000-8000-000000000042";
 
 /// A decomposed name (an e and a combining acute accent), which the
 /// client would compose before reading it.
-const DECOMPOSED: &str = "Cafe\u{301}.txt";
+pub(super) const DECOMPOSED: &str = "Cafe\u{301}.txt";
 
 /// A cloud folder: its fixture, the mount pretended on its real folder
 /// "Real cloud", and "Cloud", a link to it, which the tests open.
-struct CloudFixture {
-    fixture: Fixture,
+pub(super) struct CloudFixture {
+    pub(super) fixture: Fixture,
     _mount: PretendedMount,
 }
 
 impl CloudFixture {
     /// The real folder.
-    fn real(&self) -> PathBuf {
+    pub(super) fn real(&self) -> PathBuf {
         std::fs::canonicalize(self.fixture.path("Real cloud")).expect("a real path")
     }
 
     /// The real path of the item `name` in it.
-    fn real_of(&self, name: &str) -> PathBuf {
+    pub(super) fn real_of(&self, name: &str) -> PathBuf {
         self.real().join(name)
     }
 
     /// The location of the folder through its link, or of `name` in it.
-    fn uri(&self, name: Option<&str>) -> String {
+    pub(super) fn uri(&self, name: Option<&str>) -> String {
         let link = self.fixture.path("Cloud");
         ox_core::location::file_uri(&name.map_or(link.clone(), |name| link.join(name)))
     }
@@ -60,7 +60,7 @@ impl CloudFixture {
 /// and "Reports" not chosen, "Kept" kept here always with "Inside.txt",
 /// which inherits that, and a file with a decomposed name. `None` where
 /// the temporary folder keeps no user attributes.
-fn cloud_fixture() -> Option<CloudFixture> {
+pub(super) fn cloud_fixture() -> Option<CloudFixture> {
     let fixture = Fixture::empty();
     if !cloud_files::keeps_user_attributes_for_tests(fixture.root()) {
         return None;

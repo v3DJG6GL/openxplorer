@@ -53,6 +53,7 @@
 //! begins does not count ([`MenuPopover::pointer_is_on_it`]).
 
 mod height;
+mod in_place;
 #[cfg(test)]
 mod inspection;
 #[cfg(test)]
@@ -242,6 +243,9 @@ mod imp {
         /// What a kept menu does once it has closed, for its current
         /// opening only ([`super::MenuPopover::after_close`]).
         pub(super) after_close: RefCell<AfterClose>,
+        /// What runs once the submenu open beside a row closes
+        /// ([`super::MenuPopover::after_submenu_closes`]).
+        pub(super) after_submenu_closes: RefCell<AfterClose>,
     }
 
     /// What a kept menu runs as it closes.
@@ -1653,6 +1657,7 @@ impl MenuPopover {
                 row.grab_focus();
             }
         }
+        self.run_after_submenu_closes();
     }
 
     /// Whether GTK laid this submenu's popup out smaller than the submenu

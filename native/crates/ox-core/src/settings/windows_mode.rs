@@ -134,6 +134,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("moreTabMenuItems", more_tab_menu_items, false, "Show more items in the tab menu"),
     like_windows!("ownMenuCommands", own_menu_commands, false, "Show OpenXplorer's own commands in menus"),
     like_windows!("linuxFileManagerCommands", linux_file_manager_commands, false, "Commands from other Linux file managers"),
+    like_windows!("syncClientMenu", sync_client_menu, false, "Show the sync client's menu in the context menu"),
     like_windows!("selectMatchingInMoreMenu", select_matching_in_more_menu, false, "Show Select items matching… in the … menu"),
     like_windows!("diskUsageAnalyzer", disk_usage_analyzer, false, "Show Analyze disk usage in menus"),
     like_windows!("confirmFinishedActions", confirm_finished_actions, false, "Confirm finished actions with a short message"),

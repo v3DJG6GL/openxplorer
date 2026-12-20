@@ -5960,6 +5960,10 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Lists the menu of the sync client that keeps a folder, such as Nextcloud or ownCloud, as a submenu of the Windows 11 right-click menu for the items in that folder, with commands such as Share options and Open in browser. Off, it is only under Show more options."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Near the pointer (default)"
 msgstr ""
 
@@ -5997,6 +6001,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Show more items in the tab menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show the sync client's menu in the context menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6089,6 +6097,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "sort menu folders first more permissions user group owner column titles header details columns extra items windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "sync client cloud nextcloud opencloud owncloud share options copy link open in browser activity lock submenu context menu right-click show more options classic windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6850,6 +6862,10 @@ msgstr ""
 msgid "{len} windows have {tabs} tabs open. Close them all and quit?"
 msgstr ""
 
+#: crates/ox-app/src/window/cloud_menu.rs
+msgid "Sync client"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/cloud_status.rs
 msgid "Could not change {names}: the sync app cannot be given this name."
@@ -7330,6 +7346,18 @@ msgstr ""
 
 #: crates/ox-app/src/window/context_menu.rs
 msgid "Recent locations cleared."
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/client_menu.rs
+msgid "The sync client did not answer"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/client_menu.rs
+msgid "The sync client offers nothing here"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/client_menu.rs
+msgid "Waiting for the sync client"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs

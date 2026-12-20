@@ -336,6 +336,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show more items in the Sort and column menus",
         // New folder with selection and Add action… (OPS-052, CMD-024).
         "Commands from other Linux file managers",
+        // The sync client's own menu in the Windows 11 menu, off in Pure
+        // Windows mode (DEV-018).
+        "Show the sync client's menu in the context menu",
         // Menus that slide and fade in, off as in Windows 11 (LOOK-019).
         "Animate menus when they open",
         // Checked copies and the copy speed limit, which Windows lacks.

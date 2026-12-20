@@ -157,7 +157,7 @@ impl CloudFolder {
     }
 
     /// The real path of `item`.
-    fn item_real_path(&self, item: &FileItem) -> Option<PathBuf> {
+    pub(super) fn item_real_path(&self, item: &FileItem) -> Option<PathBuf> {
         self.real_path(&item_path(item)?)
     }
 }
@@ -602,7 +602,7 @@ impl BrowserWindow {
 
     /// The active tab's cloud folder and the socket of its connected
     /// client, if it has both.
-    fn active_cloud_client(&self) -> Option<(Rc<CloudFolder>, PathBuf)> {
+    pub(super) fn active_cloud_client(&self) -> Option<(Rc<CloudFolder>, PathBuf)> {
         let folder = {
             let session = self.imp().session.borrow();
             let tab = session.active()?;

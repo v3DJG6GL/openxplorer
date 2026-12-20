@@ -22,6 +22,7 @@
 //!
 //! Asking the file system blocks: run it off the main thread.
 
+pub mod client_menu;
 mod msgpack;
 pub mod socket;
 pub mod sync;

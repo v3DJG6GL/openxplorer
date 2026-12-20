@@ -98,6 +98,11 @@ impl MenuPopover {
             .unwrap_or_else(|| panic!("the menu has a {label} row"))
     }
 
+    /// Each row's access key in a legacy menu, by item index, for tests.
+    pub(crate) fn access_key_letters(&self) -> Vec<Option<char>> {
+        self.imp().access_keys.borrow().clone()
+    }
+
     /// Why the row labelled `label` is disabled, which its accessible
     /// description tells screen readers, for tests. GTK cannot read an
     /// accessible description back, so this asks the menu for the reason

@@ -17,6 +17,7 @@
 //! menu's "New…" open their menus at the same point. What the menus list
 //! is in [`entries`].
 
+pub(super) mod client_menu;
 mod entries;
 
 use gtk::prelude::*;
@@ -246,6 +247,9 @@ impl BrowserWindow {
             );
         }
         add_extras(&mut menu.entries, extras);
+        // The sync client's own submenu (DEV-018): the menu may wait a
+        // moment for the client's answer before it shows.
+        let waits_for_client = self.add_client_menu(&mut menu.entries, &popover, style);
         let windows_10 = style == MenuStyle::Classic && self.menus_look_like_windows_10();
         if windows_10 {
             menu.entries = windows_10_look(menu.entries);
@@ -257,7 +261,9 @@ impl BrowserWindow {
         popover.set_entries(menu.entries);
         popover.set_style_and_strip(style, menu.strip);
         popover.set_pointing_to(Some(point));
-        popover.popup();
+        if !waits_for_client {
+            popover.popup();
+        }
     }
 
     /// What the menu lists for the selection now.

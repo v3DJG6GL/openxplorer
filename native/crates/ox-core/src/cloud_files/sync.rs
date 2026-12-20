@@ -36,6 +36,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::client_menu::{self, OfferedItem};
 use super::msgpack::{self, Value};
 use super::{Availability, CloudState, Pin};
 
@@ -129,7 +130,22 @@ pub enum Message {
     Status(Reported, PathBuf),
     /// The folder's sync ended.
     UpdateView(PathBuf),
-    /// Anything else: strings, menu items, a version.
+    /// The client's name for its submenu (`STRING:CONTEXT_MENU_TITLE:…`,
+    /// DEV-018), cleaned.
+    MenuTitle(String),
+    /// The answer to a menu question begins (`GET_MENU_ITEMS:BEGIN`).
+    MenuBegin,
+    /// An item of the menu being answered (`MENU_ITEM:…`).
+    MenuItem(OfferedItem),
+    /// The answer to a menu question ends (`GET_MENU_ITEMS:END`).
+    MenuEnd,
+    /// The version of the socket protocol the client speaks
+    /// (`VERSION:<client>:<major>.<minor>`, DEV-018).
+    Version(u32, u32),
+    /// The client could not do what it was asked (`ERROR:…`), such as a
+    /// question it does not know: the answer to the oldest one.
+    Error,
+    /// Anything else: other strings, an item that cannot be offered.
     Other,
 }
 
@@ -155,6 +171,18 @@ impl Message {
             "STATUS" => rest
                 .split_once(':')
                 .and_then(|(status, path)| Some(Self::Status(Reported::parse(status)?, absolute(path)?))),
+            "STRING" => client_menu::parse_title(rest).map(Self::MenuTitle),
+            "GET_MENU_ITEMS" => match rest {
+                "BEGIN" => Some(Self::MenuBegin),
+                "END" => Some(Self::MenuEnd),
+                _ => None,
+            },
+            "MENU_ITEM" => OfferedItem::parse(rest).map(Self::MenuItem),
+            "VERSION" => rest.rsplit_once(':').and_then(|(_, protocol)| {
+                let (major, minor) = protocol.split_once('.')?;
+                Some(Self::Version(major.parse().ok()?, minor.parse().ok()?))
+            }),
+            "ERROR" => Some(Self::Error),
             _ => None,
         };
         message.unwrap_or(Self::Other)
@@ -504,13 +532,44 @@ mod tests {
             "REGISTER_PATH:",
             "GET_STRINGS:BEGIN",
             "STRING:SHARE_MENU_TITLE:Share…",
-            "VERSION:1.0.0:1.1",
+            "GET_MENU_ITEMS:SOMETHING",
+            "MENU_ITEM:SHARE::",
+            "VERSION:1.1",
+            "VERSION:3.0.0:one.1",
             "",
         ] {
             assert_eq!(Message::parse(line), Message::Other, "{line:?}");
         }
         let too_long = format!("STATUS:OK:/{}", "a".repeat(MAX_PATH_BYTES));
         assert_eq!(Message::parse(&too_long), Message::Other, "a path over 4 KiB");
+    }
+
+    /// A client's name and its answer to a menu question read as their
+    /// messages (DEV-018), their texts cleaned.
+    ///
+    /// parity: DEV-018
+    #[test]
+    fn a_clients_menu_lines_read_as_their_messages() {
+        assert_eq!(
+            Message::parse("STRING:CONTEXT_MENU_TITLE:ExampleCloud\n"),
+            Message::MenuTitle("ExampleCloud".into())
+        );
+        assert_eq!(Message::parse("GET_MENU_ITEMS:BEGIN\n"), Message::MenuBegin);
+        assert_eq!(Message::parse("GET_MENU_ITEMS:END"), Message::MenuEnd);
+        assert_eq!(
+            Message::parse("MENU_ITEM:OPEN_PRIVATE_LINK:d:Open\u{7} in browser\r\n"),
+            Message::MenuItem(OfferedItem {
+                command: "OPEN_PRIVATE_LINK".into(),
+                enabled: false,
+                text: "Open in browser".into()
+            })
+        );
+        assert_eq!(Message::parse("VERSION:3.13.0git:1.1\n"), Message::Version(1, 1));
+        assert_eq!(Message::parse("VERSION:2.6.0:1.0"), Message::Version(1, 0));
+        assert_eq!(
+            Message::parse("ERROR:Function GET_MENU_ITEMS not found"),
+            Message::Error
+        );
     }
 
     /// Commands carry their paths parted by the record separator and end
