@@ -3507,8 +3507,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Dosya listesinde ve gezinti bölmesinde üzerine gelme ve seçim, Windows 11'de olduğu gibi vurgu renginiz ne olursa olsun Windows'un renklerini korur. Kapalı: vurgu renginiz bunları renklendirir."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "Ayrıntılar görünümünün sıralanan sütunu nasıl işaretleyeceği. OpenXplorer başlığın sonuna bir ok koyar ve Ad artan dışındaki sıralamaları renklendirir; Windows ise Windows 11'deki gibi başlığın üzerinde yalnızca küçük gri bir ok gösterir."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "Ayrıntılar görünümünün sıralanan sütunu nasıl işaretleyeceği. OpenXplorer başlığın sonuna bir ok koyar ve Ad artan dışındaki sıralamaları renklendirir; Windows ise Windows 11'deki gibi başlığın üzerinde yalnızca küçük gri bir ok gösterir. OpenXplorer varsayılandır."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3577,10 +3577,6 @@ msgstr "Kapalı: OpenXplorer'ın kendi simgeleri"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "Açık, ancak henüz dosya seçilmedi"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (varsayılan)"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3906,12 +3902,12 @@ msgid "In a pop-up window"
 msgstr "Açılır pencerede"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "Klasör gibi (varsayılan)"
+msgid "Like a folder"
+msgstr "Klasör gibi"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "“Klasör gibi”, Windows Gezgini'nin yaptığı gibi ZIP dosyasını sekmede açar: adres çubuğu, Geri ve Yukarı ile göz atın, dosyaları kopyalayın veya sürükleyerek dışarı çıkarın ve çubuktan Tümünü ayıkla'yı kullanın. “Açılır pencerede” onu sekmenin üzerinde gösterir."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "“Klasör gibi”, Windows Gezgini'nin yaptığı gibi ZIP dosyasını sekmede açar: adres çubuğu, Geri ve Yukarı ile göz atın, dosyaları kopyalayın veya sürükleyerek dışarı çıkarın ve çubuktan Tümünü ayıkla'yı kullanın. “Açılır pencerede” onu sekmenin üzerinde gösterir. “Klasör gibi” varsayılandır."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"

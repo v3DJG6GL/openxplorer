@@ -16,6 +16,7 @@ use ox_core::settings::{ContextMenu, Settings, Theme};
 use super::category_row::CategoryRow;
 use super::choice_list::ChoiceList;
 use super::pages::{Category, SettingsView, Subpage};
+use super::radio_cards::RadioCards;
 use super::row::SettingRow;
 use super::section::SettingsSection;
 use super::status_card::StatusCard;
@@ -30,6 +31,7 @@ mod indexing;
 mod moved_from_more;
 mod passwordless;
 mod redesign;
+mod segments;
 mod window_decorations;
 mod windows_mode;
 
@@ -141,17 +143,58 @@ impl SettingsTest {
     }
 }
 
-/// The drop-down a row shows.
-fn choices_of(row: &SettingRow) -> ChoiceList {
-    let button = row
-        .controls()
-        .into_iter()
-        .next()
-        .and_downcast::<gtk::MenuButton>();
-    button
+/// The options a row offers: a drop-down's list, or segments, which
+/// tests drive alike.
+#[derive(Debug)]
+enum RowChoices {
+    DropDown(ChoiceList),
+    Segments(RadioCards),
+}
+
+impl RowChoices {
+    fn options(&self) -> Vec<String> {
+        match self {
+            Self::DropDown(list) => list.options(),
+            Self::Segments(segments) => segments.options(),
+        }
+    }
+
+    fn chosen_label(&self) -> String {
+        match self {
+            Self::DropDown(list) => list.chosen_label(),
+            Self::Segments(segments) => segments.chosen_label(),
+        }
+    }
+
+    /// Chooses the option labelled `label` as a click does.
+    fn choose_labelled(&self, label: &str) {
+        match self {
+            Self::DropDown(list) => list.choose_labelled(label),
+            Self::Segments(segments) => segments.choose_labelled(label),
+        }
+    }
+}
+
+/// The drop-down or the segments a row shows.
+fn choices_of(row: &SettingRow) -> RowChoices {
+    let control = row.controls().into_iter().next().expect("the row has a control");
+    if let Some(segments) = control.downcast_ref::<RadioCards>() {
+        return RowChoices::Segments(segments.clone());
+    }
+    let button = control.downcast::<gtk::MenuButton>().ok();
+    let list = button
         .and_then(|button| button.popover())
         .and_downcast::<ChoiceList>()
-        .expect("the row shows a drop-down")
+        .expect("the row shows a drop-down or segments");
+    RowChoices::DropDown(list)
+}
+
+/// The segments a row shows.
+fn segments_of(row: &SettingRow) -> RadioCards {
+    match choices_of(row) {
+        RowChoices::Segments(segments) => segments,
+        RowChoices::DropDown(_) => panic!("{} shows a drop-down, not segments", row.text().title),
+    }
 }
 
 /// The switch a row shows.
@@ -529,7 +572,12 @@ fn enter_in_the_search_jumps_to_the_first_match() {
     let row = settings.row("Check network and unwatched folders every");
     assert!(row.has_css_class("jump-target"));
     let focus = GtkWindowExt::focus(&settings.test.window).expect("a control has focus");
-    assert!(focus.is_ancestor(&row), "the row's drop-down has keyboard focus");
+    let chosen = segments_of(&row).segment_labelled("1 minute");
+    assert_eq!(
+        focus,
+        chosen.upcast::<gtk::Widget>(),
+        "the chosen segment has keyboard focus"
+    );
 }
 
 /// parity: SET-019, SET-004

@@ -92,3 +92,6 @@ window.ox .settings switch { border-color: @ox_text; }
 .landing .capacity > trough { background-color: @ox_bg; border-color: @ox_text; }
 .landing .capacity > trough > progress { background-color: @ox_accent; }
 .landing .capacity.full > trough > progress { background-color: @ox_critical_fill; }
+/* The chosen segment of Settings' segments is ringed in the text colour,
+   as a selected item is. */
+.settings checkbutton.segment:checked { border-color: @ox_text; }

@@ -3556,8 +3556,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "无论你的强调色是什么，文件列表和导航窗格中的悬停与选中都保持 Windows 的颜色，与 Windows 11 相同。关闭时，会使用你的强调色着色。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "详细信息视图标记排序列的方式。OpenXplorer 会在列标题后加箭头并为“名称”升序以外的排序着色；Windows 仅在标题上方显示小灰箭头，与 Windows 11 相同。"
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "详细信息视图标记排序列的方式。OpenXplorer 会在列标题后加箭头并为“名称”升序以外的排序着色；Windows 仅在标题上方显示小灰箭头，与 Windows 11 相同。默认为 OpenXplorer。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3626,10 +3626,6 @@ msgstr "关闭：使用 OpenXplorer 自己的图标"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "已开启，但尚未选择文件"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer（默认）"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3955,12 +3951,12 @@ msgid "In a pop-up window"
 msgstr "在弹出窗口中"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "像文件夹一样（默认）"
+msgid "Like a folder"
+msgstr "像文件夹一样"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "“像文件夹一样”会在标签页中打开 ZIP，就像 Windows 资源管理器那样：用地址栏、后退和向上浏览，把文件复制或拖出，并从命令栏执行“全部解压”。“在弹出窗口中”则把它显示在标签页之上。"
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "“像文件夹一样”会在标签页中打开 ZIP，就像 Windows 资源管理器那样：用地址栏、后退和向上浏览，把文件复制或拖出，并从命令栏执行“全部解压”。“在弹出窗口中”则把它显示在标签页之上。默认为“像文件夹一样”。"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"

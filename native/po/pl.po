@@ -3421,8 +3421,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Wskazywanie i zaznaczenie na liście plików i w okienku nawigacji zachowują kolory systemu Windows niezależnie od koloru akcentu, jak w systemie Windows 11. Wyłączone: kolor akcentu je zabarwia."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "Sposób oznaczania posortowanej kolumny w widoku Szczegóły. OpenXplorer umieszcza strzałkę po jej tytule i koloruje sortowanie inne niż Nazwa rosnąco; Windows pokazuje tylko małą szarą strzałkę nad tytułem, tak jak Windows 11."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "Sposób oznaczania posortowanej kolumny w widoku Szczegóły. OpenXplorer umieszcza strzałkę po jej tytule i koloruje sortowanie inne niż Nazwa rosnąco; Windows pokazuje tylko małą szarą strzałkę nad tytułem, tak jak Windows 11. OpenXplorer to ustawienie domyślne."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3491,10 +3491,6 @@ msgstr "Wyłączone: własne ikony OpenXplorer"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "Włączone, ale nie wybrano jeszcze pliku"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (domyślny)"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "OpenXplorer cannot read it ({reason}), so its own glyphs are shown"
@@ -3813,12 +3809,12 @@ msgid "In a pop-up window"
 msgstr "W wyskakującym oknie"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "Jak folder (domyślnie)"
+msgid "Like a folder"
+msgstr "Jak folder"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "Jak folder otwiera plik ZIP na karcie, tak jak Eksplorator Windows: przeglądaj go za pomocą paska adresu oraz przycisków Wstecz i W górę, kopiuj lub przeciągaj z niego pliki i używaj polecenia Wyodrębnij wszystkie z paska. W wyskakującym oknie pokazuje go nad kartą."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "Jak folder otwiera plik ZIP na karcie, tak jak Eksplorator Windows: przeglądaj go za pomocą paska adresu oraz przycisków Wstecz i W górę, kopiuj lub przeciągaj z niego pliki i używaj polecenia Wyodrębnij wszystkie z paska. W wyskakującym oknie pokazuje go nad kartą. Jak folder to ustawienie domyślne."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"

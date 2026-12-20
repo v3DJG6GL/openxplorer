@@ -3518,8 +3518,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Наведення та виділення в списку файлів і в області переходів зберігають кольори Windows незалежно від вашого кольору акценту, як у Windows 11. Вимкнуто: їх підфарбовує ваш колір акценту."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "Як подання «Таблиця» позначає стовпець сортування. OpenXplorer ставить стрілку після його назви й виділяє кольором сортування, відмінне від сортування за іменем за зростанням; Windows показує лише маленьку сіру стрілку над назвою, як у Windows 11."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "Як подання «Таблиця» позначає стовпець сортування. OpenXplorer ставить стрілку після його назви й виділяє кольором сортування, відмінне від сортування за іменем за зростанням; Windows показує лише маленьку сіру стрілку над назвою, як у Windows 11. OpenXplorer — варіант за замовчуванням."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3588,10 +3588,6 @@ msgstr "Вимкнуто: власні значки OpenXplorer"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "Увімкнуто, але файл ще не вибрано"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (стандартно)"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3917,12 +3913,12 @@ msgid "In a pop-up window"
 msgstr "У спливному вікні"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "Як папка (стандартно)"
+msgid "Like a folder"
+msgstr "Як папка"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "«Як папка» відкриває ZIP-файл у вкладці, як це робить Провідник Windows: переглядайте його за допомогою рядка адреси, кнопок «Назад» і «Вгору», копіюйте або перетягуйте з нього файли та видобувайте все з панелі. «У спливному вікні» показує його поверх вкладки."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "«Як папка» відкриває ZIP-файл у вкладці, як це робить Провідник Windows: переглядайте його за допомогою рядка адреси, кнопок «Назад» і «Вгору», копіюйте або перетягуйте з нього файли та видобувайте все з панелі. «У спливному вікні» показує його поверх вкладки. «Як папка» — варіант за замовчуванням."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"

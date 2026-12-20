@@ -137,6 +137,11 @@ and does not "improve" them away.
      treats a preview the user can make taller or shorter as common-sense
      quality of life, not a difference to switch off (the owner's decision,
      2026-12-08). Until it is moved the preview is as tall as Windows' is.
+   - Pure Windows mode leaves the Settings page's controls as they are, such
+     as the segments that show a row's two to four short options, with no
+     setting: Windows 11 File Explorer has no such page to copy (the owner's
+     decision, 2026-12-20). Dialogs that copy Windows, such as Folder
+     Options, keep Windows' radio buttons and drop-downs.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

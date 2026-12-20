@@ -1701,7 +1701,7 @@ msgstr ""
 msgid "Not set"
 msgstr ""
 
-#: crates/ox-app/resources/ui/window.ui crates/ox-app/src/integration/status.rs crates/ox-app/src/window/activation.rs crates/ox-app/src/window/mounting.rs crates/ox-app/src/window/title_bar.rs packaging/data/io.winspace.Development.desktop packaging/data/io.winspace.Development.metainfo.xml
+#: crates/ox-app/resources/ui/window.ui crates/ox-app/src/integration/status.rs crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/activation.rs crates/ox-app/src/window/mounting.rs crates/ox-app/src/window/title_bar.rs packaging/data/io.winspace.Development.desktop packaging/data/io.winspace.Development.metainfo.xml
 msgid "OpenXplorer"
 msgstr ""
 
@@ -3573,7 +3573,7 @@ msgid "How much space surrounds items in icon views. Windows keeps Windows 11's 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3646,10 +3646,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -3988,11 +3984,11 @@ msgid "In a pop-up window"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
+msgid "Like a folder"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs

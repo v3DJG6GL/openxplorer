@@ -3496,8 +3496,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Windows 11과 마찬가지로 파일 목록과 탐색 창에서 마우스를 올리거나 선택할 때 강조 색과 관계없이 Windows의 색을 유지합니다. 끄면 강조 색으로 표시됩니다."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "자세히 보기에서 정렬된 열을 표시하는 방법입니다. OpenXplorer는 열 제목 뒤에 화살표를 넣고 이름 오름차순 이외의 정렬을 색으로 표시합니다. Windows는 Windows 11과 마찬가지로 제목 위에 작은 회색 화살표만 표시합니다."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "자세히 보기에서 정렬된 열을 표시하는 방법입니다. OpenXplorer는 열 제목 뒤에 화살표를 넣고 이름 오름차순 이외의 정렬을 색으로 표시합니다. Windows는 Windows 11과 마찬가지로 제목 위에 작은 회색 화살표만 표시합니다. 기본값은 OpenXplorer입니다."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3566,10 +3566,6 @@ msgstr "끄기: OpenXplorer 자체 아이콘"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "켜져 있지만 아직 파일을 선택하지 않음"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer(기본값)"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3895,12 +3891,12 @@ msgid "In a pop-up window"
 msgstr "팝업 창에서"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "폴더처럼(기본값)"
+msgid "Like a folder"
+msgstr "폴더처럼"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "폴더처럼을 선택하면 Windows 탐색기와 마찬가지로 ZIP 파일이 탭에서 열립니다. 주소 표시줄, 뒤로 및 위로로 찾아보고, 파일을 복사하거나 끌어서 꺼내고, 표시줄에서 모두 압축 풀기를 사용할 수 있습니다. 팝업 창에서를 선택하면 탭 위에 표시됩니다."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "폴더처럼을 선택하면 Windows 탐색기와 마찬가지로 ZIP 파일이 탭에서 열립니다. 주소 표시줄, 뒤로 및 위로로 찾아보고, 파일을 복사하거나 끌어서 꺼내고, 표시줄에서 모두 압축 풀기를 사용할 수 있습니다. 팝업 창에서를 선택하면 탭 위에 표시됩니다. 기본값은 폴더처럼입니다."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"

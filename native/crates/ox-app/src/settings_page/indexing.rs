@@ -351,7 +351,7 @@ fn instant_search_group(page: &SettingsPage) -> SettingsGroup {
             ..PreferencesUpdate::default()
         },
     };
-    let choice = page.preference_choice(&NETWORK_INTERVALS, interval);
+    let choice = page.preference_segments(&NETWORK_INTERVALS, interval);
     network.add_control(&choice, ControlName::RowTitle);
     group.add_row(&network);
     group

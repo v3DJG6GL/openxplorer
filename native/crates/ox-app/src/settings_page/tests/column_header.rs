@@ -38,7 +38,7 @@ fn the_column_header_style_row_saves_the_choice() {
         settings.test.window.column_header_style() == ColumnHeaderStyle::Windows
     });
 
-    choices_of(&row).choose_labelled("OpenXplorer (default)");
+    choices_of(&row).choose_labelled("OpenXplorer");
     wait_until("the app's own style to be saved", || {
         settings.saved_preferences().column_header_style == ColumnHeaderStyle::OpenXplorer
     });

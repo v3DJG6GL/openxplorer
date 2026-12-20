@@ -3496,8 +3496,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "與 Windows 11 相同，無論您的強調色為何，檔案清單與瀏覽窗格中的暫留與選取都會保持 Windows 的色彩。關閉時，會以您的強調色著色。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "詳細資料檢視標示排序欄的方式。OpenXplorer 會在欄標題後面加上箭號，並為「名稱」遞增以外的排序上色；Windows 只會在標題上方顯示灰色小箭號，與 Windows 11 相同。"
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "詳細資料檢視標示排序欄的方式。OpenXplorer 會在欄標題後面加上箭號，並為「名稱」遞增以外的排序上色；Windows 只會在標題上方顯示灰色小箭號，與 Windows 11 相同。預設為 OpenXplorer。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3566,10 +3566,6 @@ msgstr "關閉：使用 OpenXplorer 自己的圖示"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "已開啟，但尚未選擇檔案"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (預設)"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3895,12 +3891,12 @@ msgid "In a pop-up window"
 msgstr "在快顯視窗中"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "像資料夾一樣 (預設)"
+msgid "Like a folder"
+msgstr "像資料夾一樣"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "「像資料夾一樣」會在索引標籤中開啟 ZIP，與 Windows 檔案總管相同：使用網址列、「上一頁」與「上移一層」瀏覽，將檔案複製或拖曳出來，並從列中執行「解壓縮全部」。「在快顯視窗中」會將它顯示在索引標籤上方。"
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "「像資料夾一樣」會在索引標籤中開啟 ZIP，與 Windows 檔案總管相同：使用網址列、「上一頁」與「上移一層」瀏覽，將檔案複製或拖曳出來，並從列中執行「解壓縮全部」。「在快顯視窗中」會將它顯示在索引標籤上方。預設為「像資料夾一樣」。"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
