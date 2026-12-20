@@ -450,15 +450,12 @@ impl DetailsPane {
     /// `None` while the pane shows no picture, or shows the Details
     /// column.
     pub(super) fn preview_picture_fit(&self) -> Option<i32> {
-        let contents = self.contents();
-        let shown = self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
-            && contents.stack.visible_child_name().as_deref() == Some(PICTURE);
-        if !shown {
+        if !self.shows_preview_picture() {
             return None;
         }
         // The picture's own shape, not the one decoded for the pane,
         // which is rounded to its pixels and read again for a wider pane.
-        let (width, height) = contents.picture_shape.get()?;
+        let (width, height) = self.contents().picture_shape.get()?;
         let room = self.height() - 2 * MARGIN;
         let across = super::width_fit::width_at_height(width, height, room)?;
         Some(across + 2 * MARGIN + super::PANE_BORDER)
@@ -468,6 +465,11 @@ impl DetailsPane {
     /// text, a document or a message) rather than the Details column.
     pub(super) fn shows_preview_page(&self) -> bool {
         self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
+    }
+
+    /// Whether the pane shows the Preview pane's picture.
+    fn shows_preview_picture(&self) -> bool {
+        self.shows_preview_page() && self.contents().stack.visible_child_name().as_deref() == Some(PICTURE)
     }
 
     /// Shows `text` from its top.
@@ -583,10 +585,8 @@ impl DetailsPane {
     /// The size of the picture shown, for tests.
     #[cfg(test)]
     pub(in crate::window) fn preview_picture_size(&self) -> Option<(i32, i32)> {
-        let contents = self.contents();
-        let shown = self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
-            && contents.stack.visible_child_name().as_deref() == Some(PICTURE);
-        let picture = contents.picture_room.child().filter(|_| shown)?;
+        let shown = self.shows_preview_picture();
+        let picture = self.contents().picture_room.child().filter(|_| shown)?;
         let picture = picture
             .downcast::<gtk::Viewport>()
             .ok()?

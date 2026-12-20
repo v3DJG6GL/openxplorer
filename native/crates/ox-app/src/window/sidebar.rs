@@ -40,6 +40,7 @@ use ox_core::location::same_location;
 use super::context_menu::{menu_style_for, MENU_KEY, SHIFT_F10_KEY};
 use super::folder_tree::FolderTree;
 use super::menu_popover::{MenuPopover, MenuStyle};
+use super::widget_tree::room_around;
 use super::window_action::WindowAction;
 use super::{gestures, preferences};
 
@@ -64,17 +65,12 @@ pub(super) enum HiddenRow {
 /// nothing cut short: what they need, and the room `pane` draws around
 /// them now; `None` while they are not laid out in it.
 fn width_around(pane: &impl IsA<gtk::Widget>, rows: &impl IsA<gtk::Widget>) -> Option<i32> {
-    if !rows.is_drawable() {
-        return None;
-    }
-    let bounds = rows.compute_bounds(pane)?;
-    #[expect(clippy::cast_possible_truncation, reason = "pane widths are small")]
-    let around = pane.width() - bounds.width().round() as i32;
+    let around = room_around(pane, rows)?;
     let needed = rows.measure(gtk::Orientation::Horizontal, -1).1;
     // The rows' natural width counts their margins, which their bounds
     // leave out.
     let margins = rows.margin_start() + rows.margin_end();
-    Some(needed - margins + around.max(0))
+    Some(needed - margins + around)
 }
 
 /// The pane's class while the pointer is over it.

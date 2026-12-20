@@ -127,11 +127,10 @@ fn a_double_click_and_the_layout_reset_return_the_contents_height() {
 /// parity: PROP-040
 #[gtk::test]
 fn a_real_double_click_on_the_divider_returns_the_contents_height() {
-    use std::time::Duration;
-
-    use super::right_drag::{HOLD, PROBE};
+    use super::right_drag::HOLD;
+    use super::support::{double_click_at, middle_on_screen};
     use crate::test_support::harness::wait_for;
-    use crate::test_support::pointer::{screen_point, Button, Pointer};
+    use crate::test_support::pointer::Pointer;
 
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
@@ -143,16 +142,8 @@ fn a_real_double_click_on_the_divider_returns_the_contents_height() {
         saved(&test) == u32::try_from(chosen).ok()
     });
     wait_for_frames(&test.window, 3);
-    let divider = pane.preview_divider();
-    let bounds = divider
-        .compute_bounds(&divider)
-        .expect("a shown divider has bounds");
-    let middle = (f64::from(bounds.width() / 2.0), f64::from(bounds.height() / 2.0));
-    let at = screen_point(&mut pointer, &divider, middle, PROBE);
-
-    wait_for(Duration::from_millis(700));
-    pointer.move_to(at.0, at.1);
-    pointer.double_tap(Button::Primary);
+    let at = middle_on_screen(&mut pointer, &pane.preview_divider());
+    double_click_at(&mut pointer, at);
     pointer.glide(at, (at.0, at.1 + 30), 6);
     wait_for(HOLD);
     assert_eq!(pane.preview_height(), None, "the content's height");

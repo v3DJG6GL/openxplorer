@@ -500,6 +500,16 @@ impl TestWindow {
         settle();
     }
 
+    /// Turns Settings' "Double-click a pane's edge to fit it to its
+    /// contents" on or off, as another process would, and waits until the
+    /// window reads it (SIDE-023, PROP-041).
+    pub(crate) fn set_pane_edge_fit(&self, on: bool) {
+        self.change_preferences(&ox_core::settings::PreferencesUpdate {
+            pane_edge_double_click_fits: Some(on),
+            ..ox_core::settings::PreferencesUpdate::default()
+        });
+    }
+
     /// Puts the default pane widths and the pane edges' double-click fit
     /// back once the returned guard is dropped, also when the test fails,
     /// for the tests after it, which share the settings.

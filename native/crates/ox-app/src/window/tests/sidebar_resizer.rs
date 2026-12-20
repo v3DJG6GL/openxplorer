@@ -15,20 +15,15 @@
 //! them as it sees the user's: a click gesture on the paned never counted
 //! past one press, so the double-click never reached the pane.
 
-use std::time::Duration;
-
 use gtk::prelude::*;
-use ox_core::settings::PreferencesUpdate;
 
-use super::right_drag::{HOLD, PROBE};
+use super::nav_pane::handle_on_screen;
+use super::right_drag::HOLD;
+use super::support::{cut_labels, double_click_at, middle_on_screen, APART};
 use crate::icons::Art;
-use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{Button, Pointer};
 use crate::window::sidebar::entries::{RowLevel, RowTarget, Section, SidebarEntry};
-
-/// Longer than the double-click time, so the next press starts a new
-/// click.
-const APART: Duration = Duration::from_millis(700);
 
 /// The width the user gave the pane before the double-click.
 const DRAGGED: i32 = 300;
@@ -41,17 +36,7 @@ const LONG_NAME: &str = "Quarterly planning notes for the example garden project
 /// before left.
 fn window_with_wide_pane(fixture: &Fixture) -> TestWindow {
     let test = TestWindow::open(&fixture.uri());
-    if !test
-        .context
-        .settings_data()
-        .preferences
-        .pane_edge_double_click_fits
-    {
-        test.change_preferences(&PreferencesUpdate {
-            pane_edge_double_click_fits: Some(true),
-            ..PreferencesUpdate::default()
-        });
-    }
+    test.set_pane_edge_fit(true);
     test.window.set_default_size(1200, 800);
     test.window.present();
     wait_for_frames(&test.window, 3);
@@ -101,28 +86,7 @@ fn show_pins(test: &TestWindow, names: &[&str]) {
 
 /// The names in the pane cut short with "…".
 fn cut_names(test: &TestWindow) -> Vec<String> {
-    descendants::<gtk::Label>(test.window.sidebar().list())
-        .into_iter()
-        .filter(|label| label.is_drawable() && label.layout().is_ellipsized())
-        .map(|label| label.text().to_string())
-        .collect()
-}
-
-/// The middle of the pane's edge on the screen.
-fn handle_on_screen(pointer: &mut Pointer, test: &TestWindow) -> (i32, i32) {
-    let handle = test.window.sidebar_handle();
-    let bounds = handle.compute_bounds(&handle).expect("a shown handle has bounds");
-    let middle = (f64::from(bounds.width() / 2.0), f64::from(bounds.height() / 2.0));
-    screen_point(pointer, &handle, middle, PROBE)
-}
-
-/// Double-clicks the primary button at `at` on the screen, apart from any
-/// earlier click, and gives GTK time to finish with both clicks.
-fn double_click_at(pointer: &mut Pointer, at: (i32, i32)) {
-    wait_for(APART);
-    pointer.move_to(at.0, at.1);
-    pointer.double_tap(Button::Primary);
-    wait_for(Duration::from_millis(300));
+    cut_labels(test.window.sidebar().list())
 }
 
 /// Presses on the edge, drags it `by` pixels and lets go.
@@ -154,6 +118,7 @@ fn a_double_click_on_the_edge_fits_the_pane_to_its_rows() {
 
     let edge = handle_on_screen(&mut pointer, &test);
     double_click_at(&mut pointer, edge);
+    wait_for(HOLD);
     let fitted = workspace.position();
     assert!(fitted > DRAGGED, "the pane widens for the long name: {fitted}");
     assert!(fitted <= 560, "within the widest saved width");
@@ -177,6 +142,7 @@ fn a_double_click_on_the_edge_fits_the_pane_to_its_rows() {
     show_pins(&test, &["Desktop", "Music"]);
     let edge = handle_on_screen(&mut pointer, &test);
     double_click_at(&mut pointer, edge);
+    wait_for(HOLD);
     let narrow = workspace.position();
     assert!(
         (140..210).contains(&narrow),
@@ -202,21 +168,12 @@ fn with_the_setting_off_a_double_click_does_nothing() {
     let test = window_with_wide_pane(&fixture);
     let _restore = test.restore_pane_layout_on_drop();
     let workspace = test.window.workspace();
-    test.change_preferences(&PreferencesUpdate {
-        pane_edge_double_click_fits: Some(false),
-        ..PreferencesUpdate::default()
-    });
-    wait_until("the window to read the setting", || {
-        !test
-            .context
-            .settings_data()
-            .preferences
-            .pane_edge_double_click_fits
-    });
+    test.set_pane_edge_fit(false);
     show_pins(&test, &["Desktop", LONG_NAME]);
 
     let edge = handle_on_screen(&mut pointer, &test);
     double_click_at(&mut pointer, edge);
+    wait_for(HOLD);
     assert_eq!(workspace.position(), DRAGGED, "the width stays");
     assert_eq!(saved(&test), Some(DRAGGED));
 
@@ -249,6 +206,7 @@ fn a_drag_of_the_edge_still_resizes_the_pane() {
     show_pins(&test, &["Desktop", "Music"]);
     let edge = handle_on_screen(&mut pointer, &test);
     double_click_at(&mut pointer, edge);
+    wait_for(HOLD);
     let fitted = workspace.position();
     assert!(fitted < 210, "fitted to the short names: {fitted}");
     wait_until("the fitted width to be saved", || saved(&test) == Some(fitted));
@@ -286,20 +244,15 @@ fn slow_clicks_and_a_double_click_elsewhere_keep_the_width() {
 
     let on_row = first_row_on_screen(&mut pointer, &test);
     double_click_at(&mut pointer, on_row);
+    wait_for(HOLD);
     assert_eq!(workspace.position(), DRAGGED, "a double-click on a row");
     assert_eq!(saved(&test), Some(DRAGGED));
 }
 
 /// The middle of the pane's first row on the screen.
 fn first_row_on_screen(pointer: &mut Pointer, test: &TestWindow) -> (i32, i32) {
-    let list = test.window.sidebar().list();
-    let row = list.row_at_index(0).expect("the pane has rows");
-    let bounds = row.compute_bounds(list).expect("a shown row has bounds");
-    let middle = (
-        f64::from(bounds.x() + bounds.width() / 2.0),
-        f64::from(bounds.y() + bounds.height() / 2.0),
-    );
-    screen_point(pointer, list, middle, PROBE)
+    let row = test.window.sidebar().list().row_at_index(0);
+    middle_on_screen(pointer, &row.expect("the pane has rows"))
 }
 
 /// A click on the edge, one on a row and one on the edge again, all
@@ -377,9 +330,7 @@ fn a_drag_right_after_a_double_click_moves_the_edge() {
     show_pins(&test, &["Desktop", "Music"]);
     let edge = handle_on_screen(&mut pointer, &test);
 
-    wait_for(APART);
-    pointer.move_to(edge.0, edge.1);
-    pointer.double_tap(Button::Primary);
+    double_click_at(&mut pointer, edge);
     let fitted = workspace.position();
     assert!(fitted < 210, "fitted to the short names: {fitted}");
     wait_for_frames(&test.window, 2);

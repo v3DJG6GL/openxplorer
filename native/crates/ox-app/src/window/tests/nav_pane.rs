@@ -6,7 +6,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use ox_core::location::file_uri;
@@ -157,13 +156,11 @@ fn a_real_drag_of_a_file_onto_the_edge_of_a_pin_goes_into_the_pinned_folder() {
 }
 
 /// The screen point of the middle of the navigation pane's resize handle.
-fn handle_on_screen(pointer: &mut crate::test_support::pointer::Pointer, test: &TestWindow) -> (i32, i32) {
-    use super::right_drag::PROBE;
-    let handle = crate::window::sidebar_resizer::paned_handle(test.window.workspace())
-        .expect("the workspace has a handle");
-    let bounds = handle.compute_bounds(&handle).expect("a shown handle has bounds");
-    let middle = (f64::from(bounds.width() / 2.0), f64::from(bounds.height() / 2.0));
-    crate::test_support::pointer::screen_point(pointer, &handle, middle, PROBE)
+pub(super) fn handle_on_screen(
+    pointer: &mut crate::test_support::pointer::Pointer,
+    test: &TestWindow,
+) -> (i32, i32) {
+    super::support::middle_on_screen(pointer, &test.window.sidebar_handle())
 }
 
 /// Dragging the navigation pane's edge with a real pointer saves the new

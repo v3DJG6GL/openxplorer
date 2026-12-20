@@ -16,14 +16,11 @@ use ox_core::settings::{EmptySpaceDoubleClick, PreferencesUpdate};
 use super::pointer_feedback::points_round_an_icon;
 use super::right_drag::{blank_on_screen, PROBE};
 use super::selection::show_view;
+use super::support::{double_click_at, APART};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::folder_pane::PanePage;
 use crate::window::widget_tree::children;
-
-/// Longer than the double-click time, so the next press starts a new
-/// click.
-const APART: Duration = Duration::from_millis(700);
 
 /// The views tried: Details and an icon size that leaves blank space
 /// below the standard folder's items.
@@ -35,14 +32,6 @@ fn choose(test: &TestWindow, choice: EmptySpaceDoubleClick) {
         empty_space_double_click: Some(choice),
         ..PreferencesUpdate::default()
     });
-}
-
-/// Double-clicks the primary button at `at` on the screen, apart from any
-/// earlier click.
-fn double_click_at(pointer: &mut Pointer, at: (i32, i32)) {
-    wait_for(APART);
-    pointer.move_to(at.0, at.1);
-    pointer.double_tap(Button::Primary);
 }
 
 /// Gives the window time to run whatever the double-click started.

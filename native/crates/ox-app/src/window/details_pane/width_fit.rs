@@ -37,6 +37,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::{DetailsPane, NAME_COLUMN, PANE_BORDER, VALUE_COLUMN};
+use crate::window::widget_tree::room_around;
 
 /// The widest a picture's fit is reckoned: a header may give any size,
 /// and the room around the picture is added to the width.
@@ -70,26 +71,6 @@ fn narrowest_within(widest: i32, most: i32, lines: impl Fn(i32) -> i32) -> i32 {
         }
     }
     wide
-}
-
-/// The pane's width as drawn, border included.
-fn drawn_width(pane: &DetailsPane) -> i32 {
-    #[expect(clippy::cast_possible_truncation, reason = "pane widths are small")]
-    pane.compute_bounds(pane)
-        .map_or(0, |bounds| bounds.width().round() as i32)
-}
-
-/// The room the pane draws around `part` across: its margins, the pane's
-/// border and a scroll bar that takes room; `None` while `part` is not
-/// laid out.
-fn room_around(pane: &DetailsPane, part: &impl IsA<gtk::Widget>) -> Option<i32> {
-    if !part.is_drawable() {
-        return None;
-    }
-    let bounds = part.compute_bounds(pane)?;
-    #[expect(clippy::cast_possible_truncation, reason = "pane widths are small")]
-    let width = bounds.width().round() as i32;
-    Some((drawn_width(pane) - width).max(0))
 }
 
 /// How wide `text` is in `label`'s font, on one line.

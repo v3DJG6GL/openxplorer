@@ -42,6 +42,27 @@ pub(super) fn widest_minimum_width(widgets: &[gtk::Widget]) -> Option<i32> {
     widgets.iter().map(minimum_width).max()
 }
 
+/// How wide `widget` is drawn, its border and padding included.
+pub(super) fn drawn_width(widget: &impl IsA<gtk::Widget>) -> i32 {
+    #[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
+    widget
+        .compute_bounds(widget)
+        .map_or(0, |bounds| bounds.width().round() as i32)
+}
+
+/// The room `pane` draws around `part` across: `part`'s margins, the
+/// pane's border and padding, and a scroll bar that takes room; `None`
+/// while `part` is not laid out in it.
+pub(super) fn room_around(pane: &impl IsA<gtk::Widget>, part: &impl IsA<gtk::Widget>) -> Option<i32> {
+    if !part.is_drawable() {
+        return None;
+    }
+    let bounds = part.compute_bounds(pane)?;
+    #[expect(clippy::cast_possible_truncation, reason = "widget widths are small")]
+    let width = bounds.width().round() as i32;
+    Some((drawn_width(pane) - width).max(0))
+}
+
 /// Removes every child of `container`.
 pub(super) fn remove_children(container: &impl IsA<gtk::Box>) {
     let container = container.upcast_ref::<gtk::Box>();

@@ -3128,42 +3128,35 @@ mod tests {
         assert!(read.delete_removable_permanently, "read back");
     }
 
-    #[test]
-    fn pane_edge_double_click_fits_is_on_by_default_and_stored_only_when_off() {
+    /// The switch stored under `key`, read by `on`, starts on and is not
+    /// stored then; turned off it is saved under `key` and read back.
+    fn assert_on_by_default_and_stored_only_when_off(key: &str, on: fn(&Preferences) -> bool) {
         let mut preferences = Preferences::default();
-        assert!(preferences.pane_edge_double_click_fits);
-        assert!(serde_json::to_value(&preferences)
-            .unwrap()
-            .get("paneEdgeDoubleClickFits")
-            .is_none());
+        assert!(on(&preferences));
+        assert!(serde_json::to_value(&preferences).unwrap().get(key).is_none());
 
-        preferences.apply(&PreferencesUpdate::from_json(&json!({"paneEdgeDoubleClickFits": false})).unwrap());
+        preferences.apply(&PreferencesUpdate::from_json(&json!({ key: false })).unwrap());
 
-        assert!(!preferences.pane_edge_double_click_fits);
+        assert!(!on(&preferences));
         let stored = serde_json::to_value(&preferences).unwrap();
-        assert_eq!(stored["paneEdgeDoubleClickFits"], json!(false));
+        assert_eq!(stored[key], json!(false));
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
-        assert!(!read.pane_edge_double_click_fits, "read back");
+        assert!(!on(&read), "read back");
+    }
+
+    #[test]
+    fn pane_edge_double_click_fits_is_on_by_default_and_stored_only_when_off() {
+        assert_on_by_default_and_stored_only_when_off("paneEdgeDoubleClickFits", |preferences| {
+            preferences.pane_edge_double_click_fits
+        });
     }
 
     #[test]
     fn shortcut_suffix_is_on_by_default_and_stored_only_when_off() {
-        let mut preferences = Preferences::default();
-        assert!(preferences.shortcut_suffix);
-        assert!(serde_json::to_value(&preferences)
-            .unwrap()
-            .get("shortcutSuffix")
-            .is_none());
-
-        preferences.apply(&PreferencesUpdate::from_json(&json!({"shortcutSuffix": false})).unwrap());
-
-        assert!(!preferences.shortcut_suffix);
-        let stored = serde_json::to_value(&preferences).unwrap();
-        assert_eq!(stored["shortcutSuffix"], json!(false));
-        let mut read = Preferences::default();
-        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
-        assert!(!read.shortcut_suffix, "read back");
+        assert_on_by_default_and_stored_only_when_off("shortcutSuffix", |preferences| {
+            preferences.shortcut_suffix
+        });
     }
 
     #[test]

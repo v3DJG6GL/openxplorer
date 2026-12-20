@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Helpers the window tests share: driving tabs as their widgets do,
 //! saving a network location as the Python app would, finding the menus of
-//! the command bar and the title bar, and reading the art on screen.
+//! the command bar and the title bar, clicking with a real pointer, and
+//! reading the art and the labels cut short on screen.
+
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 use ox_core::settings::{BookmarkAction, BookmarkKind, BookmarkRequest, Settings};
 
+use super::right_drag::PROBE;
 use crate::icons::{Art, ArtImage};
-use crate::test_support::harness::{descendants, wait_until, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_until, TestWindow};
+use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::menu_popover::MenuPopover;
 use crate::window::session::TabId;
 use crate::window::window_action::WindowAction;
@@ -100,6 +105,32 @@ pub(super) fn middle_of(widget: &impl IsA<gtk::Widget>, ancestor: &impl IsA<gtk:
         .expect("the widget is laid out inside its ancestor");
     let centre = bounds.center();
     (f64::from(centre.x()), f64::from(centre.y()))
+}
+
+/// The middle of `widget` on the screen.
+pub(super) fn middle_on_screen(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>) -> (i32, i32) {
+    screen_point(pointer, widget, middle_of(widget, widget), PROBE)
+}
+
+/// Longer than the double-click time, so the next press starts a new
+/// click.
+pub(super) const APART: Duration = Duration::from_millis(700);
+
+/// Double-clicks the primary button at `at` on the screen, apart from any
+/// earlier click.
+pub(super) fn double_click_at(pointer: &mut Pointer, at: (i32, i32)) {
+    wait_for(APART);
+    pointer.move_to(at.0, at.1);
+    pointer.double_tap(Button::Primary);
+}
+
+/// The text of the labels in `root` drawn cut short with "…".
+pub(super) fn cut_labels(root: &impl IsA<gtk::Widget>) -> Vec<String> {
+    descendants::<gtk::Label>(root)
+        .into_iter()
+        .filter(|label| label.is_drawable() && label.layout().is_ellipsized())
+        .map(|label| label.text().to_string())
+        .collect()
 }
 
 /// The menu button in `test`'s window that has the CSS class `class`.

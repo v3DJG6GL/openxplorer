@@ -11,25 +11,17 @@ use gtk::gdk;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use super::support::cut_labels;
 use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::details_pane::{LEAST_PANE_WIDTH, PANE_WIDTH};
+use crate::window::widget_tree::drawn_width;
 
 /// A window wide enough for a wide pane, showing the Details pane with a
 /// file selected, laid out.
 fn window_with_pane(fixture: &Fixture) -> TestWindow {
     let test = TestWindow::open(&fixture.uri());
     // The double-click fit on, whatever a test before left.
-    if !test
-        .context
-        .settings_data()
-        .preferences
-        .pane_edge_double_click_fits
-    {
-        test.change_preferences(&ox_core::settings::PreferencesUpdate {
-            pane_edge_double_click_fits: Some(true),
-            ..ox_core::settings::PreferencesUpdate::default()
-        });
-    }
+    test.set_pane_edge_fit(true);
     if !test.window.details_pane().is_visible() {
         test.activate("details-pane", None);
     }
@@ -127,9 +119,9 @@ fn a_double_click_fits_and_the_layout_reset_returns_the_windows_width() {
     wait_until("the pane to take it", || drawn_width(pane) == fitted);
     let widest = test.window.widest_details_pane();
     assert!(
-        cut_values(pane).is_empty() || fitted == widest,
+        cut_labels(pane).is_empty() || fitted == widest,
         "every value shows whole: {:?}",
-        cut_values(pane)
+        cut_labels(pane)
     );
 
     assert!(pane.press_on_width_edge(gdk::Key::Left, true));
@@ -149,11 +141,10 @@ fn a_double_click_fits_and_the_layout_reset_returns_the_windows_width() {
 /// parity: PROP-041
 #[gtk::test]
 fn a_real_double_click_on_the_edge_fits_the_pane_to_its_contents() {
-    use std::time::Duration;
-
-    use super::right_drag::{HOLD, PROBE};
+    use super::right_drag::HOLD;
+    use super::support::{double_click_at, middle_on_screen, APART};
     use crate::test_support::harness::wait_for;
-    use crate::test_support::pointer::{screen_point, Button, Pointer};
+    use crate::test_support::pointer::{Button, Pointer};
 
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
@@ -165,18 +156,11 @@ fn a_real_double_click_on_the_edge_fits_the_pane_to_its_contents() {
         saved(&test) == u32::try_from(LEAST_PANE_WIDTH).ok()
     });
     wait_for_frames(&test.window, 3);
-    assert!(!cut_values(pane).is_empty(), "values cut short at 180 pixels");
+    assert!(!cut_labels(pane).is_empty(), "values cut short at 180 pixels");
     let edge = pane.width_edge();
-    let on_edge = |pointer: &mut Pointer| {
-        let bounds = edge.compute_bounds(&edge).expect("a shown edge has bounds");
-        let middle = (f64::from(bounds.width() / 2.0), f64::from(bounds.height() / 2.0));
-        screen_point(pointer, &edge, middle, PROBE)
-    };
 
-    let at = on_edge(&mut pointer);
-    wait_for(Duration::from_millis(700));
-    pointer.move_to(at.0, at.1);
-    pointer.double_tap(Button::Primary);
+    let at = middle_on_screen(&mut pointer, &edge);
+    double_click_at(&mut pointer, at);
     pointer.glide(at, (at.0 - 30, at.1), 6);
     wait_for(HOLD);
     let fitted = pane.chosen_width().expect("a fitted width");
@@ -187,23 +171,18 @@ fn a_real_double_click_on_the_edge_fits_the_pane_to_its_contents() {
     wait_until("the pane to take it", || drawn_width(pane) == fitted);
     let widest = test.window.widest_details_pane();
     assert!(
-        cut_values(pane).is_empty() || fitted == widest,
+        cut_labels(pane).is_empty() || fitted == widest,
         "every value shows whole: {:?}",
-        cut_values(pane)
+        cut_labels(pane)
     );
 
-    test.change_preferences(&ox_core::settings::PreferencesUpdate {
-        pane_edge_double_click_fits: Some(false),
-        ..ox_core::settings::PreferencesUpdate::default()
-    });
+    test.set_pane_edge_fit(false);
     edge_to(&test, LEAST_PANE_WIDTH);
     wait_until("the narrow width to be saved", || {
         saved(&test) == u32::try_from(LEAST_PANE_WIDTH).ok()
     });
-    let at = on_edge(&mut pointer);
-    wait_for(Duration::from_millis(700));
-    pointer.move_to(at.0, at.1);
-    pointer.double_tap(Button::Primary);
+    let at = middle_on_screen(&mut pointer, &edge);
+    double_click_at(&mut pointer, at);
     wait_for(HOLD);
     assert_eq!(
         pane.chosen_width(),
@@ -211,8 +190,8 @@ fn a_real_double_click_on_the_edge_fits_the_pane_to_its_contents() {
         "with the setting off, as in Windows, nothing"
     );
 
-    let from = on_edge(&mut pointer);
-    wait_for(Duration::from_millis(700));
+    let from = middle_on_screen(&mut pointer, &edge);
+    wait_for(APART);
     pointer.move_to(from.0, from.1);
     pointer.press(Button::Primary);
     pointer.glide(from, (from.0 - 60, from.1), 12);
@@ -226,13 +205,6 @@ fn a_real_double_click_on_the_edge_fits_the_pane_to_its_contents() {
     wait_until("the dragged width to be saved", || {
         saved(&test) == u32::try_from(wider).ok()
     });
-
-    // The tests share their settings: the next one starts without them.
-    test.change_preferences(&ox_core::settings::PreferencesUpdate {
-        pane_edge_double_click_fits: Some(true),
-        ..ox_core::settings::PreferencesUpdate::default()
-    });
-    clear_width(&test);
 }
 
 /// A pane far wider than its contents narrows to them on a double-click:
@@ -269,7 +241,7 @@ fn a_double_click_narrows_a_pane_wider_than_its_contents() {
     );
     wait_until("the pane to take it", || drawn_width(pane) == fitted);
     if fitted < widest {
-        assert!(cut_values(pane).is_empty(), "{:?}", cut_values(pane));
+        assert!(cut_labels(pane).is_empty(), "{:?}", cut_labels(pane));
     }
 }
 
@@ -461,21 +433,4 @@ fn edge_to(test: &TestWindow, width: i32) {
     let pane = test.window.details_pane();
     assert!(pane.width_edge().request_value(f64::from(width)));
     wait_until("the pane to widen", || drawn_width(pane) == width);
-}
-
-/// The Details values the pane cuts short with "…".
-fn cut_values(pane: &crate::window::details_pane::DetailsPane) -> Vec<String> {
-    crate::test_support::harness::descendants::<gtk::Label>(pane)
-        .into_iter()
-        .filter(|label| label.is_drawable() && label.layout().is_ellipsized())
-        .map(|label| label.text().to_string())
-        .collect()
-}
-
-/// How wide the pane is drawn, its border included, as its width is
-/// asked for.
-fn drawn_width(pane: &crate::window::details_pane::DetailsPane) -> i32 {
-    #[expect(clippy::cast_possible_truncation, reason = "pane widths are small")]
-    pane.compute_bounds(pane)
-        .map_or(0, |bounds| bounds.width().round() as i32)
 }
