@@ -12,6 +12,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::right_drag::{blank_on_screen, item_on_screen, HOLD, PROBE};
+use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::file_drag::{shown_drag_glyph, shown_drag_label};
@@ -169,6 +170,22 @@ pub(super) struct RowCell {
     pub(super) title: String,
     pub(super) text: Option<(f64, f64)>,
     pub(super) blank: Option<(f64, f64)>,
+}
+
+/// Makes Date modified, Type and Size each 40 pixels wider than they
+/// are, well over [`BLANK_GAP`], so their cells keep room beside their
+/// texts however their widths were chosen: a column fitted to its texts
+/// has none.
+pub(super) fn widen_text_columns(test: &TestWindow) {
+    let details = test.window.folder_pane().details();
+    for column in [SortColumn::Modified, SortColumn::Type, SortColumn::Size] {
+        let title = details.titles_by_column().title(column).expect("a shown title");
+        details
+            .column(column)
+            .expect("a details column")
+            .set_fixed_width(title.width() + 40);
+    }
+    wait_for_frames(&test.window, 3);
 }
 
 /// How wide a cell's empty part beside its text must be for

@@ -17,7 +17,7 @@ use gtk::subclass::prelude::*;
 use ox_core::settings::ContextMenu;
 
 use super::context_menus::choose_menu_style;
-use super::pointer_feedback::{points_on_row, row_cells, RowCell};
+use super::pointer_feedback::{points_on_row, row_cells, widen_text_columns, RowCell};
 use super::right_drag::{HOLD, PROBE};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
@@ -127,8 +127,10 @@ fn a_real_right_click_left_of_the_icons_opens_the_folder_menu() {
 }
 
 /// The cells of the row at `position`, with a point on the text and one
-/// on the empty part of each of Name, Date modified, Type and Size.
+/// on the empty part of each of Name, Date modified, Type and Size,
+/// given room beside their texts first ([`widen_text_columns`]).
 fn checked_cells(test: &TestWindow, view: &gtk::Widget, position: u32) -> Vec<RowCell> {
+    widen_text_columns(test);
     let cells = row_cells(test, view, position);
     for column in ["Name", "Date modified", "Type", "Size"] {
         let cell = cells

@@ -528,6 +528,7 @@ fn pointing_at_a_details_rows_text_selects_it_and_beside_it_nothing() {
     single_click(&test, PreferencesUpdate::default());
     test.activate("view", Some("details"));
     wait_for_frames(&test.window, 3);
+    super::pointer_feedback::widen_text_columns(&test);
     let view = test.window.folder_pane().input_widget();
     let cell = |position: u32, title: &str| {
         super::pointer_feedback::row_cells(&test, &view, position)
