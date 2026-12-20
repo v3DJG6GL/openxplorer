@@ -378,6 +378,7 @@ impl BrowserWindow {
         menu.set_entries(entries);
         menu.set_style_and_strip(MenuStyle::Classic, Vec::new());
         menu.set_heading(Some(self.share_heading(&sources)));
+        menu.set_heading_shown(!anchor.as_ref().is_some_and(|anchor| self.names_the_file(anchor)));
         menu.set_position(gtk::PositionType::Bottom);
         let from_anchor = anchor.and_then(|anchor| anchor_area(&anchor, &pane));
         if let Some(area) = from_anchor {
@@ -387,10 +388,15 @@ impl BrowserWindow {
         } else {
             // Centred over the file list, as Windows centres its share
             // window over the window when no button opened it. The
-            // popover measures nothing until it shows; its content does.
-            let height = menu
-                .child()
-                .map_or(0, |content| content.measure(gtk::Orientation::Vertical, -1).1);
+            // popover measures nothing until it shows; its content does,
+            // at the width it will have, as a name's lines depend on it:
+            // its own, or the menus' least width, which GTK applies
+            // around it.
+            let least = crate::theme::menu_least_width(self.skin().drawn_text_size().scale());
+            let height = menu.child().map_or(0, |content| {
+                let width = content.measure(gtk::Orientation::Horizontal, -1).1.max(least);
+                content.measure(gtk::Orientation::Vertical, width).1
+            });
             let top = ((pane.height() - height) / 2).max(CENTRED_MARGIN);
             menu.set_halign(gtk::Align::Center);
             menu.set_offset(0, 0);
@@ -406,6 +412,17 @@ impl BrowserWindow {
             }
         });
         menu.popup();
+    }
+
+    /// Whether the share window opens from `anchor` right under the
+    /// shared file's own name and icon, the Details pane's Share, so its
+    /// heading would repeat them and is left out (the owner's decision,
+    /// 2026-12-20, in every mode, Pure Windows mode too).
+    fn names_the_file(&self, anchor: &ShareAnchor) -> bool {
+        anchor
+            .widget
+            .upgrade()
+            .is_some_and(|widget| widget.is_ancestor(self.details_pane()))
     }
 
     /// The share window of the folder pane shown, for tests: open or not.

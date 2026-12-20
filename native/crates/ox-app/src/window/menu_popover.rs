@@ -97,10 +97,16 @@ const STARTS_SECTION: &str = "starts-section";
 /// The size of the art beside a menu's heading ([`MenuPopover::set_heading`]).
 const HEADING_ART: i32 = 32;
 
-/// The most characters a heading shows before its middle gives way to an
-/// ellipsis, so a long file name keeps the menu narrow enough for a
-/// small window.
-const HEADING_CHARS: i32 = 36;
+/// The characters a heading asks room for: few enough that the rows and
+/// the menus' least width, never the heading, set the menu's width, so a
+/// long file name does not widen it. The heading then wraps within that
+/// width ([`HEADING_LINES`]).
+const HEADING_CHARS: i32 = 10;
+
+/// The most lines a heading wraps to, breaking anywhere a file name can
+/// break, as the Details pane's name does, before its middle gives way to
+/// an ellipsis, so the name's beginning and its type stay in view.
+const HEADING_LINES: i32 = 2;
 
 /// What a menu's heading shows ([`MenuPopover::set_heading`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -1070,6 +1076,9 @@ impl MenuPopover {
                 .label(&heading.title)
                 .xalign(0.0)
                 .hexpand(true)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .lines(HEADING_LINES)
                 .ellipsize(gtk::pango::EllipsizeMode::Middle)
                 .max_width_chars(HEADING_CHARS)
                 .css_classes(["menu-heading-title"])
@@ -1078,6 +1087,15 @@ impl MenuPopover {
         }
         self.imp().heading_name.replace(name);
         self.set_style(self.imp().style.get());
+    }
+
+    /// Draws the heading given with [`Self::set_heading`] above the rows,
+    /// or leaves it out while the menu keeps its name for screen readers,
+    /// as the share window does under the Details pane's own name.
+    pub(super) fn set_heading_shown(&self, shown: bool) {
+        if let Some(box_) = self.imp().heading.get() {
+            box_.set_visible(shown && box_.first_child().is_some());
+        }
     }
 
     /// The title of the heading shown above the rows, for tests.
@@ -1090,6 +1108,12 @@ impl MenuPopover {
         super::widget_tree::children(box_)
             .find_map(|child| child.downcast::<gtk::Label>().ok())
             .map(|label| label.label().to_string())
+    }
+
+    /// The name screen readers hear for the menu by its heading, for tests.
+    #[cfg(test)]
+    pub(crate) fn screen_reader_name(&self) -> Option<String> {
+        self.imp().heading_name.borrow().clone()
     }
 
     /// The heading of the section that the row at `index` starts.

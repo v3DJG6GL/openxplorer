@@ -23,6 +23,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 pub(crate) use appearance_button::{tooltip, AppearanceExt};
+pub(crate) use fonts::menu_least_width;
 use ox_core::settings::{Appearance, IconSpacing, Theme};
 
 use crate::icons;

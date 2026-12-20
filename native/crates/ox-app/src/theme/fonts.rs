@@ -119,6 +119,10 @@ const FONT_SIZES: &[FontSize] = &[
     font(".empty-state .empty-title", 16.0),
     font(".empty-state", 12.0),
     font("popover.ox-menu list > row", 12.0),
+    // A menu's heading, such as the share window's file name: the rows'
+    // text, semibold (menus.css), as Windows 11's share window draws the
+    // name in its body text, not at a title's size.
+    font("popover.ox-menu .menu-heading-title", 12.0),
     font("popover.ox-menu .shortcut", 10.0),
     // Windows 10's menu draws Undo's "Ctrl+Z" at the label's size.
     font("popover.ox-menu.legacy.win10 .shortcut", 12.0),
@@ -460,6 +464,17 @@ fn selection_bar_rules(scale: f64) -> [String; 2] {
     ]
 }
 
+/// The least width of the content of a menu drawn in the classic style,
+/// such as the share window, inside its 3px of padding and 1px border,
+/// at text scale `scale`: the `min-width` of `popover.ox-menu > contents`
+/// ([`menu_rules`]). GTK applies it outside the menu's own child, which
+/// measures narrower.
+pub(crate) fn menu_least_width(scale: f64) -> i32 {
+    #[expect(clippy::cast_possible_truncation, reason = "menu widths are small")]
+    let width = ((235.0 * scale).max(264.0) - 8.0).round() as i32;
+    width
+}
+
 /// Menu rows and width (`.menu.win10{width:max(264px, calc(235px * s))}`).
 /// The rows are Windows 11's 32 pixels at 100% text, as its classic menu
 /// spaces them (ui-spec.md §4.9; the web app's
@@ -484,7 +499,7 @@ fn selection_bar_rules(scale: f64) -> [String; 2] {
 fn menu_rules(scale: f64) -> String {
     let row = 22.0 * scale + 10.0;
     let suggestion_row = 22.0 * scale + 18.0;
-    let width = (235.0 * scale).max(264.0) - 8.0;
+    let width = f64::from(menu_least_width(scale));
     let compact_row = 22.0 * scale + 6.0;
     let compact_width = (235.0 * scale).max(276.0) - 2.0;
     let legacy_row = 22.0 * scale + 2.0;

@@ -225,7 +225,109 @@ fn share_opens_its_window_from_the_button_and_email_attaches_the_files() {
     assert!(test.shown_dialog().is_none(), "nothing to report");
 }
 
-/// The Details pane's Share opens the window from its own button.
+/// The name in the share window's heading.
+fn heading_name(menu: &MenuPopover) -> gtk::Label {
+    descendants::<gtk::Label>(menu)
+        .into_iter()
+        .find(|label| label.has_css_class("menu-heading-title"))
+        .expect("the heading's name")
+}
+
+/// A fictional file name far longer than the share window is wide.
+const LONG_NAME: &str =
+    "fictional-garden-club-planting-rota-for-the-spring-of-2027-minutes-and-notes-final-draft.json";
+
+/// Opens the share window from the command bar for `name`, a file of
+/// `fixture`, made first when it has none.
+fn share_window_for(test: &TestWindow, fixture: &Fixture, name: &str) -> MenuPopover {
+    if !test.names().iter().any(|shown| shown == name) {
+        std::fs::write(fixture.path(name), b"Synthetic notes\n").expect("a file to share");
+        wait_until("the new file", || test.names().iter().any(|shown| shown == name));
+    }
+    select_names(test, &[name]);
+    let menu = share_from_the_command_bar(test);
+    assert_eq!(menu.heading_title().as_deref(), Some(name));
+    menu
+}
+
+/// Closes the share window `menu`.
+fn close(menu: &MenuPopover) {
+    menu.popdown();
+    wait_until("the share window to close", || !menu.is_visible());
+}
+
+/// Whether the character at byte `index` of `layout`'s text is drawn:
+/// Pango shares the ellipsis's width among the many characters it stands
+/// for, each getting less than a pixel, where a drawn character of the
+/// heading's font is several pixels wide.
+fn drawn(layout: &gtk::pango::Layout, index: usize) -> bool {
+    layout
+        .index_to_pos(i32::try_from(index).expect("a short name"))
+        .width()
+        >= gtk::pango::SCALE
+}
+
+/// The rows, not the name, set the share window's width: a long name
+/// leaves the window as wide as a short one does, and a short name stays on one
+/// line, uncut.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn a_long_name_leaves_the_share_window_as_wide_as_a_short_one() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let menu = share_window_for(&test, &fixture, "Notes 2.txt");
+    let short_width = menu.width();
+    let layout = heading_name(&menu).layout();
+    assert_eq!(layout.line_count(), 1, "a short name stays on one line");
+    assert!(!layout.is_ellipsized(), "a short name is shown whole");
+    close(&menu);
+    let menu = share_window_for(&test, &fixture, LONG_NAME);
+    let long_width = menu.width();
+    assert_eq!(
+        long_width, short_width,
+        "the rows set the width: {long_width} pixels for the long name, {short_width} for the short one"
+    );
+}
+
+/// A name too long for the width the rows set wraps to two lines,
+/// anywhere a file name can break, then gives way to an ellipsis in its
+/// middle, so its beginning and its end, the type, stay in view; screen
+/// readers still hear the whole name.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn a_long_name_wraps_to_two_lines_then_ellipsizes_in_the_middle() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let long = LONG_NAME;
+    let menu = share_window_for(&test, &fixture, long);
+    let label = heading_name(&menu);
+    let layout = label.layout();
+    assert_eq!(layout.line_count(), 2, "two lines");
+    assert!(layout.is_ellipsized(), "cut after two lines");
+    assert!(drawn(&layout, 0), "its beginning shows");
+    let end = long.len() - ".json".len();
+    assert!(
+        (end..long.len()).all(|index| drawn(&layout, index)),
+        "its end, the type, shows"
+    );
+    assert!(
+        !(0..long.len()).all(|index| drawn(&layout, index)),
+        "its middle gives way to the ellipsis"
+    );
+    assert_eq!(
+        menu.screen_reader_name().as_deref(),
+        Some(format!("Share “{long}”").as_str()),
+        "screen readers hear the whole name"
+    );
+}
+
+/// The Details pane's Share opens the window from its own button,
+/// without the heading, which would repeat the file's name and icon the
+/// pane shows just above it (the owner's decision, 2026-12-20); screen
+/// readers still hear the window named by the file, and the keyboard
+/// starts on its first row.
 ///
 /// parity: CMD-037, PROP-009
 #[gtk::test]
@@ -241,11 +343,85 @@ fn the_details_panes_share_opens_the_window_from_its_button() {
         .into_iter()
         .find(|button| button.action_name().as_deref() == Some("win.share"))
         .expect("the pane's Share");
+    // The pane lays out again as the file's thumbnail and properties come
+    // in, which moves Share; the window opens where Share is once it stays.
+    let place = || {
+        button
+            .compute_point(&test.window, &gtk::graphene::Point::zero())
+            .map(|point| (point.x().round(), point.y().round()))
+    };
+    let last = std::cell::Cell::new(place());
+    let steady = std::cell::Cell::new(0);
+    wait_until("Share to stay where it is", || {
+        wait_for_frames(&test.window, 1);
+        let now = place();
+        steady.set(if now == last.get() { steady.get() + 1 } else { 0 });
+        last.set(now);
+        steady.get() >= 5
+    });
     button.emit_clicked();
     let menu = open_share_window(&test);
-    assert_eq!(menu.heading_title().as_deref(), Some("Résumé.txt"));
+    assert_eq!(menu.heading_title(), None, "no heading under the pane's name");
+    assert!(
+        !descendants::<gtk::Label>(&menu)
+            .iter()
+            .any(|label| label.has_css_class("menu-heading-title") && label.is_drawable()),
+        "no heading drawn"
+    );
+    assert_eq!(
+        menu.screen_reader_name().as_deref(),
+        Some("Share “Résumé.txt”"),
+        "screen readers still hear what is shared"
+    );
     let at = pointing_in(&menu, &button);
     assert_eq!((at.x(), at.y()), (0, 0), "it opens from the pane's button");
+    let focus = gtk::prelude::GtkWindowExt::focus(&test.window).expect("a focused widget");
+    assert_eq!(
+        focus
+            .downcast::<gtk::ListBoxRow>()
+            .ok()
+            .and_then(|row| crate::window::menu_popover::row_label(&row)),
+        share_rows(&menu).into_iter().find(|row| !row.starts_with('[')),
+        "the keyboard starts on the first row"
+    );
+    menu.popdown();
+    wait_until("the share window to close", || !menu.is_visible());
+
+    // From the command bar the heading names the file again.
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(menu.heading_title().as_deref(), Some("Résumé.txt"));
+}
+
+/// The heading's name is drawn at the rows' text size, semibold, as
+/// Windows 11's share window draws the file's name in its body text, not
+/// at a larger title size.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn the_heading_is_drawn_at_the_rows_text_size_in_semibold() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    select_names(&test, &["Notes 2.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    let size = |label: &gtk::Label| label.pango_context().font_description().expect("a font").size();
+    let heading = heading_name(&menu);
+    let row = descendants::<gtk::Label>(&menu.row("Email"))
+        .into_iter()
+        .find(|label| label.label() == "Email")
+        .expect("the row's label");
+    assert_eq!(
+        size(&heading),
+        size(&row),
+        "the heading is drawn at the rows' size"
+    );
+    assert_eq!(
+        heading
+            .pango_context()
+            .font_description()
+            .expect("a font")
+            .weight(),
+        gtk::pango::Weight::Semibold
+    );
 }
 
 /// The compact menu's Share opens the window where the menu was, and a
@@ -293,6 +469,66 @@ fn the_strip_opens_it_where_the_menu_was_and_a_command_over_the_list() {
         at.y(),
         pane.height()
     );
+}
+
+/// Puts the text size back when a test ends, also when it fails.
+struct TextSizeGuard(crate::text_size::TextSize);
+
+impl Drop for TextSizeGuard {
+    fn drop(&mut self) {
+        crate::test_support::harness::skin().set_text_size(self.0);
+    }
+}
+
+/// Opened over the file list for a name of medium length, one line at
+/// the window's least width though two at the rows' own width, the share
+/// window still sits halfway down the list: its height is measured at the
+/// width it is drawn at. Pure Windows mode leaves Email its only row, so
+/// the rows are narrower than the menus' least width, and at 150% text two
+/// lines of the name are taller than its icon; the names grow a character
+/// at a time, so several fall between those widths whatever the font.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn a_medium_name_keeps_the_window_centred_over_the_list() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+    let skin = crate::test_support::harness::skin();
+    let _restore = TextSizeGuard(skin.text_size());
+    skin.set_text_size(crate::text_size::TextSize::from_percent(150));
+    wait_for_frames(&test.window, 3);
+    let names: Vec<String> = (0..15)
+        .map(|more| format!("Quarterly report{}.docx", "s".repeat(more)))
+        .collect();
+    for name in &names {
+        let name = name.as_str();
+        let menu = share_window_for_command(&test, &fixture, name);
+        let pane = test.window.folder_pane();
+        let at = pointing_in(&menu, pane);
+        let height = menu.child().expect("the rows").height();
+        assert!(
+            (at.y() - (pane.height() - height) / 2).abs() <= 1,
+            "{name}: halfway down: {} for a window {height} high in a list {} high",
+            at.y(),
+            pane.height()
+        );
+        close(&menu);
+    }
+}
+
+/// Opens the share window for `name`, a file of `fixture` made first, by
+/// the Share command, over the file list.
+fn share_window_for_command(test: &TestWindow, fixture: &Fixture, name: &str) -> MenuPopover {
+    std::fs::write(fixture.path(name), b"Synthetic notes\n").expect("a file to share");
+    wait_until("the new file", || test.names().iter().any(|shown| shown == name));
+    select_names(test, &[name]);
+    test.activate("share", None);
+    let menu = open_share_window(test);
+    assert_eq!(menu.halign(), gtk::Align::Center, "centred");
+    assert_eq!(menu.heading_title().as_deref(), Some(name));
+    menu
 }
 
 /// Share is grayed for a folder, saying only files can be shared, and
