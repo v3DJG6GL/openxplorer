@@ -263,8 +263,20 @@ fn a_second_double_click_keeps_the_fit_to_a_picture() {
     let test = window_with_pane(&fixture);
     let _restore = test.restore_pane_layout_on_drop();
     let pane = test.window.details_pane();
+    // The Location row shows the test's temporary folder, as wide as its
+    // path: off, so the picture, not that path, makes the fit.
+    let mut options = pane.options();
+    options.hidden_fields.push("Location".to_owned());
+    pane.set_options(options);
     test.select_named("Wide.png");
     wait_until("the photo's picture", || pane.shown_picture_size().is_some());
+    // The reader's Dimensions, which take the place of the preview's
+    // wording: a row changed between two fits would move the fit.
+    wait_until("the reader's dimensions", || {
+        pane.shown_properties()
+            .iter()
+            .any(|row| row.name == "Dimensions" && row.value == "1920 x 1080")
+    });
     wait_for_frames(&test.window, 3);
     let fit_twice = || {
         let mut widths = Vec::new();
