@@ -466,6 +466,32 @@ fn a_real_click_left_of_the_titles_does_nothing() {
     );
 }
 
+/// Only the table's start inset is the view's padding: the view pads
+/// nothing at its end. GTK lets scrolled columns run under the view's
+/// padding to its edge, so an end inset there would let the titles reach
+/// the pane's edge and take the pointer from the Details pane's edge
+/// beside the list; an inset at the end must be a margin.
+///
+/// parity: CMD-011
+#[gtk::test]
+fn the_view_pads_only_its_start() {
+    let (_fixture, test) = open_full_folder();
+    let view = test.window.folder_pane().details().column_view();
+    let border = view.compute_bounds(view).expect("the view is laid out");
+    #[expect(clippy::cast_precision_loss, reason = "a widget's width")]
+    let content_end = view.width() as f32;
+    let end_padding = border.x() + border.width() - content_end;
+    assert!(
+        end_padding.abs() < 0.5,
+        "the view pads {end_padding} pixels at its end"
+    );
+    assert!(
+        border.x() <= -2.0,
+        "the view pads its start: its content starts {} pixels in",
+        -border.x()
+    );
+}
+
 /// The dots of a file's colour tags after its name are the item, as the
 /// name is: a real right-click on them selects the file alone and opens
 /// its menu, not the folder's. Skipped where the test folder keeps no

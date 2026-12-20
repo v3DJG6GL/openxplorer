@@ -25,7 +25,10 @@ columnview.files { background-color: @ox_bg; color: @ox_text; }
    where Windows 11 takes it for the folder's empty space. Inside the
    padding the press reaches the view, as blank space. Scrolled
    sideways, the columns pass under the strip to the pane's edge, as
-   GTK clips the view's children at its padding. */
+   GTK clips the view's children at its padding. So only the start is
+   padding: an inset at the end must stay a margin, outside the view, or
+   the scrolled titles would run under it to the pane's edge and take
+   the pointer there, beside the Details pane's own edge. */
 columnview.files { padding: 0 0 0 12px; }
 columnview.files > header { border-bottom: 1px solid @ox_border; padding: 0; }
 /* "Show a line under column titles" off: no line, as in Windows 11; the
