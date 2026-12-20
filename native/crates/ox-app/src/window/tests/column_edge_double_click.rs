@@ -74,7 +74,7 @@ fn title(details: &DetailsView, column: SortColumn) -> gtk::Widget {
 
 /// Double-clicks the primary button `dx` pixels after the end of
 /// `column`'s title, halfway down it, apart from any earlier click.
-fn double_click_after(pointer: &mut Pointer, details: &DetailsView, column: SortColumn, dx: f64) {
+pub(super) fn double_click_after(pointer: &mut Pointer, details: &DetailsView, column: SortColumn, dx: f64) {
     let header = details.header().expect("column titles");
     let bounds = title(details, column)
         .compute_bounds(&header)

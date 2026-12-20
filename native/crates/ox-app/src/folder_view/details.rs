@@ -233,6 +233,17 @@ fn new_view_column(column: SortColumn, cells: &CellContext) -> gtk::ColumnViewCo
     view_column
 }
 
+/// A hidden column after every details column, which [`DetailsView::arrange_columns`]
+/// keeps last. GTK gives the column view's last column, shown or not, no
+/// resize edge (`i + 1 < n` in `gtkcolumnview.c`), so whichever details
+/// column shows last, Git status after a chosen Tags too, keeps a divider
+/// a drag resizes and a double-click fits.
+fn end_column() -> gtk::ColumnViewColumn {
+    let column = gtk::ColumnViewColumn::new(None, None::<gtk::ListItemFactory>);
+    column.set_visible(false);
+    column
+}
+
 /// The details columns a window has room for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum DetailsColumns {
@@ -645,6 +656,8 @@ impl DetailsView {
         for column in SortColumn::ALL {
             column_view.append_column(&new_view_column(column, &cells));
         }
+        column_view.append_column(&end_column());
+        column_titles::mark_end_title(column_view);
         view.imp()
             .titles
             .set(column_titles::ColumnTitles::new(column_view))

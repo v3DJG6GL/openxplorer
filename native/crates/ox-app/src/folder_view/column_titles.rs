@@ -29,6 +29,10 @@ const NAME_TITLE_CLASS: &str = "name-title";
 /// [`SortOrder::DEFAULT`], which draws it in the accent.
 const CUSTOM_SORT_CLASS: &str = "custom-sort";
 
+/// The class of the title of the view's hidden end column, which is no
+/// details column's title (`end_column` in details.rs).
+const END_TITLE_CLASS: &str = "end-title";
+
 /// Each column's title, found by its column. They are read once, while
 /// the titles stand in the order the columns were added in
 /// ([`SortColumn::ALL`]): GTK keeps a column's title as the column moves,
@@ -120,11 +124,26 @@ fn label_in(title_box: &gtk::Box) -> Option<gtk::Label> {
         .find_map(|child| child.downcast::<gtk::Label>().ok())
 }
 
-/// Each column title, in the header's order.
+/// Each column title, in the header's order, without the hidden end
+/// column's.
 pub(crate) fn title_buttons(view: &gtk::ColumnView) -> Vec<gtk::Widget> {
-    let header = view.first_child().filter(|child| child.css_name() == "header");
-    let first_title = header.and_then(|header| header.first_child());
-    std::iter::successors(first_title, WidgetExt::next_sibling).collect()
+    let first_title = header(view).and_then(|header| header.first_child());
+    std::iter::successors(first_title, WidgetExt::next_sibling)
+        .filter(|title| !title.has_css_class(END_TITLE_CLASS))
+        .collect()
+}
+
+/// The titles' row of `view`.
+pub(crate) fn header(view: &gtk::ColumnView) -> Option<gtk::Widget> {
+    view.first_child().filter(|child| child.css_name() == "header")
+}
+
+/// Marks the title of the column just appended to `view`, its hidden end
+/// column, as no details column's, so [`title_buttons`] leaves it out.
+pub(crate) fn mark_end_title(view: &gtk::ColumnView) {
+    if let Some(title) = header(view).and_then(|header| header.last_child()) {
+        title.add_css_class(END_TITLE_CLASS);
+    }
 }
 
 /// Gives `title` the class of `direction`, or none for `None`.

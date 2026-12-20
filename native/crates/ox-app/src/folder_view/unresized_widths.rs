@@ -22,8 +22,8 @@
 //!
 //! [`super::details::DetailsView`] measures the columns and applies the
 //! widths (`details/unresized.rs`); every width here is a GTK fixed
-//! width, which holds the column's end gutter
-//! ([`column_widths::fixed_width`]).
+//! width, which for Name holds the start of the list's padding beyond
+//! the table's inset ([`column_widths::fixed_width`]).
 
 use ox_core::settings::{Column, ColumnWidths};
 

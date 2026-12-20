@@ -12,10 +12,11 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 
+use super::column_edge_double_click::double_click_after;
 use super::icons::{pixel_rows, Pixel};
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::sorting::SortColumn;
-use crate::test_support::harness::{wait_for, wait_for_frames, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 
 /// Where the pointer first looks for the window.
@@ -146,6 +147,18 @@ fn the_last_titles_divider_shows_at_its_end_wherever_the_pointer_is() {
     }
 }
 
+/// Presses the primary button at `at` on the screen, drags 40 pixels to
+/// the right with the real pointer and lets go.
+fn drag_right(test: &TestWindow, pointer: &mut Pointer, at: (i32, i32)) {
+    pointer.move_to(at.0, at.1);
+    wait_for(Duration::from_millis(300));
+    pointer.press(Button::Primary);
+    pointer.move_to(at.0 + 20, at.1);
+    pointer.move_to(at.0 + 40, at.1);
+    pointer.release(Button::Primary);
+    settle(test);
+}
+
 /// A drag on the divider the last title draws, with the real pointer,
 /// resizes the last column, and leaves the Details pane as wide as it
 /// was.
@@ -174,13 +187,7 @@ fn dragging_the_last_divider_resizes_the_last_column() {
         f64::from(place.x()) + divider as f64 + 0.5,
         f64::from(place.y() + place.height() / 2.0),
     );
-    pointer.move_to(at.0, at.1);
-    wait_for(Duration::from_millis(300));
-    pointer.press(Button::Primary);
-    pointer.move_to(at.0 + 20, at.1);
-    pointer.move_to(at.0 + 40, at.1);
-    pointer.release(Button::Primary);
-    settle(&test);
+    drag_right(&test, &mut pointer, at);
     eprintln!(
         "{column:?} {before} -> {}, the pane {pane_before} -> {}, dragged from {divider} of {}",
         view_column.fixed_width(),
@@ -243,11 +250,16 @@ fn assert_apart(test: &TestWindow, details: &DetailsView, what: &str) {
         within(picked(test, list_end + 1.0, y).as_ref(), &edge),
         "{what}: the pixel past the list is the pane's edge"
     );
-    let table = details
-        .column_view()
-        .compute_bounds(&test.window)
-        .expect("the table is laid out");
-    let table_end = f64::from(table.x() + table.width());
+    // The end of the table's content box, where its columns end, so a
+    // margin and a padding at its end are both left out.
+    let view = details.column_view();
+    #[expect(clippy::cast_precision_loss, reason = "a widget's width")]
+    let content_end = gtk::graphene::Point::new(view.width() as f32, 0.0);
+    let table_end = f64::from(
+        view.compute_point(&test.window, &content_end)
+            .expect("the table is laid out")
+            .x(),
+    );
     assert!(
         table_end + 4.0 <= list_end,
         "{what}: the table ends at {table_end}, 4 pixels or more before the list's end {list_end}"
@@ -293,4 +305,120 @@ fn the_last_columns_edge_and_the_panes_edge_keep_their_own_pixels() {
     adjustment.set_value(adjustment.upper() - adjustment.page_size());
     settle(&test);
     assert_apart(&test, &details, "the list scrolled to its end");
+}
+
+/// Drags `column`'s divider, 2 pixels inside its title's end, where the
+/// last column's is, 40 pixels to the right.
+fn drag_divider(test: &TestWindow, pointer: &mut Pointer, details: &DetailsView, column: SortColumn) {
+    let header = details.header().expect("column titles");
+    let bounds = title(details, column)
+        .compute_bounds(&header)
+        .expect("the title is laid out");
+    let at = on_screen(
+        pointer,
+        &header,
+        f64::from(bounds.x() + bounds.width()) - 2.0,
+        f64::from(bounds.y() + bounds.height() / 2.0),
+    );
+    drag_right(test, pointer, at);
+}
+
+/// The width a fit gives `column` now, as Home on its title fits it;
+/// the column keeps the width it had.
+fn fitted(details: &DetailsView, column: SortColumn) -> i32 {
+    let view_column = details.column(column).expect("a shown column");
+    let before = view_column.fixed_width();
+    details.fit_column(column);
+    let fit = view_column.fixed_width();
+    view_column.set_fixed_width(before);
+    fit
+}
+
+/// Checks that the last shown column, `column`, widens under a drag of
+/// its divider, and that a double-click on the divider then fits it and
+/// leaves the sort as it was.
+fn assert_last_divider_resizes_and_fits(test: &TestWindow, details: &DetailsView, column: SortColumn) {
+    assert_eq!(
+        last_column(details),
+        column,
+        "{column:?} is the last column shown"
+    );
+    let view_column = details.column(column).expect("the last column");
+    let mut pointer = Pointer::connect();
+    let before = view_column.fixed_width();
+    drag_divider(test, &mut pointer, details, column);
+    eprintln!("{column:?} dragged: {before} -> {}", view_column.fixed_width());
+    assert!(
+        view_column.fixed_width() >= before.max(0) + 30,
+        "the drag widened {column:?}: {before} to {}",
+        view_column.fixed_width()
+    );
+
+    let fit = fitted(details, column);
+    view_column.set_fixed_width(fit + 120);
+    settle(test);
+    let sorted = details.sort_order();
+    double_click_after(&mut pointer, details, column, -2.0);
+    wait_until("the last column to fit", || view_column.fixed_width() == fit);
+    assert_eq!(details.sort_order(), sorted, "the double-click never sorts");
+    pointer.move_to(720, 500);
+}
+
+/// A double-click on the last column's divider, Size's in a new
+/// window's columns, fits Size to its sizes and never sorts, as on any
+/// other divider (VIEW-029).
+///
+/// parity: VIEW-028, VIEW-029
+#[gtk::test]
+fn a_double_click_on_the_last_divider_fits_the_last_column_and_never_sorts() {
+    let fixture = Fixture::standard();
+    let (test, details) = window_with_pane(&fixture);
+    assert_last_divider_resizes_and_fits(&test, &details, SortColumn::Size);
+}
+
+/// Turns colour tags back to what they were when dropped.
+struct ColourTagsWere(bool);
+
+impl Drop for ColourTagsWere {
+    fn drop(&mut self) {
+        ox_core::tags::set_enabled(self.0);
+    }
+}
+
+/// With colour tags on and the Tags column chosen, a folder of a Git
+/// repository shows Git status after every other column, as the last of
+/// all the view's columns, hidden or not. Its divider resizes and fits it
+/// all the same: GTK gives the view's last column no resize edge, so the
+/// view keeps a hidden column of its own after every real one.
+///
+/// parity: VIEW-028, VIEW-029
+#[gtk::test]
+fn the_last_divider_resizes_and_fits_git_status_after_tags() {
+    let Some(fixture) = super::git_status::repository() else {
+        return;
+    };
+    let _tags = ColourTagsWere(ox_core::tags::enabled());
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1200, 800);
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        colour_tags: Some(true),
+        ..Default::default()
+    });
+    let details = test.window.folder_pane().details().clone();
+    details.show_chosen_columns(vec![
+        SortColumn::Modified,
+        SortColumn::Type,
+        SortColumn::Size,
+        SortColumn::Tags,
+    ]);
+    wait_until("the Git status column", || details.shows_git_status_column());
+    settle(&test);
+    let shown: Vec<SortColumn> = details
+        .column_order()
+        .into_iter()
+        .filter(|column| details.column(*column).is_some_and(|shown| shown.is_visible()))
+        .collect();
+    eprintln!("shown: {shown:?}");
+    assert!(shown.contains(&SortColumn::Tags), "Tags is shown: {shown:?}");
+    assert_last_divider_resizes_and_fits(&test, &details, SortColumn::GitStatus);
 }

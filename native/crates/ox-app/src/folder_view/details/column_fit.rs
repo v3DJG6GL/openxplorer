@@ -175,9 +175,7 @@ impl DetailsView {
 
     /// The column view's row of titles.
     pub(crate) fn header(&self) -> Option<gtk::Widget> {
-        self.column_view()
-            .first_child()
-            .filter(|child| child.css_name() == "header")
+        crate::folder_view::column_titles::header(self.column_view())
     }
 
     /// Each column with its title, in column order. A title is found by
@@ -196,13 +194,11 @@ impl DetailsView {
     /// `y`), a position in `header`: the column before the divider. The
     /// divider is where GTK resizes a column (`gtk_column_view_in_resize_rect`):
     /// [`RESIZE_EDGE`] either side of the title's end, over the title's
-    /// height, for every column but the column view's last; where two
+    /// height, for every shown column, the last too, as the view's hidden
+    /// end column comes after it (`end_column` in details.rs); where two
     /// overlap, the later column's, as GTK picks.
     fn column_at_edge(&self, header: &gtk::Widget, x: f64, y: f64) -> Option<SortColumn> {
-        let mut titles = self.titles();
-        // GTK gives the column view's last column, shown or not, no
-        // divider of its own.
-        titles.pop();
+        let titles = self.titles();
         let right_to_left = self.direction() == gtk::TextDirection::Rtl;
         titles
             .iter()
