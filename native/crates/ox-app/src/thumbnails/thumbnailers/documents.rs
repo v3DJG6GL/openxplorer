@@ -31,6 +31,10 @@
 //! shows it at once and a changed document is converted again; a
 //! document that could not be converted (damaged, protected by a
 //! password, or too slow twice) is not tried again in this run.
+//!
+//! A PDF needs no conversion: where no thumbnailer of the desktop's draws
+//! it, its first page is drawn the same way, by `pdftoppm` in the same
+//! sandbox, without `LibreOffice` ([`write_pdf_thumbnail`]).
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -1070,7 +1074,32 @@ fn twice<T>(cancellation: &gio::Cancellable, draw: impl Fn() -> Option<T>) -> Op
 /// The first page of the PDF at `pdf`, drawn by `pdftoppm` in `sandbox`
 /// with its longer side `pixels` long.
 fn first_page(sandbox: &Sandbox, pdf: &Path, pixels: i32, cancellation: &gio::Cancellable) -> Option<Pixbuf> {
-    let workspace = Workspace::new()?;
+    draw_first_page(sandbox, pdf, pixels, TIMEOUT, cancellation).ok()
+}
+
+/// Why `pdftoppm` drew no first page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotDrawn {
+    /// It ran until `timeout` and was stopped, which a busy computer may
+    /// have caused.
+    TimedOut,
+    /// It ended without a page the app could read, was cancelled, or
+    /// never started.
+    Failed,
+}
+
+/// [`first_page`], stopped after `timeout`, saying why there is none. The
+/// page `pdftoppm` wrote is read back a second time when the first read
+/// gives nothing, as the picture decoder can end without an answer on
+/// the first picture after the app starts.
+fn draw_first_page(
+    sandbox: &Sandbox,
+    pdf: &Path,
+    pixels: i32,
+    timeout: Duration,
+    cancellation: &gio::Cancellable,
+) -> Result<Pixbuf, NotDrawn> {
+    let workspace = Workspace::new().ok_or(NotDrawn::Failed)?;
     let output = format!("{INSIDE}/first-page");
     let pixels_word = pixels.to_string();
     let words = [
@@ -1091,8 +1120,224 @@ fn first_page(sandbox: &Sandbox, pdf: &Path, pixels: i32, cancellation: &gio::Ca
         types: Vec::new(),
     };
     let command = sandbox.command(&program, pdf, workspace.path(), 0);
-    run_within(&command, sandbox.needs_runtime_dir(), cancellation, TIMEOUT)?;
-    read_picture(&workspace.path().join("first-page.png"), pixels)
+    let started = std::time::Instant::now();
+    if run_within(&command, sandbox.needs_runtime_dir(), cancellation, timeout).is_none() {
+        let timed_out = started.elapsed() >= timeout && !cancellation.is_cancelled();
+        return Err(if timed_out {
+            NotDrawn::TimedOut
+        } else {
+            NotDrawn::Failed
+        });
+    }
+    let page = workspace.path().join("first-page.png");
+    read_picture(&page, pixels)
+        .or_else(|| {
+            (page.exists() && !cancellation.is_cancelled())
+                .then(|| read_picture(&page, pixels))
+                .flatten()
+        })
+        .ok_or(NotDrawn::Failed)
+}
+
+/// The type of PDFs.
+const PDF_TYPE: &str = "application/pdf";
+
+/// How far into a file its `%PDF-` header may be, as readers accept a
+/// few bytes of something else before it.
+const PDF_HEADER_REACH: u64 = 1024;
+
+/// Whether a file of `content_type` named `name` is a PDF the app draws
+/// the first page of itself: a PDF, a type GIO knows as a kind of PDF, or
+/// a file named `.pdf`, whatever type the system gives it, as the Preview
+/// pane takes one.
+pub(crate) fn is_pdf(content_type: &str, name: &str) -> bool {
+    let content_type = content_type.to_ascii_lowercase();
+    let is_named_pdf = name
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("pdf"));
+    content_type == PDF_TYPE
+        || is_named_pdf
+        || (content_type.starts_with("application/") && gio::content_type_is_a(&content_type, PDF_TYPE))
+}
+
+/// Whether the plain file at `path` has a PDF's header near its start
+/// ([`PDF_HEADER_REACH`]): noise under a PDF's name never reaches
+/// `pdftoppm`.
+fn has_pdf_header(path: &Path) -> Option<bool> {
+    let file = open_plain(path)?;
+    let mut start = Vec::new();
+    file.take(PDF_HEADER_REACH).read_to_end(&mut start).ok()?;
+    Some(start.windows(5).any(|window| window == b"%PDF-"))
+}
+
+/// The thumbnail of the PDF `job` names, its first page drawn by
+/// `pdftoppm` in the thumbnailers' sandbox, as the Preview pane draws its
+/// pages ([`super::pdf_pages`]), framed and written into the shared
+/// cache as a document's is ([`write_thumbnail`]): for a desktop without
+/// a PDF thumbnailer of its own, as KDE Plasma, whose is a plugin only
+/// Dolphin loads. [`Failure::Unavailable`] without bubblewrap or
+/// `pdftoppm`; [`Failure::Failed`] for a file that is no PDF, one
+/// `pdftoppm` could not draw (damaged, or locked by a password), or one
+/// it ran out of [`TIMEOUT`] on a second time; [`Failure::TimedOut`] the
+/// first time ([`timed_out`]). Blocks.
+///
+/// `target` is the file the item stands for, as for [`write_thumbnail`].
+pub(in crate::thumbnails) fn write_pdf_thumbnail(
+    job: &Job,
+    target: Option<&str>,
+    cancellation: &gio::Cancellable,
+) -> Result<writer::Made, Failure> {
+    let sandbox = pdf_thumbnail_sandbox().ok_or(Failure::Unavailable)?;
+    write_pdf_thumbnail_in(&sandbox, job, target, TIMEOUT, cancellation)
+}
+
+/// [`write_pdf_thumbnail`] in `sandbox`, `pdftoppm` stopped after
+/// `timeout`.
+fn write_pdf_thumbnail_in(
+    sandbox: &Sandbox,
+    job: &Job,
+    target: Option<&str>,
+    timeout: Duration,
+    cancellation: &gio::Cancellable,
+) -> Result<writer::Made, Failure> {
+    let path = gio::File::for_uri(&job.uri)
+        .path()
+        .or_else(|| target.and_then(|target| gio::File::for_uri(target).path()))
+        .ok_or(Failure::Refused)?;
+    if !has_pdf_header(&path).ok_or(Failure::Refused)? {
+        return Err(Failure::Failed);
+    }
+    super::super::trace::event("pdf-thumbnail", &job.uri);
+    #[cfg(test)]
+    DRAWN_PDFS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(job.uri.clone());
+    let picture = draw_first_page(sandbox, &path, job.flavor.pixels(), timeout, cancellation);
+    if cancellation.is_cancelled() {
+        return Err(Failure::Cancelled);
+    }
+    let picture = match picture {
+        Ok(picture) => picture,
+        Err(NotDrawn::TimedOut) => return Err(timed_out(job)),
+        Err(NotDrawn::Failed) => return Err(Failure::Failed),
+    };
+    // A page far longer than it is wide (a receipt of a hundred thousand
+    // points) leaves a line, which shows nothing of it.
+    if picture.width().min(picture.height()) < THINNEST_PDF_THUMBNAIL {
+        return Err(Failure::Failed);
+    }
+    let picture = framed(&picture).ok_or(Failure::Failed)?;
+    let source = Source {
+        uri: job.uri.clone(),
+        modified: job.modified,
+        size: job.size,
+        mime_type: Some(job.content_type.clone()),
+        shown: job.shown,
+    };
+    writer::save_thumbnail(&job.cache_dir, &source, job.flavor, &picture).map_err(|_| Failure::Cancelled)
+}
+
+/// The shortest side, in pixels, of a PDF's first page drawn for its
+/// thumbnail: a thinner one is no thumbnail.
+const THINNEST_PDF_THUMBNAIL: i32 = 4;
+
+/// The PDF versions (URI and modification time) whose first page ran out
+/// of time once in this run.
+static PDFS_TIMED_OUT_ONCE: Mutex<Option<std::collections::HashSet<(String, u64)>>> = Mutex::new(None);
+
+/// Why the PDF `job` names, whose first page ran out of time, has no
+/// thumbnail: [`Failure::TimedOut`] the first time, so it is asked again
+/// the next time it is shown, as a busy computer may have slowed it, and
+/// [`Failure::Failed`] the second, which keeps its icon for the run.
+fn timed_out(job: &Job) -> Failure {
+    let first = PDFS_TIMED_OUT_ONCE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(Default::default)
+        .insert((job.uri.clone(), job.modified));
+    if first {
+        Failure::TimedOut
+    } else {
+        Failure::Failed
+    }
+}
+
+/// The URIs of the PDFs whose first page was drawn for a thumbnail in
+/// this run, for tests.
+#[cfg(test)]
+static DRAWN_PDFS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether the first page of the PDF at `uri` was drawn for its
+/// thumbnail by the app, for tests.
+#[cfg(test)]
+pub(crate) fn drew_pdf(uri: &str) -> bool {
+    DRAWN_PDFS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .any(|drawn| drawn == uri)
+}
+
+/// The sandbox PDFs' thumbnails are drawn in: the Preview pane's.
+#[cfg(not(test))]
+fn pdf_thumbnail_sandbox() -> Option<Sandbox> {
+    super::PDF_SANDBOX.get_or_init(super::pdf_sandbox).clone()
+}
+
+/// The sandbox a test chose with [`UsedPdfSandbox`]: none unless it
+/// chose one, as a test never starts the programs of the computer it
+/// runs on by itself.
+#[cfg(test)]
+fn pdf_thumbnail_sandbox() -> Option<Sandbox> {
+    TEST_PDF_SANDBOX
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// The sandbox PDFs' thumbnails are drawn in for the tests, chosen by
+/// [`UsedPdfSandbox`].
+#[cfg(test)]
+static TEST_PDF_SANDBOX: Mutex<Option<Sandbox>> = Mutex::new(None);
+
+/// PDFs' thumbnails drawn by the `pdftoppm` of the computer the tests run
+/// on, in its sandbox, until it is dropped.
+#[cfg(test)]
+pub(crate) struct UsedPdfSandbox;
+
+#[cfg(test)]
+impl UsedPdfSandbox {
+    /// `None` (with a note) where `pdftoppm` or a working bubblewrap is
+    /// missing.
+    pub(crate) fn new() -> Option<Self> {
+        let sandbox = test_pdf_sandbox()?;
+        *TEST_PDF_SANDBOX.lock().unwrap_or_else(PoisonError::into_inner) = Some(sandbox);
+        Some(Self)
+    }
+}
+
+#[cfg(test)]
+impl Drop for UsedPdfSandbox {
+    fn drop(&mut self) {
+        *TEST_PDF_SANDBOX.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// The sandbox `pdftoppm` runs in for the tests, or `None` (with a note)
+/// where it or a working bubblewrap is missing.
+#[cfg(test)]
+fn test_pdf_sandbox() -> Option<Sandbox> {
+    if !installed_program(PDF_PROGRAM) {
+        eprintln!("skipped: pdftoppm is not installed");
+        return None;
+    }
+    let sandbox = Sandbox::find();
+    if sandbox.is_none() {
+        eprintln!("skipped: bubblewrap cannot make its sandbox here");
+    }
+    sandbox
 }
 
 /// The converter of the tests, chosen by [`use_converter`].
@@ -1713,6 +1958,255 @@ mod tests {
             fs::write(&item, bytes).expect("the file");
             assert_eq!(has_document_signature(&item), wanted, "{bytes:?}");
         }
+    }
+
+    /// The job of the thumbnail of `path` in `flavor`, kept in `cache`.
+    fn pdf_job(path: &Path, cache: &Path, flavor: ox_core::entry::ThumbnailFlavor) -> Job {
+        Job {
+            cache_dir: cache.to_path_buf(),
+            uri: gio::File::for_path(path).uri().to_string(),
+            content_type: PDF_TYPE.to_owned(),
+            modified: 1_700_000_000,
+            flavor,
+            size: fs::metadata(path).ok().map(|metadata| metadata.len()),
+            shown: flavor.pixels(),
+        }
+    }
+
+    /// The red, green and blue of the pixel at `x`, `y` of `picture`.
+    fn pixel(picture: &Pixbuf, x: i32, y: i32) -> (u8, u8, u8) {
+        let bytes = picture.read_pixel_bytes();
+        let at = usize::try_from(y * picture.rowstride() + x * picture.n_channels()).expect("inside");
+        (bytes[at], bytes[at + 1], bytes[at + 2])
+    }
+
+    /// Whether `color` is within a few steps of `wanted` in each channel.
+    fn near(color: (u8, u8, u8), wanted: (u8, u8, u8)) -> bool {
+        color.0.abs_diff(wanted.0) <= 8 && color.1.abs_diff(wanted.1) <= 8 && color.2.abs_diff(wanted.2) <= 8
+    }
+
+    /// A PDF, a type GIO knows as a kind of PDF, and a file named `.pdf`
+    /// whatever its type, are drawn; an office document and a picture are
+    /// not.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn pdfs_are_told_by_their_type_or_name() {
+        assert!(is_pdf("application/pdf", "Lease.pdf"));
+        assert!(is_pdf("Application/PDF", "Lease"));
+        assert!(is_pdf("application/octet-stream", "Lease.PDF"));
+        assert!(is_pdf("", "Scan 2026.pdf"));
+        assert!(!is_pdf("application/vnd.oasis.opendocument.text", "Lease.odt"));
+        assert!(!is_pdf("image/png", "Lease.png"));
+        assert!(!is_pdf("application/octet-stream", ".pdf"));
+        assert!(!is_pdf("text/plain", "pdf"));
+    }
+
+    /// A PDF's thumbnail is its first page, drawn by `pdftoppm` in the
+    /// sandbox at the size of the thumbnail, framed by a light gray line,
+    /// and written into the shared cache with the keys that keep it valid,
+    /// without `LibreOffice`.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_pdfs_thumbnail_is_its_first_page() {
+        use ox_core::entry::{thumbnail_file, ThumbnailFlavor};
+
+        let Some(sandbox) = test_pdf_sandbox() else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let cache = folder.path().join("cache");
+        let item = folder.path().join("Lease agreement.pdf");
+        let blue = (0x33, 0x66, 0xcc);
+        crate::test_support::pdfs::write(&item, &[blue, (0xcc, 0x33, 0x33)]);
+
+        for flavor in [ThumbnailFlavor::Normal, ThumbnailFlavor::Large] {
+            let job = pdf_job(&item, &cache, flavor);
+            let made = write_pdf_thumbnail_in(&sandbox, &job, None, TIMEOUT, &gio::Cancellable::new())
+                .expect("a thumbnail");
+
+            assert_eq!(made.path, thumbnail_file(&cache, &job.uri, flavor));
+            let thumbnail = Pixbuf::from_file(&made.path).expect("a PNG");
+            assert_eq!(
+                thumbnail.option("tEXt::Thumb::URI").as_deref(),
+                Some(job.uri.as_str())
+            );
+            assert_eq!(
+                thumbnail.option("tEXt::Thumb::MTime").as_deref(),
+                Some("1700000000")
+            );
+            assert_eq!(
+                thumbnail.option("tEXt::Thumb::Mimetype").as_deref(),
+                Some(PDF_TYPE)
+            );
+            // The page is two wide by three tall, its longer side the
+            // thumbnail's.
+            let edge = flavor.pixels();
+            assert_eq!(thumbnail.height(), edge, "{flavor:?}");
+            assert!(
+                (thumbnail.width() - edge * 2 / 3).abs() <= 1,
+                "{}",
+                thumbnail.width()
+            );
+            let middle = pixel(&thumbnail, thumbnail.width() / 2, thumbnail.height() / 2);
+            assert!(near(middle, blue), "the first page, not the second: {middle:?}");
+            assert!(near(pixel(&thumbnail, 0, 0), (0xc8, 0xc8, 0xc8)), "framed");
+            assert!(made.picture.width().max(made.picture.height()) <= edge);
+        }
+    }
+
+    /// A damaged PDF, one locked by a password and noise under a PDF's
+    /// name get no thumbnail, quickly, and nothing is written; a folder is
+    /// refused without starting `pdftoppm`.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_damaged_or_locked_pdf_fails_quietly() {
+        use ox_core::entry::ThumbnailFlavor;
+
+        let Some(sandbox) = test_pdf_sandbox() else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let cache = folder.path().join("cache");
+        let damaged = folder.path().join("Damaged.pdf");
+        crate::test_support::pdfs::write_damaged(&damaged);
+        let locked = folder.path().join("Locked.pdf");
+        crate::test_support::pdfs::write_locked(&locked);
+        let noise = folder.path().join("Noise.pdf");
+        fs::write(&noise, b"\x00\x01 no PDF at all").expect("noise");
+
+        for item in [&damaged, &locked, &noise] {
+            let before = Instant::now();
+            let outcome = write_pdf_thumbnail_in(
+                &sandbox,
+                &pdf_job(item, &cache, ThumbnailFlavor::Normal),
+                None,
+                TIMEOUT,
+                &gio::Cancellable::new(),
+            )
+            .map(|made| made.path);
+            eprintln!("{}: {outcome:?} in {:?}", item.display(), before.elapsed());
+            assert_eq!(outcome, Err(Failure::Failed), "{}", item.display());
+            assert!(
+                before.elapsed() < Duration::from_secs(5),
+                "{:?}",
+                before.elapsed()
+            );
+        }
+        assert_eq!(
+            write_pdf_thumbnail_in(
+                &sandbox,
+                &pdf_job(folder.path(), &cache, ThumbnailFlavor::Normal),
+                None,
+                TIMEOUT,
+                &gio::Cancellable::new(),
+            )
+            .map(|made| made.path),
+            Err(Failure::Refused)
+        );
+        assert!(!cache.exists(), "nothing was written");
+    }
+
+    /// A PDF whose first page takes longer than the time limit is stopped
+    /// there and asked again the next time it is shown; the second time it
+    /// keeps its icon for the run. Nothing is written.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_slow_pdf_is_tried_again_once_after_its_time_limit() {
+        use ox_core::entry::ThumbnailFlavor;
+
+        let Some(sandbox) = test_pdf_sandbox() else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let cache = folder.path().join("cache");
+        let item = folder.path().join("Survey.pdf");
+        crate::test_support::pdfs::write_slow(&item);
+        let job = pdf_job(&item, &cache, ThumbnailFlavor::Normal);
+        let limit = Duration::from_millis(500);
+        for wanted in [Failure::TimedOut, Failure::Failed] {
+            let before = Instant::now();
+            let outcome = write_pdf_thumbnail_in(&sandbox, &job, None, limit, &gio::Cancellable::new())
+                .map(|made| made.path);
+            let took = before.elapsed();
+            eprintln!("the slow PDF: {outcome:?} after {took:?}");
+            assert_eq!(outcome, Err(wanted));
+            assert!(took >= limit && took < limit + Duration::from_secs(2), "{took:?}");
+        }
+        assert!(!cache.exists(), "nothing was written");
+    }
+
+    /// A page far longer than it is wide is drawn as a line too thin to
+    /// show anything, which is not written as its thumbnail.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_pdf_page_drawn_as_a_line_gets_no_thumbnail() {
+        use ox_core::entry::ThumbnailFlavor;
+
+        let Some(sandbox) = test_pdf_sandbox() else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let cache = folder.path().join("cache");
+        let item = folder.path().join("Receipt.pdf");
+        crate::test_support::pdfs::write_page_of(&item, (2, 14_400));
+        let outcome = write_pdf_thumbnail_in(
+            &sandbox,
+            &pdf_job(&item, &cache, ThumbnailFlavor::Normal),
+            None,
+            TIMEOUT,
+            &gio::Cancellable::new(),
+        )
+        .map(|made| made.path);
+        assert_eq!(outcome, Err(Failure::Failed));
+        assert!(!cache.exists(), "nothing was written");
+    }
+
+    /// A PDF's thumbnail whose request is cancelled while `pdftoppm` draws
+    /// it stops at once, and writes nothing.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_cancelled_pdf_thumbnail_stops_pdftoppm() {
+        use ox_core::entry::ThumbnailFlavor;
+
+        let Some(sandbox) = test_pdf_sandbox() else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let cache = folder.path().join("cache");
+        let item = folder.path().join("Site plan.pdf");
+        crate::test_support::pdfs::write_slow(&item);
+        let cancellation = gio::Cancellable::new();
+        let stopper = {
+            let cancellation = cancellation.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                cancellation.cancel();
+            })
+        };
+        let before = Instant::now();
+        let outcome = write_pdf_thumbnail_in(
+            &sandbox,
+            &pdf_job(&item, &cache, ThumbnailFlavor::Normal),
+            None,
+            TIMEOUT,
+            &cancellation,
+        )
+        .map(|made| made.path);
+        stopper.join().expect("joined");
+        eprintln!("the slow PDF: {outcome:?} after {:?}", before.elapsed());
+        assert_eq!(outcome, Err(Failure::Cancelled));
+        assert!(
+            before.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            before.elapsed()
+        );
+        assert!(!cache.exists(), "nothing was written");
     }
 
     /// A document larger than the size limit, a folder and a pipe are

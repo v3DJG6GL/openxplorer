@@ -257,6 +257,123 @@ fn large_icons_show_a_documents_first_page_from_the_shared_cache() {
     no_office_left_running();
 }
 
+/// Without a PDF thumbnailer of the desktop's, as on KDE Plasma, and
+/// without `LibreOffice`, a PDF's first page is its thumbnail, drawn by
+/// `pdftoppm` and written into the shared cache: a PDF selected in Details
+/// before its page is made shows it in the Details pane once it is, and
+/// in Large icons it is the PDF's tile. A damaged PDF keeps its icon,
+/// recording no failure in the shared cache.
+///
+/// parity: VIEW-057
+#[gtk::test]
+fn a_pdfs_first_page_is_its_thumbnail_without_a_pdf_thumbnailer() {
+    use crate::folder_view::cells::FileCell;
+    use crate::test_support::harness::descendants;
+    use crate::test_support::pdfs;
+    use ox_core::entry::{thumbnail_file, ThumbnailFlavor};
+
+    let _converter = UsedConverter::new(None);
+    // Only looked for here: the guard is dropped at once.
+    if documents::UsedPdfSandbox::new().is_none() {
+        return;
+    }
+    let fixture = Fixture::empty();
+    let blue = (0x33, 0x66, 0xcc);
+    let item = fixture.path("Lease agreement.pdf");
+    pdfs::write(&item, &[blue, (0xcc, 0x33, 0x33)]);
+    pdfs::write_damaged(&fixture.path("Damaged.pdf"));
+    // Selected while nothing draws PDFs yet, so the Details pane looks for
+    // its page before there is one.
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("view", Some("details"));
+    test.wait_for_listing("the PDFs");
+    let pane = test.window.details_pane();
+    if !pane.is_visible() {
+        test.activate("details-pane", None);
+    }
+    test.select_named("Lease agreement.pdf");
+    wait_for(Duration::from_millis(500));
+    let uri = fixture.uri_of("Lease agreement.pdf");
+    let path = thumbnail_file(&glib::user_cache_dir(), &uri, ThumbnailFlavor::Normal);
+    assert!(!path.exists() && descendants::<gtk::Picture>(pane).is_empty());
+
+    // The PDFs change, and their rows have their pages made, which the
+    // pane, still on the same selection, shows once it is in the cache.
+    let _pdfs = documents::UsedPdfSandbox::new().expect("found before");
+    let start = Instant::now();
+    pdfs::write(&item, &[blue, (0xcc, 0x33, 0x33)]);
+    pdfs::write_damaged(&fixture.path("Damaged.pdf"));
+    // A time of its own, though written within the same second.
+    for changed in [&item, &fixture.path("Damaged.pdf")] {
+        fs::File::options()
+            .write(true)
+            .open(changed)
+            .and_then(|file| file.set_modified(std::time::SystemTime::now() + Duration::from_secs(5)))
+            .expect("a new time");
+    }
+    wait_until("the PDF's thumbnail in the shared cache", || path.exists());
+    eprintln!("the PDF's thumbnail was made in {:?}", start.elapsed());
+    wait_until("the PDF's page in the Details pane", || {
+        !descendants::<gtk::Picture>(pane).is_empty()
+    });
+    assert!(
+        documents::drew_pdf(&uri),
+        "the app drew it, not another thumbnailer"
+    );
+    let picture = gtk::gdk_pixbuf::Pixbuf::from_file(&path).expect("a PNG");
+    assert_eq!(picture.option("tEXt::Thumb::URI").as_deref(), Some(uri.as_str()));
+    assert!(picture.option("tEXt::Thumb::MTime").is_some());
+    assert_eq!(
+        picture.height(),
+        ThumbnailFlavor::Normal.pixels(),
+        "the page's longer side"
+    );
+
+    test.activate("view", Some("large"));
+    let cell = |name: &str| {
+        descendants::<FileCell>(&test.window).into_iter().find(|cell| {
+            cell.is_mapped() && (cell.name() == name || cell.name().starts_with(&format!("{name}.")))
+        })
+    };
+    wait_until("the PDF's page in Large icons", || {
+        cell("Lease agreement").is_some_and(|cell| cell.shown_preview().is_some())
+    });
+    // The page shown: two wide by three tall, filled with the first page's
+    // blue inside its gray frame.
+    let shown = cell("Lease agreement")
+        .and_then(|cell| cell.shown_preview())
+        .expect("the page shown");
+    assert!(
+        shown.height() > shown.width(),
+        "{}x{}",
+        shown.width(),
+        shown.height()
+    );
+    let (width, height) = (shown.width(), shown.height());
+    let mut bytes = vec![0_u8; usize::try_from(width * height * 4).expect("small")];
+    shown.download(&mut bytes, usize::try_from(width * 4).expect("small"));
+    let at = usize::try_from((height / 2 * width + width / 2) * 4).expect("inside");
+    // GDK's default layout: blue, green, red, alpha.
+    let (red, green, blue_channel) = (bytes[at + 2], bytes[at + 1], bytes[at]);
+    assert!(
+        red.abs_diff(blue.0) <= 8 && green.abs_diff(blue.1) <= 8 && blue_channel.abs_diff(blue.2) <= 8,
+        "the first page's blue: {red:02x}{green:02x}{blue_channel:02x}"
+    );
+
+    // The damaged PDF was tried in Details already, and keeps its icon.
+    wait_for(Duration::from_millis(500));
+    assert!(cell("Damaged").is_some_and(|cell| cell.shown_preview().is_none()));
+    let damaged = fixture.uri_of("Damaged.pdf");
+    assert!(documents::drew_pdf(&damaged), "tried");
+    for flavor in [ThumbnailFlavor::Normal, ThumbnailFlavor::Large] {
+        assert!(!thumbnail_file(&glib::user_cache_dir(), &damaged, flavor).exists());
+    }
+    assert!(
+        !ox_core::thumbnail_cache::failure_file(&glib::user_cache_dir(), &damaged).exists(),
+        "a failure of the app's own is kept for the run, not recorded"
+    );
+}
+
 /// In Large icons, while a workbook that takes half a minute holds the
 /// conversion of thumbnails, the selected document still shows at once:
 /// the Preview pane stops that conversion and goes first, rather than

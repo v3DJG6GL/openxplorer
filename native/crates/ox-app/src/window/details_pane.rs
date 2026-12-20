@@ -367,6 +367,16 @@ mod imp {
             pane.attach_options_menu();
             pane.install_preview_divider();
             pane.install_width_edge();
+            // A thumbnail made after the item was selected is shown once
+            // it is in the cache.
+            let weak = pane.downgrade();
+            crate::thumbnails::written::connect(move |uri| {
+                let Some(pane) = weak.upgrade() else {
+                    return false;
+                };
+                pane.show_new_thumbnail_of(uri);
+                true
+            });
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the

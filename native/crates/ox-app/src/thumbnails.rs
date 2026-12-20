@@ -35,12 +35,14 @@
 pub(crate) mod folder_preview;
 mod memory;
 mod network_fs;
+mod pdf_thumbnails;
 mod reader;
 mod service;
 mod slots;
 mod thumbnailers;
 pub(crate) mod trace;
 mod writer;
+pub(crate) mod written;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -1024,12 +1026,16 @@ async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
     match make_thumbnail(request, &cache_dir, flavor, &version).await {
         Ok(Some(made)) => {
             reader::note_written(&request.uri, flavor);
+            written::announce(&request.uri);
             Some(made.picture)
         }
         // The thumbnailer service wrote it to the cache.
         Ok(None) => {
             match reader::read(cache_dir, version, gnome_failures_count, flavor, request.pixels).await {
-                Cached::Hit(texture) => Some(texture),
+                Cached::Hit(texture) => {
+                    written::announce(&request.uri);
+                    Some(texture)
+                }
                 Cached::Failed | Cached::Missing => None,
             }
         }
@@ -1187,6 +1193,10 @@ async fn make_thumbnail_with(
                 return Err(Missing::Later);
             }
             by_document(request, cache_dir, modified, flavor).await
+        }
+        // Nor a PDF, as on KDE Plasma: the app draws its first page itself.
+        Err(missing @ (Missing::Failed | Missing::Broken)) if pdf_thumbnails::is_pdf(request) => {
+            pdf_thumbnails::after_thumbnailers(request, cache_dir, modified, flavor, missing).await
         }
         outcome => outcome,
     }
