@@ -24,6 +24,17 @@ fn column_titles(test: &TestWindow) -> Vec<gtk::Widget> {
     children(&header).filter(WidgetExt::is_visible).collect()
 }
 
+/// Where the details table is: its column titles, which span it. The
+/// column view's own bounds take in the table's 12-pixel inset, which is
+/// the view's padding, so that strip takes the view's clicks.
+fn table(test: &TestWindow) -> Bounds {
+    let details = test.window.folder_pane().details().column_view();
+    let header = children(details)
+        .find(|child| child.css_name() == "header")
+        .expect("the details view has a header");
+    bounds(test, &header)
+}
+
 /// The first row of the details view.
 fn first_row(test: &TestWindow) -> gtk::Widget {
     let details = test.window.folder_pane().details().column_view();
@@ -40,7 +51,7 @@ fn first_row(test: &TestWindow) -> gtk::Widget {
 fn columns_run_from_14_pixels_in_with_the_web_widths() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
-    let list = bounds(&test, test.window.folder_pane().details().column_view());
+    let list = table(&test);
     let titles: Vec<Bounds> = column_titles(&test)
         .iter()
         .map(|title| bounds(&test, title))
@@ -210,7 +221,7 @@ fn rows_are_inset_12_pixels_and_their_cells_sit_under_the_titles() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let column_view = test.window.folder_pane().details().column_view().clone();
-    let list = bounds(&test, &column_view);
+    let list = table(&test);
     let pane = bounds(&test, &column_view.parent().expect("the list scrolls"));
     assert_eq!(list.x - pane.x, 12, "the table stands 12 pixels in");
     let row = first_row(&test);
@@ -226,7 +237,7 @@ fn rows_are_inset_12_pixels_and_their_cells_sit_under_the_titles() {
     save_expandable_folders(&test, true);
     let row = first_row(&test);
     let row_place = bounds(&test, &row);
-    let list_with_arrows = bounds(&test, &column_view);
+    let list_with_arrows = table(&test);
     assert_eq!(
         list_with_arrows.x,
         list.x - 10,

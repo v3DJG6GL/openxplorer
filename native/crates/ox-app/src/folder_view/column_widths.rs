@@ -43,10 +43,11 @@ pub(crate) const fn settings_column(column: SortColumn) -> Column {
 }
 
 /// How far the table stands in from the pane's left side
-/// (`columnview.files { margin: 0 0 0 12px }` in folder-views.css): the rows
-/// span the table exactly, so a selected row's highlight and focus ring
-/// are drawn whole at both ends, and the inset that used to be Name's
-/// part of the list's padding is the table's.
+/// (`columnview.files { padding: 0 0 0 12px }` in folder-views.css): the
+/// rows span the table exactly, so a selected row's highlight and focus
+/// ring are drawn whole at both ends, and the inset that used to be Name's
+/// part of the list's padding is the table's. As padding, the strip is
+/// still the view's, where a click or right-click is on its blank space.
 const TABLE_INSET: u32 = 12;
 
 /// The part of `column`'s width that is the list's end padding: Name keeps

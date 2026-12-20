@@ -512,3 +512,47 @@ fn a_quick_ctrl_double_click_beside_a_details_name_opens_nothing() {
     );
     pointer.move_to(720, 500);
 }
+
+/// With single-click on, in Details, pointing at the date's text of an
+/// unselected row selects the row, as on its name: a cell's text is the
+/// item for the pointer as for a right-click or a drag. Pointing at the
+/// empty part beside a row's type selects nothing, as that is the
+/// folder's empty space (CMD-011, SEL-012).
+///
+/// parity: SEL-018, SEL-012
+#[gtk::test]
+fn pointing_at_a_details_rows_text_selects_it_and_beside_it_nothing() {
+    let fixture = Fixture::with_files(20);
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    single_click(&test, PreferencesUpdate::default());
+    test.activate("view", Some("details"));
+    wait_for_frames(&test.window, 3);
+    let view = test.window.folder_pane().input_widget();
+    let cell = |position: u32, title: &str| {
+        super::pointer_feedback::row_cells(&test, &view, position)
+            .into_iter()
+            .find(|cell| cell.title == title)
+            .unwrap_or_else(|| panic!("{title} is shown"))
+    };
+    let on_date = cell(3, "Date modified").text.expect("the row has a date");
+    let beside_type = cell(5, "Type").blank.expect("room beside the type");
+    pointer.move_to(720, 500);
+    test.window.folder_model().select_none();
+
+    let at = screen_point(&mut pointer, &view, on_date, PROBE);
+    pointer.move_to(at.0, at.1);
+    wait_until("pointing at the date to select its row", || {
+        test.window.folder_model().selected_positions() == [3]
+    });
+
+    test.window.folder_model().select_none();
+    let at = screen_point(&mut pointer, &view, beside_type, PROBE);
+    pointer.move_to(at.0, at.1);
+    pause();
+    assert!(
+        test.window.folder_model().selected_positions().is_empty(),
+        "pointing beside a type selects nothing"
+    );
+    pointer.move_to(720, 500);
+}

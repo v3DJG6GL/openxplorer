@@ -19,8 +19,14 @@ columnview.files { background-color: @ox_bg; color: @ox_text; }
    cut its highlight and focus ring off square. Now both ends are drawn,
    as Windows 11 draws them. Its right end is Size's, whose 14px end
    gutter (EDGE_GUTTER) keeps the list's end padding, so the columns take
-   as much of the pane as they did. */
-columnview.files { margin: 0 0 0 12px; }
+   as much of the pane as they did. The inset is the view's padding, not
+   a margin: GTK hands a press on a margin to the scroller under it, so
+   the strip left of the icons took no right-click, click or rubber band,
+   where Windows 11 takes it for the folder's empty space. Inside the
+   padding the press reaches the view, as blank space. Scrolled
+   sideways, the columns pass under the strip to the pane's edge, as
+   GTK clips the view's children at its padding. */
+columnview.files { padding: 0 0 0 12px; }
 columnview.files > header { border-bottom: 1px solid @ox_border; padding: 0; }
 /* "Show a line under column titles" off: no line, as in Windows 11; the
    titles keep their height. */
@@ -214,7 +220,7 @@ columnview.files > listview > row > cell:first-child { padding-left: 14px; }
    selected row's highlight. The table then starts 10px further left, 2px
    from the pane's edge, and the first column's padding grows by as much,
    so the arrow sits 4px inside the highlight and the names stay put. */
-columnview.files.has-folder-arrows { margin-left: 2px; }
+columnview.files.has-folder-arrows { padding-left: 2px; }
 columnview.files.has-folder-arrows > header > button:first-child { padding-left: 24px; }
 columnview.files.has-folder-arrows > listview > row > cell:first-child { padding-left: 24px; }
 /* The last column's text ends 4px before the row's end, which leaves

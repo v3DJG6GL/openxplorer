@@ -402,9 +402,12 @@ impl BrowserWindow {
             None,
             move |source, x, y| {
                 let button = pressed_button(source)?;
-                // The empty part of a details row is no item to drag: a
-                // primary press there draws a rubber band (SEL-012).
-                if button == DragButton::Primary && window.is_blank_space(&view, x, y) {
+                // The empty part of a details row is no item to drag
+                // (SEL-012): a primary press there draws a rubber band, and
+                // a right-button drag from there drags nothing, as from any
+                // blank space, after its press cleared the selection
+                // (CMD-011). A selected row is the item across its width.
+                if window.is_blank_space(&view, x, y) {
                     return None;
                 }
                 let position = window.folder_pane().owners().position_at(&view, x, y)?;

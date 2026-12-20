@@ -28,6 +28,8 @@ mod marks;
 pub(crate) use item_check::own_clicks;
 mod folder_summary;
 mod row_tooltip;
+#[cfg(test)]
+mod text_span_tests;
 mod type_badge;
 
 use std::rc::Rc;
@@ -136,6 +138,41 @@ pub(crate) fn dim_cell_text() -> gtk::Inscription {
     text.set_text_overflow(gtk::InscriptionOverflow::EllipsizeEnd);
     text.add_css_class("cell-dim");
     text
+}
+
+/// Where the text of a details column's cell ([`dim_cell_text`]) is
+/// drawn across it: its left and right ends in the cell's coordinates, or
+/// `None` while it is empty or not laid out. The cell aligns its text as
+/// GTK draws an inscription's: by its x alignment, mirrored when the
+/// text's own paragraph reads right to left (its first strong letter, as
+/// Pango finds it; text with none, such as a size or a date in figures,
+/// follows the cell's direction), so Size's text sits at the right end
+/// of a left-to-right cell, and a text cut short fills the cell. Measured
+/// on demand, for a press, from a layout in the cell's own font.
+pub(crate) fn cell_text_span(text: &gtk::Inscription) -> Option<(f64, f64)> {
+    let shown = text.text().filter(|shown| !shown.is_empty())?;
+    let width = text.width();
+    if !text.is_mapped() || width <= 0 {
+        return None;
+    }
+    let layout = text.create_pango_layout(Some(&shown));
+    if let Some(attributes) = text.attributes() {
+        layout.set_attributes(Some(&attributes));
+    }
+    let (_, logical) = layout.pixel_extents();
+    let drawn = logical.width().clamp(0, width);
+    let right_to_left = match pango::find_base_dir(&shown) {
+        pango::Direction::Rtl => true,
+        pango::Direction::Ltr => false,
+        _ => text.direction() == gtk::TextDirection::Rtl,
+    };
+    let xalign = if right_to_left {
+        1.0 - text.xalign()
+    } else {
+        text.xalign()
+    };
+    let left = (f64::from(xalign) * f64::from(width - drawn)).floor();
+    Some((left, left + f64::from(drawn)))
 }
 
 /// An ellipsized, left-aligned label saying `text`, in the muted colour
@@ -1390,8 +1427,10 @@ impl FileCell {
         text.contains_point(&point)
     }
 
-    /// Whether `point`, in the cell's coordinates, is right of the end of
-    /// the name's text: on the empty part of a details row, whose icon and
+    /// Whether `point`, in the cell's coordinates, is past the end of the
+    /// name's text, in the direction the row reads: right of it left to
+    /// right, left of it right to left. That is the empty part of the Name
+    /// column of a details row, whose check box, expand arrow, icon and
     /// name are the item (SEL-012). Never while the name is being renamed,
     /// as the text field takes the whole cell, nor before the name is laid
     /// out, when where it ends is not known yet.
@@ -1404,8 +1443,14 @@ impl FileCell {
             return false;
         };
         let (left, _) = label.layout_offsets();
-        let (width, _) = label.layout().pixel_size();
-        f64::from(in_label.x()) > f64::from(left + width)
+        let (_, logical) = label.layout().pixel_extents();
+        let start = f64::from(left + logical.x());
+        let x = f64::from(in_label.x());
+        if self.direction() == gtk::TextDirection::Rtl {
+            x < start
+        } else {
+            x > start + f64::from(logical.width())
+        }
     }
 
     /// Shows the name again in place of the text field, if one shows.

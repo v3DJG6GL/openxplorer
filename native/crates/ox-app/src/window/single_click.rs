@@ -373,8 +373,9 @@ impl BrowserWindow {
     }
 
     /// The item at `point` in `view` that a single click opens and the
-    /// pointer selects: its icon or its name, a whole details row once it
-    /// is selected (as for a drag, [`Self::is_beside_item`]); never its
+    /// pointer selects: its icon or its name, the text of any other column
+    /// of a details row, a whole details row once it is selected (as for a
+    /// drag or a right-click, [`Self::is_beside_item`]); never its
     /// check box, its expand arrow, the name field of a rename, a group's
     /// heading or blank space.
     fn click_item_at(&self, view: &gtk::Widget, (x, y): (f64, f64)) -> Option<u32> {
@@ -398,15 +399,9 @@ impl BrowserWindow {
             return None;
         }
         let position = pane.owners().position_under(view, picked)?;
-        let beside_name = view.is::<gtk::ColumnView>()
-            && !pane.model().selection().is_selected(position)
-            && pane.owners().file_cell_at(position, view).is_some_and(|cell| {
-                #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
-                let in_view = gtk::graphene::Point::new(x as f32, y as f32);
-                view.compute_point(&cell, &in_view)
-                    .is_some_and(|point| cell.is_past_name(point))
-            });
-        (!beside_name).then_some(position)
+        // Off the text of each cell of an unselected details row is the
+        // folder's empty space, as for a right-click or a drag.
+        (!super::input::is_beside_item_in(&pane, view, x, y)).then_some(position)
     }
 
     /// The folder pane `view` is in.

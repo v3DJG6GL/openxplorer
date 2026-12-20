@@ -57,14 +57,15 @@ fn an_empty_folder_keeps_its_column_titles_and_says_so_under_them() {
     assert_eq!(note.text(), "This folder is empty.");
     let titles = bounds(&test, &titles);
     let note_place = bounds(&test, &note);
-    let list = bounds(&test, test.window.folder_pane().details().column_view());
     let below_titles = note_place.y - (titles.y + titles.height);
     assert!(
         (0..=24).contains(&below_titles),
         "the note sits just under the titles: {below_titles} pixels below"
     );
+    // The list is as wide as its titles: the column view's bounds take in
+    // its 12px inset too, which is padding left of the table.
     let note_middle = note_place.x + note_place.width / 2;
-    let list_middle = list.x + list.width / 2;
+    let list_middle = titles.x + titles.width / 2;
     assert!(
         (note_middle - list_middle).abs() <= 2,
         "the note is centred over the list"

@@ -25,6 +25,8 @@ use super::split_view::is_plain_tab;
 use super::type_to_select::monotonic_now;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
+use crate::folder_view::cells::{cell_text_span, FileCell};
+use crate::folder_view::TAG_DOTS_CLASS;
 
 /// Backspace, which goes back one step in the file list, as the keyboard
 /// shortcuts window lists it beside Alt+Left.
@@ -60,6 +62,22 @@ fn is_on_focusable_part(area: &gtk::Widget, x: f64, y: f64) -> bool {
             .take_while(|widget| widget != area)
             .any(|widget| widget.is_focusable())
     })
+}
+
+/// Whether `y` in the details view `view` is level with its column
+/// titles, in the strip left of them too, which is the view's padding: a
+/// press there is no press on the list's blank space, as Windows 11 takes
+/// no click on its titles' row. A right-click there opens the columns'
+/// menu (`view_options.rs`).
+fn is_level_with_titles(view: &gtk::Widget, y: f64) -> bool {
+    if !view.is::<gtk::ColumnView>() {
+        return false;
+    }
+    std::iter::successors(view.first_child(), WidgetExt::next_sibling)
+        .find(|child| child.css_name() == "header")
+        .filter(WidgetExt::is_visible)
+        .and_then(|header| header.compute_bounds(view))
+        .is_some_and(|titles| y < f64::from(titles.y() + titles.height()))
 }
 
 /// How a folder opened with `modifiers` held opens (TAB-026): Ctrl in a new
@@ -733,13 +751,17 @@ impl BrowserWindow {
     }
 
     /// Whether (`x`, `y`) in `view` is its blank space: inside the list,
-    /// not on an item or a group's heading, and not on the column titles.
-    /// The empty part of an unselected details row is blank space too
-    /// ([`Self::is_beside_item`]), and so is the room around an item's box
-    /// in the icon sizes, Tiles and Content, where nothing lights up.
+    /// not on an item or a group's heading, and not level with the column
+    /// titles, the strip left of them included, where Windows 11 takes no
+    /// click. The empty part of an unselected details row is blank space
+    /// too ([`Self::is_beside_item`]), and so is the room around an item's
+    /// box in the icon sizes, Tiles and Content, where nothing lights up.
     pub(super) fn is_blank_space(&self, view: &gtk::Widget, x: f64, y: f64) -> bool {
         // A group's heading collapses its group on a click (VIEW-022).
         if super::group_headings::heading_at(view, x, y).is_some() {
+            return false;
+        }
+        if is_level_with_titles(view, y) {
             return false;
         }
         let owners = self.folder_pane().owners();
@@ -763,32 +785,23 @@ impl BrowserWindow {
     }
 
     /// Whether (`x`, `y`) in `view` is on the empty part of an unselected
-    /// details row: past the end of its name, or in its other columns. As
-    /// in Windows Explorer, only the icon and the name (with the check box
-    /// and the expand arrow before them) are the item to drag there, so a
-    /// drag from the rest of the row draws a rubber band, even in a folder
-    /// whose rows fill the view. A click there still selects the row, as
-    /// Windows' full-row select does. A selected row stays the item across
-    /// its width, and so does every tile of the icon views. A drop still
-    /// goes into the folder of the whole row.
+    /// details row: off the text of each of its cells. As Windows 11 File
+    /// Explorer's Details view does (checked by the owner on 2026-12-20),
+    /// the row is the item only on what its cells draw: the check box, the
+    /// expand arrow, the icon, the name and its colour tags' dots in the
+    /// Name column, and the text of each other column, Date modified,
+    /// Type, Size and the rest, where it is drawn (Size's at the cell's
+    /// right end of a left-to-right row). Beside that
+    /// text, past the end of the name, and in a cell's padding is the
+    /// folder's empty space: a drag from there draws a rubber band, even
+    /// in a folder whose rows fill the view, and a right-click there
+    /// opens the folder's menu with nothing selected
+    /// ([`Self::select_for_context_menu`]). A click there still selects
+    /// the row, as Windows' full-row select does. A selected row stays the
+    /// item across its width, and so does every tile of the icon views. A
+    /// drop still goes into the folder of the whole row.
     pub(super) fn is_beside_item(&self, view: &gtk::Widget, x: f64, y: f64) -> bool {
-        if !view.is::<gtk::ColumnView>() {
-            return false;
-        }
-        let pane = self.folder_pane();
-        let Some(position) = pane.owners().position_at(view, x, y) else {
-            return false;
-        };
-        if pane.model().selection().is_selected(position) {
-            return false;
-        }
-        let Some(cell) = pane.owners().file_cell_at(position, view) else {
-            return false;
-        };
-        #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
-        let in_view = gtk::graphene::Point::new(x as f32, y as f32);
-        view.compute_point(&cell, &in_view)
-            .is_some_and(|point| cell.is_past_name(point))
+        is_beside_item_in(self.folder_pane(), view, x, y)
     }
 
     /// Middle-click on a folder opens it in a tab without selecting it;
@@ -830,6 +843,59 @@ impl BrowserWindow {
             Activation::File | Activation::Archive | Activation::Refused(_) => None,
         }
     }
+}
+
+/// [`BrowserWindow::is_beside_item`] for `view` in `pane`, whichever pane
+/// is active: the single-click pointer tracks the pane under it.
+pub(super) fn is_beside_item_in(
+    pane: &super::folder_pane::FolderPane,
+    view: &gtk::Widget,
+    x: f64,
+    y: f64,
+) -> bool {
+    if !view.is::<gtk::ColumnView>() {
+        return false;
+    }
+    let Some(picked) = view.pick(x, y, gtk::PickFlags::DEFAULT) else {
+        return false;
+    };
+    let Some(position) = pane.owners().position_under(view, picked.clone()) else {
+        return false;
+    };
+    if pane.model().selection().is_selected(position) {
+        return false;
+    }
+    // The column's cell under the pointer, a child of the row, and
+    // what it draws: the Name column's icon and name, or a text. The
+    // dots of the item's colour tags after its name are the item too,
+    // as what the cell draws.
+    let mut inside_cell =
+        std::iter::successors(Some(picked), WidgetExt::parent).take_while(|widget| widget != view);
+    let Some(cell) = inside_cell.find(|widget| {
+        widget.has_css_class(TAG_DOTS_CLASS) || widget.parent().is_some_and(|row| row.css_name() == "row")
+    }) else {
+        // Between the row's cells.
+        return true;
+    };
+    if cell.has_css_class(TAG_DOTS_CLASS) {
+        return false;
+    }
+    let Some(content) = cell.first_child() else {
+        return true;
+    };
+    #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+    let in_view = gtk::graphene::Point::new(x as f32, y as f32);
+    let Some(point) = view.compute_point(&content, &in_view) else {
+        return false;
+    };
+    if let Some(name) = content.downcast_ref::<FileCell>() {
+        return name.is_past_name(point);
+    }
+    if let Some(text) = content.downcast_ref::<gtk::Inscription>() {
+        let x = f64::from(point.x());
+        return cell_text_span(text).is_none_or(|(left, right)| x < left || x > right);
+    }
+    true
 }
 
 /// The class the focused row or tile of a folder view has while the

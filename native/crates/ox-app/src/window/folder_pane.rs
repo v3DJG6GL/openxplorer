@@ -412,7 +412,7 @@ impl FolderPane {
         let width = natural.width().min((overlay.width() - 2 * SIDE).max(1));
         let (_, height, _, _) = child.measure(gtk::Orientation::Vertical, width);
         // Centred over the list, which in Details starts after its
-        // margin, else over the pane.
+        // inset, else over the pane.
         let mut span = (0, overlay.width());
         let top = match self.view() {
             FolderView::Details => {
@@ -480,7 +480,8 @@ impl FolderPane {
     }
 
     /// Draws a rubber band over `view` at `rect`, in the view's
-    /// coordinates and clipped to it, or hides it with `None`.
+    /// coordinates and clipped to its box, padding included, or hides it
+    /// with `None`.
     #[expect(
         clippy::cast_precision_loss,
         reason = "widget sizes are far below 2^23 pixels"
@@ -492,7 +493,11 @@ impl FolderPane {
             band.set_visible(false);
             return;
         };
-        let shown = gtk::graphene::Rect::new(0.0, 0.0, view.width() as f32, view.height() as f32);
+        // The view's whole box, its padding too: in Details the strip
+        // left of the table is the view's, and a band starts there.
+        let shown = view
+            .compute_bounds(view)
+            .unwrap_or_else(|| gtk::graphene::Rect::new(0.0, 0.0, view.width() as f32, view.height() as f32));
         let Some(clipped) = rect.intersection(&shown) else {
             band.set_visible(false);
             return;

@@ -254,8 +254,8 @@ fn a_rubber_band_selects_the_rows_it_crosses_as_it_moves() {
 }
 
 /// The middle of the name cell of the row at `position` in `view`, and a
-/// point on the same row past the end of its name, in `view`'s
-/// coordinates.
+/// point on the same row past the end of its name and off every text, in
+/// `view`'s coordinates.
 fn name_and_beside_it(test: &TestWindow, view: &gtk::Widget, position: u32) -> ((f64, f64), (f64, f64)) {
     let cell = test
         .window
@@ -266,7 +266,9 @@ fn name_and_beside_it(test: &TestWindow, view: &gtk::Widget, position: u32) -> (
     let bounds = cell.compute_bounds(view).expect("a shown row has bounds");
     let y = f64::from(bounds.y() + bounds.height() / 2.0);
     let on_name = (f64::from(bounds.x()) + 40.0, y);
-    let beside = (f64::from(view.width()) - 40.0, y);
+    // Off every text of the row: left of its size, which Size draws at
+    // the cell's right end.
+    let beside = super::pointer_feedback::beside_size(test, view, position);
     (on_name, beside)
 }
 

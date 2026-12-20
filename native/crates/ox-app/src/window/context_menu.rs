@@ -174,7 +174,15 @@ impl BrowserWindow {
     }
 
     /// A right-click on an unselected item selects only it; on blank space
-    /// it clears the selection.
+    /// it clears the selection, so the release opens the folder's menu.
+    /// The empty part of an unselected details row, off the text of each
+    /// of its cells, is blank space here as it is for a rubber band
+    /// ([`Self::is_beside_item`]): Windows Explorer treats a right-click
+    /// there as one on the background (The Old New Thing, 2009-08-05; the
+    /// owner checked every column on Windows 11 on 2026-12-20), which
+    /// reaches the folder's menu in a folder whose rows fill the view. On
+    /// the text of any cell the row is the item. A selected row keeps its
+    /// selection across its width.
     fn select_for_context_menu(&self, view: &gtk::Widget, x: f64, y: f64) {
         // A right-click on a group heading's row selects the group's
         // items, as in Windows 11.
@@ -186,6 +194,7 @@ impl BrowserWindow {
         }
         let model = self.folder_pane().model();
         match self.folder_pane().owners().position_at(view, x, y) {
+            Some(_) if self.is_beside_item(view, x, y) => model.select_none(),
             Some(position) if !model.selection().is_selected(position) => model.select_only(position),
             Some(_) => {}
             None => model.select_none(),

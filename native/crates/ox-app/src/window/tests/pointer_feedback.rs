@@ -161,21 +161,109 @@ fn a_real_click_anywhere_on_a_details_row_selects_it() {
     }
 }
 
-/// The screen point of the Size column of the row at `position`, past the
-/// end of its name.
-pub(super) fn beside_name_on_screen(pointer: &mut Pointer, test: &TestWindow, position: u32) -> (i32, i32) {
-    let view = test.window.folder_pane().input_widget();
+/// A column's cell of a details row, in the view's coordinates: the
+/// column's title, the middle of the text the cell draws, and a point on
+/// the cell's empty part beside that text, each where the cell has one.
+#[derive(Debug, Clone)]
+pub(super) struct RowCell {
+    pub(super) title: String,
+    pub(super) text: Option<(f64, f64)>,
+    pub(super) blank: Option<(f64, f64)>,
+}
+
+/// How wide a cell's empty part beside its text must be for
+/// [`row_cells`] to point at it, so a point there is well clear of the
+/// text.
+const BLANK_GAP: f64 = 16.0;
+
+/// The cells of the details row at `position`, one per shown column, in
+/// order: Name's text is its name, past which its empty part runs to the
+/// column's end; another column's text is where its cell draws it
+/// ([`crate::folder_view::cells::cell_text_span`]), at the right end in
+/// Size, and its empty part is the wider room beside it.
+pub(super) fn row_cells(test: &TestWindow, view: &gtk::Widget, position: u32) -> Vec<RowCell> {
+    let points = points_on_row(test, view, position);
+    let (_, (name_x, y)) = points.first().cloned().expect("the row has its name");
     let cell = test
         .window
         .folder_pane()
         .owners()
-        .file_cell_at(position, &view)
+        .file_cell_at(position, view)
         .expect("the row is shown");
-    let bounds = cell.compute_bounds(&view).expect("the row is laid out");
-    let point = (
-        f64::from(view.width()) - 40.0,
-        f64::from(bounds.y() + bounds.height() / 2.0),
-    );
+    let row = cell
+        .ancestor(gtk::ListView::static_type())
+        .and_then(|list| {
+            std::iter::successors(Some(cell.clone().upcast::<gtk::Widget>()), WidgetExt::parent)
+                .find(|widget| widget.parent().as_ref() == Some(&list))
+        })
+        .expect("the cell is in a row");
+    let column_view = view
+        .downcast_ref::<gtk::ColumnView>()
+        .expect("the details view is a column view");
+    let columns = column_view.columns();
+    let shown = (0..columns.n_items())
+        .filter_map(|index| columns.item(index).and_downcast::<gtk::ColumnViewColumn>())
+        .filter(gtk::ColumnViewColumn::is_visible);
+    let cells = std::iter::successors(row.first_child(), WidgetExt::next_sibling);
+    shown
+        .zip(cells)
+        .map(|(column, row_cell)| {
+            let title = column.title().map(|title| title.to_string()).unwrap_or_default();
+            let bounds = row_cell.compute_bounds(view).expect("the cell is laid out");
+            let (start, end) = (f64::from(bounds.x()), f64::from(bounds.x() + bounds.width()));
+            if title == "Name" {
+                return RowCell {
+                    title,
+                    text: Some((name_x, y)),
+                    blank: Some((end - 8.0, y)),
+                };
+            }
+            let text = row_cell
+                .first_child()
+                .and_downcast::<gtk::Inscription>()
+                .expect("a details column's cell draws an inscription");
+            let content = text.compute_bounds(view).expect("the text is laid out");
+            let left = f64::from(content.x());
+            let Some((from, to)) = crate::folder_view::cells::cell_text_span(&text) else {
+                return RowCell {
+                    title,
+                    text: None,
+                    blank: Some((f64::midpoint(start, end), y)),
+                };
+            };
+            let (from, to) = (left + from, left + to);
+            let before = (start, from);
+            let after = (to, end);
+            let room = if before.1 - before.0 > after.1 - after.0 {
+                before
+            } else {
+                after
+            };
+            RowCell {
+                title,
+                text: Some((f64::midpoint(from, to), y)),
+                blank: (room.1 - room.0 >= BLANK_GAP).then_some((f64::midpoint(room.0, room.1), y)),
+            }
+        })
+        .collect()
+}
+
+/// The point of the details row at `position` in `view` on the empty
+/// part of its Size cell, left of the size, which Size draws at the
+/// cell's right end: past the end of the name, and off every text.
+pub(super) fn beside_size(test: &TestWindow, view: &gtk::Widget, position: u32) -> (f64, f64) {
+    row_cells(test, view, position)
+        .into_iter()
+        .find(|cell| cell.title == "Size")
+        .and_then(|cell| cell.blank)
+        .expect("Size is shown, with room beside its text")
+}
+
+/// The screen point of the Size column of the row at `position`, past the
+/// end of its name and beside its size ([`beside_size`]).
+pub(super) fn beside_name_on_screen(pointer: &mut Pointer, test: &TestWindow, position: u32) -> (i32, i32) {
+    let view = test.window.folder_pane().input_widget();
+    let point = beside_size(test, &view, position);
     screen_point(pointer, &view, point, PROBE)
 }
 
