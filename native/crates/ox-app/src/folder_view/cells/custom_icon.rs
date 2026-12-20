@@ -421,6 +421,16 @@ impl FileCell {
         self.imp().custom_icon.is_visible()
     }
 
+    /// The custom icon or preview the cell shows, for tests.
+    #[cfg(test)]
+    pub(crate) fn shown_preview(&self) -> Option<gdk::Texture> {
+        let picture = &self.imp().custom_icon;
+        picture
+            .is_visible()
+            .then(|| picture.paintable().and_downcast::<gdk::Texture>())
+            .flatten()
+    }
+
     /// Whether the preview carries its type's badge, and the app's icon
     /// rather than the item's art; `None` without one, for tests.
     #[cfg(test)]

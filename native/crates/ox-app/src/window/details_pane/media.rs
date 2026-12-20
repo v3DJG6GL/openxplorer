@@ -251,6 +251,23 @@ impl DetailsPane {
         }
     }
 
+    /// Reads again the thumbnail of the item at `uri` that the app just
+    /// wrote into the shared cache, if the pane shows the item by its
+    /// cached thumbnail (a document, or an image too large to decode): a
+    /// PDF selected as its folder opens is shown before its row in
+    /// Details has its page made, and would keep its icon until selected
+    /// again.
+    pub(super) fn show_new_thumbnail_of(&self, uri: &str) {
+        let by_thumbnail = match &*self.imp().shown_media.borrow() {
+            Some(MediaPreview::Document { uri: shown, .. }) => shown == uri,
+            Some(media @ MediaPreview::Image { size, .. }) => *size > MAX_IMAGE_BYTES && media.is_of(uri),
+            _ => false,
+        };
+        if by_thumbnail {
+            self.reread_picture_of(uri);
+        }
+    }
+
     pub(in crate::window) fn reread_picture_of(&self, uri: &str) -> bool {
         let imp = self.imp();
         let shown = imp.shown_media.borrow().clone();
