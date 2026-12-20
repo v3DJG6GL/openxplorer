@@ -53,6 +53,119 @@ pub(crate) const FOLLOWING_NAME: [SortColumn; 3] = [
     SortColumn::Deleted,
 ];
 
+/// The columns a view lists after Name and the columns a new installation
+/// shows, before the user moves any, as Windows 11's Choose Details lists
+/// the others for a general folder: Date created, then the app's own
+/// columns. Choosable columns it does not name follow, in their order.
+const LISTED_AFTER: [SortColumn; 5] = [
+    SortColumn::Created,
+    SortColumn::Extension,
+    SortColumn::Owner,
+    SortColumn::Permissions,
+    SortColumn::Tags,
+];
+
+/// Every column the user can show, Name included, in the order a view
+/// lists them before the user moves any: Name and the columns a new
+/// installation shows (Date modified, Type and Size), then
+/// [`LISTED_AFTER`] and the other choosable columns.
+fn first_list() -> Vec<SortColumn> {
+    let mut list = with_name(&default_chosen());
+    let rest = LISTED_AFTER.into_iter().chain(SortColumn::CHOOSABLE);
+    for column in rest {
+        if !list.contains(&column) {
+            list.push(column);
+        }
+    }
+    list
+}
+
+/// `chosen` with Name written out: first, unless `chosen` places it.
+fn with_name(chosen: &[SortColumn]) -> Vec<SortColumn> {
+    let mut columns = chosen.to_vec();
+    if !columns.contains(&SortColumn::Name) {
+        columns.insert(0, SortColumn::Name);
+    }
+    columns
+}
+
+/// `list` made whole: its columns the user can list (Name and the
+/// choosable ones), each once, with each column of [`first_list`] it
+/// lacks right after the nearest column before it there that `list` has,
+/// or first when none does.
+fn whole_list(list: &[SortColumn]) -> Vec<SortColumn> {
+    let mut whole: Vec<SortColumn> = Vec::new();
+    let listable =
+        |column: &SortColumn| *column == SortColumn::Name || SortColumn::CHOOSABLE.contains(column);
+    for column in list.iter().filter(|column| listable(column)) {
+        if !whole.contains(column) {
+            whole.push(*column);
+        }
+    }
+    let first = first_list();
+    for (index, column) in first.iter().enumerate() {
+        if whole.contains(column) {
+            continue;
+        }
+        let before = first[..index]
+            .iter()
+            .rev()
+            .find_map(|earlier| whole.iter().position(|placed| placed == earlier));
+        whole.insert(before.map_or(0, |at| at + 1), *column);
+    }
+    whole
+}
+
+/// The view's list of every column (see [`DetailsView::column_list`])
+/// once `shown` (Name written out) shows: the places `list` gives the
+/// shown columns take them in their new order, and every other column
+/// keeps its place. Hiding a column leaves the list as it was; moving one
+/// moves it in the list.
+fn listed_as_shown(list: &[SortColumn], shown: &[SortColumn]) -> Vec<SortColumn> {
+    let mut list = whole_list(list);
+    let shown: Vec<SortColumn> = shown
+        .iter()
+        .copied()
+        .filter(|column| list.contains(column))
+        .collect();
+    let places: Vec<usize> = (0..list.len()).filter(|at| shown.contains(&list[*at])).collect();
+    for (at, column) in places.into_iter().zip(shown) {
+        list[at] = column;
+    }
+    list
+}
+
+/// `chosen` with `column` shown again where `list`, the view's list of
+/// every column ([`DetailsView::column_list`]), puts it: right after the
+/// nearest column before it there that shows, Name included, or first,
+/// before Name, when none does.
+pub(crate) fn shown_in_list(
+    chosen: &[SortColumn],
+    column: SortColumn,
+    list: &[SortColumn],
+) -> Vec<SortColumn> {
+    let list = whole_list(list);
+    let mut shown = with_name(chosen);
+    let index = list.iter().position(|listed| *listed == column);
+    let before = index.and_then(|index| {
+        list[..index]
+            .iter()
+            .rev()
+            .find_map(|earlier| shown.iter().position(|placed| placed == earlier))
+    });
+    let at = match (index, before) {
+        (None, _) => shown.len(),
+        (Some(_), before) => before.map_or(0, |at| at + 1),
+    };
+    shown.insert(at, column);
+    without_leading_name(shown)
+}
+
+/// The columns of a saved list of every column, by their `keys`.
+fn list_from_keys(keys: &[String]) -> Vec<SortColumn> {
+    keys.iter().filter_map(|key| SortColumn::from_key(key)).collect()
+}
+
 /// Every column in the order the view lays them out: Name (first unless
 /// `chosen` places it) with the listings' own columns after it, the
 /// `chosen` ones, then the hidden ones.
@@ -83,12 +196,68 @@ impl DetailsView {
     }
 
     /// Shows the `chosen` columns in that order, after Name unless they
-    /// place it, and hides the other choosable ones.
+    /// place it, and hides the other choosable ones. A layout handed over
+    /// without a list of every column, unlike the one shown, lists the
+    /// other columns in their first order ([`Self::column_list`]).
+    #[cfg_attr(not(test), expect(dead_code, reason = "the tests hand layouts over"))]
     pub(crate) fn show_chosen_columns(&self, chosen: Vec<SortColumn>) {
         let chosen = without_leading_name(chosen);
         if *self.imp().chosen.borrow() == chosen {
             return;
         }
+        self.imp().column_list.borrow_mut().clear();
+        self.lay_out_chosen(chosen);
+    }
+
+    /// Shows a saved layout: the `columns` keys, as
+    /// [`Self::show_chosen_columns`] does, with the saved list of every
+    /// column, `list` (keys too), or, for a layout saved without one, the
+    /// first list with the shown columns in their order.
+    pub(crate) fn show_saved_columns(&self, columns: &[String], list: Option<&[String]>) {
+        let chosen = chosen_from_keys(columns);
+        self.imp()
+            .column_list
+            .replace(list.map(list_from_keys).unwrap_or_default());
+        if *self.imp().chosen.borrow() != chosen {
+            self.lay_out_chosen(chosen);
+        }
+    }
+
+    /// The list of every column to save with the shown ones, as keys:
+    /// `None` while it is the first list with the shown columns in their
+    /// order, as a layout saved without one reads.
+    pub(crate) fn column_list_to_save(&self) -> Option<Vec<String>> {
+        let list = self.column_list();
+        let first = listed_as_shown(&[], &with_name(&self.imp().chosen.borrow()));
+        (list != first).then(|| list.iter().map(|column| column.as_str().to_owned()).collect())
+    }
+
+    /// Shows the `chosen` columns as [`Self::show_chosen_columns`] does,
+    /// as the user chose them in the titles' menu or Choose Details: the
+    /// list of every column ([`Self::column_list`]) takes the shown ones
+    /// in their new order, and the others keep their places, so the
+    /// titles' menu shows a column hidden there again.
+    pub(crate) fn choose_columns(&self, chosen: Vec<SortColumn>) {
+        let chosen = without_leading_name(chosen);
+        let list = listed_as_shown(&self.column_list(), &with_name(&chosen));
+        self.imp().column_list.replace(list);
+        if *self.imp().chosen.borrow() != chosen {
+            self.lay_out_chosen(chosen);
+        }
+    }
+
+    /// Every column the user can show, Name included, in the view's
+    /// order, as Windows File Explorer keeps one list for a folder: the
+    /// shown columns in their order, and each hidden one where it was
+    /// when it was hidden, or, never shown, where the first list
+    /// ([`first_list`]) puts it.
+    pub(crate) fn column_list(&self) -> Vec<SortColumn> {
+        let shown = with_name(&self.imp().chosen.borrow());
+        listed_as_shown(&self.imp().column_list.borrow(), &shown)
+    }
+
+    /// Keeps `chosen` and shows the columns for it.
+    fn lay_out_chosen(&self, chosen: Vec<SortColumn>) {
         self.imp().chosen.replace(chosen);
         self.arrange_columns();
         self.show_fitting_columns();
@@ -171,6 +340,10 @@ impl DetailsView {
             .filter(|column| chosen.contains(column))
             .collect();
         let dragged = without_leading_name(dragged);
+        // The dragged order stays in the list, unlike Windows' drag,
+        // which a hidden column's coming back undoes (ui-spec §1.2).
+        let list = listed_as_shown(&self.column_list(), &with_name(&dragged));
+        self.imp().column_list.replace(list);
         self.arrange_columns_as(dragged.clone());
         if dragged != chosen {
             self.emit_by_name::<()>(COLUMNS_CHOSEN, &[]);
@@ -189,6 +362,126 @@ mod tests {
     use super::*;
     use crate::folder_view::cells::CellOwners;
     use crate::folder_view::model::FolderModel;
+
+    /// `list` with only the `columns` in it.
+    fn only(list: &[SortColumn], columns: &[SortColumn]) -> Vec<SortColumn> {
+        list.iter()
+            .copied()
+            .filter(|column| columns.contains(column))
+            .collect()
+    }
+
+    /// The view's list of every column starts as Windows' Choose Details
+    /// list, the shown columns first; showing columns in a new order
+    /// moves them in it and leaves the hidden ones where they were; a
+    /// column shown again goes right after the nearest column before it
+    /// in the list that shows, or first, before Name.
+    ///
+    /// parity: VIEW-033
+    #[test]
+    fn a_hidden_column_is_remembered_where_it_was() {
+        use SortColumn::{Created, Extension, Modified, Name, Owner, Permissions, Size, Tags, Type};
+        let first = [
+            Name,
+            Modified,
+            Type,
+            Size,
+            Created,
+            Extension,
+            Owner,
+            Permissions,
+            Tags,
+        ];
+        let mut expected = with_name(&default_chosen());
+        let rest: Vec<SortColumn> = first
+            .into_iter()
+            .filter(|column| !expected.contains(column))
+            .collect();
+        expected.extend(rest);
+        assert_eq!(first_list(), expected);
+        assert_eq!(whole_list(&[]), first_list());
+        assert_eq!(
+            only(&whole_list(&first[..8]), &first),
+            first,
+            "a column a saved list lacks goes in after the one before it"
+        );
+
+        let moved = listed_as_shown(&first, &[Name, Size, Modified, Type]);
+        assert_eq!(
+            only(&moved, &first),
+            [
+                Name,
+                Size,
+                Modified,
+                Type,
+                Created,
+                Extension,
+                Owner,
+                Permissions,
+                Tags
+            ]
+        );
+        assert_eq!(
+            only(&listed_as_shown(&first, &[Name, Type, Size]), &first),
+            first,
+            "hiding keeps the list"
+        );
+        assert_eq!(
+            only(&listed_as_shown(&first, &[Name, Size, Type]), &first[..4]),
+            [Name, Modified, Size, Type],
+            "a hidden column keeps its place while the others move"
+        );
+
+        assert_eq!(shown_in_list(&[Size], Type, &first), [Type, Size]);
+        assert_eq!(shown_in_list(&[Size], Created, &first), [Size, Created]);
+        let list = [Size, Name, Modified, Type];
+        assert_eq!(
+            shown_in_list(&[Modified], Size, &list),
+            [Size, Name, Modified],
+            "first, before Name"
+        );
+    }
+
+    /// The view keeps one list of every column while it keeps its layout,
+    /// saves it when it is not the first list with the shown columns in
+    /// their order, and shows a saved one again, as after a restart; a
+    /// layout saved without one, as by older releases, lists the other
+    /// columns in their first order.
+    ///
+    /// parity: VIEW-033
+    #[gtk::test]
+    fn the_view_remembers_where_the_user_hid_a_column() {
+        use SortColumn::{Created, Modified, Name, Size, Type};
+        let view = DetailsView::new(&FolderModel::new(), &CellOwners::new());
+        assert_eq!(view.column_list(), first_list());
+        assert_eq!(view.column_list_to_save(), None);
+        view.show_chosen_columns(vec![Size, Modified, Type]);
+        view.choose_columns(vec![Size, Type]);
+        let five = [Name, Size, Modified, Type, Created];
+        assert_eq!(only(&view.column_list(), &five), five);
+        let saved = view.column_list_to_save().expect("a list unlike the first");
+        assert_eq!(only(&list_from_keys(&saved), &five), five);
+
+        let keys = ["size".to_owned(), "type".to_owned()];
+        let restarted = DetailsView::new(&FolderModel::new(), &CellOwners::new());
+        restarted.show_saved_columns(&keys, Some(&saved));
+        assert_eq!(restarted.chosen_columns(), [Size, Type]);
+        assert_eq!(restarted.column_list(), view.column_list());
+        restarted.show_saved_columns(&keys, None);
+        let four = [Name, Modified, Size, Type];
+        assert_eq!(
+            only(&restarted.column_list(), &four),
+            four,
+            "saved without a list"
+        );
+
+        view.show_chosen_columns(vec![Type, Size]);
+        assert_eq!(
+            only(&view.column_list(), &four),
+            [Name, Modified, Type, Size],
+            "another layout"
+        );
+    }
 
     /// A new view lays its columns out with the listings' own after Name:
     /// in the Recycle Bin, Original location and Date deleted come before
@@ -242,5 +535,31 @@ mod tests {
                 SortColumn::Size
             ]
         );
+    }
+
+    /// A drag moves the column in the view's list of every column, so a
+    /// column hidden after it shows again in the dragged order rather
+    /// than Choose Details' first one, unlike Windows (the owner's
+    /// decision, 2026-12-20; ui-spec §1.2).
+    ///
+    /// parity: VIEW-033, VIEW-034
+    #[gtk::test]
+    fn a_column_hidden_after_a_drag_comes_back_in_the_dragged_order() {
+        let view = DetailsView::new(&FolderModel::new(), &CellOwners::new());
+        let reported = std::rc::Rc::new(std::cell::Cell::new(false));
+        let sink = std::rc::Rc::clone(&reported);
+        view.connect_columns_chosen(move |_| sink.set(true));
+        let size = view.column(SortColumn::Size).expect("a Size column");
+        view.column_view().insert_column(0, &size);
+        crate::test_support::harness::wait_until("the drag to be read", || reported.get());
+        let dragged = view.chosen_columns();
+        assert_eq!(dragged.first(), Some(&SortColumn::Size));
+
+        let mut hidden = dragged.clone();
+        hidden.retain(|column| *column != SortColumn::Modified);
+        view.choose_columns(hidden);
+        let shown = shown_in_list(&view.chosen_columns(), SortColumn::Modified, &view.column_list());
+        view.choose_columns(shown);
+        assert_eq!(view.chosen_columns(), dragged);
     }
 }

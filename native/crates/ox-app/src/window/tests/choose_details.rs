@@ -705,6 +705,33 @@ fn escape_menu(pointer: &mut Pointer, details: &DetailsView) {
     wait_until("the menu to close", || open_titles_menu(details).is_none());
 }
 
+/// Opens the titles' menu with a real right-click on the Name title and
+/// clicks `column`'s row with the real pointer; returns the row.
+fn click_column_row(
+    pointer: &mut Pointer,
+    details: &DetailsView,
+    header: &gtk::Widget,
+    column: SortColumn,
+) -> gtk::ListBoxRow {
+    let x = details.title_middle(SortColumn::Name).expect("the Name title");
+    let menu = right_click_menu(pointer, details, header, x);
+    let index = menu
+        .items()
+        .iter()
+        .position(|item| item.label == column.label())
+        .expect("the column's row");
+    let row = menu
+        .row_list()
+        .row_at_index(i32::try_from(index).expect("a few rows"))
+        .expect("the row");
+    let middle = (30.0, f64::from(row.height()) / 2.0);
+    let on_row = screen_point(pointer, &row, middle, (720, 500));
+    pointer.move_to(on_row.0, on_row.1);
+    pointer.press(Button::Primary);
+    pointer.release(Button::Primary);
+    row
+}
+
 /// With the real pointer: a right-click on each column title opens the
 /// titles' menu fitting that column, and a click on each column's row
 /// shows or hides it; Name's row is grayed and a click on it changes
@@ -745,22 +772,7 @@ fn real_clicks_on_every_title_and_every_column_row() {
         SortColumn::Name,
     ];
     for column in toggles {
-        let x = details.title_middle(SortColumn::Name).expect("the Name title");
-        let menu = right_click_menu(&mut pointer, &details, &header, x);
-        let index = menu
-            .items()
-            .iter()
-            .position(|item| item.label == column.label())
-            .expect("the column's row");
-        let row = menu
-            .row_list()
-            .row_at_index(i32::try_from(index).expect("a few rows"))
-            .expect("the row");
-        let middle = (30.0, f64::from(row.height()) / 2.0);
-        let on_row = screen_point(&mut pointer, &row, middle, (720, 500));
-        pointer.move_to(on_row.0, on_row.1);
-        pointer.press(Button::Primary);
-        pointer.release(Button::Primary);
+        let row = click_column_row(&mut pointer, &details, &header, column);
         if column == SortColumn::Name {
             assert!(!row.is_sensitive(), "Name is grayed");
             escape_menu(&mut pointer, &details);
@@ -783,6 +795,76 @@ fn real_clicks_on_every_title_and_every_column_row() {
             column == SortColumn::Name || expected.contains(&column),
             "{column:?}"
         );
+    }
+    pointer.move_to(720, 500);
+}
+
+/// With the real pointer, a column hidden in the titles' menu and shown
+/// again goes back where it was, as in Windows 11, not to the end: Date
+/// modified returns before Type, and after Size where it had been moved
+/// there. A column never shown goes to its place in the view's list of
+/// columns: Date created comes after the last shown column before it,
+/// here Size.
+///
+/// parity: VIEW-033
+#[gtk::test]
+fn a_column_shown_again_returns_to_its_place() {
+    let mut pointer = Pointer::connect();
+    let (_fixture, test) = window_with_files();
+    let details = test.window.folder_pane().details().clone();
+    let header = details.header().expect("column titles");
+    let without = |column: SortColumn, columns: &[SortColumn]| {
+        let mut columns = columns.to_vec();
+        columns.retain(|shown| *shown != column);
+        columns
+    };
+    let mut with_created = DEFAULT_CHOSEN.to_vec();
+    let size = with_created.iter().position(|shown| *shown == SortColumn::Size);
+    with_created.insert(size.expect("Size shows") + 1, SortColumn::Created);
+    let steps = [
+        (
+            SortColumn::Modified,
+            without(SortColumn::Modified, &DEFAULT_CHOSEN),
+        ),
+        (SortColumn::Modified, DEFAULT_CHOSEN.to_vec()),
+        (SortColumn::Created, with_created.clone()),
+        (SortColumn::Type, without(SortColumn::Type, &with_created)),
+        (SortColumn::Type, with_created.clone()),
+    ];
+    for (column, expected) in steps {
+        click_column_row(&mut pointer, &details, &header, column);
+        wait_until("the menu to close", || open_titles_menu(&details).is_none());
+        wait_until(&format!("{column:?} toggled"), || {
+            details.chosen_columns() == expected
+        });
+    }
+    let laid_out = [&[SortColumn::Name][..], &with_created].concat();
+    wait_until("Type back before Size", || {
+        let order = details.column_order().into_iter();
+        let chosen = order.filter(|column| laid_out.contains(column));
+        chosen.collect::<Vec<_>>() == laid_out
+    });
+    for column in [
+        SortColumn::Modified,
+        SortColumn::Type,
+        SortColumn::Size,
+        SortColumn::Created,
+    ] {
+        let shown = details
+            .column(column)
+            .is_some_and(|view_column| view_column.is_visible());
+        assert!(shown, "{column:?} shows");
+    }
+
+    // Moved after Size, as a drag puts it, it comes back there.
+    let moved = [SortColumn::Size, SortColumn::Modified, SortColumn::Type];
+    details.show_chosen_columns(moved.to_vec());
+    for expected in [&[SortColumn::Size, SortColumn::Type][..], &moved] {
+        click_column_row(&mut pointer, &details, &header, SortColumn::Modified);
+        wait_until("the menu to close", || open_titles_menu(&details).is_none());
+        wait_until(&format!("{expected:?} shown"), || {
+            details.chosen_columns() == expected
+        });
     }
     pointer.move_to(720, 500);
 }

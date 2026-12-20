@@ -50,7 +50,9 @@ use ox_core::format::DateStyle;
 use ox_core::git::GitStatus;
 use ox_core::settings::{ColumnWidth, ColumnWidths};
 
-pub(crate) use column_choice::{chosen_from_keys, without_leading_name, FOLLOWING_NAME};
+#[cfg(test)]
+pub(crate) use column_choice::chosen_from_keys;
+pub(crate) use column_choice::{shown_in_list, without_leading_name, FOLLOWING_NAME};
 pub(crate) use column_text::shown_cell_text;
 
 use crate::folder_view::cells::{self, CellLayout, CellOwners, PositionMap};
@@ -345,6 +347,10 @@ mod imp {
         pub(super) listing: Cell<DetailsListing>,
         /// The columns the user chose to show after Name, in their order.
         pub(super) chosen: RefCell<Vec<SortColumn>>,
+        /// Every column the user can show, Name included, in the order
+        /// the view keeps them, shown and hidden ones alike; read it with
+        /// `column_list`, which makes it whole. Empty for the first list.
+        pub(super) column_list: RefCell<Vec<SortColumn>>,
         /// Whether the folder shown is in a Git repository whose status
         /// is known, which shows the Git status column.
         pub(super) in_git: Cell<bool>,

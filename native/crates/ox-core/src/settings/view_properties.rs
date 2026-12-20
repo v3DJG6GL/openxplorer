@@ -71,6 +71,15 @@ pub struct ViewProperties {
     /// Visible details columns after Name, in their display order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details_columns: Option<Vec<String>>,
+    /// Every details column the user can show, Name included, in the
+    /// order the folder keeps them (Windows File Explorer's one list per
+    /// folder, which Choose Details shows): the shown ones in their
+    /// order, and each hidden one where it was, so that it shows there
+    /// again. Stored only when it is not the app's first list with the
+    /// shown columns in their order, which a style without it reads as;
+    /// releases before it ignore it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details_column_order: Option<Vec<String>>,
     /// Saved widths, inheriting the shared layout until customized.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column_widths: Option<ColumnWidths>,
@@ -90,6 +99,7 @@ impl Default for ViewProperties {
             group_by: None,
             folders_first: true,
             details_columns: None,
+            details_column_order: None,
             column_widths: None,
         }
     }
@@ -127,6 +137,7 @@ impl ViewProperties {
                 .filter(|key| own_group_key(*key)),
             folders_first: flag("foldersFirst", defaults.folders_first),
             details_columns: values.get("detailsColumns").and_then(read_column_keys),
+            details_column_order: values.get("detailsColumnOrder").and_then(read_column_keys),
             column_widths: values
                 .get("columnWidths")
                 .and_then(read_column_widths)
@@ -558,6 +569,38 @@ mod tests {
         assert_eq!(
             ViewProperties::from_json(&unknown).expect("read").grouping(),
             GroupBy::SortKey
+        );
+    }
+
+    /// The list of every details column is stored only when the app
+    /// gives one, and a style without it, as earlier releases saved,
+    /// reads as none.
+    ///
+    /// parity: VIEW-033
+    #[test]
+    fn the_details_column_list_is_stored_only_when_given() {
+        let plain = serde_json::to_value(ViewProperties::default()).expect("a style");
+        assert!(plain.get("detailsColumnOrder").is_none(), "{plain}");
+        assert_eq!(
+            ViewProperties::from_json(&json!({"detailsColumns": ["size"]}))
+                .expect("read")
+                .details_column_order,
+            None
+        );
+        let style = ViewProperties {
+            details_columns: Some(vec!["size".to_owned()]),
+            details_column_order: Some(vec!["size".to_owned(), "name".to_owned(), "modified".to_owned()]),
+            ..ViewProperties::default()
+        };
+        let saved = serde_json::to_value(&style).expect("a style");
+        assert_eq!(saved["detailsColumnOrder"], json!(["size", "name", "modified"]));
+        assert_eq!(ViewProperties::from_json(&saved), Some(style));
+        let odd = json!({"detailsColumnOrder": ["size", "size"]});
+        assert_eq!(
+            ViewProperties::from_json(&odd)
+                .expect("read")
+                .details_column_order,
+            None
         );
     }
 

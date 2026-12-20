@@ -137,6 +137,14 @@ and does not "improve" them away.
      treats a preview the user can make taller or shorter as common-sense
      quality of life, not a difference to switch off (the owner's decision,
      2026-12-08). Until it is moved the preview is as tall as Windows' is.
+   - Details columns keep the order the user drags them into, in Pure
+     Windows mode as well, with no setting (the owner's decision,
+     2026-12-20): Windows' drag changes only the shown order, not the
+     folder's Choose Details list, so hiding a column re-applies that list
+     and loses what the user dragged, which the owner finds unintuitive. In
+     OpenXplorer a drag moves the column in the folder's list of every
+     column, which is saved with the folder's view, so a hidden column
+     shows again where it was and the dragged order stays (VIEW-033).
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

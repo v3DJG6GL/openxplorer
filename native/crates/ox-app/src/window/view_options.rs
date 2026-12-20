@@ -20,7 +20,7 @@ use super::folder_pane::{FolderView, PanePage};
 use super::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuPopover};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
-use crate::folder_view::details::{lists_column, DetailsListing, FOLLOWING_NAME};
+use crate::folder_view::details::{lists_column, shown_in_list, DetailsListing, DetailsView, FOLLOWING_NAME};
 use crate::folder_view::sorting::SortColumn;
 use crate::icons::Icon;
 use crate::thumbnails::PreviewPolicy;
@@ -143,17 +143,25 @@ fn column_toggle_entries(
         .collect()
 }
 
-/// `chosen` with `column` shown at the end, or hidden. Name always shows.
-fn toggled(mut chosen: Vec<SortColumn>, column: SortColumn) -> Vec<SortColumn> {
+/// `chosen` with `column` shown, or hidden. Name always shows. A column
+/// shown goes where `list`, the view's list of every column
+/// ([`DetailsView::column_list`]), puts it, as Windows 11 File Explorer
+/// shows it: right after the nearest column before it there that shows.
+fn toggled(mut chosen: Vec<SortColumn>, column: SortColumn, list: &[SortColumn]) -> Vec<SortColumn> {
     if !SortColumn::CHOOSABLE.contains(&column) {
         return chosen;
     }
     if chosen.contains(&column) {
         chosen.retain(|shown| *shown != column);
-    } else {
-        chosen.push(column);
+        return chosen;
     }
-    chosen
+    shown_in_list(&chosen, column, list)
+}
+
+/// Shows or hides `column` in `details` as the titles' menu does.
+fn toggle_column(details: &DetailsView, column: SortColumn) {
+    let chosen = toggled(details.chosen_columns(), column, &details.column_list());
+    details.choose_columns(chosen);
 }
 
 impl BrowserWindow {
@@ -296,9 +304,7 @@ impl BrowserWindow {
 
     /// Shows or hides `column` and saves the choice.
     fn toggle_details_column(&self, column: SortColumn) {
-        let details = self.folder_pane().details();
-        let chosen = toggled(details.chosen_columns(), column);
-        details.show_chosen_columns(chosen.clone());
+        toggle_column(self.folder_pane().details(), column);
         self.remember_style();
     }
 
@@ -383,7 +389,8 @@ mod tests {
     /// divider and "More...". No row shows an icon. Without the app's own
     /// items, as in Pure Windows mode, File extension, Owner and
     /// Permissions are listed only while they show. Choosing a column
-    /// adds it at the end or hides it.
+    /// hides it, or shows it again in its place in the view's list of
+    /// columns: where it was, or after the last shown column before it.
     ///
     /// parity: VIEW-033, VIEW-072
     #[test]
@@ -436,20 +443,153 @@ mod tests {
         };
         let windows_columns = ["Name", "Date modified", "Type", "Size", "Date created"];
         assert_eq!(windows(&chosen), windows_columns);
-        let with_owner = toggled(chosen.clone(), SortColumn::Owner);
+        let with_owner = toggled(chosen.clone(), SortColumn::Owner, &[]);
         assert_eq!(windows(&with_owner), [&windows_columns[..], &["Owner"]].concat());
 
         assert_eq!(with_owner.last(), Some(&SortColumn::Owner));
-        assert!(!toggled(chosen.clone(), SortColumn::Type).contains(&SortColumn::Type));
+        assert!(!toggled(chosen.clone(), SortColumn::Type, &[]).contains(&SortColumn::Type));
         assert_eq!(
-            toggled(chosen.clone(), SortColumn::Name),
+            toggled(chosen.clone(), SortColumn::Name, &[]),
             chosen,
             "Name cannot be hidden"
         );
         assert_eq!(
-            toggled(chosen.clone(), SortColumn::Deleted),
+            toggled(chosen.clone(), SortColumn::Deleted, &[]),
             chosen,
             "Date deleted cannot be hidden"
+        );
+    }
+
+    /// A new details view, as a new window's.
+    fn new_view() -> DetailsView {
+        use crate::folder_view::cells::CellOwners;
+        use crate::folder_view::model::FolderModel;
+        DetailsView::new(&FolderModel::new(), &CellOwners::new())
+    }
+
+    /// A column checked in the titles' menu goes where the view's list of
+    /// every column puts it, as in Windows 11: a column hidden goes back
+    /// where it was, and one never shown where Choose Details lists it,
+    /// so that, as the owner saw on Windows 11, Date created checked after
+    /// Size was dragged in front of Date modified comes last, after Type;
+    /// two columns never shown keep the list's order between them.
+    ///
+    /// parity: VIEW-033
+    #[gtk::test]
+    fn a_column_shown_goes_back_where_it_was_or_where_the_list_puts_it() {
+        use SortColumn::{Created, Extension, Size};
+        let view = new_view();
+        let chosen = view.chosen_columns();
+        assert_eq!(chosen, chosen_from_keys(&ViewOptions::default().details_columns));
+        for column in chosen.iter().copied() {
+            toggle_column(&view, column);
+            assert!(!view.chosen_columns().contains(&column));
+            toggle_column(&view, column);
+            assert_eq!(view.chosen_columns(), chosen, "{column:?} hidden and shown again");
+        }
+
+        // Size dragged in front of Date modified, then Date created checked.
+        let mut moved = chosen.clone();
+        moved.retain(|column| *column != Size);
+        moved.insert(0, Size);
+        let view = new_view();
+        view.choose_columns(moved.clone());
+        toggle_column(&view, Created);
+        assert_eq!(view.chosen_columns(), [&moved[..], &[Created]].concat());
+
+        for first in [Created, Extension] {
+            let view = new_view();
+            toggle_column(&view, first);
+            toggle_column(&view, if first == Created { Extension } else { Created });
+            assert_eq!(
+                view.chosen_columns(),
+                [&chosen[..], &[Created, Extension]].concat(),
+                "{first:?} checked first"
+            );
+        }
+    }
+
+    /// Columns hidden one after another in the titles' menu and checked
+    /// again come back in the order they had, a column hidden in front of
+    /// a moved Name in front of it; once another folder's layout shows,
+    /// its own list places a column checked.
+    ///
+    /// parity: VIEW-033
+    #[gtk::test]
+    fn columns_hidden_one_after_another_come_back_in_their_order() {
+        use SortColumn::{Modified, Name, Size, Type};
+        let cases: [(&[SortColumn], [SortColumn; 2]); 6] = [
+            (&[Modified, Type, Size], [Modified, Type]),
+            (&[Modified, Type, Size], [Type, Modified]),
+            (&[Modified, Type, Size], [Type, Size]),
+            (&[Size, Modified, Type], [Type, Modified]),
+            (&[Modified, Type, Name, Size], [Modified, Type]),
+            (&[Size, Name, Modified, Type], [Size, Type]),
+        ];
+        for (start, [first, second]) in cases {
+            let view = new_view();
+            view.show_chosen_columns(start.to_vec());
+            for column in [first, second, first, second] {
+                toggle_column(&view, column);
+            }
+            assert_eq!(
+                view.chosen_columns(),
+                start,
+                "{start:?}: {first:?} and {second:?} hidden and shown again"
+            );
+        }
+        let view = new_view();
+        view.show_chosen_columns(vec![Size, Modified, Type]);
+        toggle_column(&view, Modified);
+        view.show_chosen_columns(vec![Type, Size]);
+        toggle_column(&view, Modified);
+        let other = new_view();
+        other.show_chosen_columns(vec![Type, Size]);
+        toggle_column(&other, Modified);
+        assert_eq!(view.chosen_columns(), other.chosen_columns());
+    }
+
+    /// A column hidden after a drag shows again in its place after a
+    /// restart, as the folder's saved view keeps the list of every column
+    /// (`detailsColumnOrder`); a view saved without one, as by releases
+    /// before it, lists the hidden columns in their first order.
+    ///
+    /// parity: VIEW-033
+    #[gtk::test]
+    fn a_hidden_column_keeps_its_place_across_a_restart() {
+        use ox_core::settings::ViewProperties;
+        use SortColumn::{Modified, Size, Type};
+        let view = new_view();
+        view.choose_columns(vec![Size, Modified, Type]);
+        toggle_column(&view, Modified);
+        let keys = |columns: &[SortColumn]| columns.iter().map(|column| column.as_str().to_owned()).collect();
+        let style = ViewProperties {
+            details_columns: Some(keys(&view.chosen_columns())),
+            details_column_order: view.column_list_to_save(),
+            ..ViewProperties::default()
+        };
+        let saved = serde_json::to_value(&style).expect("a style");
+        assert!(saved.get("detailsColumnOrder").is_some(), "{saved}");
+        let read = ViewProperties::from_json(&saved).expect("the style");
+        assert_eq!(read, style);
+
+        let restarted = new_view();
+        let columns = read.details_columns.as_deref().expect("columns");
+        restarted.show_saved_columns(columns, read.details_column_order.as_deref());
+        toggle_column(&restarted, Modified);
+        assert_eq!(restarted.chosen_columns(), [Size, Modified, Type]);
+
+        let old = serde_json::json!({"mode": "details", "detailsColumns": ["size", "type"]});
+        let old = ViewProperties::from_json(&old).expect("an old style");
+        assert_eq!(old.details_column_order, None);
+        let restarted = new_view();
+        let columns = old.details_columns.as_deref().expect("columns");
+        restarted.show_saved_columns(columns, old.details_column_order.as_deref());
+        toggle_column(&restarted, Modified);
+        assert_eq!(
+            restarted.chosen_columns(),
+            [Modified, Size, Type],
+            "in its first place, before Size and Type"
         );
     }
 

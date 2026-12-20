@@ -166,6 +166,7 @@ impl BrowserWindow {
                     .map(|column| column.as_str().to_owned())
                     .collect(),
             ),
+            details_column_order: pane.details().column_list_to_save(),
             column_widths: Some(ColumnWidths::from_values(&pane.details().widths_to_save())),
         };
         style.set_grouping(model.grouping().map_or(GroupBy::None, |grouping| grouping.by));
@@ -202,7 +203,7 @@ impl BrowserWindow {
         group_pane(pane, Grouping::of(style.grouping(), state));
         if let Some(columns) = &style.details_columns {
             pane.details()
-                .show_chosen_columns(crate::folder_view::details::chosen_from_keys(columns));
+                .show_saved_columns(columns, style.details_column_order.as_deref());
         }
         pane.details().apply_column_widths(style.column_widths.as_ref());
         self.update_expandability_for(pane);
@@ -488,7 +489,7 @@ impl BrowserWindow {
             let style = preferences.view_for(&uri);
             if let Some(columns) = &style.details_columns {
                 pane.details()
-                    .show_chosen_columns(crate::folder_view::details::chosen_from_keys(columns));
+                    .show_saved_columns(columns, style.details_column_order.as_deref());
             }
         }
         // Settings may have taken Folders first out of the Sort menu, which

@@ -1810,6 +1810,7 @@ impl Preferences {
         let mut own = saved.clone();
         if own.details_columns.is_none() {
             own.details_columns = style.details_columns.take();
+            own.details_column_order = style.details_column_order.take();
         }
         if own.column_widths.is_none() {
             own.column_widths = style.column_widths.take();

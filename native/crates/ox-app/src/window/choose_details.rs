@@ -929,7 +929,7 @@ impl BrowserWindow {
         for (column, width) in choice.changed_widths() {
             details.set_column_width(column, width);
         }
-        details.show_chosen_columns(choice.chosen());
+        details.choose_columns(choice.chosen());
         self.remember_pane_style(pane);
     }
 }
