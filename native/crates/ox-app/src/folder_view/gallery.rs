@@ -228,10 +228,7 @@ fn photo_facts_of(entry: &Entry) -> PhotoFacts {
     // A photo a cloud client keeps online only would be downloaded by
     // reading it (DEV-016); it is read, and its facts kept, once it is
     // here, though its size and date stay the same.
-    let online_only = gio::File::for_uri(&entry.uri)
-        .path()
-        .is_some_and(|path| crate::online_only::is_online_only_path(&path));
-    if online_only {
+    if crate::online_only::is_online_only_uri(&entry.uri) {
         return PhotoFacts::default();
     }
     let facts = read_photo_facts(entry);

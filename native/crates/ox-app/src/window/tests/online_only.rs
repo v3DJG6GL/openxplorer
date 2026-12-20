@@ -8,7 +8,6 @@
 
 use std::time::Duration;
 
-use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use std::fs;
@@ -18,6 +17,7 @@ use ox_core::location::{file_uri, same_location};
 
 use super::geometry::laid_out_with_details_pane;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pictures::png_sized;
 use crate::window::quick_preview::Shows;
 
 /// The text of the fixture's text files.
@@ -33,11 +33,7 @@ fn cloud_fixture() -> Option<(Fixture, PretendedMount)> {
     }
     fixture.write("Agenda.txt");
     fixture.write("Minutes.txt");
-    let picture = Pixbuf::new(Colorspace::Rgb, false, 8, 400, 200).expect("a picture");
-    picture.fill(0x3366_99ff);
-    picture
-        .savev(fixture.path("Harbor.png"), "png", &[])
-        .expect("the picture");
+    fs::write(fixture.path("Harbor.png"), png_sized(400, 200, 0x33_6699)).expect("the picture");
     cloud_files::mark_for_tests(&fixture.path("Agenda.txt"), 0, 0).expect("attribute");
     cloud_files::mark_for_tests(&fixture.path("Minutes.txt"), 1, 1).expect("attribute");
     cloud_files::mark_for_tests(&fixture.path("Harbor.png"), 1, 0).expect("attribute");
@@ -289,9 +285,7 @@ fn no_view_pane_or_window_reads_a_file_kept_online_only() {
     let minutes = fixture.path("minutes");
     fs::write(&minutes, PDF).expect("fixture file");
     let harbor = fixture.path("Harbor.png");
-    let picture = Pixbuf::new(Colorspace::Rgb, false, 8, 400, 200).expect("a picture");
-    picture.fill(0x3366_99ff);
-    picture.savev(&harbor, "png", &[]).expect("the picture");
+    fs::write(&harbor, png_sized(400, 200, 0x33_6699)).expect("the picture");
     let clip = fixture.path("Clip.mp3");
     fs::write(&clip, b"ID3\x03\x00\x00\x00\x00\x00\x00 not really audio").expect("fixture file");
     let bundle = fixture.path("Bundle.zip");
