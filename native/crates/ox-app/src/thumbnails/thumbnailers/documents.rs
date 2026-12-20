@@ -176,12 +176,16 @@ pub(crate) fn is_document(content_type: &str, name: &str) -> bool {
 /// many sites export is HTML or Office 2003's XML, which the system may
 /// name as text, and which `LibreOffice` draws as the document it is.
 pub(crate) fn has_document_extension(name: &str) -> bool {
-    let extension = name
-        .rsplit_once('.')
+    DOCUMENT_EXTENSIONS.contains(&lower_extension(name).as_str())
+}
+
+/// The extension of the file named `name`, in lower case: empty for a
+/// name without one, or one that is only an extension (`.pdf`).
+fn lower_extension(name: &str) -> String {
+    name.rsplit_once('.')
         .filter(|(stem, _)| !stem.is_empty())
         .map(|(_, extension)| extension.to_ascii_lowercase())
-        .unwrap_or_default();
-    DOCUMENT_EXTENSIONS.contains(&extension.as_str())
+        .unwrap_or_default()
 }
 
 /// Why a document has no PDF.
@@ -1010,19 +1014,28 @@ pub(in crate::thumbnails) fn write_thumbnail(
     cancellation: &gio::Cancellable,
 ) -> Result<writer::Made, Failure> {
     let converter = converter().ok_or(Failure::Unavailable)?;
-    let path = gio::File::for_uri(&job.uri)
-        .path()
-        .or_else(|| target.and_then(|target| gio::File::for_uri(target).path()))
-        .ok_or(Failure::Refused)?;
+    let path = item_path(job, target)?;
     let pdf = converter.pdf(&path, Priority::Thumbnail, cancellation)?;
-    let pixels = job.flavor.pixels();
-    let picture = twice(cancellation, || {
-        first_page(&converter.sandbox, &pdf, pixels, cancellation)
-    });
+    let picture = first_page(&converter.sandbox, &pdf, job.flavor.pixels(), cancellation);
     if cancellation.is_cancelled() {
         return Err(Failure::Cancelled);
     }
-    let picture = framed(&picture.ok_or(Failure::Failed)?).ok_or(Failure::Failed)?;
+    save_framed(job, &picture.ok_or(Failure::Failed)?)
+}
+
+/// The path of the item `job` names, or of `target`, the file it stands
+/// for ([`write_thumbnail`]); [`Failure::Refused`] when neither has one.
+fn item_path(job: &Job, target: Option<&str>) -> Result<PathBuf, Failure> {
+    gio::File::for_uri(&job.uri)
+        .path()
+        .or_else(|| target.and_then(|target| gio::File::for_uri(target).path()))
+        .ok_or(Failure::Refused)
+}
+
+/// `page` [`framed`] and written into the shared cache as the thumbnail
+/// of the item `job` names.
+fn save_framed(job: &Job, page: &Pixbuf) -> Result<writer::Made, Failure> {
+    let picture = framed(page).ok_or(Failure::Failed)?;
     let source = Source {
         uri: job.uri.clone(),
         modified: job.modified,
@@ -1061,12 +1074,11 @@ fn framed(page: &Pixbuf) -> Option<Pixbuf> {
 }
 
 /// What `draw` drew, asked a second time when the first gave nothing and
-/// the request still stands. The PDF is one this converter made, which
-/// `pdftoppm` has drawn already when it was kept, so nothing is lost on a
-/// damaged one; but the app's picture decoder, which reads the pages
-/// back, can end without an answer on the first picture after the app
-/// starts, and the document's first view would say "No preview
-/// available." for it.
+/// the request still stands: the app's picture decoder, which reads the
+/// pages back, can end without an answer on the first picture after the
+/// app starts, and the document's first view would say "No preview
+/// available." for it. A PDF this converter made was drawn by `pdftoppm`
+/// already when it was kept, so nothing is lost on a damaged one.
 fn twice<T>(cancellation: &gio::Cancellable, draw: impl Fn() -> Option<T>) -> Option<T> {
     draw().or_else(|| (!cancellation.is_cancelled()).then(draw).flatten())
 }
@@ -1088,10 +1100,10 @@ enum NotDrawn {
     Failed,
 }
 
-/// [`first_page`], stopped after `timeout`, saying why there is none. The
-/// page `pdftoppm` wrote is read back a second time when the first read
-/// gives nothing, as the picture decoder can end without an answer on
-/// the first picture after the app starts.
+/// [`first_page`], stopped after `timeout`, saying why there is none.
+/// `pdftoppm` runs once; the page it wrote is read back [`twice`], as the
+/// picture decoder can end without an answer on the first picture after
+/// the app starts.
 fn draw_first_page(
     sandbox: &Sandbox,
     pdf: &Path,
@@ -1130,13 +1142,7 @@ fn draw_first_page(
         });
     }
     let page = workspace.path().join("first-page.png");
-    read_picture(&page, pixels)
-        .or_else(|| {
-            (page.exists() && !cancellation.is_cancelled())
-                .then(|| read_picture(&page, pixels))
-                .flatten()
-        })
-        .ok_or(NotDrawn::Failed)
+    twice(cancellation, || read_picture(&page, pixels)).ok_or(NotDrawn::Failed)
 }
 
 /// The type of PDFs.
@@ -1152,12 +1158,8 @@ const PDF_HEADER_REACH: u64 = 1024;
 /// pane takes one.
 pub(crate) fn is_pdf(content_type: &str, name: &str) -> bool {
     let content_type = content_type.to_ascii_lowercase();
-    let is_named_pdf = name
-        .rsplit_once('.')
-        .filter(|(stem, _)| !stem.is_empty())
-        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("pdf"));
     content_type == PDF_TYPE
-        || is_named_pdf
+        || lower_extension(name) == "pdf"
         || (content_type.starts_with("application/") && gio::content_type_is_a(&content_type, PDF_TYPE))
 }
 
@@ -1201,10 +1203,7 @@ fn write_pdf_thumbnail_in(
     timeout: Duration,
     cancellation: &gio::Cancellable,
 ) -> Result<writer::Made, Failure> {
-    let path = gio::File::for_uri(&job.uri)
-        .path()
-        .or_else(|| target.and_then(|target| gio::File::for_uri(target).path()))
-        .ok_or(Failure::Refused)?;
+    let path = item_path(job, target)?;
     if !has_pdf_header(&path).ok_or(Failure::Refused)? {
         return Err(Failure::Failed);
     }
@@ -1228,15 +1227,7 @@ fn write_pdf_thumbnail_in(
     if picture.width().min(picture.height()) < THINNEST_PDF_THUMBNAIL {
         return Err(Failure::Failed);
     }
-    let picture = framed(&picture).ok_or(Failure::Failed)?;
-    let source = Source {
-        uri: job.uri.clone(),
-        modified: job.modified,
-        size: job.size,
-        mime_type: Some(job.content_type.clone()),
-        shown: job.shown,
-    };
-    writer::save_thumbnail(&job.cache_dir, &source, job.flavor, &picture).map_err(|_| Failure::Cancelled)
+    save_framed(job, &picture)
 }
 
 /// The shortest side, in pixels, of a PDF's first page drawn for its
@@ -1361,14 +1352,7 @@ pub(crate) fn test_office(cache: &Path) -> Option<Arc<Converter>> {
         eprintln!("skipped: LibreOffice is not installed");
         return None;
     };
-    if !installed_program(PDF_PROGRAM) {
-        eprintln!("skipped: pdftoppm is not installed");
-        return None;
-    }
-    let Some(sandbox) = Sandbox::find() else {
-        eprintln!("skipped: bubblewrap cannot make its sandbox here");
-        return None;
-    };
+    let sandbox = test_pdf_sandbox()?;
     Some(Arc::new(Converter::new(
         program,
         sandbox,
