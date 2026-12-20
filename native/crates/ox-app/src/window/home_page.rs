@@ -55,7 +55,7 @@ use super::context_menu::{MENU_KEY, SHIFT_F10_KEY};
 use super::gestures;
 #[cfg(test)]
 use super::menu_popover::MenuPopover;
-use super::menu_popover::{MenuEntry, MenuItem, MenuStyle};
+use super::menu_popover::{MenuEntry, MenuItem, MenuStyle, NamedKey};
 use super::place_menus::{popup_item_place_menu, PlaceMenu};
 use super::result_location::LocationTarget;
 use super::sidebar::menu::compress_to_item;
@@ -289,7 +289,8 @@ pub(super) fn file_menu(
     if is_recent {
         return recent_file_menu(uri, is_favorite, RecentRowExtras::default(), style);
     }
-    let open = target(message_id("Open"), Icon::Open, WindowAction::OpenItemAt).with_shortcut("Enter");
+    let open =
+        target(message_id("Open"), Icon::Open, WindowAction::OpenItemAt).with_named_key(NamedKey::Enter);
     let location = target(
         message_id("Open file location"),
         Icon::Folder,
@@ -518,7 +519,7 @@ pub(super) fn recent_file_menu(
     } else {
         target(message_id("Open with"), Icon::Open, WindowAction::OpenItemAt)
     }
-    .with_shortcut("Enter");
+    .with_named_key(NamedKey::Enter);
     let location = target(
         message_id("Open file location"),
         Icon::Folder,

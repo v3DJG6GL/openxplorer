@@ -530,6 +530,10 @@ impl BrowserWindow {
                 && self.folder_pane().model().selection().selection().size() > 1,
             organize: self.organizes_shown_folder(),
             disk_usage: place == MorePlace::Folder && self.offers_disk_usage(&uri),
+            // In a folder, a search or an archive; Home, the other pages,
+            // Gallery and the Recycle Bin keep Windows 11's "…".
+            quick_preview: page.is_none() && self.offers_quick_preview(),
+            quick_preview_key: self.quick_preview_shortcut(),
         };
         self.command_bar().show_more_menu(state);
         // Filter shows on Home's own page, not on a search from it, and

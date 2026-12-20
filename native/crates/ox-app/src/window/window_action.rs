@@ -479,6 +479,9 @@ pub(crate) enum WindowAction {
     /// Opens the folder of the selected symbolic link's target with the
     /// target selected (CMD-030).
     ShowTarget,
+    /// Shows the one selected item in the quick preview, as Space does
+    /// (`quick_preview.rs`).
+    QuickPreview,
     /// Explicit `GVfs` administrator access; never runs the app as root.
     OpenAsAdministrator,
     /// Enable installed service actions, each initially disabled.
@@ -836,6 +839,7 @@ impl WindowAction {
             WindowAction::CacheFolderOf => "cache-folder-of",
             WindowAction::OpenFileLocation => "open-file-location",
             WindowAction::ShowTarget => "show-target",
+            WindowAction::QuickPreview => "quick-preview",
             WindowAction::OpenAsAdministrator => "open-as-administrator",
             WindowAction::ManageServiceActions => "manage-service-actions",
             WindowAction::RunServiceAction => "run-service-action",

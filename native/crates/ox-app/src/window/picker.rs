@@ -2574,6 +2574,41 @@ mod tests {
         assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
     }
 
+    /// An Open dialog's right-click menu has no Quick preview, and the
+    /// command does not run there, as Space opens no preview in a dialog.
+    ///
+    /// parity: CMD-044, INT-032
+    #[gtk::test]
+    fn the_dialog_has_no_quick_preview() {
+        let fixture = Fixture::empty();
+        fixture.write("notes.txt");
+        let portal = Portal::new();
+        let answer = dialog_on(&portal, &fixture, "OpenFile", Vec::new());
+        let window = &portal.test.window;
+        wait_until("the folder's listing", || window.is_listed());
+
+        window.right_click(Some(0));
+        settle();
+
+        assert_eq!(portal.test.selected_names(), ["notes.txt"]);
+        let menu = window.context_menu();
+        assert!(
+            !menu.items_labels().iter().any(|label| label == "Quick preview"),
+            "{:?}",
+            menu.items_labels()
+        );
+        menu.popdown();
+        assert!(
+            !window
+                .lookup_action("quick-preview")
+                .expect("the action")
+                .is_enabled(),
+            "and disabled"
+        );
+        window.cancel_picking();
+        assert_eq!(Portal::finish(&answer).0, RESPONSE_CANCELLED);
+    }
+
     /// Saving into a folder whose share stopped answering says so and
     /// answers nothing; the dialog stays usable.
     ///

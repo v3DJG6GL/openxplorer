@@ -34,7 +34,7 @@ use crate::volumes::{MountControls, VolumeKind};
 use super::cache_folder::cache_item;
 use super::context_menu::{classic_look, more_options_item};
 use super::folder_pane::FolderPane;
-use super::menu_popover::{MenuEntry, MenuItem, MenuPopover, MenuStyle};
+use super::menu_popover::{MenuEntry, MenuItem, MenuPopover, MenuStyle, NamedKey};
 use super::sidebar::menu::{compress_to_item, pin_menu};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -276,7 +276,7 @@ fn drive_menu(
         WindowAction::GoTo,
         uri,
     )
-    .with_shortcut("Enter");
+    .with_named_key(NamedKey::Enter);
     let mut entries: Vec<MenuEntry> = vec![
         open.into(),
         item(
@@ -381,7 +381,7 @@ fn quick_access_pin_menu(
         MenuStyle::Compact => {
             let entries = vec![
                 target("Open", Icon::Folder, WindowAction::GoTo)
-                    .with_shortcut("Enter")
+                    .with_named_key(NamedKey::Enter)
                     .into(),
                 target("Open in new tab", Icon::OpenInNewTab, WindowAction::OpenTab).into(),
                 target(

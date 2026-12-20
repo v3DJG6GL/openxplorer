@@ -49,6 +49,7 @@ use entries::{
 };
 pub(super) use entries::{
     classic_look, more_options_item, windows_10_look, SendToDrive, SendToPhone, SendToTargets,
+    ONE_ITEM_AT_A_TIME,
 };
 
 /// How far into a row, and from the view's corner without one, a menu
@@ -466,6 +467,8 @@ impl BrowserWindow {
             } else {
                 self.colour_tags_for_menu(entry)
             },
+            quick_preview: self.offers_quick_preview(),
+            quick_preview_key: self.quick_preview_shortcut(),
         }
     }
 

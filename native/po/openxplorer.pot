@@ -4964,6 +4964,10 @@ msgid "Offer Bulk Rename for multiple selected items"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Offer Quick preview in the right-click menu and the … menu for one selected item, with Space beside it while Space opens it. Off: the menus are Windows', and Space still works."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections."
 msgstr ""
 
@@ -5069,6 +5073,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show Git status and branch in repositories"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show Quick preview in menus"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5269,6 +5277,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "previous versions restore snapshot shadow copy overwrite original replace windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "quick look quicklook preview menu right-click context see more peek space"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -7175,6 +7187,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Preview pane"
+msgstr ""
+
+#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Quick preview"
 msgstr ""
 
 #: crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/ops/journal.rs
@@ -9191,6 +9207,16 @@ msgstr ""
 
 #: crates/ox-app/src/window/menu_popover.rs
 msgid "File actions"
+msgstr ""
+
+#: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Enter"
+msgstr ""
+
+#: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Space"
 msgstr ""
 
 #: crates/ox-app/src/window/menu_popover/items.rs

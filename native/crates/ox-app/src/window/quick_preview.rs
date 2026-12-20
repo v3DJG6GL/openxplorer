@@ -14,6 +14,12 @@
 //! playback shown larger, and a picture the pane shows shows at once while
 //! its larger picture is decoded.
 //!
+//! The item menus and the command bar's "…" menu also offer it, as Quick
+//! preview, for one selected item (the window action `quick-preview`),
+//! with "Space" beside it while Space opens it. Windows has no such
+//! command, so Settings' "Show Quick preview in menus" takes it out of
+//! the menus, as Pure Windows mode does; Space keeps working.
+//!
 //! Space opens it only when no type-to-select prefix is active: with one,
 //! Space is part of the typed name (SEL-035). Ctrl+Space still toggles the
 //! selection and Shift+Space still selects. While it is open:
@@ -77,9 +83,12 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use crate::picture_guard::{self, Limits};
 
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
+use super::folder_pane::PanePage;
+use super::menu_popover::NamedKey;
 use super::preview_controls::{PreviewControls, Tools};
 use super::preview_zoom::{self, Zoom, ZoomPaintable};
 use super::session::TabId;
+use super::window_action::WindowAction;
 use super::{BrowserWindow, ButtonStyle};
 
 pub(super) use kind::Kind;
@@ -1517,6 +1526,13 @@ impl BrowserWindow {
         true
     }
 
+    /// Whether the window can show the quick preview: it has one, and it
+    /// is no Open or Save dialog. Space and the menus' Quick preview both
+    /// follow this.
+    fn takes_quick_preview(&self) -> bool {
+        self.quick_preview().is_some() && !self.is_picking()
+    }
+
     /// Space in the file list, with no typed prefix: opens the quick
     /// preview of the item with keyboard focus when Settings has it on,
     /// outside an Open or Save dialog, without Shift. Whether it opened.
@@ -1527,7 +1543,7 @@ impl BrowserWindow {
             .view_modifiers
             .get()
             .is_some_and(|modifiers| modifiers.contains(gdk::ModifierType::SHIFT_MASK));
-        if !wanted || shift || self.is_picking() {
+        if !wanted || shift || !self.takes_quick_preview() {
             return false;
         }
         let pane = self.folder_pane();
@@ -1536,6 +1552,62 @@ impl BrowserWindow {
             return false;
         };
         self.open_quick_preview(position)
+    }
+
+    /// Adds Quick preview, which shows the one selected item.
+    pub(super) fn install_quick_preview_action(&self) {
+        self.add_action_entries([super::actions::plain_action(
+            WindowAction::QuickPreview,
+            |window| {
+                if let Some(position) = window.quick_preview_target() {
+                    window.open_quick_preview(position);
+                }
+            },
+        )]);
+    }
+
+    /// The list position of the item Quick preview shows: the one item
+    /// selected in the folder's list, where the window can show it
+    /// ([`Self::takes_quick_preview`]). `None` for no item or several.
+    fn quick_preview_target(&self) -> Option<u32> {
+        let pane = self.folder_pane();
+        if !self.takes_quick_preview() || pane.page() != Some(PanePage::Listing) {
+            return None;
+        }
+        // The selection's size, not its positions: Ctrl+A in a large
+        // folder must not list them all at each change.
+        let selected = pane.model().selection().selection();
+        (selected.size() == 1).then(|| selected.minimum())
+    }
+
+    /// Enables Quick preview while it has an item to show.
+    pub(super) fn update_quick_preview_action(&self) {
+        let enabled = self.quick_preview_target().is_some();
+        self.set_action_enabled(WindowAction::QuickPreview, enabled);
+    }
+
+    /// Whether the menus offer Quick preview: Settings' "Show Quick
+    /// preview in menus" and the app's own commands are on, which Pure
+    /// Windows mode turns off, and the window is no Open or Save dialog.
+    /// Gallery's and the Recycle Bin's menus stay Windows 11's, without it.
+    /// The command itself works either way.
+    pub(super) fn offers_quick_preview(&self) -> bool {
+        let preferences = &self.context().settings_data().preferences;
+        preferences.quick_preview_in_menus
+            && preferences.own_menu_commands
+            && !self.is_picking()
+            && !self.shows_gallery()
+            && !self.command_facts().folder.is_recycle_bin
+    }
+
+    /// The key the menus show beside Quick preview: Space, while Settings'
+    /// "Press Space to quick-preview files" makes it open the preview.
+    pub(super) fn quick_preview_shortcut(&self) -> Option<NamedKey> {
+        self.context()
+            .settings_data()
+            .preferences
+            .space_quick_preview
+            .then_some(NamedKey::Space)
     }
 
     /// Opens the quick preview of the item at `position` in the list.
@@ -2756,6 +2828,15 @@ impl BrowserWindow {
     #[cfg(test)]
     pub(super) fn quick_preview_pane(&self) -> Option<DetailsPane> {
         self.quick_preview().map(|preview| preview.pane.clone())
+    }
+
+    /// Whether the keyboard is in the quick preview's card, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_has_focus(&self) -> bool {
+        let Some(card) = self.quick_preview().and_then(|preview| preview.layer.card()) else {
+            return false;
+        };
+        GtkWindowExt::focus(self).is_some_and(|focus| focus == card || focus.is_ancestor(&card))
     }
 
     /// The quick preview's Close button, for tests.

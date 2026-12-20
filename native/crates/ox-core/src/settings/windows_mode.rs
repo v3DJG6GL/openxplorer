@@ -182,6 +182,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("pastePicturesAsFiles", paste_pictures_as_files, false, "Paste pictures as new files"),
     like_windows!("copyPathsAsText", copy_paths_as_text, false, "Also copy paths as text"),
     like_windows!("colourTags", colour_tags, false, "Colour tags"),
+    like_windows!("quickPreviewInMenus", quick_preview_in_menus, false, "Show Quick preview in menus"),
     like_windows!("extraKeyboardShortcuts", extra_keyboard_shortcuts, false, "Keep OpenXplorer's extra keyboard shortcuts"),
     like_windows!("commandPalette", command_palette, false, "Command palette"),
     like_windows!("useCustomShortcuts", use_custom_shortcuts, false, "Use custom keyboard shortcuts"),
@@ -614,6 +615,22 @@ mod tests {
         assert_eq!(windows_mode(&on), WindowsMode::On);
         let off = after(&on, &turn_off(&on));
         assert!(off.text_previews_follow_theme, "the theme again");
+    }
+
+    /// Quick preview in the menus is the app's own command, which Windows
+    /// lacks: Pure Windows mode takes it out of the menus and off again
+    /// puts it back, while Space's quick preview stays on.
+    #[test]
+    fn pure_windows_mode_takes_quick_preview_out_of_the_menus() {
+        let mine = Preferences::default();
+        assert!(mine.quick_preview_in_menus, "on by default");
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.quick_preview_in_menus, "Windows has no such command");
+        assert!(on.space_quick_preview, "Space keeps its quick preview");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert!(off.quick_preview_in_menus, "off puts it back");
     }
 
     /// Custom keyboard shortcuts are no line of the registry, as an object

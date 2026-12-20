@@ -278,9 +278,9 @@ fn the_sort_menu_has_no_glyphs_and_dots_its_choices_as_windows_does() {
 /// The "…" menu in a folder with nothing to undo, as Windows 11 File
 /// Explorer's: Pin, the selection commands with the app's Select items
 /// matching…, Organize folder… (ORG-001) and Analyze disk usage…, the
-/// app's Command palette…, then Properties and Options (CMD-007, CMD-042,
-/// PROP-039).
-const MORE_MENU: [&str; 12] = [
+/// app's Quick preview and Command palette…, then Properties and Options
+/// (CMD-007, CMD-042, CMD-044, PROP-039).
+const MORE_MENU: [&str; 13] = [
     "Pin to Quick access",
     "-",
     "Select all",
@@ -290,6 +290,8 @@ const MORE_MENU: [&str; 12] = [
     "Organize folder…",
     "Analyze disk usage…",
     "-",
+    // The app's own, which Windows 11's "…" lacks (CMD-044).
+    "Quick preview",
     "Command palette…",
     "Properties",
     "Options",
@@ -602,9 +604,11 @@ fn shortcut_texts(menu: &MenuPopover) -> Vec<String> {
 
 /// Windows 11's "…", View and View > Show show no shortcut text beside
 /// their items, so neither do the app's; the keys still work and the
-/// keyboard shortcuts window lists them (CMD-032).
+/// keyboard shortcuts window lists them (CMD-032). The one exception is
+/// "Space" beside the app's own Quick preview in a folder's "…", which
+/// Windows lacks and Pure Windows mode takes out (CMD-044).
 ///
-/// parity: CMD-007, CMD-006, CMD-016
+/// parity: CMD-007, CMD-006, CMD-016, CMD-044
 #[gtk::test]
 fn the_more_view_and_show_menus_show_no_shortcut_text_as_in_windows() {
     let fixture = Fixture::standard();
@@ -624,7 +628,8 @@ fn the_more_view_and_show_menus_show_no_shortcut_text_as_in_windows() {
             test.window.navigate(page.uri()).expect("a page");
         }
         let more = menu_of(&test, "See more");
-        assert_eq!(shortcut_texts(&more), Vec::<String>::new(), "{page:?}");
+        let expected: &[&str] = if page.is_none() { &["Space"] } else { &[] };
+        assert_eq!(shortcut_texts(&more), expected, "{page:?}");
     }
     let view = menu_of(&test, "View");
     view.popup();

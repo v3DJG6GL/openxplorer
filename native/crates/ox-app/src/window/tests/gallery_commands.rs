@@ -445,3 +445,26 @@ fn set_as_background_is_enabled_and_says_why_it_cannot_work() {
     let message = test.wait_for_dialog("the reason");
     assert_eq!(message.title(), "Set as background");
 }
+
+/// Gallery's menus are Windows 11's: neither "…" nor a photo's right-click
+/// menu, compact or classic, offers the app's Quick preview there.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn gallery_menus_offer_no_quick_preview() {
+    let (_home, test) = one_photo();
+    test.window.folder_model().select_only(0);
+    let offers = |menu: &MenuPopover| menu.items_labels().iter().any(|label| label == "Quick preview");
+
+    assert!(!offers(&super::command_bar::menu_of(&test, "See more")), "…");
+    for style in [
+        ox_core::settings::ContextMenu::Win11,
+        ox_core::settings::ContextMenu::Win10,
+    ] {
+        super::context_menus::choose_menu_style(&test, style);
+        test.window.right_click(Some(0));
+        let menu = test.window.context_menu();
+        assert!(!offers(&menu), "{style:?}: {:?}", menu.items_labels());
+        close(&menu);
+    }
+}

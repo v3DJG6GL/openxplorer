@@ -236,7 +236,7 @@ pub(crate) enum Icon {
     DocumentTextColor32,
     /// `document_text_48_color`: the same at large sizes.
     DocumentTextColor48,
-    /// `eye_20_regular`: Show hidden files.
+    /// `eye_20_regular`: Show hidden files and Quick preview.
     Eye,
     /// Fluent Emoji `file_folder_flat`: the yellow folder of folders, tabs,
     /// the address bar, Quick access and network shares.

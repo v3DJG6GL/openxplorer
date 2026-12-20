@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The quick preview Space opens (`window/quick_preview.rs`): when Space
 //! opens it, what it shows for each kind of file, the keys that step
-//! through the folder and close it, and Settings' switch.
+//! through the folder and close it, Settings' switch, and Quick preview in
+//! the right-click menus and the command bar's "…" menu.
 
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
+use ox_core::settings::{ContextMenu, PreferencesUpdate};
 
+use super::command_bar::menu_of;
+use super::context_menus::{choose_menu_style, position_of};
+use super::file_ops_support::select_names;
 use super::selection::press_key;
-use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{settle, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::window::menu_popover::{MenuAction, MenuItem, MenuPopover};
 use crate::window::quick_preview::Shows;
+use crate::window::window_action::WindowAction;
 
 /// Presses `key` on the quick preview, as its own key handling takes it.
 fn press_in_preview(test: &TestWindow, key: gdk::Key) -> bool {
@@ -469,4 +476,269 @@ fn quick_preview_code_and_tables_follow_the_text_preview_setting() {
             .all(|&channel| channel > 192.0 / 255.0),
         "light text: {themed}"
     );
+}
+/// The Quick preview item of `menu`, if it lists one.
+fn quick_preview_item(menu: &MenuPopover) -> Option<MenuItem> {
+    menu.items()
+        .into_iter()
+        .find(|item| item.action == MenuAction::Window(WindowAction::QuickPreview))
+}
+
+/// The right-click menu of the item `name`, opened as a right-click does.
+fn item_menu(test: &TestWindow, name: &str) -> MenuPopover {
+    test.window.right_click(Some(position_of(test, name)));
+    test.window.context_menu()
+}
+
+/// Whether Quick preview can run now.
+fn quick_preview_enabled(test: &TestWindow) -> bool {
+    test.window
+        .lookup_action("quick-preview")
+        .expect("the window has Quick preview")
+        .is_enabled()
+}
+
+/// Waits until the preview shows `name` with the keyboard in its card, as
+/// after Space, so its keys reach it.
+fn wait_for_preview_of(test: &TestWindow, name: &str) {
+    wait_until("the preview with the keyboard in it", || {
+        test.window.shows_quick_preview() && test.window.quick_preview_has_focus()
+    });
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some(name));
+}
+
+/// Waits until the preview has closed and the keyboard is back on the
+/// list, on the item at `position`.
+fn wait_for_focus_back(test: &TestWindow, position: u32) {
+    wait_until("focus back on the item", || {
+        !test.window.shows_quick_preview()
+            && test.window.folder_pane().view_has_focus()
+            && test.window.folder_pane().focused_position() == Some(position)
+    });
+}
+
+/// Windows 11's right-click menu lists Quick preview right after Open
+/// with, with "Space" beside it; choosing it shows the right-clicked item,
+/// and Esc gives the keyboard back to it in the list, as after Space.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn the_compact_menu_offers_quick_preview_after_open_with() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    select_names(&test, &["Notes 10.txt"]);
+
+    let menu = item_menu(&test, "Notes 2.txt");
+
+    let rows = menu.row_labels();
+    let open_with = rows
+        .iter()
+        .position(|row| row.starts_with("Open with"))
+        .expect("Open with");
+    assert_eq!(
+        rows.get(open_with + 1).map(String::as_str),
+        Some("Quick preview"),
+        "{rows:?}"
+    );
+    let item = quick_preview_item(&menu).expect("Quick preview");
+    assert_eq!(item.shortcut, Some("Space"));
+    assert!(quick_preview_enabled(&test));
+    // Screen readers are told the key the row names, Open's Enter too.
+    for row in ["Quick preview", "Open"] {
+        assert!(
+            gtk::test_accessible_has_property(&menu.row(row), gtk::AccessibleProperty::KeyShortcuts),
+            "{row}"
+        );
+    }
+    assert!(!gtk::test_accessible_has_property(
+        &menu.row("Properties"),
+        gtk::AccessibleProperty::KeyShortcuts
+    ));
+
+    menu.click_row("Quick preview");
+
+    wait_for_preview_of(&test, "Notes 2.txt");
+    assert_eq!(test.selected_names(), ["Notes 2.txt"]);
+    assert!(press_in_preview(&test, gdk::Key::Escape));
+    wait_for_focus_back(&test, position_of(&test, "Notes 2.txt"));
+}
+
+/// The classic menu lists Quick preview last before Open with, without
+/// key text, as its rows show none; its access key is Q, which chooses it
+/// from the keyboard.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn the_classic_menu_offers_quick_preview_with_its_access_key() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win10);
+
+    let menu = item_menu(&test, "Notes 2.txt");
+
+    let rows = menu.row_labels();
+    let preview = rows
+        .iter()
+        .position(|row| row == "Quick preview")
+        .unwrap_or_else(|| panic!("Quick preview: {rows:?}"));
+    assert!(
+        rows[preview + 1..].iter().any(|row| row.starts_with("Open with"))
+            && !rows[..preview].iter().any(|row| row.starts_with("Open with")),
+        "before Open with: {rows:?}"
+    );
+    assert_eq!(quick_preview_item(&menu).and_then(|item| item.shortcut), None);
+
+    assert!(
+        !gtk::test_accessible_has_property(&menu.row("Quick preview"), gtk::AccessibleProperty::KeyShortcuts),
+        "no key shown, none told"
+    );
+
+    assert!(menu.press_access_key('q'), "Q chooses it");
+
+    wait_for_preview_of(&test, "Notes 2.txt");
+    assert!(press_in_preview(&test, gdk::Key::Escape));
+    wait_for_focus_back(&test, position_of(&test, "Notes 2.txt"));
+}
+
+/// "…" lists Quick preview first above Properties, with "Space" beside
+/// it, and runs it on the one selected item; with no item or several
+/// selected it is grayed, saying why, and so is the right-click menu's
+/// row for several.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn see_more_offers_quick_preview_for_exactly_one_item() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let more = menu_of(&test, "See more");
+    let labels = more.items_labels();
+    let preview = labels
+        .iter()
+        .position(|label| label == "Quick preview")
+        .unwrap_or_else(|| panic!("Quick preview: {labels:?}"));
+    assert!(
+        labels[preview + 1..].iter().any(|label| label == "Properties"),
+        "{labels:?}"
+    );
+    assert_eq!(
+        quick_preview_item(&more).and_then(|item| item.shortcut),
+        Some("Space")
+    );
+
+    test.window.folder_model().select_none();
+    settle();
+    assert!(!quick_preview_enabled(&test), "no item");
+    assert_eq!(
+        test.window.disabled_reason(WindowAction::QuickPreview),
+        Some("Select only one item for this command."),
+        "the right-click menu's words"
+    );
+    select_names(&test, &["Notes 2.txt", "Notes 10.txt"]);
+    settle();
+    assert!(!quick_preview_enabled(&test), "two items");
+    let menu = item_menu(&test, "Notes 2.txt");
+    assert_eq!(test.selected_names().len(), 2, "the right-click keeps both");
+    assert_eq!(
+        menu.disabled_reason_of("Quick preview").as_deref(),
+        Some("Select only one item for this command.")
+    );
+    menu.popdown();
+
+    let more = menu_of(&test, "See more");
+    more.popup();
+    wait_until("…", || more.is_visible());
+    assert_eq!(
+        more.disabled_reason_of("Quick preview").as_deref(),
+        Some("Select only one item for this command."),
+        "the same words in …"
+    );
+    more.popdown();
+    wait_until("… to close", || !more.is_visible());
+
+    select_names(&test, &["Documents"]);
+    settle();
+    assert!(quick_preview_enabled(&test), "a folder too, as with Space");
+    let more = menu_of(&test, "See more");
+    more.popup();
+    wait_until("…", || more.is_visible());
+    more.click_row("Quick preview");
+
+    wait_for_preview_of(&test, "Documents");
+    assert!(press_in_preview(&test, gdk::Key::Escape));
+    wait_for_focus_back(&test, position_of(&test, "Documents"));
+}
+
+/// The menus show "Space" beside Quick preview only while Settings' "Press
+/// Space to quick-preview files" is on; off, the command still works.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn the_menus_show_space_only_while_space_previews() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.set_space_quick_preview(false);
+    settle();
+
+    let menu = item_menu(&test, "Notes 2.txt");
+    let item = quick_preview_item(&menu).expect("still offered");
+    assert_eq!(item.shortcut, None);
+    menu.popdown();
+    let more = quick_preview_item(&menu_of(&test, "See more")).expect("still offered");
+    assert_eq!(more.shortcut, None);
+
+    test.activate("quick-preview", None);
+    assert!(test.window.shows_quick_preview(), "the command works");
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Notes 2.txt"));
+    test.window.close_quick_preview();
+
+    test.set_space_quick_preview(true);
+    settle();
+    let menu = item_menu(&test, "Notes 2.txt");
+    assert_eq!(
+        quick_preview_item(&menu).and_then(|item| item.shortcut),
+        Some("Space")
+    );
+}
+
+/// Settings' "Show Quick preview in menus" off, as Pure Windows mode sets
+/// it, leaves Quick preview out of the menus, Windows having no such
+/// command; Space still opens the preview there, as the owner keeps it.
+///
+/// parity: CMD-044, SET-020
+#[gtk::test]
+fn pure_windows_mode_takes_quick_preview_out_of_the_menus_and_keeps_space() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&PreferencesUpdate {
+        quick_preview_in_menus: Some(false),
+        ..PreferencesUpdate::default()
+    });
+    let menu = item_menu(&test, "Notes 2.txt");
+    assert!(quick_preview_item(&menu).is_none(), "{:?}", menu.row_labels());
+    menu.popdown();
+    assert!(quick_preview_item(&menu_of(&test, "See more")).is_none());
+    test.change_preferences(&PreferencesUpdate {
+        quick_preview_in_menus: Some(true),
+        ..PreferencesUpdate::default()
+    });
+
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+
+    for style in [ContextMenu::Win11, ContextMenu::Win10] {
+        choose_menu_style(&test, style);
+        let menu = item_menu(&test, "Notes 2.txt");
+        assert!(
+            quick_preview_item(&menu).is_none(),
+            "{style:?}: {:?}",
+            menu.row_labels()
+        );
+        menu.popdown();
+    }
+    assert!(quick_preview_item(&menu_of(&test, "See more")).is_none());
+    let position = position_of(&test, "Notes 2.txt");
+    focus_item(&test, position);
+    space(&test);
+    assert!(test.window.shows_quick_preview(), "Space still opens it");
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Notes 2.txt"));
 }

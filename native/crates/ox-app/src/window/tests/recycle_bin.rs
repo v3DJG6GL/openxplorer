@@ -753,3 +753,35 @@ fn properties_of_an_item_in_the_recycle_bin_shows_where_it_came_from() {
     );
     window.close();
 }
+
+/// The Recycle Bin's menus are Windows 11's: neither "…" nor a trashed
+/// item's right-click menu offers the app's Quick preview there.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn the_recycle_bins_menus_offer_no_quick_preview() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Trashed notes.txt");
+    trash(&fixture.path("Trashed notes.txt"));
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed file to be listed", || {
+        test.names().contains(&"Trashed notes.txt".to_owned())
+    });
+    select_names(&test, &["Trashed notes.txt"]);
+    let offers = |labels: Vec<String>| labels.iter().any(|label| label == "Quick preview");
+
+    let more = super::command_bar::menu_of(&test, "See more");
+    assert!(!offers(more.items_labels()), "{:?}", more.items_labels());
+    let position = super::context_menus::position_of(&test, "Trashed notes.txt");
+    for style in [
+        ox_core::settings::ContextMenu::Win11,
+        ox_core::settings::ContextMenu::Win10,
+    ] {
+        super::context_menus::choose_menu_style(&test, style);
+        test.window.right_click(Some(position));
+        let menu = test.window.context_menu();
+        assert!(!offers(menu.items_labels()), "{style:?}");
+        menu.popdown();
+    }
+}

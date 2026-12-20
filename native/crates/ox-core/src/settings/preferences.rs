@@ -1012,6 +1012,14 @@ pub struct Preferences {
         skip_serializing_if = "EnlargedPreviewSpace::is_closes"
     )]
     pub enlarged_preview_space: EnlargedPreviewSpace,
+    /// The item menus and the command bar's "…" menu offer Quick preview
+    /// for one selected item, with "Space" beside it while Space opens it
+    /// (Settings > Files & folders > "Show Quick preview in menus"). On by
+    /// default; stored only when off, which gives Windows 11's menus, as
+    /// Pure Windows mode sets: Windows has no such command. Space keeps
+    /// working either way.
+    #[serde(skip_serializing_if = "is_true")]
+    pub quick_preview_in_menus: bool,
     /// Text typed in the file list goes to the search box rather than
     /// selecting the item it names (Folder Options' "When typing into
     /// list view").
@@ -1323,6 +1331,7 @@ impl Default for Preferences {
             hide_preview_handlers: false,
             space_quick_preview: true,
             enlarged_preview_space: EnlargedPreviewSpace::Closes,
+            quick_preview_in_menus: true,
             type_into_search_box: false,
             show_search_filter_bar: false,
             search_contents: false,
@@ -1390,6 +1399,7 @@ impl Preferences {
         replace_if_some(&mut self.hide_preview_handlers, update.hide_preview_handlers);
         replace_if_some(&mut self.space_quick_preview, update.space_quick_preview);
         replace_if_some(&mut self.enlarged_preview_space, update.enlarged_preview_space);
+        replace_if_some(&mut self.quick_preview_in_menus, update.quick_preview_in_menus);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
         replace_if_some(
@@ -2211,6 +2221,8 @@ pub struct PreferencesUpdate {
     pub space_quick_preview: Option<bool>,
     /// See [`Preferences::enlarged_preview_space`].
     pub enlarged_preview_space: Option<EnlargedPreviewSpace>,
+    /// See [`Preferences::quick_preview_in_menus`].
+    pub quick_preview_in_menus: Option<bool>,
     /// See [`Preferences::type_into_search_box`].
     pub type_into_search_box: Option<bool>,
     /// See [`Preferences::search_contents`].
@@ -2455,6 +2467,7 @@ impl PreferencesUpdate {
             hide_preview_handlers: flag("hidePreviewHandlers"),
             space_quick_preview: flag("spaceQuickPreview"),
             enlarged_preview_space: text("enlargedPreviewSpace").and_then(EnlargedPreviewSpace::from_key),
+            quick_preview_in_menus: flag("quickPreviewInMenus"),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
             search_contents: flag("searchContents"),
@@ -3753,6 +3766,28 @@ mod tests {
             )
             .unwrap(),
         );
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// Quick preview in the menus starts on and is not stored then; turned
+    /// off it is saved under its key and read back, and turned on again
+    /// leaves the file.
+    #[test]
+    fn quick_preview_in_menus_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.quick_preview_in_menus);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("quickPreviewInMenus").is_none(), "{stored}");
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"quickPreviewInMenus": false})).unwrap());
+        assert!(!preferences.quick_preview_in_menus);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["quickPreviewInMenus"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert!(!read.quick_preview_in_menus, "read back as saved");
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"quickPreviewInMenus": true})).unwrap());
         assert_eq!(preferences, Preferences::default());
     }
 

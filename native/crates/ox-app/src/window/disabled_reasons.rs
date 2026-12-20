@@ -43,6 +43,10 @@ impl BrowserWindow {
             | WindowAction::PreviousVersions => {
                 Some(ox_core::i18n::gettext_static("Select exactly one item."))
             }
+            // As the item's right-click menu says it.
+            WindowAction::QuickPreview => Some(ox_core::i18n::gettext_static(
+                super::context_menu::ONE_ITEM_AT_A_TIME,
+            )),
             WindowAction::OpenWith | WindowAction::OpenInTerminal | WindowAction::OpenInEditor => {
                 Some(ox_core::i18n::gettext_static("Select one item at a time."))
             }

@@ -115,6 +115,7 @@ impl BrowserWindow {
         self.update_file_commands();
         self.update_open_location_action(selected);
         self.update_show_target_action();
+        self.update_quick_preview_action();
         self.update_properties_actions();
         self.update_size_actions();
         self.update_archive_actions();

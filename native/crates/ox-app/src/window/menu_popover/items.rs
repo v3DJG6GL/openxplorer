@@ -78,6 +78,36 @@ impl MenuAction {
     }
 }
 
+/// A key a menu row names beside its label, such as Open's Enter: its
+/// name is translated, and screen readers are given the key itself
+/// (`aria-keyshortcuts`), as the row's text alone does not say it is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) enum NamedKey {
+    /// Enter, which opens an item.
+    Enter,
+    /// Space, which opens the quick preview.
+    Space,
+}
+
+impl NamedKey {
+    /// The key's name as the row shows it, in the interface's language.
+    pub(in crate::window) fn shown(self) -> &'static str {
+        match self {
+            NamedKey::Enter => ox_core::i18n::pgettext_static("keyboard key", "Enter"),
+            NamedKey::Space => ox_core::i18n::pgettext_static("keyboard key", "Space"),
+        }
+    }
+
+    /// The key as screen readers are given it, in the key names of the
+    /// `aria-keyshortcuts` attribute, which are never translated.
+    pub(in crate::window) const fn accessible(self) -> &'static str {
+        match self {
+            NamedKey::Enter => "Enter",
+            NamedKey::Space => "Space",
+        }
+    }
+}
+
 /// Whether an item can be chosen, beyond its action being enabled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::window) enum ItemAvailability {
@@ -109,6 +139,9 @@ pub(in crate::window) struct MenuItem {
     pub target: Option<glib::Variant>,
     /// The keyboard shortcut shown at the right, such as `Ctrl+N`.
     pub shortcut: Option<&'static str>,
+    /// The key screen readers are given for `shortcut`, for a key the row
+    /// names ([`NamedKey`]).
+    pub key_shortcuts: Option<&'static str>,
     /// How the item shows that it is chosen.
     pub check: ItemCheck,
     /// Whether it can be chosen in this menu.
@@ -171,6 +204,7 @@ impl MenuItem {
             action: action.into(),
             target: None,
             shortcut: None,
+            key_shortcuts: None,
             check: ItemCheck::Plain,
             availability: ItemAvailability::FollowsAction,
             emphasised: false,
@@ -319,6 +353,16 @@ impl MenuItem {
     pub(in crate::window) fn with_shortcut(self, shortcut: &'static str) -> Self {
         Self {
             shortcut: Some(shortcut),
+            ..self
+        }
+    }
+
+    /// The same item naming `key` as its shortcut, in the interface's
+    /// language, and giving it to screen readers.
+    pub(in crate::window) fn with_named_key(self, key: NamedKey) -> Self {
+        Self {
+            shortcut: Some(key.shown()),
+            key_shortcuts: Some(key.accessible()),
             ..self
         }
     }

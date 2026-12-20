@@ -18,7 +18,7 @@ use ox_core::tags::{ColourTags, TagColour};
 use crate::icons::Icon;
 use crate::integration::{ApplicationChoice, EditorShortcut};
 use crate::window::cache_folder::cache_item;
-use crate::window::menu_popover::{ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
+use crate::window::menu_popover::{ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle, NamedKey};
 use crate::window::window_action::WindowAction;
 
 /// What the right-clicked item is, as far as its menu cares.
@@ -129,6 +129,12 @@ pub(crate) struct ItemFacts {
     /// computer, the colours they all carry, which the menus' Tags
     /// checks; `None` offers no Tags.
     pub(crate) colour_tags: Option<ColourTags>,
+    /// The menus offer the app's own Quick preview, which shows the item
+    /// as Space does: Settings' "Show Quick preview in menus" and the
+    /// app's own commands are on, outside an Open or Save dialog.
+    pub(crate) quick_preview: bool,
+    /// The key shown beside Quick preview: Space while Space opens it.
+    pub(crate) quick_preview_key: Option<NamedKey>,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -198,7 +204,7 @@ pub(crate) struct ContextMenu {
 }
 
 /// Why a command for one item is disabled while several are selected.
-const ONE_ITEM_AT_A_TIME: &str = crate::i18n::message_id("Select only one item for this command.");
+pub(crate) const ONE_ITEM_AT_A_TIME: &str = crate::i18n::message_id("Select only one item for this command.");
 
 /// Why a command that runs or changes an item is disabled in a previous
 /// version.
@@ -243,12 +249,32 @@ fn open_item(facts: &ItemFacts) -> MenuEntry {
     } else {
         open.without_action_picture()
     };
-    open.with_shortcut("Enter")
+    open.with_named_key(NamedKey::Enter)
         .disabled_because(
             facts.shape != ItemShape::Folder && facts.is_read_only,
             ox_core::i18n::gettext_static(READ_ONLY_VERSION),
         )
         .into()
+}
+
+/// Quick preview, the app's own command that shows the item over the
+/// window as Space does (`quick_preview.rs`), with its key beside it;
+/// Windows has none, so it is offered only while Settings says so. For one
+/// item: several gray it, saying why.
+fn quick_preview_item(facts: &ItemFacts) -> Option<MenuEntry> {
+    if !facts.quick_preview {
+        return None;
+    }
+    let preview = item(
+        ox_core::i18n::gettext_static("Quick preview"),
+        Icon::Eye,
+        WindowAction::QuickPreview,
+    );
+    let preview = match facts.quick_preview_key {
+        Some(key) => preview.with_named_key(key),
+        None => preview,
+    };
+    Some(for_one_item(preview, facts, false).into())
 }
 
 /// Mount disk image, for a local disk image where the tool is installed
@@ -1151,6 +1177,7 @@ fn without_shortcut(item: MenuItem) -> MenuItem {
         .collect();
     MenuItem {
         shortcut: None,
+        key_shortcuts: None,
         submenu,
         ..item
     }
@@ -1261,8 +1288,8 @@ pub(crate) fn item_menu(facts: &ItemFacts, style: MenuStyle) -> ContextMenu {
 
 /// The Windows 11 style, in the order of Explorer's compact menu on a
 /// file: Cut, Copy, Rename, Share and Delete in the strip (and Paste on a
-/// folder while there is something to paste), then Open, Open with,
-/// Share with, Add to Favorites, Compress to, Copy as path and
+/// folder while there is something to paste), then Open, Open with, the
+/// app's Quick preview while Settings offers it, Share with, Add to Favorites, Compress to, Copy as path and
 /// Properties; the applications' own commands (Windows' "Edit in
 /// Notepad", here "Edit in <editor>" and "Open in <editor>", and a
 /// folder's Open in Terminal); then "Show more options" (CMD-010). A
@@ -1299,6 +1326,7 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(extraction_items(facts));
     entries.extend(mount_item(facts));
     entries.extend(compact_open_with(facts));
+    entries.extend(quick_preview_item(facts));
     entries.extend(folder_open_items(facts));
     entries.extend(share_with_item(facts));
     // One Open file location, as Windows 11's Gallery and Home list it:
@@ -1423,7 +1451,8 @@ fn bulk_rename_item(facts: &ItemFacts) -> Option<MenuEntry> {
 /// The Windows 10 style ("Show more options", Shift+F10), in the order of
 /// Explorer's classic menu: Open (in bold), the editors (as "Edit in
 /// Notepad"), a folder's tab, window and pin commands, Open in Terminal,
-/// the app's Compare files and Show target, and Open with last; Copy as path, Share and Restore previous versions; Send
+/// the app's Compare files, Show target and Quick preview, and Open with
+/// last; Copy as path, Share and Restore previous versions; Send
 /// to (CMD-038); Cut, Copy and Paste; Create shortcut (CMD-040), Delete,
 /// Rename and Rename items… for several (OPS-014); the app's own
 /// commands (Duplicate, a file's "Open containing folder in Terminal" and
@@ -1445,6 +1474,7 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
         entries.push(terminal_item(facts));
     }
     entries.extend(other_open_items(facts));
+    entries.extend(quick_preview_item(facts));
     // Open with last in its group, as Windows lists "Open with...".
     entries.extend(classic_application_items(facts));
     entries.push(MenuEntry::Divider);
@@ -1641,7 +1671,7 @@ pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
             Icon::Open,
             WindowAction::Open,
         )
-        .with_shortcut("Enter")
+        .with_named_key(NamedKey::Enter)
         .into(),
         MenuEntry::Divider,
         item(ox_core::i18n::gettext_static("Cut"), Icon::Cut, WindowAction::Cut)
@@ -2019,6 +2049,8 @@ mod tests {
             linux_file_manager_commands: true,
             bulk_rename: true,
             colour_tags: None,
+            quick_preview: false,
+            quick_preview_key: None,
         }
     }
 
@@ -2534,6 +2566,70 @@ mod tests {
             .expect("the compact menu has it");
         assert_eq!(analyze.action, WindowAction::AnalyzeDiskUsageOf.into());
         assert_eq!(analyze.target, Some(analyzer.navigation_uri.to_variant()));
+    }
+
+    /// Quick preview, while Settings offers it, follows Open with in the
+    /// compact menu and comes last before Open with in the classic one,
+    /// with "Space" beside it while Space opens the preview (the classic
+    /// menu's look drops every row's key text); several items gray it,
+    /// saying why.
+    ///
+    /// parity: CMD-044
+    #[test]
+    fn quick_preview_sits_by_open_with_for_one_item() {
+        let offered = ItemFacts {
+            quick_preview: true,
+            quick_preview_key: Some(NamedKey::Space),
+            ..file()
+        };
+        let compact = labels(&item_menu(&offered, MenuStyle::Compact).entries);
+        let open_with = compact
+            .iter()
+            .position(|label| label.starts_with("Open with"))
+            .expect("Open with");
+        assert_eq!(compact[open_with + 1], "Quick preview", "{compact:?}");
+        let classic = labels(&item_menu(&offered, MenuStyle::Classic).entries);
+        let open_with = classic
+            .iter()
+            .position(|label| label.starts_with("Open with"))
+            .expect("Open with");
+        assert_eq!(classic[open_with - 1], "Quick preview", "{classic:?}");
+        let a_folder = ItemFacts {
+            quick_preview: true,
+            ..folder()
+        };
+        for style in [MenuStyle::Compact, MenuStyle::Classic] {
+            let entries = item_menu(&a_folder, style).entries;
+            assert!(
+                labels(&entries).contains(&"Quick preview".to_owned()),
+                "{style:?}"
+            );
+        }
+        let preview = |facts: &ItemFacts| {
+            item_menu(facts, MenuStyle::Compact)
+                .entries
+                .into_iter()
+                .find_map(|entry| match entry {
+                    MenuEntry::Item(item) if item.action == WindowAction::QuickPreview.into() => Some(item),
+                    _ => None,
+                })
+        };
+        let item = preview(&offered).expect("offered");
+        assert_eq!(item.shortcut, Some("Space"));
+        assert_eq!(item.availability, ItemAvailability::FollowsAction);
+        let without_key = ItemFacts {
+            quick_preview_key: None,
+            ..offered.clone()
+        };
+        assert_eq!(preview(&without_key).expect("offered").shortcut, None);
+        let several = ItemFacts {
+            is_single: false,
+            ..offered.clone()
+        };
+        let item = preview(&several).expect("grayed, not hidden");
+        assert_eq!(item.availability, ItemAvailability::Disabled);
+        assert_eq!(item.disabled_reason, Some(ONE_ITEM_AT_A_TIME));
+        assert!(preview(&file()).is_none(), "not offered");
     }
 
     /// A disk image offers Mount disk image after Open with, and a folder

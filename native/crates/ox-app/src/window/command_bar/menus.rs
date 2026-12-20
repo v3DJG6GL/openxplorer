@@ -18,7 +18,7 @@ use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::icons::Icon;
 use crate::text_size::Step;
 use crate::window::folder_pane::FolderView;
-use crate::window::menu_popover::{MenuEntry, MenuItem};
+use crate::window::menu_popover::{MenuEntry, MenuItem, NamedKey};
 use crate::window::this_pc_views::{ThisPcGroup, ThisPcSort};
 use crate::window::window_action::WindowAction;
 
@@ -676,6 +676,11 @@ pub(in crate::window) struct MoreMenuState {
     /// shown (Settings' "Show Analyze disk usage in menus"); set only for
     /// a folder the analyzer can read.
     pub disk_usage: bool,
+    /// Whether "…" offers the app's own Quick preview for the selected
+    /// item (Settings' "Show Quick preview in menus").
+    pub quick_preview: bool,
+    /// The key shown beside Quick preview: Space while Space opens it.
+    pub quick_preview_key: Option<NamedKey>,
 }
 
 impl Default for MoreMenuState {
@@ -695,6 +700,8 @@ impl Default for MoreMenuState {
             bulk_rename: false,
             organize: false,
             disk_usage: false,
+            quick_preview: false,
+            quick_preview_key: None,
         }
     }
 }
@@ -786,6 +793,16 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
         ));
     }
     entries.push(MenuEntry::Divider);
+    // The app's own Quick preview of the selected item, which Windows 11
+    // lacks, first of the commands on the selection, with "Space" beside
+    // it although "…" shows no other key: it is how people learn the key.
+    if state.quick_preview && state.place == MorePlace::Folder {
+        let preview = MenuItem::new(&gettext("Quick preview"), Icon::Eye, WindowAction::QuickPreview);
+        entries.push(match state.quick_preview_key {
+            Some(key) => preview.with_named_key(key).into(),
+            None => preview.into(),
+        });
+    }
     // The app's own command palette, right above Properties; Windows 11
     // has none, so it goes with the app's own commands and its setting.
     if state.own_commands && state.command_palette {
@@ -958,6 +975,49 @@ mod tests {
         assert!(analyze(MorePlace::Folder, true, false).is_empty());
         assert!(analyze(MorePlace::Folder, false, true).is_empty());
         assert!(analyze(MorePlace::ThisPc, true, true).is_empty());
+    }
+
+    /// "…" lists the app's Quick preview in a folder while Settings offers
+    /// it, first of the last group, above Properties, with the key it is
+    /// given; never in This PC or Network.
+    ///
+    /// parity: CMD-044
+    #[test]
+    fn quick_preview_is_in_the_more_menu_of_a_folder_with_its_key() {
+        let menu = |place: MorePlace, quick_preview: bool, key: Option<NamedKey>| {
+            more_menu(&MoreMenuState {
+                place,
+                quick_preview,
+                quick_preview_key: key,
+                ..MoreMenuState::default()
+            })
+        };
+        let preview = |entries: &[MenuEntry]| {
+            entries.iter().position(|entry| {
+                matches!(entry, MenuEntry::Item(item) if item.action == MenuAction::Window(WindowAction::QuickPreview))
+            })
+        };
+
+        let entries = menu(MorePlace::Folder, true, Some(NamedKey::Space));
+        let at = preview(&entries).expect("offered");
+        let MenuEntry::Item(item) = &entries[at] else {
+            unreachable!("an item")
+        };
+        assert_eq!(
+            (item.label.as_str(), item.shortcut),
+            ("Quick preview", Some("Space"))
+        );
+        assert_eq!(entries[at - 1], MenuEntry::Divider, "first of its group");
+        assert_eq!(
+            labels_running(&entries[at..], WindowAction::Properties),
+            ["Properties"]
+        );
+        let entries = menu(MorePlace::Folder, true, None);
+        let at = preview(&entries).expect("offered without a key");
+        assert!(matches!(&entries[at], MenuEntry::Item(item) if item.shortcut.is_none()));
+        assert!(preview(&menu(MorePlace::Folder, false, Some(NamedKey::Space))).is_none());
+        assert!(preview(&menu(MorePlace::ThisPc, true, Some(NamedKey::Space))).is_none());
+        assert!(preview(&menu(MorePlace::Network, true, Some(NamedKey::Space))).is_none());
     }
 
     /// "…" lists the app's Select items matching… after Invert selection

@@ -371,6 +371,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Colour tags",
         // Space's quick preview, kept in Pure Windows mode (ui-spec §1.2).
         "Press Space to quick-preview files",
+        // Quick preview in the menus, off in Pure Windows mode.
+        "Show Quick preview in menus",
         // The custom keyboard shortcuts' page, and whether they work, off
         // in Pure Windows mode.
         "Customize keyboard shortcuts",

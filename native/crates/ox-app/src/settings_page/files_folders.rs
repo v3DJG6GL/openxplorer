@@ -423,6 +423,17 @@ const ENLARGED_PREVIEW_SPACES: [Choice<EnlargedPreviewSpace>; 2] = [
     },
 ];
 
+/// The app's own Quick preview in the item menus and "…", which Windows 11
+/// File Explorer lacks; off, as in Pure Windows mode, the menus leave it
+/// out and Space still opens the preview.
+const QUICK_PREVIEW_IN_MENUS: RowText = RowText {
+    title: "Show Quick preview in menus",
+    description: "Offer Quick preview in the right-click menu and the … menu for one selected item, \
+                  with Space beside it while Space opens it. Off: the menus are Windows', and \
+                  Space still works.",
+    keywords: "quick look quicklook preview menu right-click context see more peek space",
+};
+
 const PASTE_PICTURES: RowText = RowText {
     title: "Paste pictures as new files",
     description: "Paste in a folder saves a copied picture, such as a screenshot, as a new \
@@ -961,6 +972,16 @@ fn previews_group(page: &SettingsPage) -> SettingsGroup {
     };
     quick_preview.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&quick_preview);
+    group.add_row(&page.switch_row(
+        QUICK_PREVIEW_IN_MENUS,
+        PreferenceBinding {
+            read: |preferences| preferences.quick_preview_in_menus,
+            write: |on| PreferencesUpdate {
+                quick_preview_in_menus: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
     // Closes by default, as Space opened it; Windows has no such viewer,
     // which the owner keeps in Pure Windows mode (ui-spec §1.2, rule 2).
     let space = SettingRow::new(ENLARGED_PREVIEW_SPACE);

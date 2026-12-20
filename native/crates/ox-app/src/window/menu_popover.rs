@@ -71,7 +71,7 @@ use gtk::{gdk, glib};
 use crate::icons::{self, Icon};
 use crate::integration;
 
-pub(super) use items::{ItemAvailability, ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
+pub(super) use items::{ItemAvailability, ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle, NamedKey};
 #[cfg(test)]
 pub(crate) use motion::Slide;
 pub(crate) use motion::OPENING_MOTION;
@@ -2739,6 +2739,12 @@ fn item_row(
         .accessible_role(role)
         .build();
     row.update_property(&[gtk::accessible::Property::Label(&item.label)]);
+    // A key the row names, as long as it shows that key and not a custom
+    // one the user gave the command instead.
+    let shows_its_key = shown_shortcut(item).is_some_and(|shown| item.shortcut == Some(shown.as_str()));
+    if let Some(keys) = item.key_shortcuts.filter(|_| shows_its_key) {
+        row.update_property(&[gtk::accessible::Property::KeyShortcuts(keys)]);
+    }
     // No tooltip, as Windows 11's menus show none on their rows (not
     // `b.title=it.label` in app.js): not for a label the menu cuts short,
     // nor for a disabled row, which tells screen readers why in its

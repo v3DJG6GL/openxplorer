@@ -123,6 +123,8 @@ fn right_clicking_a_file_selects_it_and_opens_the_classic_menu() {
         [
             "Open",
             "Add to Favorites",
+            // The app's own, last before Open with (CMD-044).
+            "Quick preview",
             // Windows 10 lists Share just above Open with.
             "Share",
             "Open with…",
