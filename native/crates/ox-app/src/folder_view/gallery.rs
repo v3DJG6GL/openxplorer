@@ -477,4 +477,25 @@ mod tests {
         );
         assert_eq!(facts.pixel_size, Some((64, 48)));
     }
+
+    /// A banner drawing four times as wide as it is tall gets its size in
+    /// Gallery, as a square one does (issue #29).
+    #[gtk::test]
+    fn a_wide_vector_pictures_size_is_read() {
+        let folder = tempfile::tempdir().expect("a folder");
+        for (name, size, expected) in [
+            ("Banner.svg", "width=\"1200\" height=\"300\"", (1200, 300)),
+            ("Logo.svg", "width=\"64\" height=\"64\"", (64, 64)),
+        ] {
+            let path = folder.path().join(name);
+            std::fs::write(
+                &path,
+                format!("<svg xmlns=\"http://www.w3.org/2000/svg\" {size}><rect width=\"10\" height=\"10\"/></svg>"),
+            )
+            .expect("the drawing");
+            let entry = ox_core::entry::inspect(&gio::File::for_path(&path).uri(), None).expect("the entry");
+
+            assert_eq!(read_photo_facts(&entry).pixel_size, Some(expected), "{name}");
+        }
+    }
 }

@@ -520,7 +520,12 @@ fn watch_header(loader: &PixbufLoader, header: &Rc<Header>, fit: (i32, i32), lim
         let is_jpeg = format
             .as_ref()
             .is_some_and(|format| format.name().as_deref() == Some("jpeg"));
-        if width <= 0 || height <= 0 || (!is_vector && pixels(width, height) > max_pixels(is_jpeg, limits)) {
+        // A vector picture, drawn at any size, is held to no pixel limit
+        // but none at all, as [`dimensions`] asks: it then wants only the
+        // size, which is read here, and is not drawn.
+        let too_large =
+            pixels(width, height) > max_pixels(is_jpeg, limits) && (!is_vector || limits.max_pixels == 0);
+        if width <= 0 || height <= 0 || too_large {
             header.refused.set(true);
             loader.set_size(nothing, nothing);
             return;
@@ -978,10 +983,15 @@ fn webp_size(bytes: &[u8]) -> Declared {
 /// it: `gdk_pixbuf_get_file_info` stops after the header only where
 /// gdk-pixbuf reads as it is fed, and where it decodes through glycin it
 /// decodes the whole picture to find its size, and aborts the process on
-/// a huge one. A vector picture is drawn at one pixel. Blocks.
+/// a huge one. A vector picture is not drawn either: drawn to fit one
+/// pixel, one more than twice as wide as tall (or tall as wide) failed in
+/// glycin and showed no size (#29). Its size is the one its loader reads:
+/// its width and height, or its view box where they are percentages. One
+/// that gives neither gets the loader's own default size (glycin's is
+/// 300 × 300). Blocks.
 pub(crate) fn dimensions(file: &gio::File) -> Option<(i32, i32)> {
-    // No raster picture is allowed any pixels, so each is refused at its
-    // header, which gives its size.
+    // No picture is allowed any pixels, so each is refused at its header,
+    // which gives its size.
     let header_only = Limits {
         max_pixels: 0,
         max_jpeg_pixels: 0,
@@ -1823,6 +1833,50 @@ mod tests {
         let notes = folder.path().join("Notes.png");
         std::fs::write(&notes, b"not a picture").expect("notes");
         assert_eq!(dimensions(&gio::File::for_path(&notes)), None);
+    }
+
+    /// A vector picture far wider or taller than it is square still gives
+    /// its size, whether it declares it in pixels, in other units or only
+    /// by its view box, and gives it at once however thin it is (issue
+    /// #29: a 4:1 banner showed no dimensions).
+    #[test]
+    fn a_wide_or_tall_vector_pictures_dimensions_are_read() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let svg = |name: &str, size: &str| {
+            let path = folder.path().join(name);
+            std::fs::write(
+                &path,
+                format!(
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" {size}>\
+                     <rect width=\"100%\" height=\"100%\" fill=\"#3a7\"/></svg>"
+                ),
+            )
+            .expect("svg");
+            dimensions(&gio::File::for_path(&path))
+        };
+        for (name, size, expected) in [
+            ("Banner 4x1.svg", "width=\"1200\" height=\"300\"", (1200, 300)),
+            ("Banner 5x2.svg", "width=\"1000\" height=\"400\"", (1000, 400)),
+            ("Ribbon 10x1.svg", "width=\"1000\" height=\"100\"", (1000, 100)),
+            ("Strip 1x4.svg", "width=\"300\" height=\"1200\"", (300, 1200)),
+            ("Banner px.svg", "width=\"1200px\" height=\"300px\"", (1200, 300)),
+            ("Banner box.svg", "viewBox=\"0 0 1200 300\"", (1200, 300)),
+            ("Strip box.svg", "viewBox=\"0 0 300 1200\"", (300, 1200)),
+            (
+                "Banner percent.svg",
+                "width=\"100%\" height=\"100%\" viewBox=\"0 0 1200 300\"",
+                (1200, 300),
+            ),
+        ] {
+            assert_eq!(svg(name, size), Some(expected), "{name}");
+        }
+        let started = Instant::now();
+        assert_eq!(svg("Line.svg", "width=\"40000\" height=\"1\""), Some((40_000, 1)));
+        assert!(
+            started.elapsed() < TIME_LIMIT / 2,
+            "read in {:?}",
+            started.elapsed()
+        );
     }
 
     /// A picture within the limit is decoded to fit the size asked, and

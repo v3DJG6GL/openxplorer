@@ -446,4 +446,27 @@ mod tests {
         assert!(!is_customizable_mount(&mount("/mnt/home", "nfs4", "rw")));
         assert!(!is_customizable_mount(&mount("/mnt/remote", "fuse.sshfs", "rw")));
     }
+
+    /// Properties gives a banner drawing four times as wide as it is tall
+    /// its dimensions, as it gives a square one (issue #29).
+    #[test]
+    fn a_wide_vector_pictures_dimensions_are_shown() {
+        let folder = tempfile::tempdir().expect("a folder");
+        for (name, size, expected) in [
+            ("Banner.svg", "width=\"1200\" height=\"300\"", (1200, 300)),
+            ("Banner box.svg", "viewBox=\"0 0 1200 300\"", (1200, 300)),
+            ("Logo.svg", "width=\"64\" height=\"64\"", (64, 64)),
+        ] {
+            let path = folder.path().join(name);
+            std::fs::write(
+                &path,
+                format!("<svg xmlns=\"http://www.w3.org/2000/svg\" {size}><rect width=\"10\" height=\"10\"/></svg>"),
+            )
+            .expect("the drawing");
+            let properties =
+                read_properties_blocking(&gio::File::for_path(&path).uri()).expect("its properties");
+
+            assert_eq!(properties.dimensions, Some(expected), "{name}");
+        }
+    }
 }
