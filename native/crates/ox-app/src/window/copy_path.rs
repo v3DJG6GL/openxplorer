@@ -119,14 +119,15 @@ impl BrowserWindow {
     }
 
     /// The share window's Copy as path (CMD-037): copies the path of each
-    /// file the window shares ([`Self::selected_sources`]), so a row of
-    /// Home or Recent files copies the file it stands for, then says
+    /// file the window shares, or of the one synced folder it shares
+    /// ([`Self::share_window_sources`]), so a row of Home or Recent files
+    /// copies the file it stands for, then says
     /// "Path copied." or "Paths copied." for the paths copied, unless
     /// finished actions are not confirmed ([`BrowserWindow::show_info`]).
     /// The row is one of the app's own commands, which Pure Windows mode
     /// leaves out.
     pub(super) fn copy_path_from_share(&self) {
-        let Some(sources) = self.selected_sources() else {
+        let Some((sources, _)) = self.share_window_sources() else {
             return;
         };
         let addresses = {

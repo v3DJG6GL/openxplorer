@@ -9949,7 +9949,7 @@ msgstr ""
 msgid "This service action changed or no longer matches the selection. Configure it again."
 msgstr ""
 
-#: crates/ox-app/src/window/share.rs
+#: crates/ox-app/src/window/share.rs crates/ox-app/src/window/share_client.rs
 msgid "Opening your email app…"
 msgstr ""
 
@@ -9960,6 +9960,21 @@ msgstr ""
 
 #: crates/ox-app/src/window/share.rs
 msgid "This desktop has no way to send files by email: no email app is set up, or its desktop portal has no email service. Set up an email app, then share again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/share_client.rs
+msgid "Asking {client} for the link…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/share_client.rs
+msgid "Opening {client}…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/share_client.rs
+msgid "{client} could not be asked to share it. Check that it is running, then share again."
 msgstr ""
 
 #: crates/ox-app/src/window/share_window.rs

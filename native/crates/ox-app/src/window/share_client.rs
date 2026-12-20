@@ -365,32 +365,79 @@ impl BrowserWindow {
         let Some((number, index)) = parse_command_target(target) else {
             return;
         };
-        let menu = {
+        // One file or one folder: the client offers its share options
+        // for one item at a time.
+        let drawn = {
             let state = self.imp().share_client.borrow();
             state
                 .shown
                 .as_ref()
                 .filter(|shown| shown.facts.files == 1)
-                .and_then(|shown| shown.drawn.as_ref())
-                .filter(|(drawn, _)| *drawn == number)
-                .map(|(_, menu)| menu.clone())
+                .and_then(|shown| {
+                    let client = shown.facts.client.as_ref()?.title.clone();
+                    shown
+                        .drawn
+                        .as_ref()
+                        .filter(|(drawn, _)| *drawn == number)
+                        .map(|(_, menu)| (client, menu.clone()))
+                })
         };
-        let Some(menu) = menu else {
+        let Some((client, menu)) = drawn else {
             return;
         };
-        let selected = self.share_client_path().map(|(_, first)| first);
-        if self.folder_pane().model().selected_items().len() != 1
-            || selected.as_deref() != menu.paths().first().map(PathBuf::as_path)
-        {
+        if self.folder_pane().model().selected_items().len() != 1 {
             return;
         }
-        let shares = menu
+        let Some((_, selected)) = self.share_client_path() else {
+            // The client quit, or stopped syncing the item, since the
+            // window listed its rows: nothing can be asked.
+            self.say_client_shared(&client, "", false);
+            return;
+        };
+        if Some(selected.as_path()) != menu.paths().first().map(PathBuf::as_path) {
+            return;
+        }
+        let Some(command) = menu
             .items
             .get(index)
-            .is_some_and(|item| CLIENT_SHARE_COMMANDS.contains(&item.command.as_str()));
-        if shares {
-            cloud_sync::send_offered(&menu, index);
+            .map(|item| item.command.clone())
+            .filter(|command| CLIENT_SHARE_COMMANDS.contains(&command.as_str()))
+        else {
+            return;
+        };
+        let sent = cloud_sync::send_offered(&menu, index);
+        self.say_client_shared(&client, &command, sent);
+    }
+
+    /// Says in the toast what the client was asked to do, `command`, as
+    /// the share window's other rows say what they did, unless finished
+    /// actions are not confirmed ([`BrowserWindow::show_info`]): Copy
+    /// internal link "Asking <client> for the link…", Share options
+    /// "Opening <client>…", and the email row "Opening your email app…",
+    /// as Email says. The client runs the command and reports nothing
+    /// back, so this says only that it took it: it asks its server for
+    /// the link first (Nextcloud's waits up to 10 seconds for it) and
+    /// copies it, or opens its dialog or the email, only once the server
+    /// answered, and says nothing when it does not. When it could not be
+    /// asked (`sent` false), the
+    /// toast says why, whatever the setting, as a file or a folder may be
+    /// shared.
+    fn say_client_shared(&self, client: &str, command: &str, sent: bool) {
+        if !sent {
+            self.show_message(&ox_core::i18n::format_message(
+                "{client} could not be asked to share it. Check that it is running, then share again.",
+                &[("client", client)],
+            ));
+            return;
         }
+        let said = match command {
+            "COPY_PRIVATE_LINK" => {
+                ox_core::i18n::format_message("Asking {client} for the link…", &[("client", client)])
+            }
+            "EMAIL_PRIVATE_LINK" => ox_core::i18n::gettext("Opening your email app…"),
+            _ => ox_core::i18n::format_message("Opening {client}…", &[("client", client)]),
+        };
+        self.show_info(&said);
     }
 }
 

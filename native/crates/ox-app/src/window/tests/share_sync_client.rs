@@ -866,3 +866,101 @@ fn a_linked_folder_keeps_share_grayed() {
     );
     assert_eq!(share.questions().len(), asked, "nothing is asked");
 }
+
+/// Each of the client's rows says what it did once the client took it:
+/// Copy internal link "Asking <client> for the link…", as the client
+/// copies the link only once its server answered, Share options
+/// "Opening <client>…";
+/// Pure Windows mode, which turns off the app's confirmations of finished
+/// actions, says nothing. A client that quit since the window listed its
+/// rows says it could not be asked, in every mode.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn the_clients_rows_say_what_they_did() {
+    let share = ShareClientTest::start(script(Duration::ZERO));
+    let said = |message: &str| {
+        wait_until(message, || share.test.window.shown_message() == message);
+    };
+    let menu = share.share(&["Report.odt"]);
+    choose(&share.test, &menu, "Copy internal link");
+    said("Asking ExampleCloud for the link…");
+    let menu = share.share(&["Report.odt"]);
+    choose(&share.test, &menu, "Share options");
+    said("Opening ExampleCloud…");
+
+    let windows = turn_on(&share.test.context.settings_data().preferences);
+    share.test.change_preferences(&windows);
+    share.test.window.hide_message();
+    let menu = share.share(&["Report.odt"]);
+    choose(&share.test, &menu, "Copy internal link");
+    let copied = format!("COPY_PRIVATE_LINK:{}", share.synced.join("Report.odt").display());
+    wait_until("the command to reach the client again", || {
+        share
+            .client
+            .lines()
+            .iter()
+            .filter(|line| **line == copied)
+            .count()
+            == 2
+    });
+    wait_for_frames(&share.test.window, 3);
+    assert_eq!(
+        share.test.window.shown_message().as_str(),
+        "",
+        "Pure Windows mode says nothing"
+    );
+
+    let menu = share.share(&["Report.odt"]);
+    let target = target_of(&menu, "Share options");
+    share.client.quit();
+    let report = share.synced.join("Report.odt");
+    wait_until("the client to be forgotten", || {
+        crate::cloud_sync::owner_of(&report).is_none()
+    });
+    run_target(&share, &target);
+    said("ExampleCloud could not be asked to share it. Check that it is running, then share again.");
+}
+
+/// The share window's Copy as path for a synced folder copies the
+/// folder's path and says so.
+///
+/// parity: CMD-037, CLIP-012
+#[gtk::test]
+fn a_synced_folders_copy_as_path_copies_the_folder() {
+    let share = ShareClientTest::start(script(Duration::ZERO));
+    select_until_share(&share, &[PROJECTS], true);
+    share.test.activate("share", None);
+    let menu = open_share_window(&share.test);
+    choose(&share.test, &menu, "Copy as path");
+    wait_until("Path copied.", || {
+        share.test.window.shown_message() == "Path copied."
+    });
+    let copied = gtk::glib::MainContext::default()
+        .block_on(share.test.window.clipboard().read_text_future())
+        .ok()
+        .flatten()
+        .map(|text| text.to_string());
+    let folder = format!("\"{}\"", share.synced.join(PROJECTS).display());
+    assert_eq!(copied.as_deref(), Some(folder.as_str()));
+}
+
+/// The client's email row says "Opening your email app…", as Email does,
+/// once the client took the command for the one file.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn the_clients_email_row_says_it_opens_the_email_app() {
+    const EMAIL_ROW: &[&str] = &["MENU_ITEM:EMAIL_PRIVATE_LINK::Send private link by email"];
+    let share = ShareClientTest::start(script_offering(Duration::ZERO, EMAIL_ROW));
+    let menu = share.share(&["Report.odt"]);
+    assert_eq!(ShareClientTest::section(&menu), ["Send private link by email"]);
+    choose(&share.test, &menu, "Send private link by email");
+    let emailed = format!("EMAIL_PRIVATE_LINK:{}", share.synced.join("Report.odt").display());
+    wait_until("the command to reach the client", || {
+        share.client.lines().contains(&emailed)
+    });
+    wait_until("Opening your email app…", || {
+        share.test.window.shown_message() == "Opening your email app…"
+    });
+}
