@@ -46,10 +46,15 @@ pub(super) fn lowercase_text(entry: &Entry) -> Option<String> {
     if !is_readable || entry.size.is_some_and(|size| size > MAX_READ_BYTES) {
         return None;
     }
-    if !entry.uri.starts_with("file://") {
+    if !entry.uri.starts_with("file://") || entry.is_online_only() {
         return None;
     }
     let path = gio::File::for_uri(&entry.uri).path()?;
+    // A file a cloud client keeps online only would be downloaded by
+    // reading it; a row listed without its cloud state is asked here.
+    if entry.meta.cloud.is_none() && crate::cloud_files::is_online_only(&path) {
+        return None;
+    }
     // The item may have changed since enumeration. Refuse a replacement
     // symlink and open a replacement FIFO without waiting for a writer;
     // validate the opened file before reading any of its contents.

@@ -62,6 +62,11 @@ pub(in crate::window) enum Kind {
     /// Text, rich text, a PDF or an office document, which the Preview
     /// pane's own pages show.
     Pane,
+    /// A file of another kind with a preview, which a cloud client keeps
+    /// online only (DEV-016): its icon, "Available when online" and
+    /// "Download and preview", nothing read before. A file the Preview
+    /// pane's pages show stays [`Kind::Pane`], whose page says the same.
+    OnlineOnly,
     /// Anything else: its icon and its details.
     Other,
 }
@@ -81,6 +86,7 @@ impl Kind {
             Kind::Font => "font",
             Kind::Archive => "archive",
             Kind::Pane => "pane",
+            Kind::OnlineOnly => "online-only",
             Kind::Other => "other",
         }
     }
@@ -98,6 +104,16 @@ fn extension_of(name: &str) -> String {
 /// network share, a phone or a camera and network previews are off, as
 /// the Preview pane and thumbnails decide (VIEW-058).
 pub(in crate::window) fn kind_of(entry: &Entry, withheld: bool) -> Kind {
+    let kind = kind_by_name(entry, withheld);
+    let reads = !matches!(kind, Kind::Folder | Kind::Withheld | Kind::Other | Kind::Pane);
+    if reads && crate::online_only::is_online_only(entry) {
+        return Kind::OnlineOnly;
+    }
+    kind
+}
+
+/// What the quick preview shows for `entry`, by its name and type alone.
+fn kind_by_name(entry: &Entry, withheld: bool) -> Kind {
     if entry.is_dir {
         return Kind::Folder;
     }
@@ -166,6 +182,38 @@ const PANE_EXTENSIONS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file kept online only whose kind the quick preview reads itself
+    /// waits to be downloaded; one the Preview pane's pages show goes to
+    /// the pane, which says the same; one with no preview keeps its kind.
+    ///
+    /// parity: DEV-016
+    #[test]
+    fn a_file_kept_online_only_is_not_read() {
+        use ox_core::cloud_files::{Availability, CloudState, Pin};
+        let online = |name: &str, content_type: &str| {
+            let mut entry = crate::test_support::file_entry(name);
+            entry.uri = format!("file:///srv/fixture/Cloud/{name}");
+            entry.content_type = Some(content_type.to_owned());
+            entry.meta.cloud = Some(CloudState {
+                availability: Availability::OnlineOnly,
+                pin: Pin::OnlineOnly,
+            });
+            kind_of(&entry, false)
+        };
+        for (name, content_type) in [
+            ("Beach.jpg", "image/jpeg"),
+            ("Clip.mp4", "video/mp4"),
+            ("main.rs", "text/rust"),
+            ("Prices.csv", "text/csv"),
+            ("Sans.ttf", "font/ttf"),
+            ("Bundle.zip", "application/zip"),
+        ] {
+            assert_eq!(online(name, content_type), Kind::OnlineOnly, "{name}");
+        }
+        assert_eq!(online("Notes.txt", "text/plain"), Kind::Pane);
+        assert_eq!(online("setup.exe", "application/x-msdownload"), Kind::Other);
+    }
 
     fn kind(name: &str, content_type: &str) -> Kind {
         let mut entry = crate::test_support::file_entry(name);

@@ -225,6 +225,15 @@ fn photo_facts_of(entry: &Entry) -> PhotoFacts {
     if let Some(known) = known.filter(|known| known.size == entry.size && known.modified == entry.modified) {
         return known.facts;
     }
+    // A photo a cloud client keeps online only would be downloaded by
+    // reading it (DEV-016); it is read, and its facts kept, once it is
+    // here, though its size and date stay the same.
+    let online_only = gio::File::for_uri(&entry.uri)
+        .path()
+        .is_some_and(|path| crate::online_only::is_online_only_path(&path));
+    if online_only {
+        return PhotoFacts::default();
+    }
     let facts = read_photo_facts(entry);
     dates.lock().unwrap_or_else(PoisonError::into_inner).insert(
         entry.uri.clone(),
@@ -476,5 +485,33 @@ mod tests {
             Some(expected)
         );
         assert_eq!(facts.pixel_size, Some((64, 48)));
+    }
+
+    /// A photo a cloud client keeps online only is not read, and nothing
+    /// is kept of it: once it is here, its date taken is read, though its
+    /// size and date modified are the same.
+    ///
+    /// parity: DEV-016
+    #[gtk::test]
+    fn a_photo_kept_online_only_is_read_once_it_is_here() {
+        use ox_core::cloud_files::{self, OpenWatch};
+
+        let folder = tempfile::tempdir().expect("a folder");
+        if !cloud_files::keeps_user_attributes_for_tests(folder.path()) {
+            return;
+        }
+        let path = folder.path().join("Harbor.jpg");
+        let bytes = crate::test_support::pictures::jpeg_bytes(0x0033_6699, Some("2025:12:24 10:00:00"));
+        std::fs::write(&path, bytes).expect("the photo");
+        cloud_files::mark_for_tests(&path, 1, 0).expect("attribute");
+        let _mount = cloud_files::pretend_openvfs_mount(folder.path());
+        let entry = ox_core::entry::inspect(&gio::File::for_path(&path).uri(), None).expect("the entry");
+        let watch = OpenWatch::new(&[&path]);
+
+        assert_eq!(photo_facts_of(&entry), PhotoFacts::default());
+        assert!(!watch.opened(), "Gallery read a photo kept online only");
+
+        cloud_files::mark_for_tests(&path, 0, 0).expect("attribute");
+        assert!(photo_facts_of(&entry).taken.is_some(), "read once it is here");
     }
 }

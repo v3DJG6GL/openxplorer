@@ -56,7 +56,7 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::entry::{entry_from_info, Entry, ATTRIBUTES};
+use ox_core::entry::{entry_from_info, Entry};
 use ox_core::format;
 use ox_core::i18n::{format_message, gettext};
 use ox_core::location::parent_location;
@@ -379,9 +379,10 @@ async fn read_entry(uri: &str) -> Option<Entry> {
         return None;
     }
     let file = gio::File::for_uri(uri);
+    let attributes = crate::online_only::attributes_for(&file).await;
     let info = file
         .query_info_future(
-            ATTRIBUTES,
+            attributes,
             gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
             glib::Priority::DEFAULT,
         )
