@@ -16,7 +16,7 @@ use gtk::{gdk, glib};
 
 use crate::folder_view::column_widths::{self, settings_column};
 use crate::folder_view::details::DetailsView;
-use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
+use crate::folder_view::sorting::SortColumn;
 use crate::resizer_control::ResizerControl;
 
 /// How far an arrow key resizes a column, and with Shift held.
@@ -73,19 +73,6 @@ fn fitted_width(column: SortColumn, text_widths: impl IntoIterator<Item = i32>) 
     u32::try_from(widest)
         .unwrap_or(0)
         .clamp(*limits.start(), *limits.end())
-}
-
-/// The order a sort key asks for when the view sorts by `current`.
-fn order_after_sort_key(column: SortColumn, current: SortOrder) -> SortOrder {
-    let direction = if current.column == column {
-        match current.direction {
-            SortDirection::Ascending => SortDirection::Descending,
-            SortDirection::Descending => SortDirection::Ascending,
-        }
-    } else {
-        SortDirection::Ascending
-    };
-    SortOrder { column, direction }
 }
 
 /// Makes every column title of `view` focusable and gives it the keys.
@@ -216,7 +203,7 @@ fn run_title_key(view: &DetailsView, title: &gtk::Widget, column: SortColumn, ac
         return;
     };
     match action {
-        TitleKey::Sort => view.sort_by(order_after_sort_key(column, view.sort_order())),
+        TitleKey::Sort => view.sort_from_title(column),
         TitleKey::Resize(change) => {
             let current = shown_width(column, &view_column, title).unwrap_or_default();
             #[expect(clippy::cast_possible_truncation, reason = "column widths are small")]
@@ -278,10 +265,5 @@ mod tests {
             70,
             "Size is at least 70"
         );
-        let by_name = SortOrder::DEFAULT;
-        let by_size = order_after_sort_key(SortColumn::Size, by_name);
-        assert_eq!(by_size.direction, SortDirection::Ascending);
-        let again = order_after_sort_key(SortColumn::Size, by_size);
-        assert_eq!(again.direction, SortDirection::Descending);
     }
 }

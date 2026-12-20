@@ -23,6 +23,7 @@ mod clipboard_shares;
 mod clipboard_switches;
 mod closing;
 mod colour_tags;
+mod column_drag;
 mod column_edge_double_click;
 mod column_fitting;
 mod column_header_style;

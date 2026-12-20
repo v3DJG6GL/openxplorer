@@ -2,10 +2,10 @@
 //! Which details columns show, and in what order (VIEW-033, VIEW-034).
 //!
 //! The header's menu shows and hides columns, as in Dolphin and Windows
-//! Explorer, and titles are dragged to move their columns. Name stays
-//! first unless Choose Details moved it down, as Windows lets it; Folder
-//! path follows it in a search, and Original location and Date deleted in
-//! the Recycle Bin, wherever it is. Only a Name that is not first is listed
+//! Explorer, and titles are dragged to move their columns, Name's too, as
+//! in Windows 11 File Explorer; Choose Details moves them as well. Folder
+//! path follows Name in a search, and Original location and Date deleted
+//! in the Recycle Bin, wherever it is. Only a Name that is not first is listed
 //! among the chosen columns (and saved as `name`), so the columns saved
 //! for a Name in front are the keys they always were. The view reports
 //! the order the user dragged the columns into ([`COLUMNS_CHOSEN`]) so the
@@ -139,8 +139,8 @@ impl DetailsView {
         imp.arranging.set(was_arranging);
     }
 
-    /// Follows the user dragging titles: the new order of the chosen
-    /// columns is kept and reported, and Name returns to the front.
+    /// Follows the user dragging titles: the new order of the shown
+    /// columns, Name's place among them included, is kept and reported.
     pub(super) fn follow_column_drags(&self) {
         let columns = self.column_view().columns();
         columns.connect_items_changed(glib::clone!(
@@ -161,14 +161,17 @@ impl DetailsView {
         ));
     }
 
-    /// A title was dragged: keeps the chosen columns in their new order.
-    /// A Name Choose Details placed keeps its place among them.
+    /// A title was dragged: keeps the chosen columns and Name in their
+    /// new order, as Windows 11 File Explorer lets Name be dragged too. A
+    /// listing's own columns go back behind Name, wherever they were
+    /// dragged, and a Name dragged back to the front is left out of the
+    /// list, as Name goes first anyway.
     fn column_dragged(&self) {
         let chosen = self.chosen_columns();
         let order = self.column_order();
         let dragged: Vec<SortColumn> = order
             .into_iter()
-            .filter(|column| chosen.contains(column))
+            .filter(|column| *column == SortColumn::Name || chosen.contains(column))
             .collect();
         let dragged = without_leading_name(dragged);
         self.arrange_columns_as(dragged.clone());
@@ -212,12 +215,14 @@ mod tests {
         );
     }
 
-    /// A dragged column keeps its new place, Name stays first, and the
-    /// view reports the new order.
+    /// A dragged column keeps its new place, before Name too, as in
+    /// Windows 11 File Explorer, and the view reports the new order; the
+    /// listings' own columns stay behind Name. Name dragged back to the
+    /// front is first again and left out of the list.
     ///
     /// parity: VIEW-034
     #[gtk::test]
-    fn dragged_columns_keep_their_order_behind_name() {
+    fn dragged_columns_keep_their_order_name_included() {
         let view = DetailsView::new(&FolderModel::new(), &CellOwners::new());
         let reported = std::rc::Rc::new(std::cell::RefCell::new(None));
         let sink = std::rc::Rc::clone(&reported);
@@ -228,6 +233,31 @@ mod tests {
 
         // As GTK does when a title is dropped at the front.
         view.column_view().insert_column(0, &size);
+        crate::test_support::harness::wait_until("the drag to be read", || reported.borrow().is_some());
+
+        let expected = [
+            SortColumn::Size,
+            SortColumn::Name,
+            SortColumn::Modified,
+            SortColumn::Type,
+        ];
+        assert_eq!(reported.borrow().as_deref(), Some(&expected[..]));
+        assert_eq!(
+            view.column_order()[..7],
+            [
+                SortColumn::Size,
+                SortColumn::Name,
+                SortColumn::FolderPath,
+                SortColumn::OriginalLocation,
+                SortColumn::Deleted,
+                SortColumn::Modified,
+                SortColumn::Type,
+            ]
+        );
+
+        reported.replace(None);
+        let name = view.column(SortColumn::Name).expect("a Name column");
+        view.column_view().insert_column(0, &name);
         crate::test_support::harness::wait_until("the drag to be read", || reported.borrow().is_some());
 
         let expected = [SortColumn::Size, SortColumn::Modified, SortColumn::Type];

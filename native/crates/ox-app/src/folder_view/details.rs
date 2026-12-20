@@ -10,13 +10,15 @@
 //! [`DetailsView`] is the widget; it keeps its titles' sort arrows in step
 //! with the sort order and reports the column widths once a resize
 //! settles. [`column_fit`] fits and nudges columns from their titles;
-//! [`column_text`] says what each column shows.
+//! [`title_clicks`] sorts on a click on a title and leaves a drag to move
+//! its column; [`column_text`] says what each column shows.
 
 mod column_choice;
 mod column_fit;
 pub(crate) mod column_text;
 mod group_headers;
 mod select_all;
+mod title_clicks;
 
 pub(crate) use group_headers::{GroupTitle, GROUPED_CLASS};
 
@@ -584,6 +586,7 @@ impl DetailsView {
         view.add_sort_carets();
         view.add_select_all(model.selection());
         view.install_column_fit();
+        view.install_title_clicks();
         view.follow_column_drags();
         column_keys::make_titles_keyboard_operable(&view);
         view.describe_rows(model);
