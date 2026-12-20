@@ -352,6 +352,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Git status and the branch in repositories, off in Pure Windows
         // mode, as Windows has neither.
         "Show Git status and branch in repositories",
+        // The Status column in folders a sync client keeps without
+        // virtual files, off in Pure Windows mode, as Windows shows only
+        // the client's emblems there (DEV-017).
+        "Show the Status column in folders synced without virtual files",
         // Tabs saved under a name, off in Pure Windows mode (TAB-061).
         "Named tab sessions",
         // Bulk rename, a power tool Windows lacks (OPS-053).

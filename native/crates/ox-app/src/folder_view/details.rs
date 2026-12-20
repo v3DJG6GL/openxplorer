@@ -185,7 +185,7 @@ fn status_factory(owners: &Rc<CellOwners>, positions: &PositionMap) -> gtk::Sign
     let setup_owners = Rc::clone(owners);
     let positions = Rc::clone(positions);
     factory.connect_setup(move |_, object| {
-        let icons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let icons = gtk::Box::new(gtk::Orientation::Horizontal, STATUS_ICON_GAP);
         icons.add_css_class(CLOUD_STATUS_CLASS);
         icons.set_valign(gtk::Align::Center);
         icons.set_accessible_role(gtk::AccessibleRole::Img);
@@ -224,6 +224,19 @@ fn status_factory(owners: &Rc<CellOwners>, positions: &PositionMap) -> gtk::Sign
         show_cloud_status(&icons, shown);
     });
     factory
+}
+
+/// The gap between a Status cell's status icon and its "Shared" icon.
+const STATUS_ICON_GAP: i32 = 4;
+
+/// The width a Status cell's contents take at most, which the column is
+/// fitted to: its two icons and the gap between them, not the words that
+/// say what they mean, which are only its accessible name and tooltip.
+/// The same for every item, as a folder's states arrive after it is
+/// listed; the fitted column is never narrower than its title
+/// ([`DetailsView::fit_column`]), so it is about as wide as Windows 11's.
+pub(crate) fn status_column_width() -> f64 {
+    f64::from(2 * ROW_ICON_SIZE + STATUS_ICON_GAP)
 }
 
 /// The CSS class of a Status cell, and of each state's own class
@@ -903,7 +916,9 @@ impl DetailsView {
             .collect()
     }
 
-    /// What `column` shows for the first `limit` items the view lists.
+    /// What `column` shows for the first `limit` items the view lists, for
+    /// tests.
+    #[cfg(test)]
     pub(crate) fn cell_texts(&self, column: SortColumn, limit: u32) -> Vec<String> {
         let Some(items) = self.column_view().model() else {
             return Vec::new();

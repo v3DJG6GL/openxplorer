@@ -4,9 +4,9 @@
 //! emblem over each icon, and the menus' "Always keep on this device" and
 //! "Free up space".
 //!
-//! Once a folder on this computer is listed, whether it is on an `OpenVFS`
-//! mount, which client registered that mount, the folder's real path and
-//! what the user chose for it are read off the GTK thread
+//! Once a folder on this computer is listed, its real path, whether it is
+//! on an `OpenVFS` mount, which client registered that mount and what the
+//! user chose for it are read off the GTK thread
 //! ([`ox_core::cloud_files::sync::cloud_root_of`]). In such a folder a
 //! chosen Status column shows, and every item shows the state its
 //! attribute gave the listing. The app then connects to the client's
@@ -21,13 +21,26 @@
 //! its new state. A folder whose attributes change is listed again as for
 //! any change of its items, which reads them anew.
 //!
-//! The client knows its folders by their real paths: a folder reached
-//! through a link (`~/Cloud` to `/data/Cloud`) is matched, asked about and
-//! sent commands under its real path, and shown under its own.
+//! A folder on no mount is a cloud folder too while a connected client
+//! has registered it or a folder holding it ([`CloudKind::Classic`]): a
+//! folder the client syncs in full, without virtual files, such as
+//! `~/Documents`. It shows the Status column and what the client says,
+//! and has no attributes and no "Always keep on this device" or "Free up
+//! space", which are for virtual files only. The ownCloud family's
+//! clients are looked for as a window opens and while it shows
+//! ([`cloud_sync::look_for_clients`]); a folder listed before its client
+//! registered it becomes a cloud folder once it does, and a plain folder
+//! again once the client gives it up or quits.
+//!
+//! Every item is known by its real path: a folder reached through a link
+//! (`~/Cloud` to `/data/Cloud`) is matched by its real path, and shown
+//! under its own; the client is asked about and sent commands under its
+//! own name for its folder ([`crate::cloud_sync`]).
 //!
 //! Without a client, or before it answers, the items show what their
 //! attributes say, and the menus offer neither command. Listing any
-//! other folder costs one look at the mount table, off the GTK thread.
+//! other folder costs one look at the mount table and one at its real
+//! path, off the GTK thread.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -105,6 +118,10 @@ fn not_changed_message(names: &[String], unreachable: bool) -> String {
 pub(super) struct TabCloud {
     /// The folder's mount, with the location it was read for.
     known: Option<(String, Rc<CloudFolder>)>,
+    /// A local folder on no `OpenVFS` mount, with the location it was read
+    /// for: what a client may register later, which makes it a
+    /// [`CloudKind::Classic`] folder.
+    plain: Option<(String, PlainFolder)>,
     /// Numbers the reads, so the answer of an earlier one is dropped.
     run: u64,
     /// Numbers the times the statuses were asked for, so an earlier
@@ -122,20 +139,69 @@ impl TabCloud {
     }
 }
 
-/// A folder on an `OpenVFS` mount.
+/// How a client keeps a cloud folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CloudKind {
+    /// As virtual files, on an `OpenVFS` mount: items carry attributes,
+    /// and may be kept here always or online only.
+    Vfs,
+    /// In full, a plain folder on no mount that a client registered:
+    /// every item is here, and the client says only its sync status.
+    Classic,
+}
+
+/// A folder a cloud client keeps.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CloudFolder {
+    /// How its client keeps it.
+    pub(crate) kind: CloudKind,
     /// The folder, as the tab shows it.
     pub(crate) path: PathBuf,
-    /// Its real path, links followed, as its client knows it.
+    /// Its real path, links followed, by which the app knows its items.
     pub(crate) real: PathBuf,
-    /// The folder the mount is on (a real path).
-    pub(crate) mount: PathBuf,
+    /// The folder the mount is on, or, for a classic folder, the folder
+    /// its client registered that holds it (a real path).
+    pub(crate) root: PathBuf,
     /// The sockets of the client that may keep it.
     pub(crate) sockets: Vec<PathBuf>,
     /// What the user chose for the folder, which its items that inherit
-    /// take.
-    pub(crate) pin: Pin,
+    /// take; `None` in a classic folder, which has no choices.
+    pub(crate) pin: Option<Pin>,
+}
+
+/// A local folder on no `OpenVFS` mount.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PlainFolder {
+    /// The folder, as the tab shows it.
+    path: PathBuf,
+    /// Its real path, links followed.
+    real: PathBuf,
+}
+
+impl PlainFolder {
+    /// The classic cloud folder it is while a connected client registered
+    /// it or a folder holding it.
+    fn as_cloud_folder(&self) -> Option<CloudFolder> {
+        let (root, socket) = cloud_sync::root_and_owner_of(&self.real)?;
+        Some(CloudFolder {
+            kind: CloudKind::Classic,
+            path: self.path.clone(),
+            real: self.real.clone(),
+            root,
+            sockets: vec![socket],
+            pin: None,
+        })
+    }
+}
+
+/// What is read of a local folder off the GTK thread.
+#[derive(Debug)]
+enum FolderRead {
+    /// On an `OpenVFS` mount: the folder as shown, its real path, the
+    /// mount's folder, its owner and what the user chose for the folder.
+    Vfs(PathBuf, PathBuf, PathBuf, Option<String>, Pin),
+    /// On none.
+    Plain(PlainFolder),
 }
 
 impl CloudFolder {
@@ -151,9 +217,15 @@ impl CloudFolder {
     }
 
     /// The socket of the connected client that syncs the folder, of those
-    /// it was found for.
-    fn socket(&self) -> Option<PathBuf> {
-        cloud_sync::owner_of(&self.real).filter(|socket| self.sockets.contains(socket))
+    /// it was found for. On an `OpenVFS` mount, only a folder the client
+    /// registered on the mount counts: a client that syncs a folder
+    /// holding the mount in full (a home folder) does not keep the mount,
+    /// even where the mount names no owner and every client of the family
+    /// may.
+    pub(crate) fn socket(&self) -> Option<PathBuf> {
+        let (root, socket) = cloud_sync::root_and_owner_of(&self.real)?;
+        let on_mount = self.kind == CloudKind::Classic || root.starts_with(&self.root);
+        (on_mount && self.sockets.contains(&socket)).then_some(socket)
     }
 
     /// The real path of `item`.
@@ -181,12 +253,15 @@ fn item_path(item: &FileItem) -> Option<PathBuf> {
 }
 
 /// Reads whether `folder` is on an `OpenVFS` mount, and what of it the app
-/// needs then. Blocks.
-fn read_cloud_folder(folder: PathBuf) -> Option<(PathBuf, PathBuf, PathBuf, Option<String>, Pin)> {
-    let root = ox_core::cloud_files::sync::cloud_root_of(&folder)?;
+/// needs then, or else its real path. Blocks.
+fn read_cloud_folder(folder: PathBuf) -> Option<FolderRead> {
+    let Some(root) = ox_core::cloud_files::sync::cloud_root_of(&folder) else {
+        let real = std::fs::canonicalize(&folder).ok()?;
+        return Some(FolderRead::Plain(PlainFolder { path: folder, real }));
+    };
     let real = std::fs::canonicalize(&folder).ok()?;
     let pin = ox_core::cloud_files::sync::folder_pin(&real, &root.root);
-    Some((folder, real, root.root, root.owner, pin))
+    Some(FolderRead::Vfs(folder, real, root.root, root.owner, pin))
 }
 
 /// The ranges of `positions`, sorted, where they follow each other: one
@@ -235,7 +310,7 @@ pub(crate) fn update_items(
         if update.only.is_some_and(|only| !only.contains(&path)) {
             continue;
         }
-        let mut is_changed = item.set_cloud_folder_pin(Some(folder.pin));
+        let mut is_changed = item.set_cloud_folder_pin(folder.pin);
         let reported = socket.and_then(|socket| cloud_sync::reported_by(socket, &path));
         is_changed |= item.set_cloud_reported(reported);
         if let Some(state) = update.states.and_then(|states| states.get(&path)) {
@@ -278,9 +353,10 @@ impl BrowserWindow {
             window.follow_cloud_changes(changes);
             true
         });
+        cloud_sync::look_for_clients();
         let window = self.downgrade();
         // Every half of it, so a client is tried again about every
-        // `RETRY` (`cloud_sync::connect_for`), not every second one.
+        // `RETRY` (`cloud_sync::connect`), not every second one.
         glib::timeout_add_local(cloud_sync::RETRY / 2, move || {
             let Some(window) = window.upgrade() else {
                 return glib::ControlFlow::Break;
@@ -290,10 +366,12 @@ impl BrowserWindow {
         });
     }
 
-    /// Connects again to the client of each cloud folder shown whose
-    /// client is not there; once it registers the folder, its statuses
-    /// are asked for ([`Self::follow_cloud_changes`]).
+    /// Looks for the ownCloud family's clients, and connects again to the
+    /// client of each cloud folder shown whose client is not there; once
+    /// it registers the folder, its statuses are asked for
+    /// ([`Self::follow_cloud_changes`]).
     pub(super) fn look_for_cloud_clients(&self) {
+        cloud_sync::look_for_clients();
         let folders: Vec<Rc<CloudFolder>> = self
             .imp()
             .session
@@ -303,7 +381,7 @@ impl BrowserWindow {
             .collect();
         for folder in folders {
             if folder.socket().is_none() {
-                cloud_sync::connect_for(&folder.mount, &folder.sockets);
+                cloud_sync::connect(&folder.sockets);
             }
         }
     }
@@ -321,6 +399,7 @@ impl BrowserWindow {
                 Some((tab.cloud.run, uri, folder))
             } else {
                 tab.cloud.known = None;
+                tab.cloud.plain = None;
                 None
             }
         };
@@ -344,13 +423,7 @@ impl BrowserWindow {
     /// answers read `run`, the tab's latest; shows the Status column, the
     /// items' inherited choices and what the client said, connects to the
     /// client and asks for the items' status.
-    fn receive_cloud_folder(
-        &self,
-        id: TabId,
-        run: u64,
-        uri: &str,
-        found: Option<(PathBuf, PathBuf, PathBuf, Option<String>, Pin)>,
-    ) {
+    fn receive_cloud_folder(&self, id: TabId, run: u64, uri: &str, found: Option<FolderRead>) {
         let folder = {
             let mut session = self.imp().session.borrow_mut();
             let Some(tab) = session.tab_mut(id) else { return };
@@ -358,21 +431,34 @@ impl BrowserWindow {
                 return;
             }
             let was_cloud = tab.cloud.known.is_some();
-            tab.cloud.known = found.map(|(path, real, mount, owner, pin)| {
-                let root = ox_core::cloud_files::sync::CloudRoot {
-                    root: mount.clone(),
-                    owner,
-                };
-                let sockets = root.sockets(&cloud_sync::runtime_dir());
-                let folder = CloudFolder {
-                    path,
-                    real,
-                    mount,
-                    sockets,
-                    pin,
-                };
-                (uri.to_owned(), Rc::new(folder))
-            });
+            let folder = match found {
+                Some(FolderRead::Vfs(path, real, mount, owner, pin)) => {
+                    tab.cloud.plain = None;
+                    let root = ox_core::cloud_files::sync::CloudRoot {
+                        root: mount.clone(),
+                        owner,
+                    };
+                    let sockets = root.sockets(&cloud_sync::runtime_dir());
+                    Some(CloudFolder {
+                        kind: CloudKind::Vfs,
+                        path,
+                        real,
+                        root: mount,
+                        sockets,
+                        pin: Some(pin),
+                    })
+                }
+                Some(FolderRead::Plain(plain)) => {
+                    let folder = plain.as_cloud_folder();
+                    tab.cloud.plain = Some((uri.to_owned(), plain));
+                    folder
+                }
+                None => {
+                    tab.cloud.plain = None;
+                    None
+                }
+            };
+            tab.cloud.known = folder.map(|folder| (uri.to_owned(), Rc::new(folder)));
             if !was_cloud && tab.cloud.known.is_none() {
                 // Not a cloud folder, as before: nothing to show.
                 return;
@@ -382,7 +468,7 @@ impl BrowserWindow {
         self.show_cloud_state();
         if let Some(folder) = folder {
             self.update_cloud_items(id, &ItemUpdate::default());
-            cloud_sync::connect_for(&folder.mount, &folder.sockets);
+            cloud_sync::connect(&folder.sockets);
             self.ask_cloud_statuses(id);
         }
     }
@@ -467,7 +553,7 @@ impl BrowserWindow {
             let Some(path) = folder.item_real_path(item) else {
                 continue;
             };
-            item.set_cloud_folder_pin(Some(folder.pin));
+            item.set_cloud_folder_pin(folder.pin);
             item.set_cloud_reported(
                 socket
                     .as_deref()
@@ -521,14 +607,29 @@ impl BrowserWindow {
     }
 
     /// Shows the Status column in each shown pane whose folder a cloud
-    /// client keeps, and hides it in the others.
+    /// client keeps, and hides it in the others. A classic folder shows it
+    /// only while Settings asks for it (`classicSyncStatusColumn`); off,
+    /// as in Windows, its items show their status by their emblems only.
     pub(super) fn show_cloud_state(&self) {
+        let classic_column = self
+            .context()
+            .settings_data()
+            .preferences
+            .classic_sync_status_column;
         let shown: Vec<_> = {
             let session = self.imp().session.borrow();
             let Some(active) = session.active() else { return };
+            let column = |folder: &CloudFolder| folder.kind == CloudKind::Vfs || classic_column;
             std::iter::once(active)
                 .chain(active.beside())
-                .map(|tab| (tab.side, tab.cloud.folder_for(tab.uri()).is_some()))
+                .map(|tab| {
+                    (
+                        tab.side,
+                        tab.cloud
+                            .folder_for(tab.uri())
+                            .is_some_and(|folder| column(folder)),
+                    )
+                })
                 .collect()
         };
         for (side, in_cloud) in shown {
@@ -536,11 +637,76 @@ impl BrowserWindow {
         }
     }
 
-    /// Follows what the clients said: asks for the statuses of every cloud
-    /// folder shown once its client registered it, shows the statuses that
-    /// changed in one pass, reads again the attributes of items whose
-    /// known status changed, and asks again for a folder whose sync ended.
+    /// Makes each tab's plain folder a classic cloud folder while a
+    /// connected client registered it, and a plain one again once none
+    /// has: shows or hides its Status column, and has the items of a
+    /// folder given up forget what its client said. A folder that becomes
+    /// one is asked about by [`Self::follow_cloud_changes`].
+    fn recheck_classic_folders(&self) {
+        let mut given_up = Vec::new();
+        let mut changed = false;
+        {
+            let mut session = self.imp().session.borrow_mut();
+            session.change_panes(|tab| {
+                let uri = tab.uri().to_owned();
+                let Some(plain) = tab.cloud.plain.as_ref().filter(|(known, _)| *known == uri) else {
+                    return;
+                };
+                let now = plain.1.as_cloud_folder();
+                let before = tab.cloud.folder_for(&uri);
+                if before.map(|folder| &**folder) == now.as_ref() {
+                    return;
+                }
+                changed = true;
+                if before.is_some() && now.is_none() {
+                    given_up.push(tab.id);
+                }
+                tab.cloud.known = now.map(|folder| (uri, Rc::new(folder)));
+            });
+        }
+        if !changed {
+            return;
+        }
+        for id in given_up {
+            self.forget_cloud_items(id);
+        }
+        self.show_cloud_state();
+    }
+
+    /// Has the items of tab `id`, whose folder is no longer a cloud folder,
+    /// forget what their client said, and shows them so.
+    fn forget_cloud_items(&self, id: TabId) {
+        let Some((store, shown_on)) = self.cloud_tab_store(id) else {
+            return;
+        };
+        let mut changed = Vec::new();
+        let mut positions = Vec::new();
+        for position in 0..store.n_items() {
+            let Some(item) = store.item(position).and_downcast::<FileItem>() else {
+                continue;
+            };
+            let is_changed = item.set_cloud_reported(None) | item.set_cloud_folder_pin(None);
+            if is_changed {
+                positions.push(position);
+                changed.push(item);
+            }
+        }
+        for (start, length) in runs(positions) {
+            store.items_changed(start, length, length);
+        }
+        self.redraw_cloud_items(shown_on, &changed);
+    }
+
+    /// Follows what the clients said: makes a plain folder a cloud folder
+    /// once its client registered it, and back once it gave it up; asks for
+    /// the statuses of every cloud folder shown once its client registered
+    /// it, shows the statuses that changed in one pass, reads again the
+    /// attributes of items whose known status changed, and asks again for
+    /// a folder whose sync ended.
     fn follow_cloud_changes(&self, changes: &Changes) {
+        if changes.roots {
+            self.recheck_classic_folders();
+        }
         let tabs: Vec<(TabId, Rc<CloudFolder>)> = self
             .imp()
             .session
@@ -560,8 +726,9 @@ impl BrowserWindow {
                     },
                 );
             }
+            // A classic folder's items have no attributes to read.
             let changed: Vec<PathBuf> = changes.changed.iter().filter(in_folder).cloned().collect();
-            if !changed.is_empty() {
+            if !changed.is_empty() && folder.kind == CloudKind::Vfs {
                 self.reread_cloud_states(id, changed);
             }
             let updated = changes.updated.iter().any(|root| folder.real.starts_with(root));
@@ -613,10 +780,13 @@ impl BrowserWindow {
     }
 
     /// What the item menu offers for `entry` and the selection it is in:
-    /// both commands while the folder's client syncs every item; `None`
-    /// otherwise.
+    /// both commands while the folder's client syncs every item as
+    /// virtual files; `None` otherwise, and always in a classic folder.
     pub(super) fn cloud_menu_for(&self, entry: &ox_core::entry::Entry) -> Option<CloudMenu> {
         let (folder, socket) = self.active_cloud_client()?;
+        if folder.kind != CloudKind::Vfs {
+            return None;
+        }
         let selected = self.folder_pane().model().selected_items();
         let in_selection = selected.iter().any(|item| item.entry().uri == entry.uri);
         let items: Vec<FileItem> = if in_selection {
@@ -642,9 +812,13 @@ impl BrowserWindow {
     }
 
     /// Sends `verb` for the selected items to the client of the active
-    /// tab's folder only; says which items could not be changed.
+    /// tab's folder only, in an `OpenVFS` folder only; says which items
+    /// could not be changed.
     fn send_cloud_command(&self, verb: &str) {
-        let Some((folder, socket)) = self.active_cloud_client() else {
+        let Some((folder, socket)) = self
+            .active_cloud_client()
+            .filter(|(folder, _)| folder.kind == CloudKind::Vfs)
+        else {
             return;
         };
         let selected = self.folder_pane().model().selected_items();
@@ -715,11 +889,12 @@ mod tests {
         let store =
             crate::folder_view::item::store_of_files(&names.iter().map(String::as_str).collect::<Vec<_>>());
         let folder = CloudFolder {
+            kind: CloudKind::Vfs,
             path: PathBuf::from("/tmp/ox-test"),
             real: PathBuf::from("/data/Cloud"),
-            mount: PathBuf::from("/data/Cloud"),
+            root: PathBuf::from("/data/Cloud"),
             sockets: Vec::new(),
-            pin: Pin::Unspecified,
+            pin: Some(Pin::Unspecified),
         };
         let states: HashMap<PathBuf, CloudState> = names
             .iter()
@@ -763,11 +938,12 @@ mod tests {
     #[test]
     fn a_linked_folders_items_map_to_their_real_paths() {
         let folder = CloudFolder {
+            kind: CloudKind::Vfs,
             path: PathBuf::from("/home/demo/Cloud"),
             real: PathBuf::from("/data/Cloud"),
-            mount: PathBuf::from("/data/Cloud"),
+            root: PathBuf::from("/data/Cloud"),
             sockets: Vec::new(),
-            pin: Pin::Unspecified,
+            pin: Some(Pin::Unspecified),
         };
         assert_eq!(
             folder.real_path(Path::new("/home/demo/Cloud/Plans.odt")),
@@ -778,5 +954,51 @@ mod tests {
             Some(PathBuf::from("/data/Cloud"))
         );
         assert_eq!(folder.real_path(Path::new("/home/demo/Other/a")), None);
+    }
+
+    /// A folder on an `OpenVFS` mount is kept only by a client that
+    /// registered a folder on the mount: one that syncs a folder holding
+    /// the mount in full, such as the home folder, does not keep it, even
+    /// where the mount names no owner and every client of the family may;
+    /// a plain folder in that home folder is its client's.
+    ///
+    /// parity: DEV-017
+    #[gtk::test]
+    fn a_mount_is_kept_only_by_a_client_that_registered_a_folder_on_it() {
+        use crate::cloud_sync::fake_client::FakeClient;
+        use crate::test_support::harness::wait_until;
+        let runtime = tempfile::tempdir().expect("a runtime folder");
+        cloud_sync::use_runtime_dir_for_tests(Some(runtime.path()));
+        let home = PathBuf::from("/home/demo");
+        let client = FakeClient::start(runtime.path(), "Nextcloud", vec![home.clone()], |_| None);
+        cloud_sync::connect(std::slice::from_ref(&client.socket));
+        let on_mount = CloudFolder {
+            kind: CloudKind::Vfs,
+            path: PathBuf::from("/home/demo/Cloud/Plans"),
+            real: PathBuf::from("/home/demo/Cloud/Plans"),
+            root: PathBuf::from("/home/demo/Cloud"),
+            sockets: ox_core::cloud_files::sync::family_sockets(runtime.path()),
+            pin: Some(Pin::Unspecified),
+        };
+        assert!(on_mount.sockets.contains(&client.socket));
+        let plain = PlainFolder {
+            path: PathBuf::from("/home/demo/Documents"),
+            real: PathBuf::from("/home/demo/Documents"),
+        };
+        wait_until("the home folder", || plain.as_cloud_folder().is_some());
+        let classic = plain.as_cloud_folder().expect("a classic folder");
+        assert_eq!(classic.kind, CloudKind::Classic);
+        assert_eq!(classic.socket(), Some(client.socket.clone()));
+        assert_eq!(
+            on_mount.socket(),
+            None,
+            "the home folder's client does not keep the mount"
+        );
+
+        assert!(client.push("REGISTER_PATH:/home/demo/Cloud"));
+        wait_until("the mount's folder", || on_mount.socket().is_some());
+        assert_eq!(on_mount.socket(), Some(client.socket.clone()));
+        client.quit();
+        cloud_sync::use_runtime_dir_for_tests(None);
     }
 }
