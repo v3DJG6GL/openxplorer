@@ -361,12 +361,10 @@ fn a_pdfs_first_page_is_its_thumbnail_without_a_pdf_thumbnailer() {
         shown.width(),
         shown.height()
     );
-    let (width, height) = (shown.width(), shown.height());
-    let mut bytes = vec![0_u8; usize::try_from(width * height * 4).expect("small")];
-    shown.download(&mut bytes, usize::try_from(width * 4).expect("small"));
-    let at = usize::try_from((height / 2 * width + width / 2) * 4).expect("inside");
+    let middle = usize::try_from(shown.width() / 2).expect("inside");
+    let row = usize::try_from(shown.height() / 2).expect("inside");
     // GDK's default layout: blue, green, red, alpha.
-    let (red, green, blue_channel) = (bytes[at + 2], bytes[at + 1], bytes[at]);
+    let [blue_channel, green, red, _] = super::icons::pixel_rows(&shown)[row][middle];
     assert!(
         red.abs_diff(blue.0) <= 8 && green.abs_diff(blue.1) <= 8 && blue_channel.abs_diff(blue.2) <= 8,
         "the first page's blue: {red:02x}{green:02x}{blue_channel:02x}"

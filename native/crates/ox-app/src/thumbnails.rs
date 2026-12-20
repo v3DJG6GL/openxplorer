@@ -1255,11 +1255,15 @@ fn keeps_type_icon(request: &PreviewRequest) -> bool {
 
 /// Whether `request` is for an office document ([`documents::is_document`]).
 fn is_document(request: &PreviewRequest) -> bool {
+    documents::is_document(&request.content_type, &item_name(request))
+}
+
+/// The name of `request`'s item, the last segment of its URI: a name
+/// that is not UTF-8 keeps U+FFFD for its bytes, as only its extension
+/// matters to the callers.
+fn item_name(request: &PreviewRequest) -> String {
     let name = request.uri.rsplit('/').next().unwrap_or_default();
-    // A name that is not UTF-8 keeps U+FFFD for its bytes; only the
-    // extension matters here.
-    let name = ox_core::location::unquote_lossy(name);
-    documents::is_document(&request.content_type, &name)
+    ox_core::location::unquote_lossy(name)
 }
 
 /// The thumbnail of the office document `request` asks for, its first
@@ -1693,7 +1697,7 @@ mod tests {
 
     /// The request for the file at `path`, of `content_type` at the normal
     /// size.
-    fn request_of(path: &Path, content_type: &str) -> PreviewRequest {
+    pub(super) fn request_of(path: &Path, content_type: &str) -> PreviewRequest {
         PreviewRequest {
             uri: gio::File::for_path(path).uri().to_string(),
             content_type: content_type.to_owned(),
