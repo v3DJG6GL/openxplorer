@@ -382,18 +382,7 @@ impl Shown {
         glib::spawn_future_local(async move {
             // A target on an `OpenVFS` mount is typed by its name and never
             // read (DEV-016).
-            let read = match crate::online_only::cloud_entry(&file).await {
-                Some(found) => found.ok(),
-                None => file
-                    .query_info_future(
-                        ox_core::entry::ATTRIBUTES,
-                        gio::FileQueryInfoFlags::NONE,
-                        glib::Priority::DEFAULT,
-                    )
-                    .await
-                    .ok()
-                    .map(|info| ox_core::entry::entry_from_info(&file, &info)),
-            };
+            let read = crate::online_only::query_entry(&file).await.ok();
             let Some(entry) = read else {
                 self.target_type
                     .set_text(&ox_core::i18n::gettext("The target cannot be found."));

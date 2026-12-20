@@ -493,7 +493,7 @@ mod tests {
     /// parity: DEV-016
     #[test]
     fn a_search_of_contents_reads_no_file_kept_online_only() {
-        use crate::cloud_files::{self, OpenWatch, DATA_ATTRIBUTE};
+        use crate::cloud_files::{self, OpenWatch};
 
         let base = tempfile::tempdir().unwrap();
         if !crate::tags::keeps_user_attributes(base.path()) {
@@ -509,19 +509,9 @@ mod tests {
             crate::ops::stored_zip(&[("budget.txt", b"x".as_slice())]),
         )
         .unwrap();
-        xattr::set(
-            &here,
-            DATA_ATTRIBUTE,
-            &cloud_files::encode_data_for_tests(0, 0, 23),
-        )
-        .unwrap();
+        cloud_files::mark_for_tests(&here, 0, 0).unwrap();
         for file in [&online, &archive] {
-            xattr::set(
-                file,
-                DATA_ATTRIBUTE,
-                &cloud_files::encode_data_for_tests(1, 1, 17),
-            )
-            .unwrap();
+            cloud_files::mark_for_tests(file, 1, 1).unwrap();
         }
         let _mount = cloud_files::pretend_openvfs_mount(base.path());
         let watch = OpenWatch::new(&[&online, &archive]);
