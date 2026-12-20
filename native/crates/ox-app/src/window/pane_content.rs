@@ -156,7 +156,10 @@ impl BrowserWindow {
         self.folder_pane()
             .details()
             .show_listing(self.details_listing(&state.uri));
-        let error = show_pane_state(self.folder_pane(), state, || self.search_empty_state());
+        let error = show_pane_state(self.folder_pane(), state, || {
+            self.search_empty_state()
+                .or_else(|| self.empty_snapshot_state(id))
+        });
         if let Some(error) = error {
             self.show_message(&error);
         }

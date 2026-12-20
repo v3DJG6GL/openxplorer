@@ -14,11 +14,12 @@ use std::time::Duration;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 
+use super::folder_pane::PanePage;
 use super::BrowserWindow;
 use crate::folder_view::watch::Watch;
 
 /// How the status bar names a refresh interval of `seconds`.
-fn interval_text(seconds: u32) -> String {
+pub(super) fn interval_text(seconds: u32) -> String {
     match seconds {
         60 => "1 minute".to_owned(),
         seconds if seconds % 60 == 0 => {
@@ -30,7 +31,7 @@ fn interval_text(seconds: u32) -> String {
 
 impl BrowserWindow {
     /// The network refresh interval of Settings, in seconds.
-    fn fallback_seconds(&self) -> u32 {
+    pub(super) fn fallback_seconds(&self) -> u32 {
         self.context().settings_data().preferences.network_interval
     }
 
@@ -43,7 +44,15 @@ impl BrowserWindow {
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move || window.update_status()
+                move || {
+                    // An empty previous version's page says that the
+                    // folder is now checked again every interval.
+                    if window.folder_pane().page() == Some(PanePage::Empty) {
+                        window.update_content();
+                    } else {
+                        window.update_status();
+                    }
+                }
             ),
         );
     }

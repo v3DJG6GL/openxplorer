@@ -461,7 +461,7 @@ impl BrowserWindow {
             crate::folder_view::details::DetailsListing::Folder
         };
         self.pane_on(side).details().show_listing(listing);
-        let _ = show_pane_state(self.pane_on(side), state, || None);
+        let _ = show_pane_state(self.pane_on(side), state, || self.empty_snapshot_state(id));
         self.apply_view_options();
         if Page::drawn_at(&uri).is_some() {
             self.render_landing_in(side, &uri, &self.places());

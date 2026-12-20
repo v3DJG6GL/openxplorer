@@ -7719,6 +7719,15 @@ msgstr ""
 msgid "The file name or path is too long."
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/empty_page.rs
+msgid "The server may still be preparing it, or it may really be empty. OpenXplorer checks again every {interval}."
+msgstr ""
+
+#: crates/ox-app/src/window/empty_page.rs
+msgid "The server may still be preparing it, or it may really be empty. Try again in a moment."
+msgstr ""
+
 #: crates/ox-app/src/window/empty_page.rs
 msgid "This archive can't be opened"
 msgstr ""
@@ -7737,6 +7746,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/empty_page.rs crates/ox-app/src/window/file_ops/transfer.rs
 msgid "This location is unavailable"
+msgstr ""
+
+#: crates/ox-app/src/window/empty_page.rs
+msgid "This previous version shows no items"
 msgstr ""
 
 #: crates/ox-app/src/window/empty_page.rs

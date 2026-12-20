@@ -449,8 +449,9 @@ impl FolderPane {
         ))
     }
 
-    /// True while the pane shows "This location is unavailable", also
-    /// while the location is listed again from it.
+    /// True while the pane shows "This location is unavailable", or a
+    /// previous version that shows no items, also while the location is
+    /// listed again from it: the pages that offer Try again.
     pub(super) fn shows_unavailable_page(&self) -> bool {
         self.page() == Some(PanePage::Empty) && self.parts().empty.is_unavailable()
     }

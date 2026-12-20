@@ -49,6 +49,16 @@ pub(super) enum EmptyState {
     ArchiveUnavailable(String),
     /// A search found nothing; the message says why (SRCH-013).
     NoMatches(String),
+    /// A previous version's own folder on a server lists no items: the
+    /// server may not have made the snapshot readable yet (ZFS mounts a
+    /// snapshot only once it is used), or it may really be empty. With
+    /// Try again, and how often the folder is checked again when it is
+    /// (PROP-042).
+    EmptySnapshot {
+        /// How often the folder is listed again by itself, such as "30
+        /// seconds"; `None` when it is not.
+        checks_every: Option<String>,
+    },
     /// The folder has no items; the Recycle Bin too, which says so as
     /// any empty folder does, as in Windows 11 (OPS-040).
     EmptyFolder,
@@ -381,6 +391,7 @@ impl EmptyPage {
             _ => Icon::Folder,
         };
         icons::set_icon(&self.icon, glyph, STATE_GLYPH);
+        let snapshot_message;
         let (title, message) = match state {
             EmptyState::Unavailable { message, .. } => (
                 ox_core::i18n::gettext_static("This location is unavailable"),
@@ -394,6 +405,23 @@ impl EmptyPage {
                 ox_core::i18n::gettext_static("No matching items"),
                 reason.as_str(),
             ),
+            EmptyState::EmptySnapshot { checks_every } => {
+                snapshot_message = match checks_every {
+                    Some(interval) => format_message(
+                        "The server may still be preparing it, or it may really be empty. OpenXplorer \
+                         checks again every {interval}.",
+                        &[("interval", interval)],
+                    ),
+                    None => ox_core::i18n::gettext(
+                        "The server may still be preparing it, or it may really be empty. Try again in a \
+                         moment.",
+                    ),
+                };
+                (
+                    ox_core::i18n::gettext_static("This previous version shows no items"),
+                    snapshot_message.as_str(),
+                )
+            }
             EmptyState::EmptyFolder => (
                 ox_core::i18n::gettext_static("This folder is empty"),
                 ox_core::i18n::gettext_static("Create a folder or paste files here."),
@@ -436,12 +464,14 @@ impl EmptyPage {
         }
         self.details.set_expanded(false);
         self.details.set_visible(details.is_some());
-        self.retry
-            .set_visible(matches!(state, EmptyState::Unavailable { .. }));
+        self.retry.set_visible(matches!(
+            state,
+            EmptyState::Unavailable { .. } | EmptyState::EmptySnapshot { .. }
+        ));
     }
 
-    /// True while the page says the location is unavailable, which only
-    /// that state offers Try again for.
+    /// True while the page offers Try again: the location is unavailable,
+    /// or a previous version shows no items yet.
     pub(super) fn is_unavailable(&self) -> bool {
         self.retry.get_visible()
     }
@@ -497,6 +527,41 @@ mod tests {
         assert_eq!(
             EmptyState::empty_listing("file:///tmp/empty"),
             EmptyState::EmptyFolder
+        );
+    }
+
+    /// An empty previous version on a server says it may not be ready or
+    /// may really be empty, how often it is checked again when it is, and
+    /// offers Try again.
+    ///
+    /// parity: PROP-042
+    #[gtk::test]
+    fn an_empty_previous_version_may_not_be_ready_or_may_be_empty() {
+        let page = EmptyPage::new();
+        page.show(&EmptyState::EmptySnapshot {
+            checks_every: Some("30 seconds".to_owned()),
+        });
+        assert_eq!(page.title(), "This previous version shows no items");
+        assert_eq!(
+            page.message(),
+            "The server may still be preparing it, or it may really be empty. OpenXplorer checks \
+             again every 30 seconds."
+        );
+        assert!(page.offers_try_again());
+        assert!(page.is_unavailable(), "Tab reaches Try again");
+        assert!(!page.details.is_visible());
+
+        page.show(&EmptyState::EmptySnapshot { checks_every: None });
+        assert_eq!(
+            page.message(),
+            "The server may still be preparing it, or it may really be empty. Try again in a moment."
+        );
+        assert!(page.offers_try_again());
+
+        page.show(&EmptyState::EmptyFolder);
+        assert!(
+            !page.offers_try_again(),
+            "an empty folder has nothing to try again"
         );
     }
 }

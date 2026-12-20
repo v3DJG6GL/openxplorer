@@ -15120,6 +15120,20 @@ native = "partial"
 native_note = "native/crates/ox-app/src/window/details_pane/width_edge.rs (the edge, its keys and its saving; the_keys_move_the_edge_10_pixels_40_with_shift), window/breakpoints.rs (chosen_details_pane_width: the width within the room the files keep; a_chosen_pane_width_leaves_the_files_their_room), window/pane_row.rs (the row that gives the pane its natural width first), details_pane/media.rs and preview_divider.rs (pictures decoded for the pane's width and given more height: a_wider_pane_gives_a_picture_more_room), details_pane/contents.rs (the Preview pane's picture read again for a wider pane), ox-core settings/preferences.rs (detailsPaneWidth, 180 to 1600, cleared by null and by PreferencesUpdate::reset_layout: settings/tests/preferences.rs the_details_pane_width_persists_within_bounds_and_clears); native/crates/ox-app/src/window/tests/details_width_edge.rs (the_keys_resize_the_pane_and_home_returns_the_windows_width; a_double_click_and_the_layout_reset_return_the_windows_width; a_narrower_window_shows_less_of_a_wide_pane; a_wider_pane_shows_a_larger_picture). Still missing: a test that drags the edge with a real pointer (the drag follows the pointer in the window's coordinates and saves once let go)."
 
 [[feature]]
+id = "PROP-042"
+area = "PROP"
+title = "An empty previous version on a server may not be ready"
+behaviour = "A previous version's own folder on a server (.zfs/snapshot/<name>, .snapshot/<name>, @GMT-… and the like, over SMB or another network protocol) that lists no items shows the page 'This previous version shows no items' instead of 'This folder is empty.': 'The server may still be preparing it, or it may really be empty.', then 'OpenXplorer checks again every <interval>.' while the folder is listed again on the network refresh interval because it cannot be watched, else 'Try again in a moment.', and a Try again button that lists it again. A ZFS snapshot shared by Samba lists empty until the server mounts it, which can take minutes on a busy pool, and a snapshot can also really be empty, so the page says both. A folder below the snapshot's own folder, and a snapshot on this computer, which ZFS mounts as it is opened, say 'This folder is empty.' as any folder. Settings' 'Mark tabs that show a previous version' off, as Pure Windows mode sets it, shows the plain empty folder, as Windows 11 does."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = ["native/docs/ui-spec.md (§ Snapshot tab)"]
+python_tests = []
+bridge = []
+native = "partial"
+native_note = "native/crates/ox-app/src/window/snapshot_tabs.rs (empty_snapshot_state and empty_snapshot_page: only a snapshot's own folder on a server, only while previous versions are marked; only_an_empty_snapshots_own_folder_on_a_server_may_not_be_ready), window/empty_page.rs (EmptyState::EmptySnapshot, its title, message and Try again; an_empty_previous_version_may_not_be_ready_or_may_be_empty), window/pane_content.rs and split_view.rs (both panes ask for it), window/watch_state.rs (the page is drawn again once the folder turns out not to be watchable, so it names the interval). Still missing: a window test against a server location, which the test harness cannot reach without a network."
+
+[[feature]]
 id = "SET-001"
 area = "SET"
 title = "Settings opens as its own tab"
