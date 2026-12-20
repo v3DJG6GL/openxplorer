@@ -314,14 +314,14 @@ fn is_remembered_key(key: &str) -> bool {
         && parts.all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
-/// Whether `value` may be remembered: a flag, a short choice, a number up
-/// to [`MAX_NUMBER`] or a list of up to [`MAX_LIST`] texts without control
-/// characters.
+/// Whether `value` may be remembered: a flag, a short choice (letters,
+/// digits and hyphens, as `"go-up"`), a number up to [`MAX_NUMBER`] or a
+/// list of up to [`MAX_LIST`] texts without control characters.
 fn is_remembered_value(value: &Value) -> bool {
     match value {
         Value::Bool(_) => true,
         Value::String(choice) => {
-            choice.len() <= MAX_CHOICE && choice.chars().all(|c| c.is_ascii_alphanumeric())
+            choice.len() <= MAX_CHOICE && choice.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         }
         Value::Number(number) => number.as_u64().is_some_and(|number| number <= MAX_NUMBER),
         Value::Array(texts) => {
@@ -551,6 +551,29 @@ mod tests {
         assert_eq!(windows_mode(&back), WindowsMode::On, "all Windows' again");
 
         let off = after(&changed, &turn_off(&changed));
+        assert_eq!(off, mine);
+    }
+
+    /// A choice whose key has a hyphen ("go-up", "extra-spacious") is
+    /// remembered when Pure Windows mode turns on and comes back when it
+    /// turns off, like any other choice.
+    #[test]
+    fn hyphenated_choices_come_back_when_pure_windows_mode_turns_off() {
+        let mine = with(
+            &with(&Preferences::default(), "emptySpaceDoubleClick", &json!("go-up")),
+            "iconSpacing",
+            &json!("extra-spacious"),
+        );
+        assert_eq!(mine.empty_space_double_click, EmptySpaceDoubleClick::GoUp);
+        assert_eq!(mine.icon_spacing, IconSpacing::ExtraSpacious);
+
+        let on = after(&mine, &turn_on(&mine));
+        assert_eq!(on.empty_space_double_click, EmptySpaceDoubleClick::Nothing);
+        assert_eq!(on.icon_spacing, IconSpacing::Windows);
+
+        let off = after(&on, &turn_off(&on));
+        assert_eq!(off.empty_space_double_click, EmptySpaceDoubleClick::GoUp);
+        assert_eq!(off.icon_spacing, IconSpacing::ExtraSpacious);
         assert_eq!(off, mine);
     }
 
