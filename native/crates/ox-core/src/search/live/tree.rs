@@ -65,10 +65,11 @@ impl SearchTree {
     /// files is listed without the full content type, which reads files.
     pub(super) fn attributes_in(self, cloud: CloudListing) -> (&'static str, gio::FileQueryInfoFlags) {
         let (attributes, flags) = self.attributes();
-        if cloud.is_cloud() && self != Self::Smb {
-            return (cloud.attributes(), flags);
+        if cloud.is_cloud() {
+            (cloud.attributes(), flags)
+        } else {
+            (attributes, flags)
         }
-        (attributes, flags)
     }
 
     /// A search result built from the directory listing. SMB rows need
@@ -89,9 +90,7 @@ impl SearchTree {
             }
         }
         let mut entry = entry_from_info(child, info);
-        if self != Self::Smb {
-            cloud.read(&mut entry, child, self.attributes().1);
-        }
+        cloud.read(&mut entry, child, self.attributes().1);
         if self == Self::Smb {
             spelling.apply(&mut entry, info);
         } else if self == Self::Local {

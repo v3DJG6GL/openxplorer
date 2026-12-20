@@ -57,6 +57,7 @@ use crate::icons::{Art, ArtImage};
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 
+use super::super::quick_preview::{readable_path, Unread};
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::DetailsPane;
@@ -669,28 +670,21 @@ impl DetailsPane {
             // Read only if the file is still here: a cloud client may have
             // freed up its space since it was listed, or its row may say
             // nothing of it (DEV-016).
-            let found = gio::spawn_blocking(move || {
-                ox_core::network::local_path(&uri)
-                    .map(|path| (crate::online_only::is_online_only_path(&path), path))
-            })
-            .await
-            .ok()
-            .flatten();
-            if let Some((true, _)) = found {
-                if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
-                    pane.show_online_only(generation, &online_only_page(page));
-                }
-                return;
-            }
-            let Some((_, path)) = found else {
-                let current = pane.upgrade().filter(|pane| pane.is_current(generation));
-                if let Some(pane) = current.filter(|_| redraw.is_none()) {
-                    match page {
-                        PreviewPage::Document(_, art) => pane.show_no_preview(Some(art)),
-                        _ => pane.show_no_preview(None),
+            let path = match readable_path(uri.clone(), false).await {
+                Ok(path) => path,
+                Err(unread) => {
+                    if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
+                        match (unread, page) {
+                            (Unread::OnlineOnly, page) => {
+                                pane.show_online_only(generation, &online_only_page(uri, page));
+                            }
+                            (Unread::Refused, _) if redraw.is_some() => {}
+                            (Unread::Refused, PreviewPage::Document(_, art)) => pane.show_no_preview(Some(art)),
+                            (Unread::Refused, _) => pane.show_no_preview(None),
+                        }
                     }
+                    return;
                 }
-                return;
             };
             match page {
                 PreviewPage::Text(_) | PreviewPage::RichText(_) => {
@@ -1383,17 +1377,9 @@ impl DetailsPane {
     }
 }
 
-/// The page of `page`'s file, found kept online only as it was to be read:
-/// its icon by its name, or the document's own.
-fn online_only_page(page: PreviewPage) -> super::preview_page::OnlineOnly {
-    let uri = match &page {
-        PreviewPage::Text(file)
-        | PreviewPage::RichText(file)
-        | PreviewPage::Picture(file)
-        | PreviewPage::Pdf(file)
-        | PreviewPage::Document(file, _) => file.uri.clone(),
-        PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => String::new(),
-    };
+/// The page of `page`'s file at `uri`, found kept online only as it was
+/// to be read: its icon by its name, or the document's own.
+fn online_only_page(uri: String, page: PreviewPage) -> super::preview_page::OnlineOnly {
     let art = if let PreviewPage::Document(_, art) = &page {
         *art
     } else {

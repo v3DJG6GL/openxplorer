@@ -167,7 +167,7 @@ fn open_plain_file(path: &Path) -> Option<std::fs::File> {
 
 /// Why a file is not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Unread {
+pub(super) enum Unread {
     /// A cloud client keeps it online only, so reading it would download
     /// it (DEV-016): it waits for "Download and preview".
     OnlineOnly,
@@ -181,7 +181,7 @@ enum Unread {
 /// `local_only` (network previews off) only one on no network file system,
 /// and never one a cloud client keeps online only, whatever its row said
 /// of it, asked of the file system now.
-async fn readable_path(uri: String, local_only: bool) -> Result<PathBuf, Unread> {
+pub(super) async fn readable_path(uri: String, local_only: bool) -> Result<PathBuf, Unread> {
     gio::spawn_blocking(move || {
         let path = ox_core::network::local_path(&uri)
             .filter(|path| !local_only || !crate::thumbnails::is_on_network_filesystem(path))
@@ -819,98 +819,38 @@ impl BrowserWindow {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        let column = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(MARGIN)
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .hexpand(true)
-            .vexpand(true)
-            .build();
-        column.append(&ArtImage::new(item.art(), LARGE_ICON));
-        let note = gtk::Label::builder()
-            .label(gettext(crate::online_only::ONLINE_ONLY))
-            .wrap(true)
-            .justify(gtk::Justification::Center)
-            .css_classes(["quick-preview-note"])
-            .build();
-        column.append(&note);
-        let download = gtk::Button::builder()
-            .label(gettext(crate::online_only::DOWNLOAD_AND_PREVIEW))
-            .halign(gtk::Align::Center)
-            .css_classes([ButtonStyle::Bordered.css_class()])
-            .build();
-        column.append(&download);
-        let busy = std::rc::Rc::new(std::cell::Cell::new(false));
-        download.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            #[weak]
-            note,
-            #[strong]
-            item,
-            move |button| {
-                // Pressed again while it waits: it goes on waiting.
-                if !busy.replace(true) {
-                    window.download_quick_previewed(generation, position, &item, button, &note, &busy);
-                }
-            }
-        ));
-        preview.fill_room(&column, Shows::OnlineOnly);
-    }
-
-    /// Downloads `item`, at `position`, the item of `generation`, and shows
-    /// it again once it is here; `button` waits meanwhile, keeping the
-    /// keyboard focus, `busy` until it is done, and `note` says how it
-    /// goes, to screen readers too. Showing another item stops waiting for
-    /// it; the client may still finish the download.
-    fn download_quick_previewed(
-        &self,
-        generation: u64,
-        position: u32,
-        item: &FileItem,
-        button: &gtk::Button,
-        note: &gtk::Label,
-        busy: &std::rc::Rc<std::cell::Cell<bool>>,
-    ) {
-        let Some(preview) = self
-            .quick_preview()
-            .filter(|preview| preview.is_current(generation))
-        else {
-            return;
+        let window = self.downgrade();
+        let start = move || {
+            let window = window.upgrade()?;
+            let preview = window
+                .quick_preview()
+                .filter(|preview| preview.is_current(generation))?;
+            let cancellable = gio::Cancellable::new();
+            preview.state.borrow_mut().cancellable = Some(cancellable.clone());
+            Some(cancellable)
         };
-        let cancellable = gio::Cancellable::new();
-        preview.state.borrow_mut().cancellable = Some(cancellable.clone());
-        button.update_state(&[gtk::accessible::State::Busy(true)]);
-        crate::online_only::say(note, &gettext(crate::online_only::DOWNLOADING));
-        let uri = item.entry().item_uri().to_owned();
-        let weak = self.downgrade();
-        let item = item.clone();
-        let busy = std::rc::Rc::clone(busy);
-        let button = button.downgrade();
-        let note = note.downgrade();
-        glib::spawn_future_local(async move {
-            let downloaded = crate::online_only::download(uri.clone(), cancellable).await;
-            let Some(window) = still_showing(&weak, generation) else {
-                return;
-            };
-            match downloaded {
-                Ok(()) => {
-                    window.show_quick_preview_item(position, &item);
-                    window.refresh_item_icon(&uri);
-                    window.update_details_pane();
-                }
-                Err(error) => {
-                    if let Some(note) = note.upgrade() {
-                        crate::online_only::say(&note, &error);
-                    }
-                    if let Some(button) = button.upgrade() {
-                        button.update_state(&[gtk::accessible::State::Busy(false)]);
-                    }
-                    busy.set(false);
-                }
+        let window = self.downgrade();
+        let shown = item.clone();
+        // Showing another item stops waiting for it; the client may still
+        // finish the download.
+        let downloaded = move |ok| {
+            let window = still_showing(&window, generation)?;
+            if ok {
+                window.show_quick_preview_item(position, &shown);
             }
-        });
+            Some(window)
+        };
+        let column = crate::online_only::download_page(
+            item.art(),
+            item.entry().item_uri().to_owned(),
+            "quick-preview-note",
+            -1,
+            start,
+            downloaded,
+        );
+        column.set_hexpand(true);
+        column.set_vexpand(true);
+        preview.fill_room(&column, Shows::OnlineOnly);
     }
 
     /// Shows `item`, the item of `generation`, which was not read: a file
@@ -1325,12 +1265,12 @@ impl BrowserWindow {
             return None;
         }
         let column = preview.room.first_child()?;
-        let note = column
-            .first_child()?
-            .next_sibling()?
-            .downcast::<gtk::Label>()
-            .ok()?;
-        let button = note.next_sibling()?.downcast::<gtk::Button>().ok()?;
+        let note = super::widget_tree::descendants::<gtk::Label>(&column)
+            .into_iter()
+            .next()?;
+        let button = super::widget_tree::descendants::<gtk::Button>(&column)
+            .into_iter()
+            .next()?;
         Some((note.text().to_string(), button))
     }
 

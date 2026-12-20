@@ -324,9 +324,9 @@ pub(crate) fn test_switch() -> std::sync::MutexGuard<'static, ()> {
 
 /// Whether the file system of `folder` keeps user extended attributes,
 /// which some temporary folders (tmpfs before Linux 6.6) do not: a test
-/// that needs them returns early where they are missing.
-#[cfg(test)]
-pub(crate) fn keeps_user_attributes(folder: &Path) -> bool {
+/// that needs them says so and returns early where they are missing.
+#[doc(hidden)]
+pub fn keeps_user_attributes(folder: &Path) -> bool {
     let probe = folder.join(".ox-attribute-probe");
     let kept = std::fs::write(&probe, b"").is_ok() && xattr::set(&probe, "user.ox-probe", b"1").is_ok();
     let _ = std::fs::remove_file(&probe);
