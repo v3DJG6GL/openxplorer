@@ -77,10 +77,7 @@ fn a_picture_stays_until_the_next_one_is_decoded() {
     let fixture = Fixture::standard();
     fs::write(fixture.path("Song.mp3"), b"not really a song").expect("a song");
     for (name, width, height) in [("Wide.png", 200, 100), ("Tall.png", 100, 200)] {
-        let picture =
-            gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, width, height).expect("a picture");
-        picture.fill(0x3366_99ff);
-        picture.savev(fixture.path(name), "png", &[]).expect("png");
+        write_png(&fixture, name, width, height);
     }
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
@@ -129,10 +126,7 @@ fn a_picture_stays_until_the_next_one_is_decoded() {
 fn a_picture_kept_through_fast_changes_gives_way_in_time() {
     let fixture = Fixture::standard();
     for (name, width, height) in [("Wide.png", 200, 100), ("Tall.png", 100, 200)] {
-        let picture =
-            gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, width, height).expect("a picture");
-        picture.fill(0x3366_99ff);
-        picture.savev(fixture.path(name), "png", &[]).expect("png");
+        write_png(&fixture, name, width, height);
     }
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();

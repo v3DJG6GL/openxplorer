@@ -2318,7 +2318,7 @@ impl PreferencesUpdate {
             more_navigation_pane_menu_items: flag("moreNavigationPaneMenuItems"),
             confirm_finished_actions: flag("confirmFinishedActions"),
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),
-            pane_hover_delay: PaneHoverDelay::from_preferences(values),
+            pane_hover_delay: text("paneHoverDelay").and_then(PaneHoverDelay::from_key),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
             double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),

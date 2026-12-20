@@ -82,7 +82,7 @@ fn name_at(test: &TestWindow, position: u32) -> String {
 }
 
 /// Whether the pane describes the folder, as with nothing selected.
-fn shows_folder(test: &TestWindow) -> bool {
+pub(super) fn shows_folder(test: &TestWindow) -> bool {
     test.window.details_pane().shown_name().ends_with(" items)")
 }
 

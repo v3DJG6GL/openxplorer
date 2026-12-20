@@ -121,7 +121,7 @@ pub(super) fn open_folder_on_middle_click(widget: &impl IsA<gtk::Widget>, uri: &
 }
 
 /// The regular mouse button modifier masks (buttons 1 through 5).
-const HELD_REGULAR_BUTTONS: gdk::ModifierType = gdk::ModifierType::BUTTON1_MASK
+pub(super) const HELD_REGULAR_BUTTONS: gdk::ModifierType = gdk::ModifierType::BUTTON1_MASK
     .union(gdk::ModifierType::BUTTON2_MASK)
     .union(gdk::ModifierType::BUTTON3_MASK)
     .union(gdk::ModifierType::BUTTON4_MASK)

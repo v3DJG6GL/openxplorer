@@ -67,14 +67,6 @@ impl PaneHoverDelay {
         }
     }
 
-    /// The delay a `preferences` object from untrusted JSON names as
-    /// `paneHoverDelay`; `None` when it names none or an unknown one.
-    /// A settings file written before the delay existed has none, and is
-    /// read as described in [`Self::before_the_delay`].
-    pub(super) fn from_preferences(values: &serde_json::Map<String, Value>) -> Option<Self> {
-        values.get("paneHoverDelay")?.as_str().and_then(Self::from_key)
-    }
-
     /// What the panes did with the preferences `values` of a settings
     /// file written before the delay existed, which keeps it on upgrade:
     /// they followed the pointer, at once, when the pane's menu was shown
@@ -198,7 +190,11 @@ mod tests {
             PaneHoverDelay::Ms1000.duration(),
             Some(Duration::from_millis(1000))
         );
-        let read = |value: Value| PaneHoverDelay::from_preferences(value.as_object().unwrap());
+        let read = |value: Value| {
+            super::super::preferences::PreferencesUpdate::from_json(&value)
+                .expect("an object")
+                .pane_hover_delay
+        };
         assert_eq!(read(json!({})), None);
         assert_eq!(
             read(json!({"paneHoverDelay": "500"})),
