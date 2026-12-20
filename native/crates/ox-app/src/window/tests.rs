@@ -108,6 +108,7 @@ mod panes_layout;
 mod pointer_feedback;
 mod preview_pane;
 mod preview_player;
+mod preview_zoom;
 mod properties_width;
 mod quick_preview;
 mod recent_rows;

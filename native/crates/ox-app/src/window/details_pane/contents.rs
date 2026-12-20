@@ -60,7 +60,8 @@ use crate::thumbnails::documents;
 use super::super::quick_preview::{readable_path, Unread};
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
-use super::DetailsPane;
+use super::{zooming, DetailsPane};
+use crate::window::preview_zoom::ZoomPaintable;
 
 /// How long a selection must stay before its file is read.
 const SETTLE: Duration = Duration::from_millis(90);
@@ -97,7 +98,7 @@ const KEPT_DOCUMENTS: usize = 8;
 const MESSAGE_ICON_SIZE: i32 = 96;
 
 /// The room around the contents, in pixels.
-const MARGIN: i32 = 12;
+pub(super) const MARGIN: i32 = 12;
 
 /// The room between a text preview's edges and its text, in pixels, as
 /// Windows 11's text preview leaves it.
@@ -117,17 +118,23 @@ const PREVIEW: &str = "preview";
 /// The widgets of the Preview pane's contents.
 #[derive(Debug)]
 pub(super) struct Contents {
-    stack: gtk::Stack,
+    pub(super) stack: gtk::Stack,
     /// The Preview pane's page [`PREVIEW`], which holds [`Self::stack`]
     /// unless the Details pane shows it.
     holder: gtk::Box,
+    /// Lays the zoom's level over the Preview pane's page
+    /// ([`super::zooming`]).
+    pub(super) badge_room: gtk::Overlay,
     message: gtk::Label,
     /// Holds the document's icon above [`Self::message`] when nothing
     /// converts it, made for each message so that no hidden icon stays in
     /// the pane.
     message_icon_room: gtk::Box,
-    text: gtk::TextView,
+    pub(super) text: gtk::TextView,
     text_scroller: gtk::ScrolledWindow,
+    /// Laid over all of [`Self::text`]'s text: its scale is the zoom's
+    /// ([`super::zooming`]).
+    pub(super) zoom_tag: gtk::TextTag,
     /// Laid over all of [`Self::text`]'s text: a long line wraps between
     /// characters without the hyphen Pango would put where it breaks a
     /// word, so a log's or a CSV file's text reads as it is (VIEW-070).
@@ -135,8 +142,8 @@ pub(super) struct Contents {
     /// Holds the picture shown, made for each picture so that no empty
     /// picture stays in the pane.
     picture_room: gtk::ScrolledWindow,
-    pdf_pages: gtk::Box,
-    pdf_scroller: gtk::ScrolledWindow,
+    pub(super) pdf_pages: gtk::Box,
+    pub(super) pdf_scroller: gtk::ScrolledWindow,
 }
 
 impl Contents {
@@ -169,8 +176,10 @@ impl Contents {
         stack.add_named(&message_box, Some(MESSAGE));
 
         let no_hyphens = gtk::TextTag::builder().insert_hyphens(false).build();
+        let zoom_tag = gtk::TextTag::builder().scale(1.0).build();
         let buffer = gtk::TextBuffer::new(None);
         buffer.tag_table().add(&no_hyphens);
+        buffer.tag_table().add(&zoom_tag);
         let text = gtk::TextView::builder()
             .buffer(&buffer)
             .editable(false)
@@ -222,6 +231,9 @@ impl Contents {
         let pdf_view = gtk::Viewport::builder()
             .vscroll_policy(gtk::ScrollablePolicy::Natural)
             .child(&pdf_pages)
+            // The scroller takes the keyboard to zoom the pages; it is
+            // not scrolled back to their top.
+            .scroll_to_focus(false)
             .build();
         let pdf_scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -231,20 +243,26 @@ impl Contents {
         stack.add_named(&pdf_scroller, Some(PDF));
 
         let label = ox_core::i18n::gettext("Preview");
-        for widget in [text.upcast_ref::<gtk::Widget>(), pdf_pages.upcast_ref()] {
+        // The pages' scroller takes the keyboard while previews zoom.
+        // The pages' scroller is named, not the pages in it: a screen
+        // reader would say it twice.
+        for widget in [text.upcast_ref::<gtk::Widget>(), pdf_scroller.upcast_ref()] {
             widget.update_property(&[gtk::accessible::Property::Label(&label)]);
         }
         stack.set_vexpand(true);
         let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
         holder.append(&stack);
-        pages.add_named(&holder, Some(PREVIEW));
+        let badge_room = gtk::Overlay::builder().child(&holder).build();
+        pages.add_named(&badge_room, Some(PREVIEW));
         Self {
             stack,
             holder,
+            badge_room,
             message,
             message_icon_room,
             text,
             text_scroller,
+            zoom_tag,
             no_hyphens,
             picture_room,
             pdf_pages,
@@ -322,6 +340,7 @@ impl DetailsPane {
         handlers.extend([(scrolling.clone(), scrolled), (scrolling, laid_out)]);
         imp.contents_handlers.replace(handlers);
         imp.contents.set(contents).expect("the contents are built once");
+        self.install_zoom();
     }
 
     /// Lets go of the contents' scrolling, as the pane goes.
@@ -348,6 +367,12 @@ impl DetailsPane {
     fn keep_pages_scrolled(&self, scrolling: &gtk::Adjustment) {
         let imp = self.imp();
         let width = self.contents().pdf_scroller.hadjustment().page_size();
+        // Zoomed: where the zoom keeps the point under the pointer.
+        if self.keep_pages_anchored(scrolling, false) {
+            imp.pages_scrolled
+                .set((scrolling.value(), scrolling.upper(), width));
+            return;
+        }
         let (value, upper, was) = imp.pages_scrolled.get();
         let now = scrolling.upper();
         if was > 0.0 && (width - was).abs() >= 0.5 && upper > 0.0 {
@@ -359,7 +384,7 @@ impl DetailsPane {
         }
     }
 
-    fn contents(&self) -> &Contents {
+    pub(super) fn contents(&self) -> &Contents {
         self.imp().contents.get().expect("built in constructed")
     }
 
@@ -592,6 +617,7 @@ impl DetailsPane {
             timer.remove();
         }
         let contents = self.contents();
+        self.stop_zooming_in(&contents.stack);
         contents.stack.remove_css_class("outdated");
         contents
             .stack
@@ -661,9 +687,13 @@ impl DetailsPane {
         let pane = self.downgrade();
         let scale = self.scale_factor().max(1);
         let (width, height) = self.contents_size();
-        self.imp().page_read_size.set(page_read_size(page, width, height));
+        let zoom = self.page_zoom(page);
+        self.imp()
+            .page_read_size
+            .set(page_read_size(page, width, height, zoom));
         let page = page.clone();
-        glib::spawn_future_local(async move {
+        let ended = pane.clone();
+        let reading = async move {
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
             // table and the export can take a while to find.
@@ -708,7 +738,7 @@ impl DetailsPane {
                     }
                 }
                 PreviewPage::Picture(_) => {
-                    let edge = width.max(height) * scale;
+                    let edge = zooming::zoomed_picture_pixels(width.max(height) * scale, zoom);
                     let decoded = gio::spawn_blocking(move || {
                         allowed(&path, local_only)
                             .then(|| decode_picture(&path, edge, &cancellation))
@@ -728,24 +758,33 @@ impl DetailsPane {
                 PreviewPage::Pdf(_) => {
                     let pages = Pages {
                         local_only,
-                        width: width * scale,
+                        width: zooming::zoomed_page_pixels(width * scale, zoom),
                         document: None,
                         first: redraw.unwrap_or(1),
                         redraw: redraw.is_some(),
+                        zoomed: zoom > 1.0,
                     };
                     pdf_pages(pane, generation, path, pages, cancellation).await;
                 }
                 PreviewPage::Document(_, art) => {
                     let pages = Pages {
                         local_only,
-                        width: width * scale,
+                        width: zooming::zoomed_page_pixels(width * scale, zoom),
                         document: None,
                         first: redraw.unwrap_or(1),
                         redraw: redraw.is_some(),
+                        zoomed: zoom > 1.0,
                     };
                     document_pages(pane, generation, path, pages, art, cancellation).await;
                 }
                 PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => {}
+            }
+        };
+        glib::spawn_future_local(async move {
+            reading.await;
+            // Pages it could not draw are tried again on the next rest.
+            if let Some(pane) = ended.upgrade() {
+                pane.pages_read_ended(generation);
             }
         });
     }
@@ -767,7 +806,8 @@ impl DetailsPane {
             return;
         }
         let (width, height) = self.contents_size();
-        if !worth_reading_again(page_read_size(&page, width, height), imp.page_read_size.get()) {
+        let room = page_read_size(&page, width, height, self.page_zoom(&page));
+        if !worth_reading_again(room, imp.page_read_size.get()) {
             return;
         }
         // The contents show this page, unless it is still being read with
@@ -799,7 +839,7 @@ impl DetailsPane {
     /// as the budget allows, so pages scrolled back up to are sharp too.
     /// A new width, document or pane starts again or stops it
     /// ([`Self::is_current`]).
-    fn draw_pages_again(&self, page: &PreviewPage) {
+    pub(super) fn draw_pages_again(&self, page: &PreviewPage) {
         let imp = self.imp();
         self.stop_reading();
         let generation = imp.page_generation.get().wrapping_add(1);
@@ -808,11 +848,12 @@ impl DetailsPane {
         imp.page_cancellation.replace(Some(cancellation.clone()));
         let in_view = u32::try_from(self.first_page_in_view()).unwrap_or(0);
         let first = in_view - in_view % PDF_BATCH + 1;
+        self.note_pages_asked(first - 1, PDF_BATCH, generation);
         self.read_page(generation, page, cancellation, Some(first));
     }
 
     /// The index (from 0) of the first PDF or document page in view.
-    fn first_page_in_view(&self) -> usize {
+    pub(super) fn first_page_in_view(&self) -> usize {
         let contents = self.contents();
         let top = contents.pdf_scroller.vadjustment().value();
         self.shown_pages()
@@ -887,9 +928,11 @@ impl DetailsPane {
         let buffer = contents.text.buffer();
         buffer.set_text(text);
         buffer.apply_tag(&contents.no_hyphens, &buffer.start_iter(), &buffer.end_iter());
+        buffer.apply_tag(&contents.zoom_tag, &buffer.start_iter(), &buffer.end_iter());
         buffer.place_cursor(&buffer.start_iter());
         contents.text_scroller.vadjustment().set_value(0.0);
         contents.stack.set_visible_child_name(TEXT);
+        self.zoom_text();
     }
 
     /// Shows `texture`, as large as the pane allows and never larger than
@@ -897,7 +940,7 @@ impl DetailsPane {
     fn show_picture(&self, texture: &gdk::Texture) {
         let contents = self.fresh_contents();
         let picture = gtk::Picture::builder()
-            .paintable(texture)
+            .paintable(&ZoomPaintable::new(texture))
             .content_fit(gtk::ContentFit::ScaleDown)
             .can_shrink(true)
             .hexpand(true)
@@ -913,6 +956,7 @@ impl DetailsPane {
         ))]);
         contents.picture_room.set_child(Some(&picture));
         contents.stack.set_visible_child_name(PICTURE);
+        self.zoom_picture(&picture);
     }
 
     /// Shows `page` as the PDF page `index` (from 0): in place of the
@@ -940,6 +984,7 @@ impl DetailsPane {
             self.imp().pages_scrolled.set((0.0, 0.0, 0.0));
             contents.pdf_scroller.vadjustment().set_value(0.0);
             contents.stack.set_visible_child_name(PDF);
+            self.zoom_pages();
         }
     }
 
@@ -1099,6 +1144,15 @@ impl DetailsPane {
         }
     }
 
+    /// Where the page at `index` (from 0) begins down the shown pages,
+    /// for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn preview_page_top(&self, index: usize) -> Option<f64> {
+        let page = self.shown_pages().nth(index)?;
+        let bounds = page.compute_bounds(&self.contents().pdf_pages)?;
+        Some(f64::from(bounds.y()))
+    }
+
     /// The text page's view, for tests.
     #[cfg(test)]
     pub(in crate::window) fn preview_text_view(&self) -> gtk::TextView {
@@ -1145,6 +1199,9 @@ struct Pages {
     /// The pages shown are drawn again, for a wider pane: one that
     /// cannot be drawn keeps the picture it has, and nothing is said.
     redraw: bool,
+    /// The pages are zoomed ([`super::zooming`]): drawn larger than the
+    /// pane, they are not kept in memory for the document.
+    zoomed: bool,
 }
 
 /// The office document at `path`, converted to PDF by `LibreOffice` in its
@@ -1238,6 +1295,7 @@ async fn pdf_pages(
         document,
         first: start,
         redraw,
+        zoomed,
     } = how;
     let mut pixels = 0_u64;
     // The batches from `start` on until the document ends; then, as the
@@ -1266,15 +1324,15 @@ async fn pdf_pages(
                 continue;
             }
         }
-        let kept = (first == 1 && document.is_some())
-            .then(|| kept_document_pages(&path, width))
-            .flatten();
+        // A document's first pages, drawn at the pane's own width, are kept
+        // and shown from memory; zoomed ones, larger, are neither.
+        let keeps = first == 1 && document.is_some() && !zoomed;
+        let kept = keeps.then(|| kept_document_pages(&path, width)).flatten();
         let check = !checked;
         let (path, cancel) = (path.clone(), cancellation.clone());
         let drawn = if let Some(kept) = kept {
             Some(kept)
         } else {
-            let keep = first == 1 && document.is_some();
             let kept_path = path.clone();
             let converter = document
                 .as_ref()
@@ -1300,7 +1358,7 @@ async fn pdf_pages(
             .ok()
             .flatten();
             checked |= drawn.is_some();
-            if let (true, Some(pages)) = (keep, &drawn) {
+            if let (true, Some(pages)) = (keeps, &drawn) {
                 keep_document_pages(&kept_path, width, pages);
             }
             drawn
@@ -1319,6 +1377,7 @@ async fn pdf_pages(
             continue;
         };
         let shown = usize::try_from(first - 1).unwrap_or(usize::MAX);
+        pane.note_pages_drawn(shown, pages.len(), width);
         for (index, page) in pages.iter().enumerate() {
             crate::crash_guard::guarded("the Preview pane", || {
                 pane.show_pdf_page(shown.saturating_add(index), page);
@@ -1456,15 +1515,17 @@ fn read_text(path: &Path, rich: bool, cancellation: &gio::Cancellable) -> Option
 }
 
 /// The room `page` is read for in contents `width` by `height` logical
-/// pixels: a picture's longest side, as it is decoded to fit that square;
-/// a document's width, which its pages are drawn at; nothing for a page
-/// that is not read again for a wider pane.
-fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
-    match page {
+/// pixels, zoomed to `zoom` ([`super::zooming`]): a picture's longest
+/// side, as it is decoded to fit that square; a document's width, which
+/// its pages are drawn at; nothing for a page that is not read again for a
+/// wider pane.
+fn page_read_size(page: &PreviewPage, width: i32, height: i32, zoom: f64) -> i32 {
+    let room = match page {
         PreviewPage::Picture(_) => width.max(height),
         PreviewPage::Pdf(_) | PreviewPage::Document(..) => width,
         _ => 0,
-    }
+    };
+    zooming::zoomed_pixels(room, zoom, i32::MAX)
 }
 
 /// Whether a page read for `read` pixels of room is read again for

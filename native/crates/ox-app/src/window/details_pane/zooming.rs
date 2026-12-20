@@ -1,0 +1,486 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The details pane's zoom (VIEW-078), [`crate::window::preview_zoom`]'s
+//! [`Zoom`] over its previews: the Preview pane's text, pages and picture
+//! and the Details pane's full preview, in the contents' stack wherever it
+//! is (`contents.rs`), and the Details pane's own picture of an image
+//! (`media.rs`). Quick preview's pane is one of these, and zooms alike.
+//!
+//! A text's letters grow through a tag over its whole text; a picture is
+//! drawn larger and panned, then decoded again for its new size once the
+//! zoom rests; a document's pages are laid out wider than the pane, which
+//! scrolls across them too, and are drawn again for their new width as the
+//! pane draws them for a wider pane. Each file starts unzoomed.
+
+use std::cell::Cell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+
+use super::content::{MediaPreview, PaneContent};
+use super::preview_page::PreviewPage;
+use super::DetailsPane;
+use crate::window::preview_zoom::{self, Target, Zoom};
+
+/// The widest a zoomed document's page is drawn, in device pixels: four
+/// pages of a batch stay near the pane's pixel budget. A page shown wider
+/// is scaled up from it.
+const MOST_PAGE_PIXELS: i32 = 2560;
+
+/// The longest side a zoomed picture is decoded at, in device pixels; the
+/// limits for pictures shown hold too.
+const MOST_PICTURE_PIXELS: i32 = 8192;
+
+/// Where a zoom of the pages keeps the point under the pointer, along one
+/// axis: its place as a share of the pages' length then, where it was in
+/// the pane, and that length, so the place is set once they are laid out
+/// at the new one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct PagesAnchor {
+    share: f64,
+    at: f64,
+    length: f64,
+}
+
+/// The pages of the document shown drawn sharp at a zoom, and the batch
+/// a read was last asked for, so a scroll that rests on them reads none
+/// again.
+#[derive(Debug, Default)]
+pub(in crate::window) struct ZoomedPages {
+    /// The document and the zoom they were drawn at.
+    key: Option<(String, u64)>,
+    /// The width they were drawn at, in pixels.
+    width: i32,
+    /// Their indices, from 0.
+    sharp: BTreeSet<usize>,
+    /// The pages asked for from the first of a batch, from and up to,
+    /// while the read asked for, by its generation, runs.
+    asked: Option<(usize, usize, u64)>,
+}
+
+impl ZoomedPages {
+    /// Starts over unless `key` is the document and zoom noted.
+    fn follow(&mut self, key: Option<(String, u64)>) {
+        if self.key != key {
+            *self = Self {
+                key,
+                ..Self::default()
+            };
+        }
+    }
+
+    /// Whether the page `index` is drawn sharp or asked for, at `key`.
+    fn holds(&self, key: Option<&(String, u64)>, index: usize) -> bool {
+        self.key.as_ref() == key
+            && (self.sharp.contains(&index)
+                || self
+                    .asked
+                    .is_some_and(|(from, to, _)| (from..to).contains(&index)))
+    }
+}
+
+/// The anchors along the pages' width and height.
+pub(super) type PagesAnchors = Cell<(Option<PagesAnchor>, Option<PagesAnchor>)>;
+
+impl DetailsPane {
+    /// Has the zoom read the gestures over the previews, show its level
+    /// over them, and draw them again once it rests.
+    pub(super) fn install_zoom(&self) {
+        let imp = self.imp();
+        let zoom = &imp.zoom;
+        zoom.set_focus_targets(true);
+        let contents = self.contents();
+        zoom.attach(&contents.stack);
+        zoom.attach(&*imp.preview_area);
+        zoom.add_badge(&contents.badge_room);
+        zoom.add_badge(&imp.preview_room);
+        let pane = self.downgrade();
+        zoom.connect_settled(move |_| {
+            if let Some(pane) = pane.upgrade() {
+                pane.read_page_again_if_wider();
+                pane.read_picture_again();
+            }
+        });
+        // The pages are as wide as the zoom says of the pane's width, which
+        // the window can change.
+        let across = contents.pdf_scroller.hadjustment();
+        let pane = self.downgrade();
+        let handler = across.connect_page_size_notify(move |_| {
+            if let Some(pane) = pane.upgrade() {
+                gtk::glib::idle_add_local_once(glib_clone_weak(&pane, |pane| {
+                    if pane.zooms_pages() {
+                        pane.size_zoomed_pages(pane.imp().zoom.level());
+                    }
+                }));
+            }
+        });
+        imp.contents_handlers.borrow_mut().push((across, handler));
+        let pane = self.downgrade();
+        let across = contents.pdf_scroller.hadjustment();
+        let handler = across.connect_changed(move |across| {
+            if let Some(pane) = pane.upgrade() {
+                pane.keep_pages_anchored(across, true);
+            }
+        });
+        imp.contents_handlers.borrow_mut().push((across, handler));
+        // Zoomed pages scrolled to past those drawn sharp are drawn too,
+        // once the scroll rests.
+        let pane = self.downgrade();
+        let down = contents.pdf_scroller.vadjustment();
+        let handler = down.connect_value_changed(move |_| {
+            if let Some(pane) = pane.upgrade() {
+                pane.draw_pages_in_view_later();
+            }
+        });
+        imp.contents_handlers.borrow_mut().push((down, handler));
+    }
+
+    /// The document shown and the zoom, which pages drawn sharp hold for.
+    fn pages_key(&self) -> Option<(String, u64)> {
+        let uri = match self.imp().shown_page.borrow().as_ref()? {
+            PreviewPage::Pdf(file) | PreviewPage::Document(file, _) => file.uri.clone(),
+            _ => return None,
+        };
+        Some((uri, self.imp().zoom.level().to_bits()))
+    }
+
+    /// Notes that `count` pages from `from` (from 0) were drawn `width`
+    /// pixels wide; pages drawn at another width before are not sharp.
+    pub(super) fn note_pages_drawn(&self, from: usize, count: usize, width: i32) {
+        let mut drawn = self.imp().pages_drawn.borrow_mut();
+        drawn.follow(self.pages_key());
+        if drawn.width != width {
+            drawn.width = width;
+            drawn.sharp.clear();
+        }
+        drawn.sharp.extend(from..from.saturating_add(count));
+    }
+
+    /// Notes that the read `generation` was asked for `count` pages from
+    /// `from`, so no rest on them reads them again while it runs.
+    pub(super) fn note_pages_asked(&self, from: u32, count: u32, generation: u64) {
+        let mut drawn = self.imp().pages_drawn.borrow_mut();
+        drawn.follow(self.pages_key());
+        let from = usize::try_from(from).unwrap_or(usize::MAX);
+        let to = from.saturating_add(usize::try_from(count).unwrap_or(0));
+        drawn.asked = Some((from, to, generation));
+    }
+
+    /// Notes that the read `generation` ended, drawn, failed or stopped:
+    /// its pages drawn are noted sharp, and the rest are tried again on
+    /// the next rest on them.
+    pub(super) fn pages_read_ended(&self, generation: u64) {
+        let mut drawn = self.imp().pages_drawn.borrow_mut();
+        if drawn.asked.is_some_and(|(_, _, asked)| asked == generation) {
+            drawn.asked = None;
+        }
+    }
+
+    /// Once a scroll of zoomed pages rests, draws the pages in view if
+    /// they are not among those drawn for the zoom.
+    fn draw_pages_in_view_later(&self) {
+        let imp = self.imp();
+        if !self.zooms_pages() || imp.zoom.level() <= 1.0 {
+            return;
+        }
+        if let Some(timer) = imp.pages_scroll_timer.take() {
+            timer.remove();
+        }
+        let pane = self.downgrade();
+        let timer = gtk::glib::timeout_add_local_once(preview_zoom::SETTLE, move || {
+            let Some(pane) = pane.upgrade() else {
+                return;
+            };
+            pane.imp().pages_scroll_timer.replace(None);
+            pane.draw_pages_in_view();
+        });
+        imp.pages_scroll_timer.replace(Some(timer));
+    }
+
+    /// Draws the zoomed pages again from the one in view, unless it was
+    /// drawn for the zoom or the pages are being read for a wider pane.
+    fn draw_pages_in_view(&self) {
+        let imp = self.imp();
+        if !self.zooms_pages() || imp.zoom.level() <= 1.0 || imp.page_timer.borrow().is_some() {
+            return;
+        }
+        let Some(page) = imp.shown_page.borrow().clone() else {
+            return;
+        };
+        let in_view = self.first_page_in_view();
+        if imp.pages_drawn.borrow().holds(self.pages_key().as_ref(), in_view) {
+            return;
+        }
+        self.draw_pages_again(&page);
+    }
+
+    /// The zoom of the pane's previews.
+    pub(in crate::window) fn zoom(&self) -> &Zoom {
+        &self.imp().zoom
+    }
+
+    /// Turns zooming on or off, as Settings says.
+    pub(in crate::window) fn set_zoom_enabled(&self, on: bool) {
+        self.imp().zoom.set_enabled(on);
+    }
+
+    /// Starts `content`'s file unzoomed, unless it is the one shown.
+    pub(super) fn follow_zoom_subject(&self, content: &PaneContent) {
+        let subject = zoom_subject(&content.page, content.media.as_ref());
+        self.imp().zoom.set_subject(subject.as_deref());
+    }
+
+    /// Zooms the text shown, with its tag.
+    pub(super) fn zoom_text(&self) {
+        let contents = self.contents();
+        self.imp().zoom.show(
+            Target::text(&contents.text, &contents.zoom_tag),
+            preview_zoom::TEXT,
+        );
+    }
+
+    /// Zooms `picture`, drawn through a [`preview_zoom::ZoomPaintable`].
+    pub(super) fn zoom_picture(&self, picture: &gtk::Picture) {
+        self.imp()
+            .zoom
+            .show(Target::picture(picture), preview_zoom::PICTURES);
+    }
+
+    /// Zooms the document's pages shown.
+    pub(super) fn zoom_pages(&self) {
+        let pane = self.downgrade();
+        let apply = move |level: f64, at: Option<(f64, f64)>| {
+            if let Some(pane) = pane.upgrade() {
+                pane.lay_out_zoomed_pages(level, at);
+            }
+        };
+        let scroller = self
+            .contents()
+            .pdf_scroller
+            .upcast_ref::<gtk::Widget>()
+            .downgrade();
+        self.imp().zoom.show(
+            Target::Custom {
+                widget: scroller,
+                apply: Rc::new(apply),
+            },
+            preview_zoom::PAGES,
+        );
+    }
+
+    /// Zooms nothing in `widget` any longer: what it showed is gone.
+    pub(super) fn stop_zooming_in(&self, widget: &impl IsA<gtk::Widget>) {
+        let zoom = &self.imp().zoom;
+        if zoom.zooms_within(widget.as_ref()) {
+            zoom.clear_target();
+        }
+    }
+
+    /// Whether the pages are what is zoomed.
+    fn zooms_pages(&self) -> bool {
+        self.imp()
+            .zoom
+            .zooms_within(self.contents().pdf_scroller.upcast_ref())
+    }
+
+    /// Lays the pages out `level` times the pane's width, keeping the point
+    /// at `at` in the pages' scroller (the middle without one) in place.
+    fn lay_out_zoomed_pages(&self, level: f64, at: Option<(f64, f64)>) {
+        let contents = self.contents();
+        let across = contents.pdf_scroller.hadjustment();
+        let down = contents.pdf_scroller.vadjustment();
+        let (x, y) = at.unwrap_or((across.page_size() / 2.0, down.page_size() / 2.0));
+        let anchor = |scrolling: &gtk::Adjustment, at: f64| {
+            (scrolling.upper() > 0.0).then(|| PagesAnchor {
+                share: (scrolling.value() + at) / scrolling.upper(),
+                at,
+                length: scrolling.upper(),
+            })
+        };
+        self.imp()
+            .zoom_pages_anchor
+            .set((anchor(&across, x), anchor(&down, y)));
+        self.size_zoomed_pages(level);
+    }
+
+    /// Makes the pages `level` times as wide as the pane's room for them,
+    /// scrolling across them when wider.
+    fn size_zoomed_pages(&self, level: f64) {
+        let contents = self.contents();
+        if level <= 1.0 {
+            if contents.pdf_pages.width_request() != -1 {
+                contents.pdf_pages.set_size_request(-1, -1);
+            }
+            contents
+                .pdf_scroller
+                .set_hscrollbar_policy(gtk::PolicyType::Never);
+            return;
+        }
+        let room = (contents.pdf_scroller.width() - 2 * super::contents::MARGIN).max(1);
+        let width = scaled(room, level);
+        if contents.pdf_pages.width_request() != width {
+            contents.pdf_pages.set_size_request(width, -1);
+        }
+        contents
+            .pdf_scroller
+            .set_hscrollbar_policy(gtk::PolicyType::Automatic);
+    }
+
+    /// Scrolls the pages along `scrolling` (across them with `across`) so
+    /// the point a zoom kept is where it was, once they are laid out at
+    /// their new size; true when it did.
+    pub(super) fn keep_pages_anchored(&self, scrolling: &gtk::Adjustment, across: bool) -> bool {
+        let anchors = &self.imp().zoom_pages_anchor;
+        let (mut along, mut down) = anchors.get();
+        let slot = if across { &mut along } else { &mut down };
+        let Some(anchor) = *slot else {
+            return false;
+        };
+        if (scrolling.upper() - anchor.length).abs() < 0.5 {
+            return false;
+        }
+        *slot = None;
+        anchors.set((along, down));
+        scrolling.set_value(anchor.share * scrolling.upper() - anchor.at);
+        true
+    }
+
+    /// The zoom a page is read at: a picture's or a document's, which
+    /// draws it larger.
+    pub(super) fn page_zoom(&self, page: &PreviewPage) -> f64 {
+        match page {
+            PreviewPage::Picture(_) | PreviewPage::Pdf(_) | PreviewPage::Document(..) => {
+                self.imp().zoom.level()
+            }
+            _ => 1.0,
+        }
+    }
+
+    /// The zoom the Details pane's picture is decoded at: an image's.
+    pub(super) fn picture_zoom(&self) -> f64 {
+        let image = matches!(*self.imp().shown_media.borrow(), Some(MediaPreview::Image { .. }));
+        if image {
+            self.imp().zoom.level()
+        } else {
+            1.0
+        }
+    }
+
+    /// The zoom's badge text while it shows, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn zoom_badge(&self) -> Option<String> {
+        self.imp().zoom.badge_text()
+    }
+
+    /// The text's letters' scale, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn text_zoom(&self) -> f64 {
+        self.contents().zoom_tag.scale()
+    }
+
+    /// The widgets that read the zoom gestures: the contents' stack, and
+    /// the Details pane's picture area, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn zoom_surfaces(&self) -> (gtk::Widget, gtk::Widget) {
+        (
+            self.contents().stack.clone().upcast(),
+            self.imp().preview_area.get().upcast(),
+        )
+    }
+
+    /// The pages' scroller and the pages in it, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn pages_widgets(&self) -> (gtk::Widget, gtk::Widget) {
+        let contents = self.contents();
+        (
+            contents.pdf_scroller.clone().upcast(),
+            contents.pdf_pages.clone().upcast(),
+        )
+    }
+
+    /// Counts the reads of pages started, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn pages_reads(&self) -> u64 {
+        self.imp().page_generation.get()
+    }
+
+    /// How wide the pages are laid out, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn pages_width(&self) -> i32 {
+        self.contents().pdf_pages.width()
+    }
+}
+
+/// The file a pane's `page` and `media` show, whose zoom is kept while it
+/// is shown.
+fn zoom_subject(page: &PreviewPage, media: Option<&MediaPreview>) -> Option<String> {
+    match page {
+        PreviewPage::Text(file)
+        | PreviewPage::RichText(file)
+        | PreviewPage::Picture(file)
+        | PreviewPage::Pdf(file)
+        | PreviewPage::Document(file, _) => Some(file.uri.clone()),
+        PreviewPage::OnlineOnly(online) => Some(online.uri.clone()),
+        PreviewPage::Message(_) | PreviewPage::Media => match media? {
+            MediaPreview::Image { path, .. } => Some(path.to_string_lossy().into_owned()),
+            MediaPreview::Recording { uri, .. }
+            | MediaPreview::Document { uri, .. }
+            | MediaPreview::Folder { uri, .. } => Some(uri.clone()),
+        },
+    }
+}
+
+/// `pixels` times `level`, at most `most` unless `pixels` is more.
+pub(super) fn zoomed_pixels(pixels: i32, level: f64, most: i32) -> i32 {
+    if level <= 1.0 {
+        return pixels;
+    }
+    scaled(pixels, level).min(most.max(pixels))
+}
+
+/// A page's width in device pixels at `level`.
+pub(super) fn zoomed_page_pixels(pixels: i32, level: f64) -> i32 {
+    zoomed_pixels(pixels, level, MOST_PAGE_PIXELS)
+}
+
+/// A picture's longest side in device pixels at `level`.
+pub(super) fn zoomed_picture_pixels(pixels: i32, level: f64) -> i32 {
+    zoomed_pixels(pixels, level, MOST_PICTURE_PIXELS)
+}
+
+/// `length` times `level`, rounded.
+fn scaled(length: i32, level: f64) -> i32 {
+    #[expect(clippy::cast_possible_truncation, reason = "a length on the screen")]
+    let scaled = (f64::from(length) * level).round() as i32;
+    scaled
+}
+
+/// A callback that runs `run` with `pane` while it is still there.
+fn glib_clone_weak(pane: &DetailsPane, run: impl Fn(&DetailsPane) + 'static) -> impl FnOnce() + 'static {
+    let pane = pane.downgrade();
+    move || {
+        if let Some(pane) = pane.upgrade() {
+            run(&pane);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A zoomed page or picture is drawn with more pixels, up to a limit
+    /// that never makes it fewer than unzoomed.
+    ///
+    /// parity: VIEW-078
+    #[test]
+    fn zoomed_pages_and_pictures_are_drawn_larger_within_a_limit() {
+        assert_eq!(zoomed_page_pixels(500, 1.0), 500);
+        assert_eq!(zoomed_page_pixels(500, 2.0), 1000);
+        assert_eq!(zoomed_page_pixels(1000, 4.0), 2560, "at most 2560 pixels wide");
+        assert_eq!(zoomed_page_pixels(3000, 2.0), 3000, "never fewer than unzoomed");
+        assert_eq!(zoomed_picture_pixels(1000, 8.0), 8000);
+        assert_eq!(zoomed_picture_pixels(2000, 8.0), 8192);
+    }
+}

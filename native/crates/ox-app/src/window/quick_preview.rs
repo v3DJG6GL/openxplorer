@@ -51,6 +51,7 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use crate::picture_guard::{self, Limits};
 
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
+use super::preview_zoom::{self, Zoom, ZoomPaintable};
 use super::session::TabId;
 use super::{BrowserWindow, ButtonStyle};
 
@@ -73,6 +74,10 @@ const GLYPH: i32 = 16;
 /// The edge the thumbnailer's picture is asked at, in device pixels:
 /// freedesktop's largest thumbnail size.
 const THUMBNAIL_EDGE: i32 = 1024;
+
+/// The longest side a zoomed picture is decoded again at, in device
+/// pixels (VIEW-078); the limits for pictures shown hold too.
+const MOST_SHARPENED: i32 = 8192;
 
 /// The room around the contents, in logical pixels.
 const MARGIN: i32 = 12;
@@ -117,6 +122,9 @@ pub(super) struct QuickPreview {
     body: gtk::Stack,
     pane: DetailsPane,
     room: gtk::Box,
+    /// The zoom of the room's picture and code (VIEW-078); the pane has
+    /// its own.
+    zoom: Zoom,
     state: RefCell<State>,
 }
 
@@ -145,6 +153,37 @@ struct State {
     timer: Option<glib::SourceId>,
     /// The player of the recording shown, in its own process.
     player: Option<crate::media_player::PlayerStream>,
+    /// The picture shown, which a zoom decodes again larger.
+    picture_source: Option<PictureSource>,
+    /// The larger decode under way, and the longest side it asks for.
+    sharpening: Option<(gio::Cancellable, i32)>,
+    /// Counts the larger decodes asked for, so only the last one asked
+    /// is drawn.
+    sharpen_sequence: u64,
+}
+
+/// The picture Quick preview shows, as a zoom decodes it again.
+#[derive(Debug, Clone)]
+struct PictureSource {
+    /// Its path, as it was found readable.
+    path: PathBuf,
+    /// Network previews were off: no path on a network file system.
+    local_only: bool,
+    /// The longest side it was first decoded at, unzoomed, in device
+    /// pixels.
+    fitted: i32,
+    /// The longest side the picture drawn was decoded at.
+    drawn: i32,
+}
+
+impl State {
+    /// Forgets the picture shown and stops decoding it again.
+    fn forget_picture(&mut self) {
+        self.picture_source = None;
+        if let Some((cancellable, _)) = self.sharpening.take() {
+            cancellable.cancel();
+        }
+    }
 }
 
 /// The plain file at `path`, opened for reading: a link is followed, but
@@ -271,7 +310,11 @@ impl QuickPreview {
             .margin_top(MARGIN)
             .margin_bottom(MARGIN)
             .build();
-        body.add_named(&room, Some(ROOM));
+        let zoom = Zoom::new();
+        zoom.attach(&room);
+        let room_overlay = gtk::Overlay::builder().child(&room).build();
+        zoom.add_badge(&room_overlay);
+        body.add_named(&room_overlay, Some(ROOM));
         card.append(&body);
         let layer = QuickPreviewLayer::install_over(overlay, &card);
         Self {
@@ -284,12 +327,15 @@ impl QuickPreview {
             body,
             pane,
             room,
+            zoom,
             state: RefCell::default(),
         }
     }
 
     /// Puts `widget` alone in the room, and says what it shows.
     fn fill_room(&self, widget: &impl IsA<gtk::Widget>, shows: Shows) {
+        self.zoom.clear_target();
+        self.state.borrow_mut().forget_picture();
         while let Some(child) = self.room.first_child() {
             self.room.remove(&child);
         }
@@ -437,6 +483,121 @@ impl BrowserWindow {
             self,
             move |_| window.open_quick_previewed()
         ));
+        let window = self.downgrade();
+        preview.zoom.connect_settled(move |level| {
+            if let Some(window) = window.upgrade() {
+                window.sharpen_quick_picture(level);
+            }
+        });
+    }
+
+    /// Zooms what the quick preview shows as `step` says: its picture or
+    /// code, or its Preview pane's page.
+    pub(super) fn zoom_quick_preview_key(&self, step: preview_zoom::KeyStep) -> bool {
+        let Some(preview) = self.quick_preview() else {
+            return false;
+        };
+        preview.zoom.key(step) || (preview.pane.is_visible() && preview.pane.zoom().key(step))
+    }
+
+    /// Zooms the quick preview's picture and code, and its Preview pane's
+    /// pages, as Settings says.
+    pub(super) fn follow_quick_preview_zoom(&self, on: bool) {
+        if let Some(preview) = self.quick_preview() {
+            preview.zoom.set_enabled(on);
+            preview.pane.set_zoom_enabled(on);
+        }
+    }
+
+    /// Decodes the picture shown again for the zoom's `level`, larger than
+    /// it was, and draws it sharp in place: only while it may still be
+    /// read as it was (not kept online only since, DEV-016, nor on a
+    /// network file system with network previews off), one decode at a
+    /// time, the last asked for.
+    pub(super) fn sharpen_quick_picture(&self, level: f64) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let (source, generation, sequence) = {
+            let mut state = preview.state.borrow_mut();
+            let Some(source) = state.picture_source.clone() else {
+                return;
+            };
+            #[expect(clippy::cast_possible_truncation, reason = "a picture's side in pixels")]
+            let edge =
+                ((f64::from(source.fitted) * level).round() as i32).min(MOST_SHARPENED.max(source.fitted));
+            let asked = state.sharpening.as_ref().map(|(_, asked)| *asked);
+            if asked == Some(edge) {
+                return;
+            }
+            if let Some((cancellable, _)) = state.sharpening.take() {
+                cancellable.cancel();
+            }
+            if edge <= source.drawn {
+                return;
+            }
+            let cancellable = gio::Cancellable::new();
+            state.sharpening = Some((cancellable.clone(), edge));
+            state.sharpen_sequence = state.sharpen_sequence.wrapping_add(1);
+            (
+                (source, edge, cancellable),
+                state.generation,
+                state.sharpen_sequence,
+            )
+        };
+        let (source, edge, cancellable) = source;
+        let weak = self.downgrade();
+        glib::spawn_future_local(async move {
+            let reading = cancellable.clone();
+            let path = source.path.clone();
+            let local_only = source.local_only;
+            let decoded = gio::spawn_blocking(move || {
+                // Asked of the file system again: the client may have freed
+                // up its space since it was shown.
+                if (local_only && crate::thumbnails::is_on_network_filesystem(&path))
+                    || crate::online_only::is_online_only_path(&path)
+                {
+                    return None;
+                }
+                let file = open_plain_file(&path)?;
+                let decoded =
+                    picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading))
+                        .ok()?;
+                Some(gdk::Texture::for_pixbuf(&decoded.pixbuf))
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some(window) = still_showing(&weak, generation) else {
+                return;
+            };
+            let Some(preview) = window.quick_preview() else {
+                return;
+            };
+            {
+                let mut state = preview.state.borrow_mut();
+                // A later decode was asked for: this one is not drawn.
+                if state.sharpen_sequence != sequence || cancellable.is_cancelled() {
+                    return;
+                }
+                state.sharpening = None;
+                if let (Some(shown), true) = (state.picture_source.as_mut(), decoded.is_some()) {
+                    shown.drawn = edge;
+                }
+            }
+            let Some(texture) = decoded else {
+                return;
+            };
+            let paintable = preview
+                .room
+                .first_child()
+                .and_downcast::<gtk::Picture>()
+                .and_then(|picture| picture.paintable())
+                .and_downcast::<ZoomPaintable>();
+            if let Some(paintable) = paintable {
+                paintable.set_sharper(&texture);
+            }
+        });
     }
 
     /// A key pressed while the quick preview is shown: Space or Esc
@@ -449,6 +610,11 @@ impl BrowserWindow {
             gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK;
         if matches!(key, gdk::Key::Tab | gdk::Key::ISO_Left_Tab | gdk::Key::KP_Tab) {
             return glib::Propagation::Proceed;
+        }
+        // Ctrl+plus, Ctrl+minus and Ctrl+0 zoom what it shows (VIEW-078).
+        if let Some(step) = preview_zoom::key_step(key, modifiers) {
+            self.zoom_quick_preview_key(step);
+            return glib::Propagation::Stop;
         }
         if modifiers.intersects(held) {
             return glib::Propagation::Stop;
@@ -660,7 +826,10 @@ impl BrowserWindow {
             state.shows = None;
             state.place = None;
             state.position = None;
+            state.forget_picture();
         }
+        preview.zoom.clear_target();
+        preview.zoom.set_subject(None);
         while let Some(child) = preview.room.first_child() {
             preview.room.remove(&child);
         }
@@ -769,6 +938,8 @@ impl BrowserWindow {
                 ox_core::format::size_text(entry.size)
             )
         };
+        // Each item starts unzoomed.
+        preview.zoom.set_subject(Some(&entry.uri));
         preview.art.set_art(item.art(), HEADER_ICON);
         preview.title.set_text(&entry.name);
         preview.subtitle.set_text(&subtitle);
@@ -944,7 +1115,8 @@ impl BrowserWindow {
             match kind {
                 Kind::Picture => {
                     let edge = width.max(height) * scale;
-                    read_quick_picture(weak, generation, path, &entry, art, edge, cancellable).await;
+                    read_quick_picture(weak, generation, path, local_only, &entry, art, edge, cancellable)
+                        .await;
                 }
                 Kind::Video | Kind::Audio => {
                     window.show_quick_player(
@@ -1008,7 +1180,7 @@ impl BrowserWindow {
             return;
         };
         let picture = gtk::Picture::builder()
-            .paintable(texture)
+            .paintable(&ZoomPaintable::new(texture))
             .content_fit(gtk::ContentFit::ScaleDown)
             .can_shrink(true)
             .hexpand(true)
@@ -1017,6 +1189,9 @@ impl BrowserWindow {
             .build();
         picture.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
         preview.fill_room(&picture, Shows::Picture);
+        preview
+            .zoom
+            .show(preview_zoom::Target::picture(&picture), preview_zoom::PICTURES);
         if let Some((width, height)) = size {
             preview.add_detail(&format!("{width} × {height}"));
         }
@@ -1155,12 +1330,19 @@ impl BrowserWindow {
             .css_classes(["quick-preview-code"])
             .build();
         view.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
+        // Its letters zoom, by a tag over the whole code (VIEW-078).
+        let zoom_tag = gtk::TextTag::builder().scale(1.0).build();
+        buffer.tag_table().add(&zoom_tag);
+        buffer.apply_tag(&zoom_tag, &buffer.start_iter(), &buffer.end_iter());
         let scroller = gtk::ScrolledWindow::builder()
             .child(&view)
             .hexpand(true)
             .vexpand(true)
             .build();
         preview.fill_room(&scroller, Shows::Code);
+        preview
+            .zoom
+            .show(preview_zoom::Target::text(&view, &zoom_tag), preview_zoom::TEXT);
         preview.add_detail(&code.syntax);
     }
 
@@ -1294,6 +1476,39 @@ impl BrowserWindow {
         self.quick_preview().map(|preview| preview.close.clone())
     }
 
+    /// The zoom of the quick preview's picture and code, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_zoom(&self) -> Option<Zoom> {
+        self.quick_preview().map(|preview| preview.zoom.clone())
+    }
+
+    /// The longest side the picture shown was first decoded at, the size
+    /// of the picture drawn now, and whether a larger decode is under
+    /// way, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_sharpening(&self) -> Option<(i32, (i32, i32), bool)> {
+        let preview = self.quick_preview()?;
+        let state = preview.state.borrow();
+        let drawn = preview
+            .room
+            .first_child()
+            .and_downcast::<gtk::Picture>()
+            .and_then(|picture| picture.paintable())
+            .and_downcast::<ZoomPaintable>()?
+            .drawn_size()?;
+        Some((
+            state.picture_source.as_ref()?.fitted,
+            drawn,
+            state.sharpening.is_some(),
+        ))
+    }
+
+    /// The quick preview's room, which reads the zoom gestures, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_room(&self) -> Option<gtk::Widget> {
+        self.quick_preview().map(|preview| preview.room.clone().upcast())
+    }
+
     /// The quick preview's layer, for tests.
     #[cfg(test)]
     pub(super) fn quick_preview_layer(&self) -> Option<QuickPreviewLayer> {
@@ -1355,16 +1570,19 @@ async fn read_quick_archive(
 /// still shows the item of `generation`. A type gdk-pixbuf cannot read here
 /// (HEIC, AVIF, a camera's raw file) is asked of the desktop's thumbnailer,
 /// in its sandbox; with neither, the item's icon `art` shows.
+#[expect(clippy::too_many_arguments, reason = "the item's facts, each needed")]
 async fn read_quick_picture(
     weak: glib::WeakRef<BrowserWindow>,
     generation: u64,
     path: PathBuf,
+    local_only: bool,
     entry: &ox_core::entry::Entry,
     art: Art,
     edge: i32,
     cancellable: gio::Cancellable,
 ) {
     let reading = cancellable.clone();
+    let source = path.clone();
     let decoded = gio::spawn_blocking(move || {
         let file = open_plain_file(&path)?;
         let decoded =
@@ -1381,6 +1599,14 @@ async fn read_quick_picture(
     if let Some((texture, width, height)) = decoded {
         if let Some(window) = still_showing(&weak, generation) {
             window.show_quick_picture(&texture, Some((width, height)));
+            if let Some(preview) = window.quick_preview() {
+                preview.state.borrow_mut().picture_source = Some(PictureSource {
+                    path: source,
+                    local_only,
+                    fitted: edge,
+                    drawn: edge,
+                });
+            }
         }
         return;
     }

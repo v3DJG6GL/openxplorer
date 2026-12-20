@@ -39,6 +39,7 @@ use super::DetailsPane;
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
+use crate::window::preview_zoom::ZoomPaintable;
 
 /// How long the selection rests before its content preview is read: as
 /// long as the Preview pane's pages wait, short enough not to be seen.
@@ -278,6 +279,8 @@ impl DetailsPane {
         }
         let art = imp.preview.upcast_ref::<gtk::Widget>();
         let widget = widget.unwrap_or(art);
+        // The picture zoomed, if any, is gone.
+        self.stop_zooming_in(&*imp.preview_area);
         if imp.preview_area.center_widget().as_ref() != Some(widget) {
             imp.preview_area.set_center_widget(Some(widget));
         }
@@ -390,6 +393,10 @@ impl DetailsPane {
         // And as wide as the pane now, so a wider pane is not drawn from
         // a smaller picture.
         let shown_width = self.picture_width();
+        // An image zoomed is decoded larger, so it is drawn sharp
+        // ([`super::zooming`]).
+        let zoom = self.picture_zoom();
+        let zoomed = move |pixels: i32| super::zooming::zoomed_picture_pixels(pixels, zoom);
         glib::spawn_future_local(async move {
             let decoded = gio::spawn_blocking(move || {
                 // A file of the item's own (an image, a folder's picture)
@@ -406,7 +413,7 @@ impl DetailsPane {
                         None => (fallback?, Limits::DISPLAY),
                     },
                 };
-                let preview = (shown_width * scale, room * scale);
+                let preview = (zoomed(shown_width * scale), zoomed(room * scale));
                 let file = gio::File::for_path(&path);
                 match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
                     Ok(picture) => Some((
@@ -461,6 +468,7 @@ impl DetailsPane {
                 pane.drop_outdated_picture();
                 return;
             };
+            pane.imp().decoded_zoom.set(zoom);
             pane.show_content_picture(&texture, room, shown_width);
         });
     }
@@ -470,7 +478,7 @@ impl DetailsPane {
     fn show_content_picture(&self, texture: &gdk::Texture, room: i32, shown_width: i32) {
         self.imp().decoded_room.set(room);
         self.imp().decoded_width.set(shown_width);
-        let picture = gtk::Picture::for_paintable(texture);
+        let picture = gtk::Picture::for_paintable(&ZoomPaintable::new(texture));
         picture.set_can_shrink(true);
         picture.set_hexpand(true);
         self.fit_picture(&picture);
@@ -479,6 +487,11 @@ impl DetailsPane {
             "Preview",
         ))]);
         self.set_preview_widget(Some(picture.upcast_ref()));
+        // An image zooms; a document's thumbnail or a folder's picture
+        // does not.
+        if matches!(*self.imp().shown_media.borrow(), Some(MediaPreview::Image { .. })) {
+            self.zoom_picture(&picture);
+        }
         // The divider or the pane's edge moved while it was decoded:
         // read it again for the room it has now.
         self.read_picture_again();
@@ -609,8 +622,9 @@ impl DetailsPane {
     pub(super) fn read_picture_again(&self) {
         let imp = self.imp();
         let shows_picture = self.shows_picture() && !imp.picture_outdated.get();
-        let same_room =
-            imp.decoded_room.get() == self.picture_room() && imp.decoded_width.get() >= self.picture_width();
+        let same_room = imp.decoded_room.get() == self.picture_room()
+            && imp.decoded_width.get() >= self.picture_width()
+            && imp.decoded_zoom.get().max(1.0) >= self.picture_zoom();
         if !shows_picture || same_room || imp.width_drag.get().is_some() {
             return;
         }

@@ -16,7 +16,7 @@ use super::{BrowserWindow, WindowAction};
 
 /// Touchpad movement, in pixels, that makes one step: about a wheel
 /// notch's worth of scrolling.
-const PIXELS_PER_NOTCH: f64 = 50.0;
+pub(super) const PIXELS_PER_NOTCH: f64 = 50.0;
 
 impl BrowserWindow {
     /// Lets Ctrl+wheel over a folder pane step through the layouts.

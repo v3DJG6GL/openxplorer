@@ -430,3 +430,35 @@ fn the_folder_tree_reads_no_file_kept_online_only() {
 
     assert!(!watch.opened(), "the folder tree read a file kept online only");
 }
+
+/// A picture shown in Quick preview whose space the cloud client frees
+/// up afterwards is not read again when it is zoomed: the sharper
+/// picture a zoom decodes asks the file system first (VIEW-078).
+///
+/// parity: DEV-016, VIEW-078
+#[gtk::test]
+fn zooming_quick_preview_reads_no_picture_kept_online_only_since() {
+    let Some((fixture, _mount)) = cloud_fixture() else {
+        return;
+    };
+    let photo = fixture.path("Pier.png");
+    fs::write(&photo, png_sized(3200, 2400, 0x33_6699)).expect("the picture");
+    cloud_files::mark_for_tests(&photo, 0, 0).expect("attribute");
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Pier.png")));
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+    wait_for_frames(&test.window, 2);
+
+    // The client frees up its space.
+    cloud_files::mark_for_tests(&photo, 1, 1).expect("attribute");
+    let watch = OpenWatch::new(&[&photo]);
+    let zoom = test.window.quick_preview_zoom().expect("installed");
+    assert!(zoom.zoom_in());
+    assert!(zoom.zoom_in());
+    assert!(zoom.zoom_in());
+    wait_for(Duration::from_millis(900));
+
+    assert!(!watch.opened(), "zooming read a file kept online only");
+}

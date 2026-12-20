@@ -648,6 +648,16 @@ pub struct Preferences {
     /// choice; stored as `detailsFullPreview`, only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub details_full_preview: bool,
+    /// Ctrl+scroll, a touchpad pinch, and Ctrl+plus, Ctrl+minus and Ctrl+0
+    /// while the preview has the keyboard, zoom the Preview pane's and the
+    /// Details pane's preview: a picture and a document's pages grow up to
+    /// a few times their fitted size, a text's letters from half to three
+    /// times their size (VIEW-078). Off, those gestures do in the preview
+    /// what they do elsewhere, as in Windows 11, whose preview handlers are
+    /// not documented to zoom. On by default, the owner's choice; stored
+    /// as `previewZoom`, only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview_zoom: bool,
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
@@ -1230,6 +1240,7 @@ impl Default for Preferences {
             confirm_finished_actions: true,
             details_pane_options_menu: true,
             details_full_preview: true,
+            preview_zoom: true,
             pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
@@ -1613,6 +1624,7 @@ impl Preferences {
             update.details_pane_options_menu,
         );
         replace_if_some(&mut self.details_full_preview, update.details_full_preview);
+        replace_if_some(&mut self.preview_zoom, update.preview_zoom);
         replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
@@ -2040,6 +2052,8 @@ pub struct PreferencesUpdate {
     pub details_pane_options_menu: Option<bool>,
     /// See [`Preferences::details_full_preview`].
     pub details_full_preview: Option<bool>,
+    /// See [`Preferences::preview_zoom`].
+    pub preview_zoom: Option<bool>,
     /// See [`Preferences::pane_hover_delay`].
     pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
@@ -2348,6 +2362,7 @@ impl PreferencesUpdate {
             confirm_finished_actions: flag("confirmFinishedActions"),
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),
             details_full_preview: flag("detailsFullPreview"),
+            preview_zoom: flag("previewZoom"),
             pane_hover_delay: text("paneHoverDelay").and_then(PaneHoverDelay::from_key),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
@@ -3488,6 +3503,35 @@ mod tests {
 
         preferences.apply(&PreferencesUpdate {
             details_full_preview: Some(true),
+            ..PreferencesUpdate::default()
+        });
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// Previews zoom by default, and the choice is not stored then; off,
+    /// as in Windows, it is saved as `previewZoom`, read back, and on
+    /// again unstored.
+    ///
+    /// parity: VIEW-078
+    #[test]
+    fn preview_zoom_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.preview_zoom);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("previewZoom").is_none(), "not stored while on");
+
+        let off = PreferencesUpdate::from_json(&json!({ "previewZoom": false })).expect("a valid preference");
+        assert_eq!(off.preview_zoom, Some(false));
+        preferences.apply(&off);
+        assert!(!preferences.preview_zoom);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["previewZoom"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert_eq!(read, preferences, "round trip");
+
+        preferences.apply(&PreferencesUpdate {
+            preview_zoom: Some(true),
             ..PreferencesUpdate::default()
         });
         assert_eq!(preferences, Preferences::default());

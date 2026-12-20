@@ -323,6 +323,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // The Details pane's full preview and small items' thumbnails,
         // Windows' thumbnail or icon off (PROP-011, VIEW-058).
         "Show a full preview in the Details pane",
+        // Zooming the previews, which Windows' Preview pane does not
+        // (VIEW-078).
+        "Zoom previews with Ctrl+scroll or pinch",
         "Show thumbnails in Details, List and Small icons",
         "Search options write into the search box",
         "Show a search field in Open with",
@@ -773,7 +776,10 @@ fn the_search_finds_settings_by_the_words_people_use() {
         ("dark mode", &["Theme"]),
         ("night mode", &["Theme"]),
         ("light mode", &["Theme"]),
-        ("magnify", &["Text size"]),
+        (
+            "magnify",
+            &["Text size", "Zoom previews with Ctrl+scroll or pinch"],
+        ),
         (
             "wastebasket",
             &[

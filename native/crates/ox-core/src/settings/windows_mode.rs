@@ -156,6 +156,9 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     // Windows 11's Details pane shows the file's thumbnail or icon; its
     // contents are the Preview pane's (PROP-011).
     like_windows!("detailsFullPreview", details_full_preview, false, "Show a full preview in the Details pane"),
+    // Windows 11 documents no zoom in its Preview pane: off for pictures,
+    // pages and text alike (VIEW-078; unverified, see the feature's note).
+    like_windows!("previewZoom", preview_zoom, false, "Zoom previews with Ctrl+scroll or pinch"),
     like_windows!("paneHoverDelay", pane_hover_delay, PaneHoverDelay::Off, "Show the item under the pointer in the Details and Preview panes"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
@@ -546,6 +549,23 @@ mod tests {
         assert_eq!(windows_mode(&on), WindowsMode::On);
         let off = after(&on, &turn_off(&on));
         assert!(off.details_full_preview && off.view_options.row_thumbnails);
+        assert_eq!(off, mine);
+    }
+
+    /// Previews zoom by default; Pure Windows mode turns that off, as
+    /// Windows 11 documents no zoom in its Preview pane, and off again
+    /// they zoom.
+    ///
+    /// parity: VIEW-078
+    #[test]
+    fn pure_windows_mode_leaves_previews_unzoomed() {
+        let mine = Preferences::default();
+        assert!(mine.preview_zoom, "on by default");
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.preview_zoom, "no zoom, as Windows' Preview pane");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+        let off = after(&on, &turn_off(&on));
+        assert!(off.preview_zoom);
         assert_eq!(off, mine);
     }
 

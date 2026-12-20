@@ -34,6 +34,7 @@ mod preview_divider;
 mod preview_page;
 mod rich_text;
 mod width_edge;
+mod zooming;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -195,6 +196,18 @@ mod imp {
         pub(super) decoded_room: Cell<i32>,
         /// The most width the picture shown was decoded for.
         pub(super) decoded_width: Cell<i32>,
+        /// The zoom the picture shown was decoded for (`zooming.rs`).
+        pub(super) decoded_zoom: Cell<f64>,
+        /// The zoom of the previews (`zooming.rs`).
+        pub(super) zoom: crate::window::preview_zoom::Zoom,
+        /// Where a zoom of a document's pages keeps the point under the
+        /// pointer once they are laid out (`zooming.rs`).
+        pub(super) zoom_pages_anchor: super::zooming::PagesAnchors,
+        /// The zoomed pages drawn sharp and the batch asked for, so
+        /// zoomed pages scrolled to are drawn too (`zooming.rs`).
+        pub(super) pages_drawn: RefCell<super::zooming::ZoomedPages>,
+        /// Waits for a scroll of zoomed pages to rest (`zooming.rs`).
+        pub(super) pages_scroll_timer: RefCell<Option<glib::SourceId>>,
         /// The width the user gave the pane, as it is drawn while there is
         /// room: its natural width, never its least, so a wide pane never
         /// keeps the window from narrowing.
@@ -730,6 +743,8 @@ impl DetailsPane {
     /// Shows `content`.
     pub(super) fn set_content(&self, content: &PaneContent) {
         let imp = self.imp();
+        // Another file starts unzoomed, before anything of it is shown.
+        self.follow_zoom_subject(content);
         if let Preview::Art(art) = content.preview {
             imp.preview.set_art(art, PREVIEW_SIZE);
         }

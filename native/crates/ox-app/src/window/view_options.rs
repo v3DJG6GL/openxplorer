@@ -171,6 +171,11 @@ impl BrowserWindow {
             }
         });
         let fit_all = plain_action(WindowAction::FitAllColumns, |window| {
+            // The number pad's plus zooms a preview that has the keyboard
+            // (VIEW-078), as its minus does.
+            if window.zoom_preview_with_key(super::preview_zoom::KeyStep::In) {
+                return;
+            }
             window.fit_details_columns(None);
         });
         let choose = plain_action(WindowAction::ChooseDetails, BrowserWindow::open_choose_details);

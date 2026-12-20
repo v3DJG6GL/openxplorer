@@ -4875,6 +4875,23 @@ native = "done"
 native_note = "native/crates/ox-app/src/folder_view/cells/type_badge.rs: FileCell lays a TypeBadge over its icon frame, built when the cell first shows a badged preview, and only in icon tiles, Tiles and Content rows; shown only with a preview (never with a custom icon, a folder's picture or a File icons picture) of a content type outside image/* and video/*: the default app's icon (gio::AppInfo::default_for_type), else the theme's icon for the type (g_content_type_get_icon), looked up once per content type, edge and scale and kept as an IconPaintable, so a bind costs a map lookup; one the theme lacks or GTK cannot load (image-missing) is skipped, and without either the badge shows the item's own art (Art, following File icons and Windows icon files). The badge is centred over the icon square with margins that put it on the drawn picture's bottom-right corner (ContentFit::Contain), so a portrait page carries it on the page, not in the empty strip beside it; an overlay child, it never changes the cell's size. It fades with a cut (item-art). When the desktop's apps (GAppInfoMonitor) or the icon theme change, the kept icons are forgotten and every badge shown draws its icon again on the next idle, and a badge draws again when its scale factor changes; the thumbnails are not read again. Folder Options' View tab 'Display file icon on thumbnails' (preferences.hideTypeOverlay, stored only when off) reaches the cells through PreviewPolicy::type_overlays, which looks the pictures up again. Tests: type_badge.rs (the_badge_is_a_quarter_of_the_thumbnail_on_its_corner, documents_carry_the_badge_and_pictures_and_videos_do_not), native/crates/ox-app/src/window/tests/view_styles.rs (a_documents_thumbnail_carries_its_type_badge_and_a_pictures_does_not, folder_options_has_the_general_view_and_search_tabs_of_windows). The Details and Preview panes show the thumbnail without the badge."
 
 [[feature]]
+id = "VIEW-078"
+area = "VIEW"
+title = "Zoom previews with Ctrl+scroll, a pinch and Ctrl+plus, Ctrl+minus, Ctrl+0"
+behaviour = "In the Preview pane, the Details pane's preview (its picture of an image and its full preview) and Quick preview (its picture, code and pane), Ctrl with a wheel notch zooms one step, and a touchpad's smooth Ctrl+scroll and a pinch zoom continuously, anchored at the pointer: a picture from its fitted size to eight times it, panned by a plain wheel or a drag once zoomed and decoded again for its zoom once it rests; a PDF's or office document's pages from the pane's width to four times it, scrolling across, drawn again for their width once it rests; a text's letters (and Quick preview's code) from half to three times their size in steps, keeping the theme. Ctrl+plus (also the number pad's), Ctrl+minus and Ctrl+0 do the same while the preview holds the keyboard, and in Quick preview from anywhere in the card; the file list keeps its own Ctrl+plus. Plain scrolling still scrolls. Each file starts unzoomed. The level shows for a second in a badge that fades (at once with animations off) and is read to screen readers once it rests. Settings > Files & folders > 'Zoom previews with Ctrl+scroll or pinch' (on by default) turns it off, as does Pure Windows mode."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = [
+  "Owner request (2026-12-20): Ctrl+scroll and touchpad pinch should zoom pictures, document pages and text in the Preview and Details panes",
+  "Windows 11: Microsoft documents no zoom in File Explorer's Preview pane; community reports say Ctrl+wheel can enlarge the text previewer's text, reset for the next file (unverified), so Pure Windows mode turns it off",
+]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/window/preview_zoom.rs (Zoom, the shared controller: gestures, keys, ranges, badge, ZoomPaintable; levels_step_and_stop_at_both_ends, the_zoom_keys_are_ctrl_plus_minus_and_zero, a_picture_zooms_around_the_pointer_within_its_edges), window/details_pane/zooming.rs (the panes' glue; zoomed_pages_and_pictures_are_drawn_larger_within_a_limit), window/quick_preview.rs (the room's zoom and sharper picture), window/actions.rs and view_options.rs (the text-size and number-pad keys go to a preview with the keyboard); window/tests/preview_zoom.rs (pictures, pages, text, pinch, keys, reset, caps, the setting and Pure Windows mode, the Details pane, Quick preview, and a real X pointer and keyboard); ox-core settings preferences.rs previewZoom and windows_mode.rs pure_windows_mode_leaves_previews_unzoomed. Text size is not remembered between files, as Windows' text previewer reportedly resets it."
+
+[[feature]]
 id = "SEL-001"
 area = "SEL"
 title = "Mouse selection: click, Ctrl+click, Shift+click"

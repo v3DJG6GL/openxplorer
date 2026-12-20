@@ -284,6 +284,16 @@ const DETAILS_FULL_PREVIEW: RowText = RowText {
                thumbnail icon scroll windows",
 };
 
+const PREVIEW_ZOOM: RowText = RowText {
+    title: "Zoom previews with Ctrl+scroll or pinch",
+    description: "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a \
+                  touchpad pinch, and Ctrl+plus, Ctrl+minus and Ctrl+0 while the preview has the keyboard, \
+                  zoom a picture or a document's pages and make a text larger or smaller. Off, as in \
+                  Windows.",
+    keywords: "zoom preview pane details pane enlarge pinch ctrl scroll wheel touchpad picture \
+               pdf document pages text font size larger smaller windows",
+};
+
 /// What the full-preview row says while Folder Options' "Show preview
 /// handlers in preview pane" is off, which turns the full preview off too.
 const FULL_PREVIEW_WITHOUT_HANDLERS: &str = crate::i18n::message_id(
@@ -672,6 +682,18 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     // On by default, the owner's choice; off, the thumbnail or icon, as
     // Windows' Details pane shows it.
     group.add_row(&full_preview_row(page));
+    // On by default, the owner's choice; off, as Windows, whose Preview
+    // pane is not documented to zoom (VIEW-078).
+    let zoom = SettingRow::new(PREVIEW_ZOOM);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.preview_zoom,
+        write: |on| PreferencesUpdate {
+            preview_zoom: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    zoom.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&zoom);
     // After 250 ms by default, the owner's choice; Off, as Windows, whose
     // panes follow only the selection.
     let pane_hover = SettingRow::new(PANE_HOVER_DELAY);

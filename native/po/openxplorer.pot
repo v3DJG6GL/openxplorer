@@ -863,7 +863,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/disk_usage.rs
+#: crates/ox-app/src/disk_usage.rs crates/ox-app/src/window/preview_zoom.rs
 msgid "{percent}%"
 msgstr ""
 
@@ -4900,6 +4900,10 @@ msgid "In a folder of a Git repository on this computer, the Details view adds a
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a touchpad pinch, and Ctrl+plus, Ctrl+minus and Ctrl+0 while the preview has the keyboard, zoom a picture or a document's pages and make a text larger or smaller. Off, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
 msgstr ""
 
@@ -5136,6 +5140,10 @@ msgid "With several items selected, the right-click menu and … offer Bulk rena
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Zoom previews with Ctrl+scroll or pinch"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
 msgstr ""
 
@@ -5289,6 +5297,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "zoom preview pane details pane enlarge pinch ctrl scroll wheel touchpad picture pdf document pages text font size larger smaller windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -9695,6 +9707,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/preferences.rs
 msgid "Text size changed for this window, but could not be saved: {error}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "Zoom {percent}"
 msgstr ""
 
 #: crates/ox-app/src/window/progress_window.rs

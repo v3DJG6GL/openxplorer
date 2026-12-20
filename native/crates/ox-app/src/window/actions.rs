@@ -445,6 +445,10 @@ impl BrowserWindow {
         })]);
         let steps = Step::ALL.map(|step| {
             plain_action(WindowAction::TextSize(step), move |window| {
+                // A preview with the keyboard zooms instead (VIEW-078).
+                if window.zoom_preview_with_key(super::preview_zoom::KeyStep::of_text_size(step)) {
+                    return;
+                }
                 let size = step.apply(window.skin().text_size());
                 window.change_text_size(size);
             })

@@ -97,3 +97,15 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
    outdated preview. No transition: it changes at once, also with reduced
    motion. */
 .details .preview-contents.outdated { opacity: 0.45; }
+/* The zoom's level over a preview, in the panes and Quick preview
+   (VIEW-078; window/preview_zoom.rs): a small badge on the chrome's
+   colour, near the preview's bottom edge, for a second after each change.
+   It fades in 150 ms, at once with the desktop's animations off. */
+.preview-zoom-level {
+  background-color: @ox_chrome;
+  color: @ox_text;
+  border: 1px solid @ox_border;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-feature-settings: "tnum";
+}

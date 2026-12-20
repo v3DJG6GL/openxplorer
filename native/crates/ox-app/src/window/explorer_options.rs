@@ -35,6 +35,7 @@ impl BrowserWindow {
         if pane.set_full_preview(preferences.details_full_preview) && pane.mode() == PaneMode::Details {
             self.update_details_pane();
         }
+        self.follow_preview_zoom(preferences.preview_zoom);
         if self
             .details_pane()
             .set_offers_options_menu(preferences.details_pane_options_menu)

@@ -306,8 +306,8 @@ fn the_search_filters_rows_across_every_category() {
     let cases = [
         SearchCase {
             typed: "zoom",
-            categories: &[Category::Appearance],
-            shown: &["Text size"],
+            categories: &[Category::Appearance, Category::FilesAndFolders],
+            shown: &["Text size", "Zoom previews with Ctrl+scroll or pinch"],
         },
         SearchCase {
             typed: "watch live",
