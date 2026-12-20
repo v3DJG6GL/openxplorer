@@ -8,14 +8,17 @@
 //! A column is measured at two widths: the one that shows most of its
 //! rows whole, the median of its texts ([`typical_width`]), and the one
 //! most of its texts fit in, the 95th percentile ([`most_widths`]), so
-//! one very long name does not widen it. In Fit window Name comes first:
-//! the columns after Name get their typical widths, Name grows to its
-//! own 95th percentile, then the others grow to theirs, then to their
-//! widest texts, and Name takes the room left. When the pane is too
-//! narrow for the typical widths, Name gives up its room first, down to
-//! its narrowest, then the other columns shrink by shares of what they
-//! have above their own narrowest, the widest the most, so the list
-//! scrolls sideways only when every column is at its narrowest.
+//! one very long name does not widen it. In Fit window the columns after
+//! Name get their typical widths and Name its typical width, then the
+//! others grow to their 95th percentiles and their widest texts (a
+//! column of paths only to its 95th percentile), and Name takes the room
+//! left: a narrower pane takes the room from Name
+//! first, down to its typical width, before any other column is cut.
+//! When the pane is too narrow for the typical widths, Name gives up its
+//! room first, down to its narrowest, then the other columns shrink by
+//! shares of what they have above their own narrowest, the widest the
+//! most, so the list scrolls sideways only when every column is at its
+//! narrowest.
 //!
 //! [`super::details::DetailsView`] measures the columns and applies the
 //! widths (`details/unresized.rs`); every width here is a GTK fixed
@@ -123,17 +126,21 @@ fn grow_towards(widths: &mut [i64], targets: &[i64], spare: i64) -> i64 {
 
 /// Fit window: the widths of the columns `others`, those after Name,
 /// in a pane `room` pixels wide, where Name, measured as `name`, takes
-/// the room they leave. Name comes first, then most rows of the others:
+/// the room they leave. No column after Name is cut short while Name
+/// has more than its typical width:
 ///
 /// 1. the others get their typical widths and Name its narrowest;
-/// 2. Name grows to its own wanted width, the 95th percentile;
+/// 2. Name grows to its typical width, the median of its names;
 /// 3. the others grow towards their wanted widths;
-/// 4. then towards their widest texts, so a small folder's one long type
-///    shows whole;
-/// 5. Name takes the rest.
+/// 4. then towards their widest texts, so every type and date shows
+///    whole, but for a column of paths ([`shows_paths`]), whose longest
+///    path stays cut short;
+/// 5. Name takes the rest, most of its names first.
 ///
-/// Each step shares out what is left by shares of what each column
-/// lacks. When the pane is too narrow for step 1, the others give up
+/// Read the other way, a pane getting narrower takes the room from Name
+/// first, down to its typical width, then from the others' room beyond
+/// their typical widths. Each step shares out what is left by shares of
+/// what each column lacks. When the pane is too narrow for step 1, the others give up
 /// shares of what they have above their own narrowest, each in
 /// proportion to it, so the widest give the most; when even their
 /// narrowest widths leave Name too little, they keep those and the list
@@ -169,14 +176,32 @@ pub(crate) fn fit_window(others: &[ColumnNeed], name: &ColumnNeed, room: i32) ->
                 .collect(),
         );
     }
-    let name_growth = i64::from((name.wanted - name.narrowest).max(0));
+    let name_growth = i64::from((name.typical - name.narrowest).max(0));
     let mut spare = -deficit - name_growth;
     let mut widths: Vec<i64> = others.iter().map(|need| i64::from(need.typical)).collect();
     let wanted: Vec<i64> = others.iter().map(|need| i64::from(need.wanted)).collect();
     spare = grow_towards(&mut widths, &wanted, spare);
-    let widest: Vec<i64> = others.iter().map(|need| i64::from(need.widest)).collect();
+    let widest: Vec<i64> = others
+        .iter()
+        .map(|need| {
+            if shows_paths(need.column) {
+                i64::from(need.wanted)
+            } else {
+                i64::from(need.widest)
+            }
+        })
+        .collect();
     grow_towards(&mut widths, &widest, spare);
     back(widths)
+}
+
+/// Whether `column` shows the folders items are in (a search's Folder,
+/// the Recycle Bin's Original location): one item deep in a tree has a
+/// path far longer than most, which is no reason to take Name's room, so
+/// Fit window widens such a column only to the width most of its paths
+/// fit in.
+const fn shows_paths(column: SortColumn) -> bool {
+    matches!(column, SortColumn::FolderPath | SortColumn::OriginalLocation)
 }
 
 /// The column of the view that stands for each saved column.
@@ -367,48 +392,97 @@ mod tests {
         assert_eq!(typical_width(Vec::new()), 0);
     }
 
-    /// The owner's Documents folder (2026-12-20): forty folders and
-    /// twenty-five files with long types. Name gets room for most of its
-    /// names before Type grows past the width that shows its folders'
-    /// "File folder"; with more room Type grows towards most of its
-    /// types, then its widest, and Name takes the rest.
+    /// A search's Folder and the Recycle Bin's Original location grow to
+    /// the width most of their paths fit in, not to their longest path,
+    /// before Name takes the rest; Type still grows to its longest type.
     ///
     /// parity: VIEW-076
     #[test]
-    fn name_shows_most_names_before_the_others_grow_past_their_typical_widths() {
+    fn a_column_of_paths_grows_only_to_most_of_its_paths() {
+        let others = [
+            need_at(SortColumn::FolderPath, 200, 320, 900, 100),
+            need_at(SortColumn::Type, 95, 194, 199, 70),
+        ];
+        let name = need_at(SortColumn::Name, 250, 330, 405, 142);
+        let widths = fit_window(&others, &name, 2_000);
+        assert_eq!(widths, [(SortColumn::FolderPath, 320), (SortColumn::Type, 199)]);
+        let others = [need_at(SortColumn::OriginalLocation, 200, 320, 900, 100)];
+        assert_eq!(
+            fit_window(&others, &name, 2_000),
+            [(SortColumn::OriginalLocation, 320)]
+        );
+    }
+
+    /// The owner's home folder narrowed (2026-12-20): Name's names are
+    /// long, its median 250 and most of them 330 wide, while Type shows
+    /// "File folder" at 95 and its longest type at 199. Type is never cut
+    /// while Name has more than its typical width: the room a narrower
+    /// pane takes comes from Name first, down to its median, and only
+    /// then from Type's room beyond "File folder". Size keeps its need.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn name_gives_way_to_its_median_before_another_column_is_cut() {
         let others = [
             need_at(SortColumn::Modified, 128, 128, 128, 124),
             need_at(SortColumn::Type, 95, 194, 199, 70),
-            need_at(SortColumn::Size, 91, 91, 91, 91),
+            need_at(SortColumn::Size, 70, 70, 70, 70),
         ];
-        let name = need_at(SortColumn::Name, 293, 293, 405, 142);
+        let name = need_at(SortColumn::Name, 250, 330, 405, 142);
         let name_width = |widths: &[(SortColumn, i32)], room: i32| {
             room - widths.iter().map(|(_, width)| width).sum::<i32>()
         };
-        // Room for the typical widths and less than Name's own: Type
-        // keeps "File folder"'s width, Name has the rest.
-        let widths = fit_window(&others, &name, 560);
+        // The owner's narrow pane, 632 wide: Name keeps its median and
+        // Type has the rest, all but its longest types whole.
+        let widths = fit_window(&others, &name, 632);
         assert_eq!(
             widths,
             [
                 (SortColumn::Modified, 128),
-                (SortColumn::Type, 95),
-                (SortColumn::Size, 91)
+                (SortColumn::Type, 184),
+                (SortColumn::Size, 70)
             ]
         );
-        assert_eq!(name_width(&widths, 560), 246);
-        // Exactly Name's own width: still nothing for Type.
-        let widths = fit_window(&others, &name, 607);
+        assert_eq!(name_width(&widths, 632), 250);
+        // Exactly room for Name's median and every type.
+        let widths = fit_window(&others, &name, 647);
+        assert_eq!(widths[1], (SortColumn::Type, 199));
+        assert_eq!(name_width(&widths, 647), 250);
+        // 50 less: Type gives up room towards "File folder", Name keeps
+        // its median.
+        let widths = fit_window(&others, &name, 597);
+        assert_eq!(widths[1], (SortColumn::Type, 149));
+        assert_eq!(name_width(&widths, 597), 250);
+        // Room only for the typical widths and Name's median: Type shows
+        // "File folder", Name its median.
+        let widths = fit_window(&others, &name, 543);
         assert_eq!(widths[1], (SortColumn::Type, 95));
-        assert_eq!(name_width(&widths, 607), 293);
-        // 65 more: Type grows towards most of its types, Name stays.
-        let widths = fit_window(&others, &name, 672);
-        assert_eq!(widths[1], (SortColumn::Type, 160));
-        assert_eq!(name_width(&widths, 672), 293);
-        // Room for every type: Type shows its widest, Name the rest.
+        assert_eq!(name_width(&widths, 543), 250);
+        // Less: Name gives way below its median before Type goes below
+        // "File folder".
+        let widths = fit_window(&others, &name, 500);
+        assert_eq!(widths[1], (SortColumn::Type, 95));
+        assert_eq!(name_width(&widths, 500), 207);
+        // A wide pane: Name takes the rest.
         let widths = fit_window(&others, &name, 1_000);
         assert_eq!(widths[1], (SortColumn::Type, 199));
-        assert_eq!(name_width(&widths, 1_000), 582);
+        assert_eq!(name_width(&widths, 1_000), 603);
+        for room in (420..1_000).step_by(7) {
+            let widths = fit_window(&others, &name, room);
+            let cut = widths
+                .iter()
+                .zip(&others)
+                .any(|((_, width), need)| *width < need.widest);
+            assert!(
+                !cut || name_width(&widths, room) <= name.typical,
+                "a column cut while Name has {} in {room}",
+                name_width(&widths, room)
+            );
+            assert!(widths
+                .iter()
+                .zip(&others)
+                .all(|((_, width), need)| *width <= need.widest));
+        }
     }
 
     /// Too narrow for the typical widths, Name gives way first, down to

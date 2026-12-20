@@ -65,6 +65,30 @@ pub(crate) fn listing_key(uri: &str) -> String {
     format!("listing {uri}")
 }
 
+/// What the files of a listing of `uri` wait on: while it is held the
+/// listing hands its folders on as it reads them and keeps its files
+/// until the hold drops, then hands them on just before it ends, as a
+/// large folder's later batches come after the first.
+pub(crate) fn files_key(uri: &str) -> String {
+    format!("files {uri}")
+}
+
+/// The `rows` a listing of `uri` hands on now: all of them, or while
+/// [`files_key`] of `uri` is held only its folders, the files kept in
+/// `later`.
+pub(crate) fn folders_first(
+    uri: &str,
+    rows: Vec<ox_core::entry::Entry>,
+    later: &RefCell<Vec<ox_core::entry::Entry>>,
+) -> Vec<ox_core::entry::Entry> {
+    if !is_held(&files_key(uri)) {
+        return rows;
+    }
+    let (folders, files): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.is_dir);
+    later.borrow_mut().extend(files);
+    folders
+}
+
 /// How many lookups, listings and mounts of `uri` have waited on its hold
 /// since it was held.
 pub(crate) fn waits(uri: &str) -> u32 {

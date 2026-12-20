@@ -33,6 +33,7 @@ use gtk::{gdk, glib};
 use super::{shown_cell_text, DetailsView};
 use crate::folder_view::column_widths;
 use crate::folder_view::item::FileItem;
+use crate::folder_view::shown_name::{shown_name, shows_whole, Extensions};
 use crate::folder_view::sorting::SortColumn;
 
 /// The most items a column is measured against (`fitColumn`): by a fit,
@@ -542,6 +543,7 @@ impl DetailsView {
             layout: self.cell_text_layout(None),
             dates: self.date_style(),
             counts_items: self.counts_items(),
+            extensions: self.extensions(),
             #[expect(clippy::cast_possible_truncation, reason = "a few dozen pixels")]
             name_extras: self.name_cell_extras().ceil() as i32,
         };
@@ -552,10 +554,16 @@ impl DetailsView {
     }
 
     /// How wide `column`'s content is for `item`: its text as the cells
-    /// draw it, and in Name the item check box and the folder arrows' room
-    /// before the icon.
+    /// draw it, in Name the name shown, without the extension of a known
+    /// type while extensions are hidden, and the item check box and the
+    /// folder arrows' room before the icon.
     fn content_width(column: SortColumn, item: &FileItem, measure: &CellMeasure) -> i32 {
-        let text = shown_cell_text(column, item, measure.dates, measure.counts_items);
+        let text = if column == SortColumn::Name {
+            let entry = item.entry();
+            shown_name(&entry.name, shows_whole(entry), measure.extensions).to_owned()
+        } else {
+            shown_cell_text(column, item, measure.dates, measure.counts_items)
+        };
         measure.layout.set_text(&text);
         let text = measure.layout.pixel_size().0;
         match column {
@@ -574,6 +582,8 @@ struct CellMeasure {
     dates: ox_core::format::DateStyle,
     /// Whether folders' Size says how many items they hold.
     counts_items: bool,
+    /// Whether Name shows the extensions of known types.
+    extensions: Extensions,
     /// The room Name's cells keep before the icon.
     name_extras: i32,
 }

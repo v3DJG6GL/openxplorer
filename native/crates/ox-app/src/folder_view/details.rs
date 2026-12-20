@@ -376,9 +376,20 @@ mod imp {
         /// Whether the folder shown has no widths the user gave it, so
         /// its columns get [`Self::unresized`]'s widths.
         pub(super) following: Cell<bool>,
+        /// Whether the folder shown keeps the widths Fit window gives,
+        /// whatever [`Self::unresized`] says, since "Size All Columns to
+        /// Fit Window" ([`ox_core::settings::ColumnWidths::fit_window`]).
+        pub(super) fits_window: Cell<bool>,
+        /// Whether [`Self::fits_window`] is set aside, the folder getting
+        /// [`Self::unresized`]'s widths: while Settings leave out the
+        /// app's own column items, as Pure Windows mode does.
+        pub(super) fit_window_set_aside: Cell<bool>,
         /// The shown columns' measured widths, while they hold for the
         /// items shown ([`super::unresized`]).
         pub(super) needs: RefCell<super::unresized::ColumnNeeds>,
+        /// The widths the shown columns' texts take, measured with
+        /// [`Self::needs`] and kept while only a title changes.
+        pub(super) text_widths: RefCell<Vec<super::unresized::TextWidths>>,
         /// How many times the columns were measured, for tests.
         pub(super) measure_passes: Cell<u32>,
         /// A layout of the columns is waiting for the next idle.
@@ -401,8 +412,15 @@ mod imp {
         pub(super) size_restored: Cell<bool>,
         /// The columns are measured again once the view is laid out next:
         /// folder arrows came or went, which change the padding of Name's
-        /// title only once it is laid out again.
+        /// title only once it is laid out again, or the sort arrow moved
+        /// to another title.
         pub(super) measure_after_layout: Cell<bool>,
+        /// The column the view was sorted by when its titles were last
+        /// measured: only its title keeps room for the sort arrow.
+        pub(super) sorted_column: Cell<Option<crate::folder_view::sorting::SortColumn>>,
+        /// The columns whose titles gained or lost the sort arrow, whose
+        /// needs are measured again once the titles are laid out.
+        pub(super) retitle_after_layout: RefCell<Vec<crate::folder_view::sorting::SortColumn>>,
         /// What the cells share, set by [`super::DetailsView::new`].
         pub(super) cells: OnceCell<super::CellContext>,
         /// The folder's selection model, while the view shows it.
@@ -563,6 +581,11 @@ mod imp {
             if self.measure_after_layout.replace(false) {
                 // Widths measured meanwhile read the title's old padding.
                 self.obj().forget_measured_widths();
+                self.obj().lay_out_unresized_soon();
+            }
+            let retitled = self.retitle_after_layout.take();
+            if !retitled.is_empty() {
+                self.obj().forget_titles(&retitled);
                 self.obj().lay_out_unresized_soon();
             }
             let minimum = self.obj().size_minimum();
@@ -892,6 +915,8 @@ impl DetailsView {
     pub(crate) fn set_date_style(&self, style: DateStyle) {
         if self.cells().dates.replace(style) != style {
             self.redraw_dates();
+            // The dates take another width now.
+            self.measure_again();
         }
     }
 
@@ -904,6 +929,7 @@ impl DetailsView {
         let changed = self.cells().dates_day.replace(today) != today;
         if changed && self.date_style() == DateStyle::Relative {
             self.redraw_dates();
+            self.measure_again();
         }
     }
 
@@ -912,6 +938,11 @@ impl DetailsView {
         for column in [SortColumn::Modified, SortColumn::Created, SortColumn::Deleted] {
             self.redraw_column(column);
         }
+    }
+
+    /// Whether Name shows the extensions of known types.
+    pub(crate) fn extensions(&self) -> crate::folder_view::shown_name::Extensions {
+        self.cells().owners.extensions()
     }
 
     /// Whether folders in the Size column say how many items they hold.
@@ -926,6 +957,8 @@ impl DetailsView {
         if self.counts_items() != counts {
             self.cells().owners.set_counts_items(counts);
             self.redraw_column(SortColumn::Size);
+            // Folders' sizes are written or left out now.
+            self.measure_again();
         }
     }
 
@@ -1051,7 +1084,8 @@ impl DetailsView {
     /// saved a width for it, as in `applyColumnLayout`, or starts at
     /// Windows' width with Fixed; a folder without such widths follows
     /// Settings' "Column widths in folders you haven't resized"
-    /// ([`unresized`]).
+    /// ([`unresized`]), and one that keeps fitting the window follows Fit
+    /// window, whatever Settings say.
     pub(crate) fn apply_column_widths(&self, saved: Option<&ColumnWidths>) {
         // A width change still waiting to be reported belongs to the
         // folder shown before, which reported it when it was left
@@ -1059,7 +1093,11 @@ impl DetailsView {
         self.cancel_resize_report();
         // The floor measured or saved for the folder shown before.
         self.imp().size_floor.set(None);
-        let following = !self.are_users_widths(saved);
+        // A folder that keeps fitting the window has no width of the
+        // user's to keep.
+        let fits_window = saved.is_some_and(|saved| saved.fit_window);
+        self.imp().fits_window.set(fits_window);
+        let following = fits_window || !self.are_users_widths(saved);
         self.imp().following.set(following);
         if following {
             self.lay_out_unresized();
@@ -1304,7 +1342,7 @@ impl DetailsView {
     /// a wider size short, as Windows does.
     fn size_grows_by_itself(&self) -> bool {
         self.follows_unresized_widths()
-            && self.unresized_widths() != UnresizedColumnWidths::Fixed
+            && self.layout_choice() != UnresizedColumnWidths::Fixed
             && self.imp().size_floor.get().is_some()
     }
 
@@ -1587,8 +1625,9 @@ impl DetailsView {
         // The timer has fired; removing it again would be a GLib error.
         self.imp().resize_timer.take();
         // Only the user's width changes get here: the view's own cancel
-        // the report. The folder keeps its widths from now on.
-        self.imp().following.set(false);
+        // the report. The folder keeps its widths from now on, and no
+        // longer fits the window.
+        self.stop_following();
         self.emit_by_name::<()>(COLUMNS_RESIZED, &[]);
     }
 
@@ -1644,13 +1683,19 @@ impl DetailsView {
     /// sorter from now on.
     fn add_sort_carets(&self) {
         self.show_sort_caret();
+        self.imp()
+            .sorted_column
+            .set(self.primary_sort().map(|order| order.column));
         let Some(sorter) = self.column_view().sorter() else {
             return;
         };
         sorter.connect_changed(glib::clone!(
             #[weak(rename_to = view)]
             self,
-            move |_, _| view.show_sort_caret()
+            move |_, _| {
+                view.show_sort_caret();
+                view.measure_again_for_sort();
+            }
         ));
     }
 

@@ -216,6 +216,14 @@ pub struct ColumnWidths {
     /// Width of [`Column::Tags`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<u32>,
+    /// The folder's columns keep the widths Fit window gives a folder
+    /// nobody resized, whatever Settings choose, laid out again whenever
+    /// the window or pane changes width: "Size All Columns to Fit Window"
+    /// sets it and the user's next width change clears it (VIEW-076).
+    /// Stored as `fitWindow` only when set; readers that predate it read
+    /// only the columns' keys, so they ignore it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fit_window: bool,
 }
 
 impl ColumnWidths {
@@ -246,6 +254,16 @@ impl ColumnWidths {
             }
         }
         widths
+    }
+
+    /// The widths read from a `columnWidths` object with its
+    /// [`Self::fit_window`] flag; `None` if it is not an object.
+    pub(super) fn read(value: &Value) -> Option<Self> {
+        let widths = read_column_widths(value)?;
+        Some(Self {
+            fit_window: read_fit_window(value),
+            ..Self::from_values(&widths)
+        })
     }
 
     /// True if no column has a saved width.
@@ -1548,7 +1566,10 @@ impl Preferences {
         let details_pane_width = update
             .details_pane_width
             .map(|width| width.map(|width| bounded_width(width, DETAILS_PANE_WIDTHS)));
-        let column_widths = update.column_widths.as_deref().map(ColumnWidths::from_values);
+        let column_widths = update.column_widths.as_deref().map(|widths| ColumnWidths {
+            fit_window: update.columns_fit_window,
+            ..ColumnWidths::from_values(widths)
+        });
 
         replace_if_some(&mut self.theme, update.theme);
         replace_if_some(&mut self.view, update.view);
@@ -1910,6 +1931,9 @@ pub struct PreferencesUpdate {
     pub details_pane_width: Option<Option<f64>>,
     /// Replaces all column widths; an empty list resets them.
     pub column_widths: Option<Vec<ColumnWidth>>,
+    /// With [`Self::column_widths`]: the columns keep fitting the window
+    /// ([`ColumnWidths::fit_window`]).
+    pub columns_fit_window: bool,
     /// New context menu style.
     pub context_menu: Option<ContextMenu>,
     /// Where the compact menu's strip sits.
@@ -2267,6 +2291,7 @@ impl PreferencesUpdate {
                 }
             }),
             column_widths: values.get("columnWidths").and_then(read_column_widths),
+            columns_fit_window: values.get("columnWidths").is_some_and(read_fit_window),
             context_menu: text("contextMenu").and_then(ContextMenu::from_key),
             strip_position: text("menuStripPosition").and_then(StripPosition::from_key),
             column_header_style: text("columnHeaderStyle").and_then(ColumnHeaderStyle::from_key),
@@ -2603,6 +2628,12 @@ pub(super) fn read_column_widths(value: &Value) -> Option<Vec<ColumnWidth>> {
         Some(ColumnWidth { column, pixels })
     };
     Some(Column::ALL.into_iter().filter_map(numeric_width).collect())
+}
+
+/// Whether a `columnWidths` object keeps fitting the window
+/// ([`ColumnWidths::fit_window`]).
+fn read_fit_window(value: &Value) -> bool {
+    value.get("fitWindow").and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// Rounds `value` half-to-even (Python's `round()`) if it lies in `range`.

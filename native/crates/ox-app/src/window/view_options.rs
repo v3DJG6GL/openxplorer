@@ -332,10 +332,10 @@ impl BrowserWindow {
     }
 
     /// "Size All Columns to Fit Window" in the active pane's details view
-    /// (VIEW-076): the shown columns as wide as most of their texts, Name
-    /// taking the room left, as Fit window lays out a folder nobody
-    /// resized, saved for the folder as a drag is. Only in Details with a
-    /// listing, as "Size All Columns to Fit".
+    /// (VIEW-076): the folder keeps the widths Fit window gives a folder
+    /// nobody resized, laid out again whenever the window or pane changes
+    /// width, until the user changes a width; saved for the folder.
+    /// Only in Details with a listing, as "Size All Columns to Fit".
     fn fit_details_columns_to_window(&self) {
         let pane = self.folder_pane();
         if pane.view() != FolderView::Details || pane.page() != Some(PanePage::Listing) {

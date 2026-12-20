@@ -4,11 +4,13 @@
 //! pane without scrolling sideways and shares it out again as the window
 //! changes size, without measuring again; a width the user changes stops
 //! it for the folder and is saved, while sorting, moving and hiding
-//! columns do not; opening and F5 measure, a change on disk does not;
+//! columns do not; opening, F5 and showing or hiding hidden items
+//! measure, a change on disk does not;
 //! Fixed gives Windows' default widths and Fit contents the width most
 //! texts fit in; "Size All Columns to Fit Window" and Ctrl+Shift+plus on
-//! the number pad share the pane out once and save it; Reset Folders
-//! makes a folder follow again.
+//! the number pad make a folder keep fitting the window, whatever the
+//! setting, until a width is dragged; Reset Folders makes a folder
+//! follow the setting again.
 //!
 //! The drag comes from a real pointer on check.py's private display.
 
@@ -127,6 +129,23 @@ fn saved_widths(test: &TestWindow, uri: &str) -> Option<ox_core::settings::Colum
         .view_for(uri)
         .column_widths
         .filter(|widths| !widths.is_empty())
+}
+
+/// Whether the folder at `uri` is saved as one that keeps fitting the
+/// window ("Size All Columns to Fit Window").
+fn fits_window_saved(test: &TestWindow, uri: &str) -> bool {
+    test.context
+        .settings_data()
+        .preferences
+        .view_for(uri)
+        .column_widths
+        .is_some_and(|widths| widths.fit_window)
+}
+
+/// Gives the columns a pane `room` pixels narrower than now, and waits
+/// until they are laid out in it; the room they got.
+fn narrow_by(test: &TestWindow, details: &DetailsView, room: i32) -> i32 {
+    give_room(test, details, details.column_view().width() - room)
 }
 
 /// By default a folder nobody resized fits the window: each column but
@@ -411,22 +430,26 @@ fn the_fit_window_item_is_the_apps_own_and_has_ctrl_shift_keypad_plus() {
 }
 
 /// In a folder the user resized, Ctrl+Shift+plus on the number pad
-/// shares the pane out as Fit window does, at once, and saves the widths
-/// for the folder, as any width change of the user's; the folder keeps
-/// them.
+/// lays the columns out as Fit window does, at once, and the folder keeps
+/// fitting the window (the owner's decision 28c): a narrower window, too
+/// narrow for the others' typical widths, and a wider one again share the
+/// pane out each time. No pixel width is saved, only that the folder
+/// fits the window, so it still does when opened again, in a new window
+/// too, and the settings file a restart reads holds it.
 ///
 /// parity: VIEW-076
 #[gtk::test]
-fn ctrl_shift_keypad_plus_fits_the_columns_to_the_window_and_saves_them() {
+fn ctrl_shift_keypad_plus_keeps_the_columns_fitting_the_window() {
     let fixture = fixture();
+    std::fs::create_dir(fixture.path("Inner")).expect("a folder in the fixture");
     let (test, details) = open(&fixture);
     wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let first = others(&details);
+    let wide = details.column_view().width();
     test.activate("fit-all-columns", None);
     wait_until("Size All Columns to Fit to be saved", || {
         !details.follows_unresized_widths() && saved_widths(&test, &fixture.uri()).is_some()
     });
-    let name = details.column(SortColumn::Name).expect("a Name column");
-    assert!(!name.expands());
     wait_until("the long name to widen the list", || scrolls_sideways(&details));
 
     press_shortcut(
@@ -436,19 +459,364 @@ fn ctrl_shift_keypad_plus_fits_the_columns_to_the_window_and_saves_them() {
     );
 
     assert!(is_fitted_to_window(&details), "shared out at once");
+    assert!(details.follows_unresized_widths() && details.keeps_fitting_window());
+    assert_eq!(others(&details), first, "as in a folder nobody resized");
     wait_until("the list to fit the pane", || !scrolls_sideways(&details));
-    wait_for(Duration::from_millis(700));
-    assert!(!details.follows_unresized_widths(), "the folder keeps its widths");
-    let saved = saved_widths(&test, &fixture.uri()).expect("widths saved");
-    assert_eq!(saved.name, None, "Name fills the room");
+    wait_until("the folder to be saved as fitting the window", || {
+        fits_window_saved(&test, &fixture.uri())
+    });
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "no pixel width saved");
+
+    // Narrower than the others' typical widths and Name's narrowest: the
+    // others give up room rather than the list scrolling sideways.
+    let name = details.measured_need(SortColumn::Name).expect("Name measured");
+    let typical: i32 = others(&details)
+        .iter()
+        .filter_map(|(column, _)| details.measured_need(*column))
+        .map(|need| need.typical)
+        .sum();
+    let squeezed = give_room(&test, &details, typical + name.narrowest - 40);
+    wait_until("the narrower pane to be shared out again", || {
+        let total: i32 = others(&details).iter().map(|(_, width)| width).sum();
+        total < typical && !scrolls_sideways(&details)
+    });
+    assert!(squeezed < wide);
+    give_room(&test, &details, wide);
+    wait_until("the wider pane to be shared out as at first", || {
+        others(&details) == first && is_fitted_to_window(&details)
+    });
+    assert!(details.keeps_fitting_window());
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "still no pixel width");
+
+    test.window.navigate(&fixture.uri_of("Inner")).expect("Inner");
+    test.wait_for_listing("Inner");
+    test.activate("back", None);
+    test.wait_for_listing("the folder again");
+    wait_until("the folder opened again to fit the window", || {
+        details.keeps_fitting_window() && is_fitted_to_window(&details) && others(&details) == first
+    });
+    let beside = test.open_beside(&fixture.uri());
+    beside.window.set_default_size(1200, 800);
+    let new_details = beside.window.folder_pane().details().clone();
+    wait_until("a new window to fit the window too", || {
+        new_details.keeps_fitting_window() && is_fitted_to_window(&new_details)
+    });
+    let restarted = ox_core::settings::Settings::open(test.settings_directory())
+        .snapshot()
+        .preferences;
+    assert!(
+        restarted
+            .view_for(&fixture.uri())
+            .column_widths
+            .is_some_and(|widths| widths.fit_window && widths.is_empty()),
+        "the settings file a restart reads"
+    );
+}
+
+/// A divider dragged in a folder that keeps fitting the window ends it:
+/// the dragged widths are saved as any, without the flag, and a
+/// narrower window leaves them.
+///
+/// parity: VIEW-076, VIEW-028
+#[gtk::test]
+fn a_dragged_divider_ends_fitting_the_window() {
+    let fixture = fixture();
+    let mut pointer = Pointer::connect();
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    test.activate("fit-columns-to-window", None);
+    wait_until("the folder to be saved as fitting the window", || {
+        fits_window_saved(&test, &fixture.uri())
+    });
     let modified = details
         .column(SortColumn::Modified)
         .expect("a Date modified column");
-    let need = details
+    let before = modified.fixed_width();
+
+    drag_divider(&mut pointer, &details, SortColumn::Modified, 40);
+
+    wait_until("the drag to widen Date modified", || {
+        (modified.fixed_width() - (before + 40)).abs() <= 1
+    });
+    wait_until("the folder to stop fitting the window", || {
+        !details.keeps_fitting_window() && !details.follows_unresized_widths()
+    });
+    wait_until("the dragged widths to be saved without the flag", || {
+        !fits_window_saved(&test, &fixture.uri())
+            && saved_widths(&test, &fixture.uri()).is_some_and(|widths| {
+                widths
+                    .modified
+                    .is_some_and(|width| (i64::from(width) - i64::from(before + 40)).abs() <= 1)
+            })
+    });
+    let dragged = modified.fixed_width();
+    narrow_by(&test, &details, 300);
+    assert_eq!(modified.fixed_width(), dragged, "the user's width stays");
+    pointer.move_to(720, 500);
+}
+
+/// "Size All Columns to Fit Window" keeps a folder fitting the window
+/// whatever Settings choose for folders nobody resized: with Fixed and
+/// with Fit contents, a narrower pane is shared out again as Fit window
+/// does, and sorting by Extension, whose title is wider than its texts,
+/// gives its title room for the sort arrow. Reset Folders ends it: the
+/// folder gets the setting's widths again.
+///
+/// parity: VIEW-076, VIEW-020
+#[gtk::test]
+fn the_command_keeps_fitting_the_window_under_any_setting_until_reset_folders() {
+    let fixture = fixture();
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let wide = details.column_view().width();
+    let extension = details
+        .column(SortColumn::Extension)
+        .expect("an Extension column");
+    let extension_title = || {
+        column_widths::clamped_fixed_width(SortColumn::Extension, details.title_width(SortColumn::Extension))
+    };
+    let sort = |column| {
+        details.sort_by(crate::folder_view::sorting::SortOrder {
+            column,
+            direction: crate::folder_view::sorting::SortDirection::Ascending,
+        });
+    };
+    for widths in [UnresizedColumnWidths::Fixed, UnresizedColumnWidths::FitContents] {
+        choose(&test, widths);
+        // Settings and Reset Folders show the chosen columns again.
+        let mut chosen = details.chosen_columns();
+        chosen.push(SortColumn::Extension);
+        details.show_chosen_columns(chosen);
+        wait_until("the setting's widths", || {
+            extension.is_visible() && !is_fitted_to_window(&details)
+        });
+
+        test.activate("fit-columns-to-window", None);
+        assert!(is_fitted_to_window(&details), "{widths:?}: fitted at once");
+        wait_until("the folder to be saved as fitting the window", || {
+            fits_window_saved(&test, &fixture.uri())
+        });
+        let unsorted = extension_title();
+        sort(SortColumn::Extension);
+        wait_until("Extension's title to keep room for its arrow", || {
+            extension_title() > unsorted && extension.fixed_width() == extension_title()
+        });
+        sort(SortColumn::Name);
+        // Narrower: the window leaves Extension out, as narrow windows do.
+        narrow_by(&test, &details, 300);
+        wait_until("the narrower pane to be shared out again", || {
+            is_fitted_to_window(&details) && !scrolls_sideways(&details)
+        });
+        give_room(&test, &details, wide);
+        assert!(details.keeps_fitting_window(), "{widths:?}");
+
+        test.context
+            .reset_folder_views(|result| result.expect("Reset Folders saves"));
+        wait_until("the folder to follow the setting again", || {
+            !details.keeps_fitting_window() && details.follows_unresized_widths()
+        });
+        wait_until("the setting's widths again", || !is_fitted_to_window(&details));
+        assert!(!fits_window_saved(&test, &fixture.uri()), "{widths:?}");
+    }
+}
+
+/// Pure Windows mode sets aside what "Size All Columns to Fit Window"
+/// keeps, as Windows has no such command: the folder gets Fixed, the
+/// mode's widths for folders nobody resized, and a narrower window
+/// leaves them as they are. The flag stays saved, so turning the mode
+/// off again makes the folder fit the window, and refit, again.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn pure_windows_mode_sets_fitting_the_window_aside_until_turned_off() {
+    let fixture = fixture();
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let first = others(&details);
+    let wide = details.column_view().width();
+    test.activate("fit-columns-to-window", None);
+    wait_until("the folder to be saved as fitting the window", || {
+        fits_window_saved(&test, &fixture.uri())
+    });
+    // The command's save comes first, so the settings the window follows
+    // are the ones changed here.
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_on(&preferences));
+    let name = details.column(SortColumn::Name).expect("a Name column");
+    wait_until("Fixed's widths, Name at Windows' width", || {
+        details.unresized_widths() == UnresizedColumnWidths::Fixed && !name.expands()
+    });
+    let fixed = others(&details);
+    let name_width = name.fixed_width();
+    narrow_by(&test, &details, 300);
+    wait_for_frames(&test.window, 3);
+    assert_eq!(others(&details), fixed, "a narrower window refits nothing");
+    assert_eq!(name.fixed_width(), name_width);
+    assert!(!name.expands());
+    assert!(
+        details.keeps_fitting_window(),
+        "the flag is set aside, not cleared"
+    );
+    assert!(fits_window_saved(&test, &fixture.uri()), "and stays saved");
+    give_room(&test, &details, wide);
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_off(&preferences));
+    wait_until("the folder to fit the window again", || {
+        is_fitted_to_window(&details) && others(&details) == first && !scrolls_sideways(&details)
+    });
+    narrow_by(&test, &details, 300);
+    wait_until("the narrower pane to be shared out again", || {
+        is_fitted_to_window(&details) && !scrolls_sideways(&details)
+    });
+    give_room(&test, &details, wide);
+    wait_until("the first layout again", || others(&details) == first);
+    assert!(details.keeps_fitting_window());
+}
+
+/// In Pure Windows mode "Size All Columns to Fit Window" is no command:
+/// the action is off, so neither its menu item nor a key the user gave it
+/// runs it, and a folder whose widths the user dragged keeps them.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn the_fit_window_command_is_off_in_pure_windows_mode() {
+    let fixture = fixture();
+    let mut pointer = Pointer::connect();
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let kind = details.column(SortColumn::Type).expect("a Type column");
+    let before = kind.fixed_width();
+    drag_divider(&mut pointer, &details, SortColumn::Type, 60);
+    wait_until("Type's dragged width to be saved", || {
+        saved_widths(&test, &fixture.uri())
+            .and_then(|widths| widths.file_type)
+            .is_some_and(|width| i64::from(width) > i64::from(before) + 30)
+    });
+    let saved_type = || saved_widths(&test, &fixture.uri()).and_then(|widths| widths.file_type);
+    let dragged_and_saved = saved_type();
+    pointer.move_to(720, 500);
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    let action = WindowAction::FitColumnsToWindow.name();
+    assert!(test.window.is_action_enabled(action));
+
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_on(&preferences));
+    assert!(!test.window.is_action_enabled(action), "off in Pure Windows mode");
+    let dragged = kind.fixed_width();
+    let _ = WidgetExt::activate_action(&test.window, &format!("win.{action}"), None);
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert_eq!(kind.fixed_width(), dragged, "the dragged width stays");
+    assert!(!details.follows_unresized_widths() && !details.keeps_fitting_window());
+    assert!(!fits_window_saved(&test, &fixture.uri()));
+    assert_eq!(saved_type(), dragged_and_saved, "and stays saved");
+
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_off(&preferences));
+    assert!(
+        test.window.is_action_enabled(action),
+        "on again with the app's own items"
+    );
+}
+
+/// Dates written another way take another width: a folder that follows
+/// Fit window measures Date modified again and lays its columns out for
+/// the new dates.
+///
+/// parity: VIEW-076, VIEW-004
+#[gtk::test]
+fn another_date_style_measures_the_dates_again() {
+    use ox_core::format::DateStyle;
+
+    let fixture = fixture();
+    let (_test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let before = details
         .measured_need(SortColumn::Modified)
         .expect("Date modified measured");
+    let other = if details.date_style() == DateStyle::Relative {
+        DateStyle::Absolute
+    } else {
+        DateStyle::Relative
+    };
+
+    details.set_date_style(other);
+
+    wait_until("Date modified to be measured for the new dates", || {
+        details
+            .measured_need(SortColumn::Modified)
+            .is_some_and(|need| need.wanted != before.wanted)
+            && is_fitted_to_window(&details)
+    });
+    let modified = details
+        .column(SortColumn::Modified)
+        .expect("a Date modified column");
+    let need = details.measured_need(SortColumn::Modified).expect("measured");
     assert!((need.typical..=need.widest).contains(&modified.fixed_width()));
-    assert!(saved.modified.is_some());
+    assert!(details.follows_unresized_widths());
+}
+
+/// The column titles switched between the app's own style and Windows':
+/// the sorted title, whose arrow the app's titles draw after the label
+/// and Windows' above it, is measured again, so Extension, sorted by,
+/// loses the arrow's room with Windows' titles and gets it back.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn switching_title_styles_measures_the_sorted_title_again() {
+    let fixture = fixture();
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    // Extension among the shared columns, so a settings change keeps it.
+    let mut options = test.context.settings_data().preferences.view_options;
+    options.details_columns.push("extension".to_owned());
+    test.change_preferences(&PreferencesUpdate {
+        view_options: Some(options),
+        ..PreferencesUpdate::default()
+    });
+    let extension = details
+        .column(SortColumn::Extension)
+        .expect("an Extension column");
+    let title = || {
+        column_widths::clamped_fixed_width(SortColumn::Extension, details.title_width(SortColumn::Extension))
+    };
+    wait_until("Extension to be shown and measured", || {
+        extension.is_visible() && details.measured_need(SortColumn::Extension).is_some()
+    });
+    let unsorted = title();
+    details.sort_by(crate::folder_view::sorting::SortOrder {
+        column: SortColumn::Extension,
+        direction: crate::folder_view::sorting::SortDirection::Ascending,
+    });
+    wait_until("Extension to keep room for its arrow", || {
+        title() > unsorted && extension.fixed_width() == title()
+    });
+    let with_arrow = title();
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+
+    let style = |style| {
+        test.change_preferences(&PreferencesUpdate {
+            column_header_style: Some(style),
+            ..PreferencesUpdate::default()
+        });
+    };
+    style(ox_core::settings::ColumnHeaderStyle::Windows);
+    wait_until("Extension to give the arrow's room back", || {
+        title() < with_arrow && extension.fixed_width() == title()
+    });
+    style(ox_core::settings::ColumnHeaderStyle::OpenXplorer);
+    wait_until("Extension to get the arrow's room again", || {
+        title() == with_arrow && extension.fixed_width() == with_arrow
+    });
+    assert!(details.follows_unresized_widths());
 }
 
 /// Reset Folders makes a folder the user resized follow the setting
@@ -637,6 +1005,53 @@ fn search_results_are_measured_once_found() {
     );
 }
 
+/// A search whose results are all in one short folder but one, deep in
+/// a tree: the Folder column grows to the width most of the folders
+/// found fit in, not to that one long path, which stays cut short, and
+/// Name takes the rest.
+///
+/// parity: VIEW-076, SRCH-001
+#[gtk::test]
+fn one_long_path_among_search_results_does_not_take_names_room() {
+    let fixture = Fixture::empty();
+    std::fs::create_dir(fixture.path("Letters")).expect("a folder in the fixture");
+    for number in 0..18 {
+        std::fs::write(
+            fixture.path("Letters").join(format!("notes {number:02}.txt")),
+            b"x",
+        )
+        .expect("a file");
+    }
+    let deep = "Archive/An unusually long folder name for the example association/\
+                Minutes of the meetings of the fictional garden project/Drafts kept for later";
+    std::fs::create_dir_all(fixture.path(deep)).expect("folders in the fixture");
+    std::fs::write(fixture.path(deep).join("notes deep.txt"), b"x").expect("a file");
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1600, 800);
+    let details = test.window.folder_pane().details().clone();
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+
+    test.search_for("notes");
+    wait_until("the results", || test.names().len() == 19);
+    wait_until("the Folder column to be measured and laid out", || {
+        details.measured_need(SortColumn::FolderPath).is_some() && is_fitted_to_window(&details)
+    });
+    let need = details.measured_need(SortColumn::FolderPath).expect("measured");
+    let folder = details.column(SortColumn::FolderPath).expect("a Folder column");
+    assert!(
+        need.wanted < need.widest,
+        "the long path is far wider than the others: {} against {}",
+        need.wanted,
+        need.widest
+    );
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert_eq!(folder.fixed_width(), need.wanted, "as wide as most paths");
+    let name = details.column(SortColumn::Name).expect("a Name column");
+    assert!(name.expands(), "Name takes the rest");
+    assert!(!scrolls_sideways(&details));
+}
+
 /// At 200% text a folder that follows Fit window is measured again for
 /// the larger text. The columns squeeze into the pane, each between its
 /// narrowest and its widest text, Name at least its narrowest, without
@@ -737,8 +1152,8 @@ impl Drop for TextSizeBack {
 }
 
 /// "Size All Columns to Fit Window" in a pane too narrow for Name's
-/// narrowest leaves Name filling the room, with no width of its own
-/// saved, so a wider window gives Name the room and leaves no gap.
+/// narrowest leaves Name filling the room, with no width saved, so a
+/// wider window gives Name the room and leaves no gap.
 ///
 /// parity: VIEW-076
 #[gtk::test]
@@ -755,12 +1170,10 @@ fn fit_window_in_a_narrow_pane_leaves_name_filling_once_wider() {
 
     test.activate("fit-columns-to-window", None);
     let name = details.column(SortColumn::Name).expect("a Name column");
-    assert!(name.expands(), "Name fills the room");
-    wait_until("the widths to be saved", || {
-        !details.follows_unresized_widths() && saved_widths(&test, &fixture.uri()).is_some()
+    wait_until("the folder to be saved as fitting the window", || {
+        fits_window_saved(&test, &fixture.uri())
     });
-    let saved = saved_widths(&test, &fixture.uri()).expect("widths saved");
-    assert_eq!(saved.name, None, "Name has no width of its own");
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "no width saved");
 
     test.window.set_default_size(1200, 800);
     let view = details.column_view().clone();
@@ -887,17 +1300,18 @@ fn give_room(test: &TestWindow, details: &DetailsView, room: i32) -> i32 {
     details.column_view().width()
 }
 
-/// In a folder shaped like the owner's Documents, sorted by size, Name
-/// gets room for most of its names before Type grows past the width
-/// that shows its folders' "File folder"; Type grows towards its long
-/// types only with room left after that, and never past its widest
-/// type and padding; Size is as wide as its widest size or its title
-/// needs, without room to spare before its figures, so no wide gap
-/// stands between Type's texts and the sizes.
+/// In a folder shaped like the owner's Documents, sorted by size, no
+/// column after Name is cut while Name has more than its typical width,
+/// the median of its names: a pane with room for that and every type
+/// shows Type at its widest type and padding, no wider; a narrower one
+/// takes the room from Name first, down to its median, then from Type.
+/// Size is as wide as its widest size or its title needs, without room
+/// to spare before its figures, so no wide gap stands between Type's
+/// texts and the sizes.
 ///
 /// parity: VIEW-076
 #[gtk::test]
-fn name_gets_most_of_its_names_before_type_grows_in_a_documents_folder() {
+fn the_others_show_their_texts_before_name_grows_past_its_median_in_a_documents_folder() {
     let fixture = documents_fixture();
     let (test, details) = open(&fixture);
     details.sort_by(crate::folder_view::sorting::SortOrder {
@@ -912,72 +1326,22 @@ fn name_gets_most_of_its_names_before_type_grows_in_a_documents_folder() {
         need(SortColumn::Type),
         need(SortColumn::Size),
     );
-    let folder_type = column_widths::fixed_width(
-        SortColumn::Type,
-        Some(column_widths::fitted_width(
-            SortColumn::Type,
-            f64::from(
-                details
-                    .column_view()
-                    .create_pango_layout(Some("File folder"))
-                    .pixel_size()
-                    .0,
-            ),
-        )),
-    );
     assert!(
-        kind.typical <= folder_type.max(kind.narrowest),
-        "Type's typical width shows \"File folder\": {kind:?}, {folder_type}"
-    );
-    assert!(
-        kind.typical < kind.wanted,
+        kind.typical < kind.widest,
         "the long types are a minority: {kind:?}"
     );
-    let typical = modified.typical + kind.typical + size.typical;
+    let full = modified.widest + kind.widest + size.widest;
     let width_of = |column| details.column(column).expect("a column").fixed_width();
     let name_width = |room: i32| {
         room - width_of(SortColumn::Modified) - width_of(SortColumn::Type) - width_of(SortColumn::Size)
     };
 
-    // Room for the typical widths and Name's own, and about half of
-    // what Type lacks for most of its types.
-    let room = give_room(
-        &test,
-        &details,
-        typical + name.wanted + (kind.wanted - kind.typical) / 2,
-    );
-    assert!(
-        (typical + name.wanted + 10..typical + name.wanted + kind.wanted - kind.typical).contains(&room),
-        "a pane of {room}"
-    );
-    wait_until("the columns to share the pane out again", || {
-        width_of(SortColumn::Type) > kind.typical
-    });
-    assert!(!scrolls_sideways(&details));
-    assert_eq!(name_width(room), name.wanted, "Name shows most names");
-    assert!(
-        width_of(SortColumn::Type) < kind.wanted,
-        "Type grows only with the room left"
-    );
-
-    // Less room than Name wants: Type keeps its typical width.
-    let room = give_room(&test, &details, typical + name.wanted - 40);
-    assert!(
-        (typical + name.narrowest..typical + name.wanted).contains(&room),
-        "a pane of {room}"
-    );
-    wait_until("Type at its typical width", || {
-        width_of(SortColumn::Type) == kind.typical
-    });
-    assert_eq!(name_width(room), room - typical);
-
-    // Room for everything: Type stops at its widest type and padding,
-    // Size at its widest size or its title.
-    let lacking =
-        (modified.widest - modified.typical) + (kind.widest - kind.typical) + (size.widest - size.typical);
-    let room = give_room(&test, &details, typical + name.wanted + lacking + 50);
-    assert!(room >= typical + name.wanted + lacking, "a pane of {room}");
+    // Room for Name's median and every type: Type shows its widest.
+    let room = give_room(&test, &details, full + name.typical + 40);
+    assert!(room >= full + name.typical, "a pane of {room}");
     wait_until("Type at its widest", || width_of(SortColumn::Type) == kind.widest);
+    assert!(!scrolls_sideways(&details));
+    assert!(name_width(room) >= name.typical, "Name has the rest");
     let widest_type = details.widest_content(SortColumn::Type);
     assert!(
         f64::from(width_of(SortColumn::Type)) <= widest_type + f64::from(column_widths::SIZE_CELL_ROOM),
@@ -991,9 +1355,155 @@ fn name_gets_most_of_its_names_before_type_grows_in_a_documents_folder() {
     assert_eq!(
         width_of(SortColumn::Size),
         size_needs,
-        "Size holds its widest size or its title"
+        "Size holds its widest size or its sorted title"
     );
-    assert!(width_of(SortColumn::Size) <= widest_size + column_widths::SIZE_CELL_ROOM);
+
+    // 30 pixels less than that: Name keeps its median, Type gives way.
+    let room = give_room(&test, &details, full + name.typical - 30);
+    assert!(
+        (modified.typical + kind.typical + size.typical + name.typical..full + name.typical).contains(&room),
+        "a pane of {room}"
+    );
+    wait_until("Type to give way", || width_of(SortColumn::Type) < kind.widest);
+    assert_eq!(name_width(room), name.typical, "Name at its median");
+}
+
+/// A home folder shaped like the owner's (2026-12-20): ninety-six
+/// items, forty folders and fifty-six hidden files with long names, a
+/// few of them far longer than the median,
+/// Text Documents, Compressed (zipped) Folders and others, sizes up to
+/// 376 KB, beside the Details pane.
+fn long_names_home_fixture() -> Fixture {
+    let fixture = Fixture::empty();
+    for number in 0..40 {
+        std::fs::create_dir(fixture.path(&format!("Folder {number:02}"))).expect("fixture folder");
+    }
+    let extensions = [".txt", ".zip", ".json", ".md", ".bak", ".pdf", ".log"];
+    for number in 0..55_usize {
+        let extension = extensions[number % extensions.len()];
+        // Ten of them far longer than the median name.
+        let name = if number % 5 == 0 {
+            format!(".settings-of-the-example-workstation-kept-for-the-fictional-club-{number:02}{extension}")
+        } else {
+            format!(".settings-of-the-example-host-{number:02}{extension}")
+        };
+        std::fs::write(fixture.path(&name), "x\n".repeat(number * 6_900 % 376_000 / 2))
+            .expect("fixture file");
+    }
+    std::fs::write(
+        fixture.path("router-wpa3-roaming-research-notes.md"),
+        "x\n".repeat(188_000),
+    )
+    .expect("fixture file");
+    fixture
+}
+
+/// The owner's home folder narrowed in steps beside the Details pane:
+/// at every width no column after Name is cut, nor wider than its texts
+/// need, while Name has more than its median; Size is never wider than
+/// its widest size or its title, which keeps no room for a sort arrow
+/// while another column is sorted. Widening again gives the first
+/// layout back, the folder still follows the setting, and nothing is
+/// saved.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn a_narrower_window_takes_the_room_from_name_first() {
+    let fixture = long_names_home_fixture();
+    let shown = PreferencesUpdate {
+        show_hidden: Some(true),
+        ..PreferencesUpdate::default()
+    };
+    let test = TestWindow::open_with_skin_and_preferences(
+        &fixture.uri(),
+        &crate::test_support::harness::skin(),
+        &shown,
+    );
+    test.window.set_default_size(1200, 800);
+    test.open_details_pane();
+    let details = test.window.folder_pane().details().clone();
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    assert_eq!(test.names().len(), 96);
+    let need = |column| details.measured_need(column).expect("measured");
+    let name = need(SortColumn::Name);
+    let kind = need(SortColumn::Type);
+    let size = need(SortColumn::Size);
+    #[expect(clippy::cast_possible_truncation, reason = "a text's width")]
+    let widest_size = details.widest_content(SortColumn::Size) as i32;
+    assert_eq!(
+        size.narrowest,
+        column_widths::measured_size_width(widest_size).max(details.title_width(SortColumn::Size)),
+        "Size as wide as its widest size or its title, no arrow room"
+    );
+    assert!(kind.typical < kind.widest, "{kind:?}");
+    assert!(name.typical < name.wanted, "a few names far longer: {name:?}");
+    let first = others(&details);
+    let start = details.column_view().width();
+    let full: i32 = first.iter().map(|(column, _)| need(*column).widest).sum();
+    // The others' needs in the order the view shares the room out in.
+    let other_needs: Vec<_> = SortColumn::ALL
+        .into_iter()
+        .filter(|column| first.iter().any(|(shown, _)| shown == column))
+        .map(need)
+        .collect();
+
+    // From room for Name's longer names and every text down to less
+    // than the others' typical widths and Name's median.
+    for step in 0..=10 {
+        let room = give_room(&test, &details, full + name.wanted + 20 - 30 * step);
+        let mut expected = crate::folder_view::unresized_widths::fit_window(&other_needs, &name, room);
+        expected.sort_by_key(|(column, _)| first.iter().position(|(shown, _)| shown == column));
+        wait_until(&format!("the columns to be laid out in {room}"), || {
+            others(&details) == expected
+        });
+        let widths = others(&details);
+        let name_width = room - widths.iter().map(|(_, width)| width).sum::<i32>();
+        for (column, width) in &widths {
+            let need = need(*column);
+            assert!(
+                *width <= need.widest,
+                "{column:?} {width} wider than its texts need in {room}: {need:?}"
+            );
+            if *width < need.widest {
+                assert!(
+                    name_width <= name.typical,
+                    "{column:?} cut at {width} while Name has {name_width} in {room}, its median {}",
+                    name.typical
+                );
+            }
+        }
+        assert_eq!(
+            details.column(SortColumn::Size).expect("Size").fixed_width(),
+            size.narrowest,
+            "Size keeps its need in {room}"
+        );
+    }
+
+    give_room(&test, &details, start);
+    wait_until("the first layout to come back", || others(&details) == first);
+    assert!(details.follows_unresized_widths());
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "nothing saved");
+
+    // Sorted by Size, its title shows the sort arrow and keeps room for
+    // it; sorted by Name again, it gives the room back.
+    let unsorted_title = details.title_width(SortColumn::Size);
+    let size_column = details.column(SortColumn::Size).expect("a Size column");
+    let sort = |column| {
+        details.sort_by(crate::folder_view::sorting::SortOrder {
+            column,
+            direction: crate::folder_view::sorting::SortDirection::Ascending,
+        });
+    };
+    sort(SortColumn::Size);
+    wait_until("Size to keep room for its sort arrow", || {
+        details.title_width(SortColumn::Size) > unsorted_title
+            && size_column.fixed_width() >= details.title_width(SortColumn::Size)
+    });
+    sort(SortColumn::Name);
+    wait_until("Size to give the room back", || {
+        size_column.fixed_width() == size.narrowest
+    });
+    assert!(details.follows_unresized_widths());
 }
 
 /// While folders show arrows, Name's title is 10 pixels wider (its
@@ -1076,8 +1586,8 @@ fn name_keeps_the_room_its_title_needs_with_folder_arrows() {
 
 /// A folder of small files: Size is as wide as its widest size or its
 /// title needs, not as a 9.5 GB size, in Fit window and after Size All
-/// Columns to Fit Window, which saves it, also once the folder is opened
-/// again. A larger file that comes later widens it, Name giving up the
+/// Columns to Fit Window, which keeps the folder fitting the window, also
+/// once the folder is opened again and measured again. A larger file that comes later widens it, Name giving up the
 /// room, without measuring the folder or saving a width.
 ///
 /// parity: VIEW-076
@@ -1131,8 +1641,8 @@ fn size_is_as_wide_as_its_sizes_and_widens_for_a_larger_one() {
         is_fitted_to_window(&details) && size.fixed_width() < needed
     });
     test.activate("fit-columns-to-window", None);
-    wait_until("the widths to be saved", || {
-        !details.follows_unresized_widths() && saved_widths(&test, &fixture.uri()).is_some()
+    wait_until("the folder to be saved as fitting the window", || {
+        fits_window_saved(&test, &fixture.uri())
     });
     let fitted = size.fixed_width();
     assert!(fitted < details.size_narrowest(), "no room for a 9.5 GB size");
@@ -1143,14 +1653,19 @@ fn size_is_as_wide_as_its_sizes_and_widens_for_a_larger_one() {
     test.wait_for_listing("the folder again");
     wait_for(Duration::from_millis(700));
     wait_for_frames(&test.window, 3);
-    assert!(!details.follows_unresized_widths());
-    assert_eq!(size.fixed_width(), fitted, "the saved Size is kept");
+    assert!(details.follows_unresized_widths() && details.keeps_fitting_window());
+    assert_eq!(
+        size.fixed_width(),
+        fitted,
+        "Size measured again as wide as its sizes"
+    );
 }
 
 /// A size shown far down a folder of more than 2,000 items, past the
 /// items the columns are measured against, widens Size in Fit window,
-/// and stays whole when the columns are measured again: after F5 and
-/// after a text-size change.
+/// and stays whole when the columns are measured again: after a sort by
+/// Size, whose title alone is measured again, after F5 and after a
+/// text-size change.
 ///
 /// parity: VIEW-076
 #[gtk::test]
@@ -1187,6 +1702,40 @@ fn a_size_shown_past_the_measured_items_stays_whole_when_measured_again() {
         size.fixed_width() >= needed()
     });
 
+    // Sorted by Size, its title is measured again for the sort arrow,
+    // with the rows shown far from the large file: the floor it raised
+    // stays.
+    details
+        .column_view()
+        .scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
+    wait_for_frames(&test.window, 3);
+    let sort = |column| {
+        details.sort_by(crate::folder_view::sorting::SortOrder {
+            column,
+            direction: crate::folder_view::sorting::SortDirection::Ascending,
+        });
+    };
+    sort(SortColumn::Size);
+    wait_until("Size's title to be measured with its arrow", || {
+        details
+            .measured_need(SortColumn::Size)
+            .is_some_and(|need| need.narrowest >= details.title_width(SortColumn::Size))
+    });
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert!(
+        size.fixed_width() >= needed(),
+        "sorting by Size keeps the large size whole: {} for {}",
+        size.fixed_width(),
+        needed()
+    );
+    sort(SortColumn::Name);
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert!(size.fixed_width() >= needed(), "and sorting by Name again");
+
+    scroll_to_end();
+    wait_for_frames(&test.window, 3);
     test.activate("refresh", None);
     test.wait_for_listing("the refresh");
     wait_for(Duration::from_millis(800));
@@ -1264,7 +1813,7 @@ fn a_saved_narrow_size_widens_for_a_larger_font_when_opened_again() {
     let inner = fixture.uri_of("Inner");
     let (test, details) = open(&fixture);
     wait_until("the columns to fit the window", || is_fitted_to_window(&details));
-    test.activate("fit-columns-to-window", None);
+    test.activate("fit-all-columns", None);
     wait_until("the widths to be saved", || {
         saved_widths(&test, &fixture.uri()).is_some_and(|widths| widths.size.is_some())
     });
@@ -1321,4 +1870,342 @@ impl Drop for LargerFont {
             gtk::style_context_remove_provider_for_display(&display, &self.0);
         }
     }
+}
+
+/// A folder shaped like the owner's home (2026-12-20): twenty-five
+/// folders with short names, then twenty hidden files, most of them Text
+/// Documents, with a JSON Document, a Backup File, Manual Pages and an
+/// XAUTHORITY File among them, and sizes up to 263 KB.
+fn home_fixture() -> Fixture {
+    let fixture = Fixture::empty();
+    let folders = [
+        "Applications",
+        "bin",
+        "Calibre Library",
+        "Camera",
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Games",
+        "go",
+        "Mail",
+        "Music",
+        "notes",
+        "Pictures",
+        "projects",
+        "Public",
+        "scratch",
+        "snap",
+        "src",
+        "Sync",
+        "Templates",
+        "tmp",
+        "Videos",
+        "vms",
+        "work",
+        "worksheets",
+    ];
+    for folder in folders {
+        std::fs::create_dir(fixture.path(folder)).expect("fixture folder");
+    }
+    let files: [(&str, usize); 20] = [
+        (".bash_history", 12_000),
+        (".bash_logout", 220),
+        (".bashrc", 3_800),
+        (".example.1", 500),
+        (".flutter", 100),
+        (".gitconfig", 300),
+        (".lesshst", 20),
+        (".notes.txt", 2_000),
+        (".npmrc", 50),
+        (".profile", 800),
+        (".selected_editor", 70),
+        (".settings.json", 1_000),
+        (".viminfo.bak", 9_000),
+        (".wget-hsts", 200),
+        (".Xauthority", 0),
+        (".zcompdump", 50_000),
+        (".zcompdump-examplehost-LAPTOP-5.9.2", 52_000),
+        (".zcompdump-examplehost-LAPTOP-5.9.2.zwc", 120_000),
+        (".zsh_history", 263_000),
+        (".zshrc", 4_000),
+    ];
+    for (name, size) in files {
+        std::fs::write(fixture.path(name), "x\n".repeat(size / 2)).expect("fixture file");
+    }
+    fixture
+}
+
+/// Whether the columns of `details` show the home folder's files as
+/// Fit window should once they are measured: Type has room for its
+/// longest types, "Text Document" and "JSON Document", whole; Size is
+/// as narrow as its sizes and its title allow; Name fills the rest.
+fn shows_the_files_types_whole(details: &DetailsView) -> bool {
+    let fitted = |column: SortColumn, text: &str| {
+        column_widths::fitted_fixed_width(
+            column,
+            f64::from(details.cell_text_layout(Some(text)).pixel_size().0),
+        )
+    };
+    let width_of = |column| details.column(column).expect("a column").fixed_width();
+    let size_fits = details
+        .measured_need(SortColumn::Size)
+        .is_some_and(|need| width_of(SortColumn::Size) == need.narrowest);
+    width_of(SortColumn::Type) >= fitted(SortColumn::Type, "Text Document")
+        && width_of(SortColumn::Type) >= fitted(SortColumn::Type, "JSON Document")
+        && size_fits
+        && is_fitted_to_window(details)
+}
+
+/// Showing hidden items in the owner's home folder (Ctrl+H) shows its
+/// hidden files after the folders the columns were measured for: Fit
+/// window measures them again, so Type shows "Text Document" whole
+/// rather than keeping "File folder"'s width while Name has hundreds of
+/// pixels to spare, and Size widens for a large hidden disk image.
+/// Hiding them measures again too, once the rows show the folders again:
+/// Type and Size narrow back. The folder still follows the setting and
+/// nothing is saved for it.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn showing_hidden_items_measures_the_columns_again() {
+    let fixture = home_fixture();
+    // "8,789,063 KB", wider than Size's narrowest.
+    let image = std::fs::File::create(fixture.path(".disk-image.img")).expect("a fixture file");
+    image.set_len(9_000_000_000).expect("a sparse fixture file");
+    drop(image);
+    let hidden_off = PreferencesUpdate {
+        show_hidden: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    let test = TestWindow::open_with_skin_and_preferences(
+        &fixture.uri(),
+        &crate::test_support::harness::skin(),
+        &hidden_off,
+    );
+    test.window.set_default_size(1660, 1000);
+    test.open_details_pane();
+    let details = test.window.folder_pane().details().clone();
+    wait_until("the folders' columns to fit the window", || {
+        is_fitted_to_window(&details)
+    });
+    let kind = details.column(SortColumn::Type).expect("a Type column");
+    let size = details.column(SortColumn::Size).expect("a Size column");
+    let folders_only = details.measured_need(SortColumn::Type).expect("Type measured");
+    assert_eq!(folders_only.typical, folders_only.widest, "only \"File folder\"");
+    assert_eq!(kind.fixed_width(), folders_only.widest);
+    let folders_size = size.fixed_width();
+
+    test.activate("hidden", None);
+    wait_until("the hidden files to be shown", || test.names().len() == 46);
+    wait_until("Type to show the files' types whole", || {
+        shows_the_files_types_whole(&details)
+    });
+    assert!(kind.fixed_width() > folders_only.widest);
+    let image_size = ox_core::format::column_size_text(Some(9_000_000_000));
+    let image_width =
+        column_widths::measured_size_width(details.cell_text_layout(Some(&image_size)).pixel_size().0);
+    assert!(
+        image_width > folders_size,
+        "the image's size needs more than the folders' Size: {image_width} against {folders_size}"
+    );
+    assert!(size.fixed_width() >= image_width, "the image's size shows whole");
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert!(shows_the_files_types_whole(&details), "and stays so");
+    assert!(!scrolls_sideways(&details));
+    assert!(details.follows_unresized_widths());
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "nothing saved");
+
+    test.activate("hidden", None);
+    wait_until("the hidden files to go", || test.names().len() == 25);
+    wait_until("Type and Size to narrow back to the folders'", || {
+        kind.fixed_width() == folders_only.widest && size.fixed_width() == folders_size
+    });
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert_eq!(size.fixed_width(), folders_size, "and Size stays so");
+}
+
+/// The owner's home folder opened in a new tab with hidden items shown,
+/// its folders listed first and its files only later, as a large
+/// folder's later batches come: the columns measured for the folders,
+/// once the tab's pane was shown, are measured again
+/// once the listing completes, so Type shows the files' types whole and
+/// Size is as narrow as their sizes allow.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn files_listed_after_the_folders_are_measured_once_listed() {
+    let fixture = home_fixture();
+    let hidden_on = PreferencesUpdate {
+        show_hidden: Some(true),
+        ..PreferencesUpdate::default()
+    };
+    let test = TestWindow::open_with_skin_and_preferences(
+        &Fixture::empty().uri(),
+        &crate::test_support::harness::skin(),
+        &hidden_on,
+    );
+    test.window.set_default_size(1660, 1000);
+    test.open_details_pane();
+    let files = crate::test_support::held::hold(&crate::test_support::held::files_key(&fixture.uri()));
+    // A new tab's pane measures its columns once shown, while the files
+    // are still to come.
+    test.window.add_tab(&fixture.uri()).expect("the home folder");
+    let details = test.window.folder_pane().details().clone();
+    wait_until("the folders to be listed", || test.names().len() == 25);
+    wait_until("the folders to be measured", || {
+        details
+            .measured_need(SortColumn::Type)
+            .is_some_and(|need| need.typical == need.widest)
+    });
+    assert!(test.window.is_loading(), "the files are still to come");
+
+    drop(files);
+    test.wait_for_listing("the files");
+    assert_eq!(test.names().len(), 45);
+    wait_until("Type to show the files' types whole", || {
+        shows_the_files_types_whole(&details)
+    });
+    assert!(!scrolls_sideways(&details));
+    assert!(details.follows_unresized_widths());
+}
+
+/// Fit contents measures Name by the names it shows: with the extensions
+/// of known types hidden, as Windows hides them by default, Name is as
+/// wide as the names without them, and showing them (View › Show › File
+/// name extensions) measures again, so Name widens to show them whole
+/// rather than cutting them short; hiding them narrows it again. The
+/// folder still follows the setting and nothing is saved.
+///
+/// parity: VIEW-076, VIEW-069
+#[gtk::test]
+fn file_name_extensions_shown_or_hidden_measure_name_again() {
+    let fixture = Fixture::empty();
+    for number in 0..20 {
+        fixture.write(&format!("Meeting minutes of the example club {number:02}.txt"));
+    }
+    let fit_contents = PreferencesUpdate {
+        unresized_column_widths: Some(UnresizedColumnWidths::FitContents),
+        show_extensions: Some(false),
+        ..PreferencesUpdate::default()
+    };
+    let test = TestWindow::open_with_skin_and_preferences(
+        &fixture.uri(),
+        &crate::test_support::harness::skin(),
+        &fit_contents,
+    );
+    test.window.set_default_size(1200, 800);
+    let details = test.window.folder_pane().details().clone();
+    let name = details.column(SortColumn::Name).expect("a Name column");
+    let whole = |text: &str| {
+        column_widths::fitted_fixed_width(
+            SortColumn::Name,
+            f64::from(details.cell_text_layout(Some(text)).pixel_size().0),
+        )
+    };
+    let with_extension = whole("Meeting minutes of the example club 19.txt");
+    wait_until("Name as wide as most names", || {
+        details
+            .measured_need(SortColumn::Name)
+            .is_some_and(|need| name.fixed_width() == need.wanted)
+    });
+    let hidden = name.fixed_width();
+    assert!(
+        hidden < with_extension,
+        "the names are measured without \".txt\": {hidden} against {with_extension}"
+    );
+
+    test.activate("file-name-extensions", None);
+    wait_until("Name to show the extensions whole", || {
+        name.fixed_width() >= with_extension
+    });
+    assert!(details.follows_unresized_widths());
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "nothing saved");
+
+    test.activate("file-name-extensions", None);
+    wait_until("Name to narrow again", || name.fixed_width() == hidden);
+}
+
+/// Only the title of the column sorted by keeps room for the sort
+/// arrow, which the app's own titles draw after the label: Extension,
+/// whose title "Extension" is wider than ".txt", is as wide as its title
+/// alone while Name is sorted by, and gains the arrow's room once sorted
+/// by Extension, measured again then; sorted by Name again, it gives the
+/// room back. Windows' titles, which draw the arrow above the label,
+/// measure nothing again when sorted.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn only_the_sorted_title_keeps_room_for_its_sort_arrow() {
+    let fixture = fixture();
+    let (test, details) = open(&fixture);
+    let mut chosen = details.chosen_columns();
+    chosen.push(SortColumn::Extension);
+    details.show_chosen_columns(chosen);
+    let extension = details
+        .column(SortColumn::Extension)
+        .expect("an Extension column");
+    let title = || {
+        column_widths::clamped_fixed_width(SortColumn::Extension, details.title_width(SortColumn::Extension))
+    };
+    wait_until("Extension to be measured", || {
+        details.measured_need(SortColumn::Extension).is_some() && is_fitted_to_window(&details)
+    });
+    let unsorted = title();
+    let texts = column_widths::fitted_fixed_width(
+        SortColumn::Extension,
+        details.widest_content(SortColumn::Extension),
+    );
+    assert!(
+        unsorted > texts,
+        "the title is wider than \".txt\": {unsorted} and {texts}"
+    );
+    assert_eq!(
+        extension.fixed_width(),
+        unsorted,
+        "no room for an arrow it does not show"
+    );
+
+    let sort = |column| {
+        details.sort_by(crate::folder_view::sorting::SortOrder {
+            column,
+            direction: crate::folder_view::sorting::SortDirection::Ascending,
+        });
+    };
+    sort(SortColumn::Extension);
+    wait_until("Extension to keep room for its arrow", || {
+        title() > unsorted && extension.fixed_width() == title()
+    });
+    sort(SortColumn::Name);
+    wait_until("Extension to give the room back", || {
+        extension.fixed_width() == unsorted
+    });
+
+    // Windows' titles draw the arrow above the label, in no room of its
+    // own: sorting measures nothing again. The sorts are saved first, so
+    // the settings the window follows are the ones changed here.
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    test.change_preferences(&PreferencesUpdate {
+        column_header_style: Some(ox_core::settings::ColumnHeaderStyle::Windows),
+        ..PreferencesUpdate::default()
+    });
+    let mut chosen = details.chosen_columns();
+    if !chosen.contains(&SortColumn::Extension) {
+        chosen.push(SortColumn::Extension);
+        details.show_chosen_columns(chosen);
+    }
+    wait_until("Extension to be shown and measured", || {
+        extension.is_visible() && details.measured_need(SortColumn::Extension).is_some()
+    });
+    wait_for(Duration::from_millis(500));
+    wait_for_frames(&test.window, 3);
+    let passes = details.measure_passes();
+    sort(SortColumn::Extension);
+    wait_for(Duration::from_millis(500));
+    wait_for_frames(&test.window, 3);
+    assert_eq!(details.measure_passes(), passes, "nothing measured again");
+    assert!(extension.fixed_width() >= title(), "the title shows whole");
 }

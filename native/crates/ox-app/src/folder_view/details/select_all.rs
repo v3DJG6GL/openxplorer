@@ -86,7 +86,7 @@ impl DetailsView {
             if check.is_visible() != shown {
                 check.set_visible(shown);
                 // Name's cells and title widen or narrow by a check box.
-                self.measure_again_for_name_extras();
+                self.measure_again();
             }
         }
     }

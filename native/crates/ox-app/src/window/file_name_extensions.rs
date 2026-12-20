@@ -66,9 +66,7 @@ impl BrowserWindow {
     /// Shows names with or without the extensions of known types in both
     /// panes, the details pane and the address.
     fn show_file_name_extensions(&self, shown: bool) {
-        for pane in self.folder_panes() {
-            pane.owners().set_extensions(extensions(shown));
-        }
+        self.give_panes_extensions(shown);
         self.update_details_pane();
         if let Some(uri) = self.current_uri() {
             self.render_address_of(&uri);
@@ -92,8 +90,18 @@ impl BrowserWindow {
             self.show_file_name_extensions(saved);
             return;
         }
+        self.give_panes_extensions(shown);
+    }
+
+    /// Shows names with or without extensions in every folder pane; a
+    /// pane whose names change measures its columns again, as Name's
+    /// texts are measured as shown (VIEW-076).
+    fn give_panes_extensions(&self, shown: bool) {
         for pane in self.folder_panes() {
-            pane.owners().set_extensions(extensions(shown));
+            if pane.owners().extensions() != extensions(shown) {
+                pane.owners().set_extensions(extensions(shown));
+                pane.details().measure_again();
+            }
         }
     }
 }

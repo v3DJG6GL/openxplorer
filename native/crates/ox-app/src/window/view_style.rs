@@ -166,7 +166,10 @@ impl BrowserWindow {
                     .map(|column| column.as_str().to_owned())
                     .collect(),
             ),
-            column_widths: Some(ColumnWidths::from_values(&pane.details().widths_to_save())),
+            column_widths: Some(ColumnWidths {
+                fit_window: pane.details().keeps_fitting_window(),
+                ..ColumnWidths::from_values(&pane.details().widths_to_save())
+            }),
         };
         style.set_grouping(model.grouping().map_or(GroupBy::None, |grouping| grouping.by));
         style
@@ -394,6 +397,7 @@ impl BrowserWindow {
             update.downloads_group_by = downloads_group_by;
             update.view_options = Some(options);
             update.column_widths = Some(pane.details().widths_to_save());
+            update.columns_fit_window = pane.details().keeps_fitting_window();
             self.context()
                 .update_preferences(update, self.preference_failure_reply());
         }

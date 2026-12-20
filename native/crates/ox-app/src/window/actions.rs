@@ -419,7 +419,12 @@ impl BrowserWindow {
     pub(super) fn follow_hidden_files(&self, shown: bool) {
         let mut changed = false;
         for pane in self.folder_panes() {
-            changed |= pane.model().set_show_hidden(shown);
+            if pane.model().set_show_hidden(shown) {
+                changed = true;
+                // The items shown changed: a folder that fits its columns
+                // to them measures them again, as opening and F5 do.
+                pane.details().measure_again();
+            }
         }
         self.set_action_state(WindowAction::Hidden, &shown.to_variant());
         if changed {

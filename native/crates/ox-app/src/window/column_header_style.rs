@@ -10,9 +10,11 @@
 //! `resources/skin/folder-views.css` draws it; a class on the window
 //! reaches every pane's titles at once, and nothing is rebuilt.
 
+use gtk::prelude::*;
 use ox_core::settings::ColumnHeaderStyle;
 
 use super::widget_tree::toggle_class;
+use super::window_action::WindowAction;
 use super::BrowserWindow;
 
 /// The window's class while its column titles follow Windows' style.
@@ -28,16 +30,35 @@ impl BrowserWindow {
     /// and whenever Settings or another window changes it.
     pub(super) fn follow_column_header_style_preference(&self) {
         let style = self.context().settings_data().preferences.column_header_style;
-        toggle_class(self, WINDOWS_CLASS, style == ColumnHeaderStyle::Windows);
+        let windows = style == ColumnHeaderStyle::Windows;
+        if self.has_css_class(WINDOWS_CLASS) == windows {
+            return;
+        }
+        toggle_class(self, WINDOWS_CLASS, windows);
+        // The sorted title gains or loses the room for its sort arrow,
+        // which Windows' titles draw above the label (VIEW-076).
+        for pane in self.folder_panes() {
+            pane.details().measure_sorted_title_again();
+        }
     }
 
     /// Gives the columns of folders nobody resized the widths the
     /// preferences say ("Column widths in folders you haven't resized"),
     /// in every pane (VIEW-076).
+    ///
+    /// A folder kept fitting the window by "Size All Columns to Fit
+    /// Window" gets them too while Settings leave the app's own column
+    /// items out, as Pure Windows mode does.
     pub(super) fn follow_column_widths_preference(&self) {
-        let choice = self.context().settings_data().preferences.unresized_column_widths;
+        let preferences = self.context().settings_data().preferences;
+        let choice = preferences.unresized_column_widths;
+        let aside = !preferences.more_sort_and_column_items;
+        // The command is the app's own: off with the app's own column
+        // items, as in Pure Windows mode, also for a key the user gave it.
+        self.set_action_enabled(WindowAction::FitColumnsToWindow, !aside);
         for pane in self.folder_panes() {
             pane.details().set_unresized_widths(choice);
+            pane.details().set_aside_fit_window(aside);
         }
     }
 
@@ -51,8 +72,6 @@ impl BrowserWindow {
     /// The style the window draws its column titles in, for tests.
     #[cfg(test)]
     pub(crate) fn column_header_style(&self) -> ColumnHeaderStyle {
-        use gtk::prelude::*;
-
         if self.has_css_class(WINDOWS_CLASS) {
             ColumnHeaderStyle::Windows
         } else {
