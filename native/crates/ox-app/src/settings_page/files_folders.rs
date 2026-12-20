@@ -405,6 +405,7 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
     let files = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
     files.append_group(&folder_views_group(page));
     files.append_group(&details_group(page));
+    files.append_group(&super::date_formats::date_formats_group(page));
     files.append_group(&previews_group(page));
     files.append_group(&transfers_group(page));
     files.append_group(&clipboard_group(page));

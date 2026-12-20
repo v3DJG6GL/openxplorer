@@ -88,6 +88,8 @@ window.ox button.page-chevron image { color: @ox_muted; }
 .settings .setting-description { color: @ox_muted; margin-top: 2px; }
 .settings .setting-notice { color: @ox_muted; font-style: italic; margin-top: 4px; }
 .settings .setting-value { color: @ox_muted; }
+.settings .date-format-sample { color: @ox_muted; }
+.settings .date-format-sample.error { color: @ox_error; }
 /* A row the search found, and the one it jumped to. */
 .group-rows > .setting-row.search-match { box-shadow: inset 3px 0 @ox_accent; }
 .group-rows > .setting-row.jump-target { background-color: @ox_selected; }

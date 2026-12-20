@@ -26,8 +26,12 @@
 //! `System.ItemDate:11/05/04..11/10/04`, ranges "inclusive", and ISO 8601
 //! dates; the 2.x reference: `date:>11/13/21` "after MM/DD/YY",
 //! `date:11/13/21..11/15/21`). Dates are read as ISO 8601
-//! (`2026-01-31`) or month/day/year (`1/31/2026`, `1/31/26`); sizes as
-//! bytes or with `kb`, `mb` or `gb` (1,024 bytes a kilobyte).
+//! (`2026-01-31`) or in the order of the short date in effect, as Windows
+//! Search reads them in the user's regional format: month/day/year in the
+//! US (`1/31/2026`, `1/31/26`), day.month.year in Germany (`31.1.2026`).
+//! Numbers that make no day in that order are read month/day/year, so
+//! Microsoft's examples such as `11/13/21` name a day everywhere;
+//! sizes as bytes or with `kb`, `mb` or `gb` (1,024 bytes a kilobyte).
 //!
 //! [`TypedQuery::with_option`] writes a choice of Search options into the
 //! box, as Windows 11 does while Settings > Search > "Search options
@@ -46,6 +50,7 @@
 //! narrow every result and cannot be left out or offered as one choice.
 
 use super::facets::{CalendarDay, DateFacet, KindFacet, SearchFacets, SizeFacet};
+use crate::format::DateOrder;
 use crate::tags::TagColour;
 
 /// The search box's text, read as words and typed options.
@@ -409,9 +414,21 @@ fn comparison(value: &str) -> (Option<Comparison>, &str) {
 }
 
 /// The day `text` names: `2026-01-31` (ISO 8601, which Windows reads
-/// since Windows 8), or `1/31/2026` or `1/31/26`, month first, as
-/// Microsoft's examples are; a two-digit year is of this century.
+/// since Windows 8), or three numbers in the order of the short date in
+/// effect, as Windows Search reads a date in the user's regional format:
+/// `1/31/2026` or `1/31/26` month first in the US, as Microsoft's examples
+/// are, `31.1.2026` day first in Germany or Switzerland. A two-digit year
+/// is of this century.
 fn day(text: &str) -> Option<CalendarDay> {
+    day_in(text, crate::format::short_date_order())
+}
+
+/// [`day`] with the short date's `order`. The numbers may be separated by
+/// `/`, `.` or `-`, and a year of four digits first is always read as
+/// year, month, day. Numbers that make no day in `order` are read
+/// month/day/year, as Microsoft's examples write dates (`11/13/21`), so a
+/// search saved in the US order still finds its day.
+fn day_in(text: &str, order: DateOrder) -> Option<CalendarDay> {
     let number = |digits: &str| -> Option<u32> {
         (!digits.is_empty() && digits.len() <= 4 && digits.chars().all(|digit| digit.is_ascii_digit()))
             .then(|| digits.parse().ok())
@@ -425,17 +442,21 @@ fn day(text: &str) -> Option<CalendarDay> {
             _ => None,
         }
     };
-    let parts: Vec<&str> = text.split('-').collect();
-    if let [first, month, day] = parts.as_slice() {
-        if first.len() == 4 {
-            return CalendarDay::new(year(first)?, number(month)?, number(day)?);
-        }
+    let text = text.strip_suffix('.').unwrap_or(text);
+    let parts: Vec<&str> = text.split(['/', '.', '-']).map(str::trim).collect();
+    let [first, second, third] = parts.as_slice() else {
+        return None;
+    };
+    if first.len() == 4 {
+        return CalendarDay::new(year(first)?, number(second)?, number(third)?);
     }
-    let parts: Vec<&str> = text.split('/').collect();
-    if let [month, day, last] = parts.as_slice() {
-        return CalendarDay::new(year(last)?, number(month)?, number(day)?);
-    }
-    None
+    let month_day_year = || CalendarDay::new(year(third)?, number(first)?, number(second)?);
+    let in_order = match order {
+        DateOrder::MonthDayYear => return month_day_year(),
+        DateOrder::DayMonthYear => CalendarDay::new(year(third)?, number(second)?, number(first)?),
+        DateOrder::YearMonthDay => CalendarDay::new(year(first)?, number(second)?, number(third)?),
+    };
+    in_order.or_else(month_day_year)
 }
 
 /// The bytes `text` names: a whole or decimal number, followed by `b`,
@@ -686,6 +707,47 @@ mod tests {
         assert_eq!(size("size:1.5mb"), SizeFacet::Between(1_572_864, 1_572_864));
         assert_eq!(size("size:>500"), SizeFacet::Larger(500));
         assert_eq!(parsed("size:>1tb").0, "size:>1tb");
+    }
+
+    /// A date typed into the search box follows the short date's order:
+    /// day first where the short date writes `26.11.2026`, as Windows
+    /// Search reads the regional format's dates; ISO 8601 in every order.
+    ///
+    /// parity: SRCH-047
+    #[test]
+    fn typed_dates_follow_the_short_date_order() {
+        let day = |year, month, day| CalendarDay::new(year, month, day);
+        let swiss = |text: &str| day_in(text, DateOrder::DayMonthYear);
+        assert_eq!(swiss("26.11.2026"), day(2026, 11, 26));
+        assert_eq!(swiss("26.11.26"), day(2026, 11, 26));
+        assert_eq!(swiss("1.2.2026"), day(2026, 2, 1));
+        assert_eq!(swiss("26/11/2026"), day(2026, 11, 26), "the British separator");
+        assert_eq!(swiss("26-11-2026"), day(2026, 11, 26), "the Dutch separator");
+        assert_eq!(swiss("2026-11-26"), day(2026, 11, 26), "ISO 8601");
+        assert_eq!(
+            swiss("11/26/2026"),
+            day(2026, 11, 26),
+            "no 26th month, so month/day/year"
+        );
+        assert_eq!(swiss("11/13/21"), day(2021, 11, 13), "Microsoft's 2.x example");
+        assert_eq!(
+            swiss("5/6/2026"),
+            day(2026, 6, 5),
+            "day first while both are days"
+        );
+        assert_eq!(swiss("13/13/2026"), None, "no day in either order");
+        let american = |text: &str| day_in(text, DateOrder::MonthDayYear);
+        assert_eq!(american("11/26/2026"), day(2026, 11, 26));
+        assert_eq!(american("26.11.2026"), None);
+        let japanese = |text: &str| day_in(text, DateOrder::YearMonthDay);
+        assert_eq!(japanese("2026/11/26"), day(2026, 11, 26));
+        assert_eq!(japanese("26/11/26"), day(2026, 11, 26), "two-digit year first");
+        assert_eq!(
+            japanese("11/13/21"),
+            day(2021, 11, 13),
+            "month/day/year otherwise"
+        );
+        assert_eq!(swiss("26.11"), None);
     }
 
     /// Quoted text is a phrase to search for, never an option, and an

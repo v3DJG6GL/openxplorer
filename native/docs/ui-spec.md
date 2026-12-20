@@ -848,6 +848,7 @@ Owner decision 2026-11-06: This PC follows Windows 11 (grouped drive tiles, no h
 - Network is no landing page: it is listed like a folder, as in Windows 11 (2026-11-06), its discovered computers as items of the type "Computer" with the server on the network bar, in the folder's view. Where the network browser cannot be read, Windows' info bar shows above the items, across the folder panes: "Network discovery is turned off. Network computers and devices are not visible. Click to learn more..." (Windows says "Click to change...": OpenXplorer cannot turn discovery on, so the bar opens Help at Network locations), padding `7 14`, the caution tokens of C35 (`ox_caution_bg`, `ox_caution_text`, a 1 px `ox_caution_border` below), GIO's reason as its tooltip.
 - Recent table: 12 px rows with 10 px padding and 1 px `@ox_border` dividers.
 - Settings: left navigation 244 wide on `@ox_sidebar`; sections max 1000 wide, radius **7** (9) (R09), padding 24.
+- Settings > Files & folders > Date and time formats (2026-12-20, LOOK-026; `settings_page/date_formats.rs`): Short date, Long date, Short time and Long time rows, as Windows' Region › Change formats. Each row's drop-down offers "Follow region (today in it)", the default and the Windows value in `WINDOWS_SETTINGS` (`shortDateFormat`, `longDateFormat`, `shortTimeFormat`, `longTimeFormat`, empty), then variants of the region's pattern (`dd.MM.yy`, `d.M.yyyy`, `yyyy-MM-dd`; the long date without its weekday; the other clocks), then "Custom…", which shows a field for a pattern in Windows' letters with "Example: …" (12 px `@ox_muted`) or the reason it cannot be used (`@ox_error`, the field marked `error`) under it; controls sit below the text. A valid pattern saves 600 ms after typing stops, on Enter and when the field unmaps.
 
 ### 4.17 Progress window
 
@@ -983,7 +984,7 @@ size before judging hairlines.
 | D-N19 | P2 | safe | Menus have min width 215 (current 264 classic / 276 Windows 11), only one style, and a 25 px accelerator gap. | §4.9: add the `classic` class from `preferences.contextMenu`. |
 | D-N20 | P2 | visible | Drive capacity bars are 6 px `#26a0da` with `#da2626` when full; drive cards have min height 67 (current 103). | C47; §4.16. |
 | D-N21 | P2 | safe | `window.ox.solid-csd` keeps GTK's thick frame. | E01. |
-| D-N22 | P3 | — | Date format "09/26/2026" against "31/08/2026". Both follow the locale, and the capture ran under a US locale. | Confirm the native code formats with the user's `LC_TIME` (GLib `%x`), as `toLocaleDateString` does. Not a style change. |
+| D-N22 | P3 | — | Date format "09/26/2026" against "31/08/2026". Both follow the locale, and the capture ran under a US locale. | Done 2026-12-20 (LOOK-026): dates follow `LC_TIME` through GLib `%x`, also when `LANG` names a locale the system lacks (the app sets the C library's locale by category, `application/locale.rs`); long dates take the region's order and names; Settings > Files & folders > Date and time formats sets patterns of the user's own. Not a style change. |
 | D-N23 | P3 | safe | The tooltip, menu and details preview use `@ox_chrome`, radius 7 and min heights 146 and 30 instead of the §4 values. | §4.8–4.10. |
 
 ---

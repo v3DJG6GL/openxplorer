@@ -446,7 +446,8 @@ impl BrowserWindow {
     }
 
     /// Follows the preferences of how items are shown: the date style
-    /// (VIEW-004), redrawn if it changed, item check boxes (SEL-014), whether
+    /// (VIEW-004) and the date and time formats (LOOK-026), redrawn if
+    /// they changed, item check boxes (SEL-014), whether
     /// they wait for Ctrl, expandable folders (VIEW-035), hidden files
     /// (VIEW-023) and Folder Options' own choices (VIEW-021); and the
     /// navigation pane's folder tree and icon size, which Pure Windows
@@ -466,17 +467,24 @@ impl BrowserWindow {
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
         self.follow_git_status_preference();
         self.follow_colour_tags(preferences.colour_tags);
+        // Every window applies the same patterns; each view writes its
+        // dates again once it sees they changed.
+        ox_core::format::set_date_formats(&preferences.date_formats());
         for pane in self.folder_panes() {
             pane.details().set_date_style(date_style(&preferences));
             self.update_expandability_for(pane);
             pane.owners().follow_file_icons();
         }
         let icons = crate::icons::file_icons::generation();
+        let formats = ox_core::format::date_formats_generation();
+        let dates_changed = self.imp().date_formats_shown.replace(formats) != formats;
         if self.imp().file_icons_shown.replace(icons) != icons {
             self.update_details_pane();
             // A folder the pane shows reads its picture again, as "Keep
             // custom folder icons in the folder" may have changed it.
             self.details_pane().reread_shown_folder();
+        } else if dates_changed {
+            self.update_details_pane();
         }
         self.follow_hidden_files(preferences.show_hidden);
         self.follow_file_name_extensions_preference();

@@ -195,8 +195,10 @@ Rust:
 
 - `rustfmt` formatting (`rustfmt.toml`) and zero warnings from the workspace
   lints in `Cargo.toml`: Clippy's `all` and `pedantic` groups with three
-  documented allowances, `missing_docs`, and no `unsafe` code. Fix a finding
-  rather than silencing it; an `#[allow]` that is truly needed says why.
+  documented allowances, `missing_docs`, and no `unsafe` code but the one
+  `setlocale` call in `ox-app/src/application/locale.rs`, which no binding
+  offers. Fix a finding rather than silencing it; an `#[allow]` that is
+  truly needed says why.
 - Small modules with one responsibility; split a file before it passes about
   500 lines. No dense one-line logic: name intermediate values.
 - A module with submodules is a `name.rs` file beside a `name/` directory,

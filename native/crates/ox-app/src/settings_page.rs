@@ -31,6 +31,7 @@ mod building;
 mod category_row;
 mod choice_list;
 mod confirmations;
+mod date_formats;
 mod default_apps;
 mod file_icons;
 mod files_folders;
