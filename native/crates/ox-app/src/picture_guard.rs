@@ -23,10 +23,12 @@
 //! gdk-pixbuf's own `file_info` stops after the header, or, where it only
 //! decodes once closed, to decode to a single pixel, as glycin otherwise
 //! decodes it whole); a picture within the limit is decoded straight to
-//! the size it is shown at, which the JPEG loader does while decoding. Vector pictures (SVG) are
-//! drawn at the size shown whatever size they declare. An animated GIF
-//! is fed only up to the end of its first frame, as Windows shows a GIF's
-//! first frame, so thousands of frames are never held. Reading stops
+//! the size it is shown at, which the JPEG loader does while decoding.
+//! Vector pictures (SVG) are drawn at the size shown whatever size they
+//! declare, larger or smaller, within [`MAX_PIXELS`]: a 32-pixel icon
+//! fills a preview sharply. An animated GIF is fed only up to the end of
+//! its first frame, as Windows shows a GIF's first frame, so thousands of
+//! frames are never held. Reading stops
 //! once the time limit has passed, looked at between reads ([`TIME_LIMIT`]).
 //! A vector picture is drawn with limits of its own ([`vector`]), as
 //! drawing one can take any time and memory and cannot be stopped once
@@ -169,10 +171,15 @@ struct Header {
     /// decodes the whole picture unless told a size of its own: a refused
     /// picture is decoded to one pixel instead of nothing.
     decoded_when_closed: Cell<bool>,
+    /// The picture is a JPEG whose EXIF orientation turns it a quarter
+    /// (5 to 8), which gdk-pixbuf does once it is decoded: it is decoded
+    /// to fit the box turned the same way ([`jpeg_turns_sideways`]).
+    sideways: Cell<bool>,
 }
 
 /// The picture in `file`, decoded to fit `width` × `height`, or at its own
-/// size when smaller, within `limits`, in a child process
+/// size when a smaller raster picture (a vector picture is drawn to fit
+/// whatever size it declares), within `limits`, in a child process
 /// ([`decoder`]): a picture that crashes or hangs its decoder leaves the
 /// app running, and is refused. Blocks.
 pub(crate) fn decode_to_fit(
@@ -418,6 +425,7 @@ fn decode_loaded(
                 HeldStart::Refuse(refusal) => break Err(refusal),
                 HeldStart::Release => {}
             }
+            header.sideways.set(jpeg_turns_sideways(&first));
             held = first;
             &held[..]
         } else {
@@ -498,11 +506,19 @@ fn refusal_for(cancellable: Option<&gio::Cancellable>) -> Refusal {
 
 /// Records the size `loader` reads from the header into `header`, and
 /// tells the loader to load nothing when a raster picture has more pixels
-/// than `limits` allow its format, else to decode to fit `fit` (vector
-/// pictures always).
+/// than `limits` allow its format, else to decode to fit `fit`: a larger
+/// picture scaled down, a smaller raster picture at its own size, and a
+/// vector picture drawn at the size that fits ([`vector_size`]). A JPEG
+/// its orientation turns a quarter is fitted to `fit` turned, so it fits
+/// `fit` once turned upright.
 fn watch_header(loader: &PixbufLoader, header: &Rc<Header>, fit: (i32, i32), limits: Limits) {
     let header = Rc::clone(header);
     loader.connect_size_prepared(move |loader, width, height| {
+        let fit = if header.sideways.get() {
+            (fit.1, fit.0)
+        } else {
+            fit
+        };
         // A size of zero makes every gdk-pixbuf loader that reads as it is
         // fed stop before it allocates the picture, as
         // `gdk_pixbuf_get_file_info` does. A glycin loader, which decodes
@@ -528,8 +544,113 @@ fn watch_header(loader: &PixbufLoader, header: &Rc<Header>, fit: (i32, i32), lim
         if width > fit.0 || height > fit.1 {
             let (width, height) = fit_within(width, height, fit);
             loader.set_size(width, height);
+        } else if is_vector {
+            let (width, height) = vector_size(width, height, fit, limits);
+            loader.set_size(width, height);
         }
     });
+}
+
+/// The size a vector picture of `width` × `height` within `fit` is drawn
+/// at: the size that fits, so a small icon is drawn sharp at the size it
+/// is shown rather than enlarged from its declared size. Only a box that
+/// is bounded, whose whole area is within [`MAX_PIXELS`] and `limits`'
+/// pixels, enlarges it: a box asked for a picture's own size (rotating
+/// one asks for `i32::MAX`, Gallery's sharp picture for 16384 square)
+/// would draw a long, narrow picture hundreds of megabytes large, so
+/// there it keeps its declared size.
+fn vector_size(width: i32, height: i32, fit: (i32, i32), limits: Limits) -> (i32, i32) {
+    if pixels(fit.0, fit.1) <= limits.max_pixels.min(MAX_PIXELS) {
+        fit_within(width, height, fit)
+    } else {
+        (width, height)
+    }
+}
+
+/// Whether the JPEG starting with `bytes` has an EXIF orientation that
+/// turns it a quarter (5 to 8), in the first APP1 EXIF segment before its
+/// frame header, as gdk-pixbuf reads it. Anything else, or bytes that end
+/// before it is found, is not turned.
+fn jpeg_turns_sideways(bytes: &[u8]) -> bool {
+    if !bytes.starts_with(b"\xFF\xD8") {
+        return false;
+    }
+    let mut at = 2;
+    loop {
+        if bytes.get(at) != Some(&0xFF) {
+            return false;
+        }
+        let mut code_at = at + 1;
+        while bytes.get(code_at) == Some(&0xFF) {
+            code_at += 1;
+        }
+        let Some(&code) = bytes.get(code_at) else {
+            return false;
+        };
+        match code {
+            0x01 | 0xD0..=0xD8 => {
+                at = code_at + 1;
+                continue;
+            }
+            // The scan, the end, a frame header: no EXIF before them.
+            0x00 | 0xD9 | 0xDA | 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return false,
+            _ => {}
+        }
+        let Some(length) = field(bytes, code_at + 1).map(u16::from_be_bytes) else {
+            return false;
+        };
+        let end = code_at + 1 + usize::from(length);
+        if length < 2 {
+            return false;
+        }
+        if code == 0xE1 {
+            if let Some(tiff) = bytes
+                .get(code_at + 3..end)
+                .and_then(|data| data.strip_prefix(b"Exif\0\0"))
+            {
+                return matches!(tiff_orientation(tiff), Some(5..=8));
+            }
+        }
+        at = end;
+    }
+}
+
+/// The orientation (tag 0x0112) in a TIFF block's first directory, when
+/// it is one SHORT (type 3), as gdk-pixbuf and glycin read it: one stored
+/// as another type is not taken.
+fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
+    let big_endian = match tiff.get(..4)? {
+        b"MM\0*" => true,
+        b"II*\0" => false,
+        _ => return None,
+    };
+    let short = |at: usize| {
+        field(tiff, at).map(|pair| {
+            if big_endian {
+                u16::from_be_bytes(pair)
+            } else {
+                u16::from_le_bytes(pair)
+            }
+        })
+    };
+    let long = |at: usize| {
+        field(tiff, at).map(|quad| {
+            if big_endian {
+                u32::from_be_bytes(quad)
+            } else {
+                u32::from_le_bytes(quad)
+            }
+        })
+    };
+    let directory = usize::try_from(long(4)?).ok()?;
+    let count = short(directory)?;
+    (0..usize::from(count)).find_map(|index| {
+        let entry = directory.checked_add(2)?.checked_add(12 * index)?;
+        let one_short = short(entry + 2)? == 3 && long(entry + 4)? == 1;
+        (short(entry)? == 0x0112 && one_short)
+            .then(|| short(entry + 8))
+            .flatten()
+    })
 }
 
 /// A PNG of one transparent pixel.
@@ -1964,6 +2085,122 @@ mod tests {
         let decoded = decode(&huge, Limits::DISPLAY).expect("a vector picture is drawn");
         assert_eq!((decoded.width, decoded.height), (100_000, 50_000));
         assert_eq!((decoded.pixbuf.width(), decoded.pixbuf.height()), (256, 128));
+    }
+
+    /// A small SVG, an icon, is drawn at the size it is shown, sharp,
+    /// rather than at its declared size and enlarged, and still names its
+    /// own size; without a bounded size to fit it keeps its own.
+    ///
+    /// parity: PROP-011
+    #[test]
+    fn a_small_svg_is_drawn_at_the_size_shown() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let icon = folder.path().join("Badge.svg");
+        std::fs::write(
+            &icon,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"16\">\
+             <rect width=\"32\" height=\"16\" fill=\"#3a7\"/></svg>",
+        )
+        .expect("svg");
+        let decoded = decode(&icon, Limits::DISPLAY).expect("a vector picture is drawn");
+        assert_eq!((decoded.width, decoded.height), (32, 16), "its own size");
+        assert_eq!((decoded.pixbuf.width(), decoded.pixbuf.height()), (256, 128));
+        let file = gio::File::for_path(&icon);
+        let own = decode_to_fit(&file, i32::MAX, i32::MAX, Limits::DISPLAY, None).expect("drawn");
+        assert_eq!((own.width, own.height), (32, 16));
+        assert_eq!(
+            (own.pixbuf.width(), own.pixbuf.height()),
+            (32, 16),
+            "not enlarged"
+        );
+        assert_eq!(
+            vector_size(32, 16, (i32::MAX, i32::MAX), Limits::DISPLAY),
+            (32, 16)
+        );
+        assert_eq!(vector_size(32, 16, (8192, 8192), Limits::DISPLAY), (8192, 4096));
+        assert_eq!(
+            vector_size(32, 16, (8192, 8192), Limits::THUMBNAIL_FILE),
+            (32, 16)
+        );
+        // A long, narrow picture in a box larger than the limit (Gallery's
+        // sharp picture) is not enlarged to hundreds of megabytes.
+        assert_eq!(
+            vector_size(400, 100, (16_384, 16_384), Limits::DISPLAY),
+            (400, 100)
+        );
+        // A small raster picture keeps its own size.
+        let raster = saved_picture(folder.path(), "Stamp.png", "png", 32, 16);
+        let decoded = decode(&raster, Limits::DISPLAY).expect("a raster picture");
+        assert_eq!((decoded.pixbuf.width(), decoded.pixbuf.height()), (32, 16));
+    }
+
+    /// A photo its EXIF orientation turns a quarter is decoded to fit the
+    /// box once turned upright: at its own size when that fits, and as
+    /// large as the box allows when it does not, never smaller.
+    ///
+    /// parity: PROP-011
+    #[test]
+    fn a_photo_turned_by_its_orientation_fits_the_box_upright() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let turned = |name: &str, width: i32, height: i32| {
+            let pixbuf = Pixbuf::new(Colorspace::Rgb, false, 8, width, height).expect("a picture");
+            pixbuf.fill(0x3366_99ff);
+            let plain = pixbuf.save_to_bufferv("jpeg", &[]).expect("JPEG bytes");
+            let bytes = crate::photo_rotate::turn_jpeg(&plain, 1).expect("orientation 6");
+            assert!(jpeg_turns_sideways(&bytes));
+            assert!(!jpeg_turns_sideways(&plain));
+            let path = folder.path().join(name);
+            std::fs::write(&path, bytes).expect("the photo");
+            gio::File::for_path(path)
+        };
+        let small = turned("Portrait.jpg", 300, 400);
+        let decoded = decode_to_fit(&small, 436, 360, Limits::DISPLAY, None).expect("decoded");
+        assert_eq!((decoded.width, decoded.height), (300, 400), "its stored size");
+        assert_eq!(
+            (decoded.pixbuf.width(), decoded.pixbuf.height()),
+            (400, 300),
+            "upright, at its own size"
+        );
+        let large = turned("Tower.jpg", 1200, 1600);
+        let decoded = decode_to_fit(&large, 436, 360, Limits::DISPLAY, None).expect("decoded");
+        let (width, height) = (decoded.pixbuf.width(), decoded.pixbuf.height());
+        assert!(
+            width <= 436 && height <= 360,
+            "within the box: {width} × {height}"
+        );
+        assert!(
+            width >= 435 || height >= 359,
+            "as large as it allows: {width} × {height}"
+        );
+    }
+
+    /// Only an orientation stored as one SHORT turns a JPEG, as gdk-pixbuf
+    /// and glycin read it: the same value stored as a LONG or a BYTE, or
+    /// twice, does not.
+    #[test]
+    fn only_an_orientation_stored_as_one_short_turns_a_jpeg() {
+        let jpeg = |kind: u16, count: u32| {
+            let mut tiff = b"II*\0".to_vec();
+            tiff.extend_from_slice(&8_u32.to_le_bytes());
+            tiff.extend_from_slice(&1_u16.to_le_bytes());
+            tiff.extend_from_slice(&0x0112_u16.to_le_bytes());
+            tiff.extend_from_slice(&kind.to_le_bytes());
+            tiff.extend_from_slice(&count.to_le_bytes());
+            tiff.extend_from_slice(&6_u32.to_le_bytes());
+            tiff.extend_from_slice(&0_u32.to_le_bytes());
+            let mut segment = b"Exif\0\0".to_vec();
+            segment.extend_from_slice(&tiff);
+            let mut bytes = b"\xFF\xD8\xFF\xE1".to_vec();
+            bytes.extend_from_slice(&u16::try_from(segment.len() + 2).expect("short").to_be_bytes());
+            bytes.extend_from_slice(&segment);
+            // A frame header follows: nothing after it is looked at.
+            bytes.extend_from_slice(b"\xFF\xC0\0\x11\x08\0\x10\0\x10");
+            bytes
+        };
+        assert!(jpeg_turns_sideways(&jpeg(3, 1)), "one SHORT");
+        assert!(!jpeg_turns_sideways(&jpeg(4, 1)), "a LONG");
+        assert!(!jpeg_turns_sideways(&jpeg(1, 1)), "a BYTE");
+        assert!(!jpeg_turns_sideways(&jpeg(3, 2)), "two SHORTs");
     }
 
     /// An SVG of `length` letters of text in one line, which costs far

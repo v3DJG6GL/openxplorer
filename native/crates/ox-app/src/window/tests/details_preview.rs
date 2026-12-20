@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The details pane's content preview beyond pictures: inline players
-//! and the cached thumbnails of documents.
+//! The details pane's content preview: inline players, the cached
+//! thumbnails of documents, and how large a picture is drawn.
 
 use std::fs;
 use std::path::PathBuf;
@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib};
 
-use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
+use crate::device_texture::DeviceTexture;
+use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::window::details_pane::ShownProperty;
 
 /// Opens a window on `fixture` with the details pane shown.
 fn window_with_pane(fixture: &Fixture) -> TestWindow {
@@ -153,4 +155,104 @@ fn arrowing_through_photos_reads_only_the_one_the_selection_stops_on() {
     );
     let last = fixture.uri_of(names.last().expect("photos"));
     assert!(pane.shows_media_of(&last), "the last photo is shown");
+}
+
+/// The value of the row `name` of `rows`.
+fn row_value<'a>(rows: &'a [ShownProperty], name: &str) -> Option<&'a str> {
+    rows.iter()
+        .find(|row| row.name == name)
+        .map(|row| row.value.as_str())
+}
+
+/// A picture smaller than the preview is shown at its own size, in the
+/// middle, as Windows shows a small picture, rather than enlarged across
+/// the pane and blurred; the preview stays as tall as a photo's.
+///
+/// parity: PROP-011
+#[gtk::test]
+fn a_small_picture_is_shown_at_its_own_size() {
+    let fixture = Fixture::standard();
+    write_png(&fixture, "Stamp.png", 16, 12);
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.window.present();
+
+    test.select_named("Stamp.png");
+
+    wait_until("the stamp's picture", || pane.shown_picture_size().is_some());
+    wait_for_frames(&test.window, 3);
+    assert_eq!(
+        pane.shown_picture_size(),
+        Some((16, 12)),
+        "decoded at its own size"
+    );
+    let picture = descendants::<gtk::Picture>(pane).pop().expect("the picture");
+    assert!(
+        picture
+            .paintable()
+            .is_some_and(|shown| shown.is::<DeviceTexture>()),
+        "measured in the display's pixels"
+    );
+    assert_eq!(
+        picture.content_fit(),
+        gtk::ContentFit::ScaleDown,
+        "never enlarged"
+    );
+    // Never enlarged, it is drawn at its own size inside the room it has.
+    assert!(
+        pane.shown_picture_width().is_some_and(|width| width >= 16),
+        "room for its own width"
+    );
+    assert!(
+        picture.height() >= 180,
+        "the preview keeps a photo's height, not the picture's 12 pixels: {}",
+        picture.height()
+    );
+    let bounds = picture.compute_bounds(pane).expect("drawn in the pane");
+    let middle = bounds.x() + bounds.width() / 2.0;
+    #[expect(clippy::cast_precision_loss, reason = "pane widths are small")]
+    let pane_middle = pane.width() as f32 / 2.0;
+    assert!(
+        (middle - pane_middle).abs() <= 8.0,
+        "in the middle: {middle} of {pane_middle}"
+    );
+}
+
+/// A small vector picture, an icon, is drawn at the preview's size,
+/// sharp, rather than at its declared size and enlarged; its own size is
+/// still the one listed.
+///
+/// parity: PROP-011
+#[gtk::test]
+fn a_small_svg_is_drawn_at_the_previews_size() {
+    let fixture = Fixture::standard();
+    fs::write(
+        fixture.path("Badge.svg"),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\">\
+         <circle cx=\"16\" cy=\"16\" r=\"14\" fill=\"#3a7\"/></svg>",
+    )
+    .expect("an icon");
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.window.present();
+
+    test.select_named("Badge.svg");
+
+    wait_until("the icon's picture", || pane.shown_picture_size().is_some());
+    let (width, height) = pane.shown_picture_size().expect("a picture");
+    assert_eq!(width, height, "its shape");
+    assert!(
+        width >= 128,
+        "drawn at the preview's size, not 32 pixels: {width}"
+    );
+    let picture = descendants::<gtk::Picture>(pane).pop().expect("the picture");
+    assert!(
+        picture
+            .paintable()
+            .is_some_and(|shown| shown.is::<gtk::gdk::Texture>()),
+        "drawn to fit, not at an own size"
+    );
+    wait_until("its own size listed", || {
+        row_value(&pane.shown_properties(), "Dimensions") == Some("32 × 32 pixels")
+    });
 }

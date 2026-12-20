@@ -25,6 +25,7 @@ use ox_core::entry::{thumbnail_path, THUMBNAIL_ATTRIBUTES};
 
 use super::content::MediaPreview;
 use super::DetailsPane;
+use crate::device_texture::{self, DeviceTexture};
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
@@ -275,7 +276,7 @@ impl DetailsPane {
         } = request;
         let pane = self.downgrade();
         let is_image = names_dimensions;
-        let scale = self.scale_factor().max(1);
+        let scale = device_texture::device_scale(self);
         // As tall as the preview's room now, so a picture is never drawn
         // larger than it was decoded.
         let room = self.picture_room();
@@ -287,20 +288,35 @@ impl DetailsPane {
                 // A file of the item's own (an image, a folder's picture)
                 // may be as large as a picture shown in the app; one from
                 // the thumbnail cache no larger than a thumbnail.
-                let (path, limits) = match path {
-                    Some(path) => (path, Limits::DISPLAY),
+                let (path, limits, own_file) = match path {
+                    Some(path) => (path, Limits::DISPLAY, true),
                     None => match uri.as_deref().and_then(cached_thumbnail) {
-                        Some(thumbnail) => (thumbnail, Limits::THUMBNAIL_FILE),
-                        None => (fallback?, Limits::DISPLAY),
+                        Some(thumbnail) => (thumbnail, Limits::THUMBNAIL_FILE, false),
+                        None => (fallback?, Limits::DISPLAY, true),
                     },
                 };
-                let preview = (shown_width * scale, room * scale);
+                let preview = (
+                    device_texture::device_pixels(shown_width, scale),
+                    device_texture::device_pixels(room, scale),
+                );
                 let file = gio::File::for_path(&path);
                 match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
-                    Ok(picture) => Some((
-                        Some(gdk::Texture::for_pixbuf(&picture.pixbuf)),
-                        (picture.width, picture.height),
-                    )),
+                    Ok(picture) => {
+                        let texture = gdk::Texture::for_pixbuf(&picture.pixbuf);
+                        // Decoded at its own size (either way up), smaller
+                        // than the preview both ways: a raster picture
+                        // smaller than the room, as a vector picture is
+                        // drawn to fit it and a larger picture scaled down
+                        // to it. It is shown at its own size, in the
+                        // display's pixels, not enlarged and soft. A cached
+                        // thumbnail stands in for a picture as large as the
+                        // room, and fills it as before.
+                        let (width, height) = (picture.pixbuf.width(), picture.pixbuf.height());
+                        let own_size = (width, height) == (picture.width, picture.height)
+                            || (height, width) == (picture.width, picture.height);
+                        let small = own_file && own_size && width < preview.0 && height < preview.1;
+                        Some((Some((texture, small)), (picture.width, picture.height)))
+                    }
                     // Too large to decode: the thumbnail a desktop
                     // thumbnailer made of it for the views, when there is
                     // one, else the type icon; the header's size is still
@@ -318,7 +334,7 @@ impl DetailsPane {
                             .ok()
                         });
                         Some((
-                            thumbnail.map(|thumbnail| gdk::Texture::for_pixbuf(&thumbnail.pixbuf)),
+                            thumbnail.map(|thumbnail| (gdk::Texture::for_pixbuf(&thumbnail.pixbuf), false)),
                             (width, height),
                         ))
                     }
@@ -326,7 +342,7 @@ impl DetailsPane {
                 }
             })
             .await;
-            let (Some(pane), Ok(Some((texture, size)))) = (pane.upgrade(), decoded) else {
+            let (Some(pane), Ok(Some((shown, size)))) = (pane.upgrade(), decoded) else {
                 return;
             };
             if pane.imp().media_generation.get() != generation {
@@ -341,12 +357,18 @@ impl DetailsPane {
                     ),
                 );
             }
-            let Some(texture) = texture else {
+            let Some((texture, small)) = shown else {
                 return;
+            };
+            let paintable: gdk::Paintable = if small {
+                DeviceTexture::new(&texture, scale).upcast()
+            } else {
+                texture.upcast()
             };
             pane.imp().decoded_room.set(room);
             pane.imp().decoded_width.set(shown_width);
-            let picture = gtk::Picture::for_paintable(&texture);
+            pane.imp().decoded_scale.set(scale);
+            let picture = gtk::Picture::for_paintable(&paintable);
             picture.set_can_shrink(true);
             picture.set_hexpand(true);
             pane.fit_picture(&picture);
@@ -365,11 +387,23 @@ impl DetailsPane {
     /// edge across the pane, as Windows 11 draws an image's preview, as
     /// tall as the pane's width (inside its border) needs for the
     /// picture's shape, so filling it crops nothing but a rounding pixel;
-    /// at most [`Self::picture_room`] tall, inside Windows' bands.
+    /// at most [`Self::picture_room`] tall, inside Windows' bands. A
+    /// raster picture smaller than that ([`DeviceTexture`]) is shown at
+    /// its own size in the middle, never enlarged.
     pub(super) fn fit_picture(&self, picture: &gtk::Picture) {
         let Some(paintable) = picture.paintable() else {
             return;
         };
+        self.set_picture_bands(picture);
+        if paintable.is::<DeviceTexture>() {
+            // In the middle of a preview as tall as a photo's, so a tiny
+            // picture does not shrink the preview to its own height.
+            picture.set_content_fit(gtk::ContentFit::ScaleDown);
+            picture.set_halign(gtk::Align::Center);
+            picture.set_size_request(-1, self.picture_room().min(PREVIEW_HEIGHT));
+            return;
+        }
+        picture.set_halign(gtk::Align::Fill);
         let width = self.picture_width();
         let room = self.picture_room();
         let height = preview_height_at(
@@ -391,6 +425,10 @@ impl DetailsPane {
         // window from narrowing.
         let across = fits && self.chosen_width().is_none();
         picture.set_size_request(if across { width } else { -1 }, height);
+    }
+
+    /// Sets the bands above and below `picture` for the preview's height.
+    fn set_picture_bands(&self, picture: &gtk::Picture) {
         // With a height the user chose, the bands are the picture's own,
         // inside that height, rather than the preview's padding.
         let chosen = self.preview_height().is_some();
@@ -424,17 +462,22 @@ impl DetailsPane {
     /// Decodes the picture shown again when the preview's room changed
     /// since it was decoded, or the pane grew wider than it was decoded
     /// for, so a larger preview is not drawn from a smaller picture, and
-    /// the preview as tall as its content needs looks as it did. Not while
-    /// the pane's edge is dragged: it is read once the edge is let go. The
-    /// picture shown stays until the new one is read.
+    /// the preview as tall as its content needs looks as it did, or the
+    /// window moved to a display of another scale. Not while the pane's
+    /// edge is dragged: it is read once the edge is let go. The picture
+    /// shown stays until the new one is read.
     pub(super) fn read_picture_again(&self) {
         let imp = self.imp();
         let shows_picture = imp
             .preview_area
             .center_widget()
             .is_some_and(|shown| shown.has_css_class("detail-picture"));
-        let same_room =
-            imp.decoded_room.get() == self.picture_room() && imp.decoded_width.get() >= self.picture_width();
+        // The window moved to a display of another scale: decoded again for
+        // its pixels.
+        let same_scale = (imp.decoded_scale.get() - device_texture::device_scale(self)).abs() < f64::EPSILON;
+        let same_room = same_scale
+            && imp.decoded_room.get() == self.picture_room()
+            && imp.decoded_width.get() >= self.picture_width();
         if !shows_picture || same_room || imp.width_drag.get().is_some() {
             return;
         }

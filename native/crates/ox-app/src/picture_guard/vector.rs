@@ -106,7 +106,8 @@ pub(super) fn draw(
     started: Instant,
     cancellable: Option<&gio::Cancellable>,
 ) -> Result<Decoded, Refusal> {
-    let mut command = drawer_command(width.max(1), height.max(1)).ok_or(Refusal::Unreadable)?;
+    let mut command =
+        drawer_command(width.max(1), height.max(1), limits.max_pixels).ok_or(Refusal::Unreadable)?;
     // The drawing process shows nothing, so it never connects to the
     // display.
     command
@@ -160,15 +161,16 @@ pub(super) fn draw(
 }
 
 /// The command that starts the drawing process for a picture to fit
-/// `width` × `height`.
+/// `width` × `height`, within `max_pixels` of the caller's limits.
 #[cfg(not(test))]
-fn drawer_command(width: i32, height: i32) -> Option<Command> {
+fn drawer_command(width: i32, height: i32, max_pixels: u64) -> Option<Command> {
     let program = crate::media_details::reader_program()?;
     let mut command = Command::new(program);
     command
         .arg(DRAWER_FLAG)
         .arg(width.to_string())
-        .arg(height.to_string());
+        .arg(height.to_string())
+        .arg(max_pixels.to_string());
     Some(command)
 }
 
@@ -176,7 +178,7 @@ fn drawer_command(width: i32, height: i32) -> Option<Command> {
 /// run only [`tests::drawing_process`], which draws when
 /// [`tests::DRAWING_PROCESS`] names the size.
 #[cfg(test)]
-fn drawer_command(width: i32, height: i32) -> Option<Command> {
+fn drawer_command(width: i32, height: i32, max_pixels: u64) -> Option<Command> {
     let mut command = Command::new(std::env::current_exe().ok()?);
     command
         .args([
@@ -186,7 +188,7 @@ fn drawer_command(width: i32, height: i32) -> Option<Command> {
             "--test-threads=1",
             "--quiet",
         ])
-        .env(tests::DRAWING_PROCESS, format!("{width} {height}"));
+        .env(tests::DRAWING_PROCESS, format!("{width} {height} {max_pixels}"));
     Some(command)
 }
 
@@ -251,8 +253,10 @@ const STATUS_DAMAGED: u8 = 3;
 const STATUS_TIMED_OUT: u8 = 4;
 
 /// Runs the app as the drawing process when `arguments` ask for it
-/// ([`DRAWER_FLAG`], then the width and height to fit): draws the picture
-/// it reads from its input and writes the answer to its output.
+/// ([`DRAWER_FLAG`], then the width and height to fit and the most
+/// pixels the caller's limits allow, [`super::MAX_PIXELS`] when not
+/// given): draws the picture it reads from its input and writes the
+/// answer to its output.
 pub(crate) fn run_as_drawer(arguments: &[String]) -> Option<glib::ExitCode> {
     if arguments.get(1).map(String::as_str) != Some(DRAWER_FLAG) {
         return None;
@@ -261,7 +265,8 @@ pub(crate) fn run_as_drawer(arguments: &[String]) -> Option<glib::ExitCode> {
     let (Some(width), Some(height)) = (size(2), size(3)) else {
         return Some(glib::ExitCode::FAILURE);
     };
-    Some(draw_here(width, height))
+    let max_pixels = arguments.get(4).and_then(|value| value.parse::<u64>().ok());
+    Some(draw_here(width, height, max_pixels))
 }
 
 /// Draws the picture on this process's input to fit `width` × `height`,
@@ -297,13 +302,21 @@ pub(super) fn limit_drawing_after_use() {
     limit_drawing(used_seconds.saturating_add(DRAWER_CPU_SECONDS));
 }
 
-fn draw_here(width: i32, height: i32) -> glib::ExitCode {
+fn draw_here(width: i32, height: i32, max_pixels: Option<u64>) -> glib::ExitCode {
     limit_drawing(DRAWER_CPU_SECONDS);
     let mut input = std::io::stdin()
         .lock()
         .take(u64::try_from(MAX_DOCUMENT_BYTES).unwrap_or(u64::MAX));
     let read = |buffer: &mut [u8]| input.read(buffer).map_err(|_| ());
-    let drawn = decode_loaded(read, Instant::now(), width, height, Limits::DISPLAY, None);
+    // The caller's pixel limit, which bounds how large a vector picture is
+    // drawn, never above a shown picture's.
+    let limits = Limits {
+        max_pixels: max_pixels.map_or(Limits::DISPLAY.max_pixels, |most| {
+            most.min(Limits::DISPLAY.max_pixels)
+        }),
+        ..Limits::DISPLAY
+    };
+    let drawn = decode_loaded(read, Instant::now(), width, height, limits, None);
     let mut answer = ANSWER_MARK.to_vec();
     let (status, own_size) = match &drawn {
         Ok(decoded) => (STATUS_DRAWN, (decoded.width, decoded.height)),
@@ -343,11 +356,13 @@ pub(crate) mod tests {
         let Ok(size) = std::env::var(DRAWING_PROCESS) else {
             return;
         };
-        let mut size = size.split(' ').filter_map(|side| side.parse::<i32>().ok());
-        let (Some(width), Some(height)) = (size.next(), size.next()) else {
+        let mut size = size.split(' ');
+        let mut side = || size.next().and_then(|side| side.parse::<i32>().ok());
+        let (Some(width), Some(height)) = (side(), side()) else {
             std::process::exit(1);
         };
-        let status = draw_here(width, height);
+        let max_pixels = size.next().and_then(|most| most.parse::<u64>().ok());
+        let status = draw_here(width, height, max_pixels);
         std::process::exit(i32::from(status != glib::ExitCode::SUCCESS));
     }
 

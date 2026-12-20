@@ -46,6 +46,7 @@ use gtk::{gdk, gio, glib};
 use ox_core::i18n::gettext;
 use ox_core::location::is_smb_location;
 
+use crate::device_texture::{self, DeviceTexture};
 use crate::folder_view::item::FileItem;
 use crate::icons::{self, Art, ArtImage, Icon};
 use crate::picture_guard::{self, Limits};
@@ -142,6 +143,9 @@ struct State {
     timer: Option<glib::SourceId>,
     /// The player of the recording shown, in its own process.
     player: Option<crate::media_player::PlayerStream>,
+    /// The display scale the picture shown was decoded for; none for a
+    /// desktop thumbnailer's picture, which is not read again for another.
+    picture_scale: Option<f64>,
 }
 
 /// The plain file at `path`, opened for reading: a link is followed, but
@@ -330,7 +334,9 @@ impl QuickPreview {
     /// Adds `detail` to the subtitle, after the type and size.
     fn add_detail(&self, detail: &str) {
         let mut state = self.state.borrow_mut();
-        if detail.is_empty() {
+        // A picture read again for another display scale names its size
+        // once.
+        if detail.is_empty() || state.subtitle.ends_with(&format!(" · {detail}")) {
             return;
         }
         state.subtitle = format!("{} · {detail}", state.subtitle);
@@ -370,6 +376,9 @@ impl BrowserWindow {
         };
         let preview = QuickPreview::new(&overlay);
         self.connect_quick_preview(&preview);
+        // On a display of another scale, 125 % to 150 % too, a picture
+        // shown is read again for its pixels.
+        crate::device_texture::connect_scale_changed(self, BrowserWindow::read_quick_picture_again);
         self.imp()
             .quick_preview
             .set(preview)
@@ -742,6 +751,7 @@ impl BrowserWindow {
             state.item = Some(item.clone());
             state.kind = Some(kind.clone());
             state.subtitle = subtitle;
+            state.picture_scale = None;
             state.generation
         };
         if kind == Kind::Pane {
@@ -769,6 +779,32 @@ impl BrowserWindow {
                 preview.state.borrow_mut().timer = Some(timer);
             }
         }
+    }
+
+    /// Reads the picture shown again when the window moved to a display of
+    /// another scale than it was decoded for, leaving the item, the
+    /// selection and the focus as they are; the picture shown stays until
+    /// the new one is read.
+    fn read_quick_picture_again(&self) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let (item, read_scale) = {
+            let state = preview.state.borrow();
+            let shows_picture = state.kind == Some(Kind::Picture) && state.shows == Some(Shows::Picture);
+            (state.item.clone().filter(|_| shows_picture), state.picture_scale)
+        };
+        let (Some(item), Some(read_scale)) = (item, read_scale) else {
+            return;
+        };
+        if (read_scale - device_texture::device_scale(self)).abs() < f64::EPSILON {
+            return;
+        }
+        preview.stop();
+        let generation = preview.state.borrow().generation;
+        let folder_uri = self.current_uri().unwrap_or_default();
+        let rules = self.preview_rules(&folder_uri, std::slice::from_ref(&item));
+        self.read_quick_preview(generation, &item, &Kind::Picture, !rules.remote_previews);
     }
 
     /// Shows `item` in the Preview pane's own page: its text, rich text,
@@ -840,8 +876,10 @@ impl BrowserWindow {
             let scale = window.scale_factor().max(1);
             match kind {
                 Kind::Picture => {
-                    let edge = width.max(height) * scale;
-                    read_quick_picture(weak, generation, path, &entry, art, edge, cancellable).await;
+                    // The surface's own scale, fractional at 125 %.
+                    let scale = device_texture::device_scale(&window);
+                    let edge = device_texture::device_pixels(width.max(height), scale);
+                    read_quick_picture(weak, generation, path, &entry, art, (edge, scale), cancellable).await;
                 }
                 Kind::Video | Kind::Audio => {
                     window.show_quick_player(
@@ -893,7 +931,7 @@ impl BrowserWindow {
 
     /// Shows `texture`, as large as the room allows and never larger than
     /// it is; `size`, the picture's own size, joins the subtitle.
-    fn show_quick_picture(&self, texture: &gdk::Texture, size: Option<(i32, i32)>) {
+    fn show_quick_picture(&self, texture: &gdk::Paintable, size: Option<(i32, i32)>) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
@@ -1211,18 +1249,19 @@ async fn read_quick_archive(
     }
 }
 
-/// Decodes the picture at `path`, `entry`'s, to fit `edge` device pixels,
-/// within the app's limits for pictures, and shows it if the quick preview
-/// still shows the item of `generation`. A type gdk-pixbuf cannot read here
-/// (HEIC, AVIF, a camera's raw file) is asked of the desktop's thumbnailer,
-/// in its sandbox; with neither, the item's icon `art` shows.
+/// Decodes the picture at `path`, `entry`'s, to fit `edge` device pixels on
+/// a display at `scale`, within the app's limits for pictures, and shows it
+/// if the quick preview still shows the item of `generation`. A type
+/// gdk-pixbuf cannot read here (HEIC, AVIF, a camera's raw file) is asked
+/// of the desktop's thumbnailer, in its sandbox; with neither, the item's
+/// icon `art` shows.
 async fn read_quick_picture(
     weak: glib::WeakRef<BrowserWindow>,
     generation: u64,
     path: PathBuf,
     entry: &ox_core::entry::Entry,
     art: Art,
-    edge: i32,
+    (edge, scale): (i32, f64),
     cancellable: gio::Cancellable,
 ) {
     let reading = cancellable.clone();
@@ -1241,7 +1280,13 @@ async fn read_quick_picture(
     .flatten();
     if let Some((texture, width, height)) = decoded {
         if let Some(window) = still_showing(&weak, generation) {
-            window.show_quick_picture(&texture, Some((width, height)));
+            // Measured in the display's pixels, so a picture smaller
+            // than the room is not enlarged.
+            let picture = DeviceTexture::new(&texture, scale);
+            window.show_quick_picture(picture.upcast_ref(), Some((width, height)));
+            if let Some(preview) = window.quick_preview() {
+                preview.state.borrow_mut().picture_scale = Some(scale);
+            }
         }
         return;
     }
@@ -1257,7 +1302,7 @@ async fn read_quick_picture(
         return;
     };
     match (thumbnail, window.quick_preview()) {
-        (Some(texture), _) => window.show_quick_picture(&texture, None),
+        (Some(texture), _) => window.show_quick_picture(texture.upcast_ref(), None),
         (None, Some(preview)) => preview.show_icon(art, Some("No preview available.")),
         (None, None) => {}
     }

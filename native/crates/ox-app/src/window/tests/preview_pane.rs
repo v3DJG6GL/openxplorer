@@ -290,6 +290,39 @@ fn the_preview_pane_fits_a_picture_and_follows_the_last_selection() {
     });
 }
 
+/// A small vector picture, an icon, is drawn to fill the pane, sharp,
+/// rather than at its declared size; a small raster picture keeps its own
+/// size.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn the_preview_pane_draws_a_small_svg_to_fit_and_keeps_a_small_pictures_size() {
+    let fixture = Fixture::empty();
+    std::fs::write(
+        fixture.path("Badge.svg"),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\">\
+         <circle cx=\"16\" cy=\"16\" r=\"14\" fill=\"#3a7\"/></svg>",
+    )
+    .expect("an icon");
+    let stamp =
+        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 40, 30).expect("a picture");
+    stamp.fill(0x3366_99ff);
+    stamp.savev(fixture.path("Stamp.png"), "png", &[]).expect("png");
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+
+    test.select_named("Badge.svg");
+    wait_until("the icon drawn to fit", || {
+        pane.preview_picture_size()
+            .is_some_and(|(width, height)| width == height && width >= 128)
+    });
+
+    test.select_named("Stamp.png");
+    wait_until("the stamp at its own size", || {
+        pane.preview_picture_size() == Some((40, 30))
+    });
+}
+
 /// Audio keeps the player the pane showed before, in the Details
 /// column.
 ///

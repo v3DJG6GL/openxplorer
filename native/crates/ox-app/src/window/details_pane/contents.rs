@@ -31,6 +31,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
+use crate::device_texture::{self, DeviceTexture};
 use crate::icons::{Art, ArtImage};
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
@@ -323,8 +324,11 @@ impl DetailsPane {
         let uri = file.uri.clone();
         let pane = self.downgrade();
         let scale = self.scale_factor().max(1);
+        // A picture's: the surface's own, fractional at 125 %.
+        let picture_scale = device_texture::device_scale(self);
         let (width, height) = self.contents_size();
         self.imp().page_read_size.set(page_read_size(page, width, height));
+        self.imp().page_read_scale.set(picture_scale);
         let page = page.clone();
         glib::spawn_future_local(async move {
             // The file's path: its own, or for an SMB file the path of a
@@ -365,7 +369,7 @@ impl DetailsPane {
                     }
                 }
                 PreviewPage::Picture(_) => {
-                    let edge = width.max(height) * scale;
+                    let edge = device_texture::device_pixels(width.max(height), picture_scale);
                     let decoded = gio::spawn_blocking(move || {
                         allowed(&path, local_only)
                             .then(|| decode_picture(&path, edge, &cancellation))
@@ -377,7 +381,10 @@ impl DetailsPane {
                     };
                     match decoded {
                         Ok(Some(texture)) => {
-                            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&texture));
+                            // Measured in the display's pixels, so a picture
+                            // smaller than the pane is not enlarged.
+                            let picture = DeviceTexture::new(&texture, picture_scale);
+                            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&picture));
                         }
                         _ => pane.contents().show_message(NO_PREVIEW),
                     }
@@ -425,6 +432,20 @@ impl DetailsPane {
         self.show_page(wanted.as_ref());
     }
 
+    /// Reads the Preview pane's picture again when the window moved to a
+    /// display of another scale than it was read for.
+    pub(super) fn read_page_again_for_scale(&self) {
+        let imp = self.imp();
+        let is_picture = matches!(*imp.shown_page.borrow(), Some(PreviewPage::Picture(_)));
+        let same = (imp.page_read_scale.get() - device_texture::device_scale(self)).abs() < f64::EPSILON;
+        if !is_picture || same {
+            return;
+        }
+        let wanted = imp.wanted_page.borrow().clone();
+        self.forget_page();
+        self.show_page(wanted.as_ref());
+    }
+
     /// The room the contents have, in logical pixels, inside the margins.
     fn contents_size(&self) -> (i32, i32) {
         // As wide as the pane is laid out, or as it is about to be once
@@ -447,8 +468,10 @@ impl DetailsPane {
     }
 
     /// Shows `texture`, as large as the pane allows and never larger than
-    /// it is.
-    fn show_picture(&self, texture: &gdk::Texture) {
+    /// it is: a picture smaller than the pane at its own size, one picture
+    /// pixel to one screen pixel; a vector picture, drawn to fit the pane,
+    /// fills it.
+    fn show_picture(&self, texture: &DeviceTexture) {
         let contents = self.contents();
         let picture = gtk::Picture::builder()
             .paintable(texture)

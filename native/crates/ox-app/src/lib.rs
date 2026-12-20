@@ -25,6 +25,7 @@ mod arguments;
 mod bounded_io;
 mod config;
 mod crash_guard;
+mod device_texture;
 mod devices;
 mod dialog;
 mod dialogs;

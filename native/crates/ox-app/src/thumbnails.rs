@@ -768,10 +768,12 @@ pub(crate) async fn sharp_picture(
     let uri = request.uri.clone();
     // A JPEG's decoder halves it exactly and cheaply; its last step to the
     // size asked is a short bilinear one, so it is asked for twice the size.
-    let decode_edge = if request.content_type == "image/jpeg" {
-        request.pixels.saturating_mul(2)
-    } else {
-        SHARP_FULL_SIZE
+    // A vector picture is drawn straight at the edge it must cover: its
+    // own size means nothing, and it is drawn sharp at any size.
+    let decode_edge = match request.content_type.as_str() {
+        "image/jpeg" => request.pixels.saturating_mul(2),
+        "image/svg+xml" | "image/svg+xml-compressed" => request.pixels.max(width).max(height),
+        _ => SHARP_FULL_SIZE,
     };
     let texture = DECODING
         .with(Rc::clone)

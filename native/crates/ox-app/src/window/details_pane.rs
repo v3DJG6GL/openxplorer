@@ -134,6 +134,8 @@ mod imp {
         /// The room the Preview pane's page was read for, in logical
         /// pixels: a picture's longest side, or a document's width.
         pub(super) page_read_size: Cell<i32>,
+        /// The display scale the Preview pane's picture was read for.
+        pub(super) page_read_scale: Cell<f64>,
         /// Cancels the read of the page shown.
         pub(super) page_cancellation: RefCell<Option<gtk::gio::Cancellable>>,
         /// The wait before the page shown is read.
@@ -176,6 +178,8 @@ mod imp {
         pub(super) decoded_room: Cell<i32>,
         /// The most width the picture shown was decoded for.
         pub(super) decoded_width: Cell<i32>,
+        /// The display scale the picture shown was decoded for.
+        pub(super) decoded_scale: Cell<f64>,
         /// The width the user gave the pane, as it is drawn while there is
         /// room: its natural width, never its least, so a wide pane never
         /// keeps the window from narrowing.
@@ -327,6 +331,12 @@ mod imp {
             pane.attach_options_menu();
             pane.install_preview_divider();
             pane.install_width_edge();
+            // On a display of another scale, 125 % to 150 % too, the
+            // pictures shown are decoded again for its pixels.
+            crate::device_texture::connect_scale_changed(&*pane, |pane: &super::DetailsPane| {
+                pane.read_picture_again();
+                pane.read_page_again_for_scale();
+            });
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the
