@@ -388,7 +388,11 @@ impl ArtImage {
                     .then(|| {
                         ox_core::cloud_files::sync::CloudStatus::ALL
                             .into_iter()
-                            .find(|status| pieces.cloud.has_css_class(&format!("cloud-{}", status.key())))
+                            .find(|status| {
+                                pieces
+                                    .cloud
+                                    .has_css_class(&super::emblem::cloud_status_class(*status))
+                            })
                     })
                     .flatten(),
             })

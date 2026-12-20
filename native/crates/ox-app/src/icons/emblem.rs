@@ -30,6 +30,7 @@ use ox_core::cloud_files::sync::CloudStatus;
 use ox_core::entry::Entry;
 
 use super::Icon;
+use crate::window::widget_tree::toggle_class;
 
 thread_local! {
     /// Whether Settings shows the lock on items the user cannot change.
@@ -136,14 +137,7 @@ impl EmblemPieces {
         }
         let cloud = &self.cloud;
         cloud.set_pixel_size(emblem_size(size));
-        for other in CloudStatus::ALL {
-            let class = format!("cloud-{}", other.key());
-            if emblems.cloud == Some(other) {
-                cloud.add_css_class(&class);
-            } else {
-                cloud.remove_css_class(&class);
-            }
-        }
+        show_cloud_status_class(cloud, emblems.cloud);
         if let Some(status) = emblems.cloud {
             let icon = cloud_status_icon(status);
             cloud.set_icon_name(Some(icon.name()));
@@ -168,6 +162,20 @@ pub(crate) const fn cloud_status_icon(status: CloudStatus) -> Icon {
         CloudStatus::Syncing | CloudStatus::Pending => Icon::CloudStatusSyncing,
         CloudStatus::NotSynced => Icon::CloudStatusWarning,
         CloudStatus::Error => Icon::CloudStatusError,
+    }
+}
+
+/// The CSS class of the sync status `status` (`cloud-syncing`), which
+/// colours its icon.
+pub(crate) fn cloud_status_class(status: CloudStatus) -> String {
+    format!("cloud-{}", status.key())
+}
+
+/// Gives `widget` the class of `status` ([`cloud_status_class`]) and
+/// takes the other statuses' classes off it.
+pub(crate) fn show_cloud_status_class(widget: &impl IsA<gtk::Widget>, status: Option<CloudStatus>) {
+    for other in CloudStatus::ALL {
+        toggle_class(widget, &cloud_status_class(other), status == Some(other));
     }
 }
 

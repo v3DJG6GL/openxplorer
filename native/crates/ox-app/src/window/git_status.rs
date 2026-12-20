@@ -76,10 +76,15 @@ impl Drop for TabGit {
 }
 
 /// The folder whose Git status may be read for the location `uri` while
-/// the setting is `enabled`: a folder on this computer, never a share, an
-/// archive, the Recycle Bin or a page.
+/// the setting is `enabled`: its [`local_folder`].
 pub(crate) fn git_folder(uri: &str, enabled: bool) -> Option<PathBuf> {
-    if !enabled || location_kind(uri) != LocationKind::Local || is_archive_location(uri) {
+    enabled.then(|| local_folder(uri)).flatten()
+}
+
+/// The local folder of the location `uri`: a folder on this computer,
+/// never a share, an archive, the Recycle Bin or a page.
+pub(crate) fn local_folder(uri: &str) -> Option<PathBuf> {
+    if location_kind(uri) != LocationKind::Local || is_archive_location(uri) {
         return None;
     }
     let (path, _) = glib::filename_from_uri(uri).ok()?;

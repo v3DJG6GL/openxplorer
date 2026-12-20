@@ -382,15 +382,13 @@ pub fn family_sockets(runtime: &Path) -> Vec<PathBuf> {
 }
 
 /// The client's name in the owner `owner` (`Nextcloud:3c6e…` gives
-/// `Nextcloud`), when it is one a folder may be called: no slash, not `.`
-/// or `..`, and short.
+/// `Nextcloud`), when it is one a folder may be called
+/// ([`crate::location::validate_name`]) and short.
 pub fn client_name(owner: &str) -> Option<&str> {
     let (name, _) = owner.split_once(':')?;
-    let fits = !name.is_empty()
+    let fits = crate::location::validate_name(name).is_ok()
         && name.len() <= MAX_CLIENT_NAME
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\0'])
+        // C1 controls too, which `validate_name` lets through.
         && !name.chars().any(char::is_control);
     fits.then_some(name)
 }
