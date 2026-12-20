@@ -530,6 +530,8 @@ impl BrowserWindow {
                 && self.folder_pane().model().selection().selection().size() > 1,
             organize: self.organizes_shown_folder(),
             disk_usage: place == MorePlace::Folder && self.offers_disk_usage(&uri),
+            shortcuts: context.settings_data().preferences.more_menu_shortcuts,
+            file_dialog: self.is_file_dialog(),
         };
         self.command_bar().show_more_menu(state);
         // Filter shows on Home's own page, not on a search from it, and

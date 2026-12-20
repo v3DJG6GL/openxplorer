@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Menus & shortcuts: the command palette, the keyboard shortcuts, the
 //! right-click menu and the app's own items in the tab, View, Sort, column
-//! and "…" menus.
+//! and "…" menus, and whether "…" shows the commands' keys.
 //!
 //! These rows were the second half of the Appearance page's Layout group
 //! (`menuPreferenceControls` in `v2.0.0:desktop/ui/app.js`, SET-005); they
@@ -156,6 +156,15 @@ const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
     keywords: "select items matching pattern wildcard more options menu command bar windows",
 };
 
+const MORE_MENU_SHORTCUTS: RowText = RowText {
+    title: "Show keyboard shortcuts in the See more (…) menu",
+    description: "Shows each command's keys at the right of its row in the command bar's See more (…) \
+                  menu, such as Ctrl+A beside Select all, including keys you chose. Off, the menu \
+                  shows none, as in Windows 11.",
+    keywords: "keyboard shortcuts keys accelerators hotkeys see more options menu command bar \
+               ctrl+a alt+enter show hide windows",
+};
+
 /// The right-click menu styles, as `menuPreferenceControls` offers them.
 const MENU_STYLES: [Choice<ContextMenu>; 2] = [
     Choice {
@@ -195,6 +204,19 @@ fn select_matching_row(page: &SettingsPage) -> SettingRow {
         },
     };
     page.switch_row(SELECT_MATCHING_IN_MORE_MENU, binding)
+}
+
+/// Settings' "Show keyboard shortcuts in the See more (…) menu" switch,
+/// which "…" reads when it is drawn again (`src/window/command_bar.rs`).
+fn more_menu_shortcuts_row(page: &SettingsPage) -> SettingRow {
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.more_menu_shortcuts,
+        write: |on| PreferencesUpdate {
+            more_menu_shortcuts: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    page.switch_row(MORE_MENU_SHORTCUTS, binding)
 }
 
 /// "Commands from other Linux file managers": off by default, as Windows
@@ -431,7 +453,8 @@ fn right_click_menu_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// The app's own items in the tab, View, Sort, column and "…" menus.
+/// The app's own items in the tab, View, Sort, column and "…" menus, and
+/// the keys "…" shows.
 fn other_menus_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Toolbar and other menus"));
     let binding = PreferenceBinding {
@@ -446,6 +469,7 @@ fn other_menus_group(page: &SettingsPage) -> SettingsGroup {
         group.add_row(&row);
     }
     group.add_row(&select_matching_row(page));
+    group.add_row(&more_menu_shortcuts_row(page));
     group
 }
 

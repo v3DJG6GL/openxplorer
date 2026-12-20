@@ -39,7 +39,7 @@ use super::breakpoints::WindowWidth;
 use super::menu_popover::{name_menu_button, MenuEntry, MenuItem, MenuPopover};
 use super::window_action::WindowAction;
 
-use menus::{appearance_items, more_menu};
+use menus::{appearance_items, more_menu, with_more_menu_keys};
 pub(super) use menus::{disconnect_network_drive, FolderPin, MoreMenuState, MorePlace, NetworkDrive};
 pub(super) use menus::{
     gallery_view_menu, group_by_menu, new_menu, search_options_menu, sort_menu, this_pc_group_by_menu,
@@ -584,9 +584,12 @@ impl CommandBar {
                 #[weak(rename_to = bar)]
                 self,
                 move |more| {
-                    // Only the commands that moved in can have changed
-                    // their labels (Restore's) since the menu was built.
-                    if more.is_active() && !bar.commands_in_more().is_empty() {
+                    // The commands that moved in can have changed their
+                    // labels (Restore's) since the menu was built, and the
+                    // commands their keys (Settings' custom keys); the
+                    // menu is drawn again only if something did.
+                    let shows_keys = bar.imp().more_state.borrow().shortcuts;
+                    if more.is_active() && (shows_keys || !bar.commands_in_more().is_empty()) {
                         bar.refresh_more_menu();
                     }
                 }
@@ -632,7 +635,10 @@ impl CommandBar {
         if !entries.is_empty() {
             entries.push(MenuEntry::Divider);
         }
-        entries.extend(more_menu(&imp.more_state.borrow()));
+        let state = imp.more_state.borrow();
+        entries.extend(more_menu(&state));
+        let entries = with_more_menu_keys(entries, &state);
+        drop(state);
         if menu.entries() != entries {
             menu.set_entries(entries);
         }
@@ -1367,7 +1373,8 @@ fn extract_all_button() -> gtk::Button {
 
 /// The "…" button and its menu.
 fn more_button() -> (gtk::MenuButton, MenuPopover) {
-    let menu = MenuPopover::new(more_menu(&MoreMenuState::default()));
+    let state = MoreMenuState::default();
+    let menu = MenuPopover::new(with_more_menu_keys(more_menu(&state), &state));
     let button = gtk::MenuButton::builder()
         .child(&icons::image(Icon::MoreHorizontal, MORE_GLYPH))
         .tooltip_text(ox_core::i18n::gettext("See more"))

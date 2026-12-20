@@ -2739,6 +2739,13 @@ fn item_row(
         .accessible_role(role)
         .build();
     row.update_property(&[gtk::accessible::Property::Label(&item.label)]);
+    // The key the row shows, given to screen readers too
+    // (`aria-keyshortcuts`); a row that shows none gives none.
+    let shown_key = shown_shortcut(item)
+        .and_then(|shown| super::shortcut_registry::accessible_key(&item.command_name(), &shown));
+    if let Some(key) = shown_key {
+        row.update_property(&[gtk::accessible::Property::KeyShortcuts(&key)]);
+    }
     // No tooltip, as Windows 11's menus show none on their rows (not
     // `b.title=it.label` in app.js): not for a label the menu cuts short,
     // nor for a disabled row, which tells screen readers why in its
@@ -2777,12 +2784,12 @@ fn explorer_spot(item: &MenuItem) -> icons::explorer_icons::Spot {
 
 /// The shortcut `item` shows at the right: the one its menu wrote, or the
 /// user's own first key for its command, or none when they gave the
-/// command none ([`super::shortcut_registry`]).
+/// command none ([`super::shortcut_registry`]); for an item that writes
+/// none, the key its command was bound to when the menu was built
+/// ([`MenuItem::with_bound_key`]).
 fn shown_shortcut(item: &MenuItem) -> Option<String> {
-    let own = item.shortcut?;
-    let mut command = item.action.detailed_name();
-    if let Some(target) = item.target.as_ref().and_then(glib::Variant::str) {
-        command = format!("{command}::{target}");
-    }
-    super::shortcut_registry::menu_shortcut(&command, own)
+    let Some(own) = item.shortcut else {
+        return item.bound_key.clone();
+    };
+    super::shortcut_registry::menu_shortcut(&item.command_name(), own)
 }

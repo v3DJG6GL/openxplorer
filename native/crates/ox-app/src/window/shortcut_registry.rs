@@ -691,9 +691,87 @@ pub(crate) fn installed_forms(keys: &[String]) -> Vec<String> {
 /// command keys, none when they gave it none, else `own`.
 pub(crate) fn menu_shortcut(command: &str, own: &'static str) -> Option<String> {
     match custom_keys(command) {
-        Some(keys) => labels_of(&keys).into_iter().next(),
+        Some(keys) => first_label(&keys),
         None => Some(own.to_owned()),
     }
+}
+
+/// What the first of `keys` reads as in a menu ("Ctrl+A").
+fn first_label(keys: &[String]) -> Option<String> {
+    labels_of(keys).into_iter().next()
+}
+
+/// The keys `command` has now, read from every table, in the order a
+/// menu prefers them: the user's while they gave the command keys, else
+/// its own that work now (not an extra key Settings turned off,
+/// [`super::extra_keys`]), Windows' own before the app's extra ones, so
+/// Redo is Ctrl+Y as Windows writes it, not Ctrl+Shift+Z.
+fn keys_now(command: &str) -> Vec<String> {
+    custom_keys(command).unwrap_or_else(|| {
+        let (extra, windows): (Vec<String>, Vec<String>) = own_keys_of(command)
+            .into_iter()
+            .filter(|key| super::extra_keys::works(key))
+            .partition(|key| super::extra_keys::is_extra(key));
+        windows.into_iter().chain(extra).collect()
+    })
+}
+
+/// The key `command` is bound to now, as a menu shows it at the right of
+/// its row ("Ctrl+A"): the first of [`keys_now`]. `None` for a command
+/// without keys, or whose keys the user cleared.
+pub(crate) fn bound_key(command: &str) -> Option<String> {
+    first_label(&keys_now(command))
+}
+
+/// The key of `command` a menu row shows as `shown`, as screen readers
+/// are given it (`aria-keyshortcuts`, "Control+A"); `None` where none of
+/// the command's keys reads so, as for a key the row only names, such as
+/// Open's Enter.
+pub(crate) fn accessible_key(command: &str, shown: &str) -> Option<String> {
+    keys_now(command)
+        .into_iter()
+        .find(|key| first_label(std::slice::from_ref(key)).as_deref() == Some(shown))
+        .and_then(|key| aria_key(&key))
+}
+
+/// `key` in the key names of the `aria-keyshortcuts` attribute, which are
+/// never translated: the modifiers Control, Alt, Shift and Meta, then the
+/// key as the web names it (`Enter`, `ArrowUp`, `Plus`, `A`).
+fn aria_key(key: &str) -> Option<String> {
+    let (key, modifiers) = gtk::accelerator_parse(key)?;
+    let mut parts: Vec<String> = [
+        (gdk::ModifierType::CONTROL_MASK, "Control"),
+        (gdk::ModifierType::ALT_MASK, "Alt"),
+        (gdk::ModifierType::SHIFT_MASK, "Shift"),
+        (
+            gdk::ModifierType::SUPER_MASK | gdk::ModifierType::META_MASK,
+            "Meta",
+        ),
+    ]
+    .into_iter()
+    .filter(|(mask, _)| modifiers.intersects(*mask))
+    .map(|(_, name)| name.to_owned())
+    .collect();
+    let name = match key {
+        gdk::Key::Return | gdk::Key::KP_Enter => "Enter".to_owned(),
+        gdk::Key::Escape => "Escape".to_owned(),
+        gdk::Key::space | gdk::Key::KP_Space => "Space".to_owned(),
+        gdk::Key::BackSpace => "Backspace".to_owned(),
+        gdk::Key::Delete | gdk::Key::KP_Delete => "Delete".to_owned(),
+        gdk::Key::Page_Up => "PageUp".to_owned(),
+        gdk::Key::Page_Down => "PageDown".to_owned(),
+        gdk::Key::Left => "ArrowLeft".to_owned(),
+        gdk::Key::Right => "ArrowRight".to_owned(),
+        gdk::Key::Up => "ArrowUp".to_owned(),
+        gdk::Key::Down => "ArrowDown".to_owned(),
+        gdk::Key::plus | gdk::Key::KP_Add => "Plus".to_owned(),
+        _ => match key.to_unicode().filter(|character| !character.is_control()) {
+            Some(character) => character.to_uppercase().to_string(),
+            None => key.name()?.to_string(),
+        },
+    };
+    parts.push(name);
+    Some(parts.join("+"))
 }
 
 /// Gives the application's accelerators, every window's tables and every

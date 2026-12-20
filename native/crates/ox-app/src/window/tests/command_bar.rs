@@ -601,14 +601,19 @@ fn shortcut_texts(menu: &MenuPopover) -> Vec<String> {
 }
 
 /// Windows 11's "…", View and View > Show show no shortcut text beside
-/// their items, so neither do the app's; the keys still work and the
-/// keyboard shortcuts window lists them (CMD-032).
+/// their items, so View and Show show none, and neither does "…" with
+/// Settings' "Show keyboard shortcuts in the See more (…) menu" off; the
+/// keys still work and the keyboard shortcuts window lists them (CMD-032).
 ///
-/// parity: CMD-007, CMD-006, CMD-016
+/// parity: CMD-007, CMD-006, CMD-016, CMD-045
 #[gtk::test]
-fn the_more_view_and_show_menus_show_no_shortcut_text_as_in_windows() {
+fn the_more_view_and_show_menus_can_show_no_shortcut_text_as_in_windows() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        more_menu_shortcuts: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
     test.activate("new-folder", None);
     super::file_ops_support::name_editor(&test).emit_activate();
     wait_until("the name to be kept", || {
@@ -633,6 +638,173 @@ fn the_more_view_and_show_menus_show_no_shortcut_text_as_in_windows() {
     let show = view.open_submenu_of("Show");
     assert_eq!(shortcut_texts(&show), Vec::<String>::new());
     view.popdown();
+}
+
+/// The shortcut text the row labelled `label` of `menu` shows, if any.
+fn row_shortcut(menu: &MenuPopover, label: &str) -> Option<String> {
+    descendants::<gtk::Label>(&menu.row(label))
+        .into_iter()
+        .find(|text| text.has_css_class("shortcut"))
+        .map(|text| text.text().to_string())
+}
+
+/// Opens "…" from its button, as a click does, and returns its menu.
+fn open_more(test: &TestWindow) -> MenuPopover {
+    let more = menu_of(test, "See more");
+    menu_button(test, "See more").popup();
+    wait_until("the … menu", || more.is_visible());
+    wait_for_frames(&test.window, 2);
+    more
+}
+
+/// Every row of `more`, opened, shows the key its command is bound to now,
+/// as the shortcut registry reads the app's bindings, and none where the
+/// command has none.
+fn assert_rows_show_their_bound_keys(more: &MenuPopover) {
+    let mut without_key = 0;
+    for item in more.items() {
+        let bound = if item.submenu.is_empty() {
+            crate::window::shortcut_registry::bound_key(&item.command_name())
+        } else {
+            None
+        };
+        without_key += usize::from(bound.is_none());
+        assert_eq!(row_shortcut(more, &item.label), bound, "{}", item.label);
+    }
+    assert!(without_key > 0, "a command without a key shows none");
+}
+
+/// "…" shows each command's keyboard shortcut at the right of its row,
+/// muted as the other menus show theirs, read from the keys the app binds:
+/// Ctrl+Z beside Undo, Ctrl+A beside Select all, Alt+Enter beside
+/// Properties, and nothing beside a command without a key. A key the user
+/// gives a command shows at once, and a command whose keys they cleared
+/// shows none.
+///
+/// parity: CMD-045, CMD-043
+#[gtk::test]
+fn the_more_menu_shows_each_commands_key_from_the_bindings() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    test.activate("new-folder", None);
+    super::file_ops_support::name_editor(&test).emit_activate();
+    wait_until("the name to be kept", || {
+        !super::file_ops_support::is_renaming_in_place(&test)
+    });
+    wait_until("… to offer Undo", || {
+        menu_of(&test, "See more")
+            .row_labels()
+            .contains(&"Undo".to_owned())
+    });
+    let more = open_more(&test);
+    assert_eq!(row_shortcut(&more, "Undo").as_deref(), Some("Ctrl+Z"));
+    assert_eq!(row_shortcut(&more, "Select all").as_deref(), Some("Ctrl+A"));
+    assert_eq!(row_shortcut(&more, "Properties").as_deref(), Some("Alt+Enter"));
+    assert_rows_show_their_bound_keys(&more);
+    more.popdown();
+
+    let app = test.window.application().expect("the window's application");
+    let custom = crate::window::shortcut_registry::CustomShortcutsOn::new(
+        &app,
+        &[("win.select-all", &["<Control><Alt>a"]), ("win.properties", &[])],
+    );
+    let more = open_more(&test);
+    assert_eq!(row_shortcut(&more, "Select all").as_deref(), Some("Ctrl+Alt+A"));
+    assert_eq!(row_shortcut(&more, "Properties"), None, "its keys were cleared");
+    more.popdown();
+
+    drop(custom);
+    let more = open_more(&test);
+    assert_eq!(row_shortcut(&more, "Select all").as_deref(), Some("Ctrl+A"));
+    assert_eq!(row_shortcut(&more, "Properties").as_deref(), Some("Alt+Enter"));
+    more.popdown();
+}
+
+/// With Settings' extra keys off, "…" shows only keys that still work:
+/// none for Command palette… (Ctrl+Shift+P) or Bulk rename…
+/// (Ctrl+Shift+F2), whose keys are the app's extras, and Ctrl+Y, Windows'
+/// own, for Redo.
+///
+/// parity: CMD-045, SET-020
+#[gtk::test]
+fn the_more_menu_shows_no_extra_key_that_is_turned_off() {
+    use crate::window::shortcut_registry::bound_key;
+    let fixture = Fixture::standard();
+    let _test = laid_out(&fixture.uri());
+    let off = crate::window::extra_keys::ExtraKeysOff::new(&application());
+    assert_eq!(bound_key("win.command-palette"), None);
+    assert_eq!(bound_key("win.bulk-rename"), None);
+    assert_eq!(bound_key("win.redo").as_deref(), Some("Ctrl+Y"));
+    drop(off);
+    assert_eq!(bound_key("win.command-palette").as_deref(), Some("Ctrl+Shift+P"));
+    assert_eq!(bound_key("win.bulk-rename").as_deref(), Some("Ctrl+Shift+F2"));
+}
+
+/// A row that shows a key gives it to screen readers as its key shortcut
+/// (`aria-keyshortcuts`, "Control+A"), and a row that shows none, or a
+/// menu whose keys are turned off, gives none.
+///
+/// parity: CMD-045
+#[gtk::test]
+fn the_more_menus_keys_are_given_to_screen_readers() {
+    use crate::window::shortcut_registry::accessible_key;
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    assert_eq!(
+        accessible_key("win.select-all", "Ctrl+A").as_deref(),
+        Some("Control+A")
+    );
+    assert_eq!(
+        accessible_key("win.properties", "Alt+Enter").as_deref(),
+        Some("Alt+Enter")
+    );
+    assert_eq!(accessible_key("win.redo", "Ctrl+Y").as_deref(), Some("Control+Y"));
+    assert_eq!(
+        accessible_key("win.select-all", "Enter"),
+        None,
+        "a key it has not"
+    );
+    let gives_key = |menu: &MenuPopover, label: &str| {
+        gtk::test_accessible_has_property(&menu.row(label), gtk::AccessibleProperty::KeyShortcuts)
+    };
+    let more = open_more(&test);
+    assert!(gives_key(&more, "Select all") && gives_key(&more, "Properties"));
+    assert!(!gives_key(&more, "Options"), "Options has no key");
+    more.popdown();
+
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        more_menu_shortcuts: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    let more = open_more(&test);
+    assert!(!gives_key(&more, "Select all") && !gives_key(&more, "Properties"));
+    more.popdown();
+}
+
+/// Pure Windows mode leaves every key out of "…", as Windows 11's shows
+/// none, and turned off again puts them back.
+///
+/// parity: CMD-045, SET-020
+#[gtk::test]
+fn pure_windows_mode_shows_no_key_in_the_more_menu() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let more = open_more(&test);
+    assert!(!shortcut_texts(&more).is_empty(), "the app's own default");
+    more.popdown();
+
+    let mine = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_on(&mine));
+    assert!(!test.context.settings_data().preferences.more_menu_shortcuts);
+    let more = open_more(&test);
+    assert_eq!(shortcut_texts(&more), Vec::<String>::new());
+    more.popdown();
+
+    let windows = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_off(&windows));
+    let more = open_more(&test);
+    assert_rows_show_their_bound_keys(&more);
+    more.popdown();
 }
 
 /// "…" > Properties runs `win.properties`, which describes the selection

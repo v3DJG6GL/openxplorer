@@ -135,6 +135,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("ownMenuCommands", own_menu_commands, false, "Show OpenXplorer's own commands in menus"),
     like_windows!("linuxFileManagerCommands", linux_file_manager_commands, false, "Commands from other Linux file managers"),
     like_windows!("selectMatchingInMoreMenu", select_matching_in_more_menu, false, "Show Select items matching… in the … menu"),
+    like_windows!("moreMenuShortcuts", more_menu_shortcuts, false, "Show keyboard shortcuts in the See more (…) menu"),
     like_windows!("diskUsageAnalyzer", disk_usage_analyzer, false, "Show Analyze disk usage in menus"),
     like_windows!("confirmFinishedActions", confirm_finished_actions, false, "Confirm finished actions with a short message"),
     like_windows!("markPreviousVersions", mark_previous_versions, false, "Mark tabs that show a previous version"),

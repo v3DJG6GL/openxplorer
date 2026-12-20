@@ -374,6 +374,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Dolphin's double-click on empty space, nothing in Pure Windows
         // mode, as in Windows.
         "Double-click on empty space",
+        // The keys beside the commands of "…", none in Pure Windows mode,
+        // as in Windows 11 (CMD-045).
+        "Show keyboard shortcuts in the See more (…) menu",
     ];
     for title in added_since {
         settings.row(title);

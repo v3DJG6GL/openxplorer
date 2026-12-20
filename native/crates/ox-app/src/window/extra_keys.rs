@@ -113,7 +113,7 @@ fn parsed(accelerator: &str) -> Option<(gdk::Key, gdk::ModifierType)> {
 }
 
 /// Whether `accelerator` is one of [`EXTRA_KEYS`], however it is spelt.
-fn is_extra(accelerator: &str) -> bool {
+pub(super) fn is_extra(accelerator: &str) -> bool {
     let Some(key) = parsed(accelerator) else {
         return false;
     };

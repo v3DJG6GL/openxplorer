@@ -737,6 +737,12 @@ pub struct Preferences {
     /// gives Windows 11's "…" menu. Stored as `selectMatchingInMoreMenu`.
     #[serde(rename = "selectMatchingInMoreMenu", skip_serializing_if = "is_true")]
     pub select_matching_in_more_menu: bool,
+    /// The command bar's "…" menu shows each command's keyboard shortcut
+    /// at the right of its row, read from the keys the app binds (CMD-045).
+    /// On by default; stored only when off, which gives Windows 11's "…"
+    /// menu, which shows none. Stored as `moreMenuShortcuts`.
+    #[serde(skip_serializing_if = "is_true")]
+    pub more_menu_shortcuts: bool,
     /// Menus offer the app's own Analyze disk usage…, a biggest-first list
     /// and treemap of a folder's or drive's contents, which Windows 11
     /// File Explorer lacks. On by default; stored only when off, which
@@ -1221,6 +1227,7 @@ impl Default for Preferences {
             more_sort_and_column_items: true,
             linux_file_manager_commands: false,
             select_matching_in_more_menu: true,
+            more_menu_shortcuts: true,
             disk_usage_analyzer: true,
             address_history_button: true,
             file_organizer: true,
@@ -1598,6 +1605,7 @@ impl Preferences {
             &mut self.select_matching_in_more_menu,
             update.select_matching_in_more_menu,
         );
+        replace_if_some(&mut self.more_menu_shortcuts, update.more_menu_shortcuts);
         replace_if_some(&mut self.disk_usage_analyzer, update.disk_usage_analyzer);
         replace_if_some(&mut self.address_history_button, update.address_history_button);
         replace_if_some(&mut self.file_organizer, update.file_organizer);
@@ -2040,6 +2048,8 @@ pub struct PreferencesUpdate {
     pub linux_file_manager_commands: Option<bool>,
     /// Show Select items matching… in the "…" menu.
     pub select_matching_in_more_menu: Option<bool>,
+    /// Show the commands' keyboard shortcuts in the "…" menu.
+    pub more_menu_shortcuts: Option<bool>,
     /// Offer Analyze disk usage… in menus.
     pub disk_usage_analyzer: Option<bool>,
     /// Show the address bar's history button, or Windows' address bar.
@@ -2324,6 +2334,7 @@ impl PreferencesUpdate {
             more_sort_and_column_items: flag("moreSortAndColumnItems"),
             linux_file_manager_commands: flag("linuxFileManagerCommands"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
+            more_menu_shortcuts: flag("moreMenuShortcuts"),
             disk_usage_analyzer: flag("diskUsageAnalyzer"),
             address_history_button: flag("addressHistoryButton"),
             file_organizer: flag("fileOrganizer"),
@@ -3443,6 +3454,28 @@ mod tests {
         assert!(!preferences.select_matching_in_more_menu);
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         assert_eq!(stored.get("selectMatchingInMoreMenu"), Some(&json!(false)));
+    }
+
+    /// The keyboard shortcuts in the command bar's "…" menu, the owner's
+    /// addition, start on and are not stored then; turned off, as Pure
+    /// Windows mode does, the choice is saved and read back.
+    ///
+    /// parity: CMD-045
+    #[test]
+    fn the_more_menu_shortcuts_start_on_and_are_stored_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.more_menu_shortcuts);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("moreMenuShortcuts").is_none());
+        let off =
+            PreferencesUpdate::from_json(&json!({"moreMenuShortcuts": false})).expect("valid preferences");
+        preferences.apply(&off);
+        assert!(!preferences.more_menu_shortcuts);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored.get("moreMenuShortcuts"), Some(&json!(false)));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert!(!read.more_menu_shortcuts);
     }
 
     /// Analyze disk usage… in menus, the owner's addition, starts on and is

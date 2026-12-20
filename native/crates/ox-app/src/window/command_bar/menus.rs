@@ -18,7 +18,7 @@ use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::icons::Icon;
 use crate::text_size::Step;
 use crate::window::folder_pane::FolderView;
-use crate::window::menu_popover::{MenuEntry, MenuItem};
+use crate::window::menu_popover::{MenuAction, MenuEntry, MenuItem};
 use crate::window::this_pc_views::{ThisPcGroup, ThisPcSort};
 use crate::window::window_action::WindowAction;
 
@@ -676,6 +676,13 @@ pub(in crate::window) struct MoreMenuState {
     /// shown (Settings' "Show Analyze disk usage in menus"); set only for
     /// a folder the analyzer can read.
     pub disk_usage: bool,
+    /// Whether "…" shows each command's keyboard shortcut at the right of
+    /// its row (Settings' "Show keyboard shortcuts in the See more (…)
+    /// menu", CMD-045); Windows 11's shows none.
+    pub shortcuts: bool,
+    /// Whether the window is an Open or Save dialog, where Esc cancels the
+    /// dialog rather than selecting none (INT-032).
+    pub file_dialog: bool,
 }
 
 impl Default for MoreMenuState {
@@ -695,6 +702,8 @@ impl Default for MoreMenuState {
             bulk_rename: false,
             organize: false,
             disk_usage: false,
+            shortcuts: true,
+            file_dialog: false,
         }
     }
 }
@@ -736,9 +745,9 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
         entries.push(MenuEntry::Divider);
     }
     entries.extend([
-        // No shortcut text, as Windows 11's "…" shows none; Ctrl+A still
-        // selects all. The three glyphs are original icons made to match
-        // Windows', blue squares included (no Fluent glyph has them).
+        // The keys come from the bindings ([`with_more_menu_keys`]). The
+        // three glyphs are original icons made to match Windows', blue
+        // squares included (no Fluent glyph has them).
         item(&gettext("Select all"), Icon::SelectAll24, WindowAction::SelectAll),
         item(
             &gettext("Select none"),
@@ -829,6 +838,29 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
         ));
     }
     entries
+}
+
+/// "…"'s `entries` with each command's keyboard shortcut at the right of
+/// its row while `state` shows them, as the app's other menus show theirs
+/// (CMD-045): the key the command is bound to now, the user's own
+/// included, read from the app's key bindings, so an item added to "…"
+/// shows its key with no more code, and an item whose command has none
+/// shows none. An item that writes its own key keeps it. Off, no row shows
+/// one, as in Windows 11's "…". A submenu's rows are its own menu's. In an
+/// Open or Save dialog Select none shows no Esc, as Esc cancels the dialog
+/// there.
+pub(super) fn with_more_menu_keys(entries: Vec<MenuEntry>, state: &MoreMenuState) -> Vec<MenuEntry> {
+    let shows_key = |item: &MenuItem| {
+        state.shortcuts && !(state.file_dialog && item.action == MenuAction::Window(WindowAction::SelectNone))
+    };
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            MenuEntry::Item(item) if shows_key(&item) => item.with_bound_key().into(),
+            MenuEntry::Item(item) => item.without_shortcut_text().into(),
+            MenuEntry::Divider => MenuEntry::Divider,
+        })
+        .collect()
 }
 
 /// A folder's first commands: Undo and Redo while each can run, then Pin
@@ -958,6 +990,125 @@ mod tests {
         assert!(analyze(MorePlace::Folder, true, false).is_empty());
         assert!(analyze(MorePlace::Folder, false, true).is_empty());
         assert!(analyze(MorePlace::ThisPc, true, true).is_empty());
+    }
+
+    /// The key each row of `entries` shows at the right, by label: its own
+    /// or the one read from the bindings.
+    fn shown_keys(entries: &[MenuEntry]) -> Vec<(String, Option<String>)> {
+        entries
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => Some((
+                    item.label.clone(),
+                    item.shortcut
+                        .map(str::to_owned)
+                        .or_else(|| item.bound_key.clone()),
+                )),
+                MenuEntry::Divider => None,
+            })
+            .collect()
+    }
+
+    /// Each row of "…", one moved in from the bar too, shows the key its
+    /// command is bound to, as the app's key bindings say, and a row whose
+    /// command has none shows none; a row that writes its own key, as
+    /// Quick preview names Space, keeps it, and a submenu's row shows none.
+    /// Off, as Pure Windows mode turns it, no row shows a key.
+    ///
+    /// parity: CMD-045
+    #[gtk::test]
+    fn the_more_menu_shows_the_bound_key_of_each_command_or_none() {
+        use crate::window::shortcut_registry::bound_key;
+        let state = MoreMenuState {
+            can_undo: true,
+            can_redo: true,
+            ..MoreMenuState::default()
+        };
+        let mut entries = vec![
+            item("Copy", Icon::Copy, WindowAction::Copy),
+            MenuItem::submenu(
+                "View",
+                Icon::Grid,
+                WindowAction::View,
+                vec![item("Details", Icon::Grid, WindowAction::View)],
+            )
+            .into(),
+            MenuItem::new("Own key", Icon::Eye, WindowAction::Open)
+                .with_shortcut("Space")
+                .into(),
+            MenuEntry::Divider,
+        ];
+        entries.extend(more_menu(&state));
+        let shown = shown_keys(&with_more_menu_keys(entries.clone(), &state));
+        let key = |label: &str| {
+            shown
+                .iter()
+                .find(|(shown, _)| shown == label)
+                .unwrap_or_else(|| panic!("… has {label}: {shown:?}"))
+                .1
+                .clone()
+        };
+
+        assert_eq!(key("Copy").as_deref(), Some("Ctrl+C"), "moved in from the bar");
+        assert_eq!(key("Undo").as_deref(), Some("Ctrl+Z"));
+        assert_eq!(
+            key("Redo").as_deref(),
+            Some("Ctrl+Y"),
+            "Windows' key before the app's"
+        );
+        assert_eq!(key("Select all").as_deref(), Some("Ctrl+A"));
+        assert_eq!(key("Properties").as_deref(), Some("Alt+Enter"));
+        assert_eq!(key("Own key").as_deref(), Some("Space"), "its own key stays");
+        assert_eq!(key("View"), None, "a submenu's row");
+        for entry in &entries {
+            let MenuEntry::Item(item) = entry else { continue };
+            if item.shortcut.is_none() && item.submenu.is_empty() {
+                assert_eq!(
+                    key(&item.label),
+                    bound_key(&item.command_name()),
+                    "{}",
+                    item.label
+                );
+            }
+        }
+        assert!(
+            shown.iter().any(|(_, key)| key.is_none()),
+            "a command without a key shows none: {shown:?}"
+        );
+
+        let off = MoreMenuState {
+            shortcuts: false,
+            ..state.clone()
+        };
+        let off = shown_keys(&with_more_menu_keys(with_more_menu_keys(entries, &state), &off));
+        assert!(off.iter().all(|(_, key)| key.is_none()), "{off:?}");
+    }
+
+    /// In an Open or Save dialog, where Esc cancels the dialog, Select none
+    /// shows no Esc; the other rows keep their keys.
+    ///
+    /// parity: CMD-045, INT-032
+    #[gtk::test]
+    fn select_none_shows_no_esc_in_a_file_dialog() {
+        let keys = |file_dialog: bool| {
+            let state = MoreMenuState {
+                file_dialog,
+                ..MoreMenuState::default()
+            };
+            shown_keys(&with_more_menu_keys(more_menu(&state), &state))
+        };
+        let key = |shown: &[(String, Option<String>)], label: &str| {
+            shown
+                .iter()
+                .find(|(shown, _)| shown == label)
+                .and_then(|(_, key)| key.clone())
+        };
+        let window = keys(false);
+        assert_eq!(key(&window, "Select none").as_deref(), Some("Esc"));
+        let dialog = keys(true);
+        assert_eq!(key(&dialog, "Select none"), None);
+        assert_eq!(key(&dialog, "Select all").as_deref(), Some("Ctrl+A"));
+        assert_eq!(key(&dialog, "Properties").as_deref(), Some("Alt+Enter"));
     }
 
     /// "…" lists the app's Select items matching… after Invert selection

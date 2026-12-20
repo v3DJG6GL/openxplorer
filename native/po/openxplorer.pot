@@ -5944,11 +5944,19 @@ msgid "Show Select items matching… in the … menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Show keyboard shortcuts in the See more (…) menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Show more items in the Sort and column menus"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Show more items in the tab menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Shows each command's keys at the right of its row in the command bar's See more (…) menu, such as Ctrl+A beside Select all, including keys you chose. Off, the menu shows none, as in Windows 11."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6013,6 +6021,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "f6 shift+f6 keyboard focus panes regions cycle windows 11 address bar search box command bar tab"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keyboard shortcuts keys accelerators hotkeys see more options menu command bar ctrl+a alt+enter show hide windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs

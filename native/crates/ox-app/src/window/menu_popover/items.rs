@@ -109,6 +109,10 @@ pub(in crate::window) struct MenuItem {
     pub target: Option<glib::Variant>,
     /// The keyboard shortcut shown at the right, such as `Ctrl+N`.
     pub shortcut: Option<&'static str>,
+    /// The key its command is bound to now, read from the app's key
+    /// bindings when the menu is built ([`Self::with_bound_key`]) and
+    /// shown at the right where the item writes no `shortcut` of its own.
+    pub bound_key: Option<String>,
     /// How the item shows that it is chosen.
     pub check: ItemCheck,
     /// Whether it can be chosen in this menu.
@@ -171,6 +175,7 @@ impl MenuItem {
             action: action.into(),
             target: None,
             shortcut: None,
+            bound_key: None,
             check: ItemCheck::Plain,
             availability: ItemAvailability::FollowsAction,
             emphasised: false,
@@ -319,6 +324,41 @@ impl MenuItem {
     pub(in crate::window) fn with_shortcut(self, shortcut: &'static str) -> Self {
         Self {
             shortcut: Some(shortcut),
+            ..self
+        }
+    }
+
+    /// The command the item runs, as the keyboard shortcuts name it: its
+    /// action's detailed name, with its parameter after `::` for one that
+    /// has a text one (`win.view::details`).
+    pub(in crate::window) fn command_name(&self) -> String {
+        let command = self.action.detailed_name();
+        match self.target.as_ref().and_then(glib::Variant::str) {
+            Some(target) => format!("{command}::{target}"),
+            None => command,
+        }
+    }
+
+    /// The same item showing, at the right, the key its command is bound
+    /// to now ([`crate::window::shortcut_registry::bound_key`]): none for a
+    /// command without one, nor for an item that writes its own shortcut,
+    /// as Quick preview names Space, or opens a submenu, whose action is
+    /// its first item's.
+    pub(in crate::window) fn with_bound_key(self) -> Self {
+        if self.shortcut.is_some() || !self.submenu.is_empty() {
+            return self;
+        }
+        Self {
+            bound_key: crate::window::shortcut_registry::bound_key(&self.command_name()),
+            ..self
+        }
+    }
+
+    /// The same item with no shortcut text at all.
+    pub(in crate::window) fn without_shortcut_text(self) -> Self {
+        Self {
+            shortcut: None,
+            bound_key: None,
             ..self
         }
     }
