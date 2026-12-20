@@ -46,7 +46,7 @@ fn shown_widths(details: &DetailsView) -> Vec<(SortColumn, i32)> {
 /// The width `column` takes when fitted: its widest text, or its title
 /// when that is wider, within its limits, and Size never narrower than a
 /// 9.5 GB size in the list's font.
-fn fitted(details: &DetailsView, column: SortColumn) -> i32 {
+pub(super) fn fitted(details: &DetailsView, column: SortColumn) -> i32 {
     let mut widest = details.widest_text(column);
     if column == SortColumn::Name {
         widest += details.name_check_room();
