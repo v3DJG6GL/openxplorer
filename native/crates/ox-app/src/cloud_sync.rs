@@ -27,19 +27,20 @@
 //! does not keep the item.
 //!
 //! The client's own menu (DEV-018) is asked for the same way
-//! ([`ask_menu`]), of a client whose protocol has menu questions (1.1 or
-//! later of 1.x, which it says as the connection opens, with its name for
-//! its menu). The protocol has no question numbers: a client answers its
-//! questions in the order asked, each with a `BEGIN`…`END`, or an `ERROR`
-//! naming the question when it does not know it, so each answer goes to
-//! the oldest question waiting. One not answered within
-//! [`MENU_ANSWER_WAIT`] tells its asker so, and stays in the order; a
-//! client with [`MAX_UNANSWERED`] questions waiting is asked nothing more
-//! until it answers them. One that sends an answer out of step is left,
-//! as a client that went, every question waiting told it got none, and
-//! tried again after [`RETRY`], as any other. A
-//! chosen item goes back to the client that offered it, for the paths it
-//! was offered for, and only while it still keeps every one
+//! ([`ask_menu`]), for items on an `OpenVFS` mount or in a plain folder
+//! the client syncs, each under the client's name for it, of a client
+//! whose protocol has menu questions (1.1 or later of 1.x, which it says
+//! as the connection opens, with its name for its menu). The protocol has
+//! no question numbers: a client answers its questions in the order
+//! asked, each with a `BEGIN`…`END`, or an `ERROR` naming the question
+//! when it does not know it, so each answer goes to the oldest question
+//! waiting. One not answered within [`MENU_ANSWER_WAIT`] tells its asker
+//! so, and stays in the order; a client with [`MAX_UNANSWERED`] questions
+//! waiting is asked nothing more until it answers them. One that sends an
+//! answer out of step is left, as a client that went, every question
+//! waiting told it got none, and tried again after [`RETRY`], as any
+//! other. A chosen item goes back to the client that offered it, for the
+//! paths it was offered for, and only while it still keeps every one
 //! ([`send_offered`]).
 
 use std::cell::{Cell, RefCell};
@@ -179,6 +180,31 @@ impl Client {
             .unwrap_or(path)
     }
 
+    /// Keeps the folder `registered`, as the client named it, under its
+    /// real path `real` (as named without one), unless it is known or the
+    /// client has [`MAX_ROOTS`]. Returns whether it was kept.
+    fn register(&mut self, registered: PathBuf, real: Option<PathBuf>) -> bool {
+        let known = self.roots.iter().any(|root| root.registered == registered);
+        if known || self.roots.len() >= MAX_ROOTS {
+            return false;
+        }
+        let real = real.unwrap_or_else(|| registered.clone());
+        self.roots.push(Root { registered, real });
+        true
+    }
+
+    /// Forgets the folder `registered`, as the client named it, and what
+    /// it said of the items in it.
+    fn unregister(&mut self, registered: &Path) {
+        let (gone, kept): (Vec<Root>, Vec<Root>) = std::mem::take(&mut self.roots)
+            .into_iter()
+            .partition(|root| root.registered == registered);
+        self.roots = kept;
+        for root in gone {
+            self.reported.retain(|path, _| !path.starts_with(&root.real));
+        }
+    }
+
     /// The real path `path` as the client names it, under the folder of
     /// its own that holds it.
     fn named_path(&self, path: &Path) -> Option<PathBuf> {
@@ -222,7 +248,8 @@ struct Menus {
 pub(crate) struct ClientMenu {
     /// The socket of the client that offered it.
     socket: PathBuf,
-    /// The paths it is for, real ones, as the client knows them.
+    /// The paths it is for, real ones; the client was asked, and is sent
+    /// its commands, under its own names for them.
     paths: Vec<PathBuf>,
     /// The client's name for its submenu.
     pub(crate) title: String,
@@ -545,21 +572,10 @@ fn receive(socket: &Path, messages: impl Iterator<Item = Arrived>) -> Received {
         for (message, real_root) in messages {
             match message {
                 Message::RegisterPath(registered) => {
-                    let known = client.roots.iter().any(|root| root.registered == registered);
-                    if !known && client.roots.len() < MAX_ROOTS {
-                        let real = real_root.unwrap_or_else(|| registered.clone());
-                        client.roots.push(Root { registered, real });
-                        changes.roots = true;
-                    }
+                    changes.roots |= client.register(registered, real_root);
                 }
                 Message::UnregisterPath(registered) => {
-                    let (gone, kept): (Vec<Root>, Vec<Root>) = std::mem::take(&mut client.roots)
-                        .into_iter()
-                        .partition(|root| root.registered == registered);
-                    client.roots = kept;
-                    for root in gone {
-                        client.reported.retain(|path, _| !path.starts_with(&root.real));
-                    }
+                    client.unregister(&registered);
                     changes.roots = true;
                 }
                 Message::Status(reported, path) => {
@@ -656,22 +672,38 @@ fn title_of(socket: &Path, client: &Client) -> String {
     })
 }
 
+/// `paths`, real paths, as the client at `socket` names them, under the
+/// folders it registered: `None` unless it syncs every one, each of which
+/// it can be given so named ([`sync::sendable`]), or there are none.
+fn named_all(socket: &Path, paths: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    if paths.is_empty() {
+        return None;
+    }
+    paths
+        .iter()
+        .map(|path| {
+            (owner_of(path).as_deref() == Some(socket))
+                .then(|| named_by(socket, path))
+                .flatten()
+                .filter(|name| sync::sendable(name))
+        })
+        .collect()
+}
+
 /// Whether the client at `socket` syncs every one of `paths`, each of
-/// which it can be given ([`sync::sendable`]).
+/// which it can be given ([`named_all`]).
 fn keeps_all(socket: &Path, paths: &[PathBuf]) -> bool {
-    !paths.is_empty()
-        && paths
-            .iter()
-            .all(|path| sync::sendable(path) && owner_of(path).as_deref() == Some(socket))
+    named_all(socket, paths).is_some()
 }
 
 /// Asks the client at `socket` for its menu for `paths` (DEV-018), real
-/// paths it syncs, and hands its answer to `answer` when it comes, or
-/// `None` should it have none (see [`MenuAnswer`]). Returns at once with
-/// the client's name and its recent answer for the same paths. Asks
-/// nothing, and returns `None`, when the client is not connected, its
-/// protocol has no menu questions, it does not sync every path, a path
-/// cannot be given to it, there are too many, or it has
+/// paths it syncs, on an `OpenVFS` mount or in a plain folder, each named
+/// as the client registered its folder, and hands its answer to `answer`
+/// when it comes, or `None` should it have none (see [`MenuAnswer`]).
+/// Returns at once with the client's name and its recent answer for the
+/// same paths. Asks nothing, and returns `None`, when the client is not
+/// connected, its protocol has no menu questions, it does not sync every
+/// path, a path cannot be given to it, there are too many, or it has
 /// [`MAX_UNANSWERED`] questions unanswered: a slow client is asked again
 /// once it caught up.
 pub(crate) fn ask_menu(
@@ -679,10 +711,11 @@ pub(crate) fn ask_menu(
     paths: &[PathBuf],
     answer: impl FnOnce(Option<ClientMenu>) + 'static,
 ) -> Option<MenuAsked> {
-    if paths.len() > MAX_MENU_PATHS || !keeps_all(socket, paths) {
+    if paths.len() > MAX_MENU_PATHS {
         return None;
     }
-    let borrowed: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    let named = named_all(socket, paths)?;
+    let borrowed: Vec<&Path> = named.iter().map(PathBuf::as_path).collect();
     let line = sync::command(client_menu::GET_MENU_ITEMS, &borrowed)?;
     let number = next_number();
     let asked = CLIENTS.with_borrow_mut(|clients| {
@@ -734,9 +767,10 @@ fn answer_late(socket: &Path, number: u64) {
 }
 
 /// Sends the item at `index` of `menu` back to the client that offered
-/// it, for every path it offered it for: only an item that can be chosen,
-/// with a command that may be sent, while that client is connected and
-/// still syncs every path. Returns whether it was sent.
+/// it, for every path it offered it for, named as it names them
+/// ([`send_to`]): only an item that can be chosen, with a command that
+/// may be sent, while that client is connected and still syncs every
+/// path. Returns whether it was sent.
 pub(crate) fn send_offered(menu: &ClientMenu, index: usize) -> bool {
     let Some(item) = menu.items.get(index) else {
         return false;

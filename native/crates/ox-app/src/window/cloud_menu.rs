@@ -3,9 +3,12 @@
 //! (DEV-018), as Dolphin and GNOME Files show the Nextcloud client's
 //! "Nextcloud" submenu.
 //!
-//! When a context menu opens on items a connected client syncs, or on the
-//! blank space of such a folder, the client is asked for its menu for
-//! their real paths ([`crate::cloud_sync::ask_menu`]). The client's row
+//! When a context menu opens on items a connected client syncs, on an
+//! `OpenVFS` mount or in a plain folder it syncs without virtual files
+//! (a classic folder, where it offers no pin commands), or on the blank
+//! space of such a folder, the client is asked for its menu for their
+//! real paths, each named as the client registered its folder
+//! ([`crate::cloud_sync::ask_menu`]). The client's row
 //! is in the menu from the moment it shows, and no row comes or goes
 //! while it is open: the row shows the client's recent answer for the
 //! same paths at once; otherwise the menu waits up to [`POPUP_WAIT`] for
@@ -236,10 +239,11 @@ impl BrowserWindow {
 
     /// The socket of the client the menu opening now is for, the real
     /// paths it is for and where its client's row goes: the selected
-    /// items, or the folder shown without a selection, in a folder of the
-    /// active tab whose client is connected; `None` in the Recycle Bin,
-    /// inside an archive, on a page or in Gallery, or for an item of
-    /// Recent.
+    /// items, or the folder shown without a selection, in a cloud folder
+    /// of the active tab whose client is connected, on an `OpenVFS` mount
+    /// or a classic one ([`super::cloud_status::CloudKind`]); `None` in
+    /// the Recycle Bin, inside an archive, on a page or in Gallery, or for
+    /// an item of Recent.
     fn client_menu_paths(&self) -> Option<(PathBuf, Vec<PathBuf>, Place)> {
         let folder_facts = self.command_facts().folder;
         if folder_facts.is_recycle_bin || folder_facts.is_zip || self.shows_gallery() {

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The sync client's own menu in the context menus (DEV-018), in a real
 //! window. The folder is treated as an `OpenVFS` mount, which no test can
-//! mount, and reached through a link; the client is a fake one on a socket
-//! in a temporary folder (`crate::cloud_sync::fake_client`): no test
-//! reaches a real client, the user's runtime folder or their settings.
+//! mount, and reached through a link, or is a plain folder a client syncs
+//! without virtual files; the client is a fake one on a socket in a
+//! temporary folder (`crate::cloud_sync::fake_client`): no test reaches a
+//! real client, the user's runtime folder or their settings.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -18,7 +19,7 @@ use super::context_menus::position_of;
 use super::file_ops_support::select_names;
 use crate::cloud_sync::fake_client::{FakeClient, MenuLines, MenuReply, MenuScript};
 use crate::cloud_sync::{use_runtime_dir_for_tests, MENU_ANSWER_WAIT};
-use crate::test_support::harness::{settle, wait_for, wait_until, TestWindow};
+use crate::test_support::harness::{settle, wait_for, wait_until, Fixture, TestWindow};
 use crate::window::menu_popover::{MenuEntry, MenuPopover, MenuStyle};
 
 /// The fake client's name, as its texts give it.
@@ -748,4 +749,108 @@ fn the_clients_menu_is_reached_with_the_keyboard_and_named() {
     }
     assert!(submenu.press_in_list(gtk::gdk::Key::Left));
     assert!(menu.open_submenu_menu().is_none(), "Left closes it");
+}
+
+/// In a plain folder a client syncs without virtual files (`~/Documents`),
+/// which it registered through a link, the client's submenu shows as in a
+/// folder of virtual files: the client is asked about an item, and sent
+/// the command chosen, under its own name for the folder, never the real
+/// path the link leads to; the folder's blank space has its menu for the
+/// folder, so named. Such a client offers no pin commands there, and the
+/// menu lists neither "Always keep on this device" nor "Free up space".
+///
+/// parity: DEV-018
+#[gtk::test]
+fn a_classic_folders_client_menu_names_paths_as_the_client_does() {
+    let fixture = Fixture::empty();
+    let real = fixture.path("Data").join("Documents");
+    std::fs::create_dir_all(&real).expect("a folder");
+    for name in ["Report.odt", "Notes.txt"] {
+        std::fs::write(real.join(name), "Synthetic test data\n").expect("a file");
+    }
+    let named = fixture.path("Documents");
+    std::os::unix::fs::symlink(&real, &named).expect("a link");
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    // One of the ownCloud family's clients, found through no mount, as
+    // Nextcloud names itself, with no MAKE_* items in a classic folder.
+    let client = FakeClient::start_with_menu(
+        runtime.path(),
+        "Nextcloud",
+        vec![named.clone()],
+        |_| Some("OK".to_owned()),
+        MenuScript {
+            protocol: Some("1.1"),
+            strings: vec!["STRING:CONTEXT_MENU_TITLE:Nextcloud".to_owned()],
+            menu: MenuReply::Items(Box::new(|_: &[&str]| {
+                vec![
+                    "MENU_ITEM:SHARE::Share options".to_owned(),
+                    "MENU_ITEM:COPY_PRIVATE_LINK::Copy internal link".to_owned(),
+                ]
+            })),
+            delay: Duration::ZERO,
+        },
+    );
+    let test = TestWindow::open(&ox_core::location::file_uri(&named));
+    super::support::show_file_name_extensions(&test);
+    let details = test.window.folder_pane().details();
+    wait_until("the listing", || test.names().contains(&"Report.odt".to_owned()));
+    wait_until("a classic sync folder", || details.shows_cloud_status_column());
+    let questions = || -> Vec<String> {
+        client
+            .lines()
+            .into_iter()
+            .filter(|line| line.starts_with("GET_MENU_ITEMS:"))
+            .collect()
+    };
+
+    test.window.right_click(Some(position_of(&test, "Report.odt")));
+    let menu = test.window.context_menu();
+    wait_until("the client's submenu", || {
+        menu.is_visible() && menu.row_labels().contains(&"Nextcloud".to_owned())
+    });
+    let rows = menu.row_labels();
+    assert!(
+        !rows.contains(&"Always keep on this device".to_owned()),
+        "{rows:?}"
+    );
+    assert!(!rows.contains(&"Free up space".to_owned()), "{rows:?}");
+    assert_eq!(
+        questions(),
+        [format!("GET_MENU_ITEMS:{}", named.join("Report.odt").display())],
+        "asked under the client's name for the folder"
+    );
+    let submenu = menu.open_submenu_of("Nextcloud");
+    assert_eq!(submenu.row_labels(), ["Share options", "Copy internal link"]);
+    submenu.click_row("Copy internal link");
+    settle();
+    let sent = format!("COPY_PRIVATE_LINK:{}", named.join("Report.odt").display());
+    wait_until("the command to reach the client", || {
+        client.lines().contains(&sent)
+    });
+
+    // Blank space: the client's menu for the folder, as it named it.
+    test.window.right_click(None);
+    let menu = test.window.context_menu();
+    wait_until("the folder's client submenu", || {
+        menu.is_visible() && menu.row_labels().contains(&"Nextcloud".to_owned())
+    });
+    assert!(
+        questions().contains(&format!("GET_MENU_ITEMS:{}", named.display())),
+        "{:?}",
+        questions()
+    );
+    let lines = client.lines();
+    assert!(
+        lines.iter().all(|line| !line.contains("/Data/")),
+        "never the real path: {lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.starts_with("MAKE_")),
+        "no pin command: {lines:?}"
+    );
+    menu.popdown();
+    settle();
+    client.quit();
+    use_runtime_dir_for_tests(None);
 }
