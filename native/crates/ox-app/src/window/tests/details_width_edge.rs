@@ -197,8 +197,8 @@ fn a_wider_pane_shows_a_larger_picture() {
 /// shape needs at the new width, drawn from the picture it has meanwhile,
 /// and the pages keep their place as a share of their height. Once the
 /// edge is let go they are drawn again for the wider pane, in place, from
-/// the batch that holds the page in view, the pages above keeping their
-/// pictures; a narrower pane narrows them as well.
+/// the batch that holds the page in view, then the ones above it; a
+/// narrower pane narrows them as well.
 ///
 /// parity: PROP-041
 #[gtk::test]
@@ -249,7 +249,8 @@ fn a_documents_pages_follow_the_panes_width() {
     let scrolled = scrolling.value();
 
     // Let go: drawn again for the wider pane, in place, from the batch in
-    // view on; the pages above it keep their pictures.
+    // view on, then the batch above it.
+    DetailsPane::take_redrawn_batches();
     pane.let_go_of_width_edge();
     let redrawn = |pane: &DetailsPane| {
         pane.preview_page_sizes()
@@ -257,17 +258,15 @@ fn a_documents_pages_follow_the_panes_width() {
             .map(|(_, drawn)| drawn.0 >= wide * scale)
             .collect::<Vec<_>>()
     };
-    wait_until("the last page drawn for the wider pane", || {
-        redrawn(pane).last() == Some(&true)
+    wait_until("every page drawn for the wider pane", || {
+        redrawn(pane).iter().all(|&again| again)
     });
-    let pages = redrawn(pane);
-    assert_eq!(pages.len(), 10, "drawn again in place");
-    let from = pages.iter().position(|&again| again).expect("drawn again");
-    assert!(
-        from > 0 && from % 4 == 0 && pages[from..].iter().all(|&again| again),
-        "from the batch in view on: {pages:?}"
+    assert_eq!(pane.preview_page_sizes().len(), 10, "drawn again in place");
+    assert_eq!(
+        DetailsPane::take_redrawn_batches(),
+        [5, 9, 1],
+        "the batch in view, the rest after it, then the one above it"
     );
-    assert_eq!(first_page(pane).1, drawn, "the first page keeps its picture");
     wait_for_frames(&test.window, 2);
     assert_page_shape(first_page(pane));
     assert!(
@@ -275,6 +274,7 @@ fn a_documents_pages_follow_the_panes_width() {
         "where it was scrolled to: {} for {scrolled}",
         scrolling.value()
     );
+    let drawn = first_page(pane).1;
 
     // Narrower: the pages narrow with the pane, from the pictures they have.
     pane.drag_width_edge_to(300);
@@ -286,6 +286,83 @@ fn a_documents_pages_follow_the_panes_width() {
     assert_page_shape(first_page(pane));
     assert_eq!(first_page(pane).1, drawn);
     pane.let_go_of_width_edge();
+
+    // The tests share their settings: the next one starts without it.
+    clear_width(&test);
+}
+
+/// Once the edge is let go, a document's pages are drawn again for the
+/// wider pane from the batch that holds the page in view, then the
+/// batches above it, nearest first, so the pages scrolled back up to are
+/// sharp as well; the pages stay where they were scrolled to. Pages drawn
+/// at least as wide already, the last batch shown in part included, are
+/// not drawn again.
+///
+/// parity: PROP-041
+#[gtk::test]
+fn the_pages_above_the_one_in_view_are_drawn_again() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::standard();
+    let colors: Vec<(u8, u8, u8)> = (0..10).map(|page| (0x66, 0x33, 0x10 * page)).collect();
+    pdfs::write(&fixture.path("Lease agreement.pdf"), &colors);
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Lease agreement.pdf");
+    wait_until("the PDF's pages", || pane.preview_page_count() == 10);
+    wait_for_frames(&test.window, 3);
+    let ((width, _), _) = first_page(pane);
+    // Scrolled to the ninth page, in the third batch of four, the last
+    // and shown in part.
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    scrolling.set_value(scrolling.upper() * 0.85);
+
+    pane.drag_width_edge_to(700);
+    wait_until("the pane to widen", || drawn_width(pane) == 700);
+    wait_until("the pages as wide as the pane", || {
+        first_page(pane).0 .0 > width + 300
+    });
+    wait_for_frames(&test.window, 2);
+    let ((wide, _), _) = first_page(pane);
+    let scrolled = scrolling.value();
+    DetailsPane::take_redrawn_batches();
+    pane.let_go_of_width_edge();
+
+    let scale = pane.scale_factor();
+    wait_until("every page drawn for the wider pane", || {
+        let pages = pane.preview_page_sizes();
+        pages.len() == 10 && pages.iter().all(|(_, drawn)| drawn.0 >= wide * scale)
+    });
+    assert_eq!(
+        DetailsPane::take_redrawn_batches(),
+        [9, 5, 1],
+        "the batch in view first, then the ones above it, nearest first"
+    );
+    wait_for_frames(&test.window, 2);
+    assert_page_shape(first_page(pane));
+    assert!(
+        (scrolling.value() - scrolled).abs() < 1.0,
+        "where it was scrolled to: {} for {scrolled}",
+        scrolling.value()
+    );
+
+    // A pane let go of a little narrower, as the pages were read for no
+    // width, draws none again: each is drawn at least as wide already.
+    let pictures = || {
+        pane.preview_page_sizes()
+            .into_iter()
+            .map(|(_, drawn)| drawn)
+            .collect::<Vec<_>>()
+    };
+    let before = pictures();
+    pane.forget_page_read_size();
+    pane.drag_width_edge_to(650);
+    wait_until("the pane to narrow", || drawn_width(pane) == 650);
+    pane.let_go_of_width_edge();
+    wait_for(std::time::Duration::from_millis(1200));
+    assert_eq!(DetailsPane::take_redrawn_batches(), Vec::<u32>::new());
+    assert_eq!(pictures(), before, "the pictures they had");
 
     // The tests share their settings: the next one starts without it.
     clear_width(&test);

@@ -28,9 +28,9 @@
 //! follow the pane's edge as it moves, drawn from the pictures they have
 //! and kept where they were scrolled to; a pane wider by
 //! [`worth_reading_again`] has them drawn again, in place, from the page in
-//! view on, once its edge is let go or its width has rested for
-//! [`REDRAW_DELAY`], as a picture is read again then. A page that cannot be
-//! drawn again keeps its picture.
+//! view on, then the pages above it, nearest first, once its edge is let go
+//! or its width has rested for [`REDRAW_DELAY`], as a picture is read again
+//! then. A page that cannot be drawn again keeps its picture.
 //! Without `LibreOffice` the pane says "No preview available." under the
 //! document's icon. With network previews off, a file on a network file
 //! system is not read.
@@ -799,7 +799,10 @@ impl DetailsPane {
     /// pane's width now, over the ones shown ([`Self::show_pdf_page`]),
     /// from the batch of [`PDF_BATCH`] pages that holds the first page in
     /// view, so the pages read are the first drawn and within
-    /// [`PDF_PIXEL_BUDGET`]; the pages above it keep their pictures.
+    /// [`PDF_PIXEL_BUDGET`]; then the batches above it, nearest first,
+    /// as the budget allows, so pages scrolled back up to are sharp too.
+    /// A new width, document or pane starts again or stops it
+    /// ([`Self::is_current`]).
     fn draw_pages_again(&self, page: &PreviewPage) {
         let imp = self.imp();
         self.stop_reading();
@@ -816,8 +819,7 @@ impl DetailsPane {
     fn first_page_in_view(&self) -> usize {
         let contents = self.contents();
         let top = contents.pdf_scroller.vadjustment().value();
-        let pages = std::iter::successors(contents.pdf_pages.first_child(), WidgetExt::next_sibling);
-        pages
+        self.shown_pages()
             .take_while(|page| {
                 // Where the page ends in the scrolled pages, whose own
                 // margin is above the first.
@@ -922,10 +924,7 @@ impl DetailsPane {
     /// shown.
     fn show_pdf_page(&self, index: usize, page: &gdk::Texture) {
         let contents = self.fresh_contents();
-        let shown = std::iter::successors(contents.pdf_pages.first_child(), WidgetExt::next_sibling)
-            .nth(index)
-            .and_downcast::<gtk::Picture>();
-        if let Some(shown) = shown {
+        if let Some(shown) = self.shown_pages().nth(index) {
             shown.set_paintable(Some(page));
             return;
         }
@@ -946,6 +945,34 @@ impl DetailsPane {
             contents.pdf_scroller.vadjustment().set_value(0.0);
             contents.stack.set_visible_child_name(PDF);
         }
+    }
+
+    /// The PDF or document pages shown, from the first.
+    fn shown_pages(&self) -> impl Iterator<Item = gtk::Picture> {
+        std::iter::successors(self.contents().pdf_pages.first_child(), WidgetExt::next_sibling)
+            .filter_map(|page| page.downcast::<gtk::Picture>().ok())
+    }
+
+    /// How many of the PDF or document pages `first` to `last` (from 1)
+    /// are shown, and their pixels, when there is one and each is drawn
+    /// at least `width` pixels wide, so it is not drawn again for that
+    /// width.
+    fn pages_drawn_at_least(&self, first: u32, last: u32, width: i32) -> Option<(u32, u64)> {
+        let skipped = usize::try_from(first.checked_sub(1)?).ok()?;
+        let count = usize::try_from(last.checked_sub(first)? + 1).ok()?;
+        let drawn = self
+            .shown_pages()
+            .skip(skipped)
+            .take(count)
+            .map(|page| page.paintable().and_downcast::<gdk::Texture>())
+            .collect::<Option<Vec<_>>>()?;
+        if drawn.is_empty() || drawn.iter().any(|page| page.width() < width) {
+            return None;
+        }
+        Some((
+            u32::try_from(drawn.len()).ok()?,
+            drawn.iter().map(texture_pixels).sum(),
+        ))
     }
 
     /// Whether the contents show their page `name` for the page asked
@@ -1010,12 +1037,10 @@ impl DetailsPane {
     /// was drawn, for tests.
     #[cfg(test)]
     pub(in crate::window) fn preview_page_sizes(&self) -> Vec<((i32, i32), (i32, i32))> {
-        let contents = self.contents();
         if !self.shows_current(PDF) {
             return Vec::new();
         }
-        std::iter::successors(contents.pdf_pages.first_child(), WidgetExt::next_sibling)
-            .filter_map(|page| page.downcast::<gtk::Picture>().ok())
+        self.shown_pages()
             .filter_map(|picture| {
                 let drawn = picture.paintable().and_downcast::<gdk::Texture>()?;
                 Some((
@@ -1118,7 +1143,8 @@ struct Pages {
     /// ([`DOCUMENT_PAGES`]), and the pane says "No preview available."
     /// under the document's icon, its `Art`, when none is drawn.
     document: Option<(Art, std::sync::Arc<documents::Converter>)>,
-    /// The first page drawn (from 1).
+    /// The first page drawn (from 1); for a redraw, the pages above it
+    /// are drawn after the ones from it on.
     first: u32,
     /// The pages shown are drawn again, for a wider pane: one that
     /// cannot be drawn keeps the picture it has, and nothing is said.
@@ -1199,7 +1225,10 @@ fn keep_document_pages(path: &Path, width: i32, pages: &[gdk::Texture]) {
 /// `generation`, as `how` says, until it ends, [`PDF_PAGE_LIMIT`]
 /// pages or [`PDF_PIXEL_BUDGET`] pixels are shown, or the selection
 /// changes; only a plain file, and with `local_only` not on a network
-/// file system.
+/// file system. A redraw then draws the batches above its first page,
+/// nearest first, skips pages drawn at least as wide already, and ends
+/// at a batch that fails from its first page up, keeping the pictures
+/// shown.
 async fn pdf_pages(
     pane: glib::WeakRef<DetailsPane>,
     generation: u64,
@@ -1214,13 +1243,37 @@ async fn pdf_pages(
         first: start,
         redraw,
     } = how;
-    let mut first = start;
     let mut pixels = 0_u64;
-    while first <= PDF_PAGE_LIMIT && pixels < PDF_PIXEL_BUDGET {
+    // The batches from `start` on until the document ends; then, as the
+    // pages shown are drawn again, the ones above it, nearest first.
+    let mut earlier = (1..start).rev().filter(|page| (page - 1) % PDF_BATCH == 0);
+    let mut next = Some(start);
+    // Whether a batch was read, the file found plain and allowed: until
+    // then, each batch read checks it.
+    let mut checked = false;
+    while let Some(first) = next.take().filter(|_| pixels < PDF_PIXEL_BUDGET) {
+        // Stopped, as the pane goes: nothing after it is read.
+        if cancellation.is_cancelled() {
+            return;
+        }
         let last = (first + PDF_BATCH - 1).min(PDF_PAGE_LIMIT);
+        let onwards = |whole: bool| (whole && first >= start && last < PDF_PAGE_LIMIT).then_some(last + 1);
+        if redraw {
+            let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
+                return;
+            };
+            // Pages drawn for this width already are not drawn again; the
+            // document ends at a batch shown in part.
+            if let Some((count, sharp)) = pane.pages_drawn_at_least(first, last, width) {
+                pixels += sharp;
+                next = onwards(count == last - first + 1).or_else(|| earlier.next());
+                continue;
+            }
+        }
         let kept = (first == 1 && document.is_some())
             .then(|| kept_document_pages(&path, width))
             .flatten();
+        let check = !checked;
         let (path, cancel) = (path.clone(), cancellation.clone());
         let drawn = if let Some(kept) = kept {
             Some(kept)
@@ -1234,7 +1287,7 @@ async fn pdf_pages(
                 // Only a plain file reaches pdftoppm, which would wait on a
                 // pipe until its time limit ([`open_plain_file`]).
                 let plain = || fs::metadata(&path).is_ok_and(|metadata| metadata.is_file());
-                if first == start && !(plain() && allowed(&path, local_only)) {
+                if check && !(plain() && allowed(&path, local_only)) {
                     return None;
                 }
                 #[cfg(test)]
@@ -1250,6 +1303,7 @@ async fn pdf_pages(
             .await
             .ok()
             .flatten();
+            checked |= drawn.is_some();
             if let (true, Some(pages)) = (keep, &drawn) {
                 keep_document_pages(&kept_path, width, pages);
             }
@@ -1263,25 +1317,35 @@ async fn pdf_pages(
             if first == 1 && !redraw {
                 pane.show_no_preview(document.as_ref().map(|(art, _)| *art));
             }
-            return;
+            // Past the document's end, the pages above the one in view
+            // are next; a batch that fails from there up ends the redraw.
+            next = (first > start).then(|| earlier.next()).flatten();
+            continue;
         };
         let shown = usize::try_from(first - 1).unwrap_or(usize::MAX);
         for (index, page) in pages.iter().enumerate() {
             crate::crash_guard::guarded("the Preview pane", || {
                 pane.show_pdf_page(shown.saturating_add(index), page);
             });
-            let size = |side: i32| u64::try_from(side).unwrap_or_default();
-            pixels += size(page.width()) * size(page.height());
+            pixels += texture_pixels(page);
+        }
+        #[cfg(test)]
+        if redraw {
+            REDRAWN_BATCHES.with_borrow_mut(|batches| batches.push(first));
         }
         // The pane may have grown wider while these were drawn.
         if first == start {
             pane.read_page_again_soon();
         }
-        if u32::try_from(pages.len()).unwrap_or(0) < last - first + 1 {
-            return;
-        }
-        first = last + 1;
+        let whole = u32::try_from(pages.len()).unwrap_or(0) == last - first + 1;
+        next = onwards(whole).or_else(|| earlier.next());
     }
+}
+
+/// How many pixels `texture` has, as [`PDF_PIXEL_BUDGET`] counts them.
+fn texture_pixels(texture: &gdk::Texture) -> u64 {
+    let size = |side: i32| u64::try_from(side).unwrap_or_default();
+    size(texture.width()) * size(texture.height())
 }
 
 /// Pages asked to be drawn wider than this many pixels are not, for tests
@@ -1290,7 +1354,27 @@ async fn pdf_pages(
 static FAILS_WIDER_THAN: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(i32::MAX);
 
 #[cfg(test)]
+thread_local! {
+    /// The first page of each batch of pages drawn again, in turn, for
+    /// tests ([`DetailsPane::take_redrawn_batches`]).
+    static REDRAWN_BATCHES: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
 impl DetailsPane {
+    /// The first page of each batch of pages drawn again for a wider
+    /// pane since it was last asked, in the order they were drawn, for
+    /// tests.
+    pub(in crate::window) fn take_redrawn_batches() -> Vec<u32> {
+        REDRAWN_BATCHES.take()
+    }
+
+    /// Forgets the width the page shown was read for, so the next width
+    /// let go of draws it again, even narrower, for tests.
+    pub(in crate::window) fn forget_page_read_size(&self) {
+        self.imp().page_read_size.set(0);
+    }
+
     /// Has PDF and document pages asked to be drawn wider than `width`
     /// pixels fail, as a page over the drawing limits does, or none with
     /// `None`, for tests.
