@@ -83,12 +83,7 @@ pub(crate) fn make_titles_keyboard_operable(view: &DetailsView) {
             gtk::accessible::Property::Description(&hint),
         ]);
     }
-    let titles = view.titles_by_column();
-    let with_titles = view
-        .column_order()
-        .into_iter()
-        .filter_map(|column| Some((column, titles.title(column)?.clone())));
-    for (column, title) in with_titles {
+    for (column, title) in view.titles() {
         // GTK gives a title the column-header role, which GTK's AT-SPI
         // bridge sends as a "filler" Orca does not read as a control
         // (through GTK 4.20). It is a button that sorts, as Narrator reads

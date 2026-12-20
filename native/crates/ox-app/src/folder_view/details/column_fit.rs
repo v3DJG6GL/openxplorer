@@ -182,7 +182,7 @@ impl DetailsView {
     /// its column, never by its place among the header's children, which
     /// stop following the columns' order once a column moved
     /// ([`super::column_titles::ColumnTitles`]).
-    pub(super) fn titles(&self) -> Vec<(SortColumn, gtk::Widget)> {
+    pub(crate) fn titles(&self) -> Vec<(SortColumn, gtk::Widget)> {
         let titles = self.titles_by_column();
         self.column_order()
             .into_iter()
