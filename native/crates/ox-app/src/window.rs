@@ -177,6 +177,7 @@ mod this_pc_views;
 pub(crate) use session_restore::{save_front_session, save_windows_for_quit};
 mod settings_tab;
 mod share;
+mod share_client;
 mod share_window;
 mod shortcut_registry;
 mod shortcuts_window;

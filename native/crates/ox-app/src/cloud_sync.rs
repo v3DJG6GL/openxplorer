@@ -258,6 +258,13 @@ pub(crate) struct ClientMenu {
     pub(crate) items: Vec<OfferedItem>,
 }
 
+impl ClientMenu {
+    /// The real paths it is for.
+    pub(crate) fn paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
+}
+
 /// What [`ask_menu`] knows at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MenuAsked {
@@ -694,7 +701,7 @@ fn name_for(socket: &Path, path: &Path) -> Option<PathBuf> {
 /// `paths`, real paths, as the client at `socket` names them
 /// ([`name_for`]): `None` unless every one can be given to it, or there
 /// are none.
-fn named_all(socket: &Path, paths: &[PathBuf]) -> Option<Vec<PathBuf>> {
+pub(crate) fn named_all(socket: &Path, paths: &[PathBuf]) -> Option<Vec<PathBuf>> {
     if paths.is_empty() {
         return None;
     }

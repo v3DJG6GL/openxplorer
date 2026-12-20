@@ -70,7 +70,7 @@ pub(super) fn choose(test: &TestWindow, menu: &MenuPopover, label: &str) {
 
 /// The labels of the share window's rows, a section's heading in
 /// brackets before its first row and a divider as `-`.
-fn share_rows(menu: &MenuPopover) -> Vec<String> {
+pub(super) fn share_rows(menu: &MenuPopover) -> Vec<String> {
     let headings: Vec<String> = descendants::<gtk::Label>(&menu.row_list())
         .into_iter()
         .filter(|label| label.has_css_class("menu-section-title"))

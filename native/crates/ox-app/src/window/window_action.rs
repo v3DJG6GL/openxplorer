@@ -617,6 +617,11 @@ pub(crate) enum WindowAction {
     /// menu and the item (`<menu>:<item>`): sends the item's command back
     /// to the client for the paths the menu was for.
     SyncClientCommand,
+    /// A sync client's share option in the share window (CMD-037), whose
+    /// string target names the client's menu and the item
+    /// (`<menu>:<item>`): sends the item's command back to the client for
+    /// the one file shared.
+    ShareThroughClient,
     /// The item menu's Tags ▸ a colour, whose key is the string target
     /// (`red`): tags every selected item with it, or takes it off when
     /// each one has it already.
@@ -906,6 +911,7 @@ impl WindowAction {
             WindowAction::FreeUpSpace => "free-up-space",
             WindowAction::SyncClientMenu => "sync-client-menu",
             WindowAction::SyncClientCommand => "sync-client-command",
+            WindowAction::ShareThroughClient => "share-through-sync-client",
             WindowAction::ToggleColourTag => "toggle-colour-tag",
             WindowAction::SearchColourTag => "search-colour-tag",
             WindowAction::OpenWith => "open-with",

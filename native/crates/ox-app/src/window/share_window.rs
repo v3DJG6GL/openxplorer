@@ -22,6 +22,16 @@
 //!   the mail apps under "Share using". It is there also where the
 //!   desktop has no Email portal, and then says why, as Share always did;
 //!   more files than one email takes gray it out with the reason.
+//! - **The sync client**, headed with its name (such as "Nextcloud"),
+//!   where every file is in a folder a connected sync client of the
+//!   ownCloud family syncs (Windows 11's share window lists OneDrive's
+//!   own Share options; whether it lists a third-party client's is
+//!   unverified): the client's Share, "Copy private link"
+//!   and "Send private link by email" where it offers them, with its own
+//!   texts, grayed where it grays them (`super::share_client`). The
+//!   client offers them for one item only, so for several they are
+//!   grayed with the reason. The app keeps it in every mode, Pure
+//!   Windows mode included, by the owner's decision (2026-12-20).
 //!
 //! "Copy as path" ends it while the menus show the app's own commands
 //! (CMD-041), which Pure Windows mode turns off, as Windows' share window
@@ -32,14 +42,17 @@
 //! only where the desktop's Email portal can attach files, where the
 //! window keeps Email and says why; and it lists the phones only while
 //! the menus show the app's own commands, where the window keeps them in
-//! Pure Windows mode too. A provider of its own, such as a sync client's
-//! share options through its socket, joins the window as one more entry
-//! of [`PROVIDERS`].
+//! Pure Windows mode too. The sync client's section is the window's
+//! alone.
 //!
 //! Opening it reads only lists the app keeps: the phones the app follows
 //! on the session bus, the Bluetooth sender found on a worker thread
 //! ([`crate::app_context::AppContext::bluetooth_sender`]) and whether the
-//! Email portal answered when the window opened. It never waits.
+//! Email portal answered when the window opened. Only a sync client is
+//! asked, and only as the context menus ask it (DEV-018): the window
+//! shows the client's recent answer at once, else waits up to
+//! [`super::cloud_menu::POPUP_WAIT`] for it, else shows a grayed
+//! "<client>…" row that the answer fills in when it comes.
 
 use std::time::{Duration, Instant};
 
@@ -48,6 +61,9 @@ use gtk::glib;
 use gtk::prelude::*;
 use ox_core::integration::MAX_ATTACHMENTS;
 
+use ox_core::cloud_files::client_menu::OfferedItem;
+
+use super::context_menu::client_menu::{command_target, grayed_row, Grayed};
 use super::context_menu::SendToPhone;
 use super::menu_popover::{MenuEntry, MenuHeading, MenuItem, MenuPopover, MenuStyle};
 use super::window_action::WindowAction;
@@ -213,6 +229,37 @@ pub(crate) fn share_targets(bluetooth: bool, email: bool, phones: &[SendToPhone]
     targets
 }
 
+/// The commands of a sync client's menu (DEV-018) that the share window
+/// lists, the client's share options; the rest stay in its submenu.
+pub(crate) const CLIENT_SHARE_COMMANDS: [&str; 3] = ["SHARE", "COPY_PRIVATE_LINK", "EMAIL_PRIVATE_LINK"];
+
+/// What a sync client has answered so far for the share window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ClientOffer {
+    /// Nothing yet: a grayed "<client>…" row stands for its rows.
+    Waiting,
+    /// Its menu for the first file, drawn as number `number`.
+    Offered {
+        /// The number its rows' targets carry ([`command_target`]).
+        number: u64,
+        /// Its items, in its order, cleaned
+        /// ([`ox_core::cloud_files::client_menu::clean_text`]).
+        items: Vec<OfferedItem>,
+    },
+    /// It offered nothing, or did not answer, after its grayed row
+    /// showed: the row stays, saying why.
+    Grayed(Grayed),
+}
+
+/// The sync client that syncs every file shared, and what it offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClientShare {
+    /// Its name, the section's heading.
+    pub(crate) title: String,
+    /// What it offers.
+    pub(crate) offer: ClientOffer,
+}
+
 /// What the share window is opened for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ShareFacts {
@@ -223,6 +270,9 @@ pub(crate) struct ShareFacts {
     /// The menus show the app's own commands (CMD-041), so the window
     /// ends with Copy as path.
     pub(crate) own_commands: bool,
+    /// The sync client that syncs every file, while it is connected and
+    /// can be asked for its menu.
+    pub(crate) client: Option<ClientShare>,
 }
 
 /// A section of the share window: its heading and its rows.
@@ -238,10 +288,8 @@ pub(crate) struct ShareGroup {
 /// group without rows lists nothing.
 type Provider = fn(&ShareFacts) -> ShareGroup;
 
-/// The providers, in the order the window lists their sections. A sync
-/// client's section (its share options, internal link and web page,
-/// through the client's own socket) joins here.
-const PROVIDERS: [Provider; 2] = [devices, apps];
+/// The providers, in the order the window lists their sections.
+const PROVIDERS: [Provider; 3] = [devices, apps, sync_client];
 
 /// The rows of the targets of `section`, in that section's order.
 fn section_group(facts: &ShareFacts, section: ShareSection, order: fn(&ShareTarget) -> u8) -> ShareGroup {
@@ -271,6 +319,65 @@ fn devices(facts: &ShareFacts) -> ShareGroup {
 /// Apps: Email.
 fn apps(facts: &ShareFacts) -> ShareGroup {
     section_group(facts, ShareSection::Apps, |_| 0)
+}
+
+/// The sync client's section: its share options, headed with its name.
+fn sync_client(facts: &ShareFacts) -> ShareGroup {
+    let Some(client) = &facts.client else {
+        return ShareGroup {
+            heading: String::new(),
+            items: Vec::new(),
+        };
+    };
+    ShareGroup {
+        heading: client.title.clone(),
+        items: client_share_items(client, facts.files),
+    }
+}
+
+/// Why the sync client's share options are grayed for several files.
+fn one_item_at_a_time(client: &str) -> String {
+    ox_core::i18n::format_message("{client} shares one item at a time.", &[("client", client)])
+}
+
+/// The glyph of the sync client's share option `command`.
+fn client_share_glyph(command: &str) -> Icon {
+    match command {
+        "COPY_PRIVATE_LINK" => Icon::Link,
+        "EMAIL_PRIVATE_LINK" => Icon::MailColor20,
+        _ => Icon::Share,
+    }
+}
+
+/// The rows of the sync client's section for `files` files: a grayed
+/// "<client>…" while it has not answered, or saying why it offers
+/// nothing; else its share options ([`CLIENT_SHARE_COMMANDS`]) in its
+/// order, with its texts, grayed where it grays them, and all grayed with
+/// the reason for more files than one.
+pub(crate) fn client_share_items(client: &ClientShare, files: usize) -> Vec<MenuItem> {
+    let grayed = |why| match grayed_row(&client.title, why) {
+        MenuEntry::Item(item) => vec![item],
+        MenuEntry::Divider => Vec::new(),
+    };
+    match &client.offer {
+        ClientOffer::Waiting => grayed(Grayed::Waiting),
+        ClientOffer::Grayed(why) => grayed(*why),
+        ClientOffer::Offered { number, items } => items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| CLIENT_SHARE_COMMANDS.contains(&item.command.as_str()))
+            .map(|(index, item)| {
+                MenuItem::with_text_target(
+                    &item.text,
+                    client_share_glyph(&item.command),
+                    WindowAction::ShareThroughClient,
+                    &command_target(*number, index),
+                )
+                .disabled_when(!item.enabled)
+                .disabled_because(files > 1, one_item_at_a_time(&client.title))
+            })
+            .collect(),
+    }
 }
 
 /// The share window's rows for `facts`: each provider's section that has
@@ -315,6 +422,7 @@ impl BrowserWindow {
             targets: share_targets(bluetooth, true, &self.followed_phones()),
             files,
             own_commands: self.own_menu_commands(),
+            client: None,
         }
     }
 
@@ -368,13 +476,14 @@ impl BrowserWindow {
         if pane.root().is_none() {
             return;
         }
-        let entries = share_window_entries(&self.share_facts(sources.len()));
         // The keyboard goes back where it was once the window closes.
         let focus = GtkWindowExt::focus(self).map(|focus| focus.downgrade());
         let menu = MenuPopover::kept_by(&pane, SHARE_WINDOW);
+        let mut facts = self.share_facts(sources.len());
+        let waits = self.ask_share_client(&menu, &mut facts);
         menu.set_legacy_look(false, false);
         menu.set_windows_10_look(false);
-        menu.set_entries(entries);
+        menu.set_entries(share_window_entries(&facts));
         menu.set_style_and_strip(MenuStyle::Classic, Vec::new());
         menu.set_heading(Some(self.share_heading(&sources)));
         menu.set_heading_shown(!anchor.as_ref().is_some_and(|anchor| self.names_the_file(anchor)));
@@ -386,23 +495,16 @@ impl BrowserWindow {
             menu.set_pointing_to(Some(&area));
         } else {
             // Centred over the file list, as Windows centres its share
-            // window over the window when no button opened it. The
-            // popover measures nothing until it shows; its content does,
-            // at the width it will have, as a name's lines depend on it:
-            // its own, or the menus' least width, which GTK applies
-            // around it.
-            let least = crate::theme::menu_least_width(self.skin().drawn_text_size().scale());
-            let height = menu.child().map_or(0, |content| {
-                let width = content.measure(gtk::Orientation::Horizontal, -1).1.max(least);
-                content.measure(gtk::Orientation::Vertical, width).1
-            });
-            let top = ((pane.height() - height) / 2).max(CENTRED_MARGIN);
+            // window over the window when no button opened it.
             menu.set_halign(gtk::Align::Center);
             menu.set_offset(0, 0);
-            menu.set_pointing_to(Some(&gdk::Rectangle::new(0, top, pane.width().max(1), 1)));
+            centre_share_window(&menu);
         }
         let window = self.downgrade();
         menu.after_close(move |_| {
+            if let Some(window) = window.upgrade() {
+                window.forget_share_client_when_idle();
+            }
             let focus = focus.as_ref().and_then(glib::WeakRef::upgrade);
             if let Some(focus) = focus.filter(WidgetExt::is_drawable) {
                 focus.grab_focus();
@@ -410,7 +512,11 @@ impl BrowserWindow {
                 window.folder_pane().input_widget().grab_focus();
             }
         });
-        menu.popup();
+        // Waiting for the sync client, the window shows once it answered,
+        // or after a moment (`super::share_client`).
+        if !waits {
+            menu.popup();
+        }
     }
 
     /// Whether the share window opens from `anchor` right under the
@@ -431,6 +537,31 @@ impl BrowserWindow {
             .filter_map(|child| child.downcast::<MenuPopover>().ok())
             .find(|menu| menu.widget_name() == SHARE_WINDOW)
     }
+}
+
+/// Points `menu`, a share window opened over the file list (centred), at
+/// the middle of the pane it hangs from for the rows it has now; again
+/// once a sync client's answer changed them. One opened from a button is
+/// left where it is.
+pub(super) fn centre_share_window(menu: &MenuPopover) {
+    if menu.halign() != gtk::Align::Center {
+        return;
+    }
+    let Some(pane) = menu.parent() else {
+        return;
+    };
+    // The popover measures nothing until it shows; its content does, at
+    // the width it will have, as a name's lines depend on it: its own, or
+    // the menus' least width, which GTK applies around it.
+    let least = pane.root().and_downcast::<BrowserWindow>().map_or(0, |window| {
+        crate::theme::menu_least_width(window.skin().drawn_text_size().scale())
+    });
+    let height = menu.child().map_or(0, |content| {
+        let width = content.measure(gtk::Orientation::Horizontal, -1).1.max(least);
+        content.measure(gtk::Orientation::Vertical, width).1
+    });
+    let top = ((pane.height() - height) / 2).max(CENTRED_MARGIN);
+    menu.set_pointing_to(Some(&gdk::Rectangle::new(0, top, pane.width().max(1), 1)));
 }
 
 /// The area of `pane` that `anchor` covers, `None` when its widget is gone
@@ -490,6 +621,7 @@ mod tests {
             targets: share_targets(true, true, &[phone("Test phone")]),
             files: 1,
             own_commands: true,
+            client: None,
         };
         assert_eq!(
             labels(&share_window_entries(&facts)),
@@ -517,12 +649,14 @@ mod tests {
             targets: share_targets(false, true, &[]),
             files: 2,
             own_commands: false,
+            client: None,
         };
         assert_eq!(labels(&share_window_entries(&email_only)), ["[Apps]", "Email"]);
         let windows = ShareFacts {
             targets: share_targets(false, true, &[phone("Test phone")]),
             files: 1,
             own_commands: false,
+            client: None,
         };
         assert_eq!(
             labels(&share_window_entries(&windows)),
@@ -541,6 +675,7 @@ mod tests {
             targets: share_targets(true, true, std::slice::from_ref(&test_phone)),
             files: MAX_ATTACHMENTS + 1,
             own_commands: false,
+            client: None,
         };
         let items: Vec<MenuItem> = share_window_entries(&facts)
             .into_iter()
@@ -593,6 +728,110 @@ mod tests {
             share_targets(false, false, &[]),
             Vec::<ShareTarget>::new(),
             "nothing where the computer has no way"
+        );
+    }
+
+    fn offered(command: &str, enabled: bool, text: &str) -> OfferedItem {
+        OfferedItem {
+            command: command.into(),
+            enabled,
+            text: text.into(),
+        }
+    }
+
+    /// The sync client's section, headed with its name after Apps, lists
+    /// only its share options, in its order and with its texts, grayed
+    /// where it grays them; each names the menu and the item's own index.
+    /// For several files every row is grayed with the reason; while the
+    /// client has not answered a grayed "<client>…" stands for them; a
+    /// client that offers nothing to share has no section.
+    ///
+    /// parity: CMD-037, DEV-018
+    #[test]
+    fn the_sync_clients_section_lists_its_share_options() {
+        let items = vec![
+            offered("LOCKED_FILE_OWNER", false, "Locked by Demo"),
+            offered("SHARE", true, "Share options"),
+            offered("OPEN_PRIVATE_LINK", true, "Open in browser"),
+            offered("COPY_PRIVATE_LINK", true, "Copy internal link"),
+            offered("EMAIL_PRIVATE_LINK", false, "Send private link by email"),
+            offered("MAKE_ONLINE_ONLY", true, "Free up local space"),
+        ];
+        let client = |offer| ClientShare {
+            title: "ExampleCloud".to_owned(),
+            offer,
+        };
+        let facts = |files, offer| ShareFacts {
+            targets: share_targets(false, true, &[]),
+            files,
+            own_commands: true,
+            client: Some(client(offer)),
+        };
+        let offer = ClientOffer::Offered {
+            number: 7,
+            items: items.clone(),
+        };
+        let one = share_window_entries(&facts(1, offer.clone()));
+        assert_eq!(
+            labels(&one),
+            [
+                "[Apps]",
+                "Email",
+                "[ExampleCloud]",
+                "Share options",
+                "Copy internal link",
+                "Send private link by email",
+                "-",
+                "Copy as path"
+            ]
+        );
+        let rows = client_share_items(&client(offer.clone()), 1);
+        let targets: Vec<Option<String>> = rows
+            .iter()
+            .map(|item| item.target.as_ref().and_then(glib::Variant::get::<String>))
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                Some("7:1".to_owned()),
+                Some("7:3".to_owned()),
+                Some("7:4".to_owned())
+            ]
+        );
+        assert!(rows
+            .iter()
+            .all(|item| item.action == WindowAction::ShareThroughClient.into()));
+        let disabled = super::super::menu_popover::ItemAvailability::Disabled;
+        let grayed: Vec<bool> = rows.iter().map(|item| item.availability == disabled).collect();
+        assert_eq!(grayed, [false, false, true]);
+
+        let several = client_share_items(&client(offer), 2);
+        assert_eq!(several.len(), 3);
+        for item in &several {
+            assert_eq!(item.availability, disabled);
+            assert_eq!(
+                item.disabled_reason.as_deref(),
+                Some("ExampleCloud shares one item at a time.")
+            );
+        }
+
+        let waiting = client_share_items(&client(ClientOffer::Waiting), 1);
+        assert_eq!(
+            waiting.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(),
+            ["ExampleCloud…"]
+        );
+        assert_eq!(waiting[0].availability, disabled);
+
+        let nothing = facts(
+            1,
+            ClientOffer::Offered {
+                number: 8,
+                items: items[5..].to_vec(),
+            },
+        );
+        assert_eq!(
+            labels(&share_window_entries(&nothing)),
+            ["[Apps]", "Email", "-", "Copy as path"]
         );
     }
 }

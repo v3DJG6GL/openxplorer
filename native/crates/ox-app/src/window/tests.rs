@@ -130,6 +130,7 @@ mod send_to;
 mod settings;
 mod seven_zip_folder;
 mod share;
+mod share_sync_client;
 mod shift_f10_keys;
 mod shortcut_tab;
 mod shortcuts;

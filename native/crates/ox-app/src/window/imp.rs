@@ -257,6 +257,8 @@ pub(crate) struct BrowserWindow {
     /// The sync client's menu the context menu shows or waits for
     /// (DEV-018).
     pub(super) client_menu: RefCell<super::cloud_menu::ClientMenuState>,
+    /// The sync client's share options in the share window (CMD-037).
+    pub(super) share_client: RefCell<super::share_client::ShareClientState>,
     /// The header class of This PC's group whose heading menu opened
     /// last, which its Collapse group and Expand group act on.
     pub(super) this_pc_menu_group: RefCell<Option<String>>,
