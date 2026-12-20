@@ -66,6 +66,10 @@ pub(crate) struct PropertiesContext {
     /// Whether the opening window shows known types' extensions: the
     /// General tab's name leaves a hidden one out, as the view does.
     pub extensions: crate::folder_view::shown_name::Extensions,
+    /// The app's shared state: the Details tab names the sync state of
+    /// items a client syncs without virtual files as its Settings'
+    /// `classicSyncStatusColumn` says (DEV-017).
+    pub app: crate::app_context::AppContext,
 }
 
 /// The pages filled once the item is read.
@@ -296,13 +300,16 @@ fn add_details_tab(
     if target.kind == ItemKind::Folder {
         return None;
     }
-    let details = DetailsPanel::new(context.locations.clone());
+    let details = DetailsPanel::new(
+        context.locations.clone(),
+        super::details_tab::classic_sync_status(&context.app),
+    );
     window.add_tab(
         PropertiesTab::Details.page_name(),
         PropertiesTab::Details.label(),
         details.page(),
     );
-    details.follow_window(window);
+    details.follow_window(window, &context.app);
     Some(details)
 }
 

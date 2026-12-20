@@ -363,11 +363,12 @@ const GIT_STATUS: RowText = RowText {
 const CLASSIC_SYNC_STATUS_COLUMN: RowText = RowText {
     title: "Show the Status column in folders synced without virtual files",
     description: "In a folder a sync client such as Nextcloud keeps in full on this computer, \
-                  without virtual files, the Details view shows the Status column, as in folders \
-                  of virtual files. Off, as in Windows, only the emblems over the icons show the \
-                  sync state.",
+                  without virtual files, the Details view shows the Status column, and the \
+                  Details pane and Properties name each item's availability and sharing \
+                  status, as in folders of virtual files. Off, as in Windows, only the emblems \
+                  over the icons show the sync state.",
     keywords: "sync status column cloud nextcloud opencloud owncloud classic virtual files \
-               emblem overlay synced details windows",
+               emblem overlay synced details windows availability sharing pane properties",
 };
 
 const ITEM_COUNTS: RowText = RowText {

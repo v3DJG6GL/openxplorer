@@ -949,6 +949,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
             },
+            classic_sync_status: true,
         });
         pane.set_content(&content);
         (window, pane)
@@ -983,6 +984,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
             },
+            classic_sync_status: true,
         });
         pane.set_content(&content);
 

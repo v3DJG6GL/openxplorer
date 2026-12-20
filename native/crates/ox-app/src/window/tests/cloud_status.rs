@@ -589,3 +589,457 @@ fn a_plain_folder_a_client_syncs_shows_its_status() {
     }
     use_runtime_dir_for_tests(None);
 }
+
+/// The Details pane's row called `name`, if it shows one.
+fn pane_value(test: &TestWindow, name: &str) -> Option<String> {
+    test.window
+        .details_pane()
+        .shown_properties()
+        .into_iter()
+        .find(|row| row.name == name)
+        .map(|row| row.value)
+}
+
+/// The names of the Details pane's rows, top to bottom.
+fn pane_names(test: &TestWindow) -> Vec<String> {
+    test.window
+        .details_pane()
+        .shown_properties()
+        .into_iter()
+        .map(|row| row.name)
+        .collect()
+}
+
+/// Shows the Details pane.
+fn open_details_pane(test: &TestWindow) {
+    if !test.window.details_pane().is_visible() {
+        test.activate("details-pane", None);
+    }
+    wait_until("the Details pane", || test.window.details_pane().is_visible());
+}
+
+/// Selects `name` alone and waits until the Details pane's "Availability
+/// status" reads `expected`.
+fn select_and_expect(test: &TestWindow, name: &str, expected: Option<&str>) {
+    test.select_named(name);
+    let shown = || {
+        pane_value(test, AVAILABILITY).as_deref() == expected && pane_names(test).contains(&"Type".to_owned())
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while !shown() && std::time::Instant::now() < deadline {
+        settle();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pane = test.window.details_pane();
+    assert!(
+        shown(),
+        "{name}'s availability status, {expected:?}: the pane shows {:?} for {:?}, \
+         visible {}, mode {:?}, selected {:?}",
+        pane.shown_properties()
+            .iter()
+            .map(|row| format!("{}: {}", row.name, row.value))
+            .collect::<Vec<_>>(),
+        pane.shown_name(),
+        pane.is_visible(),
+        pane.mode(),
+        test.selected_names(),
+    );
+}
+
+/// Opens the Properties of `name`, shown with its extension, on its
+/// Details tab, and returns its window.
+fn open_details_tab(test: &TestWindow, name: &str) -> crate::properties::PropertiesWindow {
+    test.select_named(name);
+    test.activate("properties", None);
+    let window = test.wait_for_properties(&format!("{name} Properties"));
+    wait_until("the window to show", || window.is_mapped());
+    settle();
+    window.select_tab("details");
+    window
+}
+
+/// Whether the Details tab of `window` shows the line `line` (`Name:
+/// value`), once it is filled.
+fn details_tab_shows(window: &crate::properties::PropertiesWindow, line: &str) -> bool {
+    super::details_tab::lines(window)
+        .iter()
+        .any(|shown| shown == line)
+}
+
+/// Turns Settings' "Show the Status column in folders synced without
+/// virtual files" on or off, once the file name extensions and the
+/// Details pane shown are saved, so the saves do not cross: the window
+/// follows the settings file read again.
+fn show_classic_sync_status(test: &TestWindow, on: bool) {
+    wait_until("the extensions and the pane to be saved", || {
+        let saved = test.window.context().settings_data().preferences;
+        saved.show_extensions && saved.show_details_pane
+    });
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        classic_sync_status_column: Some(on),
+        ..Default::default()
+    });
+}
+
+const AVAILABILITY: &str = "Availability status";
+const SHARING: &str = "Sharing status";
+
+/// Without a client, the Details pane names each item's sync state as the
+/// Status column does, from its attribute, after Windows' own rows:
+/// "Availability status" reads "Available on this device", "Available
+/// when online" or "Always available on this device", an item that
+/// inherits its folder's choice takes it, and a folder the user chose
+/// nothing for has no such row; nothing is shared. Several items have no
+/// rows at all, as for the other properties; a folder elsewhere names no
+/// state. Properties' Details tab names it too, its folder's choice
+/// included.
+///
+/// parity: DEV-017, PROP-009, PROP-034
+#[gtk::test]
+fn the_details_pane_names_each_items_availability_status() {
+    let Some(cloud) = cloud_fixture() else {
+        return;
+    };
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let test = TestWindow::open(&cloud.uri(None));
+    super::support::show_file_name_extensions(&test);
+    open_details_pane(&test);
+    wait_until("the Status column", || {
+        test.window.folder_pane().details().shows_cloud_status_column()
+    });
+
+    select_and_expect(&test, "Agenda.txt", Some("Available on this device"));
+    let names = pane_names(&test);
+    assert_eq!(
+        names.last().map(String::as_str),
+        Some(AVAILABILITY),
+        "after Windows' own rows: {names:?}"
+    );
+    let modified = names.iter().position(|name| name == "Date modified");
+    assert!(modified.is_some(), "{names:?}");
+    assert_eq!(pane_value(&test, SHARING), None, "nothing is shared");
+    select_and_expect(&test, "Minutes.txt", Some("Available when online"));
+    select_and_expect(&test, "Budget.ods", Some("Always available on this device"));
+    select_and_expect(&test, "Photos", Some("Always available on this device"));
+    select_and_expect(&test, "Reports", None);
+
+    super::file_ops_support::select_names(&test, &["Agenda.txt", "Budget.ods"]);
+    wait_until("several items", || {
+        test.window.details_pane().shown_name() == "2 items selected"
+    });
+    assert_eq!(
+        pane_value(&test, AVAILABILITY),
+        None,
+        "several items have no rows"
+    );
+
+    let properties = open_details_tab(&test, "Minutes.txt");
+    wait_until("the Details tab's availability", || {
+        details_tab_shows(&properties, "Availability status: Available when online")
+    });
+    properties.close();
+
+    test.window
+        .navigate(&cloud.uri(Some("Kept")))
+        .expect("the folder opens");
+    wait_until("the listing", || test.names() == ["Inside.txt"]);
+    select_and_expect(&test, "Inside.txt", Some("Always available on this device"));
+    let properties = open_details_tab(&test, "Inside.txt");
+    wait_until("the folder's choice in the Details tab", || {
+        details_tab_shows(
+            &properties,
+            "Availability status: Always available on this device",
+        )
+    });
+    properties.close();
+
+    let elsewhere = Fixture::standard();
+    test.window.navigate(&elsewhere.uri()).expect("the folder opens");
+    wait_until("the listing", || test.names().contains(&"Notes 2.txt".to_owned()));
+    select_and_expect(&test, "Notes 2.txt", None);
+    use_runtime_dir_for_tests(None);
+}
+
+/// With the folder's client running, the Details pane names what it says:
+/// "Sharing status: Shared" under the availability of an item shared with
+/// or by the user, "Not synced" for one it leaves out, and "Syncing"; and
+/// it follows the client while the item stays selected, as the Status
+/// column does: a download that ends, a sync error, a share. Properties'
+/// Details tab names the same and follows it too. Once the client quits,
+/// the attribute's state stays and nothing is shared.
+///
+/// parity: DEV-017, PROP-009, PROP-034
+#[gtk::test]
+fn the_details_pane_follows_what_the_client_says() {
+    let Some(cloud) = cloud_fixture() else {
+        return;
+    };
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    register_for_tests(&cloud.real(), OWNER).expect("registered");
+    let client = client_of(
+        &cloud,
+        runtime.path(),
+        &[
+            ("Agenda.txt", "OK+SWM"),
+            ("Minutes.txt", "SYNC"),
+            ("Budget.ods", "IGNORE"),
+        ],
+    );
+    let test = TestWindow::open(&cloud.uri(None));
+    super::support::show_file_name_extensions(&test);
+    open_details_pane(&test);
+    wait_until("the reported statuses", || {
+        status_of(&test, "Minutes.txt") == "Syncing"
+    });
+
+    select_and_expect(&test, "Agenda.txt", Some("Available on this device"));
+    assert_eq!(pane_value(&test, SHARING).as_deref(), Some("Shared"));
+    let names = pane_names(&test);
+    assert_eq!(
+        &names[names.len() - 2..],
+        [AVAILABILITY, SHARING],
+        "availability, then sharing, after Windows' own rows"
+    );
+    select_and_expect(&test, "Budget.ods", Some("Not synced"));
+    select_and_expect(&test, "Minutes.txt", Some("Syncing"));
+
+    // The download ends while the file stays selected.
+    let minutes = cloud.real_of("Minutes.txt");
+    cloud_files::mark_for_tests(&minutes, 0, 3).expect("attribute");
+    assert!(client.push(&format!("STATUS:OK:{}", minutes.display())));
+    wait_until("the downloaded file in the pane", || {
+        pane_value(&test, AVAILABILITY).as_deref() == Some("Available on this device")
+    });
+    assert_eq!(test.selected_names(), ["Minutes.txt"]);
+    // It is freed up again: the client syncs it, then calls it in step.
+    assert!(client.push(&format!("STATUS:SYNC:{}", minutes.display())));
+    wait_until("the sync in the pane", || {
+        pane_value(&test, AVAILABILITY).as_deref() == Some("Syncing")
+    });
+    cloud_files::mark_for_tests(&minutes, 1, 3).expect("attribute");
+    assert!(client.push(&format!("STATUS:OK:{}", minutes.display())));
+    wait_until("the freed-up file in the pane", || {
+        pane_value(&test, AVAILABILITY).as_deref() == Some("Available when online")
+    });
+    // Shared.
+    assert!(client.push(&format!("STATUS:OK+SWM:{}", minutes.display())));
+    wait_until("the share in the pane", || {
+        pane_value(&test, SHARING).as_deref() == Some("Shared")
+    });
+
+    let properties = open_details_tab(&test, "Agenda.txt");
+    wait_until("the Details tab's sync state", || {
+        details_tab_shows(&properties, "Availability status: Available on this device")
+            && details_tab_shows(&properties, "Sharing status: Shared")
+    });
+    let agenda = cloud.real_of("Agenda.txt");
+    assert!(client.push(&format!("STATUS:ERROR:{}", agenda.display())));
+    wait_until("the Details tab to follow the client", || {
+        details_tab_shows(&properties, "Availability status: Sync error")
+            && !details_tab_shows(&properties, "Sharing status: Shared")
+    });
+    properties.close();
+    wait_until("the pane's error", || {
+        test.window.details_pane().is_visible()
+            && test.selected_names() == ["Agenda.txt"]
+            && pane_value(&test, AVAILABILITY).as_deref() == Some("Sync error")
+    });
+
+    client.quit();
+    wait_until("the attribute's state once the client is gone", || {
+        pane_value(&test, AVAILABILITY).as_deref() == Some("Available on this device")
+            && pane_value(&test, SHARING).is_none()
+    });
+    use_runtime_dir_for_tests(None);
+}
+
+/// In a plain folder a client syncs without virtual files, the Details
+/// pane names an item's state while Settings' "Show the Status column in
+/// folders synced without virtual files" is on, "Not synced" for one the
+/// client leaves out, and none while it is off, as Pure Windows mode sets
+/// it: Windows names only a Cloud Files provider's states. Properties'
+/// Details tab follows the same setting. In a virtual files folder the
+/// setting changes nothing.
+///
+/// parity: DEV-017, PROP-009
+#[gtk::test]
+fn a_plain_folders_sync_state_shows_in_the_details_pane_while_its_setting_is_on() {
+    let fixture = Fixture::empty();
+    let real = fixture.path("Documents");
+    std::fs::create_dir_all(&real).expect("a folder");
+    for name in ["Report.odt", "Notes.txt"] {
+        std::fs::write(real.join(name), "Synthetic test data\n").expect("a file");
+    }
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let client = FakeClient::start(runtime.path(), "Nextcloud", vec![real.clone()], |path| {
+        Some(
+            if path.ends_with("/Notes.txt") {
+                "IGNORE"
+            } else {
+                "OK"
+            }
+            .to_owned(),
+        )
+    });
+    let test = TestWindow::open(&ox_core::location::file_uri(&real));
+    super::support::show_file_name_extensions(&test);
+    open_details_pane(&test);
+    let details = test.window.folder_pane().details();
+    wait_until("the Status column", || details.shows_cloud_status_column());
+    wait_until("the reported statuses", || {
+        status_of(&test, "Notes.txt") == "Not synced"
+            && status_of(&test, "Report.odt") == "Available on this device"
+    });
+
+    select_and_expect(&test, "Notes.txt", Some("Not synced"));
+    select_and_expect(&test, "Report.odt", Some("Available on this device"));
+    let properties = open_details_tab(&test, "Report.odt");
+    wait_until("the Details tab's availability", || {
+        details_tab_shows(&properties, "Availability status: Available on this device")
+    });
+    properties.close();
+
+    show_classic_sync_status(&test, false);
+    wait_until("the row to go with the setting", || {
+        pane_value(&test, AVAILABILITY).is_none() && pane_names(&test).contains(&"Type".to_owned())
+    });
+    let properties = open_details_tab(&test, "Report.odt");
+    wait_until("the Details tab's rows", || {
+        details_tab_shows(&properties, "Name: Report.odt")
+    });
+    assert!(
+        super::details_tab::lines(&properties)
+            .iter()
+            .all(|line| !line.starts_with(AVAILABILITY)),
+        "{:?}",
+        super::details_tab::lines(&properties)
+    );
+    properties.close();
+
+    show_classic_sync_status(&test, true);
+    wait_until("the row again", || {
+        pane_value(&test, AVAILABILITY).as_deref() == Some("Available on this device")
+    });
+    client.quit();
+    wait_until("no state once the client is gone", || {
+        pane_value(&test, AVAILABILITY).is_none()
+    });
+    use_runtime_dir_for_tests(None);
+}
+
+/// A virtual files folder names its items' states in the Details pane
+/// with Settings' "Show the Status column in folders synced without
+/// virtual files" off, as Pure Windows mode sets it: Windows' Details
+/// pane names a Cloud Files provider's states.
+///
+/// parity: DEV-017, PROP-009
+#[gtk::test]
+fn a_virtual_files_folder_names_its_states_in_pure_windows_mode() {
+    let Some(cloud) = cloud_fixture() else {
+        return;
+    };
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let test = TestWindow::open(&cloud.uri(None));
+    super::support::show_file_name_extensions(&test);
+    open_details_pane(&test);
+    wait_until("the Status column", || {
+        test.window.folder_pane().details().shows_cloud_status_column()
+    });
+    show_classic_sync_status(&test, false);
+    assert!(
+        test.window.folder_pane().details().shows_cloud_status_column(),
+        "the setting is for folders without virtual files"
+    );
+    select_and_expect(&test, "Minutes.txt", Some("Available when online"));
+    use_runtime_dir_for_tests(None);
+}
+
+/// Properties' Details tab of a file that inherits its folder's choice
+/// reads that choice again with the file's attribute once its client says
+/// the file changed: a folder no longer kept always leaves the file
+/// "Available on this device", not what the folder chose when the window
+/// opened.
+///
+/// parity: DEV-017, PROP-034
+#[gtk::test]
+fn the_details_tab_reads_the_folders_choice_again() {
+    let Some(cloud) = cloud_fixture() else {
+        return;
+    };
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    register_for_tests(&cloud.real(), OWNER).expect("registered");
+    let client = client_of(&cloud, runtime.path(), &[("Inside.txt", "OK")]);
+    let test = TestWindow::open(&cloud.uri(Some("Kept")));
+    super::support::show_file_name_extensions(&test);
+    wait_until("the listing", || test.names() == ["Inside.txt"]);
+    let inside = cloud.real_of("Kept/Inside.txt");
+    wait_until("the client's answer", || {
+        crate::cloud_sync::reported(&inside).is_some()
+    });
+    let properties = open_details_tab(&test, "Inside.txt");
+    wait_until("the folder's choice", || {
+        details_tab_shows(
+            &properties,
+            "Availability status: Always available on this device",
+        )
+    });
+
+    // The folder is no longer kept always: the client syncs the file,
+    // then calls it in step.
+    cloud_files::mark_for_tests(&cloud.real_of("Kept"), 0, 0).expect("attribute");
+    assert!(client.push(&format!("STATUS:SYNC:{}", inside.display())));
+    wait_until("the sync", || {
+        details_tab_shows(&properties, "Availability status: Syncing")
+    });
+    assert!(client.push(&format!("STATUS:OK:{}", inside.display())));
+    wait_until("the folder's new choice", || {
+        details_tab_shows(&properties, "Availability status: Available on this device")
+    });
+    properties.close();
+    client.quit();
+    use_runtime_dir_for_tests(None);
+}
+
+/// Properties' Details tab of a file in a plain folder, opened while no
+/// client runs, names the file's state once a client starts and claims
+/// the folder (without virtual files), without being opened again: the
+/// tab hears the client connect and asks it for the file's status.
+///
+/// parity: DEV-017, PROP-034
+#[gtk::test]
+fn the_details_tab_hears_a_client_that_starts_later() {
+    let fixture = Fixture::empty();
+    let real = fixture.path("Documents");
+    std::fs::create_dir_all(&real).expect("a folder");
+    std::fs::write(real.join("Report.odt"), "Synthetic test data\n").expect("a file");
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let test = TestWindow::open(&ox_core::location::file_uri(&real));
+    super::support::show_file_name_extensions(&test);
+    wait_until("the listing", || test.names() == ["Report.odt"]);
+    let properties = open_details_tab(&test, "Report.odt");
+    wait_until("the Details tab's rows", || {
+        details_tab_shows(&properties, "Name: Report.odt")
+    });
+    assert!(
+        super::details_tab::lines(&properties)
+            .iter()
+            .all(|line| !line.starts_with(AVAILABILITY)),
+        "no client, no state"
+    );
+
+    let client = FakeClient::start(runtime.path(), "Nextcloud", vec![real.clone()], |_| {
+        Some("OK".to_owned())
+    });
+    wait_until("the client's state in the open tab", || {
+        details_tab_shows(&properties, "Availability status: Available on this device")
+    });
+    properties.close();
+    client.quit();
+    use_runtime_dir_for_tests(None);
+}

@@ -13,6 +13,11 @@
 //! Windows; Escape goes back to the list.
 //!
 //! The File rows come from the item's properties as soon as they are read.
+//! Among them, a file a cloud client keeps names its "Availability status"
+//! and "Sharing status" as the Status column does (DEV-017), from what its
+//! client last said and its attribute, asking the client when it has said
+//! nothing yet, and again once it connects; they follow what the client
+//! says while the window shows, and Settings' `classicSyncStatusColumn`.
 //! A picture's, video's or audio file's own rows are read the first time
 //! the tab is shown, in a reader process ([`crate::media_details`]) that
 //! the window stops when it closes; a reader that fails or takes too long
@@ -22,15 +27,20 @@
 //! PROP-035 in `native/parity/features.toml`.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
+use ox_core::cloud_files::sync::Shown;
+use ox_core::cloud_files::Pin;
 use ox_core::location::LocationContext;
 
 use super::details_rows::{detail_sections, DetailSection, DetailValue};
-use super::metadata::ItemProperties;
+use super::metadata::{folder_pin_of, ItemProperties};
 use super::window::PropertiesWindow;
+use crate::app_context::AppContext;
+use crate::cloud_sync::{self, Changes};
 use crate::icons::{self, Icon};
 use crate::media_details::{read_in_reader, MediaDetails, MediaKind, ReaderProcess};
 
@@ -57,6 +67,19 @@ struct Inner {
     process: ReaderProcess,
     /// Each property row and the text its value copies as.
     values: RefCell<Vec<(gtk::ListBoxRow, String)>>,
+    /// Items a client syncs without virtual files name their sync state
+    /// (`classicSyncStatusColumn`), as Settings says now.
+    classic: Cell<bool>,
+    /// The item's sync state shown, if any (DEV-017).
+    sync: Cell<Option<Shown>>,
+    /// Whether the tab hears what the clients say.
+    subscribed: Cell<bool>,
+    /// The client asked for the item's status, by socket, and the item's
+    /// real path, until it answers or goes.
+    asked: RefCell<Option<(PathBuf, PathBuf)>>,
+    /// Counts the reads of the item's attribute: only the latest one's
+    /// state shows, whichever ends first.
+    rereads: Cell<u64>,
 }
 
 impl Inner {
@@ -72,7 +95,7 @@ impl Inner {
 
 impl DetailsPanel {
     /// An empty Details tab, filled by [`Self::show_properties`].
-    pub(super) fn new(locations: LocationContext) -> Self {
+    pub(super) fn new(locations: LocationContext, classic: bool) -> Self {
         let page = super::window::page();
         page.add_css_class("properties-details");
         let rows = gtk::ListBox::builder()
@@ -110,6 +133,11 @@ impl DetailsPanel {
                 reading: Cell::new(false),
                 process: ReaderProcess::default(),
                 values: RefCell::default(),
+                classic: Cell::new(classic),
+                sync: Cell::new(None),
+                subscribed: Cell::new(false),
+                asked: RefCell::default(),
+                rereads: Cell::new(0),
             }),
         };
         panel.connect_keys();
@@ -122,10 +150,29 @@ impl DetailsPanel {
         &self.inner.page
     }
 
-    /// Stops the reader when `window` closes.
-    pub(super) fn follow_window(&self, window: &PropertiesWindow) {
+    /// Stops the reader when `window` closes, and names the item's sync
+    /// state as Settings' `classicSyncStatusColumn` changes in `app` until
+    /// then, as the Details pane does.
+    pub(super) fn follow_window(&self, window: &PropertiesWindow, app: &AppContext) {
         let process = self.inner.process.clone();
-        window.connect_closed_once(move || process.stop());
+        let panel = Rc::downgrade(&self.inner);
+        let handler = app.connect_places_changed(glib::clone!(
+            #[weak]
+            app,
+            move || {
+                let Some(inner) = panel.upgrade() else { return };
+                inner.classic.set(classic_sync_status(&app));
+                DetailsPanel { inner }.show_sync_again();
+            }
+        ));
+        let handler = Cell::new(Some(handler));
+        let app = app.downgrade();
+        window.connect_closed_once(move || {
+            process.stop();
+            if let (Some(app), Some(handler)) = (app.upgrade(), handler.take()) {
+                app.disconnect(handler);
+            }
+        });
     }
 
     /// Shows the File rows of `properties`, and reads the media rows if
@@ -138,8 +185,136 @@ impl DetailsPanel {
             .and_then(MediaKind::for_content_type);
         self.inner.kind.set(kind);
         self.inner.properties.replace(Some(properties.clone()));
+        // An attribute read for the item before is older than these.
+        self.inner.rereads.set(self.inner.rereads.get() + 1);
+        self.inner.sync.set(sync_of(properties, self.inner.classic.get()));
+        self.follow_cloud_client(properties);
+        self.ask_cloud_client();
         self.fill();
         self.read_media();
+    }
+
+    /// Has the tab hear what the clients say, once, for any item on this
+    /// computer: a client that starts later may sync its folder, without
+    /// virtual files too. The listener goes with the tab
+    /// ([`cloud_sync::subscribe`]).
+    fn follow_cloud_client(&self, properties: &ItemProperties) {
+        let inner = &self.inner;
+        if inner.subscribed.get() || properties.cloud.is_none() {
+            return;
+        }
+        inner.subscribed.set(true);
+        cloud_sync::subscribe(Rc::downgrade(&self.inner), |inner, changes| {
+            DetailsPanel { inner }.follow_cloud_changes(changes);
+        });
+    }
+
+    /// Follows what the clients said of the item: names its new state,
+    /// and reads its attribute again, off the GTK thread, once its client
+    /// says its sync changed, as a download or Free up space changes it;
+    /// asks a client that (re)connected for the item's status.
+    fn follow_cloud_changes(&self, changes: &Changes) {
+        let inner = &self.inner;
+        let Some((real, has_attribute)) = inner.properties.borrow().as_ref().and_then(|properties| {
+            let real = properties.cloud.as_ref()?.real.clone();
+            Some((real, properties.entry.meta.cloud.is_some()))
+        }) else {
+            return;
+        };
+        if changes.statuses.contains(&real) {
+            inner.asked.replace(None);
+        }
+        if changes.roots {
+            self.ask_cloud_client();
+        }
+        if has_attribute && changes.changed.contains(&real) {
+            self.reread_cloud_state(real);
+        } else if changes.roots || changes.statuses.contains(&real) {
+            self.show_sync_again();
+        }
+    }
+
+    /// Reads the item's attribute at its real path `real` again off the
+    /// GTK thread, and its folder's choice where it inherits that, which
+    /// may have changed too, then names its state; a later read wins.
+    fn reread_cloud_state(&self, real: PathBuf) {
+        let inner = &self.inner;
+        let generation = inner.rereads.get() + 1;
+        inner.rereads.set(generation);
+        let panel = Rc::downgrade(inner);
+        glib::spawn_future_local(async move {
+            let Ok((state, folder_pin)) = gtk::gio::spawn_blocking(move || {
+                let state = ox_core::cloud_files::read_state(&real);
+                let folder_pin = (state.pin == Pin::Inherited)
+                    .then(|| folder_pin_of(real.parent()?))
+                    .flatten();
+                (state, folder_pin)
+            })
+            .await
+            else {
+                return;
+            };
+            let Some(inner) = panel.upgrade() else { return };
+            if inner.rereads.get() != generation {
+                return;
+            }
+            if let Some(properties) = inner.properties.borrow_mut().as_mut() {
+                properties.entry.meta.cloud = Some(state);
+                if let Some(cloud) = properties.cloud.as_mut() {
+                    cloud.folder_pin = folder_pin;
+                }
+            }
+            DetailsPanel { inner }.show_sync_again();
+        });
+    }
+
+    /// Asks the client that syncs the item for its status, when it has
+    /// said nothing of it yet (the item was never listed while it ran),
+    /// which has it push the item's later changes too; once per client
+    /// connection, until it answers.
+    fn ask_cloud_client(&self) {
+        let inner = &self.inner;
+        let Some(real) = inner
+            .properties
+            .borrow()
+            .as_ref()
+            .and_then(|properties| Some(properties.cloud.as_ref()?.real.clone()))
+        else {
+            return;
+        };
+        let Some(socket) = cloud_sync::owner_of(&real) else {
+            // Its client went: one that comes back is asked again.
+            inner.asked.replace(None);
+            return;
+        };
+        if cloud_sync::reported_by(&socket, &real).is_some() {
+            return;
+        }
+        let asking = Some((socket, real));
+        if *inner.asked.borrow() == asking {
+            return;
+        }
+        if let Some((socket, real)) = &asking {
+            cloud_sync::send_to(
+                socket,
+                cloud_sync::RETRIEVE_FILE_STATUS,
+                std::slice::from_ref(real),
+            );
+        }
+        inner.asked.replace(asking);
+    }
+
+    /// Names the item's sync state again, when it changed.
+    fn show_sync_again(&self) {
+        let inner = &self.inner;
+        let sync = inner
+            .properties
+            .borrow()
+            .as_ref()
+            .and_then(|properties| sync_of(properties, inner.classic.get()));
+        if inner.sync.replace(sync) != sync {
+            self.fill();
+        }
     }
 
     /// The tab was shown: its media rows are read the first time.
@@ -190,6 +365,7 @@ impl DetailsPanel {
             inner.kind.get(),
             inner.media.borrow().as_ref(),
             &inner.locations,
+            inner.sync.get(),
         );
         let had_focus = inner.rows.focus_child().is_some();
         let selected = inner.rows.selected_row().map(|row| row.widget_name().to_string());
@@ -252,6 +428,33 @@ impl DetailsPanel {
         });
         self.inner.rows.add_controller(keys);
     }
+}
+
+/// Whether `app`'s Settings name the sync state of items a client syncs
+/// without virtual files (`classicSyncStatusColumn`, off in Pure Windows
+/// mode).
+pub(super) fn classic_sync_status(app: &AppContext) -> bool {
+    app.settings_data().preferences.classic_sync_status_column
+}
+
+/// What the Status column would show of the item `properties` describe
+/// (DEV-017): its attribute's state, with its folder's choice where it
+/// inherits that, and what its client last said; `None` when that is
+/// nothing, and for an item with no attribute, which a client syncs
+/// without virtual files, unless `classic` (`classicSyncStatusColumn`).
+fn sync_of(properties: &ItemProperties, classic: bool) -> Option<Shown> {
+    let cloud = properties.cloud.as_ref()?;
+    let mut state = properties.entry.meta.cloud;
+    if let (Some(state), Some(folder)) = (state.as_mut(), cloud.folder_pin) {
+        if state.pin == Pin::Inherited {
+            state.pin = folder;
+        }
+    }
+    if state.is_none() && !classic {
+        return None;
+    }
+    let shown = Shown::of(state, properties.entry.is_dir, cloud_sync::reported(&cloud.real));
+    (!shown.is_empty()).then_some(shown)
 }
 
 /// "Property" and "Value" above the list, hidden from screen readers:

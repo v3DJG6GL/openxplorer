@@ -152,8 +152,9 @@ pub(crate) struct Changes {
     pub(crate) updated: Vec<PathBuf>,
 }
 
-/// A window's callback for [`Changes`]; false once the window is gone.
-type Listener = Box<dyn Fn(&Changes) -> bool>;
+/// A window's callback for [`Changes`], given none to ask only whether
+/// the window is still there; false once it is gone.
+type Listener = Box<dyn Fn(Option<&Changes>) -> bool>;
 
 thread_local! {
     /// The clients, by socket path.
@@ -184,10 +185,33 @@ pub(crate) fn use_runtime_dir_for_tests(folder: Option<&Path>) {
     CLIENTS.with_borrow_mut(HashMap::clear);
 }
 
-/// Has every window hear of the clients' changes through `listener`,
-/// until it returns false.
-pub(crate) fn subscribe(listener: impl Fn(&Changes) -> bool + 'static) {
-    LISTENERS.with_borrow_mut(|listeners| listeners.push(Box::new(listener)));
+/// Has `owner`, a window or a part of one held weakly, hear of the
+/// clients' changes through `hear` while it is there. Forgets the
+/// listeners whose owner is gone, which only a change would otherwise
+/// do: without a client, windows closed would leave theirs behind.
+pub(crate) fn subscribe<W>(owner: W, hear: impl Fn(W::Strong, &Changes) + 'static)
+where
+    W: glib::clone::Upgrade + 'static,
+{
+    let listener: Listener = Box::new(move |changes| {
+        let Some(owner) = owner.upgrade() else {
+            return false;
+        };
+        if let Some(changes) = changes {
+            hear(owner, changes);
+        }
+        true
+    });
+    LISTENERS.with_borrow_mut(|listeners| {
+        listeners.retain(|listener| listener(None));
+        listeners.push(listener);
+    });
+}
+
+/// How many listeners [`subscribe`] keeps, for tests.
+#[cfg(test)]
+pub(crate) fn listeners_for_tests() -> usize {
+    LISTENERS.with_borrow(Vec::len)
 }
 
 /// Connects to each of `sockets` not yet connected, unless it could not
@@ -412,7 +436,7 @@ fn tell(changes: &Changes) {
     let listeners = LISTENERS.take();
     let kept: Vec<Listener> = listeners
         .into_iter()
-        .filter(|listener| listener(changes))
+        .filter(|listener| listener(Some(changes)))
         .collect();
     LISTENERS.with_borrow_mut(|listeners| {
         let added = std::mem::take(listeners);
@@ -442,13 +466,6 @@ pub(crate) fn owner_of(path: &Path) -> Option<PathBuf> {
 }
 
 /// What the client that syncs the item at `path` last said of it.
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the first API of DEV-017, which callers built on it keep using"
-    )
-)]
 pub(crate) fn reported(path: &Path) -> Option<Reported> {
     let socket = owner_of(path)?;
     reported_by(&socket, path)
@@ -672,6 +689,23 @@ mod tests {
     use super::*;
     use crate::test_support::harness::wait_until;
 
+    /// A listener whose window is gone is forgotten once another
+    /// subscribes, though no client said anything: closed windows leave
+    /// none behind.
+    ///
+    /// parity: DEV-017
+    #[test]
+    fn a_gone_listener_is_forgotten_when_another_subscribes() {
+        let gone = std::rc::Rc::new(());
+        subscribe(std::rc::Rc::downgrade(&gone), |_, _| {});
+        let with_gone = listeners_for_tests();
+        drop(gone);
+        let kept = std::rc::Rc::new(());
+        subscribe(std::rc::Rc::downgrade(&kept), |_, _| {});
+        assert_eq!(listeners_for_tests(), with_gone, "the gone one is dropped");
+        drop(kept);
+    }
+
     /// The app connects to a client's socket off the GTK thread, learns
     /// the folders it syncs and the statuses it reports, sends commands
     /// only for items in those folders, and forgets it all when the client
@@ -688,12 +722,10 @@ mod tests {
             Some("OK+SWM".to_owned())
         });
         let heard = std::rc::Rc::new(RefCell::new(Changes::default()));
-        let sink = std::rc::Rc::clone(&heard);
-        subscribe(move |changes| {
+        subscribe(std::rc::Rc::downgrade(&heard), |sink, changes| {
             let mut heard = sink.borrow_mut();
             heard.roots |= changes.roots;
             heard.statuses.extend(changes.statuses.iter().cloned());
-            true
         });
 
         let missing = runtime.path().join("Missing").join("socket");

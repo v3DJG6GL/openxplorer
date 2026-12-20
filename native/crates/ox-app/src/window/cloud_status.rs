@@ -345,13 +345,8 @@ impl BrowserWindow {
                 window.send_cloud_command(cloud_sync::MAKE_ONLINE_ONLY);
             }),
         ]);
-        let window = self.downgrade();
-        cloud_sync::subscribe(move |changes| {
-            let Some(window) = window.upgrade() else {
-                return false;
-            };
+        cloud_sync::subscribe(self.downgrade(), |window, changes| {
             window.follow_cloud_changes(changes);
-            true
         });
         cloud_sync::look_for_clients();
         let window = self.downgrade();
@@ -584,6 +579,30 @@ impl BrowserWindow {
             store.items_changed(start, length, length);
         }
         self.redraw_cloud_items(shown_on, &changed);
+        self.show_cloud_changes_in_details_pane(id, &changed);
+    }
+
+    /// Draws the Details pane again when it describes one of `items`, of
+    /// tab `id`, whose sync state changed: its "Availability status"
+    /// follows a sync that ends, Free up space and Always keep on this
+    /// device, as the Status column does. Several items have no rows.
+    fn show_cloud_changes_in_details_pane(&self, id: TabId, items: &[FileItem]) {
+        if items.is_empty() || self.imp().session.borrow().active_id() != Some(id) {
+            return;
+        }
+        let pane = self.details_pane();
+        if !pane.is_visible() {
+            return;
+        }
+        let described = pane
+            .hovered()
+            .or_else(|| match &*self.folder_pane().model().selected_items() {
+                [item] => Some(item.clone()),
+                _ => None,
+            });
+        if described.is_some_and(|item| items.contains(&item)) {
+            self.update_details_pane();
+        }
     }
 
     /// The store of tab `id`, and the pane showing it, if one does.
@@ -611,11 +630,7 @@ impl BrowserWindow {
     /// only while Settings asks for it (`classicSyncStatusColumn`); off,
     /// as in Windows, its items show their status by their emblems only.
     pub(super) fn show_cloud_state(&self) {
-        let classic_column = self
-            .context()
-            .settings_data()
-            .preferences
-            .classic_sync_status_column;
+        let classic_column = self.shows_classic_sync_status();
         let shown: Vec<_> = {
             let session = self.imp().session.borrow();
             let Some(active) = session.active() else { return };
@@ -635,6 +650,17 @@ impl BrowserWindow {
         for (side, in_cloud) in shown {
             self.pane_on(side).details().show_cloud_status_column(in_cloud);
         }
+    }
+
+    /// Whether a folder a client syncs without virtual files shows its
+    /// items' sync state: its Status column and the Details pane's
+    /// "Availability status" (Settings' `classicSyncStatusColumn`, off in
+    /// Pure Windows mode).
+    pub(super) fn shows_classic_sync_status(&self) -> bool {
+        self.context()
+            .settings_data()
+            .preferences
+            .classic_sync_status_column
     }
 
     /// Makes each tab's plain folder a classic cloud folder while a
@@ -695,6 +721,7 @@ impl BrowserWindow {
             store.items_changed(start, length, length);
         }
         self.redraw_cloud_items(shown_on, &changed);
+        self.show_cloud_changes_in_details_pane(id, &changed);
     }
 
     /// Follows what the clients said: makes a plain folder a cloud folder

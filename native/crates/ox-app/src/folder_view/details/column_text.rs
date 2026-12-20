@@ -167,8 +167,16 @@ pub(crate) fn git_status_text(status: GitStatus) -> &'static str {
 /// error", short as the other names, where Windows' tooltip says "There's
 /// a problem syncing this item".
 pub(crate) fn cloud_status_text(shown: Shown) -> String {
+    let status = shown.status.map(cloud_status_word);
+    let shared = shown.shared.then(shared_word);
+    status.into_iter().chain(shared).collect::<Vec<_>>().join(", ")
+}
+
+/// The words for `status` alone, as the Status column and the Details
+/// pane's "Availability status" say them (DEV-017).
+pub(crate) fn cloud_status_word(status: CloudStatus) -> &'static str {
     use ox_core::i18n::gettext_static;
-    let status = shown.status.map(|status| match status {
+    match status {
         CloudStatus::OnlineOnly => gettext_static(crate::online_only::ONLINE_ONLY),
         CloudStatus::Local => gettext_static("Available on this device"),
         CloudStatus::AlwaysLocal => gettext_static("Always available on this device"),
@@ -176,9 +184,12 @@ pub(crate) fn cloud_status_text(shown: Shown) -> String {
         CloudStatus::Pending => gettext_static("Sync pending"),
         CloudStatus::NotSynced => gettext_static("Not synced"),
         CloudStatus::Error => gettext_static("Sync error"),
-    });
-    let shared = shown.shared.then(|| gettext_static("Shared"));
-    status.into_iter().chain(shared).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// "Shared", Windows' word for an item shared with or by the user.
+pub(crate) fn shared_word() -> &'static str {
+    ox_core::i18n::gettext_static("Shared")
 }
 
 /// "1 item" or "12 items".

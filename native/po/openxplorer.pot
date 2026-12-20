@@ -2026,6 +2026,10 @@ msgstr ""
 msgid "Auto"
 msgstr ""
 
+#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/details_pane/content.rs
+msgid "Availability status"
+msgstr ""
+
 #: crates/ox-app/src/properties/details_rows.rs
 msgid "Average"
 msgstr ""
@@ -2273,6 +2277,10 @@ msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
 msgid "Rating"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/details_pane/content.rs
+msgid "Sharing status"
 msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
@@ -4900,7 +4908,7 @@ msgid "How sizes are counted"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "In a folder a sync client such as Nextcloud keeps in full on this computer, without virtual files, the Details view shows the Status column, as in folders of virtual files. Off, as in Windows, only the emblems over the icons show the sync state."
+msgid "In a folder a sync client such as Nextcloud keeps in full on this computer, without virtual files, the Details view shows the Status column, and the Details pane and Properties name each item's availability and sharing status, as in folders of virtual files. Off, as in Windows, only the emblems over the icons show the sync state."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5256,7 +5264,7 @@ msgid "sort folder shortcuts symbolic links symlinks folders first above files o
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "sync status column cloud nextcloud opencloud owncloud classic virtual files emblem overlay synced details windows"
+msgid "sync status column cloud nextcloud opencloud owncloud classic virtual files emblem overlay synced details windows availability sharing pane properties"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

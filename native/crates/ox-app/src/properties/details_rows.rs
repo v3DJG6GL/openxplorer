@@ -11,10 +11,12 @@
 
 use gtk::gio;
 use gtk::prelude::*;
+use ox_core::cloud_files::sync::Shown;
 use ox_core::format;
 use ox_core::location::LocationContext;
 
 use super::metadata::ItemProperties;
+use crate::folder_view::details::column_text::{cloud_status_word, shared_word};
 use crate::i18n::message_id;
 use crate::media_details::{MediaDetails, MediaKind};
 
@@ -106,6 +108,7 @@ pub(super) fn detail_sections(
     kind: Option<MediaKind>,
     media: Option<&MediaDetails>,
     locations: &LocationContext,
+    sync: Option<Shown>,
 ) -> Vec<DetailSection> {
     let empty = MediaDetails::default();
     let media = media.unwrap_or(&empty);
@@ -116,7 +119,7 @@ pub(super) fn detail_sections(
         Some(MediaKind::Audio) => audio_sections(media, &mut sections),
         None => {}
     }
-    file_section(properties, locations).finish(&mut sections);
+    file_section(properties, locations, sync).finish(&mut sections);
     sections
 }
 
@@ -392,7 +395,7 @@ fn content_section(media: &MediaDetails) -> Section {
 
 /// Name, Type, File location, Date created, Date modified, Size,
 /// Attributes, Owner and Computer, in Windows 11's words and order.
-fn file_section(properties: &ItemProperties, locations: &LocationContext) -> Section {
+fn file_section(properties: &ItemProperties, locations: &LocationContext, sync: Option<Shown>) -> Section {
     let entry = &properties.entry;
     let folder = properties.parent_uri.as_deref().map(|parent| {
         gio::File::for_uri(parent)
@@ -424,6 +427,18 @@ fn file_section(properties: &ItemProperties, locations: &LocationContext) -> Sec
             entry.size.map(|size| format::size_text(Some(size))),
         )
         .text(message_id("Attributes"), attributes_text(properties))
+        // The item's sync state, as the Details pane and the Status column
+        // name it (DEV-017).
+        .text(
+            message_id("Availability status"),
+            sync.and_then(|shown| shown.status)
+                .map(|status| cloud_status_word(status).to_owned()),
+        )
+        .text(
+            message_id("Sharing status"),
+            sync.filter(|shown| shown.shared)
+                .map(|_| shared_word().to_owned()),
+        )
         .text(message_id("Owner"), properties.owner.clone())
         .text(message_id("Computer"), Some(computer_text()));
     file
@@ -653,6 +668,7 @@ mod tests {
             custom_icon: None,
             size_on_disk: None,
             stored_uri: None,
+            cloud: None,
         }
     }
 
@@ -706,6 +722,7 @@ mod tests {
             Some(MediaKind::Picture),
             Some(&media),
             &LocationContext::default(),
+            None,
         );
 
         assert_eq!(
@@ -776,6 +793,7 @@ mod tests {
             Some(MediaKind::Picture),
             Some(&unrated),
             &LocationContext::default(),
+            None,
         );
         assert_eq!(row(&sections, "Rating"), Some(&DetailValue::Stars(0)));
         assert_eq!(text(&sections, "Rating").as_deref(), Some("Unrated"));
@@ -786,7 +804,13 @@ mod tests {
         );
 
         item.dimensions = Some((485, 596));
-        let sections = detail_sections(&item, Some(MediaKind::Picture), None, &LocationContext::default());
+        let sections = detail_sections(
+            &item,
+            Some(MediaKind::Picture),
+            None,
+            &LocationContext::default(),
+            None,
+        );
         assert_eq!(headings(&sections), ["Image", "File"]);
         assert_eq!(text(&sections, "Dimensions").as_deref(), Some("485 x 596"));
     }
@@ -825,6 +849,7 @@ mod tests {
             Some(MediaKind::Video),
             Some(&media),
             &LocationContext::default(),
+            None,
         );
         assert_eq!(
             headings(&video),
@@ -852,6 +877,7 @@ mod tests {
             Some(MediaKind::Audio),
             Some(&media),
             &LocationContext::default(),
+            None,
         );
         assert_eq!(
             headings(&audio),
@@ -884,6 +910,7 @@ mod tests {
             None,
             None,
             &LocationContext::default(),
+            None,
         );
         assert_eq!(headings(&sections), ["File"]);
         let names: Vec<&str> = sections[0].rows.iter().map(|row| row.name.as_str()).collect();
@@ -900,6 +927,64 @@ mod tests {
             ]
         );
         assert_eq!(text(&sections, "Attributes").as_deref(), Some("HA"));
+    }
+
+    /// A file a cloud client keeps names its sync state after Attributes,
+    /// in the Status column's words: "Availability status", then
+    /// "Sharing status" for a shared one; none without a state.
+    ///
+    /// parity: DEV-017, PROP-034
+    #[test]
+    fn a_synced_file_names_its_availability_and_sharing_status() {
+        use ox_core::cloud_files::sync::CloudStatus;
+        let shown = |status, shared| Some(Shown { status, shared });
+        let file = properties("Plans.odt", 0o100_644);
+        let sections = detail_sections(
+            &file,
+            None,
+            None,
+            &LocationContext::default(),
+            shown(Some(CloudStatus::AlwaysLocal), true),
+        );
+        let names: Vec<&str> = sections[0].rows.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Name",
+                "Type",
+                "File location",
+                "Size",
+                "Attributes",
+                "Availability status",
+                "Sharing status",
+                "Owner",
+                "Computer"
+            ]
+        );
+        assert_eq!(
+            text(&sections, "Availability status").as_deref(),
+            Some("Always available on this device")
+        );
+        assert_eq!(text(&sections, "Sharing status").as_deref(), Some("Shared"));
+        for (status, words) in [
+            (CloudStatus::OnlineOnly, "Available when online"),
+            (CloudStatus::Local, "Available on this device"),
+            (CloudStatus::Pending, "Sync pending"),
+            (CloudStatus::NotSynced, "Not synced"),
+        ] {
+            let sections = detail_sections(
+                &file,
+                None,
+                None,
+                &LocationContext::default(),
+                shown(Some(status), false),
+            );
+            assert_eq!(text(&sections, "Availability status").as_deref(), Some(words));
+            assert_eq!(text(&sections, "Sharing status"), None);
+        }
+        let shared_only = detail_sections(&file, None, None, &LocationContext::default(), shown(None, true));
+        assert_eq!(text(&shared_only, "Availability status"), None);
+        assert_eq!(text(&shared_only, "Sharing status").as_deref(), Some("Shared"));
     }
 
     /// Exposure, flash and channel wording.

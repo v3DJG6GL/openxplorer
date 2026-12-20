@@ -77,6 +77,50 @@ pub(crate) struct ItemProperties {
     /// Windows Explorer's "Size on disk"; `None` when the backend does not
     /// report them.
     pub size_on_disk: Option<u64>,
+    /// What names the item's sync state, for an item on this computer
+    /// (DEV-017).
+    pub cloud: Option<CloudFacts>,
+}
+
+/// What the Details tab needs to name an item's sync state as the Status
+/// column does (DEV-017): its client knows it by its real path, and an
+/// item on an `OpenVFS` mount that inherits its folder's choice takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CloudFacts {
+    /// Its real path: its folder's, links followed, and its own name.
+    pub real: std::path::PathBuf,
+    /// What the user chose for its folder, read for an item whose cloud
+    /// attribute says it inherits that.
+    pub folder_pin: Option<ox_core::cloud_files::Pin>,
+}
+
+/// The [`CloudFacts`] of `entry`, read from `file`: none for an item
+/// that is not on this computer. Reads its folder's real path, and for an
+/// item that inherits its folder's choice the mount table and its
+/// folders' attributes; blocks.
+fn cloud_facts(file: &gio::File, entry: &Entry) -> Option<CloudFacts> {
+    use ox_core::cloud_files::Pin;
+    if !entry.uri.starts_with("file:") {
+        return None;
+    }
+    let path = file.path()?;
+    let (folder, name) = (path.parent()?, path.file_name()?);
+    let real_folder = std::fs::canonicalize(folder).ok()?;
+    let inherits = entry.meta.cloud.is_some_and(|state| state.pin == Pin::Inherited);
+    let folder_pin = inherits.then(|| folder_pin_of(&real_folder)).flatten();
+    Some(CloudFacts {
+        real: real_folder.join(name),
+        folder_pin,
+    })
+}
+
+/// What the user chose for the folder at the real path `folder`, which
+/// an item in it that inherits its folder's choice takes; `None` off an
+/// `OpenVFS` mount. Reads the mount table and its folders' attributes;
+/// blocks.
+pub(super) fn folder_pin_of(folder: &std::path::Path) -> Option<ox_core::cloud_files::Pin> {
+    use ox_core::cloud_files::sync;
+    sync::cloud_root_of(folder).map(|root| sync::folder_pin(folder, &root.root))
 }
 
 /// A mount point's details: a drive's General tab and its Hardware tab
@@ -182,7 +226,9 @@ fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
     let (default_app, default_app_icon) = default_app_for(&entry).unzip();
     let mount = if entry.is_dir { mount_at(&file) } else { None };
     let dimensions = image_dimensions(&file, &entry);
+    let cloud = cloud_facts(&file, &entry);
     Ok(ItemProperties {
+        cloud,
         parent_uri: parent_location(&entry.uri),
         created: optional_u64(&info, "time::created"),
         accessed: optional_u64(&info, "time::access"),
@@ -447,6 +493,7 @@ mod tests {
             custom_icon: None,
             size_on_disk: None,
             stored_uri: None,
+            cloud: None,
         };
 
         assert_eq!(properties.mode_text().as_deref(), Some("0o644"));

@@ -326,6 +326,7 @@ impl BrowserWindow {
             relocation: self.context().folder_relocation(),
             brave: self.context().desktop_integration().brave(),
             extensions: self.file_name_extensions(),
+            app: self.context().clone(),
         }
     }
 

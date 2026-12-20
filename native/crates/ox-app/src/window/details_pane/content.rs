@@ -45,6 +45,8 @@ pub(in crate::window) mod keys {
     pub(in crate::window) const FILE_SYSTEM: &str = "FileSystem";
     pub(in crate::window) const DIMENSIONS: &str = "Dimensions";
     pub(in crate::window) const LENGTH: &str = "Length";
+    pub(in crate::window) const AVAILABILITY: &str = "AvailabilityStatus";
+    pub(in crate::window) const SHARING: &str = "SharingStatus";
 }
 
 /// How many of several selected items the stacked picture shows.
@@ -304,6 +306,11 @@ pub(in crate::window) struct PaneFacts<'a> {
     pub condensed_dates: bool,
     /// Whether the Preview pane may read the folder's files.
     pub preview_rules: PreviewRules,
+    /// Settings' "Show the Status column in folders synced without
+    /// virtual files" (`classicSyncStatusColumn`): an item such a client
+    /// syncs, which has no cloud attribute, names its sync state only
+    /// while it is on, as its Status column shows only then (DEV-017).
+    pub classic_sync_status: bool,
 }
 
 /// What the pane shows for the selection in a folder.
@@ -348,6 +355,7 @@ fn item_content(item: &FileItem, facts: &PaneFacts<'_>) -> PaneContent {
         ),
         Property::new(keys::MODIFIED, message_id("Date modified"), dates(entry.modified)),
     ];
+    properties.extend(sync_rows(item, facts.classic_sync_status));
     properties.retain(|property| !property.value.is_empty());
     let name = entry
         .trash_orig_path
@@ -369,6 +377,38 @@ fn item_content(item: &FileItem, facts: &PaneFacts<'_>) -> PaneContent {
         metadata: MetadataRequest::of(item),
         page: PreviewPage::Message(NO_PREVIEW),
     }
+}
+
+/// The rows naming `item`'s sync state, after Windows' own rows, as
+/// Windows names a cloud file's state in its Details pane: "Availability
+/// status", in the Status column's words ("Available on this device"),
+/// then "Sharing status" ("Shared") for an item shared with or by the
+/// user (DEV-017). None where the Status column shows nothing for the
+/// item; and for an item a client syncs without virtual files, which has
+/// no cloud attribute, none while `classic` (`classicSyncStatusColumn`)
+/// is off, as Pure Windows mode sets it: Windows names only a Cloud Files
+/// provider's states.
+fn sync_rows(item: &FileItem, classic: bool) -> Vec<Property> {
+    use crate::folder_view::details::column_text::{cloud_status_word, shared_word};
+    let shown = item.cloud_shown();
+    if shown.is_empty() || !(classic || item.cloud_state().is_some()) {
+        return Vec::new();
+    }
+    let status = shown.status.map(|status| {
+        Property::new(
+            keys::AVAILABILITY,
+            message_id("Availability status"),
+            cloud_status_word(status).to_owned(),
+        )
+    });
+    let shared = shown.shared.then(|| {
+        Property::new(
+            keys::SHARING,
+            message_id("Sharing status"),
+            shared_word().to_owned(),
+        )
+    });
+    status.into_iter().chain(shared).collect()
 }
 
 /// "N items selected" with the art of the first few stacked, over
@@ -584,6 +624,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
             },
+            classic_sync_status: true,
         })
     }
 
@@ -604,6 +645,7 @@ mod tests {
             known_folders: &[],
             condensed_dates: false,
             preview_rules: rules,
+            classic_sync_status: true,
         })
     }
 
@@ -895,6 +937,75 @@ mod tests {
         assert_eq!(inside.preview, Preview::Art(Art::SHARE));
         let local = content_for(&[], "file:///home/demo/Projects");
         assert_eq!(local.preview, Preview::Art(Art::Folder));
+    }
+
+    /// An item's sync state follows Windows' own rows, in the Status
+    /// column's words, and "Sharing status" follows it for a shared one;
+    /// an item a client syncs without virtual files (no attribute) names
+    /// it only while `classicSyncStatusColumn` is on, an item with an
+    /// attribute always; an item with no state names none.
+    ///
+    /// parity: DEV-017, PROP-009
+    #[test]
+    fn a_synced_items_state_follows_windows_rows() {
+        use ox_core::cloud_files::sync::Reported;
+        use ox_core::cloud_files::{Availability, CloudState, Pin};
+        let with = |item: &FileItem, classic: bool| {
+            let locations = context();
+            pane_content(&PaneFacts {
+                selection: std::slice::from_ref(item),
+                folder_uri: "file:///tmp/ox-test",
+                folder_item_count: 1,
+                locations: &locations,
+                network: &[],
+                known_folders: &[],
+                condensed_dates: false,
+                preview_rules: NO_NETWORK_PREVIEWS,
+                classic_sync_status: classic,
+            })
+        };
+        let mut entry = file_entry("Plans.odt");
+        entry.modified = Some(1_790_000_000);
+        let classic = FileItem::new(entry.clone());
+        classic.set_cloud_reported(Reported::parse("OK+SWM"));
+        let content = with(&classic, true);
+        assert_eq!(
+            names(&content),
+            [
+                "Type",
+                "File location",
+                "Date modified",
+                "Availability status",
+                "Sharing status"
+            ]
+        );
+        assert_eq!(
+            property(&content, keys::AVAILABILITY),
+            Some("Available on this device")
+        );
+        assert_eq!(property(&content, keys::SHARING), Some("Shared"));
+        let content = with(&classic, false);
+        assert_eq!(
+            property(&content, keys::AVAILABILITY),
+            None,
+            "hidden as Windows does"
+        );
+        assert_eq!(property(&content, keys::SHARING), None);
+
+        entry.meta.cloud = Some(CloudState {
+            availability: Availability::OnlineOnly,
+            pin: Pin::Unspecified,
+        });
+        let virtual_file = FileItem::new(entry.clone());
+        let content = with(&virtual_file, false);
+        assert_eq!(
+            property(&content, keys::AVAILABILITY),
+            Some("Available when online")
+        );
+        assert_eq!(property(&content, keys::SHARING), None, "nothing said of a share");
+
+        let plain = FileItem::new(file_entry("Plans.odt"));
+        assert_eq!(property(&with(&plain, true), keys::AVAILABILITY), None);
     }
 
     /// parity: PROP-009

@@ -32,7 +32,7 @@ fn rows(window: &PropertiesWindow) -> Vec<gtk::ListBoxRow> {
 
 /// Each row's text: a heading, or `Name: value`; stars read as `*` and
 /// `-`.
-fn lines(window: &PropertiesWindow) -> Vec<String> {
+pub(super) fn lines(window: &PropertiesWindow) -> Vec<String> {
     rows(window)
         .iter()
         .map(|row| {
