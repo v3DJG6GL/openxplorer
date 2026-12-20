@@ -6,7 +6,11 @@
 use gtk::prelude::*;
 
 use super::geometry::bounds;
-use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    capture_in_both_themes, descendants, wait_for_frames, wait_until, Fixture, TestWindow,
+};
+use crate::window::button_style::ButtonStyle;
+use crate::window::empty_page::EmptyState;
 use crate::window::folder_pane::PanePage;
 
 /// Makes the empty folder "Empty" in `fixture`, opens a window on the
@@ -143,6 +147,67 @@ fn unavailable_locations_and_searches_keep_their_page() {
         !test.window.is_loading() && test.window.folder_pane().page() == Some(PanePage::Empty)
     });
     assert!(shown_note(&test).is_none());
+}
+
+/// The Try again button the empty page shows now, once it is drawn.
+fn shown_try_again(test: &TestWindow) -> gtk::Button {
+    wait_for_frames(&test.window, 3);
+    descendants::<gtk::Button>(&test.window)
+        .into_iter()
+        .find(|button| button.is_mapped() && button.label().as_deref() == Some("Try again"))
+        .expect("Try again shows")
+}
+
+/// Whether `button` is the skin's bordered button at Windows 11's 32
+/// pixels, with style.css's 20 pixels of room on each side of its label,
+/// rather than its label in a tight outline. Both are measured as drawn,
+/// border included.
+fn assert_full_size_bordered(test: &TestWindow, button: &gtk::Button, page: &str) {
+    assert!(
+        button.has_css_class(ButtonStyle::Bordered.css_class()),
+        "{page}: Try again is the skin's bordered button"
+    );
+    let drawn = bounds(test, button);
+    assert!(
+        drawn.height >= 32,
+        "{page}: Try again is 32 px tall, not {}",
+        drawn.height
+    );
+    let label = bounds(test, &button.child().expect("Try again has its label"));
+    let room = drawn.width - label.width;
+    assert!(
+        room >= 40,
+        "{page}: Try again has 20 px on each side of its label, not {room} px in all"
+    );
+}
+
+/// Try again, on a location that could not be listed and on a previous
+/// version that shows no items, is a bordered button 32 px tall with room
+/// around its label, as the details pane's Share and Windows 11's
+/// standard button.
+///
+/// parity: VIEW-048, PROP-042
+#[gtk::test]
+fn try_again_is_a_full_size_bordered_button() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("go-to", Some(&fixture.uri_of("Gone")));
+    wait_until("the unavailable page", || {
+        !test.window.is_loading() && test.window.folder_pane().page() == Some(PanePage::Empty)
+    });
+    assert_full_size_bordered(&test, &shown_try_again(&test), "an unavailable location");
+    capture_in_both_themes(&test.window, "native-empty-unavailable");
+
+    test.window.folder_pane().show_empty(&EmptyState::EmptySnapshot {
+        checks_every: Some(60),
+    });
+    assert_eq!(
+        test.window.folder_pane().empty_page().message(),
+        "The server may still be preparing it, or it may really be empty. OpenXplorer checks again \
+         every minute."
+    );
+    assert_full_size_bordered(&test, &shown_try_again(&test), "an empty previous version");
+    capture_in_both_themes(&test.window, "native-empty-snapshot");
 }
 
 /// Screen readers hear that the list is empty: the list is described by

@@ -19,7 +19,7 @@ use super::BrowserWindow;
 use crate::folder_view::watch::Watch;
 
 /// How the status bar names a refresh interval of `seconds`.
-pub(super) fn interval_text(seconds: u32) -> String {
+fn interval_text(seconds: u32) -> String {
     match seconds {
         60 => "1 minute".to_owned(),
         seconds if seconds % 60 == 0 => {

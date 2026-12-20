@@ -20,8 +20,6 @@ use ox_core::versions::{snapshot_location, SnapshotLocation};
 use crate::properties::SnapshotTarget;
 
 use super::empty_page::EmptyState;
-use super::watch_state::interval_text;
-
 use super::session::{TabId, TabPlacement};
 use super::tab_strip::TabView;
 use super::BrowserWindow;
@@ -131,7 +129,7 @@ impl BrowserWindow {
             (tab.uri().to_owned(), rechecks)
         };
         let snapshot = self.snapshot_of_tab(id, &uri);
-        let checks_every = rechecks.then(|| interval_text(self.fallback_seconds()));
+        let checks_every = rechecks.then(|| self.fallback_seconds());
         empty_snapshot_page(&uri, snapshot.as_ref(), checks_every)
     }
 
@@ -147,11 +145,12 @@ impl BrowserWindow {
 /// of the previous version `snapshot` on a server; `None` for a folder
 /// below it, which ZFS has already made readable, and for a folder on
 /// this computer, which ZFS makes readable as it is opened.
-/// `checks_every` is how often the folder is listed again by itself.
+/// `checks_every` is how often the folder is listed again by itself, in
+/// seconds.
 fn empty_snapshot_page(
     uri: &str,
     snapshot: Option<&SnapshotLocation>,
-    checks_every: Option<String>,
+    checks_every: Option<u32>,
 ) -> Option<EmptyState> {
     let Some(SnapshotLocation::Snapshot { root, .. }) = snapshot else {
         return None;
@@ -187,10 +186,10 @@ mod tests {
     fn only_an_empty_snapshots_own_folder_on_a_server_may_not_be_ready() {
         let page = |uri: &str| {
             let snapshot = snapshot_location(uri, &[]);
-            empty_snapshot_page(uri, snapshot.as_ref(), Some("30 seconds".to_owned()))
+            empty_snapshot_page(uri, snapshot.as_ref(), Some(30))
         };
         let expected = Some(EmptyState::EmptySnapshot {
-            checks_every: Some("30 seconds".to_owned()),
+            checks_every: Some(30),
         });
         let root = "smb://nas/share/media/.zfs/snapshot/auto-2026-12-19_23-00";
         assert_eq!(page(root), expected);

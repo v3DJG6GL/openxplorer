@@ -7719,10 +7719,23 @@ msgstr ""
 msgid "The file name or path is too long."
 msgstr ""
 
+#: crates/ox-app/src/window/empty_page.rs
+msgid "The server may still be preparing it, or it may really be empty. OpenXplorer checks again every minute."
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/empty_page.rs
-msgid "The server may still be preparing it, or it may really be empty. OpenXplorer checks again every {interval}."
-msgstr ""
+msgid "The server may still be preparing it, or it may really be empty. OpenXplorer checks again every {count} minute."
+msgid_plural "The server may still be preparing it, or it may really be empty. OpenXplorer checks again every {count} minutes."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/empty_page.rs
+msgid "The server may still be preparing it, or it may really be empty. OpenXplorer checks again every {count} second."
+msgid_plural "The server may still be preparing it, or it may really be empty. OpenXplorer checks again every {count} seconds."
+msgstr[0] ""
+msgstr[1] ""
 
 #: crates/ox-app/src/window/empty_page.rs
 msgid "The server may still be preparing it, or it may really be empty. Try again in a moment."

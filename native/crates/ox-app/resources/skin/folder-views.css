@@ -686,7 +686,12 @@ gridview.files.content > child:focus-within > .item-cell.heading-row {
 .empty-state { color: @ox_muted; padding: 25px; }
 .empty-state .empty-title { color: @ox_text; font-weight: 500; }
 .empty-state image { opacity: .6; color: @ox_muted; }
-.empty-state button { padding: 8px 20px; }
+/* The action, such as Try again: a bordered button 32px tall, as the
+   details pane's Share and Windows 11's standard button, with the room of
+   style.css's `padding:8px 20px` on each side. It names the window, as
+   base.css's reset of every button (`window.ox button { padding: 0 }`)
+   does, or that reset wins and leaves the label in a tight outline. */
+window.ox .empty-state button { min-height: 30px; padding: 0 20px; }
 /* An empty folder keeps its list and says so near its top, under the
    column titles, in small grey text as Windows Explorer does. */
 .empty-folder-note { color: @ox_muted; }

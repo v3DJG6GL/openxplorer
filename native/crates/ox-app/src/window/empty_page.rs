@@ -55,9 +55,9 @@ pub(super) enum EmptyState {
     /// Try again, and how often the folder is checked again when it is
     /// (PROP-042).
     EmptySnapshot {
-        /// How often the folder is listed again by itself, such as "30
-        /// seconds"; `None` when it is not.
-        checks_every: Option<String>,
+        /// How often the folder is listed again by itself, in seconds;
+        /// `None` when it is not.
+        checks_every: Option<u32>,
     },
     /// The folder has no items; the Recycle Bin too, which says so as
     /// any empty folder does, as in Windows 11 (OPS-040).
@@ -306,6 +306,44 @@ fn keep_unselected_on_focus(label: &gtk::Label) {
 /// Marks a label the pointer pressed on, whose selection is the user's.
 const SELECTED_BY_POINTER: &str = "selected-by-pointer";
 
+/// What an empty previous version's page says under its title, naming
+/// how often the folder is checked again, `checks_every` seconds, in a
+/// whole sentence for each plural form: "every minute", "every 5
+/// minutes", "every 30 seconds".
+fn snapshot_message_text(checks_every: Option<u32>) -> String {
+    use ox_core::i18n::{gettext, ngettext};
+    let with_count = |text: String, count: u32| text.replace("{count}", &count.to_string());
+    match checks_every {
+        None => {
+            gettext("The server may still be preparing it, or it may really be empty. Try again in a moment.")
+        }
+        Some(60) => gettext(
+            "The server may still be preparing it, or it may really be empty. OpenXplorer checks again \
+             every minute.",
+        ),
+        Some(seconds) if seconds % 60 == 0 => with_count(
+            ngettext(
+                "The server may still be preparing it, or it may really be empty. OpenXplorer checks \
+                 again every {count} minute.",
+                "The server may still be preparing it, or it may really be empty. OpenXplorer checks \
+                 again every {count} minutes.",
+                u64::from(seconds / 60),
+            ),
+            seconds / 60,
+        ),
+        Some(seconds) => with_count(
+            ngettext(
+                "The server may still be preparing it, or it may really be empty. OpenXplorer checks \
+                 again every {count} second.",
+                "The server may still be preparing it, or it may really be empty. OpenXplorer checks \
+                 again every {count} seconds.",
+                u64::from(seconds),
+            ),
+            seconds,
+        ),
+    }
+}
+
 /// A centred, wrapping label. Wrapping keeps a narrow window at its size
 /// when a folder is empty (`.empty-state{text-align:center}` wraps in
 /// app.js too).
@@ -406,17 +444,7 @@ impl EmptyPage {
                 reason.as_str(),
             ),
             EmptyState::EmptySnapshot { checks_every } => {
-                snapshot_message = match checks_every {
-                    Some(interval) => format_message(
-                        "The server may still be preparing it, or it may really be empty. OpenXplorer \
-                         checks again every {interval}.",
-                        &[("interval", interval)],
-                    ),
-                    None => ox_core::i18n::gettext(
-                        "The server may still be preparing it, or it may really be empty. Try again in a \
-                         moment.",
-                    ),
-                };
+                snapshot_message = snapshot_message_text(*checks_every);
                 (
                     ox_core::i18n::gettext_static("This previous version shows no items"),
                     snapshot_message.as_str(),
@@ -538,18 +566,31 @@ mod tests {
     #[gtk::test]
     fn an_empty_previous_version_may_not_be_ready_or_may_be_empty() {
         let page = EmptyPage::new();
-        page.show(&EmptyState::EmptySnapshot {
-            checks_every: Some("30 seconds".to_owned()),
-        });
-        assert_eq!(page.title(), "This previous version shows no items");
+        let says = |checks_every: Option<u32>| {
+            page.show(&EmptyState::EmptySnapshot { checks_every });
+            page.message()
+        };
+        let preparing = "The server may still be preparing it, or it may really be empty.";
         assert_eq!(
-            page.message(),
-            "The server may still be preparing it, or it may really be empty. OpenXplorer checks \
-             again every 30 seconds."
+            says(Some(30)),
+            format!("{preparing} OpenXplorer checks again every 30 seconds.")
         );
+        assert_eq!(page.title(), "This previous version shows no items");
         assert!(page.offers_try_again());
         assert!(page.is_unavailable(), "Tab reaches Try again");
         assert!(!page.details.is_visible());
+        assert!(
+            page.retry.has_css_class(ButtonStyle::Bordered.css_class()),
+            "Try again is the skin's bordered button, as on an unavailable location"
+        );
+        assert_eq!(
+            says(Some(60)),
+            format!("{preparing} OpenXplorer checks again every minute.")
+        );
+        assert_eq!(
+            says(Some(300)),
+            format!("{preparing} OpenXplorer checks again every 5 minutes.")
+        );
 
         page.show(&EmptyState::EmptySnapshot { checks_every: None });
         assert_eq!(
