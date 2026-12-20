@@ -171,7 +171,12 @@ impl PreviewPolicy {
     /// the size limit. A video has no limit: its thumbnailer reads one
     /// frame, not the whole file, and a phone's or camera's clip is
     /// mostly over the limit, yet Windows File Explorer shows its frame.
+    /// A file a cloud client keeps online only keeps its type icon, as
+    /// Windows draws one: reading it would download it (DEV-016).
     pub(crate) fn allows(self, entry: &Entry) -> bool {
+        if crate::online_only::is_online_only(entry) {
+            return false;
+        }
         let content_type = entry.content_type.as_deref();
         let is_video = content_type.is_some_and(|content_type| content_type.starts_with("video/"));
         let within_limit = match (self.size_limit, entry.size) {
@@ -732,7 +737,9 @@ pub(crate) async fn sharp_picture(
         return Some(texture);
     }
     gio::File::for_uri(&request.uri).path()?;
-    if is_on_network(&request.uri, None).await {
+    if is_on_network(&request.uri, None).await
+        || crate::online_only::is_online_only_item(&request.uri, None).await
+    {
         return None;
     }
     // A JPEG's thumbnail, when it is in memory or the shared cache and
@@ -1022,6 +1029,13 @@ async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
             return None;
         }
         Cached::Missing => {}
+    }
+    // Making it reads the file, which downloads one a cloud client keeps
+    // online only: a row listed without its state (a Recent files row, a
+    // folder's picture) is asked here, and nothing is recorded, so it is
+    // made once the file is here.
+    if crate::online_only::is_online_only_item(&request.uri, request.target_uri.as_deref()).await {
+        return None;
     }
     match make_thumbnail(request, &cache_dir, flavor, &version).await {
         Ok(Some(made)) => {
@@ -1819,6 +1833,58 @@ mod tests {
             written,
             thumbnail_file(&cache, &request.uri, ThumbnailFlavor::Normal)
         );
+    }
+
+    /// A file a cloud client keeps online only keeps its type icon: the
+    /// views ask for no preview of it, and one asked for all the same (a
+    /// row listed without its state) is neither read nor made, nor
+    /// recorded as failed, so it is made once the file is here.
+    ///
+    /// parity: DEV-016
+    #[gtk::test]
+    fn a_file_kept_online_only_gets_no_thumbnail() {
+        use ox_core::cloud_files::{self, Availability, CloudState, OpenWatch, Pin};
+
+        let policy = PreviewPolicy {
+            shown: true,
+            pictures: true,
+            videos: true,
+            documents: true,
+            ..PreviewPolicy::default()
+        };
+        let mut entry = crate::test_support::file_entry("Harbor.png");
+        entry.content_type = Some("image/png".to_owned());
+        assert!(policy.allows(&entry));
+        entry.meta.cloud = Some(CloudState {
+            availability: Availability::Local,
+            pin: Pin::AlwaysLocal,
+        });
+        assert!(policy.allows(&entry), "a file that is here");
+        entry.meta.cloud = Some(CloudState {
+            availability: Availability::OnlineOnly,
+            pin: Pin::Unspecified,
+        });
+        assert!(!policy.allows(&entry), "a file kept online only");
+
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        if !cloud_files::keeps_user_attributes_for_tests(folder.path()) {
+            return;
+        }
+        let item = folder.path().join("Harbor.png");
+        let picture = Pixbuf::new(Colorspace::Rgb, false, 8, 400, 200).expect("a picture");
+        picture.fill(0x3366_99ff);
+        picture.savev(&item, "png", &[]).expect("the picture");
+        cloud_files::mark_for_tests(&item, 1, 0).expect("attribute");
+        let _mount = cloud_files::pretend_openvfs_mount(folder.path());
+        let watch = OpenWatch::new(&[&item]);
+        let request = request_of(&item, "image/png");
+        let failed_key = (request.uri.clone(), request.modified);
+
+        let made = glib::MainContext::default().block_on(preview(request));
+
+        assert!(made.is_none());
+        assert!(!watch.opened(), "the picture was read");
+        assert!(!FAILED.with_borrow(|failed| failed.contains(&failed_key)));
     }
 
     /// A picture the app reads itself is never handed to a program of the

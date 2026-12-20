@@ -3,7 +3,7 @@
 
 use gio::prelude::*;
 
-use crate::entry::{entry_from_info, Entry, FolderSpelling, ATTRIBUTES};
+use crate::entry::{entry_from_info, CloudListing, Entry, FolderSpelling, ATTRIBUTES};
 use crate::location::{is_smb_location, require_share};
 use crate::search::mounts::{mount_for_path, read_mounts, Mount};
 use crate::search::policy::RootStorage;
@@ -60,13 +60,27 @@ impl SearchTree {
         }
     }
 
+    /// The listing attributes and link policy for a folder of this walk
+    /// listed as `cloud` says: a folder a cloud client keeps as virtual
+    /// files is listed without the full content type, which reads files.
+    pub(super) fn attributes_in(self, cloud: CloudListing) -> (&'static str, gio::FileQueryInfoFlags) {
+        let (attributes, flags) = self.attributes();
+        if cloud.is_cloud() && self != Self::Smb {
+            return (cloud.attributes(), flags);
+        }
+        (attributes, flags)
+    }
+
     /// A search result built from the directory listing. SMB rows need
-    /// no extra reads, even when the share has a local mount point.
+    /// no extra reads, even when the share has a local mount point. A row
+    /// of a folder a cloud client keeps as virtual files carries its
+    /// cloud state ([`CloudListing::read`]).
     pub(super) fn entry(
         self,
         spelling: &FolderSpelling<'_>,
         child: &gio::File,
         info: &gio::FileInfo,
+        cloud: CloudListing,
     ) -> Entry {
         if self == Self::Smb && child.is_native() {
             // A file: URI does not get entry_from_info's network fallback.
@@ -75,6 +89,9 @@ impl SearchTree {
             }
         }
         let mut entry = entry_from_info(child, info);
+        if self != Self::Smb {
+            cloud.read(&mut entry, child, self.attributes().1);
+        }
         if self == Self::Smb {
             spelling.apply(&mut entry, info);
         } else if self == Self::Local {
@@ -194,7 +211,7 @@ mod tests {
         info.set_file_type(gio::FileType::Directory);
         info.set_display_name("Plans");
         let spelling = FolderSpelling::new(folder, &container);
-        let entry = tree.entry(&spelling, &child, &info);
+        let entry = tree.entry(&spelling, &child, &info, CloudListing::default());
         let mut listed = entry_from_info(&child, &info);
         spelling.apply(&mut listed, &info);
         assert_eq!(entry.uri, listed.uri);
@@ -224,7 +241,7 @@ mod tests {
         info.set_display_name("Plans");
         let resolved = gio::File::for_uri("smb://files.invalid/work");
         let spelling = FolderSpelling::new(&folder, &resolved);
-        let entry = tree.entry(&spelling, &child, &info);
+        let entry = tree.entry(&spelling, &child, &info, CloudListing::default());
         let uri = normalise_item(&entry.uri).unwrap();
         assert_eq!(uri, crate::location::file_uri(&export.join("Plans (new)")));
         assert!(IndexScope::for_walk(&folder, &mounts).admits(&uri));

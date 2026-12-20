@@ -174,6 +174,11 @@ pub(super) async fn query_entry(uri: &str) -> Result<Entry, EntryError> {
     #[cfg(test)]
     crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(uri)).await;
     let file = gio::File::for_uri(uri);
+    // On an `OpenVFS` mount, or through a link into one, typed by its name
+    // and never read (DEV-016).
+    if let Some(found) = crate::online_only::cloud_entry(&file).await {
+        return found;
+    }
     let info = file
         .query_info_future(
             entry::ATTRIBUTES,

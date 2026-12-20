@@ -649,9 +649,13 @@ fn load_pictures(conflict: &NameConflict, pictures: &[gtk::Image; 2], size: i32)
         let picture = picture.clone();
         glib::spawn_future_local(async move {
             let file = gio::File::for_uri(&uri);
+            // The type by name only: GIO reads a file whose name does not
+            // settle its type, which would download one a cloud client
+            // keeps online only (DEV-016); its thumbnail, made only of a
+            // file that is here, is the same.
             let Ok(info) = file
                 .query_info_future(
-                    "standard::content-type,standard::size",
+                    "standard::fast-content-type,standard::size",
                     gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
                     glib::Priority::LOW,
                 )
@@ -659,7 +663,7 @@ fn load_pictures(conflict: &NameConflict, pictures: &[gtk::Image; 2], size: i32)
             else {
                 return;
             };
-            let Some(content_type) = info.content_type() else {
+            let Some(content_type) = info.attribute_string("standard::fast-content-type") else {
                 return;
             };
             let file_size = info

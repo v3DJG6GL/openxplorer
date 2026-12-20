@@ -9,7 +9,7 @@
 
 use gio::prelude::*;
 use gtk::gio;
-use ox_core::entry::{entry_from_info, Entry, EntryError, ATTRIBUTES};
+use ox_core::entry::{entry_from_info, CloudListing, Entry, EntryError};
 use ox_core::location::is_network_filesystem;
 use ox_core::location::{normalise, parent_location};
 use ox_core::network::{read_mount_table, MountEntry};
@@ -168,13 +168,17 @@ fn read_properties_blocking(uri: &str) -> Result<ItemProperties, EntryError> {
         normalise(uri)?
     };
     let file = gio::File::for_uri(&address);
-    let attributes = format!("{ATTRIBUTES},{PROPERTY_ATTRIBUTES}");
+    // An item a cloud client keeps online only is typed by its name and
+    // read no further (DEV-016): reading it would download it.
+    let cloud = CloudListing::of(&file);
+    let attributes = format!("{},{PROPERTY_ATTRIBUTES}", cloud.attributes());
     let info = file.query_info(
         &attributes,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         gio::Cancellable::NONE,
     )?;
-    let entry = entry_from_info(&file, &info);
+    let mut entry = entry_from_info(&file, &info);
+    cloud.read(&mut entry, &file, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS);
     let (default_app, default_app_icon) = default_app_for(&entry).unzip();
     let mount = if entry.is_dir { mount_at(&file) } else { None };
     let dimensions = image_dimensions(&file, &entry);
@@ -335,7 +339,7 @@ fn image_dimensions(file: &gio::File, entry: &Entry) -> Option<(i32, i32)> {
         .content_type
         .as_deref()
         .is_some_and(|kind| kind.starts_with("image/"));
-    if entry.is_dir || !is_image || file.path().is_none() {
+    if entry.is_dir || !is_image || file.path().is_none() || entry.is_online_only() {
         return None;
     }
     crate::picture_guard::dimensions(file)
@@ -386,6 +390,40 @@ fn optional_string(info: &gio::FileInfo, attribute: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::test_support::file_entry;
+
+    /// Properties of a file a cloud client keeps online only types it by
+    /// its name and reads none of it, so it is not downloaded; one that is
+    /// here is typed by its contents as before.
+    /// parity: DEV-016
+    #[test]
+    fn properties_read_nothing_of_a_file_kept_online_only() {
+        use ox_core::cloud_files::{self, OpenWatch};
+
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        if !cloud_files::keeps_user_attributes_for_tests(folder.path()) {
+            return;
+        }
+        let pdf = b"%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n";
+        let minutes = folder.path().join("minutes");
+        let agenda = folder.path().join("agenda");
+        std::fs::write(&minutes, pdf).expect("a file");
+        std::fs::write(&agenda, pdf).expect("a file");
+        cloud_files::mark_for_tests(&minutes, 1, 0).expect("attribute");
+        cloud_files::mark_for_tests(&agenda, 0, 2).expect("attribute");
+        let _mount = cloud_files::pretend_openvfs_mount(folder.path());
+        let watch = OpenWatch::new(&[&minutes]);
+
+        let uri = gio::File::for_path(&minutes).uri();
+        let properties = read_properties_blocking(&uri).expect("the properties");
+
+        assert!(!watch.opened(), "Properties read a file kept online only");
+        assert!(properties.entry.is_online_only());
+        assert_ne!(properties.entry.content_type.as_deref(), Some("application/pdf"));
+        let uri = gio::File::for_path(&agenda).uri();
+        let here = read_properties_blocking(&uri).expect("the properties");
+        assert!(!here.entry.is_online_only());
+        assert_eq!(here.entry.content_type.as_deref(), Some("application/pdf"));
+    }
 
     #[test]
     fn the_mode_reads_as_python_writes_it() {

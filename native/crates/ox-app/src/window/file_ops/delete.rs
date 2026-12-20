@@ -29,7 +29,7 @@ use gtk::gio::prelude::*;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::entry::{entry_from_info, Entry, EntryKind, ATTRIBUTES};
+use ox_core::entry::{entry_from_info, Entry, EntryKind};
 use ox_core::i18n::{format_message, gettext};
 use ox_core::ops::{
     permanent_delete_confirmation, plan_delete, DeleteConfirmation, DeleteItem, DeleteSubject,
@@ -97,8 +97,9 @@ async fn single_entry(items: &[DeleteItem]) -> Option<Entry> {
         return None;
     };
     let file = gio::File::for_uri(&item.uri);
+    let attributes = crate::online_only::attributes_for(&file).await;
     let query = file.query_info_future(
-        ATTRIBUTES,
+        attributes,
         gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
         glib::Priority::DEFAULT,
     );

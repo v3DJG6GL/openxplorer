@@ -117,6 +117,15 @@ impl MediaPreview {
         if entry.is_virtual {
             return None;
         }
+        // A file a cloud client keeps online only is not read, which would
+        // download it (DEV-016): it shows as a document does, by a
+        // thumbnail made before, if any, else its picture or icon.
+        if crate::online_only::is_online_only(entry) {
+            return Some(Self::Document {
+                uri: entry.uri.clone(),
+                chosen: crate::icons::file_icons::picture_for(entry),
+            });
+        }
         let content_type = entry.content_type.as_deref().unwrap_or_default();
         if !entry.is_dir && matches!(content_type.split('/').next(), Some("audio" | "video")) {
             return Self::recording(item, rules);
@@ -186,10 +195,11 @@ pub(in crate::window) struct MetadataRequest {
 
 impl MetadataRequest {
     /// The request for `item`: a file, not a folder, of a type with media
-    /// details.
+    /// details, and not one a cloud client keeps online only, which
+    /// reading would download (DEV-016).
     fn of(item: &FileItem) -> Option<Self> {
         let entry = item.entry();
-        if entry.is_dir {
+        if entry.is_dir || crate::online_only::is_online_only(entry) {
             return None;
         }
         let kind = entry

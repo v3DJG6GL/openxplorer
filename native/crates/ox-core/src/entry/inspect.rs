@@ -7,7 +7,7 @@
 
 use gio::prelude::*;
 
-use super::{entry_from_info, Entry, EntryError, ATTRIBUTES};
+use super::{entry_from_info, CloudListing, Entry, EntryError};
 use crate::location::normalise;
 
 /// A validated Quick access pin.
@@ -34,8 +34,13 @@ pub struct PinTarget {
 pub fn inspect(uri: &str, cancellable: Option<&gio::Cancellable>) -> Result<Entry, EntryError> {
     let uri = normalise(uri)?;
     let file = gio::File::for_uri(&uri);
-    let info = file.query_info(ATTRIBUTES, gio::FileQueryInfoFlags::NONE, cancellable)?;
-    Ok(entry_from_info(&file, &info))
+    // An item a cloud client keeps online only is typed by its name, and
+    // its state read, as its folder's listing does.
+    let cloud = CloudListing::of(&file);
+    let info = file.query_info(cloud.attributes(), gio::FileQueryInfoFlags::NONE, cancellable)?;
+    let mut entry = entry_from_info(&file, &info);
+    cloud.read(&mut entry, &file, gio::FileQueryInfoFlags::NONE);
+    Ok(entry)
 }
 
 /// Inspects the item at `uri` and returns the pin to save for it, labelled
