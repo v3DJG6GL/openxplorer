@@ -48,8 +48,8 @@ use entries::{
     BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
 };
 pub(super) use entries::{
-    classic_look, more_options_item, windows_10_look, SendToDrive, SendToPhone, SendToTargets,
-    ONE_ITEM_AT_A_TIME,
+    classic_look, more_options_item, quick_preview_row, windows_10_look, SendToDrive, SendToPhone,
+    SendToTargets, ONE_ITEM_AT_A_TIME,
 };
 
 /// How far into a row, and from the view's corner without one, a menu
@@ -269,7 +269,7 @@ impl BrowserWindow {
         let entries = if facts.folder.is_zip {
             let editable = facts.folder.is_editable_archive;
             match (items.is_empty(), compact) {
-                (false, _) => zip_item_menu(editable),
+                (false, _) => zip_item_menu(editable, self.quick_preview_row_for(&items)),
                 (true, true) => {
                     compact_zip_background_menu(&self.undo_redo(), self.background_submenus(), editable)
                 }
@@ -324,7 +324,7 @@ impl BrowserWindow {
                 let facts = self.item_facts(first.entry(), items.len() == 1);
                 return compact_recycle_bin_item_menu(&facts);
             }
-            (Some(_), true) => recycle_bin_item_menu(items.len() == 1),
+            (Some(_), true) => recycle_bin_item_menu(items.len() == 1, self.quick_preview_row_for(&items)),
             (Some(first), false) if style == MenuStyle::Compact && self.shows_gallery() => {
                 let facts = self.item_facts(first.entry(), items.len() == 1);
                 return entries::gallery_photo_menu(&facts);
@@ -467,7 +467,7 @@ impl BrowserWindow {
             } else {
                 self.colour_tags_for_menu(entry)
             },
-            quick_preview: self.offers_quick_preview(),
+            quick_preview: self.offers_quick_preview_of(entry),
             quick_preview_key: self.quick_preview_shortcut(),
         }
     }
@@ -496,6 +496,7 @@ impl BrowserWindow {
             classic_open_with: entries::classic_application_items(&facts),
             send_to: Some(entries::send_to_item(&facts)),
             create_shortcut: Some(entries::create_shortcut_item()),
+            quick_preview: None,
         }
     }
 

@@ -1611,3 +1611,73 @@ fn descendants_with_class_of(widget: &gtk::Widget, class: &str) -> gtk::Widget {
         .find(|child| child.has_css_class(class))
         .unwrap_or_else(|| panic!("a .{class}"))
 }
+
+/// A Favorites row's menu offers the app's Quick preview right after Open
+/// (CMD-044), and it shows the file.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn a_favorite_files_menu_offers_quick_preview() {
+    let fixture = Fixture::standard();
+    fs::write(fixture.path("Harbor notes.txt"), "High water at noon.\n").expect("fixture file");
+    let test = home_window(&fixture);
+    home_page::choose_tab(body(&test), "Favorites");
+    test.activate("add-to-favorites", Some(&fixture.uri_of("Harbor notes.txt")));
+    wait_until("the favorite", || {
+        home_page::list_names(body(&test)) == ["Harbor notes"]
+    });
+
+    let labels = home_page::menu_labels(body(&test), "Harbor notes");
+    let open = labels.iter().position(|label| label == "Open").expect("Open");
+    assert_eq!(
+        labels.get(open + 1).map(String::as_str),
+        Some("Quick preview"),
+        "{labels:?}"
+    );
+    assert!(home_page::select_named(body(&test), "Harbor notes"));
+    test.activate("quick-preview", None);
+    wait_until("the file's text", || {
+        test.window
+            .quick_preview_pane()
+            .and_then(|pane| pane.preview_text())
+            .is_some_and(|text| text.contains("High water"))
+    });
+    assert_eq!(
+        test.window.quick_preview_name().as_deref(),
+        Some("Harbor notes.txt")
+    );
+    test.window.close_quick_preview();
+}
+
+/// A Favorites row of a file on a share offers no Quick preview while
+/// Settings' "Show thumbnails in network folders" is off, as Quick preview
+/// would not read it (VIEW-058); with it on, it does.
+///
+/// parity: CMD-044, VIEW-058
+#[gtk::test]
+fn a_favorite_on_a_share_offers_no_quick_preview_with_network_previews_off() {
+    let fixture = Fixture::standard();
+    let test = home_window(&fixture);
+    home_page::choose_tab(body(&test), "Favorites");
+    test.activate(
+        "add-to-favorites",
+        Some("smb://example.invalid/Harbor/Tide notes.txt"),
+    );
+    wait_until("the favorite", || {
+        home_page::list_names(body(&test)) == ["Tide notes"]
+    });
+    let offered = |test: &TestWindow| {
+        home_page::menu_labels(body(test), "Tide notes")
+            .iter()
+            .any(|label| label == "Quick preview")
+    };
+    assert!(offered(&test), "network previews on");
+
+    let mut options = test.context.settings_data().preferences.view_options;
+    options.remote_previews = false;
+    test.change_preferences(&PreferencesUpdate {
+        view_options: Some(options),
+        ..PreferencesUpdate::default()
+    });
+    assert!(!offered(&test), "network previews off");
+}

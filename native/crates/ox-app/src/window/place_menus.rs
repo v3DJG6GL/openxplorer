@@ -649,7 +649,7 @@ impl PlaceMenu {
                 uri,
                 favorite,
                 recent,
-            } => super::home_page::file_menu(uri, *favorite, *recent, style),
+            } => super::home_page::file_menu(uri, *favorite, *recent, style, None),
             PlaceMenu::Network(location) => (network_entries(location, facts), Vec::new()),
             _ => (self.entries(facts), Vec::new()),
         }
@@ -703,7 +703,7 @@ impl PlaceMenu {
                 uri,
                 favorite,
                 recent,
-            } => super::home_page::file_menu(uri, *favorite, *recent, MenuStyle::Classic).0,
+            } => super::home_page::file_menu(uri, *favorite, *recent, MenuStyle::Classic, None).0,
             PlaceMenu::SavedShare { uri, mount } => {
                 let mut entries = vec![
                     item(
@@ -812,15 +812,16 @@ pub(super) fn popup_place_menu_in(
 ) -> Option<MenuPopover> {
     owner.root()?;
     let (entries, strip) = match (menu, owner.root().and_downcast::<BrowserWindow>()) {
-        // A Recent row offers what this computer has for its file.
+        // A Recent row offers what this computer has for its file, and
+        // either row the app's Quick preview while Settings offers it.
         (
             PlaceMenu::HomeFile {
                 uri,
                 favorite,
-                recent: true,
+                recent,
             },
             Some(window),
-        ) => window.home_recent_menu(uri, *favorite, style),
+        ) => window.home_file_menu(uri, *favorite, *recent, style),
         // A saved share's card ends its mount with Disconnect.
         (PlaceMenu::SavedShare { uri, .. }, Some(window)) => {
             let share = PlaceMenu::SavedShare {

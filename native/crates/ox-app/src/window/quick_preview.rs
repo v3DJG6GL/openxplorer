@@ -84,13 +84,14 @@ use crate::picture_guard::{self, Limits};
 
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
 use super::folder_pane::PanePage;
-use super::menu_popover::NamedKey;
+use super::menu_popover::{MenuEntry, NamedKey};
 use super::preview_controls::{PreviewControls, Tools};
 use super::preview_zoom::{self, Zoom, ZoomPaintable};
 use super::session::TabId;
 use super::window_action::WindowAction;
 use super::{BrowserWindow, ButtonStyle};
 
+use kind::has_preview;
 pub(super) use kind::Kind;
 pub(super) use layer::QuickPreviewLayer;
 
@@ -276,6 +277,28 @@ struct State {
     place_watch: Option<(gtk::MultiSelection, glib::SignalHandlerId)>,
     /// The wait before "n of m" is said again after the list changed.
     place_refresh: Option<glib::SourceId>,
+    /// The private copy the ZIP member shown is read from, kept while it
+    /// shows ([`MemberCopy`]).
+    member_copy: Option<MemberCopy>,
+}
+
+/// A private read-only copy of a ZIP's member that Quick preview reads it
+/// from ([`BrowserWindow::read_quick_member`]), removed with its folder
+/// once the card shows another item or closes, or the window goes: the
+/// card is its only reader, and a player that has it open plays on
+/// (ARC-026). The copies are in the runtime folder, which lives in memory.
+#[derive(Debug)]
+struct MemberCopy {
+    /// The address of the member it is a copy of.
+    member_uri: String,
+    /// The copy.
+    copy: ox_core::archive::PreviewCopy,
+}
+
+impl Drop for MemberCopy {
+    fn drop(&mut self) {
+        ox_core::archive::remove_preview_copy(&self.copy.path);
+    }
 }
 
 /// The picture Quick preview shows, as a zoom decodes it again.
@@ -1554,16 +1577,49 @@ impl BrowserWindow {
         self.open_quick_preview(position)
     }
 
-    /// Adds Quick preview, which shows the one selected item.
+    /// Adds Quick preview, which shows the one selected item: in the
+    /// folder's list, or the Recent or Favorites row selected on Home.
     pub(super) fn install_quick_preview_action(&self) {
         self.add_action_entries([super::actions::plain_action(
             WindowAction::QuickPreview,
             |window| {
                 if let Some(position) = window.quick_preview_target() {
                     window.open_quick_preview(position);
+                } else if let Some(uri) = window.quick_preview_home_file() {
+                    window.quick_preview_file_at(&uri);
                 }
             },
         )]);
+    }
+
+    /// Shows the file at `uri`, a file of Home's Recent or Favorites, in
+    /// the quick preview, once its type and size are read, as a
+    /// double-click reads them; the row standing for it on Home has the
+    /// keyboard again once it closes. A file that cannot be read is said
+    /// so, as Open says it.
+    fn quick_preview_file_at(&self, uri: &str) {
+        let file = gio::File::for_uri(uri);
+        let invoker = self.home_row_of(uri);
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let read = file
+                    .query_info_future(
+                        ox_core::entry::ATTRIBUTES,
+                        gio::FileQueryInfoFlags::NONE,
+                        glib::Priority::DEFAULT,
+                    )
+                    .await;
+                match read {
+                    Ok(info) => {
+                        let item = FileItem::new(ox_core::entry::entry_from_info(&file, &info));
+                        window.open_quick_preview_of(&item, invoker.as_ref());
+                    }
+                    Err(error) => window.show_message(error.message()),
+                }
+            }
+        ));
     }
 
     /// The list position of the item Quick preview shows: the one item
@@ -1580,24 +1636,81 @@ impl BrowserWindow {
         (selected.size() == 1).then(|| selected.minimum())
     }
 
+    /// The file of the Recent or Favorites row selected on Home, which
+    /// Quick preview shows there, where the window can show it.
+    fn quick_preview_home_file(&self) -> Option<String> {
+        self.takes_quick_preview()
+            .then(|| self.selected_home_file())
+            .flatten()
+    }
+
     /// Enables Quick preview while it has an item to show.
     pub(super) fn update_quick_preview_action(&self) {
-        let enabled = self.quick_preview_target().is_some();
+        let enabled = self.quick_preview_target().is_some() || self.quick_preview_home_file().is_some();
         self.set_action_enabled(WindowAction::QuickPreview, enabled);
     }
 
     /// Whether the menus offer Quick preview: Settings' "Show Quick
     /// preview in menus" and the app's own commands are on, which Pure
     /// Windows mode turns off, and the window is no Open or Save dialog.
-    /// Gallery's and the Recycle Bin's menus stay Windows 11's, without it.
-    /// The command itself works either way.
+    /// Gallery's menus stay Windows 11's, without it. The command itself
+    /// works either way.
     pub(super) fn offers_quick_preview(&self) -> bool {
         let preferences = &self.context().settings_data().preferences;
         preferences.quick_preview_in_menus
             && preferences.own_menu_commands
             && !self.is_picking()
             && !self.shows_gallery()
-            && !self.command_facts().folder.is_recycle_bin
+    }
+
+    /// Whether Settings' "Show thumbnails in network folders" off keeps
+    /// Quick preview from reading the file or ZIP at `uri`: it is on a
+    /// share, a phone or a camera (VIEW-058).
+    pub(super) fn withholds_preview_at(&self, uri: &str) -> bool {
+        let rules = self.preview_rules(uri, &[]);
+        rules.remote && !rules.remote_previews
+    }
+
+    /// Whether the menus offer Quick preview for `entry`
+    /// ([`Self::offers_quick_preview`]). In the Recycle Bin and inside a
+    /// ZIP opened like a folder, only for a file it shows more of than
+    /// its icon, read through a stand-in, a ZIP's member only of a type
+    /// Open copies out (ARC-006): not for a folder or a ZIP itself (the
+    /// owner's decision, 2026-12-20), nor inside a ZIP on a share while
+    /// Settings withholds its previews ([`Self::withholds_preview_at`]).
+    pub(super) fn offers_quick_preview_of(&self, entry: &ox_core::entry::Entry) -> bool {
+        let place = stand_in_place(&entry.uri);
+        if let Some(StandIn::Member(inside)) = &place {
+            if self.withholds_preview_at(&inside.archive_uri) {
+                return false;
+            }
+        }
+        self.offers_quick_preview() && (place.is_none() || item_has_preview(entry))
+    }
+
+    /// Whether the folder's "…" offers Quick preview: as the menus offer
+    /// it ([`Self::offers_quick_preview`]), and in the Recycle Bin or a
+    /// ZIP not while the one item selected is one it shows no more of
+    /// than its icon ([`Self::offers_quick_preview_of`]); grayed for none
+    /// or several.
+    pub(super) fn more_menu_offers_quick_preview(&self) -> bool {
+        let selected = self.folder_pane().model().selection().selection();
+        if selected.size() != 1 {
+            return self.offers_quick_preview();
+        }
+        self.folder_pane()
+            .model()
+            .item(selected.minimum())
+            .is_some_and(|item| self.offers_quick_preview_of(item.entry()))
+    }
+
+    /// Quick preview's row in the classic menus of the Recycle Bin and a
+    /// ZIP's items, `items` the selected ones, judged by the first; it
+    /// shows no key, as those menus show none.
+    pub(super) fn quick_preview_row_for(&self, items: &[FileItem]) -> Option<MenuEntry> {
+        let first = items.first()?;
+        self.offers_quick_preview_of(first.entry())
+            .then(|| super::context_menu::quick_preview_row(None, items.len() == 1))
     }
 
     /// The key the menus show beside Quick preview: Space, while Settings'
@@ -1728,6 +1841,7 @@ impl BrowserWindow {
             state.position = None;
             state.forget_picture();
             state.steps = None;
+            state.member_copy = None;
             (state.invoker.take(), std::mem::take(&mut state.stepped))
         };
         preview.zoom.clear_target();
@@ -2021,13 +2135,20 @@ impl BrowserWindow {
     }
 
     /// Opens the item shown, as Enter in the list does, and closes the
-    /// quick preview. An item removed since it was shown is not opened,
-    /// nor whatever took its place.
+    /// quick preview; a file of Home's Recent or Favorites, in no list,
+    /// as its row opens it. An item removed since it was shown is not
+    /// opened, nor whatever took its place.
     fn open_quick_previewed(&self) {
         let position = self.quick_preview_position();
+        let home_file = self
+            .quick_preview()
+            .and_then(|preview| Some(preview.state.borrow().item.as_ref()?.entry().uri.clone()))
+            .filter(|uri| self.home_row_of(uri).is_some());
         self.close_quick_preview();
         if let Some(position) = position {
             self.activate_item(position);
+        } else if let Some(uri) = home_file {
+            self.open_item_at(&uri);
         }
     }
 
@@ -2057,6 +2178,7 @@ impl BrowserWindow {
         let Some(preview) = self.quick_preview() else {
             return;
         };
+        let item = &read_through_trash(item);
         self.let_go_of_quick_player();
         preview.stop();
         let entry = item.entry();
@@ -2079,13 +2201,25 @@ impl BrowserWindow {
         preview.art.set_art(item.art(), HEADER_ICON);
         preview.title.set_text(&entry.name);
         preview.subtitle.set_text(&subtitle);
-        preview.open_with.set_visible(!entry.is_dir);
+        // A trashed file and a ZIP's member are read through a stand-in,
+        // which no application should open in their place.
+        preview
+            .open_with
+            .set_visible(!entry.is_dir && stand_in_place(&entry.uri).is_none());
         let generation = {
             let mut state = preview.state.borrow_mut();
             state.position = position;
             state.item = Some(item.clone());
             state.kind = Some(kind.clone());
             state.subtitle.clone_from(&subtitle);
+            // A ZIP member's copy goes once another item shows.
+            if state
+                .member_copy
+                .as_ref()
+                .is_some_and(|copy| copy.member_uri != entry.uri)
+            {
+                state.member_copy = None;
+            }
             state.generation
         };
         // The dialog is named by the file, and described by its type, size
@@ -2100,6 +2234,18 @@ impl BrowserWindow {
             changed(self);
         }
         self.wake_quick_controls();
+        if let Some(inside) = member_to_copy(entry) {
+            preview.pane.set_visible(false);
+            // A ZIP on a share is not read with network previews off, as
+            // the files beside it are not (VIEW-058).
+            if self.withholds_preview_at(&inside.archive_uri) {
+                preview.show_icon(item.art(), Some("No preview available."));
+                return;
+            }
+            preview.show_icon(item.art(), None);
+            self.read_quick_member(generation, position, item, inside, !rules.remote_previews);
+            return;
+        }
         if kind == Kind::Pane {
             self.show_in_preview_pane(item, rules);
             return;
@@ -2117,21 +2263,98 @@ impl BrowserWindow {
                     // The pane's playback, shown larger: nothing to read.
                     return;
                 }
-                let window = self.downgrade();
                 let item = item.clone();
                 let local_only = !rules.remote_previews;
-                let timer = glib::timeout_add_local_once(SETTLE, move || {
-                    let Some(window) = window.upgrade() else {
-                        return;
-                    };
-                    if let Some(preview) = window.quick_preview() {
-                        preview.state.borrow_mut().timer = None;
-                    }
+                self.once_settled(move |window| {
                     window.read_quick_preview(generation, &item, &kind, local_only);
                 });
-                preview.state.borrow_mut().timer = Some(timer);
             }
         }
+    }
+
+    /// Runs `read` once the item shown has stayed [`SETTLE`], so stepping
+    /// through a folder reads only the item it stops on; showing another
+    /// item first stops it.
+    fn once_settled(&self, read: impl FnOnce(&BrowserWindow) + 'static) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let window = self.downgrade();
+        let timer = glib::timeout_add_local_once(SETTLE, move || {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            if let Some(preview) = window.quick_preview() {
+                preview.state.borrow_mut().timer = None;
+            }
+            read(&window);
+        });
+        preview.state.borrow_mut().timer = Some(timer);
+    }
+
+    /// Copies, once `item` has stayed [`SETTLE`], the member of a ZIP
+    /// opened like a folder it is, `inside`, to a private read-only copy,
+    /// as Open makes one (ARC-006), then shows `item`, at `position`, as
+    /// that copy, the item of `generation`; the copy goes once another
+    /// item shows ([`MemberCopy`]). Without one, its icon and "No preview
+    /// available.": with `local_only` (network previews off) a ZIP on a
+    /// network file system, or kept online only, is not read, as no file
+    /// there is; a password-protected member is not asked about: Open
+    /// asks for its password.
+    fn read_quick_member(
+        &self,
+        generation: u64,
+        position: Option<u32>,
+        item: &FileItem,
+        inside: ox_core::location::ArchiveLocation,
+        local_only: bool,
+    ) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let cancellation = ox_core::transfer::Cancellation::new();
+        preview.state.borrow_mut().cancellable = Some(cancellation.cancellable().clone());
+        let item = item.clone();
+        self.once_settled(move |window| {
+            let window = window.downgrade();
+            glib::spawn_future_local(async move {
+                // `withholds_preview_at` judged the ZIP by its address and
+                // the mounts the app knows; one on a network file system
+                // reached through another path, such as `GVfs`'s FUSE
+                // export, passes it, so its file system is asked now, as
+                // for any file read with network previews off. No test
+                // has such a mount.
+                let readable = !local_only || readable_path(inside.archive_uri.clone(), true).await.is_ok();
+                let copy = if readable {
+                    crate::archive_view::archive_browser()
+                        .preview_member_in_background(inside.archive_uri, inside.member, cancellation)
+                        .await
+                        .ok()
+                        .map(|copy| MemberCopy {
+                            member_uri: item.entry().uri.clone(),
+                            copy,
+                        })
+                } else {
+                    None
+                };
+                // A copy no longer shown goes here.
+                let Some(window) = still_showing(&window, generation) else {
+                    return;
+                };
+                let Some(preview) = window.quick_preview() else {
+                    return;
+                };
+                match copy {
+                    Some(copy) => {
+                        let mut entry = item.entry().clone();
+                        entry.meta.recent_target = Some(copy.copy.uri());
+                        preview.state.borrow_mut().member_copy = Some(copy);
+                        window.show_quick_preview_item(position, &FileItem::new(entry));
+                    }
+                    None => preview.show_icon(item.art(), Some("No preview available.")),
+                }
+            });
+        });
     }
 
     /// Shows at once what the Preview or Details pane already has of
@@ -2816,6 +3039,28 @@ impl BrowserWindow {
         Some((note.text().to_string(), button))
     }
 
+    /// The note under the icon the quick preview shows, such as "No
+    /// preview available.", for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_note(&self) -> Option<String> {
+        let preview = self.quick_preview()?;
+        if preview.state.borrow().shows != Some(Shows::Icon) {
+            return None;
+        }
+        super::widget_tree::descendants::<gtk::Label>(&preview.room)
+            .into_iter()
+            .find(|label| label.has_css_class("quick-preview-note"))
+            .map(|label| label.text().to_string())
+    }
+
+    /// The private copy the ZIP member shown is read from, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_copy(&self) -> Option<PathBuf> {
+        let preview = self.quick_preview()?;
+        let state = preview.state.borrow();
+        state.member_copy.as_ref().map(|copy| copy.copy.path.clone())
+    }
+
     /// The quick preview's subtitle, for tests.
     #[cfg(test)]
     pub(super) fn quick_preview_subtitle(&self) -> String {
@@ -3043,6 +3288,65 @@ fn place_words(index: usize, count: usize) -> String {
 
 /// How many applications "Open with" lists, as the right-click menu does.
 const MENU_APPLICATIONS: usize = 4;
+
+/// Where the file Quick preview reads for an item stands apart from it.
+enum StandIn {
+    /// A file in the Recycle Bin, read from the file that holds it in a
+    /// Trash folder ([`read_through_trash`]).
+    Trashed,
+    /// A file inside a ZIP opened like a folder, read from a copy
+    /// ([`BrowserWindow::read_quick_member`]).
+    Member(ox_core::location::ArchiveLocation),
+}
+
+/// The stand-in an item at `uri` is read through: in the Recycle Bin or
+/// inside a ZIP opened like a folder; `None` anywhere else.
+fn stand_in_place(uri: &str) -> Option<StandIn> {
+    if let Some(inside) = ox_core::location::ArchiveLocation::from_uri(uri) {
+        return Some(StandIn::Member(inside));
+    }
+    gio::File::for_uri(uri)
+        .has_uri_scheme("trash")
+        .then_some(StandIn::Trashed)
+}
+
+/// The member of a ZIP opened like a folder `entry` is, for a file not
+/// read from its copy yet; `None` for anything else, a folder included.
+fn member_to_copy(entry: &ox_core::entry::Entry) -> Option<ox_core::location::ArchiveLocation> {
+    if entry.is_dir || entry.meta.recent_target.is_some() {
+        return None;
+    }
+    match stand_in_place(&entry.uri) {
+        Some(StandIn::Member(inside)) => Some(inside),
+        _ => None,
+    }
+}
+
+/// `item` as Quick preview reads it: a file in the Recycle Bin from the
+/// file that holds it in a Trash folder, as its row read it
+/// (`EntryMeta::trash_file`), the way a Recent row is read from its
+/// target; anything else as it is.
+fn read_through_trash(item: &FileItem) -> FileItem {
+    let entry = item.entry();
+    match &entry.meta.trash_file {
+        Some(file) if !entry.is_dir && entry.meta.recent_target.is_none() => {
+            let mut entry = entry.clone();
+            entry.meta.recent_target = Some(file.clone());
+            FileItem::new(entry)
+        }
+        _ => item.clone(),
+    }
+}
+
+/// Whether Quick preview shows more of `entry` than its icon: a file of
+/// a kind it reads ([`has_preview`]), and inside a ZIP one of the types
+/// Open copies out of it (ARC-006). The one rule for the menus that offer
+/// it only for such a file: the Recycle Bin's, a ZIP's and Home's.
+pub(super) fn item_has_preview(entry: &ox_core::entry::Entry) -> bool {
+    has_preview(entry)
+        && (!matches!(stand_in_place(&entry.uri), Some(StandIn::Member(_)))
+            || ox_core::archive::is_previewable_member(&entry.name))
+}
 
 /// The window, while its quick preview still shows the item of
 /// `generation`.

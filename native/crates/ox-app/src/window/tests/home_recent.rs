@@ -457,7 +457,8 @@ fn recent_row_menu(pointer: &mut Pointer, test: &TestWindow, name: &str) -> Menu
 
 /// A Recent text file's menu is Windows 11's (checked on Windows 11, Home
 /// > Recent, 2026-11-24): Copy (and Share) in the strip, then Open
-/// (Enter), Open with, Share with, Open file location, Remove from list,
+/// (Enter), Open with, the app's Quick preview (CMD-044), Share with,
+/// Open file location, Remove from list,
 /// Add to Favorites, Compress to, Copy as path, Properties, the text
 /// editor's own "Edit in" row after a divider, and "Show more options".
 ///
@@ -483,6 +484,7 @@ fn a_recent_text_files_menu_is_windows_11s() {
         [
             "Open",
             "Open with",
+            "Quick preview",
             "Open file location",
             "Remove from list",
             "Add to Favorites",
@@ -518,7 +520,8 @@ fn a_recent_file_without_a_type_starts_with_open_with() {
 
 /// "Show more options" on a Recent text file opens Windows 11's classic
 /// menu (checked 2026-11-24) in its groups: Open, the text editor's "Edit
-/// in", Add to Favorites, Remove from list, Open with…; Copy as path,
+/// in", Add to Favorites, Remove from list, the app's Quick preview
+/// (CMD-044), Open with…; Copy as path,
 /// Share, Restore previous versions; Send to; Copy; Create shortcut; Open
 /// file location; Properties. No Cut, Delete or Rename; Windows' own
 /// Edit, Print, Give access to and Defender scan are left out.
@@ -549,6 +552,7 @@ fn a_recent_text_files_classic_menu_is_windows_11s() {
             edit_in.as_str(),
             "Add to Favorites",
             "Remove from list",
+            "Quick preview",
             open_with,
             "-",
             "Copy as path",
@@ -707,6 +711,8 @@ fn a_recent_rows_menu_draws_the_chosen_fonts_glyphs() {
         Icon::Cut,
         Icon::Rename,
         Icon::Delete,
+        // The app's Quick preview (CMD-044).
+        Icon::Eye,
     ];
     let codepoints: Vec<u32> = icons
         .iter()
@@ -907,4 +913,135 @@ fn homes_more_menu_is_windows_11s() {
             "Options"
         ]
     );
+}
+
+/// The menus of a Recent row offer the app's Quick preview of a file that
+/// has one (the owner's decision, 2026-12-20): the compact menu after Open
+/// with and the classic one before it, without "Space", as Space does not
+/// preview on Home; so does "…" while the row is selected. Choosing it
+/// shows the file, and the row has the keyboard again once it closes. A
+/// ZIP gets none, and Pure Windows mode takes it out of every menu.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn home_offers_quick_preview_of_a_recent_file() {
+    let (_fixture, test) = recent_home(&["extra_2.txt", "Bundle.zip"]);
+    let mut pointer = Pointer::connect();
+    let quick_preview = |menu: &MenuPopover| {
+        menu.items()
+            .into_iter()
+            .find(|item| item.label == "Quick preview")
+    };
+
+    let menu = recent_row_menu(&mut pointer, &test, "Bundle");
+    assert!(quick_preview(&menu).is_none(), "{:?}", menu.row_labels());
+    menu.popdown();
+
+    let menu = recent_row_menu(&mut pointer, &test, "extra_2");
+    let rows = rows_without_share(&menu);
+    let open_with = rows.iter().position(|row| row == "Open with").expect("Open with");
+    assert_eq!(
+        rows.get(open_with + 1).map(String::as_str),
+        Some("Quick preview"),
+        "{rows:?}"
+    );
+    assert_eq!(shortcut_of(&menu, "Quick preview"), None, "no Space on Home");
+    menu.click_row("Show more options");
+    let classic = open_menu(&test);
+    let rows = rows_without_share(&classic);
+    let preview = rows
+        .iter()
+        .position(|row| row == "Quick preview")
+        .expect("Quick preview");
+    assert!(rows[preview + 1].starts_with("Open with"), "{rows:?}");
+    classic.click_row("Quick preview");
+
+    wait_until("the file's text", || {
+        test.window
+            .quick_preview_pane()
+            .and_then(|pane| pane.preview_text())
+            .is_some_and(|text| text.contains("Synthetic notes"))
+    });
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("extra_2.txt"));
+    let row = home_page::item_named(body(&test), "extra_2");
+    test.window.close_quick_preview();
+    wait_until("the row to have the keyboard", || row.has_focus());
+
+    let more = super::command_bar::menu_of(&test, "See more");
+    let item = quick_preview(&more).expect("in … for the row selected");
+    assert_eq!(item.shortcut, None);
+    more.popup();
+    wait_until("…", || more.is_visible());
+    more.click_row("Quick preview");
+    wait_until("the preview from …", || {
+        test.window.quick_preview_name().as_deref() == Some("extra_2.txt")
+    });
+    test.window.close_quick_preview();
+
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+    wait_until("the row", || recent_names(&test).contains(&"extra_2".to_owned()));
+    for classic in [false, true] {
+        let menu = recent_row_menu(&mut pointer, &test, "extra_2");
+        let menu = if classic {
+            menu.click_row("Show more options");
+            open_menu(&test)
+        } else {
+            menu
+        };
+        assert!(quick_preview(&menu).is_none(), "{:?}", menu.row_labels());
+        menu.popdown();
+    }
+    click_row(&mut pointer, &test, "extra_2");
+    assert!(quick_preview(&super::command_bar::menu_of(&test, "See more")).is_none());
+}
+
+/// Open in the quick preview of a Recent file opens nothing once the file
+/// has left Recent since the card showed it: the row it opened is gone.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn open_in_the_quick_preview_of_a_file_gone_from_recent_opens_nothing() {
+    let (fixture, test) = recent_home(&["extra_6.txt", "extra_7.txt"]);
+    assert!(home_page::select_named(body(&test), "extra_6"));
+    test.activate("quick-preview", None);
+    wait_until("the preview", || {
+        test.window.quick_preview_name().as_deref() == Some("extra_6.txt")
+    });
+    let uri = fixture.uri_of("Documents/extra_6.txt");
+    gtk::RecentManager::default()
+        .remove_item(&uri)
+        .expect("the file leaves the desktop's history");
+    wait_until("the row to leave Recent", || {
+        !recent_names(&test).contains(&"extra_6".to_owned())
+    });
+    let (open, _, _, _) = test.window.quick_preview_header().expect("the header");
+    open.emit_clicked();
+    wait_for(std::time::Duration::from_millis(600));
+    assert!(test.context.recorded_launches().is_empty(), "nothing opened");
+    assert!(test.window.quick_preview_name().is_none(), "the card closed");
+}
+
+/// Open in the quick preview of a Recent file opens the file, as its row
+/// does, though Home lists no folder (CMD-044).
+///
+/// parity: CMD-044
+#[gtk::test]
+fn open_in_the_quick_preview_of_a_recent_file_opens_it() {
+    let (fixture, test) = recent_home(&["extra_4.txt"]);
+    assert!(home_page::select_named(body(&test), "extra_4"));
+    test.activate("quick-preview", None);
+    wait_until("the preview", || {
+        test.window.quick_preview_name().as_deref() == Some("extra_4.txt")
+    });
+    let (open, _, _, _) = test.window.quick_preview_header().expect("the header");
+    open.emit_clicked();
+    wait_until("the file to be opened", || {
+        !test.context.recorded_launches().is_empty()
+    });
+    assert_eq!(
+        test.context.recorded_launches(),
+        [fixture.uri_of("Documents/extra_4.txt")]
+    );
+    assert!(test.window.quick_preview_name().is_none(), "the card closed");
 }

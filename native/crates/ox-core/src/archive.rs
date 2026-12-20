@@ -96,7 +96,10 @@ pub use extract::{
     ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput, OutputFile, ZipExtractor,
 };
 pub use gio_reader::GioArchiveReader;
-pub use member_names::{is_safe_member as is_safe_member_name, is_supported_archive, suggested_folder_name};
+pub use member_names::{
+    is_previewable as is_previewable_member, is_safe_member as is_safe_member_name, is_supported_archive,
+    suggested_folder_name,
+};
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};
 pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};

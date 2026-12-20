@@ -44,7 +44,7 @@ pub fn is_safe_member(name: &str) -> bool {
 
 /// ARC-006: true when a file named `file_name` may be opened from an
 /// archive, judged by its extension alone.
-pub(crate) fn is_previewable(file_name: &str) -> bool {
+pub fn is_previewable(file_name: &str) -> bool {
     let Some(extension) = extension(file_name) else {
         return false;
     };

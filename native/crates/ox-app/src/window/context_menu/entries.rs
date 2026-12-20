@@ -262,19 +262,26 @@ fn open_item(facts: &ItemFacts) -> MenuEntry {
 /// Windows has none, so it is offered only while Settings says so. For one
 /// item: several gray it, saying why.
 fn quick_preview_item(facts: &ItemFacts) -> Option<MenuEntry> {
-    if !facts.quick_preview {
-        return None;
-    }
+    facts
+        .quick_preview
+        .then(|| quick_preview_row(facts.quick_preview_key, facts.is_single))
+}
+
+/// Quick preview's row, with `key` beside it; grayed, saying why, unless
+/// `is_single` says one item is selected.
+pub(crate) fn quick_preview_row(key: Option<NamedKey>, is_single: bool) -> MenuEntry {
     let preview = item(
         ox_core::i18n::gettext_static("Quick preview"),
         Icon::Eye,
         WindowAction::QuickPreview,
     );
-    let preview = match facts.quick_preview_key {
+    let preview = match key {
         Some(key) => preview.with_named_key(key),
         None => preview,
     };
-    Some(for_one_item(preview, facts, false).into())
+    preview
+        .disabled_because(!is_single, ox_core::i18n::gettext_static(ONE_ITEM_AT_A_TIME))
+        .into()
 }
 
 /// Mount disk image, for a local disk image where the tool is installed
@@ -1654,8 +1661,10 @@ fn open_with_application(application: &ApplicationChoice) -> MenuItem {
 /// reads a ZIP without changing it, so its Cut and Delete actions are off
 /// there and the rows show grayed (ARC-026). In an archive the app can
 /// change (`editable`), Delete removes the items and Rename follows it,
-/// as in Windows' zipped folder (ARC-030).
-pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
+/// as in Windows' zipped folder (ARC-030). The app's Quick preview,
+/// `quick_preview`, follows Open while Settings offers it for a file it
+/// can show (CMD-044).
+pub(crate) fn zip_item_menu(editable: bool, quick_preview: Option<MenuEntry>) -> Vec<MenuEntry> {
     let rename = editable.then(|| {
         item(
             ox_core::i18n::gettext_static("Rename"),
@@ -1665,14 +1674,15 @@ pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
         .with_shortcut("F2")
         .into()
     });
-    let mut entries = vec![
-        item(
-            ox_core::i18n::gettext_static("Open"),
-            Icon::Open,
-            WindowAction::Open,
-        )
-        .with_named_key(NamedKey::Enter)
-        .into(),
+    let mut entries = vec![item(
+        ox_core::i18n::gettext_static("Open"),
+        Icon::Open,
+        WindowAction::Open,
+    )
+    .with_named_key(NamedKey::Enter)
+    .into()];
+    entries.extend(quick_preview);
+    entries.extend([
         MenuEntry::Divider,
         item(ox_core::i18n::gettext_static("Cut"), Icon::Cut, WindowAction::Cut)
             .with_shortcut("Ctrl+X")
@@ -1693,7 +1703,7 @@ pub(crate) fn zip_item_menu(editable: bool) -> Vec<MenuEntry> {
         )
         .with_shortcut("Delete")
         .into(),
-    ];
+    ]);
     entries.extend(rename);
     entries.extend([
         MenuEntry::Divider,
@@ -1870,7 +1880,9 @@ pub(crate) fn page_background_menu(
 /// The Recycle Bin's compact menu of its items, as Windows 11's (build
 /// 26200): Cut and Delete in the strip; then Share with, Restore, Compress
 /// to and Properties; then "Show more options", which opens
-/// [`recycle_bin_item_menu`]. Share with and Compress to are grayed,
+/// [`recycle_bin_item_menu`]. The app's Quick preview follows Restore
+/// while Settings offers it for a file it can show, to look at a deleted
+/// file before restoring it (CMD-044). Share with and Compress to are grayed,
 /// saying why: they take files, and the Recycle Bin's entries are not
 /// files the app can read as such until restored.
 pub(crate) fn compact_recycle_bin_item_menu(facts: &ItemFacts) -> ContextMenu {
@@ -1898,6 +1910,7 @@ pub(crate) fn compact_recycle_bin_item_menu(facts: &ItemFacts) -> ContextMenu {
         )
         .into(),
     );
+    entries.extend(quick_preview_item(facts));
     entries.push(restore_first(compress_submenu()));
     entries.push(properties_item());
     entries.extend([MenuEntry::Divider, show_more_options_item()]);
@@ -1962,21 +1975,24 @@ pub(crate) fn zip_background_menu(editable: bool) -> Vec<MenuEntry> {
 }
 
 /// The classic menu of items in the Recycle Bin, as Windows' (OPS-040):
-/// Restore; Cut; Delete, which deletes for good; Properties.
-pub(crate) fn recycle_bin_item_menu(is_single: bool) -> Vec<MenuEntry> {
+/// Restore, and the app's Quick preview, `quick_preview`, while Settings
+/// offers it for a file it can show (CMD-044); Cut; Delete, which deletes
+/// for good; Properties.
+pub(crate) fn recycle_bin_item_menu(is_single: bool, quick_preview: Option<MenuEntry>) -> Vec<MenuEntry> {
     let properties = item(
         ox_core::i18n::gettext_static("Properties"),
         Icon::Wrench,
         WindowAction::Properties,
     )
     .with_shortcut("Alt+Enter");
-    vec![
-        item(
-            ox_core::i18n::gettext_static("Restore"),
-            Icon::ArrowCounterclockwise,
-            WindowAction::Restore,
-        )
-        .into(),
+    let mut entries = vec![item(
+        ox_core::i18n::gettext_static("Restore"),
+        Icon::ArrowCounterclockwise,
+        WindowAction::Restore,
+    )
+    .into()];
+    entries.extend(quick_preview);
+    entries.extend([
         MenuEntry::Divider,
         item(ox_core::i18n::gettext_static("Cut"), Icon::Cut, WindowAction::Cut)
             .with_shortcut("Ctrl+X")
@@ -1994,7 +2010,8 @@ pub(crate) fn recycle_bin_item_menu(is_single: bool) -> Vec<MenuEntry> {
         properties
             .disabled_because(!is_single, ox_core::i18n::gettext_static(ONE_ITEM_AT_A_TIME))
             .into(),
-    ]
+    ]);
+    entries
 }
 
 /// The classic menu of blank space in the Recycle Bin (OPS-040,
@@ -2630,6 +2647,54 @@ mod tests {
         assert_eq!(item.availability, ItemAvailability::Disabled);
         assert_eq!(item.disabled_reason, Some(ONE_ITEM_AT_A_TIME));
         assert!(preview(&file()).is_none(), "not offered");
+    }
+
+    /// The Recycle Bin's menus and a ZIP's classic item menu list Quick
+    /// preview while it is offered for the item (CMD-044): after Restore
+    /// in both of the Recycle Bin's, after Open in a ZIP's; grayed, saying
+    /// why, for several items; absent otherwise.
+    ///
+    /// parity: CMD-044
+    #[test]
+    fn the_recycle_bin_and_a_zip_list_quick_preview_where_offered() {
+        let offered = ItemFacts {
+            quick_preview: true,
+            quick_preview_key: Some(NamedKey::Space),
+            ..file()
+        };
+        let compact = compact_recycle_bin_item_menu(&offered);
+        let rows = labels(&compact.entries);
+        let restore = rows.iter().position(|row| row == "Restore").expect("Restore");
+        assert_eq!(rows[restore + 1], "Quick preview", "{rows:?}");
+        assert!(
+            !labels(&compact_recycle_bin_item_menu(&file()).entries).contains(&"Quick preview".to_owned())
+        );
+
+        let row = || Some(quick_preview_row(None, true));
+        assert_eq!(
+            labels(&recycle_bin_item_menu(true, row())),
+            [
+                "Restore",
+                "Quick preview",
+                "-",
+                "Cut",
+                "-",
+                "Delete",
+                "-",
+                "Properties"
+            ]
+        );
+        assert_eq!(
+            labels(&zip_item_menu(false, row()))[..3],
+            ["Open", "Quick preview", "-"]
+        );
+        assert!(!labels(&zip_item_menu(false, None)).contains(&"Quick preview".to_owned()));
+        let MenuEntry::Item(several) = quick_preview_row(Some(NamedKey::Space), false) else {
+            unreachable!("an item")
+        };
+        assert_eq!(several.availability, ItemAvailability::Disabled);
+        assert_eq!(several.disabled_reason, Some(ONE_ITEM_AT_A_TIME));
+        assert_eq!(several.shortcut, Some("Space"));
     }
 
     /// A disk image offers Mount disk image after Open with, and a folder
@@ -3442,7 +3507,7 @@ mod tests {
     #[test]
     fn the_recycle_bin_menus_restore_delete_and_empty() {
         assert_eq!(
-            labels(&recycle_bin_item_menu(true)),
+            labels(&recycle_bin_item_menu(true, None)),
             ["Restore", "-", "Cut", "-", "Delete", "-", "Properties"]
         );
         let steps = UndoRedo {

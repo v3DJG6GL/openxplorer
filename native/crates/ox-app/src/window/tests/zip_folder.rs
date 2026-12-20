@@ -707,7 +707,7 @@ fn a_path_through_a_zip_stays_a_path_with_the_pop_up_window() {
 }
 
 /// Inside a ZIP the menus offer only what applies to a read-only folder,
-/// as Explorer's do.
+/// as Explorer's do, and the app's Quick preview (CMD-044).
 ///
 /// parity: ARC-026
 #[gtk::test]
@@ -721,6 +721,7 @@ fn the_menus_inside_a_zip_are_short() {
         test.window.context_menu().row_labels(),
         [
             "Open",
+            "Quick preview",
             "-",
             "Cut",
             "Copy",
@@ -748,6 +749,205 @@ fn the_menus_inside_a_zip_are_short() {
             "Show more options"
         ]
     );
+}
+
+/// A file inside a ZIP opened like a folder offers the app's Quick
+/// preview right after Open, without a key, as the ZIP's classic menu
+/// shows none (the owner's decision, 2026-12-20); it shows the file's text,
+/// read from a private copy, as Open makes one. A folder inside it gets
+/// none, and Pure Windows mode takes it out of the menus and "…".
+///
+/// parity: CMD-044, ARC-026
+#[gtk::test]
+fn quick_preview_shows_a_file_inside_a_zip() {
+    let fixture = fixture_with_zip();
+    let test = opening_zips_as_folders(&fixture);
+    open_bundle(&test, &fixture);
+    let quick_preview = |menu: &crate::window::menu_popover::MenuPopover| {
+        menu.items()
+            .into_iter()
+            .find(|item| item.label == "Quick preview")
+    };
+
+    test.window.right_click(Some(test.position_of("Docs")));
+    let menu = test.window.context_menu();
+    assert!(quick_preview(&menu).is_none(), "{:?}", menu.row_labels());
+    menu.popdown();
+
+    test.window.right_click(Some(test.position_of("readme.txt")));
+    let menu = test.window.context_menu();
+    let rows = menu.row_labels();
+    assert_eq!(rows[..2], ["Open", "Quick preview"], "{rows:?}");
+    assert_eq!(quick_preview(&menu).and_then(|item| item.shortcut), None);
+    menu.click_row("Quick preview");
+    wait_until("the member's text", || {
+        test.window
+            .quick_preview_pane()
+            .and_then(|pane| pane.preview_text())
+            .is_some_and(|text| text.contains("read me"))
+    });
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("readme.txt"));
+    // No application opens the copy in the member's place.
+    let (_, open_with, _, _) = test.window.quick_preview_header().expect("the header");
+    assert!(!open_with.is_visible(), "no Open with for a copy");
+    // The card is the copy's only reader: it goes once another item
+    // shows, and once the card closes, not minutes later.
+    let copy = test.window.quick_preview_copy().expect("the member's copy");
+    assert!(copy.is_file(), "{copy:?}");
+    test.window
+        .show_quick_preview_at(test.position_of("Docs") as usize);
+    assert!(!copy.exists(), "the copy goes once the folder beside it shows");
+    test.window
+        .show_quick_preview_at(test.position_of("readme.txt") as usize);
+    let copy = wait_for_copy(&test);
+    test.window.close_quick_preview();
+    assert!(!copy.exists(), "the copy goes with the card");
+
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+    test.window.right_click(Some(test.position_of("readme.txt")));
+    let menu = test.window.context_menu();
+    assert!(quick_preview(&menu).is_none(), "{:?}", menu.row_labels());
+    menu.popdown();
+    let more = super::command_bar::menu_of(&test, "See more");
+    assert!(quick_preview(&more).is_none(), "{:?}", more.items_labels());
+}
+
+/// The private copy of a ZIP member the quick preview shows goes once
+/// its window closes.
+///
+/// parity: CMD-044, ARC-026
+#[gtk::test]
+fn a_members_copy_goes_when_its_window_closes() {
+    let fixture = fixture_with_zip();
+    let test = opening_zips_as_folders(&fixture);
+    open_bundle(&test, &fixture);
+    test.select_named("readme.txt");
+    test.activate("quick-preview", None);
+    let copy = wait_for_copy(&test);
+    test.window.close();
+    wait_until("the copy to go", || !copy.exists());
+}
+
+/// Waits for the private copy of the ZIP member the quick preview shows.
+fn wait_for_copy(test: &TestWindow) -> std::path::PathBuf {
+    wait_until("the member's copy", || {
+        test.window
+            .quick_preview_copy()
+            .is_some_and(|copy| copy.is_file())
+    });
+    test.window.quick_preview_copy().expect("the member's copy")
+}
+
+/// A member of a type Open does not copy out of a ZIP (ARC-006), such as
+/// code, gets no Quick preview in its menu, and Space shows only its icon
+/// and "No preview available.": nothing is copied out for it.
+///
+/// parity: CMD-044, ARC-006
+#[gtk::test]
+fn quick_preview_copies_no_member_open_refuses() {
+    let fixture = Fixture::standard();
+    let script = "import sys, zipfile\n\
+        with zipfile.ZipFile(sys.argv[1], 'w') as z:\n\
+        \x20   z.writestr('main.rs', 'fn main() {}')\n\
+        \x20   z.writestr('notes.txt', 'Harbor notes')\n";
+    let written = std::process::Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(fixture.path("Code.zip"))
+        .status()
+        .expect("run python3");
+    assert!(written.success());
+    let test = opening_zips_as_folders(&fixture);
+    test.window
+        .navigate(&ArchiveLocation::root(&fixture.uri_of("Code.zip")).uri())
+        .expect("the ZIP");
+    test.wait_for_listing("the ZIP's listing");
+    let offers = |name: &str| {
+        test.window.right_click(Some(test.position_of(name)));
+        let menu = test.window.context_menu();
+        let offered = menu.row_labels().iter().any(|row| row == "Quick preview");
+        menu.popdown();
+        offered
+    };
+    assert!(offers("notes.txt"), "a text is copied out");
+    assert!(!offers("main.rs"), "code is not");
+
+    test.select_named("main.rs");
+    test.activate("quick-preview", None);
+    wait_until("the card's note", || {
+        test.window.quick_preview_note().as_deref() == Some("No preview available.")
+    });
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("main.rs"));
+    assert_eq!(test.window.quick_preview_copy(), None);
+    test.window.close_quick_preview();
+}
+
+/// With Settings' "Show thumbnails in network folders" off, Quick preview
+/// reads nothing out of a ZIP on a share, as it reads no file beside it
+/// there (VIEW-058): its menus offer none, the member shows its icon and
+/// "No preview available.", and no copy is made.
+///
+/// parity: CMD-044, VIEW-058
+#[gtk::test]
+fn quick_preview_reads_no_zip_on_a_share_with_network_previews_off() {
+    let fixture = fixture_with_zip();
+    let test = opening_zips_as_folders(&fixture);
+    let mut options = test.context.settings_data().preferences.view_options;
+    options.remote_previews = false;
+    test.context.update_preferences(
+        PreferencesUpdate {
+            view_options: Some(options),
+            ..PreferencesUpdate::default()
+        },
+        |result| result.expect("saved"),
+    );
+    wait_until("network previews off", || {
+        !test
+            .context
+            .settings_data()
+            .preferences
+            .view_options
+            .remote_previews
+    });
+    assert!(test
+        .window
+        .withholds_preview_at("smb://example.invalid/Harbor/Bundle.zip"));
+    // The fixture as a share's kernel mount, as on a mapped drive.
+    test.context
+        .network()
+        .replace_stable_mounts(vec![ox_core::places::StableMount {
+            path: std::path::PathBuf::from(fixture.root()),
+            label: String::new(),
+            filesystem: "cifs".to_owned(),
+        }]);
+    test.context.remember_network("smb://example.invalid/other");
+    wait_until("the fixture on a share", || {
+        test.window.withholds_preview_at(&fixture.uri_of("Bundle.zip"))
+    });
+    open_bundle(&test, &fixture);
+
+    // Nor do its menus offer it there.
+    test.window.right_click(Some(test.position_of("readme.txt")));
+    let menu = test.window.context_menu();
+    assert!(
+        !menu.row_labels().iter().any(|row| row == "Quick preview"),
+        "{:?}",
+        menu.row_labels()
+    );
+    menu.popdown();
+
+    test.select_named("readme.txt");
+    test.activate("quick-preview", None);
+    wait_until("the card's note", || {
+        test.window.quick_preview_note().as_deref() == Some("No preview available.")
+    });
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(600));
+    assert_eq!(test.window.quick_preview_copy(), None, "nothing copied out");
+    assert_eq!(
+        test.window.quick_preview_note().as_deref(),
+        Some("No preview available.")
+    );
+    test.window.close_quick_preview();
 }
 
 /// A file inside a ZIP opened with a double-click goes to its application

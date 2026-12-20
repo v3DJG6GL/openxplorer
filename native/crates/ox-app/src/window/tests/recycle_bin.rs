@@ -78,7 +78,20 @@ fn the_recycle_bin_lists_trashed_items_and_restore_puts_them_back() {
     test.window.context_menu().popdown();
     test.activate("restore", None);
 
-    assert_eq!(labels, ["Restore", "-", "Cut", "-", "Delete", "-", "Properties"]);
+    // With the app's Quick preview of a file it can show (CMD-044).
+    assert_eq!(
+        labels,
+        [
+            "Restore",
+            "Quick preview",
+            "-",
+            "Cut",
+            "-",
+            "Delete",
+            "-",
+            "Properties"
+        ]
+    );
     wait_until("the file to be back", || original.is_file());
     super::file_ops_support::assert_ended_without_a_message(&test);
 }
@@ -754,26 +767,114 @@ fn properties_of_an_item_in_the_recycle_bin_shows_where_it_came_from() {
     window.close();
 }
 
-/// The Recycle Bin's menus are Windows 11's: neither "…" nor a trashed
-/// item's right-click menu offers the app's Quick preview there.
+/// The Recycle Bin's menus offer the app's Quick preview of a trashed
+/// file, to look at it before restoring it (the owner's decision,
+/// 2026-12-20): right after Restore in the compact menu, with "Space", and
+/// in the classic one, without; and in "…". It shows the file's text, read
+/// from where the Recycle Bin keeps it. A trashed folder gets none.
 ///
 /// parity: CMD-044
 #[gtk::test]
-fn the_recycle_bins_menus_offer_no_quick_preview() {
+fn the_recycle_bins_menus_offer_quick_preview_of_a_trashed_file() {
     require_private_trash();
     let fixture = Fixture::standard();
-    fixture.write("Trashed notes.txt");
-    trash(&fixture.path("Trashed notes.txt"));
+    std::fs::write(fixture.path("Notes to check.txt"), "Kept for a look\n").expect("fixture file");
+    std::fs::create_dir(fixture.path("Plans to check")).expect("fixture folder");
+    trash(&fixture.path("Notes to check.txt"));
+    trash(&fixture.path("Plans to check"));
+    let test = TestWindow::open(TRASH_URI);
+    wait_until("the trashed items to be listed", || {
+        let names = test.names();
+        names.contains(&"Notes to check.txt".to_owned()) && names.contains(&"Plans to check".to_owned())
+    });
+    let offers = |menu: &crate::window::menu_popover::MenuPopover| {
+        menu.items_labels().iter().any(|label| label == "Quick preview")
+    };
+    let key_of = |menu: &crate::window::menu_popover::MenuPopover| {
+        menu.items()
+            .into_iter()
+            .find(|item| item.label == "Quick preview")
+            .and_then(|item| item.shortcut)
+    };
+    let menu_on = |name: &str| {
+        test.window
+            .right_click(Some(super::context_menus::position_of(&test, name)));
+        test.window.context_menu()
+    };
+
+    let menu = menu_on("Notes to check.txt");
+    let rows = menu.row_labels();
+    let restore = rows.iter().position(|row| row == "Restore").expect("Restore");
+    assert_eq!(
+        rows.get(restore + 1).map(String::as_str),
+        Some("Quick preview"),
+        "{rows:?}"
+    );
+    assert_eq!(key_of(&menu), Some("Space"));
+    menu.popdown();
+    let folder = menu_on("Plans to check");
+    assert!(!offers(&folder), "{:?}", folder.row_labels());
+    folder.popdown();
+
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
+    let classic = menu_on("Notes to check.txt");
+    let rows = classic.row_labels();
+    let restore = rows.iter().position(|row| row == "Restore").expect("Restore");
+    assert_eq!(
+        rows.get(restore + 1).map(String::as_str),
+        Some("Quick preview"),
+        "{rows:?}"
+    );
+    assert_eq!(key_of(&classic), None, "no key in the classic menu");
+    classic.popdown();
+    let folder = menu_on("Plans to check");
+    assert!(!offers(&folder), "{:?}", folder.row_labels());
+    folder.popdown();
+
+    select_names(&test, &["Notes to check.txt"]);
+    let more = super::command_bar::menu_of(&test, "See more");
+    assert!(offers(&more), "{:?}", more.items_labels());
+    more.popup();
+    wait_until("…", || more.is_visible());
+    more.click_row("Quick preview");
+    wait_until("the trashed file's text", || {
+        test.window
+            .quick_preview_pane()
+            .and_then(|pane| pane.preview_text())
+            .is_some_and(|text| text.contains("Kept for a look"))
+    });
+    assert_eq!(
+        test.window.quick_preview_name().as_deref(),
+        Some("Notes to check.txt")
+    );
+    test.window.close_quick_preview();
+
+    select_names(&test, &["Plans to check"]);
+    assert!(!offers(&super::command_bar::menu_of(&test, "See more")));
+}
+
+/// Settings' "Show Quick preview in menus" off, as Pure Windows mode sets
+/// it, takes Quick preview out of the Recycle Bin's menus again.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn pure_windows_mode_takes_quick_preview_out_of_the_recycle_bins_menus() {
+    require_private_trash();
+    let fixture = Fixture::standard();
+    fixture.write("Notes kept out.txt");
+    trash(&fixture.path("Notes kept out.txt"));
     let test = TestWindow::open(TRASH_URI);
     wait_until("the trashed file to be listed", || {
-        test.names().contains(&"Trashed notes.txt".to_owned())
+        test.names().contains(&"Notes kept out.txt".to_owned())
     });
-    select_names(&test, &["Trashed notes.txt"]);
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+    select_names(&test, &["Notes kept out.txt"]);
     let offers = |labels: Vec<String>| labels.iter().any(|label| label == "Quick preview");
 
     let more = super::command_bar::menu_of(&test, "See more");
     assert!(!offers(more.items_labels()), "{:?}", more.items_labels());
-    let position = super::context_menus::position_of(&test, "Trashed notes.txt");
+    let position = super::context_menus::position_of(&test, "Notes kept out.txt");
     for style in [
         ox_core::settings::ContextMenu::Win11,
         ox_core::settings::ContextMenu::Win10,

@@ -797,11 +797,11 @@ pub(super) fn more_menu(state: &MoreMenuState) -> Vec<MenuEntry> {
     // lacks, first of the commands on the selection, with "Space" beside
     // it although "…" shows no other key: it is how people learn the key.
     if state.quick_preview && state.place == MorePlace::Folder {
-        let preview = MenuItem::new(&gettext("Quick preview"), Icon::Eye, WindowAction::QuickPreview);
-        entries.push(match state.quick_preview_key {
-            Some(key) => preview.with_named_key(key).into(),
-            None => preview.into(),
-        });
+        // The right-click menus' row; "…" grays it through the action.
+        entries.push(crate::window::context_menu::quick_preview_row(
+            state.quick_preview_key,
+            true,
+        ));
     }
     // The app's own command palette, right above Properties; Windows 11
     // has none, so it goes with the app's own commands and its setting.

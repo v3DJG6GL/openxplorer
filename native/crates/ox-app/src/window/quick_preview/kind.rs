@@ -132,6 +132,21 @@ fn kind_by_name(entry: &Entry, withheld: bool) -> Kind {
     if gio::File::for_uri(uri).path().is_none() && !is_smb_location(uri) {
         return Kind::Other;
     }
+    kind_by_type(entry)
+}
+
+/// Whether the quick preview shows more of `entry` than its icon, by its
+/// name and type alone, wherever it is: not a folder, an archive (a ZIP
+/// file itself) or a file of no kind it reads. The menus of the Recycle
+/// Bin, a ZIP opened like a folder and Home offer Quick preview only for
+/// such an item (CMD-044), whose file is read through a stand-in.
+pub(in crate::window) fn has_preview(entry: &Entry) -> bool {
+    !entry.is_dir && !entry.is_virtual && !matches!(kind_by_type(entry), Kind::Archive | Kind::Other)
+}
+
+/// What the quick preview shows for the file `entry`, by its name and
+/// type alone, wherever the file is.
+fn kind_by_type(entry: &Entry) -> Kind {
     let name = entry.name.as_str();
     let extension = extension_of(name);
     let content_type = entry.content_type.as_deref().unwrap_or_default();
@@ -182,6 +197,43 @@ const PANE_EXTENSIONS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether an item has a preview is judged by its name and type alone,
+    /// wherever it is, so the Recycle Bin's and a ZIP's menus can offer
+    /// Quick preview of a file whose place has no path: a text, a picture
+    /// or code has one; a folder, a ZIP or a file of no kind it reads has
+    /// none (CMD-044).
+    ///
+    /// parity: CMD-044
+    #[test]
+    fn a_preview_is_judged_by_name_and_type_wherever_the_file_is() {
+        let at = |uri: &str, name: &str, content_type: &str| {
+            let mut entry = crate::test_support::file_entry(name);
+            entry.uri = format!("{uri}{name}");
+            entry.content_type = Some(content_type.to_owned());
+            entry
+        };
+        for (uri, name, content_type) in [
+            ("trash:///", "Notes.txt", "text/plain"),
+            ("trash:///", "Beach.png", "image/png"),
+            ("file:///srv/fixture/", "main.rs", "text/rust"),
+        ] {
+            let entry = at(uri, name, content_type);
+            assert!(has_preview(&entry), "{name}");
+        }
+        assert_eq!(
+            kind_of(&at("trash:///", "Notes.txt", "text/plain"), false),
+            Kind::Other,
+            "read only through a stand-in"
+        );
+        for (name, content_type) in [
+            ("Bundle.zip", "application/zip"),
+            ("tool.bin", "application/octet-stream"),
+        ] {
+            assert!(!has_preview(&at("trash:///", name, content_type)), "{name}");
+        }
+        assert!(!has_preview(&crate::test_support::folder_entry("Plans")));
+    }
 
     /// A file kept online only whose kind the quick preview reads itself
     /// waits to be downloaded; one the Preview pane's pages show goes to

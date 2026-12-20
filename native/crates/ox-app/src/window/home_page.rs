@@ -255,19 +255,34 @@ impl Item {
     }
 }
 
+/// The file at `uri` as its name alone tells of it: a file, of the type
+/// its name suggests, without reading the drive or share it is on.
+fn named_entry(uri: &str) -> Entry {
+    let name = favorite_name(uri);
+    let info = gio::FileInfo::new();
+    info.set_name(&name);
+    info.set_display_name(&name);
+    info.set_file_type(gio::FileType::Regular);
+    let (content_type, _) = gio::content_type_guess(Some(name.as_str()), None::<&[u8]>);
+    info.set_content_type(&content_type);
+    entry::entry_from_info(&gio::File::for_uri(uri), &info)
+}
+
 /// The menu of a Favorites row for the file at `uri`, in `style`, and its
 /// icon strip (HOME-036): Cut, Copy, Rename and Delete in the strip, which
 /// act on the file itself as in its folder; then Open, Open file location,
 /// Add to or Remove from Favorites, Copy as path and Properties. The
 /// classic menu behind "Show more options" lists the same commands, Cut,
-/// Copy, Delete and Rename as rows. A Recent row's, when `is_recent`
-/// says so, is [`recent_file_menu`]'s, here without what only the window
-/// knows ([`BrowserWindow::home_recent_menu`] adds it).
+/// Copy, Delete and Rename as rows. The app's `quick_preview` follows
+/// Open in both (CMD-044). A Recent row's, when `is_recent` says so, is
+/// [`recent_file_menu`]'s, here without what only the window knows
+/// ([`BrowserWindow::home_file_menu`] adds it).
 pub(super) fn file_menu(
     uri: &str,
     is_favorite: bool,
     is_recent: bool,
     style: MenuStyle,
+    quick_preview: Option<MenuEntry>,
 ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
     // `label` is a message id ([`message_id`]), translated here.
     let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
@@ -287,7 +302,11 @@ pub(super) fn file_menu(
         )
     };
     if is_recent {
-        return recent_file_menu(uri, is_favorite, RecentRowExtras::default(), style);
+        let extras = RecentRowExtras {
+            quick_preview,
+            ..RecentRowExtras::default()
+        };
+        return recent_file_menu(uri, is_favorite, extras, style);
     }
     let open =
         target(message_id("Open"), Icon::Open, WindowAction::OpenItemAt).with_named_key(NamedKey::Enter);
@@ -306,18 +325,20 @@ pub(super) fn file_menu(
         target(message_id("Delete"), Icon::Delete, WindowAction::TrashFolder).with_shortcut("Delete");
     match style {
         MenuStyle::Compact => {
-            let entries: Vec<MenuEntry> = vec![
-                open.into(),
+            let mut entries: Vec<MenuEntry> = vec![open.into()];
+            entries.extend(quick_preview);
+            entries.extend([
                 location.into(),
                 favorite.into(),
                 copy_path.into(),
                 properties.into(),
-            ];
+            ]);
             (entries, vec![cut, copy, rename, delete])
         }
         MenuStyle::Classic => {
-            let entries: Vec<MenuEntry> = vec![
-                open.into(),
+            let mut entries: Vec<MenuEntry> = vec![open.into()];
+            entries.extend(quick_preview);
+            entries.extend([
                 location.into(),
                 MenuEntry::Divider,
                 favorite.into(),
@@ -330,7 +351,7 @@ pub(super) fn file_menu(
                 MenuEntry::Divider,
                 copy_path.into(),
                 properties.into(),
-            ];
+            ]);
             (entries, Vec::new())
         }
     }
@@ -341,7 +362,8 @@ pub(super) fn file_menu(
 /// Share in the strip and Share with where the desktop can share, the
 /// text editor's "Edit in" for its type, the default application's icon,
 /// the compact menu's Open with submenu and the classic menu's Open
-/// with…, Send to and Create shortcut. Each acts on the selected row.
+/// with…, Send to and Create shortcut. Each acts on the selected row. And
+/// the app's Quick preview, while Settings offers it for the file (CMD-044).
 #[derive(Default)]
 pub(super) struct RecentRowExtras {
     pub(super) share: Option<MenuItem>,
@@ -352,6 +374,7 @@ pub(super) struct RecentRowExtras {
     pub(super) classic_open_with: Vec<MenuEntry>,
     pub(super) send_to: Option<MenuEntry>,
     pub(super) create_shortcut: Option<MenuEntry>,
+    pub(super) quick_preview: Option<MenuEntry>,
 }
 
 /// The kind of file Home's Recent and Favorites list, chosen with the
@@ -543,6 +566,8 @@ pub(super) fn recent_file_menu(
             if typed {
                 entries.extend(extras.open_with);
             }
+            // The app's own, after Open with, as in a folder's menu.
+            entries.extend(extras.quick_preview);
             entries.extend(extras.share_with);
             entries.extend([
                 location.into(),
@@ -567,6 +592,8 @@ pub(super) fn recent_file_menu(
             let mut entries: Vec<MenuEntry> = vec![open.into()];
             entries.extend(extras.editors);
             entries.extend([favorite.into(), remove.into()]);
+            // The app's own, last before Open with, as in a folder's menu.
+            entries.extend(extras.quick_preview);
             if typed {
                 entries.extend(extras.classic_open_with);
             }
@@ -1678,6 +1705,7 @@ fn item_box(page: &gtk::Box, items: Vec<Item>, section: Section, rows: bool) -> 
             }
             if let Some(window) = page.root().and_downcast::<BrowserWindow>() {
                 window.update_file_commands();
+                window.update_quick_preview_action();
                 window.update_share_command();
                 window.update_send_to_actions();
                 window.update_archive_actions();
@@ -2377,26 +2405,49 @@ impl BrowserWindow {
         self.context().remember_change(change);
     }
 
-    /// The menu of the Recent row for the file at `uri`, in `style`, with
-    /// what this computer offers for it: Share, Share with and the text
-    /// editor of its type, read from its name alone, so the menu reads no
-    /// drive or share (HOME-036).
-    pub(super) fn home_recent_menu(
+    /// The menu of the Recent or Favorites row for the file at `uri`
+    /// (`is_recent` for Recent), in `style`. A Recent row's has what this
+    /// computer offers for it: Share, Share with and the text editor of
+    /// its type, read from its name alone, so the menu reads no drive or
+    /// share (HOME-036). Both have the app's Quick preview, while Settings
+    /// offers it and the name says the file has a preview (CMD-044).
+    pub(super) fn home_file_menu(
         &self,
         uri: &str,
         is_favorite: bool,
+        is_recent: bool,
         style: MenuStyle,
     ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
-        let name = favorite_name(uri);
-        let info = gio::FileInfo::new();
-        info.set_name(&name);
-        info.set_display_name(&name);
-        info.set_file_type(gio::FileType::Regular);
-        let (content_type, _) = gio::content_type_guess(Some(name.as_str()), None::<&[u8]>);
-        info.set_content_type(&content_type);
-        let entry = entry::entry_from_info(&gio::File::for_uri(uri), &info);
-        let extras = self.recent_row_extras(&entry);
+        // No key beside it: Space does not preview on Home.
+        let quick_preview = self
+            .home_offers_quick_preview(uri)
+            .then(|| super::context_menu::quick_preview_row(None, true));
+        if !is_recent {
+            return file_menu(uri, is_favorite, false, style, quick_preview);
+        }
+        let mut extras = self.recent_row_extras(&named_entry(uri));
+        extras.quick_preview = quick_preview;
         recent_file_menu(uri, is_favorite, extras, style)
+    }
+
+    /// Whether the menus offer Quick preview of Home's file at `uri`,
+    /// the row selected, which it shows: as they offer it
+    /// ([`BrowserWindow::offers_quick_preview`]), while the file's name
+    /// says it has a preview, not for a folder or a ZIP (the owner's
+    /// decision, 2026-12-20), and not for a file on a share while network
+    /// previews are off, which it would not read (VIEW-058).
+    pub(super) fn home_offers_quick_preview(&self, uri: &str) -> bool {
+        self.offers_quick_preview()
+            && !self.withholds_preview_at(uri)
+            && super::quick_preview::item_has_preview(&named_entry(uri))
+    }
+
+    /// The row of Home's Recent or Favorites selected for the file at
+    /// `uri`, if Home shows it.
+    pub(super) fn home_row_of(&self, uri: &str) -> Option<gtk::Widget> {
+        self.selected_home_row()
+            .filter(|row| row.widget_name() == uri)
+            .map(Cast::upcast)
     }
 
     /// The file of the Recent or Favorites row selected on the Home page
@@ -2404,6 +2455,12 @@ impl BrowserWindow {
     /// act on (HOME-036); `None` elsewhere, during a search from Home and
     /// while the lists are folded.
     pub(crate) fn selected_home_file(&self) -> Option<String> {
+        Some(self.selected_home_row()?.widget_name().to_string())
+    }
+
+    /// The Recent or Favorites row selected on the Home page the tab
+    /// shows ([`Self::selected_home_file`]).
+    fn selected_home_row(&self) -> Option<gtk::FlowBoxChild> {
         let shows_home = self
             .current_uri()
             .is_some_and(|uri| crate::locations::Page::from_uri(&uri) == Some(crate::locations::Page::Home));
@@ -2411,9 +2468,10 @@ impl BrowserWindow {
         if !shows_home || self.is_searching() || !page.has_css_class(HOME_CLASS) {
             return None;
         }
-        let flow = shown_items(page, Section::Files)?;
-        let child = flow.selected_children().into_iter().next()?;
-        Some(child.widget_name().to_string())
+        shown_items(page, Section::Files)?
+            .selected_children()
+            .into_iter()
+            .next()
     }
 
     /// Whether the row selected on Home is a row of Recent, which Windows
@@ -2440,7 +2498,7 @@ impl BrowserWindow {
     /// Opens the item at `uri` as a double-click does: a folder in the
     /// tab, a file in its default application. A file that is gone is
     /// said so in a dialog, as the file list says it.
-    fn open_item_at(&self, uri: &str) {
+    pub(super) fn open_item_at(&self, uri: &str) {
         // Only the location is known here: the double-click's steps read
         // the item, mounting its share first, and stand it for that file,
         // as a Recent files row stands for the file it names.

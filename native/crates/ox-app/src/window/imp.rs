@@ -567,6 +567,10 @@ impl WindowImpl for BrowserWindow {
             // (TAB-049).
             return glib::Propagation::Stop;
         }
+        // The quick preview closes with the window, and a ZIP member's
+        // copy with it; before focus goes, as closing it gives the list
+        // the keyboard.
+        self.obj().close_quick_preview();
         // Let go of keyboard focus first. On Wayland, GTK's input method
         // otherwise keeps the focused address entry and later asks a
         // destroyed widget for its cursor position (a Gtk-CRITICAL).
