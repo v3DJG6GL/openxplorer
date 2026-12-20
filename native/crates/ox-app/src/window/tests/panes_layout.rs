@@ -56,7 +56,7 @@ fn columns_run_from_14_pixels_in_with_the_web_widths() {
     assert_eq!(
         filled[3].right(),
         list.right(),
-        "Fit window: Size holds the 14 pixels after them"
+        "Fit window: the columns fill the table, which stops 4 pixels before the list's end"
     );
 
     test.change_preferences(&PreferencesUpdate {
@@ -70,8 +70,8 @@ fn columns_run_from_14_pixels_in_with_the_web_widths() {
     let size = i32::try_from(test.window.folder_pane().details().size_minimum()).expect("a width");
     assert_eq!(
         &widths[1..],
-        [176, 135, size + 14],
-        "Date, Type, and Size with the end padding"
+        [176, 135, size],
+        "Date, Type, and Size, its divider at its end"
     );
     assert_eq!(titles[0].x, list.x, "Name holds the 14 pixels before the columns");
     assert_eq!(

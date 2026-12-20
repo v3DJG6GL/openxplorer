@@ -796,11 +796,11 @@ fn large_text_widens_default_columns_and_the_navigation_pane() {
         .column(SortColumn::Type)
         .expect("Type")
         .set_fixed_width(150);
-    // Size widened to 250 pixels, and its 14-pixel end gutter.
+    // Size widened to 250 pixels.
     details
         .column(SortColumn::Size)
         .expect("Size")
-        .set_fixed_width(264);
+        .set_fixed_width(250);
     skin.set_text_size(TextSize::from_percent(200));
     wait_for_frames(&test.window, 3);
     let dragged = width_of(SortColumn::Type);
@@ -819,8 +819,7 @@ fn large_text_widens_default_columns_and_the_navigation_pane() {
         "a width the user chose grows with the text, as in Windows"
     );
     assert_eq!(
-        size_dragged,
-        500 + 14,
+        size_dragged, 500,
         "Size's too, as when a window opens at that text size"
     );
 }

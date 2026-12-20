@@ -15,9 +15,14 @@ use crate::folder_view::sorting::SortColumn;
 /// The web list pads its column header and rows 14 pixels at both ends
 /// (`.column-head{padding:0 14px}`), so its columns stop short of the
 /// list's edges. GTK lays columns out across the whole column view, so
-/// the first and last columns, Name and Size, hold those pixels: they are
-/// this much wider than the widths saved in settings, and their titles and
-/// cells pad for it (resources/style.css).
+/// Name, the first column, holds those pixels at its start beyond the
+/// table's inset ([`TABLE_INSET`]): it is that much wider than the width
+/// saved in settings, and its title and cells pad for it. At its end the
+/// table stops 4 pixels short of the pane (`columnview.files` in
+/// folder-views.css), outside every column, so the last column's divider
+/// is drawn at its end as every other's and its resize edge stays clear
+/// of the pane's edge beside the list; Size, which held 14 there and drew
+/// its divider 14 pixels before its end, holds none.
 const EDGE_GUTTER: u32 = 14;
 
 /// GTK's fixed width for a column without one, which shares the space.
@@ -43,19 +48,18 @@ pub(crate) const fn settings_column(column: SortColumn) -> Column {
 }
 
 /// How far the table stands in from the pane's left side
-/// (`columnview.files { margin: 0 0 0 12px }` in folder-views.css): the rows
+/// (`columnview.files { margin: 0 4px 0 12px }` in folder-views.css): the rows
 /// span the table exactly, so a selected row's highlight and focus ring
 /// are drawn whole at both ends, and the inset that used to be Name's
 /// part of the list's padding is the table's.
 const TABLE_INSET: u32 = 12;
 
-/// The part of `column`'s width that is the list's end padding: Name keeps
-/// what the table's inset does not already give it, so every column
-/// starts where it did.
+/// The part of `column`'s width that is the list's start padding: Name
+/// keeps what the table's inset does not already give it, so every
+/// column starts where it did.
 const fn edge_gutter(column: SortColumn) -> u32 {
     match column {
         SortColumn::Name => EDGE_GUTTER - TABLE_INSET,
-        SortColumn::Size => EDGE_GUTTER,
         _ => 0,
     }
 }
@@ -139,20 +143,20 @@ pub(crate) fn scaled_width(width: u32, scale: f64) -> u32 {
 /// `9,999,999 KB`, 9.5 GB, as Windows' Size column writes it.
 pub(crate) const SIZE_THAT_FITS: u64 = 9_999_999 * 1024;
 
-/// A Size cell's room beside its text, without the list's end gutter:
-/// 12 pixels at the start and 26 at the end, 14 of them the gutter, and 2
-/// more so rounding never cuts the last digit. The cell pads only 4 at
-/// its end (folder-views.css), so its sizes stand near a selected row's
-/// ring, as in Windows; the column keeps the width it had.
+/// The room Size's default keeps beside [`SIZE_THAT_FITS`]: as earlier
+/// versions measured it, 12 pixels at the start and 26 at the end, 14 of
+/// them the list's end gutter Size then held, and 2 more so rounding
+/// never cuts the last digit. Kept, as earlier versions saved the default
+/// with a folder's untouched view (`DetailsView::size_minimum`); with
+/// Size's divider at its end it leaves the cell 9 pixels to spare.
 const SIZE_TEXT_PADDING: i32 = 12 + 26 - 14 + 2;
 
 /// The room a measured Size cell keeps beside its text, as a GTK fixed
-/// width: the cell's 12 pixels at both ends (folder-views.css), its end
-/// gutter drawn within them, and 2 so rounding never cuts the last
-/// digit. As the last column the cell pads only 4 at its end, so it
-/// needs less ([`measured_size_width_at`]). A fit's
-/// `fit_padding` and the end gutter kept 44, which left Size 28 pixels
-/// of nothing before its figures.
+/// width: the cell's 12 pixels at both ends (folder-views.css) and 2 so
+/// rounding never cuts the last digit. As the last column the cell pads
+/// only 4 at its end, so it needs less ([`measured_size_width_at`]). A
+/// fit's `fit_padding` and the end gutter kept 44, which left Size 28
+/// pixels of nothing before its figures.
 pub(crate) const SIZE_CELL_ROOM: i32 = CELL_PADDING + CELL_PADDING + ROUNDING_ROOM;
 
 /// A cell's padding at its end as the last column
@@ -169,9 +173,12 @@ const CELL_START_BORDER: i32 = 1;
 /// so rounding never cuts the last digit.
 const LAST_SIZE_CELL_ROOM: i32 = CELL_START_BORDER + CELL_PADDING + LAST_CELL_END_PADDING + ROUNDING_ROOM;
 
-/// The width, in the pixels settings save, that shows a Size text
-/// `text_width` pixels wide whole: the text and [`SIZE_CELL_ROOM`],
-/// within the column's limits.
+/// The width, in the pixels settings save, earlier versions gave a Size
+/// text `text_width` pixels wide: the text and [`SIZE_CELL_ROOM`] less
+/// the 14 pixels of the list's end gutter Size held beyond its saved
+/// width, within the column's limits. Kept for Size's default
+/// (`DetailsView::size_minimum`), which earlier versions saved with a
+/// folder's untouched view; [`measured_size_width`] measures Size now.
 pub(crate) fn size_room(text_width: i32) -> u32 {
     let limits = width_limits(SortColumn::Size);
     let gutter = i32::try_from(EDGE_GUTTER).unwrap_or_default();
@@ -179,11 +186,12 @@ pub(crate) fn size_room(text_width: i32) -> u32 {
     wanted.clamp(*limits.start(), *limits.end())
 }
 
-/// [`size_room`] as a GTK fixed width: what a folder nobody resized
-/// measures Size by, and with [`SIZE_THAT_FITS`]'s text the narrowest
-/// Size may get.
+/// The GTK fixed width that shows a Size text `text_width` pixels wide
+/// whole: the text and [`SIZE_CELL_ROOM`], within the column's limits.
+/// What a folder nobody resized measures Size by, and with
+/// [`SIZE_THAT_FITS`]'s text the narrowest Size may get.
 pub(crate) fn measured_size_width(text_width: i32) -> i32 {
-    fixed_width(SortColumn::Size, Some(size_room(text_width)))
+    clamped_fixed_width(SortColumn::Size, text_width + SIZE_CELL_ROOM)
 }
 
 /// [`measured_size_width`] for Size shown `last`, the last column, whose
@@ -194,7 +202,7 @@ pub(crate) fn measured_size_width(text_width: i32) -> i32 {
 /// (`DetailsView::size_width_for`).
 pub(crate) fn measured_size_width_at(text_width: i32, last: bool) -> i32 {
     if last {
-        measured_size_width(text_width + LAST_SIZE_CELL_ROOM - SIZE_CELL_ROOM)
+        clamped_fixed_width(SortColumn::Size, text_width + LAST_SIZE_CELL_ROOM)
     } else {
         measured_size_width(text_width)
     }
@@ -350,7 +358,7 @@ mod tests {
         assert_eq!(clamped_fixed_width(SortColumn::Name, 400), 400);
         assert_eq!(clamped_fixed_width(SortColumn::Modified, 2000), 1000);
         assert_eq!(clamped_fixed_width(SortColumn::Type, 10), 80);
-        assert_eq!(clamped_fixed_width(SortColumn::Size, 900), 600 + 14);
+        assert_eq!(clamped_fixed_width(SortColumn::Size, 900), 600);
     }
 
     /// Ported from `fitColumn` in `v2.0.0:desktop/ui/app.js`: the widest text and
@@ -381,13 +389,17 @@ mod tests {
         assert_eq!(fixed_width(SortColumn::Name, None), NO_FIXED_WIDTH);
         assert_eq!(fixed_width(SortColumn::Name, Some(300)), 302);
         assert_eq!(fixed_width(SortColumn::Modified, Some(152)), 152);
-        assert_eq!(fixed_width(SortColumn::Size, Some(90)), 104);
+        assert_eq!(
+            fixed_width(SortColumn::Size, Some(90)),
+            90,
+            "Size's divider is at its end, the list's end outside it"
+        );
     }
 
     /// parity: VIEW-028
     #[test]
     fn saved_widths_leave_out_the_end_columns_padding() {
-        assert_eq!(saved_width(SortColumn::Size, 104), Some(90.0));
+        assert_eq!(saved_width(SortColumn::Size, 90), Some(90.0));
         assert_eq!(saved_width(SortColumn::Name, 302), Some(300.0));
         assert_eq!(saved_width(SortColumn::Type, 135), Some(135.0));
         assert_eq!(
@@ -435,21 +447,25 @@ mod tests {
     fn a_measured_size_holds_its_text_and_its_cells_padding() {
         // 12 at both ends and 2 for rounding, as a GTK fixed width.
         assert_eq!(measured_size_width(100), 126);
-        assert_eq!(size_room(100), 112, "saved without the end gutter");
+        assert_eq!(
+            size_room(100),
+            112,
+            "as earlier versions saved it, without the end gutter Size held"
+        );
         // A fit gives Size the same, and other columns the same room.
         assert_eq!(fitted_fixed_width(SortColumn::Size, 99.5), 126);
         assert_eq!(fitted_fixed_width(SortColumn::Type, 100.0), 126);
-        // Never below the column's 70 pixels and its 14-pixel end gutter.
-        assert_eq!(measured_size_width(10), 84);
+        // Never below the column's 70 pixels.
+        assert_eq!(measured_size_width(10), 70);
         assert_eq!(
             measured_size_width_at(100, true),
             119,
             "the last column pads 4 at its end, not 12"
         );
         assert_eq!(measured_size_width_at(100, false), 126);
-        assert_eq!(measured_size_width_at(10, true), 84, "within its limits");
+        assert_eq!(measured_size_width_at(10, true), 70, "within its limits");
         let most = i32::try_from(*width_limits(SortColumn::Size).end()).expect("a small width");
-        assert_eq!(measured_size_width(2_000), most + 14);
+        assert_eq!(measured_size_width(2_000), most);
     }
 
     /// Size's narrowest width is its measured text and padding, never

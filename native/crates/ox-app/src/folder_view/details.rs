@@ -1306,8 +1306,8 @@ impl DetailsView {
         // Measured in the font's own figures, as it always was: earlier
         // versions saved this width with a folder's untouched view, which
         // [`unresized_widths::has_widths_of_the_users`] must recognise.
-        // It keeps 14 pixels more than [`Self::size_narrowest`], more
-        // than equal-width figures add.
+        // Size holds no end gutter now, so it is about as wide as
+        // [`Self::size_narrowest`], which keeps the figures whole.
         let text = ox_core::format::column_size_text(Some(column_widths::SIZE_THAT_FITS));
         let width = self.column_view().create_pango_layout(Some(&text)).pixel_size().0;
         column_widths::size_minimum(width).max(column_widths::size_room(self.size_that_fits_width()))
