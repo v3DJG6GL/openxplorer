@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use gtk::gdk;
 
-use super::pane_hover::window_with_pane;
+use super::pane_hover::{shows_folder, window_with_pane};
 use super::right_drag::{blank_on_screen, item_on_screen};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{Button, Pointer};
@@ -34,11 +34,6 @@ fn setup() -> (Fixture, TestWindow, Pointer) {
     let test = window_with_pane(&fixture);
     wait_for_frames(&test.window, 3);
     (fixture, test, pointer)
-}
-
-/// Whether the pane describes the folder, as with nothing selected.
-fn shows_folder(test: &TestWindow) -> bool {
-    test.window.details_pane().shown_name().ends_with(" items)")
 }
 
 /// What the pane shows over `pause`, sampled every 100 ms.

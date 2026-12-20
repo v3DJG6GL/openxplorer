@@ -12,6 +12,7 @@ use gtk::{gdk, glib};
 use ox_core::settings::{DetailsPaneOptions, PaneHoverDelay};
 
 use super::actions::text_action;
+use super::gestures::HELD_REGULAR_BUTTONS;
 use super::preferences::Preference;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -125,11 +126,5 @@ fn view_point(view: &gtk::Widget, event: &gdk::Event) -> Option<(f64, f64)> {
 
 /// Whether a mouse button is held during `motion`'s event.
 fn holds_button(motion: &gtk::EventControllerMotion) -> bool {
-    motion.current_event_state().intersects(
-        gdk::ModifierType::BUTTON1_MASK
-            | gdk::ModifierType::BUTTON2_MASK
-            | gdk::ModifierType::BUTTON3_MASK
-            | gdk::ModifierType::BUTTON4_MASK
-            | gdk::ModifierType::BUTTON5_MASK,
-    )
+    motion.current_event_state().intersects(HELD_REGULAR_BUTTONS)
 }
