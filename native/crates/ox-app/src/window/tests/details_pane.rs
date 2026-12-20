@@ -7,6 +7,7 @@
 use std::fs;
 use std::time::Duration;
 
+use gtk::glib;
 use gtk::prelude::*;
 
 use crate::media_details::tests::{camera_exif, jpeg_with_exif};
@@ -107,6 +108,132 @@ fn a_selection_moved_on_drops_the_photos_reading() {
     assert_eq!(value(&rows, "Date taken"), None);
     assert!(!pane.reading_metadata(), "a text file has nothing to read");
     assert_eq!(pane.shown_name(), "Notes 2", "named as the file list names it");
+}
+
+/// The PDFs of [`a_pdfs_own_properties_follow_its_file_rows`]: one with a
+/// fictional information dictionary, one with a hostile title, one locked
+/// by a password and a damaged one; `None` (with a note) where `pdfinfo`,
+/// `pdftoppm` or a working bubblewrap is missing.
+fn pdf_fixture() -> Option<(Fixture, crate::thumbnails::documents::UsedPdfSandbox)> {
+    use crate::test_support::pdfs;
+
+    if glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: pdfinfo is not installed");
+        return None;
+    }
+    let sandbox = crate::thumbnails::documents::UsedPdfSandbox::new()?;
+    crate::media_details::forget_read_pdfs();
+    let fixture = Fixture::standard();
+    pdfs::write_with_info(
+        &fixture.path("Quarterly plan.pdf"),
+        3,
+        &[
+            ("Title", "Quarterly plan"),
+            ("Author", "Example Author"),
+            ("Subject", "Plans for the next quarter"),
+            ("Keywords", "plan, budget"),
+            ("Creator", "Example Writer"),
+            ("Producer", "Example PDF Maker 1.0"),
+            ("CreationDate", "D:20240115103000Z"),
+            ("ModDate", "D:20240116080000Z"),
+        ],
+    );
+    let hostile = format!("Evil\u{202E}fdp.exe\u{0007}\n{}", "A".repeat(70_000));
+    pdfs::write_with_info(&fixture.path("Hostile.pdf"), 1, &[("Title", &hostile)]);
+    pdfs::write_locked(&fixture.path("Locked.pdf"));
+    pdfs::write_damaged(&fixture.path("Damaged.pdf"));
+    Some((fixture, sandbox))
+}
+
+/// A PDF's own properties, read by `pdfinfo` in the sandbox, follow its
+/// file rows in Windows' words: its title, authors and pages, the dates
+/// of its information dictionary in the app's date format, and whether
+/// it is encrypted. A hostile title loses its control and direction
+/// characters and is cut, and the rows after it still show; a locked PDF says only that it is encrypted;
+/// a damaged one adds nothing. Pure Windows mode still shows them, as
+/// Windows does once a PDF handler is installed.
+///
+/// parity: PROP-043, PROP-009
+#[gtk::test]
+fn a_pdfs_own_properties_follow_its_file_rows() {
+    let Some((fixture, _sandbox)) = pdf_fixture() else {
+        return;
+    };
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+
+    test.select_named("Quarterly plan.pdf");
+    wait_until("the PDF's own rows", || {
+        value(&pane.shown_properties(), "Pages") == Some("3")
+    });
+    let rows = pane.shown_properties();
+    let created = ox_core::format::date_short_time_text(Some(1_705_314_600_i64));
+    let saved = ox_core::format::date_short_time_text(Some(1_705_392_000_i64));
+    for (name, expected) in [
+        ("Title", "Quarterly plan"),
+        ("Authors", "Example Author"),
+        ("Subject", "Plans for the next quarter"),
+        ("Tags", "plan, budget"),
+        ("Content created", created.as_str()),
+        ("Date last saved", saved.as_str()),
+        ("Program name", "Example Writer"),
+        ("PDF producer", "Example PDF Maker 1.0"),
+        ("PDF version", "1.4"),
+        ("Encrypted", "No"),
+    ] {
+        assert_eq!(value(&rows, name), Some(expected), "{name}");
+    }
+    let names = names(&rows);
+    let location = names.iter().position(|name| *name == "File location");
+    let title = names.iter().position(|name| *name == "Title");
+    assert!(
+        title > location && location.is_some(),
+        "after the file rows: {names:?}"
+    );
+
+    test.select_named("Hostile.pdf");
+    wait_until("the hostile PDF's rows", || {
+        value(&pane.shown_properties(), "Pages") == Some("1")
+    });
+    let title = value(&pane.shown_properties(), "Title")
+        .map(str::to_owned)
+        .expect("a title");
+    // poppler writes a control character as `?`, or as it is (older
+    // versions), where it becomes a space or ends the line.
+    let start: String = title.chars().take(20).collect();
+    assert!(title.starts_with("Evilfdp.exe"), "{start:?}");
+    assert!(!title
+        .chars()
+        .any(|character| character.is_control() || character == '\u{202E}'));
+    assert!(title.chars().count() <= 1025 && title.ends_with('…'), "cut short");
+    // pdfinfo's own lines after a 70,000-character title still arrive.
+    let rows = pane.shown_properties();
+    assert_eq!(value(&rows, "PDF version"), Some("1.4"));
+    assert_eq!(value(&rows, "Encrypted"), Some("No"));
+
+    test.select_named("Locked.pdf");
+    wait_until("the locked PDF's row", || {
+        value(&pane.shown_properties(), "Encrypted") == Some("Yes")
+    });
+    assert_eq!(value(&pane.shown_properties(), "Pages"), None);
+
+    test.select_named("Damaged.pdf");
+    wait_for(Duration::from_millis(1500));
+    let rows = pane.shown_properties();
+    for name in ["Title", "Pages", "Encrypted", "PDF version"] {
+        assert_eq!(value(&rows, name), None, "a damaged PDF has no {name}");
+    }
+
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_on(&preferences));
+    if !pane.is_visible() {
+        test.activate("details-pane", None);
+    }
+    test.select_named("Notes 2.txt");
+    test.select_named("Quarterly plan.pdf");
+    wait_until("the PDF's rows in Pure Windows mode", || {
+        value(&pane.shown_properties(), "Title") == Some("Quarterly plan")
+    });
 }
 
 /// Several items show "N items selected" over Windows' hint to select a

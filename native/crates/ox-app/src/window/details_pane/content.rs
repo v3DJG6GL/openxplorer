@@ -181,36 +181,51 @@ impl MediaPreview {
     }
 }
 
-/// The file whose own details (a photo's camera, a song's artist) the
-/// pane has the metadata reader read, as Properties' Details tab does
-/// (PROP-034). A request for the same file, unchanged, is the same
-/// request, so a redraw never reads it again.
+/// The file whose own details (a photo's camera, a song's artist, a
+/// PDF's title and pages) the pane has the metadata reader read, as
+/// Properties' Details tab does (PROP-034, PROP-043). A request for the
+/// same file, unchanged, is the same request, so a redraw never reads it
+/// again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::window) struct MetadataRequest {
     pub uri: String,
     pub kind: MediaKind,
     pub size: Option<u64>,
     pub modified: Option<u64>,
+    /// A PDF is read only when it is on no network file system (network
+    /// previews off), as its preview.
+    pub local_only: bool,
 }
 
 impl MetadataRequest {
     /// The request for `item`: a file, not a folder, of a type with media
-    /// details, and not one a cloud client keeps online only, which
-    /// reading would download (DEV-016).
-    fn of(item: &FileItem) -> Option<Self> {
+    /// details, or a PDF, and not one a cloud client keeps online only,
+    /// which reading would download (DEV-016). A PDF is read by `pdfinfo`,
+    /// as the Preview pane draws it, so it follows the Preview pane's
+    /// `rules`: with network previews off, none for a PDF in a remote folder
+    /// or on an SMB share, and none for a location without a path of this
+    /// computer's or an SMB share's (an archive's member, a phone's file).
+    fn of(item: &FileItem, rules: PreviewRules) -> Option<Self> {
         let entry = item.entry();
         if entry.is_dir || crate::online_only::is_online_only(entry) {
             return None;
         }
-        let kind = entry
-            .content_type
-            .as_deref()
-            .and_then(MediaKind::for_content_type)?;
+        let kind = MediaKind::for_file(entry.content_type.as_deref().unwrap_or_default(), &entry.name)?;
+        let uri = entry.item_uri();
+        let local_only = kind == MediaKind::Pdf && !rules.remote_previews;
+        if kind == MediaKind::Pdf {
+            let remote = rules.remote || is_smb_location(uri);
+            let has_path = gio::File::for_uri(uri).path().is_some() || is_smb_location(uri);
+            if (remote && local_only) || !has_path || entry.is_virtual {
+                return None;
+            }
+        }
         Some(Self {
-            uri: entry.item_uri().to_owned(),
+            uri: uri.to_owned(),
             kind,
             size: entry.size,
             modified: entry.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+            local_only,
         })
     }
 }
@@ -366,7 +381,7 @@ fn item_content(item: &FileItem, facts: &PaneFacts<'_>) -> PaneContent {
         measures_drive: None,
         properties,
         media: MediaPreview::of(item, facts.preview_rules),
-        metadata: MetadataRequest::of(item),
+        metadata: MetadataRequest::of(item, facts.preview_rules),
         page: PreviewPage::Message(NO_PREVIEW),
     }
 }
@@ -760,6 +775,7 @@ mod tests {
                 kind: MediaKind::Picture,
                 size: Some(10),
                 modified: photo.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+                local_only: false,
             })
         );
         photo.content_type = Some("video/mp4".to_owned());
@@ -774,6 +790,51 @@ mod tests {
             "shares are not read for a preview with network previews off"
         );
         assert_eq!(content_for(&[], "file:///tmp/ox-test").media, None);
+    }
+
+    /// A PDF, told by its type or its name, has its own properties read
+    /// as the Preview pane reads it: with network previews off, not on a
+    /// share or in a remote folder, and never without a path to read.
+    ///
+    /// parity: PROP-043
+    #[test]
+    fn a_pdfs_properties_follow_the_preview_panes_rules() {
+        let mut plan = file_entry("Quarterly plan.pdf");
+        plan.uri = "file:///tmp/ox-test/Quarterly%20plan.pdf".to_owned();
+        plan.content_type = Some("application/octet-stream".to_owned());
+        let previews = PreviewRules {
+            remote: false,
+            remote_previews: true,
+        };
+        let request = MetadataRequest::of(&FileItem::new(plan.clone()), previews).expect("a request");
+        assert_eq!(request.kind, MediaKind::Pdf, "told by its name");
+        assert!(!request.local_only);
+        let request =
+            MetadataRequest::of(&FileItem::new(plan.clone()), NO_NETWORK_PREVIEWS).expect("a request");
+        assert!(
+            request.local_only,
+            "a network file system is checked when it is read"
+        );
+
+        let remote = PreviewRules {
+            remote: true,
+            remote_previews: false,
+        };
+        assert_eq!(MetadataRequest::of(&FileItem::new(plan.clone()), remote), None);
+        let mut shared = plan.clone();
+        shared.uri = "smb://nas/plans/Quarterly%20plan.pdf".to_owned();
+        assert_eq!(
+            MetadataRequest::of(&FileItem::new(shared.clone()), NO_NETWORK_PREVIEWS),
+            None
+        );
+        assert!(MetadataRequest::of(&FileItem::new(shared), previews).is_some());
+        let mut member = plan;
+        member.uri = "mtp://Example_Phone/Documents/Quarterly%20plan.pdf".to_owned();
+        assert_eq!(
+            MetadataRequest::of(&FileItem::new(member), previews),
+            None,
+            "a phone's file has no path to read"
+        );
     }
 
     /// parity: PROP-009

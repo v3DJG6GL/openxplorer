@@ -4,7 +4,9 @@
 //!
 //! A picture's rows are Description, Origin, Image, Camera and Advanced
 //! photo; a video's Description, Video, Audio, Media, Origin and Content;
-//! an audio file's Description, Media, Audio, Origin and Content. Every
+//! an audio file's Description, Media, Audio, Origin and Content; a
+//! PDF's Description, Origin and Content, as Windows lays out a
+//! document's once a PDF handler gives its properties (PROP-043). Every
 //! file ends with File. A row Linux has no source for, or that the file
 //! does not have, is left out, and so is a heading left without rows;
 //! Rating is shown as five stars wherever the format keeps a rating.
@@ -114,6 +116,7 @@ pub(super) fn detail_sections(
         Some(MediaKind::Picture) => picture_sections(properties.dimensions, media, &mut sections),
         Some(MediaKind::Video) => video_sections(media, &mut sections),
         Some(MediaKind::Audio) => audio_sections(media, &mut sections),
+        Some(MediaKind::Pdf) => pdf_sections(media, &mut sections),
         None => {}
     }
     file_section(properties, locations).finish(&mut sections);
@@ -176,6 +179,22 @@ pub(crate) fn pane_media_rows(kind: MediaKind, media: &MediaDetails) -> Vec<(&'s
                 "Genre",
                 "Bit rate",
                 "Title",
+            ]
+        }
+        MediaKind::Pdf => {
+            pdf_sections(media, &mut sections);
+            &[
+                "Title",
+                "Authors",
+                "Subject",
+                "Tags",
+                "Pages",
+                "Content created",
+                "Date last saved",
+                "Program name",
+                "PDF producer",
+                "PDF version",
+                "Encrypted",
             ]
         }
     };
@@ -359,6 +378,48 @@ fn audio_sections(media: &MediaDetails, sections: &mut Vec<DetailSection>) {
     audio_section(media).finish(sections);
     origin_section(media).finish(sections);
     content_section(media).finish(sections);
+}
+
+/// A PDF's rows, under the headings and in the order of Windows' Details
+/// tab for a document (Description, Origin, Content), in Windows' words
+/// where Windows has the property: Tags for the PDF's keywords, Program
+/// name for its `Creator`, Content created and Date last saved for its
+/// `CreationDate` and `ModDate`. The PDF version, the program that wrote
+/// the PDF (`Producer`) and whether it is encrypted, which Windows' own
+/// properties lack, close Content.
+fn pdf_sections(media: &MediaDetails, sections: &mut Vec<DetailSection>) {
+    let mut description = Section::new(message_id("Description"));
+    description
+        .text(message_id("Title"), media.title.clone())
+        .text(message_id("Subject"), media.subject.clone())
+        .text(message_id("Tags"), media.tags.clone());
+    description.finish(sections);
+
+    let date = |seconds: Option<i64>| seconds.map(|seconds| format::date_short_time_text(Some(seconds)));
+    let mut origin = Section::new(message_id("Origin"));
+    origin
+        .text(message_id("Authors"), media.authors.clone())
+        .text(message_id("Program name"), media.program_name.clone())
+        .text(message_id("Content created"), date(media.content_created))
+        .text(message_id("Date last saved"), date(media.date_saved));
+    origin.finish(sections);
+
+    let mut content = Section::new(message_id("Content"));
+    content
+        .text(message_id("Pages"), media.pages.map(|pages| pages.to_string()))
+        .text(message_id("PDF version"), media.pdf_version.clone())
+        .text(message_id("PDF producer"), media.pdf_producer.clone())
+        .text(
+            message_id("Encrypted"),
+            media.encrypted.map(|encrypted| {
+                if encrypted {
+                    ox_core::i18n::gettext("Yes")
+                } else {
+                    ox_core::i18n::gettext("No")
+                }
+            }),
+        );
+    content.finish(sections);
 }
 
 fn audio_section(media: &MediaDetails) -> Section {

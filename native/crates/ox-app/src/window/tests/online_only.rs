@@ -382,3 +382,56 @@ fn the_folder_tree_reads_no_file_kept_online_only() {
 
     assert!(!watch.opened(), "the folder tree read a file kept online only");
 }
+
+/// A PDF kept online only gets no PDF rows in the Details pane and is
+/// never handed to `pdfinfo`, while a PDF that is here beside it shows
+/// its title and pages (PROP-043).
+///
+/// parity: DEV-016, PROP-043
+#[gtk::test]
+fn a_pdf_kept_online_only_gets_no_pdf_rows_in_the_details_pane() {
+    use crate::thumbnails::{documents::UsedPdfSandbox, pdf_info};
+
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: pdfinfo is not installed");
+        return;
+    }
+    let Some(_sandbox) = UsedPdfSandbox::new() else {
+        return;
+    };
+    crate::media_details::forget_read_pdfs();
+    let fixture = Fixture::empty();
+    if !cloud_files::keeps_user_attributes_for_tests(fixture.root()) {
+        return;
+    }
+    let info = [("Title", "Quarterly plan"), ("Author", "Example Author")];
+    crate::test_support::pdfs::write_with_info(&fixture.path("Away.pdf"), 2, &info);
+    crate::test_support::pdfs::write_with_info(&fixture.path("Here.pdf"), 2, &info);
+    cloud_files::mark_for_tests(&fixture.path("Away.pdf"), 1, 0).expect("attribute");
+    cloud_files::mark_for_tests(&fixture.path("Here.pdf"), 0, 0).expect("attribute");
+    let _mount = cloud_files::pretend_openvfs_mount(fixture.root());
+    let watch = OpenWatch::new(&[&fixture.path("Away.pdf")]);
+    let test = laid_out_with_details_pane(&fixture.uri());
+    let pane = test.window.imp().details_pane.get();
+    let value = |name: &str| {
+        pane.shown_properties()
+            .into_iter()
+            .find(|row| row.name == name)
+            .map(|row| row.value)
+    };
+
+    test.select_named("Here.pdf");
+    wait_until("the PDF's rows of a file that is here", || {
+        value("Pages").as_deref() == Some("2")
+    });
+    test.select_named("Away.pdf");
+    wait_for(Duration::from_millis(1500));
+    for name in ["Title", "Authors", "Pages", "PDF version", "Encrypted"] {
+        assert_eq!(value(name), None, "an online-only PDF has no {name}");
+    }
+    assert!(!watch.opened(), "the online-only PDF was read");
+    assert!(
+        !pdf_info::read_pdf(&fixture.path("Away.pdf")),
+        "pdfinfo never started"
+    );
+}

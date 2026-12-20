@@ -272,3 +272,113 @@ fn properties_opened_on_details_read_the_media_rows() {
         lines(&window).iter().any(|line| line == "Camera model: FO-100")
     });
 }
+
+/// A PDF's Details list its own properties, read by `pdfinfo` in the
+/// sandbox, under Windows' headings for a document (Description, Origin,
+/// Content) and in its words, before its File rows; in Pure Windows mode
+/// too, as Windows shows them once a PDF handler is installed.
+///
+/// parity: PROP-043
+#[gtk::test]
+fn a_pdfs_details_list_its_own_properties() {
+    if glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: pdfinfo is not installed");
+        return;
+    }
+    let Some(_sandbox) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    crate::media_details::forget_read_pdfs();
+    let fixture = Fixture::empty();
+    crate::test_support::pdfs::write_with_info(
+        &fixture.path("Quarterly plan.pdf"),
+        2,
+        &[
+            ("Title", "Quarterly plan"),
+            ("Author", "Example Author"),
+            ("Keywords", "plan"),
+            ("Creator", "Example Writer"),
+            ("Producer", "Example PDF Maker 1.0"),
+            ("CreationDate", "D:20240115103000Z"),
+        ],
+    );
+    let test = TestWindow::open(&fixture.uri());
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_on(&preferences));
+    settle();
+
+    let window = open_details(&test, "Quarterly plan.pdf");
+
+    wait_until("the PDF's details", || {
+        lines(&window).iter().any(|line| line == "Pages: 2")
+    });
+    let lines = lines(&window);
+    let created = ox_core::format::date_short_time_text(Some(1_705_314_600_i64));
+    let file = lines
+        .iter()
+        .position(|line| line == "File")
+        .expect("the File heading");
+    let own: Vec<&str> = lines[..file].iter().map(String::as_str).collect();
+    assert_eq!(
+        own,
+        [
+            "Description",
+            "Title: Quarterly plan",
+            "Tags: plan",
+            "Origin",
+            "Authors: Example Author",
+            "Program name: Example Writer",
+            &format!("Content created: {created}"),
+            "Content",
+            "Pages: 2",
+            "PDF version: 1.4",
+            "PDF producer: Example PDF Maker 1.0",
+            "Encrypted: No",
+        ]
+    );
+}
+
+/// Properties → Details of a PDF a cloud client keeps online only lists
+/// its File rows alone: the PDF is never read, so it is not downloaded.
+///
+/// parity: PROP-043, DEV-016
+#[gtk::test]
+fn an_online_only_pdfs_details_have_no_pdf_rows() {
+    use ox_core::cloud_files::{self, OpenWatch};
+
+    if glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: pdfinfo is not installed");
+        return;
+    }
+    let Some(_sandbox) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    crate::media_details::forget_read_pdfs();
+    let fixture = Fixture::empty();
+    if !cloud_files::keeps_user_attributes_for_tests(fixture.root()) {
+        return;
+    }
+    let away = fixture.path("Away.pdf");
+    crate::test_support::pdfs::write_with_info(&away, 2, &[("Title", "Quarterly plan")]);
+    cloud_files::mark_for_tests(&away, 1, 0).expect("attribute");
+    let _mount = cloud_files::pretend_openvfs_mount(fixture.root());
+    let watch = OpenWatch::new(&[&away]);
+    let test = TestWindow::open(&fixture.uri());
+
+    let window = open_details(&test, "Away.pdf");
+
+    wait_until("the File rows", || {
+        lines(&window).iter().any(|line| line == "File")
+    });
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(1500));
+    let lines = lines(&window);
+    assert_eq!(lines.first().map(String::as_str), Some("File"), "{lines:?}");
+    assert!(!lines
+        .iter()
+        .any(|line| line.starts_with("Pages") || line.starts_with("Title")));
+    assert!(!watch.opened(), "Properties read the online-only PDF");
+    assert!(
+        !crate::thumbnails::pdf_info::read_pdf(&away),
+        "pdfinfo never started"
+    );
+}

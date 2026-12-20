@@ -55,6 +55,7 @@ use rustix::process::{kill_process_group, Pid, Resource, Signal};
 use super::writer::{self, Source};
 
 pub(crate) mod documents;
+pub(crate) mod pdf_info;
 
 /// The group every thumbnailer file keeps its keys in.
 const GROUP: &str = "Thumbnailer Entry";
@@ -687,7 +688,16 @@ fn pdf_pages_in(
 /// The sandbox PDF pages are drawn in, when this computer has `pdftoppm`.
 #[cfg(not(test))]
 fn pdf_sandbox() -> Option<Sandbox> {
-    installed_program(PDF_PROGRAM).then(Sandbox::find).flatten()
+    installed_program(PDF_PROGRAM).then(poppler_sandbox).flatten()
+}
+
+/// The sandbox poppler's programs run in, `pdftoppm` and `pdfinfo` alike,
+/// looked for once per run ([`Sandbox::find`]), so bubblewrap is probed
+/// and its absence logged once.
+#[cfg(not(test))]
+fn poppler_sandbox() -> Option<Sandbox> {
+    static FOUND: OnceLock<Option<Sandbox>> = OnceLock::new();
+    FOUND.get_or_init(Sandbox::find).clone()
 }
 
 /// None in a test, which never starts the programs of the computer it
@@ -1552,12 +1562,29 @@ fn run_within(
     cancellation: &gio::Cancellable,
     timeout: Duration,
 ) -> Option<ExitStatus> {
+    run_writing(command, runtime_dir, cancellation, timeout, None)
+}
+
+/// [`run_within`], with the program's standard output and error written
+/// to the files `output` holds, opened by the app, when it holds them,
+/// and thrown away otherwise.
+fn run_writing(
+    command: &[OsString],
+    runtime_dir: bool,
+    cancellation: &gio::Cancellable,
+    timeout: Duration,
+    output: Option<(fs::File, fs::File)>,
+) -> Option<ExitStatus> {
     let (program, arguments) = command.split_first()?;
+    let (stdout, stderr) = output.map_or_else(
+        || (std::process::Stdio::null(), std::process::Stdio::null()),
+        |(stdout, stderr)| (stdout.into(), stderr.into()),
+    );
     let mut child = std::process::Command::new(program)
         .args(arguments)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr)
         // The program reads an untrusted file, so it is handed none of the
         // app's environment, which may hold tokens or the addresses of the
         // display and the session bus: only the system's `PATH` and the

@@ -15,8 +15,9 @@
 //! The File rows come from the item's properties as soon as they are read.
 //! A picture's, video's or audio file's own rows are read the first time
 //! the tab is shown, in a reader process ([`crate::media_details`]) that
-//! the window stops when it closes; a reader that fails or takes too long
-//! leaves the File rows alone.
+//! the window stops when it closes, and a PDF's by poppler's `pdfinfo` in
+//! the thumbnailers' sandbox (PROP-043); a reader that fails or takes too
+//! long leaves the File rows alone.
 //!
 //! Windows' "Remove Properties and Personal Information" is left out: see
 //! PROP-035 in `native/parity/features.toml`.
@@ -131,11 +132,9 @@ impl DetailsPanel {
     /// Shows the File rows of `properties`, and reads the media rows if
     /// the tab is shown.
     pub(super) fn show_properties(&self, properties: &ItemProperties) {
-        let kind = properties
-            .entry
-            .content_type
-            .as_deref()
-            .and_then(MediaKind::for_content_type);
+        let entry = &properties.entry;
+        let kind = MediaKind::for_file(entry.content_type.as_deref().unwrap_or_default(), &entry.name)
+            .filter(|_| !entry.is_dir);
         self.inner.kind.set(kind);
         self.inner.properties.replace(Some(properties.clone()));
         self.fill();
@@ -171,7 +170,9 @@ impl DetailsPanel {
                 Some(inner) => inner.process.clone(),
                 None => return,
             };
-            let media = read_in_reader(&uri, kind, size, &process).await;
+            // Properties is asked for: a PDF on a share is read whatever
+            // network previews say, as its other details are.
+            let media = read_in_reader(&uri, kind, size, false, &process).await;
             if let Some(inner) = panel.upgrade().filter(|_| media.is_some()) {
                 inner.media.replace(media);
                 DetailsPanel { inner }.fill();

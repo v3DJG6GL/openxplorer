@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What the Details tab of Properties reads from a picture, a video or an
-//! audio file (PROP-034).
+//! audio file (PROP-034), and from a PDF (PROP-043).
 //!
 //! A file is untrusted input, and reading it may be slow (a share) or
 //! large, so it is read in a child process: the app itself, started again
@@ -11,9 +11,18 @@
 //! it then, or when the Properties window closes; a child that crashed,
 //! hung or wrote nonsense only leaves the tab without its media rows.
 //! The values are read only: nothing here writes to the file.
+//!
+//! A PDF is read by poppler's `pdfinfo` in the thumbnailers' sandbox
+//! instead ([`pdf`]), which is a separate, limited process of its own, so
+//! it needs no reader process around it: it runs on a thread of the app's
+//! and is stopped as the reader is.
 
+mod pdf;
 mod picture;
 mod streams;
+
+#[cfg(test)]
+pub(crate) use pdf::forget_read as forget_read_pdfs;
 
 /// Reads `bytes` as a video or audio file, as the reader process does with
 /// `GStreamer`, and the Preview pane's rows of what it found, for the fuzz
@@ -27,7 +36,7 @@ pub(crate) fn fuzz_streams(bytes: &[u8], folder: &std::path::Path) {
     let uri = gio::File::for_path(&path).uri();
     let size = u64::try_from(bytes.len()).ok();
     // Both kinds read the streams alike; the rows differ.
-    let details = read_details(&uri, MediaKind::Video, size);
+    let details = read_details(&uri, MediaKind::Video, size, &gio::Cancellable::new());
     for kind in [MediaKind::Video, MediaKind::Audio] {
         let _ = crate::properties::pane_media_rows(kind, &details);
     }
@@ -47,10 +56,19 @@ pub(crate) fn fuzz_details(head: &[u8]) {
         }
     }
     if let Ok(details) = serde_json::from_slice::<MediaDetails>(head) {
-        for kind in [MediaKind::Picture, MediaKind::Video, MediaKind::Audio] {
+        for kind in [
+            MediaKind::Picture,
+            MediaKind::Video,
+            MediaKind::Audio,
+            MediaKind::Pdf,
+        ] {
             let _ = crate::properties::pane_media_rows(kind, &details);
         }
     }
+    // `pdfinfo`'s answer is read by the app, so it is fuzzed as text too.
+    let mut details = MediaDetails::default();
+    pdf::read_pdfinfo(&String::from_utf8_lossy(head), &mut details);
+    let _ = crate::properties::pane_media_rows(MediaKind::Pdf, &details);
 }
 
 use std::ffi::OsStr;
@@ -82,11 +100,25 @@ pub(crate) enum MediaKind {
     Video,
     /// An audio file: Description, Media, Audio, Origin, Content.
     Audio,
+    /// A PDF: Description, Origin, Content, as Windows lays out a
+    /// document's.
+    Pdf,
 }
 
 impl MediaKind {
+    /// The kind of the file named `name` of `content_type`, if it has
+    /// details of its own: a picture, a video or an audio file by its
+    /// type, a PDF by its type or its name, as the Preview pane takes one
+    /// ([`crate::thumbnails::documents::is_pdf`]).
+    pub(crate) fn for_file(content_type: &str, name: &str) -> Option<Self> {
+        if crate::thumbnails::documents::is_pdf(content_type, name) {
+            return Some(Self::Pdf);
+        }
+        Self::for_content_type(content_type)
+    }
+
     /// The kind of a file of `content_type`, if it has media details.
-    pub(crate) fn for_content_type(content_type: &str) -> Option<Self> {
+    fn for_content_type(content_type: &str) -> Option<Self> {
         let mime = gio::content_type_get_mime_type(content_type)
             .map_or_else(|| content_type.to_owned(), String::from);
         if mime.starts_with("image/") {
@@ -105,9 +137,12 @@ impl MediaKind {
             Self::Picture => "picture",
             Self::Video => "video",
             Self::Audio => "audio",
+            Self::Pdf => "pdf",
         }
     }
 
+    /// The kind the reader process is asked for: never a PDF, which
+    /// `pdfinfo` reads in its own sandbox ([`read_in_reader`]).
     fn from_argument(argument: &str) -> Option<Self> {
         [Self::Picture, Self::Video, Self::Audio]
             .into_iter()
@@ -254,11 +289,28 @@ pub(crate) struct MediaDetails {
     // Content
     pub composers: Option<String>,
     pub conductors: Option<String>,
+    // A PDF's own (PROP-043)
+    /// The PDF's `CreationDate`, in seconds since the Unix epoch.
+    pub content_created: Option<i64>,
+    /// The PDF's `ModDate`, in seconds since the Unix epoch.
+    pub date_saved: Option<i64>,
+    pub pages: Option<u32>,
+    pub pdf_version: Option<String>,
+    /// The program that wrote the PDF (`Producer`); the one the document
+    /// was made in (`Creator`) is [`Self::program_name`].
+    pub pdf_producer: Option<String>,
+    pub encrypted: Option<bool>,
 }
 
 /// Reads the details of the file at `uri`, of `size` bytes, on the calling
-/// thread. This is what the reader process runs.
-pub(crate) fn read_details(uri: &str, kind: MediaKind, size: Option<u64>) -> MediaDetails {
+/// thread, until `cancellation` stops a PDF's. This is what the reader
+/// process runs, and what reads a PDF ([`read_in_reader`]).
+pub(crate) fn read_details(
+    uri: &str,
+    kind: MediaKind,
+    size: Option<u64>,
+    cancellation: &gio::Cancellable,
+) -> MediaDetails {
     let mut details = MediaDetails::default();
     // A file a cloud client keeps online only would be downloaded by
     // reading it (DEV-016): it has no details until it is here.
@@ -275,6 +327,7 @@ pub(crate) fn read_details(uri: &str, kind: MediaKind, size: Option<u64>) -> Med
             }
         }
         MediaKind::Video | MediaKind::Audio => streams::read_streams(uri, size, &mut details),
+        MediaKind::Pdf => pdf::read_pdf(uri, &mut details, cancellation),
     }
     details
 }
@@ -316,7 +369,7 @@ pub(crate) fn run_as_reader(arguments: &[String]) -> Option<glib::ExitCode> {
         };
         let _ = rustix::process::setrlimit(resource, limit);
     }
-    let details = read_details(uri, kind, size);
+    let details = read_details(uri, kind, size, &gio::Cancellable::new());
     match serde_json::to_string(&details) {
         Ok(json) => {
             println!("{json}");
@@ -327,31 +380,86 @@ pub(crate) fn run_as_reader(arguments: &[String]) -> Option<glib::ExitCode> {
 }
 
 /// The reader process of one Properties window, which stops it when the
-/// window closes.
+/// window closes, or the reading of a PDF it stops the same way.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ReaderProcess(std::rc::Rc<std::cell::RefCell<Option<gio::Subprocess>>>);
+pub(crate) struct ReaderProcess(std::rc::Rc<ReaderState>);
+
+/// What a [`ReaderProcess`] stops.
+#[derive(Debug, Default)]
+struct ReaderState {
+    /// The reader process, while it runs.
+    child: std::cell::RefCell<Option<gio::Subprocess>>,
+    /// The reading of a PDF, while it runs.
+    cancellation: std::cell::RefCell<Option<gio::Cancellable>>,
+}
 
 impl ReaderProcess {
     /// Stops the reader, if it still runs.
     pub(crate) fn stop(&self) {
-        if let Some(process) = self.0.take() {
+        if let Some(process) = self.0.child.take() {
             process.force_exit();
+        }
+        if let Some(cancellation) = self.0.cancellation.take() {
+            cancellation.cancel();
+        }
+    }
+
+    /// A new reading's cancellation, which [`Self::stop`] cancels; the
+    /// reading before is stopped.
+    fn start_reading(&self) -> gio::Cancellable {
+        self.stop();
+        let cancellation = gio::Cancellable::new();
+        self.0.cancellation.replace(Some(cancellation.clone()));
+        cancellation
+    }
+
+    /// Forgets `cancellation`, once its reading has ended, unless another
+    /// reading took its place.
+    fn end_reading(&self, cancellation: &gio::Cancellable) {
+        let mut kept = self.0.cancellation.borrow_mut();
+        if kept.as_ref() == Some(cancellation) {
+            kept.take();
         }
     }
 }
 
 /// Reads the details of the file at `uri` in a reader process; `None` when
 /// it could not start, failed, or did not finish within [`READ_TIMEOUT`].
+///
+/// A PDF is read on a thread of the app's, by `pdfinfo` in its sandbox
+/// ([`pdf`]), and, with `local_only` (network previews off), only when
+/// it is on no network file system, as its preview; `None` when the
+/// reading was stopped. `local_only` concerns a PDF alone.
 pub(crate) async fn read_in_reader(
     uri: &str,
     kind: MediaKind,
     size: Option<u64>,
+    local_only: bool,
     process: &ReaderProcess,
 ) -> Option<MediaDetails> {
+    if kind == MediaKind::Pdf {
+        let cancellation = process.start_reading();
+        let (uri, cancel) = (uri.to_owned(), cancellation.clone());
+        let read = gio::spawn_blocking(move || {
+            let on_network = || {
+                ox_core::network::local_path(&uri)
+                    .is_some_and(|path| crate::thumbnails::is_on_network_filesystem(&path))
+            };
+            if local_only && on_network() {
+                return None;
+            }
+            Some(read_details(&uri, kind, size, &cancel))
+        })
+        .await
+        .ok()
+        .flatten();
+        process.end_reading(&cancellation);
+        return read.filter(|_| !cancellation.is_cancelled());
+    }
     // Tests read in the test process, which is not the app.
     if cfg!(test) {
         let uri = uri.to_owned();
-        return gio::spawn_blocking(move || read_details(&uri, kind, size))
+        return gio::spawn_blocking(move || read_details(&uri, kind, size, &gio::Cancellable::new()))
             .await
             .ok();
     }
@@ -396,13 +504,13 @@ pub(crate) async fn run_with_timeout(
     launcher.unsetenv("WAYLAND_DISPLAY");
     let child = launcher.spawn(arguments).ok()?;
     process.stop();
-    process.0.replace(Some(child.clone()));
+    process.0.child.replace(Some(child.clone()));
     let finished = glib::future_with_timeout(timeout, child.communicate_future(None)).await;
     let output = match finished {
         Ok(Ok((Some(output), _))) if child.is_successful() => Some(output.to_vec()),
         _ => None,
     };
-    if process.0.borrow().as_ref() == Some(&child) {
+    if process.0.child.borrow().as_ref() == Some(&child) {
         process.stop();
     }
     output.filter(|output| output.len() <= OUTPUT_LIMIT)

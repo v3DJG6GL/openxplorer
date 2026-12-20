@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! PDFs written by the tests themselves, so no third-party file is ever
 //! read: the smallest well-formed PDF of a few pages, each filled with one
-//! color, one locked by a password nobody knows, a damaged one, and a
+//! color, one with an information dictionary of its own (a title, an
+//! author), one locked by a password nobody knows, a damaged one, and a
 //! small one that takes far too long to draw.
 
 use std::fmt::Write as _;
@@ -20,6 +21,31 @@ pub(crate) fn write(path: &Path, colors: &[(u8, u8, u8)]) {
 /// Writes a PDF at `path` of one gray page `size` points wide and tall.
 pub(crate) fn write_page_of(path: &Path, size: (u32, u32)) {
     fs::write(path, pdf(&[(0x80, 0x80, 0x80)], size, None)).expect("the PDF");
+}
+
+/// Writes a PDF at `path` of `pages` gray pages whose information
+/// dictionary holds `info`, as keys (`Title`, `Author`, `CreationDate`)
+/// and their values. A date's value is written as it is (`D:2024…`);
+/// every other value as UTF-16 text, so any character can be written,
+/// control and direction characters included.
+pub(crate) fn write_with_info(path: &Path, pages: usize, info: &[(&str, &str)]) {
+    let mut objects = page_objects(&vec![(0x80, 0x80, 0x80); pages], PAGE);
+    let mut dictionary = String::from("<<");
+    for (key, value) in info {
+        if key.ends_with("Date") {
+            let _ = write!(dictionary, " /{key} ({value})");
+        } else {
+            let _ = write!(dictionary, " /{key} <FEFF");
+            for unit in value.encode_utf16() {
+                let _ = write!(dictionary, "{unit:04X}");
+            }
+            dictionary.push('>');
+        }
+    }
+    dictionary.push_str(" >>");
+    objects.push(dictionary);
+    let trailer = format!(" /Info {} 0 R", objects.len());
+    fs::write(path, serialized(&objects, &trailer)).expect("the PDF");
 }
 
 /// Writes a PDF at `path` locked by a password: `pdftoppm` cannot open it
@@ -84,6 +110,22 @@ pub(crate) fn write_slow(path: &Path) {
 /// A PDF whose pages, `size` points wide and tall, are filled with
 /// `colors`, encrypted by the dictionary `encrypt` when there is one.
 fn pdf(colors: &[(u8, u8, u8)], size: (u32, u32), encrypt: Option<&str>) -> Vec<u8> {
+    let mut objects = page_objects(colors, size);
+    if let Some(encrypt) = encrypt {
+        objects.push(encrypt.to_owned());
+    }
+    let encryption = encrypt.map_or_else(String::new, |_| {
+        format!(
+            " /Encrypt {} 0 R /ID [<00112233445566778899aabbccddeeff> <00112233445566778899aabbccddeeff>]",
+            objects.len()
+        )
+    });
+    serialized(&objects, &encryption)
+}
+
+/// The catalog, page tree, pages and drawings of a PDF whose pages,
+/// `size` points wide and tall, are filled with `colors`.
+fn page_objects(colors: &[(u8, u8, u8)], size: (u32, u32)) -> Vec<String> {
     let page_count = colors.len();
     let mut objects: Vec<String> = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
@@ -116,16 +158,7 @@ fn pdf(colors: &[(u8, u8, u8)], size: (u32, u32), encrypt: Option<&str>) -> Vec<
             drawing.len()
         ));
     }
-    if let Some(encrypt) = encrypt {
-        objects.push(encrypt.to_owned());
-    }
-    let encryption = encrypt.map_or_else(String::new, |_| {
-        format!(
-            " /Encrypt {} 0 R /ID [<00112233445566778899aabbccddeeff> <00112233445566778899aabbccddeeff>]",
-            objects.len()
-        )
-    });
-    serialized(&objects, &encryption)
+    objects
 }
 
 /// The PDF of `objects`, numbered from 1 with the catalog first, with

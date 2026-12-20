@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The rows a picture's, video's or audio file's own metadata adds to the
 //! details pane (PROP-009): Date taken, Dimensions and the camera of a
-//! photo, the length, bit rates and artists of a recording.
+//! photo, the length, bit rates and artists of a recording; and a PDF's
+//! own properties, its title, author and pages (PROP-043).
 //!
 //! They are read by Properties' metadata reader
 //! ([`crate::media_details`], PROP-034), in its separate, time-limited
@@ -95,7 +96,14 @@ impl DetailsPane {
         let process = self.imp().metadata.process.clone();
         let pane = self.downgrade();
         glib::spawn_future_local(async move {
-            let media = read_in_reader(&request.uri, request.kind, request.size, &process).await;
+            let media = read_in_reader(
+                &request.uri,
+                request.kind,
+                request.size,
+                request.local_only,
+                &process,
+            )
+            .await;
             let Some(pane) = pane.upgrade() else {
                 return;
             };

@@ -181,7 +181,12 @@ fn a_photos_exif_is_read_from_its_start() {
     std::fs::write(&photo, jpeg_with_exif(64, 48, &camera_exif())).expect("the photo");
     let size = std::fs::metadata(&photo).expect("the photo").len();
 
-    let details = read_details(&uri_of(&photo), MediaKind::Picture, Some(size));
+    let details = read_details(
+        &uri_of(&photo),
+        MediaKind::Picture,
+        Some(size),
+        &gio::Cancellable::new(),
+    );
 
     assert_eq!((details.width, details.height), (Some(64), Some(48)));
     assert_eq!(details.bit_depth, Some(24));
@@ -280,7 +285,12 @@ fn a_png_gives_its_header_and_text() {
         )
         .expect("the picture");
 
-    let details = read_details(&uri_of(&picture), MediaKind::Picture, None);
+    let details = read_details(
+        &uri_of(&picture),
+        MediaKind::Picture,
+        None,
+        &gio::Cancellable::new(),
+    );
 
     assert_eq!((details.width, details.height), (Some(485), Some(596)));
     assert_eq!(details.bit_depth, Some(32));
@@ -355,7 +365,12 @@ fn a_songs_tags_and_stream_are_discovered() {
     write_song(&song);
     let size = std::fs::metadata(&song).expect("the song").len();
 
-    let details = read_details(&uri_of(&song), MediaKind::Audio, Some(size));
+    let details = read_details(
+        &uri_of(&song),
+        MediaKind::Audio,
+        Some(size),
+        &gio::Cancellable::new(),
+    );
 
     assert_eq!(details.title.as_deref(), Some("Lighthouse Waltz"));
     assert_eq!(details.artists.as_deref(), Some("The Example Quartet"));
@@ -385,7 +400,12 @@ fn a_videos_streams_are_discovered() {
     write_video(&video);
     let size = std::fs::metadata(&video).expect("the video").len();
 
-    let details = read_details(&uri_of(&video), MediaKind::Video, Some(size));
+    let details = read_details(
+        &uri_of(&video),
+        MediaKind::Video,
+        Some(size),
+        &gio::Cancellable::new(),
+    );
 
     assert_eq!(details.title.as_deref(), Some("Harbour walk"));
     assert_eq!(
@@ -437,7 +457,12 @@ fn an_unreadable_media_file_gives_nothing() {
     let missing = folder.path().join("missing.ogg");
 
     for path in [broken, missing] {
-        let details = read_details(&uri_of(&path), MediaKind::Audio, Some(15));
+        let details = read_details(
+            &uri_of(&path),
+            MediaKind::Audio,
+            Some(15),
+            &gio::Cancellable::new(),
+        );
         assert_eq!(details.title, None);
         assert_eq!(details.length, None);
     }
@@ -445,6 +470,7 @@ fn an_unreadable_media_file_gives_nothing() {
         &uri_of(&folder.path().join("missing.jpg")),
         MediaKind::Picture,
         None,
+        &gio::Cancellable::new(),
     );
     assert_eq!(details, MediaDetails::default());
 }
@@ -499,7 +525,7 @@ fn a_slow_reader_is_stopped_after_its_time() {
         started.elapsed() < Duration::from_secs(5),
         "the reader was stopped"
     );
-    assert!(process.0.borrow().is_none(), "no process is kept");
+    assert!(process.0.child.borrow().is_none(), "no process is kept");
 
     let arguments = [OsStr::new("echo"), OsStr::new("{}")];
     let output = glib::MainContext::default().block_on(run_with_timeout(

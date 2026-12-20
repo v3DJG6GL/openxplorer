@@ -63,6 +63,7 @@ pub(crate) use slots::Slots;
 pub(crate) use thumbnailers::documents;
 #[cfg(feature = "fuzzing")]
 pub(crate) use thumbnailers::fuzz_thumbnailer;
+pub(crate) use thumbnailers::pdf_info;
 pub(crate) use thumbnailers::{decoder_sandbox, pdf_pages};
 
 use crate::picture_guard::{self, Limits};

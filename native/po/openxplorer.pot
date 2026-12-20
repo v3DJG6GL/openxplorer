@@ -2047,6 +2047,10 @@ msgid "Content"
 msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
+msgid "Content created"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs
 msgid "Contributing artists"
 msgstr ""
 
@@ -2060,6 +2064,10 @@ msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
 msgid "Data rate"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs
+msgid "Date last saved"
 msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs
@@ -2076,6 +2084,10 @@ msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
 msgid "Encoded by"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs
+msgid "Encrypted"
 msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
@@ -2191,6 +2203,10 @@ msgstr ""
 msgid "Multi Spot"
 msgstr ""
 
+#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "No"
+msgstr ""
+
 #: crates/ox-app/src/properties/details_rows.rs
 msgid "No flash"
 msgstr ""
@@ -2213,6 +2229,18 @@ msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs crates/ox-core/src/grouping.rs
 msgid "Other"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs
+msgid "PDF producer"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs
+msgid "PDF version"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs
+msgid "Pages"
 msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
@@ -2281,6 +2309,10 @@ msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs
 msgid "Year"
+msgstr ""
+
+#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "Yes"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -6511,10 +6543,6 @@ msgstr ""
 msgid "This item is not a regular file or a readable folder."
 msgstr ""
 
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "No"
-msgstr ""
-
 #: crates/ox-app/src/window/activation/broken_shortcut.rs
 msgid "Problem with Shortcut"
 msgstr ""
@@ -6527,10 +6555,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/activation/broken_shortcut.rs
 msgid "The item ‘{name}’ that this shortcut refers to has been changed or moved, so this shortcut will no longer work properly.\n\nDo you want to delete this shortcut?"
-msgstr ""
-
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "Yes"
 msgstr ""
 
 #: crates/ox-app/src/window/activation/outcome.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
