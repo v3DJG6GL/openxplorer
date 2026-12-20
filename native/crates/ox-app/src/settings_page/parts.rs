@@ -9,6 +9,7 @@
 //! `resources/skin/settings.css` styles the classes named here.
 
 use gtk::prelude::*;
+use ox_core::settings::{windows_mode, Preferences, WindowsMode};
 
 use crate::icons::{self, Icon};
 use crate::window::{children, ButtonStyle};
@@ -30,6 +31,65 @@ pub(crate) fn note(glyph: Icon, text: &str) -> gtk::Box {
     note.append(&image);
     note.append(&wrapped_label(text, "note-text"));
     note
+}
+
+/// The note at the top of a page of the user's own changes, such as
+/// their keyboard shortcuts, saying that the changes are turned off.
+pub(crate) struct OffNotice {
+    /// The note, hidden while the changes are on.
+    pub(crate) note: gtk::Box,
+    /// Its text.
+    text: gtk::Label,
+}
+
+impl OffNotice {
+    /// The note, hidden until [`Self::show`] says otherwise.
+    pub(crate) fn new() -> Self {
+        let note = note(Icon::Info, "");
+        let text = children(&note)
+            .find_map(|child| child.downcast::<gtk::Label>().ok())
+            .expect("a note has its text");
+        note.set_visible(false);
+        Self { note, text }
+    }
+
+    /// Shows the note while the changes are off, `on` false: saying
+    /// `in_windows_mode` while Pure Windows mode turned them off, else
+    /// `off`. Both are message ids.
+    pub(crate) fn show(
+        &self,
+        on: bool,
+        preferences: &Preferences,
+        off: &'static str,
+        in_windows_mode: &'static str,
+    ) {
+        self.note.set_visible(!on);
+        let text = if windows_mode(preferences) == WindowsMode::Off {
+            off
+        } else {
+            in_windows_mode
+        };
+        self.text.set_text(ox_core::i18n::gettext_static(text));
+    }
+}
+
+/// The search field, named `search_label`, and the Reset all button above
+/// a page's list of commands, in their toolbar.
+pub(crate) fn search_toolbar(search_label: &str) -> (gtk::Box, gtk::SearchEntry, gtk::Button) {
+    let toolbar = gtk::Box::builder()
+        .spacing(8)
+        .margin_bottom(12)
+        .css_classes(["shortcuts-toolbar"])
+        .build();
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text(search_label)
+        .hexpand(true)
+        .build();
+    search.update_property(&[gtk::accessible::Property::Label(search_label)]);
+    let reset_all = button_with_glyph(&ox_core::i18n::gettext("Reset all"), Icon::ArrowClockwise);
+    toolbar.append(&search);
+    toolbar.append(&reset_all);
+    (toolbar, search, reset_all)
 }
 
 /// A label that starts at the left and wraps, with `css_class`.

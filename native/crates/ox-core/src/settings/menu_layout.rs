@@ -19,6 +19,8 @@
 //! (Send to, Create shortcut, Copy as path); they are taken to be off.
 
 use serde::Serialize;
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 /// The app extensions of the menus, by the key [`MenuPreferences::main_menu_apps`]
@@ -161,6 +163,21 @@ pub struct MenuPreferences {
     /// default, the owner's choice; off in Windows. Stored only when off.
     #[serde(rename = "menuPropertiesAtBottom", skip_serializing_if = "is_true")]
     pub properties_at_bottom: bool,
+    /// "Use my right-click menu changes" (CMD-047): the choices of
+    /// [`Self::placements`] and [`Self::sources`] apply. On by default;
+    /// off in Pure Windows mode, as Windows has only its own switches, and
+    /// the choices stay saved. Stored only when off.
+    #[serde(rename = "useCustomMenu", skip_serializing_if = "is_true")]
+    pub use_custom_menu: bool,
+    /// Where the user put each command, by its key, such as
+    /// `{"duplicate": "hidden"}`; a command not listed goes where its
+    /// style puts it. Stored only when there is one.
+    #[serde(rename = "menuPlacements", skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<String, Placement>,
+    /// Where the user put each source's commands together, by its key,
+    /// such as `{"services": "section"}`. Stored only when there is one.
+    #[serde(rename = "menuSources", skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, SourcePlacement>,
 }
 
 impl Default for MenuPreferences {
@@ -175,6 +192,9 @@ impl Default for MenuPreferences {
             primary_inline: false,
             show_more_options: true,
             properties_at_bottom: true,
+            use_custom_menu: true,
+            placements: BTreeMap::new(),
+            sources: BTreeMap::new(),
         }
     }
 }
@@ -196,6 +216,7 @@ impl MenuPreferences {
             (&mut self.primary_inline, update.primary_inline),
             (&mut self.show_more_options, update.show_more_options),
             (&mut self.properties_at_bottom, update.properties_at_bottom),
+            (&mut self.use_custom_menu, update.use_custom_menu),
         ];
         for (slot, value) in flags {
             if let Some(value) = value {
@@ -204,6 +225,12 @@ impl MenuPreferences {
         }
         if let Some(apps) = &update.main_menu_apps {
             self.main_menu_apps = canonical_keys(apps);
+        }
+        if let Some(placements) = &update.placements {
+            self.placements = canonical_choices(placements);
+        }
+        if let Some(sources) = &update.sources {
+            self.sources = canonical_choices(sources);
         }
     }
 }
@@ -231,6 +258,14 @@ pub struct MenuUpdate {
     pub show_more_options: Option<bool>,
     /// See [`MenuPreferences::properties_at_bottom`].
     pub properties_at_bottom: Option<bool>,
+    /// See [`MenuPreferences::use_custom_menu`].
+    pub use_custom_menu: Option<bool>,
+    /// See [`MenuPreferences::placements`]; entries that do not read as
+    /// such are dropped.
+    pub placements: Option<BTreeMap<String, Placement>>,
+    /// See [`MenuPreferences::sources`]; entries that do not read as such
+    /// are dropped.
+    pub sources: Option<BTreeMap<String, SourcePlacement>>,
 }
 
 impl MenuUpdate {
@@ -248,6 +283,13 @@ impl MenuUpdate {
             primary_inline: flag("menuPrimaryInline"),
             show_more_options: flag("menuShowMoreOptions"),
             properties_at_bottom: flag("menuPropertiesAtBottom"),
+            use_custom_menu: flag("useCustomMenu"),
+            placements: values
+                .get("menuPlacements")
+                .and_then(|value| read_choices(value, Placement::from_key)),
+            sources: values
+                .get("menuSources")
+                .and_then(|value| read_choices(value, SourcePlacement::from_key)),
         }
     }
 }
@@ -289,6 +331,29 @@ fn canonical_keys(keys: &[String]) -> Vec<String> {
     }
     kept.sort_by_key(|key| APP_EXTENSIONS.iter().position(|app| app == key));
     kept
+}
+
+/// The entries of `choices` whose key reads as a key, at most
+/// [`MAX_MENU_KEYS`]: the file may have been edited by hand.
+fn canonical_choices<T: Copy>(choices: &BTreeMap<String, T>) -> BTreeMap<String, T> {
+    choices
+        .iter()
+        .filter(|(key, _)| is_menu_key(key))
+        .take(MAX_MENU_KEYS)
+        .map(|(key, choice)| (key.clone(), *choice))
+        .collect()
+}
+
+/// The choices of an object, each read by `read`, or `None` when `value`
+/// is not an object; an entry that does not read is dropped.
+fn read_choices<T>(value: &Value, read: fn(&str) -> Option<T>) -> Option<BTreeMap<String, T>> {
+    let object = value.as_object()?;
+    Some(
+        object
+            .iter()
+            .filter_map(|(key, choice)| Some((key.clone(), read(choice.as_str()?)?)))
+            .collect(),
+    )
 }
 
 /// The texts of a list, or `None` when `value` is not a list of texts.
@@ -338,7 +403,10 @@ mod tests {
             "allCommandsMenu": true, "menuSendTo": true, "menuCreateShortcut": "yes",
             "menuCopyAsPath": false, "menuAppExtensionsSubmenu": false,
             "menuMainMenuApps": ["terminal", "terminal", "no such key!", "editors"],
-            "menuPrimaryInline": true, "menuShowMoreOptions": false, "menuPropertiesAtBottom": false
+            "menuPrimaryInline": true, "menuShowMoreOptions": false, "menuPropertiesAtBottom": false,
+            "useCustomMenu": false,
+            "menuPlacements": {"duplicate": "hidden", "cut": "nowhere", "bad key!": "menu", "tags": 3},
+            "menuSources": {"services": "section", "openxplorer": "Mixed"}
         });
         let update = MenuUpdate::from_json(stored.as_object().unwrap());
         assert_eq!(update.create_shortcut, None, "not a flag");
@@ -348,6 +416,15 @@ mod tests {
         assert!(!menu.copy_as_path && !menu.app_extensions_submenu && menu.primary_inline);
         assert!(!menu.show_more_options && !menu.properties_at_bottom);
         assert_eq!(menu.main_menu_apps, ["terminal", "editors"]);
+        assert!(!menu.use_custom_menu);
+        assert_eq!(
+            menu.placements,
+            BTreeMap::from([("duplicate".to_owned(), Placement::Hidden)])
+        );
+        assert_eq!(
+            menu.sources,
+            BTreeMap::from([("services".to_owned(), SourcePlacement::Section)])
+        );
         let written = serde_json::to_value(&menu).unwrap();
         let mut again = MenuPreferences::default();
         again.apply(&MenuUpdate::from_json(written.as_object().unwrap()));

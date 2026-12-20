@@ -203,6 +203,19 @@ impl SettingsPage {
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
     ) -> gtk::MenuButton {
+        self.bound_choice(choices, binding.read, move |_, value| (binding.write)(value))
+    }
+
+    /// A drop-down of `choices` showing what `read` finds in the
+    /// preferences, which saves the change `write` makes of the current
+    /// preferences for the option the user chooses: for a value a
+    /// [`PreferenceBinding`] cannot name alone, such as one entry of a map.
+    pub(super) fn bound_choice<T: Copy + PartialEq + 'static>(
+        &self,
+        choices: &'static [Choice<T>],
+        read: impl Fn(&Preferences) -> T + 'static,
+        write: impl Fn(&Preferences, T) -> PreferencesUpdate + 'static,
+    ) -> gtk::MenuButton {
         let labels: Vec<String> = choices
             .iter()
             .map(|choice| ox_core::i18n::gettext(choice.label))
@@ -213,7 +226,7 @@ impl SettingsPage {
             #[weak]
             list,
             move |preferences| {
-                let current = (binding.read)(preferences);
+                let current = read(preferences);
                 let position = choices.iter().position(|choice| choice.value == current);
                 list.set_selected(position_u32(position.unwrap_or_default()));
             }
@@ -226,7 +239,8 @@ impl SettingsPage {
                     return;
                 }
                 if let Some(chosen) = choices.get(list.selected() as usize) {
-                    page.save_preferences((binding.write)(chosen.value));
+                    let preferences = page.context().settings_data().preferences;
+                    page.save_preferences(write(&preferences, chosen.value));
                 }
             }
         ));

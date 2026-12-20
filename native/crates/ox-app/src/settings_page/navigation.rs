@@ -408,10 +408,11 @@ impl SettingsPage {
 
     /// The scrolled page the right side shows now.
     fn shown_scroller(&self) -> Option<gtk::ScrolledWindow> {
-        self.imp()
-            .pages
-            .visible_child()
-            .and_downcast::<gtk::ScrolledWindow>()
+        let page = self.imp().pages.visible_child()?;
+        // A page with the menu's preview beside it holds its scroller
+        // first (`add_named_page`).
+        let scroller = page.first_child().filter(|_| !page.is::<gtk::ScrolledWindow>());
+        scroller.unwrap_or(page).downcast::<gtk::ScrolledWindow>().ok()
     }
 
     /// How many rows of `category` match the search typed now.

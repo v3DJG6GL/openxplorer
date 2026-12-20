@@ -1181,6 +1181,41 @@ pub(crate) struct BackgroundSubmenus {
     pub new: Vec<MenuEntry>,
 }
 
+impl BackgroundSubmenus {
+    /// Submenus with one item each, for a menu that only shows them, such
+    /// as Settings' preview of the right-click menu (CMD-047).
+    pub(crate) fn sample() -> Self {
+        let one = |label: &str| vec![item(label, Icon::ArrowSort, WindowAction::Sort).into()];
+        BackgroundSubmenus {
+            view: one("Details"),
+            sort: one("Name"),
+            group: one("Type"),
+            new: one("Folder"),
+        }
+    }
+}
+
+/// The folder's blank-space menu laid out as `arrangement`: the steps to
+/// undo and redo as `steps` lists them, or as the classic menu always
+/// names them, `journal`.
+pub(crate) fn arranged_background_menu(
+    arrangement: Arrangement,
+    steps: &UndoRedo,
+    journal: [&str; 2],
+    applications: &[ApplicationChoice],
+    submenus: BackgroundSubmenus,
+    own_commands: bool,
+) -> ContextMenu {
+    match arrangement {
+        Arrangement::AllCommands => all_commands_background_menu(steps, applications, submenus, own_commands),
+        Arrangement::Compact => compact_background_menu(steps, submenus),
+        Arrangement::Classic => ContextMenu {
+            entries: background_menu(journal[0], journal[1], applications, submenus, own_commands),
+            strip: Vec::new(),
+        },
+    }
+}
+
 /// The folder menus' View, Sort by, Group by and New items, which open
 /// `submenus` beside the menu.
 fn background_submenu_items(submenus: BackgroundSubmenus) -> [MenuEntry; 4] {
@@ -1250,6 +1285,39 @@ pub(crate) fn compact_background_menu(steps: &UndoRedo, submenus: BackgroundSubm
             vec![show_more_options_item()],
         ]),
         strip: vec![paste],
+    }
+}
+
+impl ItemFacts {
+    /// One local file, on its own, with every command of the app's own:
+    /// what Settings' preview of the right-click menu shows (CMD-047),
+    /// and the tests' file.
+    pub(crate) fn sample() -> Self {
+        ItemFacts {
+            navigation_uri: "file:///home/user/report.pdf".to_owned(),
+            shape: ItemShape::File,
+            location: ItemLocation::Local,
+            is_read_only: false,
+            is_single: true,
+            has_file_location: false,
+            is_symlink: false,
+            comparison: Comparison::Unavailable,
+            editors: Vec::new(),
+            text_editor: None,
+            applications: Vec::new(),
+            caching: None,
+            delete_label: ox_core::i18n::gettext_static("Delete"),
+            disk_tool: None,
+            send_to: SendToTargets::default(),
+            can_share: false,
+            favorite: None,
+            is_recent: false,
+            own_commands: true,
+            disk_usage: false,
+            linux_file_manager_commands: true,
+            bulk_rename: true,
+            colour_tags: None,
+        }
     }
 }
 
@@ -2117,31 +2185,7 @@ mod tests {
 
     /// A single local file, not in a previous version.
     fn file() -> ItemFacts {
-        ItemFacts {
-            navigation_uri: "file:///home/user/report.pdf".to_owned(),
-            shape: ItemShape::File,
-            location: ItemLocation::Local,
-            is_read_only: false,
-            is_single: true,
-            has_file_location: false,
-            is_symlink: false,
-            comparison: Comparison::Unavailable,
-            editors: Vec::new(),
-            text_editor: None,
-            applications: Vec::new(),
-            caching: None,
-            delete_label: "Delete",
-            disk_tool: None,
-            send_to: SendToTargets::default(),
-            can_share: false,
-            favorite: None,
-            is_recent: false,
-            own_commands: true,
-            disk_usage: false,
-            linux_file_manager_commands: true,
-            bulk_rename: true,
-            colour_tags: None,
-        }
+        ItemFacts::sample()
     }
 
     /// A single local folder, not cached for search.
@@ -2157,13 +2201,7 @@ mod tests {
     /// The labels of `entries`, a divider as `-`.
     /// Submenus with one item each, for the folder menus.
     fn submenus() -> BackgroundSubmenus {
-        let one = |label: &str| vec![item(label, Icon::ArrowSort, WindowAction::Sort).into()];
-        BackgroundSubmenus {
-            view: one("Details"),
-            sort: one("Name"),
-            group: one("Type"),
-            new: one("Folder"),
-        }
+        BackgroundSubmenus::sample()
     }
 
     fn labels(entries: &[MenuEntry]) -> Vec<String> {
@@ -3494,7 +3532,7 @@ mod tests {
     // Windows 11 · All commands and Windows 11's own switches (CMD-046).
 
     use super::super::layout::{arrange, MenuLayout};
-    use ox_core::settings::{MenuPreferences, Preferences};
+    use ox_core::settings::{MenuPreferences, Placement, Preferences, SourcePlacement};
 
     /// `menu` laid out as `arrangement` with the menu's settings `menu`.
     fn laid_out(
@@ -3824,5 +3862,192 @@ mod tests {
             let laid = item_menu_in(&facts, Arrangement::Classic, windows_switches());
             assert_eq!(laid, classic);
         }
+    }
+
+    // The user's choices of Settings › Customize right-click menu
+    // (CMD-047).
+
+    /// The layout of `arrangement` with `preferences`' menu settings and
+    /// choices, as the window reads them.
+    fn chosen(preferences: &Preferences, arrangement: Arrangement) -> MenuLayout {
+        MenuLayout::from_preferences(preferences, arrangement)
+    }
+
+    /// The labels of `entries` and of their submenus, at any depth.
+    fn every_row(entries: &[MenuEntry]) -> Vec<String> {
+        items_of(entries)
+            .flat_map(|item| std::iter::once(item.label.clone()).chain(every_row(&item.submenu)))
+            .collect()
+    }
+
+    /// Preferences with `placements` and `sources` chosen.
+    fn choosing(placements: &[(&str, Placement)], sources: &[(&str, SourcePlacement)]) -> Preferences {
+        let mut preferences = Preferences::default();
+        preferences.apply(&ox_core::settings::PreferencesUpdate {
+            menu: ox_core::settings::MenuUpdate {
+                placements: Some(
+                    placements
+                        .iter()
+                        .map(|(key, choice)| ((*key).to_owned(), *choice))
+                        .collect(),
+                ),
+                sources: Some(
+                    sources
+                        .iter()
+                        .map(|(key, choice)| ((*key).to_owned(), *choice))
+                        .collect(),
+                ),
+                ..ox_core::settings::MenuUpdate::default()
+            },
+            ..ox_core::settings::PreferencesUpdate::default()
+        });
+        preferences
+    }
+
+    /// Each choice hides or moves its command in each style, a hidden
+    /// primary action leaves the strip, and forgetting the choices (Reset)
+    /// gives the menu back as it was.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn the_users_choices_hide_and_move_commands_and_reset_restores_them() {
+        let preferences = choosing(
+            &[
+                ("duplicate", Placement::Hidden),
+                ("cut", Placement::Hidden),
+                ("copyAsPath", Placement::Hidden),
+                ("newFolderWithSelection", Placement::Submenu),
+            ],
+            &[],
+        );
+        for arrangement in [
+            Arrangement::Classic,
+            Arrangement::Compact,
+            Arrangement::AllCommands,
+        ] {
+            for facts in [file(), folder()] {
+                let (menu, candidates) = arranged_item_menu(&facts, arrangement);
+                let menu = arrange(menu, candidates, &chosen(&preferences, arrangement));
+                let rows = every_row(&menu.entries);
+                assert!(!strip_of(&menu).contains(&"Cut".to_owned()), "{arrangement:?}");
+                for hidden in ["Duplicate", "Cut"] {
+                    assert!(!rows.contains(&hidden.to_owned()), "{arrangement:?}: {rows:?}");
+                }
+                // In Compact actions, Windows' switch alone says (on by
+                // default), whatever another style's choice.
+                let copy_as_path = rows.contains(&"Copy as path".to_owned());
+                assert_eq!(
+                    copy_as_path,
+                    arrangement == Arrangement::Compact,
+                    "{arrangement:?}: {rows:?}"
+                );
+            }
+        }
+        let (menu, candidates) = arranged_item_menu(&file(), Arrangement::Compact);
+        let menu = arrange(menu, candidates, &chosen(&preferences, Arrangement::Compact));
+        assert_eq!(
+            submenu_of(&menu.entries, "OpenXplorer"),
+            ["New folder with selection"]
+        );
+
+        let reset = choosing(&[], &[]);
+        for arrangement in [Arrangement::Compact, Arrangement::AllCommands] {
+            let (menu, candidates) = arranged_item_menu(&file(), arrangement);
+            let as_it_was = arrange(menu.clone(), candidates.clone(), &MenuLayout::new(arrangement));
+            assert_eq!(arrange(menu, candidates, &chosen(&reset, arrangement)), as_it_was);
+        }
+    }
+
+    /// Where a source's commands go together: in their submenu, in their
+    /// own section, or mixed in with Windows'.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn a_sources_choice_puts_its_commands_in_a_submenu_a_section_or_among_windows() {
+        let facts = folder();
+        let laid = |choice| {
+            let preferences = choosing(&[], &[("openxplorer", choice)]);
+            let (menu, candidates) = arranged_item_menu(&facts, Arrangement::AllCommands);
+            labels(&arrange(menu, candidates, &chosen(&preferences, Arrangement::AllCommands)).entries)
+        };
+        let submenu = laid(SourcePlacement::Submenu);
+        assert!(submenu.contains(&"OpenXplorer".to_owned()), "{submenu:?}");
+        let section = laid(SourcePlacement::Section);
+        assert!(!section.contains(&"OpenXplorer".to_owned()), "{section:?}");
+        let at = section
+            .iter()
+            .position(|row| row == "Duplicate")
+            .expect("Duplicate is a row");
+        assert_eq!(section[at - 1], "-", "its own section: {section:?}");
+        let mixed = laid(SourcePlacement::Mixed);
+        assert!(!mixed.contains(&"OpenXplorer".to_owned()), "{mixed:?}");
+        let at = mixed
+            .iter()
+            .position(|row| row == "Duplicate")
+            .expect("Duplicate is a row");
+        assert_ne!(mixed[at - 1], "-", "among Windows' commands: {mixed:?}");
+    }
+
+    /// In Compact actions, Send to, Create shortcut and Copy as path follow
+    /// Windows' switches alone, as Menus & shortcuts shows them, even when
+    /// another style's choice hid them.
+    ///
+    /// parity: CMD-046, CMD-047
+    #[test]
+    fn compact_actions_file_actions_follow_windows_switches_alone() {
+        let mut preferences = choosing(
+            &[
+                ("copyAsPath", Placement::Hidden),
+                ("sendTo", Placement::Hidden),
+                ("createShortcut", Placement::Menu),
+            ],
+            &[],
+        );
+        preferences.menu.send_to = true;
+        let (menu, candidates) = arranged_item_menu(&file(), Arrangement::Compact);
+        let menu = arrange(menu, candidates, &chosen(&preferences, Arrangement::Compact));
+        let rows = every_row(&menu.entries);
+        assert!(preferences.menu.copy_as_path, "on by default");
+        assert!(rows.contains(&"Copy as path".to_owned()), "{rows:?}");
+        assert!(rows.contains(&"Send to".to_owned()), "{rows:?}");
+        assert!(
+            !rows.contains(&"Create shortcut".to_owned()),
+            "switch off: {rows:?}"
+        );
+    }
+
+    /// Pure Windows mode turns the choices and All commands off: its menu
+    /// is Compact actions, with every primary action in the strip.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn pure_windows_mode_shows_every_primary_action() {
+        let mut preferences = choosing(&[("cut", Placement::Hidden)], &[]);
+        preferences.menu.all_commands = true;
+        preferences.apply(&ox_core::settings::turn_on(&preferences));
+        let arrangement = Arrangement::chosen(&preferences);
+        assert_eq!(arrangement, Arrangement::Compact);
+        let (menu, candidates) = arranged_item_menu(&file(), arrangement);
+        let menu = arrange(menu, candidates, &chosen(&preferences, arrangement));
+        assert_eq!(strip_of(&menu), ["Cut", "Copy", "Rename", "Delete"]);
+    }
+
+    /// While "Use my right-click menu changes" is off, as in Pure Windows
+    /// mode, the choices stay saved and change nothing: every primary
+    /// action is shown.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn the_choices_change_nothing_while_turned_off() {
+        let mut preferences = choosing(
+            &[("cut", Placement::Hidden), ("duplicate", Placement::Hidden)],
+            &[],
+        );
+        preferences.menu.use_custom_menu = false;
+        let (menu, candidates) = arranged_item_menu(&file(), Arrangement::AllCommands);
+        let menu = arrange(menu, candidates, &chosen(&preferences, Arrangement::AllCommands));
+        assert_eq!(strip_of(&menu), ["Cut", "Copy", "Rename", "Delete"]);
+        assert!(every_row(&menu.entries).contains(&"Duplicate".to_owned()));
+        assert_eq!(preferences.menu.placements.len(), 2, "still saved");
     }
 }

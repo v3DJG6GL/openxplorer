@@ -22,13 +22,12 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use ox_core::settings::{windows_mode, CustomShortcuts, Preferences, PreferencesUpdate, WindowsMode};
+use ox_core::settings::{CustomShortcuts, Preferences, PreferencesUpdate};
 
 use super::group::SettingsGroup;
 use super::parts;
 use super::section::{PageKind, SettingsSection};
 use super::SettingsPage;
-use crate::icons::Icon;
 use crate::window::{ButtonStyle, Dialog, ShortcutCommand, ShortcutGroup};
 
 /// The page's line under its title.
@@ -66,8 +65,7 @@ struct CommandLine {
 
 /// The page's parts that follow the preferences.
 struct ShortcutsPage {
-    notice: gtk::Box,
-    notice_text: gtk::Label,
+    notice: parts::OffNotice,
     reset_all: gtk::Button,
     search: gtk::SearchEntry,
     groups: Vec<(ShortcutGroup, SettingsGroup, Vec<Rc<CommandLine>>)>,
@@ -80,28 +78,9 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
         ox_core::i18n::gettext_static(LEAD),
         PageKind::Subpage,
     );
-    let notice = parts::note(Icon::Info, "");
-    let notice_text = crate::window::children(&notice)
-        .find_map(|child| child.downcast::<gtk::Label>().ok())
-        .expect("a note has its text");
-    notice.set_visible(false);
-    section.append_text(&notice);
-
-    let toolbar = gtk::Box::builder()
-        .spacing(8)
-        .margin_bottom(12)
-        .css_classes(["shortcuts-toolbar"])
-        .build();
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text(ox_core::i18n::gettext("Search shortcuts"))
-        .hexpand(true)
-        .build();
-    search.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
-        "Search shortcuts",
-    ))]);
-    let reset_all = parts::button_with_glyph(&ox_core::i18n::gettext("Reset all"), Icon::ArrowClockwise);
-    toolbar.append(&search);
-    toolbar.append(&reset_all);
+    let notice = parts::OffNotice::new();
+    section.append_text(&notice.note);
+    let (toolbar, search, reset_all) = parts::search_toolbar(&ox_core::i18n::gettext("Search shortcuts"));
     section.append_text(&toolbar);
 
     let mut groups = Vec::new();
@@ -124,7 +103,6 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
     }
     let shown = Rc::new(ShortcutsPage {
         notice,
-        notice_text,
         reset_all: reset_all.clone(),
         search: search.clone(),
         groups,
@@ -235,13 +213,7 @@ fn reset_command(page: &SettingsPage, command: &ShortcutCommand) {
 fn show_preferences(page: &ShortcutsPage, preferences: &Preferences) {
     let on = preferences.use_custom_shortcuts;
     let custom = on.then_some(&preferences.custom_shortcuts);
-    page.notice.set_visible(!on);
-    let notice = if windows_mode(preferences) == WindowsMode::Off {
-        OFF
-    } else {
-        OFF_IN_WINDOWS_MODE
-    };
-    page.notice_text.set_text(ox_core::i18n::gettext_static(notice));
+    page.notice.show(on, preferences, OFF, OFF_IN_WINDOWS_MODE);
     page.reset_all
         .set_sensitive(on && !preferences.custom_shortcuts.is_empty());
     for (_, _, lines) in &page.groups {

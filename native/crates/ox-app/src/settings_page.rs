@@ -45,6 +45,7 @@ mod navigation;
 mod pages;
 mod parts;
 mod radio_cards;
+mod right_click_menu;
 mod row;
 mod search;
 
@@ -182,6 +183,9 @@ mod imp {
         pub(super) query: RefCell<SearchQuery>,
         /// The folders the search index keeps and can take.
         pub(super) indexed_folders: OnceCell<IndexedFolders>,
+        /// The previews of the right-click menu, each beside or above its
+        /// page: Menus & shortcuts and Customize right-click menu.
+        pub(super) menu_previews: RefCell<Vec<super::right_click_menu::MenuPreview>>,
         /// Search's "Cache this folder for search" and its folder.
         pub(super) this_folder: OnceCell<ThisFolder>,
         /// The folder shown before Settings opened, where a typed folder

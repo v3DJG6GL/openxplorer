@@ -133,6 +133,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("menuPrimaryInline", menu.primary_inline, false, "Arrange primary actions inline"),
     like_windows!("menuShowMoreOptions", menu.show_more_options, false, "Show more options"),
     like_windows!("menuPropertiesAtBottom", menu.properties_at_bottom, false, "Move Properties to the bottom of the context menu"),
+    like_windows!("useCustomMenu", menu.use_custom_menu, false, "Use my right-click menu changes"),
     like_windows!("f6LikeWindows", f6_like_windows, true, "F6 moves like Windows"),
     like_windows!("hideExpandArrows", hide_expand_arrows, true, "Hide expand arrows in the sidebar"),
     like_windows!("moreNavigationPaneItems", more_navigation_pane_items, false, "Show more items in the navigation pane"),
@@ -540,6 +541,42 @@ mod tests {
         let off = after(&on, &turn_off(&on));
         assert!(off.use_custom_shortcuts, "they work again");
         assert_eq!(off.custom_shortcuts, keys);
+    }
+
+    /// Pure Windows mode turns Windows 11 · All commands and the user's
+    /// right-click menu changes off, as Windows has neither, and keeps the
+    /// changes for when it is turned off (CMD-046, CMD-047).
+    ///
+    /// parity: SET-020
+    #[test]
+    fn pure_windows_mode_suspends_the_right_click_menu_changes_and_keeps_them() {
+        let mut mine = Preferences::default();
+        assert!(mine.menu.use_custom_menu, "on by default");
+        mine.apply(
+            &PreferencesUpdate::from_json(&json!({
+                "allCommandsMenu": true,
+                "menuPlacements": {"cut": "hidden", "duplicate": "menu"},
+                "menuSources": {"services": "section"}
+            }))
+            .unwrap(),
+        );
+        let placements = mine.menu.placements.clone();
+        assert_eq!(placements.len(), 2);
+        assert!(mine.menu.all_commands);
+
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.menu.all_commands, "Windows 11's own menu");
+        assert!(!on.menu.use_custom_menu, "Windows has no such choices");
+        assert_eq!(on.menu.placements, placements, "the choices are kept");
+        assert_eq!(on.menu.sources.len(), 1);
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert!(
+            off.menu.all_commands && off.menu.use_custom_menu,
+            "they work again"
+        );
+        assert_eq!(off.menu.placements, placements);
     }
 
     /// Off → on → one setting changed on its own row → the switch reads

@@ -14,11 +14,12 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::pages::{Category, SettingsView, Subpage};
+use super::right_click_menu::MenuPreview;
 use super::section::SettingsSection;
 use super::SettingsPage;
 use super::{
     about, appearance, archives, confirmations, default_apps, files_folders, general, indexed_folders,
-    indexing, keyboard_shortcuts, menus_shortcuts, troubleshooting,
+    indexing, keyboard_shortcuts, menus_shortcuts, right_click_menu, troubleshooting,
 };
 
 impl SettingsPage {
@@ -41,10 +42,15 @@ impl SettingsPage {
         // ZIP & archives page shows.
         let (default_apps, zip_files) = default_apps::build(self);
         for category in Category::ALL {
+            let mut side = None;
             let section = match category {
                 Category::General => general::build(self),
                 Category::Appearance => appearance::build(self),
-                Category::MenusAndShortcuts => menus_shortcuts::build(self),
+                Category::MenusAndShortcuts => {
+                    let (section, preview) = menus_shortcuts::build(self);
+                    side = Some(self.keep_menu_preview(preview));
+                    section
+                }
                 Category::FilesAndFolders => files_folders::build(self),
                 Category::Archives => archives::build(self, &zip_files),
                 Category::Confirmations => confirmations::build(self),
@@ -52,7 +58,7 @@ impl SettingsPage {
                 Category::DefaultApps => default_apps.clone(),
                 Category::About => about::build(self),
             };
-            self.add_page(category, &section);
+            self.add_page(category, &section, side.as_ref());
             self.imp()
                 .category_sections
                 .borrow_mut()
@@ -66,11 +72,14 @@ impl SettingsPage {
             .indexed_folders
             .set(folders)
             .expect("the sub-pages are built once");
+        let (menu_page, preview) = right_click_menu::build(self);
+        let menu_side = self.keep_menu_preview(preview);
         let subpages = [
             (Subpage::IndexedFolders, indexed_page),
             (Subpage::FolderSizes, files_folders::build_folder_sizes()),
             (Subpage::Troubleshooting, troubleshooting::build()),
             (Subpage::KeyboardShortcuts, keyboard_shortcuts::build(self)),
+            (Subpage::RightClickMenu, menu_page),
         ];
         for (subpage, section) in subpages {
             if let Some(back) = section.back_button() {
@@ -80,22 +89,32 @@ impl SettingsPage {
                     move |_| settings.show_view(SettingsView::Category(subpage.category()))
                 ));
             }
-            self.add_named_page(subpage.as_str(), &section);
+            let side = (subpage == Subpage::RightClickMenu).then_some(&menu_side);
+            self.add_named_page(subpage.as_str(), &section, side);
             self.imp().subpages.borrow_mut().insert(subpage, section);
         }
+    }
+
+    /// Keeps `preview` placed for the page's width, and gives the column
+    /// it sits in beside its page in a wide window.
+    fn keep_menu_preview(&self, preview: MenuPreview) -> gtk::Widget {
+        preview.fit_to_width(self.imp().page_width.get());
+        let side = preview.side().clone().upcast();
+        self.imp().menu_previews.borrow_mut().push(preview);
+        side
     }
 
     /// Adds `section`, the page of `category`, to the stack, and keeps
     /// the box that holds it: a search shows every category's section on
     /// one page of results, and puts each back here when it ends.
-    fn add_page(&self, category: Category, section: &SettingsSection) {
-        let content = self.add_named_page(category.as_str(), section);
+    fn add_page(&self, category: Category, section: &SettingsSection, side: Option<&gtk::Widget>) {
+        let content = self.add_named_page(category.as_str(), section, side);
         self.imp().category_hosts.borrow_mut().insert(category, content);
     }
 
     /// Adds `section` to the stack as `name`, scrolling on its own, and
     /// returns the box that holds it.
-    fn add_named_page(&self, name: &str, section: &SettingsSection) -> gtk::Box {
+    fn add_named_page(&self, name: &str, section: &SettingsSection, side: Option<&gtk::Widget>) -> gtk::Box {
         let content = gtk::Box::builder().css_classes(["settings-content"]).build();
         content.append(section);
         // A row that cannot narrow further, at a large text size in a
@@ -104,7 +123,19 @@ impl SettingsPage {
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .child(&content)
             .build();
-        self.imp().pages.add_named(&scrolled, Some(name));
+        match side {
+            // A column beside the page stays put while the page scrolls.
+            Some(side) => {
+                let host = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                scrolled.set_hexpand(true);
+                host.append(&scrolled);
+                host.append(side);
+                self.imp().pages.add_named(&host, Some(name));
+            }
+            None => {
+                self.imp().pages.add_named(&scrolled, Some(name));
+            }
+        }
         content
     }
 
@@ -113,6 +144,9 @@ impl SettingsPage {
         let width = self.imp().page_width.get();
         for section in self.all_sections() {
             section.fit_to_width(width);
+        }
+        for preview in self.imp().menu_previews.borrow().iter() {
+            preview.fit_to_width(width);
         }
     }
 

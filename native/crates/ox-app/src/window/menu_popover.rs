@@ -461,15 +461,7 @@ fn item_list(popover: &MenuPopover) -> gtk::ListBox {
         .activate_on_single_click(true)
         .accessible_role(gtk::AccessibleRole::Menu)
         .build();
-    // A divider is the header of the row after it, so the keyboard never
-    // lands on it. GTK clears the headers of a list without a header
-    // function, so rows only carry a class.
-    list.set_header_func(|row, _| {
-        let divider = row
-            .has_css_class(AFTER_DIVIDER)
-            .then(|| gtk::Separator::new(gtk::Orientation::Horizontal));
-        row.set_header(divider.as_ref());
-    });
+    show_dividers(&list);
     list.connect_row_activated(glib::clone!(
         #[weak]
         popover,
@@ -504,6 +496,94 @@ fn item_list(popover: &MenuPopover) -> gtk::ListBox {
         }
     ));
     list
+}
+
+/// Draws a divider above each row of `list` marked to follow one: a
+/// divider is the header of the row after it, so the keyboard never lands
+/// on it. GTK clears the headers of a list without a header function, so
+/// rows only carry a class.
+fn show_dividers(list: &gtk::ListBox) {
+    list.set_header_func(|row, _| {
+        let divider = row
+            .has_css_class(AFTER_DIVIDER)
+            .then(|| gtk::Separator::new(gtk::Orientation::Horizontal));
+        row.set_header(divider.as_ref());
+    });
+}
+
+/// A still picture of a menu of `entries` with the `strip` of buttons in
+/// `style` (`windows_10` for Windows 10's look of the classic one), drawn
+/// with the menu's own rows, strip and skin (menus.css): what Settings'
+/// preview of the right-click menu shows (CMD-047). It takes no keyboard,
+/// pointer or animation; it is one picture to a screen reader, named
+/// `summary`.
+pub(crate) fn still_menu(
+    entries: &[MenuEntry],
+    strip: &[MenuItem],
+    style: MenuStyle,
+    windows_10: bool,
+    summary: &str,
+) -> gtk::Widget {
+    // Named as the popover's nodes, so menus.css draws it as a menu.
+    let menu = gtk::Box::builder()
+        .css_name("popover")
+        .css_classes(["ox-menu", "menu-preview", style.css_class()])
+        .accessible_role(gtk::AccessibleRole::Img)
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Start)
+        .can_focus(false)
+        .can_target(false)
+        .build();
+    let legacy = style == MenuStyle::Classic;
+    if legacy {
+        menu.add_css_class("legacy");
+        if windows_10 {
+            menu.add_css_class("win10");
+        }
+    }
+    menu.update_property(&[gtk::accessible::Property::Label(summary)]);
+    let content = gtk::Box::builder()
+        .css_name("contents")
+        .orientation(gtk::Orientation::Vertical)
+        .build();
+    content.update_state(&[gtk::accessible::State::Hidden(true)]);
+    let buttons = strip_box();
+    for item in strip.iter().filter(|_| !legacy) {
+        buttons.append(&gtk::Button::builder().child(&strip_face(item)).build());
+    }
+    buttons.set_visible(buttons.first_child().is_some());
+    content.append(&buttons);
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
+    show_dividers(&list);
+    let (marks, glyphs) = columns(entries);
+    let look = RowLook {
+        legacy,
+        ..RowLook::default()
+    };
+    let mut after_divider = false;
+    for entry in entries {
+        let MenuEntry::Item(item) = entry else {
+            after_divider = true;
+            continue;
+        };
+        let check = match item.check {
+            ItemCheck::Fixed(checked) => CheckMark::checked_if(checked),
+            ItemCheck::FollowsAction => CheckMark::Unchecked,
+            ItemCheck::Plain => CheckMark::NotCheckable,
+        };
+        let row = item_row(item, check, marks, glyphs, look);
+        row.set_sensitive(item.availability != ItemAvailability::Disabled);
+        if after_divider {
+            row.add_css_class(AFTER_DIVIDER);
+        }
+        after_divider = false;
+        list.append(&row);
+    }
+    content.append(&list);
+    menu.append(&content);
+    menu.upcast()
 }
 
 /// GDK spends a press on a menu beside its open submenu with a grab of its
@@ -1085,21 +1165,7 @@ impl MenuPopover {
         self.list().remove_all();
         let mut after_divider = false;
         let entries = self.imp().entries.borrow().clone();
-        // A menu with a choice or toggle keeps a column for the marks, as
-        // Windows 11 does, so every glyph lines up.
-        let marks = if items_of(&entries).any(|item| item.check != ItemCheck::Plain) {
-            MarkColumn::Shown
-        } else {
-            MarkColumn::None
-        };
-        // A row without a glyph keeps the glyph's column empty where other
-        // rows have one, as Windows' classic menu lines up text-only rows
-        // with those that show an icon.
-        let glyphs = if items_of(&entries).any(shows_a_glyph) {
-            GlyphColumn::Shown
-        } else {
-            GlyphColumn::None
-        };
+        let (marks, glyphs) = columns(&entries);
         let more_options_key = self.shift_f10_opens_classic_menu().then_some(SHIFT_F10_TEXT);
         let legacy = self.imp().legacy.get();
         let keys = if legacy {
@@ -1288,26 +1354,8 @@ impl MenuPopover {
     /// Windows 11 draws Cut, Copy, Rename, Share and Delete.
     fn strip_button(&self, item: &MenuItem) -> gtk::Button {
         let can_choose = self.can_choose(item);
-        let face = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .build();
-        face.append(&icons::accented_image_at(
-            item.glyph,
-            ROW_ICON,
-            explorer_spot(item),
-        ));
-        let label = gtk::Label::builder()
-            .label(&item.label)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(9)
-            .css_classes(["strip-label"])
-            .build();
-        face.append(&label);
         let button = gtk::Button::builder()
-            .child(&face)
+            .child(&strip_face(item))
             .tooltip_text(item_tooltip(item))
             .sensitive(can_choose)
             .build();
@@ -2302,6 +2350,49 @@ enum GlyphColumn {
     None,
     /// A row has one, so every row keeps the column.
     Shown,
+}
+
+/// What a button of the strip shows: `item`'s icon with its label under
+/// it, as Windows 11 draws Cut, Copy, Rename, Share and Delete.
+fn strip_face(item: &MenuItem) -> gtk::Box {
+    let face = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(2)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    face.append(&icons::accented_image_at(
+        item.glyph,
+        ROW_ICON,
+        explorer_spot(item),
+    ));
+    let label = gtk::Label::builder()
+        .label(&item.label)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(9)
+        .css_classes(["strip-label"])
+        .build();
+    face.append(&label);
+    face
+}
+
+/// The columns the rows of `entries` keep. A menu with a choice or toggle
+/// keeps a column for the marks, as Windows 11 does, so every glyph lines
+/// up. A row without a glyph keeps the glyph's column empty where other
+/// rows have one, as Windows' classic menu lines up text-only rows with
+/// those that show an icon.
+fn columns(entries: &[MenuEntry]) -> (MarkColumn, GlyphColumn) {
+    let marks = if items_of(entries).any(|item| item.check != ItemCheck::Plain) {
+        MarkColumn::Shown
+    } else {
+        MarkColumn::None
+    };
+    let glyphs = if items_of(entries).any(shows_a_glyph) {
+        GlyphColumn::Shown
+    } else {
+        GlyphColumn::None
+    };
+    (marks, glyphs)
 }
 
 /// Whether `item`'s row draws a glyph: its own, or its application's icon.

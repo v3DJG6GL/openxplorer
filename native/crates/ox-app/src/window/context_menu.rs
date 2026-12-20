@@ -27,7 +27,8 @@ use ox_core::entry::Entry;
 use ox_core::integration::{is_disk_image, DiskTool};
 use ox_core::location::{is_smb_location, is_smb_server, RECENT_LOCATIONS_URI};
 use ox_core::ops::JournalDirection;
-use ox_core::settings::ContextMenu as MenuStyleChoice;
+use ox_core::search::Caching;
+use ox_core::settings::{ContextMenu as MenuStyleChoice, Preferences};
 
 use crate::integration::{self, ApplicationChoice, Tool};
 use crate::locations::Page;
@@ -42,17 +43,20 @@ use super::window_action::WindowAction;
 use super::BrowserWindow;
 use crate::folder_view::grid::GroupSlot;
 
-use entries::{
-    background_menu, compact_background_menu, compact_recycle_bin_background_menu,
-    compact_recycle_bin_item_menu, compact_zip_background_menu, page_background_menu,
-    recycle_bin_background_menu, recycle_bin_item_menu, zip_background_menu, zip_item_menu,
-    BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
-};
 pub(super) use entries::{
     classic_look, more_options_item, windows_10_look, SendToDrive, SendToPhone, SendToTargets,
 };
+use entries::{
+    compact_recycle_bin_background_menu, compact_recycle_bin_item_menu, compact_zip_background_menu,
+    page_background_menu, recycle_bin_background_menu, recycle_bin_item_menu, zip_background_menu,
+    zip_item_menu, BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
+};
 pub(super) use layout::end_menu;
 use layout::{arrange, Arrangement, MenuLayout};
+pub(crate) use layout::{
+    windows_switch, Arrangement as MenuArrangement, Group as MenuGroup, MenuCommand,
+    MenuLayout as RightClickLayout, Source as MenuSource,
+};
 
 /// How far into a row, and from the view's corner without one, a menu
 /// opened from the keyboard points.
@@ -174,10 +178,7 @@ impl BrowserWindow {
     fn menu_arrangement(&self, style: MenuStyle) -> Arrangement {
         match style {
             MenuStyle::Classic => Arrangement::Classic,
-            MenuStyle::Compact if self.context().settings_data().preferences.menu.all_commands => {
-                Arrangement::AllCommands
-            }
-            MenuStyle::Compact => Arrangement::Compact,
+            MenuStyle::Compact => Arrangement::chosen(&self.context().settings_data().preferences),
         }
     }
 
@@ -263,31 +264,16 @@ impl BrowserWindow {
                 .into(),
             );
         }
-        add_extras(&mut menu.entries, extras);
-        // The folder views' own menus follow the layout Settings chose;
-        // the pages' and the Recycle Bin's stay Windows 11's.
         let preferences = self.context().settings_data().preferences;
-        match candidates {
-            Some(candidates) if arrangement != Arrangement::Classic => {
-                menu = arrange(
-                    menu,
-                    candidates,
-                    &MenuLayout::from_preferences(&preferences, arrangement),
-                );
-            }
-            // The pages', the Recycle Bin's, a ZIP's and Gallery's Windows
-            // 11 menus end as the folder view's do.
-            None if style == MenuStyle::Compact => {
-                menu.entries = end_menu(menu.entries, preferences.menu.show_more_options);
-            }
-            _ => {}
-        }
         let windows_10 = style == MenuStyle::Classic && self.menus_look_like_windows_10();
-        if windows_10 {
-            menu.entries = windows_10_look(menu.entries);
-        } else if style == MenuStyle::Classic {
-            menu.entries = classic_look(menu.entries);
-        }
+        let menu = finished_menu(
+            menu,
+            candidates,
+            extras,
+            &MenuLayout::from_preferences(&preferences, arrangement),
+            style,
+            windows_10,
+        );
         popover.set_legacy_look(style == MenuStyle::Classic, by_keyboard);
         popover.set_windows_10_look(windows_10);
         popover.set_entries(menu.entries);
@@ -309,7 +295,6 @@ impl BrowserWindow {
         let items = self.folder_pane().model().selected_items();
         let facts = self.command_facts();
         let compact = style == MenuStyle::Compact;
-        let all_commands = arrangement == Arrangement::AllCommands;
         let entries = if facts.folder.is_zip {
             let editable = facts.folder.is_editable_archive;
             match (items.is_empty(), compact) {
@@ -345,35 +330,20 @@ impl BrowserWindow {
                 compact_recycle_bin_background_menu(&self.undo_redo(), self.background_submenus())
             }
             (None, true) => recycle_bin_background_menu(&self.undo_redo(), self.background_submenus()),
-            (None, false) if all_commands => {
-                let menu = entries::all_commands_background_menu(
+            (None, false) => {
+                let menu = entries::arranged_background_menu(
+                    arrangement,
                     &self.undo_redo(),
+                    [
+                        &self.journal_label(JournalDirection::Undo),
+                        &self.journal_label(JournalDirection::Redo),
+                    ],
                     &self.folder_applications(),
                     self.background_submenus(),
                     self.own_menu_commands(),
                 );
                 strip = menu.strip;
                 menu.entries
-            }
-            (None, false) if style == MenuStyle::Compact => {
-                let menu = compact_background_menu(&self.undo_redo(), self.background_submenus());
-                strip = menu.strip;
-                menu.entries
-            }
-            (None, false) => {
-                self.refresh_template_menu();
-                background_menu(
-                    &self.journal_label(JournalDirection::Undo),
-                    &self.journal_label(JournalDirection::Redo),
-                    &self.folder_applications(),
-                    BackgroundSubmenus {
-                        view: self.background_view_menu(),
-                        sort: sort_menu(self.menu_extras()),
-                        group: group_by_menu(),
-                        new: new_menu(self.template_menu_entries()),
-                    },
-                    self.own_menu_commands(),
-                )
             }
             (Some(first), true) if compact => {
                 let facts = self.item_facts(first.entry(), items.len() == 1);
@@ -1037,6 +1007,148 @@ pub(super) fn menu_style_for(preferred: MenuStyle, modifiers: gdk::ModifierType)
     }
 }
 
+/// `menu` as the right-click menu shows it: with `extras` (the service
+/// actions, Open as administrator…) added; laid out as `layout` when it
+/// is the folder view's own (`candidates`, see [`compact_candidates`]),
+/// the pages', Gallery's, the Recycle Bin's and a ZIP's staying Windows
+/// 11's with its ending ([`end_menu`]); in the classic look for the
+/// classic `style`, Windows 10's when `windows_10`.
+///
+/// [`compact_candidates`]: layout::compact_candidates
+fn finished_menu(
+    mut menu: ContextMenu,
+    candidates: Option<Vec<MenuEntry>>,
+    extras: Vec<MenuEntry>,
+    layout: &MenuLayout,
+    style: MenuStyle,
+    windows_10: bool,
+) -> ContextMenu {
+    add_extras(&mut menu.entries, extras);
+    match candidates {
+        // The folder views' own menus follow the layout Settings chose,
+        // the classic one too, which drops the commands chosen hidden.
+        Some(candidates) => menu = arrange(menu, candidates, layout),
+        // The pages', Gallery's, the Recycle Bin's and a ZIP's Windows 11
+        // menus end as the folder view's do.
+        None if style == MenuStyle::Compact => {
+            menu.entries = end_menu(menu.entries, layout.menu.show_more_options);
+        }
+        None => {}
+    }
+    if windows_10 {
+        menu.entries = windows_10_look(menu.entries);
+    } else if style == MenuStyle::Classic {
+        menu.entries = classic_look(menu.entries);
+    }
+    menu
+}
+
+/// A file or folder of `shape` as Settings shows its menu, with the
+/// commands `preferences` turn on; on a drive when `drive`.
+fn sample_facts(preferences: &Preferences, shape: ItemShape, drive: bool) -> ItemFacts {
+    ItemFacts {
+        shape,
+        caching: (shape == ItemShape::Folder).then_some(Caching::Disabled),
+        disk_usage: drive,
+        own_commands: preferences.own_menu_commands,
+        linux_file_manager_commands: preferences.linux_file_manager_commands,
+        bulk_rename: preferences.advanced_bulk_rename,
+        ..ItemFacts::sample()
+    }
+}
+
+/// Whether Windows 11 · Compact actions leaves `command` behind Show more
+/// options until the user places it, as the classic menu of a file or a
+/// folder lists it and the compact one does not ([`compact_candidates`]):
+/// where Settings' default for it comes from (CMD-047).
+///
+/// [`compact_candidates`]: layout::compact_candidates
+pub(crate) fn compact_leaves_out(preferences: &Preferences, command: MenuCommand) -> bool {
+    [ItemShape::File, ItemShape::Folder].into_iter().any(|shape| {
+        let facts = sample_facts(preferences, shape, false);
+        let (_, candidates) = entries::arranged_item_menu(&facts, Arrangement::Compact);
+        candidates
+            .iter()
+            .any(|entry| matches!(entry, MenuEntry::Item(item) if MenuCommand::of(item) == Some(command)))
+    })
+}
+
+/// Settings' preview of the right-click menu of `subject`, as
+/// `preferences` lay it out (CMD-047), and how many rows it has: the
+/// menu's own picture, which a screen reader names `name` with the count.
+pub(crate) fn right_click_menu_preview(
+    preferences: &Preferences,
+    subject: PreviewSubject,
+    name: &str,
+) -> (gtk::Widget, usize) {
+    let (menu, style) = preview_menu(preferences, subject);
+    let rows = menu
+        .entries
+        .iter()
+        .filter(|entry| matches!(entry, MenuEntry::Item(_)))
+        .count();
+    let summary = ox_core::i18n::ngettext("{menu}: {count} row", "{menu}: {count} rows", rows as u64)
+        .replace("{menu}", name)
+        .replace("{count}", &rows.to_string());
+    let windows_10 = style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10;
+    let picture = super::menu_popover::still_menu(&menu.entries, &menu.strip, style, windows_10, &summary);
+    (picture, rows)
+}
+
+/// What Settings' preview of the right-click menu shows it for (CMD-047).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreviewSubject {
+    /// One file.
+    File,
+    /// One folder.
+    Folder,
+    /// Blank space in a folder.
+    EmptySpace,
+    /// A drive's folder, such as a USB stick.
+    Drive,
+}
+
+/// The right-click menu of `subject` and its style, as `preferences` lay
+/// it out, for Settings' preview (CMD-047): built as a right-click builds
+/// it, with one fictional service action.
+pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -> (ContextMenu, MenuStyle) {
+    let arrangement = Arrangement::chosen(preferences);
+    let style = if arrangement == Arrangement::Classic {
+        MenuStyle::Classic
+    } else {
+        MenuStyle::Compact
+    };
+    let own = preferences.own_menu_commands;
+    let facts = |shape| sample_facts(preferences, shape, subject == PreviewSubject::Drive);
+    let (menu, candidates) = match subject {
+        PreviewSubject::File => entries::arranged_item_menu(&facts(ItemShape::File), arrangement),
+        PreviewSubject::Folder | PreviewSubject::Drive => {
+            entries::arranged_item_menu(&facts(ItemShape::Folder), arrangement)
+        }
+        PreviewSubject::EmptySpace => {
+            let journal = [ox_core::i18n::gettext("Undo"), ox_core::i18n::gettext("Redo")];
+            let menu = entries::arranged_background_menu(
+                arrangement,
+                &entries::UndoRedo::default(),
+                [&journal[0], &journal[1]],
+                &[],
+                BackgroundSubmenus::sample(),
+                own,
+            );
+            (menu, Vec::new())
+        }
+    };
+    let example = ox_core::i18n::gettext("Convert to PDF");
+    let configure = arrangement != Arrangement::Compact && own;
+    let extras = super::service_actions::service_action_entries(&[(&example, "example")], configure);
+    let windows_10 = style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10;
+    let layout = MenuLayout::from_preferences(preferences, arrangement);
+    (
+        finished_menu(menu, Some(candidates), extras, &layout, style, windows_10),
+        style,
+    )
+}
+
 /// Adds `extras`, the service actions and "Open as administrator…", in a
 /// group of their own: in Windows 11's compact menu above its last item,
 /// "Show more options", as Explorer puts the commands other programs add
@@ -1202,5 +1314,99 @@ mod tests {
         assert!(is_zip("download", Some("application/x-zip-compressed")));
         assert!(!is_zip("notes.txt", Some("text/plain")));
         assert!(is_zip("backup.tar.gz", None));
+    }
+
+    /// The submenu `label` of `entries`, as labels.
+    fn submenu_labels(entries: &[MenuEntry], label: &str) -> Vec<String> {
+        entries
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == label => Some(labels(&item.submenu)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label} in {:?}", labels(entries)))
+    }
+
+    /// Settings' preview is the menu a right-click builds for the style
+    /// and choices of the preferences: All commands' submenus and
+    /// Customize menu last, a hidden command left out, the classic menu
+    /// in the classic style, and blank space with Paste in the strip.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn the_preview_follows_the_style_and_the_choices() {
+        let mut preferences = Preferences::default();
+        preferences.menu.all_commands = true;
+        let (menu, style) = preview_menu(&preferences, PreviewSubject::Folder);
+        assert_eq!(style, MenuStyle::Compact);
+        let rows = labels(&menu.entries);
+        assert_eq!(
+            rows.last().map(String::as_str),
+            Some("Customize menu"),
+            "{rows:?}"
+        );
+        assert!(submenu_labels(&menu.entries, "OpenXplorer").contains(&"Duplicate".to_owned()));
+        assert_eq!(
+            submenu_labels(&menu.entries, "Service actions"),
+            ["Convert to PDF", "-", "Configure service actions…"]
+        );
+
+        preferences
+            .menu
+            .placements
+            .insert("duplicate".to_owned(), ox_core::settings::Placement::Hidden);
+        let (menu, _) = preview_menu(&preferences, PreviewSubject::Folder);
+        assert!(!submenu_labels(&menu.entries, "OpenXplorer").contains(&"Duplicate".to_owned()));
+
+        let (menu, _) = preview_menu(&preferences, PreviewSubject::Drive);
+        assert!(submenu_labels(&menu.entries, "OpenXplorer").contains(&"Analyze disk usage…".to_owned()));
+
+        let (menu, _) = preview_menu(&preferences, PreviewSubject::EmptySpace);
+        assert_eq!(
+            menu.strip
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Paste"]
+        );
+
+        preferences.context_menu = MenuStyleChoice::Win10;
+        let (menu, style) = preview_menu(&preferences, PreviewSubject::File);
+        assert_eq!(style, MenuStyle::Classic);
+        assert_eq!(menu.strip, []);
+        assert_eq!(
+            labels(&menu.entries).last().map(String::as_str),
+            Some("Properties")
+        );
+    }
+
+    /// The classic menu, Windows 10's, Show more options' and
+    /// Shift+right-click's, leaves out the commands the user hid, and keeps
+    /// them while the changes are off.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn the_classic_menu_leaves_out_hidden_commands() {
+        let mut preferences = Preferences {
+            context_menu: MenuStyleChoice::Win10,
+            ..Preferences::default()
+        };
+        let rows =
+            |preferences: &Preferences| labels(&preview_menu(preferences, PreviewSubject::File).0.entries);
+        for row in ["Duplicate", "Copy as path"] {
+            assert!(rows(&preferences).iter().any(|shown| shown == row), "{row}");
+        }
+        for key in ["duplicate", "copyAsPath"] {
+            preferences
+                .menu
+                .placements
+                .insert(key.to_owned(), ox_core::settings::Placement::Hidden);
+        }
+        let hidden = rows(&preferences);
+        for row in ["Duplicate", "Copy as path"] {
+            assert!(!hidden.iter().any(|shown| shown == row), "{row} in {hidden:?}");
+        }
+        preferences.menu.use_custom_menu = false;
+        assert!(rows(&preferences).iter().any(|shown| shown == "Duplicate"));
     }
 }

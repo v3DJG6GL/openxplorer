@@ -385,6 +385,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Arrange primary actions inline",
         "Show more options",
         "Move Properties to the bottom of the context menu",
+        // Where each command of the right-click menu goes (CMD-047), and
+        // whether the choices work, off in Pure Windows mode.
+        "Customize right-click menu",
+        "Use my right-click menu changes",
     ];
     for title in added_since {
         settings.row(title);

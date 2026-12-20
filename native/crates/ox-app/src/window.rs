@@ -249,6 +249,10 @@ pub(crate) use button_style::ButtonStyle;
 pub(crate) use caller_window::fuzz_parent;
 pub(crate) use closing::{QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};
 pub(crate) use compact_density::DENSITY_CLASS as COMPACT_DENSITY_CLASS;
+pub(crate) use context_menu::{
+    compact_leaves_out, right_click_menu_preview, windows_switch, MenuArrangement, MenuCommand, MenuGroup,
+    MenuSource, PreviewSubject, RightClickLayout,
+};
 #[cfg(feature = "fuzzing")]
 pub(crate) use desktop_link::fuzz_link;
 #[cfg(feature = "fuzzing")]
@@ -259,6 +263,8 @@ pub(crate) use disk_usage::{
 };
 pub(crate) use file_ops::{allow_linux_name_characters, refuse_forbidden_characters, trim_typed_name};
 pub(crate) use folder_pane::FolderView;
+#[cfg(test)]
+pub(crate) use menu_popover::row_label as menu_popover_row_label;
 pub(crate) use menu_popover::OPENING_MOTION as MENU_OPENING_MOTION;
 pub(crate) use menu_popover::SUBMENU_DELAY;
 #[cfg(feature = "fuzzing")]

@@ -485,6 +485,8 @@ mod tests {
             "menuCopyAsPath": false, "menuAppExtensionsSubmenu": false,
             "menuMainMenuApps": ["terminal"], "menuPrimaryInline": true,
             "menuShowMoreOptions": false, "menuPropertiesAtBottom": false,
+            "useCustomMenu": false, "menuPlacements": {"duplicate": "hidden"},
+            "menuSources": {"services": "section"},
             "behaveLikeWindows": {"pastePicturesAsFiles": true},
             "viewDefaults": {"mode": "icons", "iconSize": 96, "sort": "modified",
                              "descending": true, "groups": false, "foldersFirst": false},

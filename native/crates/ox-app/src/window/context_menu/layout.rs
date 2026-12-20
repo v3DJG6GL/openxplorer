@@ -41,6 +41,25 @@ pub(crate) enum Arrangement {
     AllCommands,
 }
 
+impl Arrangement {
+    /// Every style, in Settings' order.
+    pub(crate) const ALL: [Arrangement; 3] = [
+        Arrangement::Classic,
+        Arrangement::Compact,
+        Arrangement::AllCommands,
+    ];
+
+    /// The arrangement Settings › Right-click menu chose: the classic
+    /// menu for Windows 10, else Compact actions or All commands.
+    pub(crate) fn chosen(preferences: &Preferences) -> Self {
+        match (preferences.context_menu, preferences.menu.all_commands) {
+            (ox_core::settings::ContextMenu::Win10, _) => Arrangement::Classic,
+            (_, true) => Arrangement::AllCommands,
+            (_, false) => Arrangement::Compact,
+        }
+    }
+}
+
 /// Whose a command is, which decides the submenu and section it goes in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Source {
@@ -59,6 +78,26 @@ impl Source {
     /// The sources after Windows', in the order their sections follow
     /// Windows' commands: App extensions › last, as Windows 11 lists it.
     pub(crate) const OTHERS: [Source; 3] = [Source::Services, Source::OpenXplorer, Source::Apps];
+
+    /// The sources whose commands Settings › Customize right-click menu
+    /// places together (CMD-047): App extensions follow Windows' own
+    /// switches instead.
+    pub(crate) const CHOSEN: [Source; 2] = [Source::Services, Source::OpenXplorer];
+
+    /// The key a source's choice is stored under (`menuSources`).
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Source::Windows => "windows",
+            Source::Apps => "apps",
+            Source::Services => "services",
+            Source::OpenXplorer => "openxplorer",
+        }
+    }
+
+    /// The source whose choice is stored as `key`.
+    fn from_key(key: &str) -> Option<Self> {
+        Self::CHOSEN.into_iter().find(|source| source.key() == key)
+    }
 
     /// The submenu that holds the source's commands, such as
     /// `OpenXplorer ›`, with the glyph and action of its row.
@@ -166,9 +205,11 @@ pub(crate) enum MenuCommand {
     OpenAsAdministrator,
 }
 
-/// A command's facts: its key, group, and the actions its rows run.
+/// A command's facts: its key, its name in Settings, its group, and the
+/// actions its rows run.
 struct Facts {
     key: &'static str,
+    label: &'static str,
     group: Group,
     actions: &'static [WindowAction],
 }
@@ -212,19 +253,40 @@ impl MenuCommand {
         MenuCommand::OpenAsAdministrator,
     ];
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one entry per command, which reads best as one table"
+    )]
     const fn facts(self) -> Facts {
+        use crate::i18n::message_id as label;
         use WindowAction as A;
-        let (key, group, actions): (_, _, &'static [WindowAction]) = match self {
-            MenuCommand::Cut => ("cut", Group::Primary, &[A::Cut]),
-            MenuCommand::Copy => ("copy", Group::Primary, &[A::Copy]),
-            MenuCommand::Rename => ("rename", Group::Primary, &[A::Rename]),
-            MenuCommand::Share => ("share", Group::Primary, &[A::Share]),
-            MenuCommand::Delete => ("delete", Group::Primary, &[A::Trash]),
-            MenuCommand::OpenInNewTab => ("openInNewTab", Group::Open, &[A::OpenTab, A::OpenSelectionInTabs]),
-            MenuCommand::OpenInNewWindow => ("openInNewWindow", Group::Open, &[A::OpenWindow]),
-            MenuCommand::OpenWith => ("openWith", Group::Open, &[A::OpenWith, A::OpenWithApp]),
+        let (key, label, group, actions): (_, _, _, &'static [WindowAction]) = match self {
+            MenuCommand::Cut => ("cut", label("Cut"), Group::Primary, &[A::Cut]),
+            MenuCommand::Copy => ("copy", label("Copy"), Group::Primary, &[A::Copy]),
+            MenuCommand::Rename => ("rename", label("Rename"), Group::Primary, &[A::Rename]),
+            MenuCommand::Share => ("share", label("Share"), Group::Primary, &[A::Share]),
+            MenuCommand::Delete => ("delete", label("Delete"), Group::Primary, &[A::Trash]),
+            MenuCommand::OpenInNewTab => (
+                "openInNewTab",
+                label("Open in new tab"),
+                Group::Open,
+                &[A::OpenTab, A::OpenSelectionInTabs],
+            ),
+            MenuCommand::OpenInNewWindow => (
+                "openInNewWindow",
+                label("Open in new window"),
+                Group::Open,
+                &[A::OpenWindow],
+            ),
+            MenuCommand::OpenWith => (
+                "openWith",
+                label("Open with"),
+                Group::Open,
+                &[A::OpenWith, A::OpenWithApp],
+            ),
             MenuCommand::OpenFileLocation => (
                 "openFileLocation",
+                label("Open file location"),
                 Group::Open,
                 &[
                     A::OpenFileLocation,
@@ -232,56 +294,133 @@ impl MenuCommand {
                     A::OpenFileLocationInWindow,
                 ],
             ),
-            MenuCommand::PinToQuickAccess => ("pinToQuickAccess", Group::Open, &[A::PinSelected]),
+            MenuCommand::PinToQuickAccess => (
+                "pinToQuickAccess",
+                label("Pin to Quick access"),
+                Group::Open,
+                &[A::PinSelected],
+            ),
             MenuCommand::Favorites => (
                 "favorites",
+                label("Add to Favorites"),
                 Group::Open,
                 &[A::AddToFavorites, A::RemoveFromFavorites],
             ),
-            MenuCommand::CompressTo => ("compressTo", Group::Open, &[A::CompressTo]),
-            MenuCommand::PreviousVersions => ("previousVersions", Group::Open, &[A::PreviousVersions]),
-            MenuCommand::SendTo => ("sendTo", Group::FileActions, &[A::SendTo]),
-            MenuCommand::CreateShortcut => ("createShortcut", Group::FileActions, &[A::CreateShortcut]),
-            MenuCommand::CopyAsPath => ("copyAsPath", Group::FileActions, &[A::CopyPath]),
-            MenuCommand::Terminal => ("terminal", Group::Apps, &[A::OpenInTerminal]),
-            MenuCommand::Editors => ("editors", Group::Apps, &[A::OpenInEditor]),
-            MenuCommand::ShareWith => ("shareWith", Group::Apps, &[]),
-            MenuCommand::ServiceActions => ("serviceActions", Group::Services, &[A::ManageServiceActions]),
-            MenuCommand::ExtractHere => ("extractHere", Group::Own, &[A::ExtractHere]),
-            MenuCommand::CompareFiles => ("compareFiles", Group::Own, &[A::CompareFiles]),
-            MenuCommand::ShowTarget => ("showTarget", Group::Own, &[A::ShowTarget]),
-            MenuCommand::Duplicate => ("duplicate", Group::Own, &[A::Duplicate]),
-            MenuCommand::NewFolderWithSelection => {
-                ("newFolderWithSelection", Group::Own, &[A::NewFolderWithSelection])
-            }
+            MenuCommand::CompressTo => ("compressTo", label("Compress to"), Group::Open, &[A::CompressTo]),
+            MenuCommand::PreviousVersions => (
+                "previousVersions",
+                label("Restore previous versions"),
+                Group::Open,
+                &[A::PreviousVersions],
+            ),
+            MenuCommand::SendTo => ("sendTo", label("Send to"), Group::FileActions, &[A::SendTo]),
+            MenuCommand::CreateShortcut => (
+                "createShortcut",
+                label("Create shortcut"),
+                Group::FileActions,
+                &[A::CreateShortcut],
+            ),
+            MenuCommand::CopyAsPath => (
+                "copyAsPath",
+                label("Copy as path"),
+                Group::FileActions,
+                &[A::CopyPath],
+            ),
+            MenuCommand::Terminal => (
+                "terminal",
+                label("Open in Terminal"),
+                Group::Apps,
+                &[A::OpenInTerminal],
+            ),
+            MenuCommand::Editors => (
+                "editors",
+                label("Text and code editors"),
+                Group::Apps,
+                &[A::OpenInEditor],
+            ),
+            MenuCommand::ShareWith => ("shareWith", label("Share with"), Group::Apps, &[]),
+            MenuCommand::ServiceActions => (
+                "serviceActions",
+                label("Service actions"),
+                Group::Services,
+                &[A::ManageServiceActions],
+            ),
+            MenuCommand::ExtractHere => (
+                "extractHere",
+                label("Extract here"),
+                Group::Own,
+                &[A::ExtractHere],
+            ),
+            MenuCommand::CompareFiles => (
+                "compareFiles",
+                label("Compare files"),
+                Group::Own,
+                &[A::CompareFiles],
+            ),
+            MenuCommand::ShowTarget => ("showTarget", label("Show target"), Group::Own, &[A::ShowTarget]),
+            MenuCommand::Duplicate => ("duplicate", label("Duplicate"), Group::Own, &[A::Duplicate]),
+            MenuCommand::NewFolderWithSelection => (
+                "newFolderWithSelection",
+                label("New folder with selection"),
+                Group::Own,
+                &[A::NewFolderWithSelection],
+            ),
             MenuCommand::CalculateFolderSize => (
                 "calculateFolderSize",
+                label("Calculate folder size"),
                 Group::Own,
                 &[A::CalculateFolderSize, A::CalculateFolderSizes],
             ),
             MenuCommand::AnalyzeDiskUsage => (
                 "analyzeDiskUsage",
+                label("Analyze disk usage…"),
                 Group::Own,
                 &[A::AnalyzeDiskUsageOf, A::AnalyseDiskUsage],
             ),
-            MenuCommand::CacheForSearch => {
-                ("cacheForSearch", Group::Own, &[A::CacheFolderOf, A::CacheFolder])
-            }
-            MenuCommand::PinThisFolder => ("pinThisFolder", Group::Own, &[A::PinFolder]),
-            MenuCommand::RenameItems => ("renameItems", Group::Own, &[A::RenameItems]),
-            MenuCommand::BulkRename => ("bulkRename", Group::Own, &[A::BulkRename]),
-            MenuCommand::SignOut => ("signOut", Group::Own, &[A::SignOut]),
-            MenuCommand::Tags => ("tags", Group::Own, &[A::ToggleColourTag]),
-            MenuCommand::OpenAsAdministrator => {
-                ("openAsAdministrator", Group::Own, &[A::OpenAsAdministrator])
-            }
+            MenuCommand::CacheForSearch => (
+                "cacheForSearch",
+                label("Cache this folder for search"),
+                Group::Own,
+                &[A::CacheFolderOf, A::CacheFolder],
+            ),
+            MenuCommand::PinThisFolder => (
+                "pinThisFolder",
+                label("Pin this folder"),
+                Group::Own,
+                &[A::PinFolder],
+            ),
+            MenuCommand::RenameItems => (
+                "renameItems",
+                label("Rename items…"),
+                Group::Own,
+                &[A::RenameItems],
+            ),
+            MenuCommand::BulkRename => ("bulkRename", label("Bulk rename…"), Group::Own, &[A::BulkRename]),
+            MenuCommand::SignOut => ("signOut", label("Sign out of server…"), Group::Own, &[A::SignOut]),
+            MenuCommand::Tags => ("tags", label("Tags"), Group::Own, &[A::ToggleColourTag]),
+            MenuCommand::OpenAsAdministrator => (
+                "openAsAdministrator",
+                label("Open as administrator…"),
+                Group::Own,
+                &[A::OpenAsAdministrator],
+            ),
         };
-        Facts { key, group, actions }
+        Facts {
+            key,
+            label,
+            group,
+            actions,
+        }
     }
 
     /// The key Settings stores the command's choice under.
     pub(crate) const fn key(self) -> &'static str {
         self.facts().key
+    }
+
+    /// Its name in Settings' list, untranslated.
+    pub(crate) const fn label(self) -> &'static str {
+        self.facts().label
     }
 
     /// The group it is listed in.
@@ -301,7 +440,7 @@ impl MenuCommand {
 
     /// The command a menu row is: named by its key, or known by its
     /// action. `None` for a fixed row, such as Open or Properties.
-    pub(crate) fn of(item: &MenuItem) -> Option<Self> {
+    pub(in crate::window) fn of(item: &MenuItem) -> Option<Self> {
         if let Some(key) = item.command_key {
             return Self::from_key(key);
         }
@@ -340,12 +479,43 @@ impl MenuLayout {
         }
     }
 
-    /// The layout `preferences` give a menu in `arrangement`.
+    /// The layout `preferences` give a menu in `arrangement`: Windows'
+    /// switches, and the user's choices while "Use my right-click menu
+    /// changes" is on (CMD-047).
     pub(crate) fn from_preferences(preferences: &Preferences, arrangement: Arrangement) -> Self {
+        let menu = &preferences.menu;
+        let (placements, sources) = if menu.use_custom_menu {
+            let placements = menu
+                .placements
+                .iter()
+                .filter_map(|(key, placement)| Some((MenuCommand::from_key(key)?, *placement)))
+                .collect();
+            let sources = menu
+                .sources
+                .iter()
+                .filter_map(|(key, choice)| Some((Source::from_key(key)?, *choice)))
+                .collect();
+            (placements, sources)
+        } else {
+            (BTreeMap::new(), BTreeMap::new())
+        };
         Self {
-            menu: preferences.menu.clone(),
-            ..Self::new(arrangement)
+            arrangement,
+            menu: menu.clone(),
+            placements,
+            sources,
         }
+    }
+
+    /// Whether the user hid `command`.
+    fn hides(&self, command: MenuCommand) -> bool {
+        self.placements.get(&command) == Some(&Placement::Hidden)
+    }
+
+    /// Whether the menu item `item` stays: anything but a command the
+    /// user hid.
+    fn keeps(&self, item: &MenuItem) -> bool {
+        MenuCommand::of(item).is_none_or(|command| !self.hides(command))
     }
 
     /// Where `source`'s commands go together.
@@ -370,8 +540,13 @@ impl MenuLayout {
             };
         }
         let chosen = self.placements.get(&command).copied();
-        if chosen == Some(Placement::Hidden) {
+        if self.hides(command) {
             return Placement::Hidden;
+        }
+        // The classic menu is flat and keeps every row it has, as
+        // [`arrange`] does.
+        if self.arrangement == Arrangement::Classic {
+            return Placement::Menu;
         }
         match command.group() {
             Group::Primary | Group::Open | Group::FileActions => Placement::Menu,
@@ -564,14 +739,13 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
             .entries
             .into_iter()
             .filter(|entry| match entry {
-                MenuEntry::Item(item) => MenuCommand::of(item)
-                    .is_none_or(|command| layout.placements.get(&command) != Some(&Placement::Hidden)),
+                MenuEntry::Item(item) => layout.keeps(item),
                 MenuEntry::Divider => true,
             })
             .collect();
         return ContextMenu {
             entries: joined(split(entries).into_iter().map(into_entries).collect()),
-            strip: menu.strip,
+            strip: menu.strip.into_iter().filter(|item| layout.keeps(item)).collect(),
         };
     }
     let all = layout.arrangement == Arrangement::AllCommands;
@@ -587,7 +761,17 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
             }
             place(item, true, layout, &mut kept, &mut sources);
         }
-        groups.push(kept);
+        // All commands lists the app's own commands as a group of their
+        // own: mixed in, they join Windows' commands before them.
+        let only_mixed_in = !kept.is_empty()
+            && kept.iter().all(|entry| {
+                matches!(entry, MenuEntry::Item(item) if MenuCommand::of(item)
+                    .is_some_and(|command| !matches!(command.source(), Source::Windows | Source::Apps)))
+            });
+        match groups.iter_mut().rev().find(|group| !group.is_empty()) {
+            Some(before) if all && only_mixed_in => before.append(&mut kept),
+            _ => groups.push(kept),
+        }
     }
     // Rows only the classic menu had: Windows' File actions go with
     // Windows' commands, after Compress to and Copy as path.
@@ -611,7 +795,7 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
             None => groups.push(added),
         }
     }
-    let mut strip = menu.strip;
+    let mut strip: Vec<MenuItem> = menu.strip.into_iter().filter(|item| layout.keeps(item)).collect();
     if layout.menu.primary_inline && !strip.is_empty() {
         let rows = strip
             .drain(..)

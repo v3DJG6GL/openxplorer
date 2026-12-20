@@ -170,15 +170,18 @@ pub(crate) enum Subpage {
     Troubleshooting,
     /// Every command's keys, which the user can change.
     KeyboardShortcuts,
+    /// Where each command of the right-click menu goes (CMD-047).
+    RightClickMenu,
 }
 
 impl Subpage {
     /// Every sub-page.
-    pub(crate) const ALL: [Subpage; 4] = [
+    pub(crate) const ALL: [Subpage; 5] = [
         Subpage::IndexedFolders,
         Subpage::FolderSizes,
         Subpage::Troubleshooting,
         Subpage::KeyboardShortcuts,
+        Subpage::RightClickMenu,
     ];
 
     /// The name of the page in the page stack, and in
@@ -189,6 +192,7 @@ impl Subpage {
             Subpage::FolderSizes => "folder-sizes",
             Subpage::Troubleshooting => "troubleshooting",
             Subpage::KeyboardShortcuts => "keyboard-shortcuts",
+            Subpage::RightClickMenu => "right-click-menu",
         }
     }
 
@@ -198,7 +202,7 @@ impl Subpage {
             Subpage::IndexedFolders => Category::Search,
             Subpage::FolderSizes => Category::FilesAndFolders,
             Subpage::Troubleshooting => Category::DefaultApps,
-            Subpage::KeyboardShortcuts => Category::MenusAndShortcuts,
+            Subpage::KeyboardShortcuts | Subpage::RightClickMenu => Category::MenusAndShortcuts,
         }
     }
 }

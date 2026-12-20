@@ -99,40 +99,12 @@ impl BrowserWindow {
         let enabled = self.context().settings_data().preferences.enabled_service_actions;
         let selection = self.service_selection();
         let actions = self.imp().service_actions.borrow();
-        let available: Vec<MenuEntry> = actions
+        let available: Vec<(&str, &str)> = actions
             .iter()
             .filter(|action| enabled.contains(&action.id) && action.accepts(&selection))
-            .map(|action| {
-                MenuItem::with_text_target(
-                    &action.name,
-                    Icon::Apps,
-                    WindowAction::RunServiceAction,
-                    &action.id,
-                )
-                .into()
-            })
+            .map(|action| (action.name.as_str(), action.id.as_str()))
             .collect();
-        if !available.is_empty() {
-            entries.push(
-                MenuItem::submenu(
-                    ox_core::i18n::gettext_static("Service actions"),
-                    Icon::Apps,
-                    WindowAction::ManageServiceActions,
-                    available,
-                )
-                .into(),
-            );
-        }
-        if with_configure {
-            entries.push(
-                MenuItem::new(
-                    ox_core::i18n::gettext_static("Configure service actions…"),
-                    Icon::Settings,
-                    WindowAction::ManageServiceActions,
-                )
-                .into(),
-            );
-        }
+        entries.extend(service_action_entries(&available, with_configure));
     }
 
     async fn manage_service_actions(&self) {
@@ -325,6 +297,40 @@ impl BrowserWindow {
     }
 }
 
+/// The menu's rows for the service actions `available`, by name and id:
+/// "Service actions ›" with them, then "Configure service actions…"
+/// when `with_configure`.
+pub(super) fn service_action_entries(available: &[(&str, &str)], with_configure: bool) -> Vec<MenuEntry> {
+    let mut entries = Vec::new();
+    if !available.is_empty() {
+        let actions = available
+            .iter()
+            .map(|(name, id)| {
+                MenuItem::with_text_target(name, Icon::Apps, WindowAction::RunServiceAction, id).into()
+            })
+            .collect();
+        entries.push(
+            MenuItem::submenu(
+                ox_core::i18n::gettext_static("Service actions"),
+                Icon::Apps,
+                WindowAction::ManageServiceActions,
+                actions,
+            )
+            .into(),
+        );
+    }
+    if with_configure {
+        entries.push(
+            MenuItem::new(
+                ox_core::i18n::gettext_static("Configure service actions…"),
+                Icon::Settings,
+                WindowAction::ManageServiceActions,
+            )
+            .into(),
+        );
+    }
+    entries
+}
 #[cfg(test)]
 mod tests {
     use gtk::prelude::*;
