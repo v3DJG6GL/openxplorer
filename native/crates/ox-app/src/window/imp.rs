@@ -316,6 +316,9 @@ pub(crate) struct BrowserWindow {
     /// Set while the window swaps or reloads the model, so the
     /// selection it restores is not saved over the tab's selection.
     pub(super) changing_model: Cell<bool>,
+    /// The folder and selection the details pane last followed, so a
+    /// reload that keeps them keeps the item under the pointer.
+    pub(super) hover_selection: RefCell<Option<(Option<String>, Vec<String>)>>,
     /// Set while the window shows a folder's saved display style, so
     /// showing it is not saved as the user's change.
     pub(super) applying_style: Cell<bool>,

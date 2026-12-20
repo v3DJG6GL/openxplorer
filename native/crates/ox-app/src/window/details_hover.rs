@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The details pane following the pointer (PROP-010), as Dolphin's
-//! Information panel does with "Show item under the pointer": while the
-//! option is on, the pane describes the item under the pointer, and the
-//! selection again once the pointer leaves the items. The pane's menu
-//! saves its options here.
+//! The Details and Preview panes following the pointer (PROP-010), as
+//! Dolphin's Information panel does with "Show item on hover": unless
+//! Settings turns it off, the pane describes the item the pointer rests
+//! on, and the selection again once the pointer rests off the items
+//! (`details_pane/hover.rs` waits for it to rest). Nothing follows the
+//! pointer while a button is held, as while a rubber band or a drag
+//! goes on, nor in a hidden pane. The pane's menu saves its options here.
 
-use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::DetailsPaneOptions;
+use gtk::{gdk, glib};
+use ox_core::settings::{DetailsPaneOptions, PaneHoverDelay};
 
 use super::actions::text_action;
 use super::preferences::Preference;
@@ -23,37 +25,75 @@ impl BrowserWindow {
             self,
             #[weak]
             view,
-            move |_, x, y| window.pointer_over_items(&view, Some((x, y)))
+            move |motion, x, y| window.pointer_over_items(&view, Some((x, y)), holds_button(motion))
         ));
         motion.connect_leave(glib::clone!(
             #[weak(rename_to = window)]
             self,
             #[weak]
             view,
-            move |_| window.pointer_over_items(&view, None)
+            move |motion| window.pointer_over_items(&view, None, holds_button(motion))
         ));
         view.add_controller(motion);
+        // A press or a release is not a move: the item under it is taken
+        // as seen, so the motion GTK reports there once a click, a
+        // rubber band or a drag ends is not followed.
+        let buttons = gtk::EventControllerLegacy::new();
+        buttons.set_propagation_phase(gtk::PropagationPhase::Capture);
+        buttons.connect_event(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            view,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, event| {
+                if matches!(
+                    event.event_type(),
+                    gdk::EventType::ButtonPress | gdk::EventType::ButtonRelease
+                ) {
+                    window.pointer_over_items(&view, view_point(&view, event), true);
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        view.add_controller(buttons);
     }
 
-    /// The pointer is at `point` in `view`, or has left it: the details
-    /// pane describes the item under it while it follows the pointer. The
+    /// The pointer is at `point` in `view`, or has left it, with a
+    /// button `held` or not: the details pane describes the item under it
+    /// once it rests there, while the pane follows the pointer. The
     /// status bar does not, as Windows Explorer's does not.
-    pub(super) fn pointer_over_items(&self, view: &gtk::Widget, point: Option<(f64, f64)>) {
+    pub(super) fn pointer_over_items(&self, view: &gtk::Widget, point: Option<(f64, f64)>, held: bool) {
         // Hover descriptions belong to the active pane only.
         if self.side_holding(view) != Some(self.active_side()) {
             return;
         }
         let pane = self.details_pane();
-        if !pane.options().follow_hover {
+        if pane.hover_delay() == PaneHoverDelay::Off {
             return;
+        }
+        // A hidden pane catches up with the selection when it is shown.
+        let shown = pane.is_visible();
+        if !shown {
+            pane.forget_hover();
         }
         let pane_model = self.folder_pane();
         let item = point
             .and_then(|(x, y)| pane_model.owners().position_at(view, x, y))
             .and_then(|position| pane_model.model().item(position));
-        if pane.set_hovered(item) {
+        // A rubber band or a drag: the selection it makes is shown, and
+        // the item the button is let go over is not followed.
+        pane.pointer_over(item, point, shown && !held);
+    }
+
+    /// Saves the delay the pane's menu chose, which Settings shows too,
+    /// and has the pane follow it at once.
+    pub(super) fn pane_hover_delay_changed(&self, delay: PaneHoverDelay) {
+        if self.details_pane().set_hover_delay(delay) {
             self.update_details_pane();
         }
+        self.save_preference(Preference::PaneHoverDelay(delay));
     }
 
     /// Adds `win.details-pane-option`, which the pane's menu runs.
@@ -70,4 +110,26 @@ impl BrowserWindow {
         self.save_preference(Preference::DetailsPaneOptions(options));
         self.update_details_pane();
     }
+}
+
+/// Where `event` happened in `view`.
+fn view_point(view: &gtk::Widget, event: &gdk::Event) -> Option<(f64, f64)> {
+    let (x, y) = event.position()?;
+    let native = view.native()?;
+    let (left, top) = native.surface_transform();
+    #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+    let point = gtk::graphene::Point::new((x - left) as f32, (y - top) as f32);
+    let point = native.compute_point(view, &point)?;
+    Some((f64::from(point.x()), f64::from(point.y())))
+}
+
+/// Whether a mouse button is held during `motion`'s event.
+fn holds_button(motion: &gtk::EventControllerMotion) -> bool {
+    motion.current_event_state().intersects(
+        gdk::ModifierType::BUTTON1_MASK
+            | gdk::ModifierType::BUTTON2_MASK
+            | gdk::ModifierType::BUTTON3_MASK
+            | gdk::ModifierType::BUTTON4_MASK
+            | gdk::ModifierType::BUTTON5_MASK,
+    )
 }

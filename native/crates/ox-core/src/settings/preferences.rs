@@ -16,7 +16,7 @@ use super::choices::{
     ZipOpening,
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
-use super::pane_options::DetailsPaneOptions;
+use super::pane_options::{DetailsPaneOptions, PaneHoverDelay};
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
@@ -631,6 +631,15 @@ pub struct Preferences {
     /// and the options at their defaults, as Windows' pane has none.
     #[serde(skip_serializing_if = "is_true")]
     pub details_pane_options_menu: bool,
+    /// How long the pointer rests on an item before the Details and
+    /// Preview panes describe it instead of the selection (PROP-010), or
+    /// never, as Windows' panes follow only the selection. A quarter of a
+    /// second by default for a new installation, the owner's choice;
+    /// always stored as `paneHoverDelay`, as a file without it was
+    /// written before it existed, and keeps what the pane did then
+    /// (`read.rs`).
+    #[serde(rename = "paneHoverDelay")]
+    pub pane_hover_delay: PaneHoverDelay,
     /// Choosing a date, kind or size in Search options writes
     /// `datemodified:`, `kind:` or `size:` into the search box, as Windows
     /// 11 does, and the Any… choices are left out (SRCH-044). Off by
@@ -1202,6 +1211,7 @@ impl Default for Preferences {
             more_navigation_pane_menu_items: true,
             confirm_finished_actions: true,
             details_pane_options_menu: true,
+            pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
             double_click_duplicates_tab: true,
@@ -1579,6 +1589,7 @@ impl Preferences {
             &mut self.details_pane_options_menu,
             update.details_pane_options_menu,
         );
+        replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
         replace_if_some(
@@ -2001,6 +2012,8 @@ pub struct PreferencesUpdate {
     pub confirm_finished_actions: Option<bool>,
     /// Offer the details pane's options menu, or not, as Windows.
     pub details_pane_options_menu: Option<bool>,
+    /// See [`Preferences::pane_hover_delay`].
+    pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
     pub search_options_in_box: Option<bool>,
     /// Show "Find an application" in Open with, or not, as Windows.
@@ -2305,6 +2318,7 @@ impl PreferencesUpdate {
             more_navigation_pane_menu_items: flag("moreNavigationPaneMenuItems"),
             confirm_finished_actions: flag("confirmFinishedActions"),
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),
+            pane_hover_delay: PaneHoverDelay::from_preferences(values),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
             double_click_duplicates_tab: flag("doubleClickDuplicatesTab"),
@@ -2886,14 +2900,17 @@ mod tests {
 
     /// The layout of `Settings.data['preferences']` in `v2.0.0:desktop/core.py`,
     /// with Windows 11's compact menu where the Python app stored "win10"
-    /// and its closed details pane where the Python app had it open.
+    /// and its closed details pane where the Python app had it open, and
+    /// the hover delay, always stored so a file without it is known to be
+    /// from before it (PROP-010).
     /// parity: SET-016
     #[test]
     fn default_preferences_are_stored_like_the_python_app() {
         let stored = serde_json::to_value(Preferences::default()).unwrap();
         let python = json!({
             "theme": "system", "view": "details", "details": false, "showHidden": false,
-            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100
+            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100,
+            "paneHoverDelay": "250"
         });
         assert_eq!(stored, python);
     }

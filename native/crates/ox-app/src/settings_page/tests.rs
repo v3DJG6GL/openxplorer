@@ -28,6 +28,7 @@ use crate::window::WindowAction;
 mod column_header;
 mod indexing;
 mod moved_from_more;
+mod pane_hover;
 mod passwordless;
 mod redesign;
 mod window_decorations;

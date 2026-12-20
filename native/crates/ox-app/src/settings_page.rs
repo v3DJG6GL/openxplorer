@@ -192,6 +192,12 @@ mod imp {
         /// Set while the controls show the current preferences, so their
         /// change handlers save nothing.
         pub(super) showing_preferences: Cell<bool>,
+        /// The page's own changes not yet saved: until they are, the
+        /// preferences it would show are older than its controls.
+        pub(super) pending_saves: Cell<u32>,
+        /// The controls are to show the preferences once those changes
+        /// are saved.
+        pub(super) show_after_saves: Cell<bool>,
         /// Work to do each time Settings opens.
         pub(super) opened_hooks: RefCell<Vec<OpenedHook>>,
         /// On the shared skin and context, which outlive the page.

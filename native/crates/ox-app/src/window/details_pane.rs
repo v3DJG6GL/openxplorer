@@ -24,6 +24,7 @@
 mod content;
 mod contents;
 mod drive;
+mod hover;
 mod media;
 mod metadata;
 mod options_menu;
@@ -101,7 +102,7 @@ mod imp {
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use ox_core::settings::DetailsPaneOptions;
+    use ox_core::settings::{DetailsPaneOptions, PaneHoverDelay};
 
     use crate::folder_view::item::FileItem;
     use crate::icons::ArtImage;
@@ -273,6 +274,9 @@ mod imp {
         /// next one waits for Play, even with auto-play on, so a folder's
         /// change never starts a recording again in mid-playback.
         pub(super) holds_auto_play: Cell<bool>,
+        /// Auto-play left the recording shown waiting because it was the
+        /// item under the pointer: it starts once that item is selected.
+        pub(super) auto_play_withheld: Cell<bool>,
         /// The Preview pane shows the item's icon in place of its
         /// contents (Folder Options' "Show preview handlers in preview
         /// pane" off).
@@ -294,6 +298,42 @@ mod imp {
         /// The item under the pointer, which the pane describes while it
         /// follows the pointer.
         pub(super) hovered: RefCell<Option<FileItem>>,
+        /// How long the pointer rests on an item before the pane
+        /// describes it (`hover.rs`).
+        pub(super) hover_delay: Cell<PaneHoverDelay>,
+        /// The delay the pane's menu turns back on.
+        pub(super) hover_delay_when_on: Cell<PaneHoverDelay>,
+        /// What the pane describes once the pointer rests, while
+        /// [`Self::hover_timer`] waits: an item, or the selection again
+        /// for `None`.
+        pub(super) hover_target: RefCell<Option<FileItem>>,
+        /// The wait for the pointer to rest.
+        pub(super) hover_timer: RefCell<Option<glib::SourceId>>,
+        /// The item under the pointer when it last moved or the items
+        /// moved under it: only a change of it starts a wait.
+        pub(super) under_pointer: RefCell<Option<FileItem>>,
+        /// Where in the folder view the pointer last was, or `None` once
+        /// it left the view.
+        pub(super) pointer_at: Cell<Option<(f64, f64)>>,
+        /// A new selection came since the pointer last moved: an item
+        /// that comes under the resting pointer, as when the view
+        /// scrolls to the selection, is not followed.
+        pub(super) hover_dismissed: Cell<bool>,
+        /// The content shown is the item under the pointer.
+        pub(super) shows_hovered: Cell<bool>,
+        /// The Preview pane's contents are still the page before, shown
+        /// until the new page is read (`contents.rs`).
+        pub(super) page_outdated: Cell<bool>,
+        /// The wait before the page before is dimmed as outdated.
+        pub(super) page_outdated_timer: RefCell<Option<glib::SourceId>>,
+        /// The page kept is the one being read again at a larger size,
+        /// which is never dimmed.
+        pub(super) page_read_again: Cell<bool>,
+        /// The preview area still shows the picture of the item before,
+        /// until the new one is decoded (`media.rs`).
+        pub(super) picture_outdated: Cell<bool>,
+        /// The wait before that picture gives way to the item's art.
+        pub(super) picture_outdated_timer: RefCell<Option<glib::SourceId>>,
     }
 
     #[glib::object_subclass]
@@ -336,8 +376,12 @@ mod imp {
                     // Closed, or hidden by a narrow window: nothing goes on
                     // reading for it (a PDF's next pages, say). What it
                     // was asked to show stays wanted, and is read again
-                    // once it is shown.
+                    // once it is shown; what it showed goes, so it never
+                    // shows again, undimmed, before that is read. The item
+                    // under the pointer goes too: it shows the selection.
                     pane.forget_page();
+                    pane.clear_contents();
+                    pane.forget_hover();
                     return;
                 }
                 // The page it was given while hidden, at once: the window
@@ -356,6 +400,12 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.obj().cancel_hover_switch();
+            for timer in [&self.page_outdated_timer, &self.picture_outdated_timer] {
+                if let Some(timer) = timer.take() {
+                    timer.remove();
+                }
+            }
             self.obj().stop_reading();
             self.obj().stop_media_reading();
             self.obj().stop_divider();
@@ -488,9 +538,6 @@ impl DetailsPane {
         if changed && !offered {
             self.close_options_menu();
         }
-        if changed && !self.options().follow_hover {
-            self.imp().hovered.replace(None);
-        }
         changed
     }
 
@@ -503,9 +550,6 @@ impl DetailsPane {
     /// and redraw the pane.
     fn change_options(&self, options: DetailsPaneOptions) {
         self.set_options(options.clone());
-        if !options.follow_hover {
-            self.imp().hovered.replace(None);
-        }
         if let Some(window) = self.root().and_downcast::<super::BrowserWindow>() {
             window.details_options_changed(options);
         }
@@ -521,9 +565,9 @@ impl DetailsPane {
     }
 
     /// The item the pane describes instead of the selection: the one
-    /// under the pointer, while it follows the pointer.
+    /// the pointer rests on, while it follows the pointer (`hover.rs`).
     pub(super) fn hovered(&self) -> Option<FileItem> {
-        let following = self.options().follow_hover;
+        let following = self.hover_delay() != ox_core::settings::PaneHoverDelay::Off;
         following.then(|| self.imp().hovered.borrow().clone()).flatten()
     }
 

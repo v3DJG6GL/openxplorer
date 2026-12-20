@@ -98,12 +98,16 @@ impl BrowserWindow {
         // The user chose: a tab's results found again keep that choice.
         self.forget_results_view();
         self.save_selection();
+        // A new selection shows at once, not the item under the pointer
+        // (PROP-010), as in Dolphin.
+        self.details_pane().forget_hover();
         self.update_selection_state();
     }
 
     /// Refreshes derived UI once the complete model change is visible.
     fn update_selection_state(&self) {
         self.update_status();
+        self.forget_hover_after_change();
         self.update_details_pane();
         let selected = self.folder_pane().model().summary().count;
         self.set_action_enabled(WindowAction::Open, selected >= 1);
@@ -134,6 +138,23 @@ impl BrowserWindow {
             self.update_selection_state();
         }
         self.imp().changing_model.set(was_changing);
+    }
+
+    /// Lets go of the item under the pointer when another folder, tab or
+    /// selection is shown (PROP-010), or the item is gone; a reload that
+    /// keeps them, as F5 or a share's refresh does, keeps it.
+    fn forget_hover_after_change(&self) {
+        let model = self.folder_pane().model();
+        let shown = (self.current_uri(), model.selected_uris());
+        let previous = self.imp().hover_selection.replace(Some(shown.clone()));
+        let pane = self.details_pane();
+        let gone = || {
+            pane.hovered()
+                .is_some_and(|item| model.position_of_uri(&item.entry().uri).is_none())
+        };
+        if previous.as_ref() != Some(&shown) || gone() {
+            pane.forget_hover();
+        }
     }
 
     /// Remembers the active tab's selection, for a reload or tab switch.
@@ -244,6 +265,7 @@ impl BrowserWindow {
     fn update_details_pane_now(&self) {
         let pane = self.details_pane();
         let hovered = pane.hovered();
+        pane.set_shows_hovered(hovered.is_some());
         let selected;
         let selection: &[FileItem] = if let Some(hovered) = &hovered {
             std::slice::from_ref(hovered)
@@ -292,6 +314,7 @@ impl BrowserWindow {
             details_pane::describe_tiles(&mut content, &tiles.selected);
         }
         pane.set_content(&content);
+        pane.play_withheld_recording();
     }
 
     /// What the Preview pane and the quick preview read besides

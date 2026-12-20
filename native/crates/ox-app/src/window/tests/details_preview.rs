@@ -4,11 +4,12 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib};
 
-use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow};
 
 /// Opens a window on `fixture` with the details pane shown.
 fn window_with_pane(fixture: &Fixture) -> TestWindow {
@@ -63,6 +64,109 @@ fn recordings_get_a_player_that_starts_only_with_auto_play() {
     assert!(plays_or_cannot(
         &video.media_stream().expect("the video's stream")
     ));
+}
+
+/// Moving from one picture to another keeps the first picture until the
+/// second one is decoded, without the type icon in between; an item
+/// without a picture shows its art once none is found, and a recording
+/// at once.
+///
+/// parity: PROP-011, PROP-010
+#[gtk::test]
+fn a_picture_stays_until_the_next_one_is_decoded() {
+    let fixture = Fixture::standard();
+    fs::write(fixture.path("Song.mp3"), b"not really a song").expect("a song");
+    for (name, width, height) in [("Wide.png", 200, 100), ("Tall.png", 100, 200)] {
+        let picture =
+            gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, width, height).expect("a picture");
+        picture.fill(0x3366_99ff);
+        picture.savev(fixture.path(name), "png", &[]).expect("png");
+    }
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    let is_wide = || {
+        pane.shown_picture_size()
+            .is_some_and(|(width, height)| width > height)
+    };
+    let is_tall = || {
+        pane.shown_picture_size()
+            .is_some_and(|(width, height)| width < height)
+    };
+
+    test.select_named("Wide.png");
+    wait_until("the wide picture", is_wide);
+    test.select_named("Tall.png");
+    assert!(pane.picture_outdated(), "the picture before stays");
+    assert_ne!(descendants::<gtk::Picture>(pane), Vec::<gtk::Picture>::new());
+    wait_until("the tall picture", || {
+        assert!(
+            pane.picture_outdated() || pane.shown_picture_size().is_some(),
+            "never the type icon in between"
+        );
+        is_tall()
+    });
+    assert!(!pane.picture_outdated());
+
+    // A document without a cached thumbnail: its art once none is found.
+    test.select_named("Notes 2.txt");
+    wait_until("the text file's art", || !pane.picture_outdated());
+    assert_eq!(descendants::<gtk::Picture>(pane), Vec::<gtk::Picture>::new());
+
+    test.select_named("Wide.png");
+    wait_until("the wide picture again", is_wide);
+    test.select_named("Song.mp3");
+    assert!(!pane.picture_outdated(), "a recording stops the picture at once");
+    assert_eq!(descendants::<gtk::Picture>(pane), Vec::<gtk::Picture>::new());
+}
+
+/// Moving between pictures faster than they are decoded keeps the first
+/// picture only as long as a single change would, however often the
+/// selection changes meanwhile; the item's art then takes its place
+/// until the last picture is decoded.
+///
+/// parity: PROP-011, PROP-010
+#[gtk::test]
+fn a_picture_kept_through_fast_changes_gives_way_in_time() {
+    let fixture = Fixture::standard();
+    for (name, width, height) in [("Wide.png", 200, 100), ("Tall.png", 100, 200)] {
+        let picture =
+            gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, width, height).expect("a picture");
+        picture.fill(0x3366_99ff);
+        picture.savev(fixture.path(name), "png", &[]).expect("png");
+    }
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Wide.png");
+    wait_until("the wide picture", || {
+        pane.shown_picture_size()
+            .is_some_and(|(width, height)| width > height)
+    });
+
+    let start = Instant::now();
+    let mut seen = Vec::new();
+    for name in ["Tall.png", "Wide.png"].into_iter().cycle().take(8) {
+        test.select_named(name);
+        wait_for(Duration::from_millis(40));
+        seen.push((start.elapsed(), pane.picture_outdated()));
+    }
+    // Kept for 190 ms from the first change, and a little more for the
+    // main loop to run its timer.
+    for (elapsed, outdated) in &seen {
+        if *elapsed >= Duration::from_millis(250) {
+            assert!(
+                !outdated,
+                "the picture before still shows after {elapsed:?}: {seen:?}"
+            );
+        }
+    }
+    assert!(
+        seen.iter().any(|(_, outdated)| *outdated),
+        "kept at first: {seen:?}"
+    );
+    wait_until("the last picture", || {
+        pane.shown_picture_size()
+            .is_some_and(|(width, height)| width > height)
+    });
 }
 
 /// Another document shows its valid cached freedesktop thumbnail.

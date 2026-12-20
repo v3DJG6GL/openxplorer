@@ -66,7 +66,7 @@ pub use file_icons::{
 };
 pub use model::{Bookmark, RecentEntry, SettingsData};
 pub use mutate::{BookmarkAction, BookmarkKind, BookmarkRequest};
-pub use pane_options::DetailsPaneOptions;
+pub use pane_options::{DetailsPaneOptions, PaneHoverDelay};
 pub use preferences::{
     favorite_key, gallery_folder_key, own_style_place, Column, ColumnWidth, ColumnWidths, Preferences,
     PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,

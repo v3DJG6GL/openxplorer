@@ -80,3 +80,9 @@
 .details textview.preview-text text { background-color: @ox_text_preview_bg; color: @ox_text_preview_fg; font-family: monospace; }
 .details textview.preview-text text selection { background-color: @ox_text_preview_selection_bg; color: @ox_text_preview_selection_fg; }
 .details .preview-page { background-color: @ox_document_page; border: 1px solid @ox_border; }
+/* The page before stays while the next one is read, so moving between
+   files never blanks the pane; dimmed once the read takes longer than a
+   moment (details_pane/contents.rs OUTDATED), as Dolphin marks its
+   outdated preview. No transition: it changes at once, also with reduced
+   motion. */
+.details .preview-contents.outdated { opacity: 0.45; }

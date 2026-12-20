@@ -36,6 +36,9 @@ impl BrowserWindow {
         {
             self.update_details_pane();
         }
+        if self.details_pane().set_hover_delay(preferences.pane_hover_delay) {
+            self.update_details_pane();
+        }
         self.follow_search_contents(preferences.search_contents);
         self.follow_search_filter_bar(preferences.show_search_filter_bar);
         self.follow_search_options_in_box(preferences.search_options_in_box);

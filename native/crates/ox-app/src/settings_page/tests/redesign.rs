@@ -374,6 +374,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Dolphin's double-click on empty space, nothing in Pure Windows
         // mode, as in Windows.
         "Double-click on empty space",
+        // Dolphin's "Show item on hover" with its wait, off in Pure
+        // Windows mode (PROP-010).
+        "Show the item under the pointer in the Details and Preview panes",
     ];
     for title in added_since {
         settings.row(title);

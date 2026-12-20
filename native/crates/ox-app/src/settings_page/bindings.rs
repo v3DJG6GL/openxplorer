@@ -103,14 +103,23 @@ impl SettingsPage {
     }
 
     /// Hears the outcome of a save, and shows a failure in the window's
-    /// message line.
+    /// message line. Until every save the page asked for is done, the
+    /// controls are not shown the preferences ([`Self::show_current_preferences`]).
     fn save_failure_reply(&self) -> impl FnOnce(Result<(), ox_core::settings::SettingsError>) + 'static {
+        let imp = self.imp();
+        imp.pending_saves.set(imp.pending_saves.get() + 1);
         let page = self.downgrade();
         move |result| {
-            let Err(error) = result else {
+            let Some(page) = page.upgrade() else {
                 return;
             };
-            let Some(page) = page.upgrade() else {
+            let imp = page.imp();
+            let pending = imp.pending_saves.get().saturating_sub(1);
+            imp.pending_saves.set(pending);
+            if pending == 0 && imp.show_after_saves.replace(false) {
+                page.show_current_preferences();
+            }
+            let Err(error) = result else {
                 return;
             };
             let message = ox_core::i18n::format_message(
@@ -129,8 +138,16 @@ impl SettingsPage {
         self.imp().followers.borrow_mut().push(Box::new(follower));
     }
 
-    /// Shows the current preferences in every bound control.
+    /// Shows the current preferences in every bound control. While a
+    /// change the page asked for is still being saved, the preferences
+    /// are older than the controls, and would set a control just changed
+    /// back: they are shown once it is saved.
     pub(super) fn show_current_preferences(&self) {
+        let imp = self.imp();
+        if imp.pending_saves.get() > 0 {
+            imp.show_after_saves.set(true);
+            return;
+        }
         let preferences = self.context().settings_data().preferences;
         self.while_showing_preferences(|| {
             for follower in self.imp().followers.borrow().iter() {

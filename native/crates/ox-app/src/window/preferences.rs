@@ -17,8 +17,8 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::settings::{
-    DetailsPaneOptions, FolderTreeOptions, PreferencesUpdate, SettingsError, Theme, WindowSize,
-    SIDEBAR_WIDTHS,
+    DetailsPaneOptions, FolderTreeOptions, PaneHoverDelay, PreferencesUpdate, SettingsError, Theme,
+    WindowSize, SIDEBAR_WIDTHS,
 };
 
 use super::folder_pane::FolderView;
@@ -64,6 +64,9 @@ pub(super) enum Preference {
     ItemCheckBoxes(bool),
     /// The details pane's own options (PROP-010).
     DetailsPaneOptions(DetailsPaneOptions),
+    /// How long the pointer rests on an item before the Details and
+    /// Preview panes describe it, or never (PROP-010).
+    PaneHoverDelay(PaneHoverDelay),
     /// Show the navigation pane (SIDE-024).
     Sidebar(bool),
     /// The sidebar's icon size in pixels, 0 for automatic (SIDE-012).
@@ -105,6 +108,7 @@ impl Preference {
             Preference::CompactDensity(compact) => update.compact_density = Some(compact),
             Preference::ItemCheckBoxes(shown) => update.selection_marker = Some(shown),
             Preference::DetailsPaneOptions(options) => update.details_pane_options = Some(options),
+            Preference::PaneHoverDelay(delay) => update.pane_hover_delay = Some(delay),
             Preference::Sidebar(shown) => update.hide_sidebar = Some(!shown),
             Preference::SidebarIconSize(size) => update.sidebar_icon_size = Some(size),
             Preference::FolderTree(options) => update.folder_tree = Some(options),
@@ -208,6 +212,7 @@ impl BrowserWindow {
         // `win.details-pane` starts from the same preferences.
         self.details_pane()
             .set_options(preferences.details_pane_options.clone());
+        self.details_pane().set_hover_delay(preferences.pane_hover_delay);
         self.fit_details_pane();
         // The shared style; a folder with its own is shown in it once it
         // is opened (VIEW-020).

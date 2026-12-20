@@ -360,8 +360,8 @@ fn a_picture_too_large_to_preview_keeps_its_icon_and_lists_its_dimensions() {
     );
 }
 
-/// The pane's menu makes it follow the pointer and drop a field, and
-/// the choice is saved.
+/// The pane follows the pointer by default, once it rests (see
+/// `pane_hover.rs`), and its menu drops a field; the choice is saved.
 ///
 /// parity: PROP-010
 #[gtk::test]
@@ -371,11 +371,9 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
     super::support::show_file_name_extensions(&test);
     test.open_details_pane();
     let pane = test.window.details_pane();
-    for label in ["Show the item under the pointer", "Size"] {
-        let menu = pane.show_options_menu(1.0, 1.0);
-        assert!(menu.checked_labels().contains(&"Type".to_owned()));
-        menu.row(label).emit_activate();
-    }
+    let menu = pane.show_options_menu(1.0, 1.0);
+    assert!(menu.checked_labels().contains(&"Type".to_owned()));
+    menu.row("Size").emit_activate();
     let menu = pane.show_options_menu(1.0, 1.0);
     let checked = menu.checked_labels();
     assert!(checked.contains(&"Show the item under the pointer".to_owned()));
@@ -385,7 +383,8 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
     let view = test.window.folder_pane().view_widget();
     let position = 1;
     // The rows can still be moving while the list settles, so point at
-    // the row again until the pane names the item drawn there.
+    // the row again until the pane names the item drawn there, once the
+    // pointer has rested on it.
     wait_until("the pane to describe the item under the pointer", || {
         let point = test
             .window
@@ -397,20 +396,20 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
             return false;
         };
         test.window
-            .pointer_over_items(&view, Some((f64::from(point.x()), f64::from(point.y()))));
+            .pointer_over_items(&view, Some((f64::from(point.x()), f64::from(point.y()))), false);
         test.window.folder_model().name_at(position).as_deref() == Some(pane.shown_name().as_str())
     });
     let shown = pane.shown_properties();
     assert!(property(&shown, "Type").is_some());
     assert!(property(&shown, "Size").is_none(), "Size is turned off");
-    test.window.pointer_over_items(&view, None);
-    assert!(pane.shown_name().ends_with(" items)"), "the folder again");
+    test.window.pointer_over_items(&view, None, false);
+    wait_until("the folder again", || pane.shown_name().ends_with(" items)"));
     wait_until("the options saved", || {
         let saved = Settings::open(test.settings_directory())
             .data()
             .preferences
             .clone();
-        saved.details_pane_options.follow_hover && !saved.details_pane_options.shows("Size")
+        !saved.details_pane_options.shows("Size")
     });
 
     // Settings > Files & folders > "Details pane options menu" off, as in
@@ -426,9 +425,14 @@ fn the_details_pane_follows_the_pointer_and_shows_the_chosen_fields() {
     menu_offered(false);
     assert!(!pane.offers_options_menu());
     assert_eq!(pane.options(), ox_core::settings::DetailsPaneOptions::default());
+    assert_ne!(
+        pane.hover_delay(),
+        ox_core::settings::PaneHoverDelay::Off,
+        "following the pointer is a setting of its own"
+    );
     menu_offered(true);
     assert!(pane.offers_options_menu());
-    assert!(pane.options().follow_hover, "the saved options again");
+    assert!(!pane.options().shows("Size"), "the saved options again");
 }
 
 /// parity: SIDE-022
