@@ -7130,10 +7130,6 @@ msgstr "{selected} itens selecionados"
 msgid "Preview"
 msgstr "Visualização"
 
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} pixels"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Datas condensadas"

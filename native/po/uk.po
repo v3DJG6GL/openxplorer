@@ -7323,11 +7323,6 @@ msgstr "Вибрано елементів: {selected}"
 msgid "Preview"
 msgstr "Попередній перегляд"
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} пікс."
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Скорочені дати"

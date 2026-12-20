@@ -7287,11 +7287,6 @@ msgstr "{selected} 個の項目を選択"
 msgid "Preview"
 msgstr "プレビュー"
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} ピクセル"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "日付を簡略表示する"

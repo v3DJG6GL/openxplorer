@@ -7148,10 +7148,6 @@ msgstr "Zaznaczone elementy: {selected}"
 msgid "Preview"
 msgstr "Podgląd"
 
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} pikseli"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Skrócone daty"

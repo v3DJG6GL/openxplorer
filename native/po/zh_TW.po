@@ -7287,11 +7287,6 @@ msgstr "已選取 {selected} 個項目"
 msgid "Preview"
 msgstr "預覽"
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} 像素"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "精簡日期"
