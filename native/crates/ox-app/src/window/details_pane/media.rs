@@ -304,6 +304,10 @@ impl DetailsPane {
                 // A file of the item's own (an image, a folder's picture)
                 // may be as large as a picture shown in the app; one from
                 // the thumbnail cache no larger than a thumbnail.
+                // Never the item's own file while a cloud client keeps it
+                // online only, which reading would download (DEV-016): its
+                // thumbnail made before, if any, is drawn instead.
+                let path = path.filter(|path| !crate::online_only::is_online_only_path(path));
                 let (path, limits) = match path {
                     Some(path) => (path, Limits::DISPLAY),
                     None => match uri.as_deref().and_then(cached_thumbnail) {

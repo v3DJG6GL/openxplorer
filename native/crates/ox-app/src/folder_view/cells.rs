@@ -217,7 +217,9 @@ fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
     use std::os::unix::fs::OpenOptionsExt;
 
     let path = gtk::gio::File::for_uri(uri).path()?;
-    if crate::thumbnails::is_on_network_filesystem(&path) {
+    // Nor of a file a cloud client keeps online only, which reading would
+    // download (DEV-016).
+    if crate::thumbnails::is_on_network_filesystem(&path) || crate::online_only::is_online_only_path(&path) {
         return None;
     }
     let file = std::fs::OpenOptions::new()

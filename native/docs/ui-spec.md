@@ -137,6 +137,17 @@ and does not "improve" them away.
      treats a preview the user can make taller or shorter as common-sense
      quality of life, not a difference to switch off (the owner's decision,
      2026-12-08). Until it is moved the preview is as tall as Windows' is.
+   - A file a cloud client keeps online only (an `OpenVFS` folder of the
+     Nextcloud, `OpenCloud` or another ownCloud-family desktop client,
+     DEV-016) is never downloaded by the app on its own, in Pure Windows
+     mode too, with no setting: no thumbnail, metadata, Properties, search
+     of contents or folder icon reads it, as Windows' Cloud Files API draws such a file
+     by its type's icon; but where Windows' Preview pane downloads the file
+     selected (its preview handler reads it), the Preview pane and Quick
+     preview say "Available when online" with "Download and preview", which
+     downloads it on the user's word. The owner decided against downloads
+     the user did not ask for (2026-12-20). Opening the file downloads it,
+     as in Windows.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
@@ -676,6 +687,7 @@ where it differs; ✓ means the target equals the current app.
 | Share | bordered button 32 high with glyph 16, as wide as its text; only where the desktop can share (CMD-037) and something is selected; 18 px below | Windows' pane: Share under the name (same screenshot) | visible |
 | Details | heading 13 / 600, 10 px below; grid with an 88 px name column, row gap 10, column gap 12; names `@ox_muted`; values selectable with the pointer, each read as "Name: value"; text 12 px; no label is a Tab stop, the buttons are | Windows' pane: the "Details" heading over muted names and their values (same screenshot; Windows sets the values flush right) | visible |
 | Rows | a file: Type, Size, File location, Date modified, Date created (date and time, as the Date modified column); a folder: Type, File location, Date modified (no size, never counted); then a photo's Date taken, Dimensions, Rating, Title, Tags, Authors, Camera maker, Camera model, F-stop, Exposure time, ISO speed, Exposure bias, Focal length, Flash mode, or a recording's Length, bit rates and artists, as Properties' Details tab words them; several: "N items selected" with their Size while every one is a file (#233); none: "Downloads (2 items)" (the folder's name and the items the list shows: a search's results while searching), then the hint box, no rows, Share or Properties | Windows' pane lists Type, Size, File location and Date modified for a file (same screenshot), a photo's dimensions, date taken and exposure | visible |
+| Online only | a file a cloud client keeps online only (DEV-016): the Preview pane and Quick preview show its large icon **96**, "Available when online" (`.preview-message`) and a "Download and preview" button 12 below, in the middle; pressed, the button keeps the keyboard focus and waits (pressed again, nothing happens), and the words read "Downloading…", announced to screen readers, until the file is here and its preview shows, or the system's error, announced too. Another selection stops waiting for it; the client may still finish the download. A row that says nothing of its state (Recent files, an indexed search result), or a file whose space was freed up again, shows the same page once its file is asked about. The Details pane (Details mode) shows, for now, its icon or a thumbnail made before, with no button, and no rows read from the file. Nothing of the file is read before the button | Windows' Status column names such a file "Available when online"; Windows' Preview pane downloads it instead (§1.2 rule 2) | visible |
 | Hint | with nothing selected: the (i) glyph 16 and "Select a single file to get more information." (Windows goes on "and share your cloud content"; the app has no cloud content, so it stops there) in a box with `@ox_chrome`, 1 px `@ox_border`, radius 7, padding `10 12` | Windows 11's pane with nothing selected (the PR author's Windows 11 VM, 2026-11-06; the wording is quoted in Microsoft Q&A threads) | visible |
 | Properties | bordered button 32 high with the wrench glyph 16 (`wrench_20_regular`, as Windows' pane); 20 px below the rows; not with nothing selected | Windows' pane: Properties with a wrench under the rows (same screenshot) | visible |
 

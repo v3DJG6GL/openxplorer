@@ -188,11 +188,12 @@ fn is_at_or_below(path: &str, root: &str) -> bool {
 }
 
 /// The mount that holds `path`: the one with the longest mount point at
-/// or above it.
+/// or above it, and of several at the same point the one mounted last,
+/// later in the table, which hides those below it.
 pub fn mount_for_path<'a>(path: &str, mounts: &'a [MountEntry]) -> Option<&'a MountEntry> {
     let mut holding: Option<&MountEntry> = None;
     for mount in mounts.iter().filter(|mount| is_at_or_below(path, &mount.path)) {
-        let is_longer = holding.is_none_or(|best| mount.path.len() > best.path.len());
+        let is_longer = holding.is_none_or(|best| mount.path.len() >= best.path.len());
         if is_longer {
             holding = Some(mount);
         }

@@ -42,7 +42,7 @@ use super::pattern::NamePattern;
 use super::policy::IndexScope;
 use super::root::HiddenItems;
 use crate::archive::{is_supported_archive, ArchiveBrowser};
-use crate::entry::{Entry, EntryError, EntryKind, FolderSpelling};
+use crate::entry::{CloudListing, Entry, EntryError, EntryKind, FolderSpelling};
 use crate::integration::ChooserListing;
 use crate::location::{normalise, normalise_item, ArchiveLocation};
 use crate::transfer::Cancellation;
@@ -192,7 +192,13 @@ impl Walk<'_> {
     /// or `None` once more than the limit matched.
     fn read(&mut self, folder: &PendingFolder) -> Result<Option<Vec<PendingFolder>>, SearchError> {
         let file = gio::File::for_uri(&folder.uri);
-        let (attributes, flags) = self.tree.attributes();
+        // Links are followed here, and may lead into an `OpenVFS` mount.
+        let cloud = if self.tree == SearchTree::Smb {
+            CloudListing::default()
+        } else {
+            CloudListing::following_links(&file)
+        };
+        let (attributes, flags) = self.tree.attributes_in(cloud);
         let enumerator = file
             .enumerate_children(attributes, flags, Some(self.cancellable))
             .map_err(EntryError::from)?;
@@ -212,7 +218,7 @@ impl Walk<'_> {
             if self.search.hidden_items == HiddenItems::Skip && info.boolean("standard::is-hidden") {
                 continue;
             }
-            let entry = self.tree.entry(&spelling, &enumerator.child(&info), &info);
+            let entry = self.tree.entry(&spelling, &enumerator.child(&info), &info, cloud);
             if self.search.subfolders && self.enters(&entry) && folder.depth < MAX_DEPTH {
                 subfolders.push((
                     entry.modified,
@@ -261,8 +267,11 @@ impl Walk<'_> {
         let Some(browser) = &self.search.archives else {
             return Vec::new();
         };
+        // An archive a cloud client keeps online only is not opened: that
+        // would download it.
         let is_archive = entry.kind == EntryKind::File
             && !entry.is_symlink
+            && !entry.is_online_only()
             && is_supported_archive(&entry.name, entry.content_type.as_deref());
         if self.tree != SearchTree::Local || !is_archive {
             return Vec::new();
@@ -474,6 +483,59 @@ mod tests {
         assert_eq!(by_name, ["budget.ods"]);
         assert_eq!(by_contents, ["budget.ods", "minutes.txt"]);
         assert!(with_wildcard.is_empty(), "a wildcard word still matches the name");
+    }
+
+    /// A search of contents in a folder a cloud client keeps as virtual
+    /// files reads only the files whose contents are here: one kept online
+    /// only matches by its name alone and is never opened, nor is an
+    /// archive kept online only.
+    ///
+    /// parity: DEV-016
+    #[test]
+    fn a_search_of_contents_reads_no_file_kept_online_only() {
+        use crate::cloud_files::{self, OpenWatch, DATA_ATTRIBUTE};
+
+        let base = tempfile::tempdir().unwrap();
+        if !crate::tags::keeps_user_attributes(base.path()) {
+            return;
+        }
+        let here = base.path().join("minutes.txt");
+        let online = base.path().join("agenda.txt");
+        let archive = base.path().join("budget files.zip");
+        fs::write(&here, "The BUDGET was approved").unwrap();
+        fs::write(&online, "The BUDGET is due").unwrap();
+        fs::write(
+            &archive,
+            crate::ops::stored_zip(&[("budget.txt", b"x".as_slice())]),
+        )
+        .unwrap();
+        xattr::set(
+            &here,
+            DATA_ATTRIBUTE,
+            &cloud_files::encode_data_for_tests(0, 0, 23),
+        )
+        .unwrap();
+        for file in [&online, &archive] {
+            xattr::set(
+                file,
+                DATA_ATTRIBUTE,
+                &cloud_files::encode_data_for_tests(1, 1, 17),
+            )
+            .unwrap();
+        }
+        let _mount = cloud_files::pretend_openvfs_mount(base.path());
+        let watch = OpenWatch::new(&[&online, &archive]);
+        let mut search = search_of(base.path(), "budget", 500);
+        search.search_in = SearchIn::NamesAndContents;
+        search.archives = Some(ArchiveBrowser::new(
+            std::sync::Arc::new(crate::archive::GioArchiveOpener),
+            base.path().join("previews"),
+        ));
+
+        let (found, _) = names_found(&search);
+
+        assert_eq!(found, ["budget files.zip", "minutes.txt"]);
+        assert!(!watch.opened(), "a file kept online only was read");
     }
 
     /// "Include compressed files": the files and folders inside a ZIP the

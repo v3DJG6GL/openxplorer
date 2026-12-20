@@ -284,8 +284,14 @@ fn read_text(file: std::fs::File) -> io::Result<String> {
 /// The icon the `.directory` of the folder at `folder` names. With the
 /// `known` stamp of an earlier read, a file that has not changed since is
 /// not read again ([`ReadIcon::Unchanged`]). A file that cannot be read,
-/// a link or one too large counts as [`ReadIcon::Missing`].
+/// a link, one too large or one a cloud client keeps online only counts
+/// as [`ReadIcon::Missing`].
 pub fn read_icon(folder: &Path, known: Option<Stamp>) -> ReadIcon {
+    // One a cloud client keeps online only would be downloaded by reading
+    // it ([`crate::cloud_files`]).
+    if crate::cloud_files::is_online_only(&folder.join(FILE_NAME)) {
+        return ReadIcon::Missing;
+    }
     let Ok(Some((file, stamp))) =
         open_folder(folder, OFlags::empty()).and_then(|folder| open_existing(&folder))
     else {

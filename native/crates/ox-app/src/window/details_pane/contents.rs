@@ -73,6 +73,8 @@ const MESSAGE: &str = "message";
 const TEXT: &str = "text";
 const PICTURE: &str = "picture";
 const PDF: &str = "pdf";
+/// A file kept online only ([`super::online_only_page`]).
+const ONLINE: &str = "online-only";
 /// The pages of [`DetailsPane`]'s own stack.
 const DETAILS: &str = "details";
 const PREVIEW: &str = "preview";
@@ -268,6 +270,10 @@ impl DetailsPane {
             contents.show_message(words);
             return;
         }
+        if let PreviewPage::OnlineOnly(online) = page {
+            self.show_online_only(generation, online);
+            return;
+        }
         let cancellation = gio::Cancellable::new();
         imp.page_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
@@ -317,7 +323,7 @@ impl DetailsPane {
             | PreviewPage::Picture(file)
             | PreviewPage::Pdf(file)
             | PreviewPage::Document(file, _) => file,
-            PreviewPage::Message(_) | PreviewPage::Media => return,
+            PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => return,
         };
         let local_only = file.local_only;
         let uri = file.uri.clone();
@@ -330,11 +336,23 @@ impl DetailsPane {
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
             // table and the export can take a while to find.
-            let path = gio::spawn_blocking(move || ox_core::network::local_path(&uri))
-                .await
-                .ok()
-                .flatten();
-            let Some(path) = path else {
+            // Read only if the file is still here: a cloud client may have
+            // freed up its space since it was listed, or its row may say
+            // nothing of it (DEV-016).
+            let found = gio::spawn_blocking(move || {
+                ox_core::network::local_path(&uri)
+                    .map(|path| (crate::online_only::is_online_only_path(&path), path))
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some((true, _)) = found {
+                if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
+                    pane.show_online_only(generation, &online_only_page(page));
+                }
+                return;
+            }
+            let Some((_, path)) = found else {
                 if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
                     match page {
                         PreviewPage::Document(_, art) => {
@@ -402,7 +420,7 @@ impl DetailsPane {
                     )
                     .await;
                 }
-                PreviewPage::Message(_) | PreviewPage::Media => {}
+                PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => {}
             }
         });
     }
@@ -434,6 +452,27 @@ impl DetailsPane {
         let width = (inside - 2 * MARGIN).max(super::PANE_WIDTH - 2 * MARGIN);
         let height = (self.height() - 2 * MARGIN).max(width);
         (width, height)
+    }
+
+    /// Shows `page` alone in the middle of the pane, in place of the one
+    /// shown there before: the page of a file kept online only.
+    pub(super) fn show_online_page(&self, page: &gtk::Widget) {
+        let contents = self.contents();
+        if let Some(before) = contents.stack.child_by_name(ONLINE) {
+            contents.stack.remove(&before);
+        }
+        contents.stack.add_named(page, Some(ONLINE));
+        contents.stack.set_visible_child_name(ONLINE);
+    }
+
+    /// The page of a file kept online only, while it is shown, for tests.
+    #[cfg(test)]
+    pub(super) fn shown_online_page(&self) -> Option<gtk::Widget> {
+        let contents = self.contents();
+        (self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
+            && contents.stack.visible_child_name().as_deref() == Some(ONLINE))
+        .then(|| contents.stack.child_by_name(ONLINE))
+        .flatten()
     }
 
     /// Shows `text` from its top.
@@ -743,11 +782,42 @@ async fn pdf_pages(
     }
 }
 
+/// The page of `page`'s file, found kept online only as it was to be read:
+/// its icon by its name, or the document's own.
+fn online_only_page(page: PreviewPage) -> super::preview_page::OnlineOnly {
+    let uri = match &page {
+        PreviewPage::Text(file)
+        | PreviewPage::RichText(file)
+        | PreviewPage::Picture(file)
+        | PreviewPage::Pdf(file)
+        | PreviewPage::Document(file, _) => file.uri.clone(),
+        PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => String::new(),
+    };
+    let art = if let PreviewPage::Document(_, art) = &page {
+        *art
+    } else {
+        let name = gio::File::for_uri(&uri)
+            .basename()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Art::for_file_name(&name)
+    };
+    super::preview_page::OnlineOnly {
+        uri,
+        art,
+        page: Box::new(page),
+    }
+}
+
 /// Whether the file at `path` may be read: with `local_only` (network
 /// previews off), only when the file system it is on, after its links,
-/// is no network one, as its thumbnail ([`crate::thumbnails`]). Blocks.
+/// is no network one, as its thumbnail ([`crate::thumbnails`]); and
+/// never when a cloud client keeps it online only. Blocks.
 pub(super) fn allowed(path: &Path, local_only: bool) -> bool {
-    !local_only || !crate::thumbnails::is_on_network_filesystem(path)
+    // Never a file a cloud client keeps online only, which reading would
+    // download, whatever the row said of it (DEV-016).
+    (!local_only || !crate::thumbnails::is_on_network_filesystem(path))
+        && !crate::online_only::is_online_only_path(path)
 }
 
 /// The plain file at `path`, opened for reading: a link is followed, but

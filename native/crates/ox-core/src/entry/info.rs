@@ -6,6 +6,7 @@
 //! queries, stats or mounts anything itself: only the attributes the
 //! backend already reported are read.
 
+use crate::cloud_files::CloudState;
 use gio::prelude::*;
 
 use super::attributes::{optional_boolean, path_attribute, signed_time_attribute, string_attribute};
@@ -48,6 +49,121 @@ pub(crate) fn read_colour_tags(entry: &mut Entry, file: &gio::File) {
     }
 }
 
+/// Whether the folder a listing reads is kept by a cloud client as virtual
+/// files ([`crate::cloud_files`]), asked once for the whole listing, and
+/// what that changes for its rows: the attributes asked for, which leave
+/// out the full content type ([`super::CLOUD_ATTRIBUTES`]), and each
+/// file's cloud state ([`super::EntryMeta::cloud`]). A listing that follows
+/// links, of a folder elsewhere, is read the same way while an `OpenVFS`
+/// mount is on this computer, since a link may lead into it
+/// ([`Self::following_links`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CloudListing {
+    mode: CloudMode,
+}
+
+/// How a [`CloudListing`] reads its rows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum CloudMode {
+    /// As any folder: with the full content type.
+    #[default]
+    Plain,
+    /// A folder on an `OpenVFS` mount: every file's state is read.
+    Cloud,
+    /// A folder elsewhere whose links are followed while an `OpenVFS` mount
+    /// is on this computer: a link's state is read from its target.
+    Links,
+}
+
+impl CloudListing {
+    /// The listing of `folder`, or of the item `folder` on its own. Asks
+    /// the file system: call it on the listing's own thread.
+    pub fn of(folder: &gio::File) -> Self {
+        let on_openvfs = folder
+            .path()
+            .is_some_and(|path| crate::cloud_files::is_on_openvfs(&path));
+        Self {
+            mode: if on_openvfs {
+                CloudMode::Cloud
+            } else {
+                CloudMode::Plain
+            },
+        }
+    }
+
+    /// The listing of `folder` read with links followed: as [`Self::of`],
+    /// and for a local folder elsewhere, while an `OpenVFS` mount is on this
+    /// computer, without the full content type too, which GIO would read
+    /// from a link's target kept online only. Asks the file system: call it
+    /// on the listing's own thread.
+    pub fn following_links(folder: &gio::File) -> Self {
+        let listing = Self::of(folder);
+        if listing.mode == CloudMode::Plain
+            && folder.path().is_some()
+            && crate::cloud_files::any_openvfs_mount()
+        {
+            return Self {
+                mode: CloudMode::Links,
+            };
+        }
+        listing
+    }
+
+    /// Whether the folder is listed without the full content type.
+    pub fn is_cloud(self) -> bool {
+        self.mode != CloudMode::Plain
+    }
+
+    /// The attributes the folder is listed with.
+    pub fn attributes(self) -> &'static str {
+        if self.is_cloud() {
+            super::CLOUD_ATTRIBUTES
+        } else {
+            super::ATTRIBUTES
+        }
+    }
+
+    /// Reads the cloud state of `row`, the file `child`, from its
+    /// attribute, never opening it; a folder is passed over. In a folder
+    /// elsewhere only a followed link has one, its target's on an
+    /// `OpenVFS` mount. A file whose contents are here and whose name does
+    /// not settle its type is queried again with every listing attribute,
+    /// `flags` as the listing asked, so it is typed and drawn by its
+    /// contents as anywhere else. Call it before the row's spelling, tags
+    /// and other facts are added.
+    pub fn read(self, row: &mut Entry, child: &gio::File, flags: gio::FileQueryInfoFlags) {
+        if self.mode == CloudMode::Plain || row.is_dir {
+            return;
+        }
+        let Some(path) = child.path() else {
+            return;
+        };
+        let state = match self.mode {
+            CloudMode::Cloud => Some(crate::cloud_files::read_state(&path)),
+            CloudMode::Links
+                if row.is_symlink && !flags.contains(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS) =>
+            {
+                crate::cloud_files::state_of(&path)
+            }
+            CloudMode::Links | CloudMode::Plain => None,
+        };
+        if state.is_none_or(CloudState::is_local) && is_typed_by_contents(child) {
+            if let Ok(info) = child.query_info(super::ATTRIBUTES, flags, gio::Cancellable::NONE) {
+                *row = entry_from_info(child, &info);
+            }
+        }
+        row.meta.cloud = state;
+    }
+}
+
+/// Whether GIO reads the file `file` to type it: its name does not settle
+/// its type.
+fn is_typed_by_contents(file: &gio::File) -> bool {
+    let name = file.basename().map(|name| name.to_string_lossy().into_owned());
+    let (_, uncertain) = gio::content_type_guess(name.as_deref(), None::<&[u8]>);
+    uncertain
+}
+
 /// The body of [`entry_from_info`], shared with the test fixtures' entries
 /// for a URI given as text; `fallback_name` is only called when the backend
 /// reported no name.
@@ -60,7 +176,8 @@ pub(super) fn build_entry(
     let name = display_name(uri, info, fallback_name);
     let content_type = string_attribute(info, "standard::content-type")
         .map(|sniffed| typed_by_name_when_empty(sniffed, &name))
-        .or_else(|| network_file_type(uri, info, kind, &name));
+        .or_else(|| network_file_type(uri, info, kind, &name))
+        .or_else(|| cloud_file_type(uri, info, kind));
     let classification = classify_info(uri, info, kind, content_type.as_deref());
     let is_symlink = info.boolean("standard::is-symlink");
     let type_label = if is_shortcut(uri, &name, is_symlink, &classification) {
@@ -105,6 +222,19 @@ pub(super) fn build_entry(
             ..EntryMeta::from_info(info)
         }),
     }
+}
+
+/// The type of a file of this computer listed without its full content
+/// type, as a cloud folder is ([`super::CLOUD_ATTRIBUTES`]): its
+/// `standard::fast-content-type`, the type its name gives. A name that
+/// says nothing (`application/octet-stream`) leaves it untyped, as GIO
+/// would have read the file to type it.
+fn cloud_file_type(uri: &str, info: &gio::FileInfo, kind: EntryKind) -> Option<String> {
+    if kind != EntryKind::File || scheme(uri).as_deref() != Some("file") {
+        return None;
+    }
+    string_attribute(info, "standard::fast-content-type")
+        .filter(|guessed| guessed != "application/octet-stream")
 }
 
 /// Whether the item is a share whose name ends in `$` in an SMB server's
