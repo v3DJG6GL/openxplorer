@@ -158,6 +158,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
     like_windows!("shortcutSuffix", shortcut_suffix, true, "Add “ - Shortcut” to new shortcuts"),
+    like_windows!("paneEdgeDoubleClickFits", pane_edge_double_click_fits, false, "Double-click a pane's edge to fit it to its contents"),
     like_windows!("advancedBulkRename", advanced_bulk_rename, false, "Offer Bulk Rename for multiple selected items"),
     like_windows!("expandableFolders", expandable_folders, false, "Expandable folders in Details"),
     like_windows!("recycleReplacedFiles", recycle_replaced_files, false, "When replacing a file, move the old one to the Recycle Bin"),
@@ -477,6 +478,21 @@ mod tests {
             (off.copy_verify, off.copy_speed_limit_mib),
             (CopyVerify::Full, 50)
         );
+    }
+
+    /// A double-click on a pane's edge does nothing in Windows 11 (checked
+    /// by the owner on 2026-12-20): Pure Windows mode turns the fit off,
+    /// and turned off again it fits again (SIDE-023, PROP-041).
+    #[test]
+    fn pure_windows_mode_turns_the_pane_edge_fit_off_and_back_on() {
+        let mine = Preferences::default();
+        assert!(mine.pane_edge_double_click_fits, "on by default");
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.pane_edge_double_click_fits, "Windows does nothing");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert!(off.pane_edge_double_click_fits, "the fit comes back");
     }
 
     /// Space's quick preview is an everyday convenience the owner keeps in

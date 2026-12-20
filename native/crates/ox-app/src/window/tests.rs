@@ -132,6 +132,7 @@ mod shortcut_tab;
 mod shortcuts;
 mod sidebar;
 mod sidebar_layout;
+mod sidebar_resizer;
 mod sidebar_sections;
 mod single_click;
 mod slow_locations;

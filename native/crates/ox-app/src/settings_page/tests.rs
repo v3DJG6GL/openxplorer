@@ -565,6 +565,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Show more in the status bar",
             "Mark tabs that show a previous version",
             "Confirm finished actions with a short message",
+            "Double-click a pane's edge to fit it to its contents",
             "Sidebar and column widths",
             "Hide expand arrows in the sidebar",
             "Show more items in the navigation pane",
@@ -2042,6 +2043,12 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
             category: Category::FilesAndFolders,
             title: "Add “ - Shortcut” to new shortcuts",
             key: "shortcutSuffix",
+            default: true,
+        },
+        NewSwitch {
+            category: Category::Appearance,
+            title: "Double-click a pane's edge to fit it to its contents",
+            key: "paneEdgeDoubleClickFits",
             default: true,
         },
         NewSwitch {

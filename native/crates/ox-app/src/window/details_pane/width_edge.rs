@@ -8,9 +8,13 @@
 //! own, at least [`LEAST_WIDTH`], and at most what leaves the files their
 //! room beside the navigation pane, which every window then shows and the
 //! settings keep as `detailsPaneWidth`; a narrower window shows less of
-//! it. A double-click on the edge, or Home, returns the pane to the width
-//! the window gives it, as does Settings' "Sidebar and column widths"
-//! reset; End makes it as wide as the window allows.
+//! it. A double-click on the edge fits the pane to its contents
+//! ([`super::width_fit`]) and saves the width, as a double-click on a
+//! column divider fits the column, while Settings' "Double-click a pane's
+//! edge to fit it to its contents" is on; off, as in Windows 11, where it
+//! does nothing, the second press is a press like the first. Home returns
+//! the pane to the width the window gives it, as does Settings' "Sidebar
+//! and column widths" reset; End makes it as wide as the window allows.
 //!
 //! The edge is a [`ResizerControl`] laid over the pane's left side, so it
 //! takes no room and the pane looks as before until the pointer is over
@@ -87,27 +91,27 @@ impl DetailsPane {
             }
         ));
         let drag = self.follow_drags_of_the_edge();
-        let reset = gtk::GestureClick::new();
-        reset.connect_pressed(glib::clone!(
+        let fit = gtk::GestureClick::new();
+        fit.connect_pressed(glib::clone!(
             #[weak(rename_to = pane)]
             self,
             move |gesture, presses, _, _| {
-                if presses == 2 {
+                if presses == 2 && pane.edge_double_click_fits() {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
                     // The second press begins a drag too: a few pixels'
-                    // shake must not give the pane a width again.
+                    // shake must not change the width the fit gave.
                     let imp = pane.imp();
                     imp.resetting_width.set(true);
                     imp.width_drag.set(None);
                     imp.width_handle.remove_css_class("dragging");
-                    pane.reset_width();
+                    pane.fit_width_to_contents();
                 }
             }
         ));
-        handle.add_controller(reset.clone());
+        handle.add_controller(fit.clone());
         // With the drag, which claims the press, so the double-click is
         // still seen.
-        reset.group_with(&drag);
+        fit.group_with(&drag);
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(glib::clone!(
             #[weak(rename_to = pane)]
@@ -259,6 +263,32 @@ impl DetailsPane {
             KeyMove::Automatic => self.reset_width(),
         }
         true
+    }
+
+    /// Whether a double-click on the edge fits the pane: Settings'
+    /// "Double-click a pane's edge to fit it to its contents", in the
+    /// window's own pane.
+    fn edge_double_click_fits(&self) -> bool {
+        self.window().is_some_and(|window| {
+            window
+                .context()
+                .settings_data()
+                .preferences
+                .pane_edge_double_click_fits
+        })
+    }
+
+    /// Fits the pane to its contents ([`Self::width_for_contents`]),
+    /// within its limits, and saves the width; contents with no width of
+    /// their own return it to the width the window gives it.
+    fn fit_width_to_contents(&self) {
+        match self.width_for_contents() {
+            Some(width) => {
+                self.choose_width(width);
+                self.save_width();
+            }
+            None => self.reset_width(),
+        }
     }
 
     /// Gives the pane `width` pixels, within its limits, in this window
@@ -434,7 +464,7 @@ impl DetailsPane {
     }
 
     /// Double-clicks the edge, as its click gesture sees a second press,
-    /// for tests.
+    /// for tests; with the setting on, it fits the pane.
     pub(in crate::window) fn double_click_width_edge(&self) {
         let click = self
             .imp()

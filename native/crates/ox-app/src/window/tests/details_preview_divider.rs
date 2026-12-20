@@ -120,6 +120,45 @@ fn a_double_click_and_the_layout_reset_return_the_contents_height() {
     wait_until("the pane to follow the reset", || pane.preview_height().is_none());
 }
 
+/// A real double-click on the divider, whose drag claims every press,
+/// returns the preview to the height its content needs; a shake of the
+/// hand after the second press gives it no height again.
+///
+/// parity: PROP-040
+#[gtk::test]
+fn a_real_double_click_on_the_divider_returns_the_contents_height() {
+    use std::time::Duration;
+
+    use super::right_drag::{HOLD, PROBE};
+    use crate::test_support::harness::wait_for;
+    use crate::test_support::pointer::{screen_point, Button, Pointer};
+
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    assert!(pane.press_on_divider(gdk::Key::Down, true));
+    let chosen = pane.preview_height().expect("a chosen height");
+    wait_until("the height to be saved", || {
+        saved(&test) == u32::try_from(chosen).ok()
+    });
+    wait_for_frames(&test.window, 3);
+    let divider = pane.preview_divider();
+    let bounds = divider
+        .compute_bounds(&divider)
+        .expect("a shown divider has bounds");
+    let middle = (f64::from(bounds.width() / 2.0), f64::from(bounds.height() / 2.0));
+    let at = screen_point(&mut pointer, &divider, middle, PROBE);
+
+    wait_for(Duration::from_millis(700));
+    pointer.move_to(at.0, at.1);
+    pointer.double_tap(Button::Primary);
+    pointer.glide(at, (at.0, at.1 + 30), 6);
+    wait_for(HOLD);
+    assert_eq!(pane.preview_height(), None, "the content's height");
+    wait_until("the height to be cleared", || saved(&test).is_none());
+}
+
 /// The preview never takes more than leaves the name and Details 180
 /// pixels: a saved height a shorter window cannot hold is shown as tall
 /// as it allows, and comes back when the window grows.

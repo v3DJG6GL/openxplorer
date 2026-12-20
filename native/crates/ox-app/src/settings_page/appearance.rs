@@ -261,6 +261,15 @@ const SYMBOL_FONT: RowText = RowText {
                menu buttons",
 };
 
+const PANE_EDGE_DOUBLE_CLICK: RowText = RowText {
+    title: "Double-click a pane's edge to fit it to its contents",
+    description: "A double-click on the edge of the navigation pane or of the details and Preview pane \
+                  makes the pane as wide as what it shows, as a double-click on a column divider fits the \
+                  column. Off: the double-click does nothing, as in Windows.",
+    keywords: "double click double-click pane edge resizer divider fit contents width sidebar navigation \
+               details preview windows",
+};
+
 const PANE_WIDTHS: RowText = RowText {
     title: "Sidebar and column widths",
     description: "Restore the default widths in every window.",
@@ -1119,8 +1128,8 @@ fn icon_spacing_row(page: &SettingsPage) -> SettingRow {
 }
 
 /// The window's frame and density, the menus' motion, the Settings gear,
-/// the status bar's notes, the previous version marks, the short messages
-/// and the pane widths.
+/// the status bar's notes, the previous version marks, the short messages,
+/// what a double-click on a pane's edge does and the pane widths.
 fn window_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Window and layout"));
     group.add_row(&super::window_decorations::row(page));
@@ -1129,6 +1138,16 @@ fn window_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&animate_menus_row(page));
     add_window_extras_rows(page, &group);
     group.add_row(&confirm_finished_actions_row(page));
+    // On by default, the owner's choice; off, as in Windows 11, where a
+    // double-click on a pane's edge does nothing (SIDE-023, PROP-041).
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.pane_edge_double_click_fits,
+        write: |on| PreferencesUpdate {
+            pane_edge_double_click_fits: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    group.add_row(&page.switch_row(PANE_EDGE_DOUBLE_CLICK, binding));
     let row = SettingRow::new(PANE_WIDTHS);
     let reset = parts::button_with_glyph(&ox_core::i18n::gettext("Reset"), Icon::ArrowClockwise);
     WindowAction::ResetLayout.assign_to(&reset);

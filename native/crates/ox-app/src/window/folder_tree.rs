@@ -526,6 +526,11 @@ impl FolderTree {
         self.imp().selection.get()?.model().and_downcast()
     }
 
+    /// The list of the tree's rows, once built.
+    pub(super) fn rows(&self) -> Option<&gtk::ListView> {
+        self.imp().view.get()
+    }
+
     /// The location of the folder at `position`.
     pub(super) fn uri_at(&self, position: u32) -> Option<String> {
         let row = self.row(position)?;

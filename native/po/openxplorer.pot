@@ -3464,6 +3464,10 @@ msgid "update version release upgrade software updates install restart flatpak"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "A double-click on the edge of the navigation pane or of the details and Preview pane makes the pane as wide as what it shows, as a double-click on a column divider fits the column. Off: the double-click does nothing, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "A tab inside a snapshot gets an amber edge and a Previous version badge, and a banner under the command bar gives its date. Off, the snapshot looks like any folder, as in Windows 11. It stays read-only either way."
 msgstr ""
 
@@ -3541,6 +3545,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/theme/appearance_button.rs
 msgid "Dark"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Double-click a pane's edge to fit it to its contents"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3836,6 +3844,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "ctrl plus minus equal keyboard shortcut keys text size larger smaller number pad numpad keypad columns fit windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "double click double-click pane edge resizer divider fit contents width sidebar navigation details preview windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

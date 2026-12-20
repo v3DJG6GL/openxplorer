@@ -500,6 +500,13 @@ impl TestWindow {
         settle();
     }
 
+    /// Puts the default pane widths and the pane edges' double-click fit
+    /// back once the returned guard is dropped, also when the test fails,
+    /// for the tests after it, which share the settings.
+    pub(crate) fn restore_pane_layout_on_drop(&self) -> PaneLayoutRestorer<'_> {
+        PaneLayoutRestorer(self)
+    }
+
     /// Turns Settings' "Show more items in the tab menu" on or off, as
     /// another process would, and waits until the window reads it
     /// (TAB-060).
@@ -585,6 +592,28 @@ impl Drop for TestWindow {
         // directory that is about to be deleted.
         self.context.search_cache().shut_down();
         settle();
+    }
+}
+
+/// Puts the default sidebar, details pane and preview sizes and the pane
+/// edges' double-click fit (`paneEdgeDoubleClickFits`) back in the
+/// settings file when dropped ([`TestWindow::restore_pane_layout_on_drop`]).
+/// It writes the file at once and waits for nothing, so it cannot fail a
+/// second time while a failing test unwinds.
+pub(crate) struct PaneLayoutRestorer<'a>(&'a TestWindow);
+
+impl Drop for PaneLayoutRestorer<'_> {
+    fn drop(&mut self) {
+        let mut update = ox_core::settings::PreferencesUpdate {
+            pane_edge_double_click_fits: Some(true),
+            ..ox_core::settings::PreferencesUpdate::default()
+        };
+        // The sidebar's default width at 100% text, as Settings' reset
+        // saves it.
+        update.reset_layout(210.0);
+        // Nothing to do about a file that refuses it while unwinding.
+        let _ = Settings::open(self.0.settings_directory()).update_preferences(&update);
+        self.0.context.reload_settings();
     }
 }
 

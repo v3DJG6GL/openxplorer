@@ -32,6 +32,7 @@ mod preview_divider;
 mod preview_page;
 mod rich_text;
 mod width_edge;
+mod width_fit;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -196,8 +197,8 @@ mod imp {
         /// While the edge is dragged: where across the window the drag
         /// began and the pane's width then.
         pub(super) width_drag: Cell<Option<(f64, i32)>>,
-        /// The press under way is a double-click's second, which returned
-        /// the pane to the window's width: its drag moves nothing.
+        /// The press under way is a double-click's second, which fitted
+        /// the pane to its contents: its drag moves nothing.
         pub(super) resetting_width: Cell<bool>,
         /// The wait before a width the keys moved to is saved.
         pub(super) width_save: RefCell<Option<glib::SourceId>>,

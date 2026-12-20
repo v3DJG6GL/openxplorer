@@ -585,6 +585,14 @@ pub struct Preferences {
     /// Explorer's View > Show > Navigation pane off).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_sidebar: bool,
+    /// A double-click on the edge of the navigation pane or of the
+    /// details and Preview pane fits the pane to its contents, as a
+    /// double-click on a column divider fits the column (SIDE-023,
+    /// PROP-041). On by default; off, such a double-click does nothing,
+    /// as in Windows 11. Stored as `paneEdgeDoubleClickFits`, only when
+    /// off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub pane_edge_double_click_fits: bool,
     /// The navigation pane's expand arrows (beside This PC and Network,
     /// and in the folder tree) show only while the pointer is over the
     /// pane or keyboard focus is in it, as in Windows Explorer. Off by
@@ -1195,6 +1203,7 @@ impl Default for Preferences {
             sharp_text: false,
             system_window_decorations: false,
             hide_sidebar: false,
+            pane_edge_double_click_fits: true,
             hide_expand_arrows: false,
             more_navigation_pane_items: true,
             more_tab_menu_items: true,
@@ -1560,6 +1569,10 @@ impl Preferences {
         replace_if_some(&mut self.f6_like_windows, update.f6_like_windows);
         replace_if_some(&mut self.progress_details, update.progress_details);
         replace_if_some(&mut self.hide_sidebar, update.hide_sidebar);
+        replace_if_some(
+            &mut self.pane_edge_double_click_fits,
+            update.pane_edge_double_click_fits,
+        );
         replace_if_some(&mut self.hide_expand_arrows, update.hide_expand_arrows);
         replace_if_some(
             &mut self.more_navigation_pane_items,
@@ -1985,6 +1998,8 @@ pub struct PreferencesUpdate {
     pub system_window_decorations: Option<bool>,
     /// Hide or show the navigation pane.
     pub hide_sidebar: Option<bool>,
+    /// See [`Preferences::pane_edge_double_click_fits`].
+    pub pane_edge_double_click_fits: Option<bool>,
     /// Hide the navigation pane's expand arrows until it is pointed at, or
     /// always show them.
     pub hide_expand_arrows: Option<bool>,
@@ -2298,6 +2313,7 @@ impl PreferencesUpdate {
             sharp_text: flag("sharpText"),
             system_window_decorations: flag("systemWindowDecorations"),
             hide_sidebar: flag("hideSidebar"),
+            pane_edge_double_click_fits: flag("paneEdgeDoubleClickFits"),
             hide_expand_arrows: flag("hideExpandArrows"),
             more_navigation_pane_items: flag("moreNavigationPaneItems"),
             more_tab_menu_items: flag("moreTabMenuItems"),
@@ -3110,6 +3126,25 @@ mod tests {
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
         assert!(read.delete_removable_permanently, "read back");
+    }
+
+    #[test]
+    fn pane_edge_double_click_fits_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.pane_edge_double_click_fits);
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("paneEdgeDoubleClickFits")
+            .is_none());
+
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"paneEdgeDoubleClickFits": false})).unwrap());
+
+        assert!(!preferences.pane_edge_double_click_fits);
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(stored["paneEdgeDoubleClickFits"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+        assert!(!read.pane_edge_double_click_fits, "read back");
     }
 
     #[test]

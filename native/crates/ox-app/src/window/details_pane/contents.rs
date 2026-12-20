@@ -436,6 +436,37 @@ impl DetailsPane {
         (width, height)
     }
 
+    /// The pane width that shows the Preview pane's picture whole at the
+    /// height the pane has now, as a double-click on its edge fits it
+    /// (PROP-041), counting the margins around it and the pane's border;
+    /// `None` while the pane shows no picture, or shows the Details
+    /// column.
+    pub(super) fn preview_picture_fit(&self) -> Option<i32> {
+        let contents = self.contents();
+        let shown = self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
+            && contents.stack.visible_child_name().as_deref() == Some(PICTURE);
+        let picture = contents.picture_room.child().filter(|_| shown)?;
+        let picture = picture
+            .downcast::<gtk::Viewport>()
+            .ok()?
+            .child()
+            .and_downcast::<gtk::Picture>()?;
+        let paintable = picture.paintable()?;
+        let room = self.height() - 2 * MARGIN;
+        let across = super::width_fit::width_at_height(
+            paintable.intrinsic_width(),
+            paintable.intrinsic_height(),
+            room,
+        )?;
+        Some(across + 2 * MARGIN + super::PANE_BORDER)
+    }
+
+    /// Whether the pane shows the Preview pane's own page (a picture,
+    /// text, a document or a message) rather than the Details column.
+    pub(super) fn shows_preview_page(&self) -> bool {
+        self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
+    }
+
     /// Shows `text` from its top.
     fn show_text(&self, text: &str) {
         let contents = self.contents();

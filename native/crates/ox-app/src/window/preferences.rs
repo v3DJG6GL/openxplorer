@@ -31,9 +31,6 @@ pub(super) const DEFAULT_SIDEBAR_WIDTH: i32 = 210;
 /// Room the folder pane keeps beside the sidebar (`sidebarLimit` in app.js).
 pub(super) const FOLDER_PANE_ROOM: i32 = 300;
 
-/// How far from the pane handle a double-click still resets the sidebar.
-const HANDLE_REACH: f64 = 6.0;
-
 /// One preference the user changed in this window.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Preference {
@@ -227,7 +224,6 @@ impl BrowserWindow {
         self.remember_wanted_sidebar_width();
         self.save_sidebar_width_after_drags();
         self.keep_sidebar_within_limit();
-        self.reset_sidebar_on_double_click();
         self.install_sidebar_resizer();
         self.install_search_divider();
         self.install_sidebar_toggle();
@@ -410,28 +406,6 @@ impl BrowserWindow {
                 }
             }
         ));
-    }
-
-    /// A double-click on the pane handle returns the sidebar to its default
-    /// width (210 pixels at 100% text)
-    /// and saves that, as the Python app's resizer does.
-    fn reset_sidebar_on_double_click(&self) {
-        let click = gtk::GestureClick::new();
-        click.set_propagation_phase(gtk::PropagationPhase::Capture);
-        click.connect_pressed(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_, presses, x, _| {
-                let workspace = window.workspace();
-                let on_handle = (x - f64::from(workspace.position())).abs() <= HANDLE_REACH;
-                if presses == 2 && on_handle {
-                    let width = window.default_sidebar_width();
-                    workspace.set_position(width);
-                    window.save_preference(Preference::SidebarWidth(width));
-                }
-            }
-        ));
-        self.workspace().add_controller(click);
     }
 
     /// Saves the sidebar width when the user finishes dragging it, never

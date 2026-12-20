@@ -60,6 +60,23 @@ pub(super) enum HiddenRow {
     Section,
 }
 
+/// The width `pane` needs to show `rows` at their natural width, with
+/// nothing cut short: what they need, and the room `pane` draws around
+/// them now; `None` while they are not laid out in it.
+fn width_around(pane: &impl IsA<gtk::Widget>, rows: &impl IsA<gtk::Widget>) -> Option<i32> {
+    if !rows.is_drawable() {
+        return None;
+    }
+    let bounds = rows.compute_bounds(pane)?;
+    #[expect(clippy::cast_possible_truncation, reason = "pane widths are small")]
+    let around = pane.width() - bounds.width().round() as i32;
+    let needed = rows.measure(gtk::Orientation::Horizontal, -1).1;
+    // The rows' natural width counts their margins, which their bounds
+    // leave out.
+    let margins = rows.margin_start() + rows.margin_end();
+    Some(needed - margins + around.max(0))
+}
+
 /// The pane's class while the pointer is over it.
 const POINTER_OVER_CLASS: &str = "pointer-over";
 
@@ -162,6 +179,27 @@ impl Sidebar {
             .folder_tree
             .get()
             .expect("constructed builds the folder tree")
+    }
+
+    /// How wide the pane must be to show every row it shows whole, as a
+    /// double-click on its edge fits it (SIDE-023): the widest row of
+    /// places, a collapsed section's rows left out, and while the folder
+    /// tree is shown, its widest row. Each row's name, which is cut short
+    /// with "…" in a narrower pane, counts whole, with the row's icon,
+    /// chevron, indent, pin mark and eject button; the pane's own room
+    /// around the rows (the lists' padding, a scroll bar that takes room)
+    /// is added as the pane draws it now. The folder tree only makes the
+    /// rows on screen and a few beyond, so a longer name further down it
+    /// is not counted until it is scrolled to. `None` before the pane is
+    /// laid out.
+    pub(super) fn width_for_contents(&self) -> Option<i32> {
+        let places = width_around(self, self.list())?;
+        let tree = self.folder_tree();
+        let tree_rows = tree
+            .rows()
+            .filter(|_| tree.is_visible())
+            .and_then(|rows| width_around(self, rows));
+        Some(tree_rows.map_or(places, |tree_rows| places.max(tree_rows)))
     }
 
     /// Builds the list and the folder tree into the pane.

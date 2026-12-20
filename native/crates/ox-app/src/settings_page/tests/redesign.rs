@@ -271,6 +271,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Keep Open/Save dialogs modal on GNOME (like Windows)",
         "Allow Linux file name characters when renaming",
         "Add “ - Shortcut” to new shortcuts",
+        // A double-click on a pane's edge fits the pane, which Windows
+        // lacks (SIDE-023, PROP-041).
+        "Double-click a pane's edge to fit it to its contents",
         // The Details view's sort arrow (VIEW-014).
         "Column header style",
         // The line under the column titles, which Windows 11 has not.
