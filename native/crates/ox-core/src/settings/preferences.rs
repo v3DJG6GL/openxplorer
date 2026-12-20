@@ -12,8 +12,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, View,
-    ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, GitColumnStyle, GitStatusDisplay, IconSpacing,
+    StripPosition, Theme, View, ZipOpening,
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
@@ -39,6 +39,10 @@ pub const NETWORK_INTERVALS: [u32; 3] = [30, 60, 300];
 
 /// The network refresh interval of a new installation, in seconds.
 const DEFAULT_NETWORK_INTERVAL: u32 = 60;
+
+/// The key of [`Preferences::show_git_status`], which earlier releases
+/// stored as an on/off switch.
+const GIT_STATUS_KEY: &str = "showGitStatus";
 
 /// Accepted sidebar widths, in pixels.
 pub const SIDEBAR_WIDTHS: RangeInclusive<u32> = 140..=560;
@@ -697,11 +701,17 @@ pub struct Preferences {
         skip_serializing_if = "EmptySpaceDoubleClick::is_nothing"
     )]
     pub empty_space_double_click: EmptySpaceDoubleClick,
-    /// Folders in a Git repository show each item's Git status in the
-    /// Details view and the branch in the status bar, which Windows 11
-    /// has not. On by default; stored only when off.
-    #[serde(skip_serializing_if = "is_true")]
-    pub show_git_status: bool,
+    /// Where folders in a Git repository show each item's Git status: the
+    /// Details view's column, badges on the items' icons, both, or nowhere;
+    /// with any but off, the status bar shows the branch. Windows 11 has
+    /// none of it. The column by default; stored only when not. Earlier
+    /// releases stored an on/off switch, read as the column or off.
+    #[serde(skip_serializing_if = "GitStatusDisplay::is_column")]
+    pub show_git_status: GitStatusDisplay,
+    /// What the Git status column shows: the status's name, its icon or
+    /// both. Both by default; stored only when not.
+    #[serde(skip_serializing_if = "GitColumnStyle::is_both")]
+    pub git_column_style: GitColumnStyle,
     /// Items can be marked with colour tags kept in their `user.xdg.tags`
     /// attribute ([`crate::tags`]): a dot by the name, the Tags column,
     /// the item menu's Tags, the navigation pane's Tags and `tag:` in
@@ -1214,7 +1224,8 @@ impl Default for Preferences {
             lock_emblems: true,
             sort_folder_shortcuts_with_folders: false,
             empty_space_double_click: EmptySpaceDoubleClick::Nothing,
-            show_git_status: true,
+            show_git_status: GitStatusDisplay::Column,
+            git_column_style: GitColumnStyle::Both,
             colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
@@ -1722,6 +1733,7 @@ impl Preferences {
             update.empty_space_double_click,
         );
         replace_if_some(&mut self.show_git_status, update.show_git_status);
+        replace_if_some(&mut self.git_column_style, update.git_column_style);
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
 
@@ -2025,8 +2037,10 @@ pub struct PreferencesUpdate {
     pub sort_folder_shortcuts_with_folders: Option<bool>,
     /// See [`Preferences::empty_space_double_click`].
     pub empty_space_double_click: Option<EmptySpaceDoubleClick>,
-    /// Show Git status and the branch in repositories, or not.
-    pub show_git_status: Option<bool>,
+    /// See [`Preferences::show_git_status`].
+    pub show_git_status: Option<GitStatusDisplay>,
+    /// See [`Preferences::git_column_style`].
+    pub git_column_style: Option<GitColumnStyle>,
     /// Offer colour tags, or not.
     pub colour_tags: Option<bool>,
     /// List Folder tree and Terminal in the View menu, or not.
@@ -2317,7 +2331,8 @@ impl PreferencesUpdate {
             lock_emblems: flag("lockEmblems"),
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
             empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
-            show_git_status: flag("showGitStatus"),
+            show_git_status: values.get(GIT_STATUS_KEY).and_then(GitStatusDisplay::from_json),
+            git_column_style: text("gitColumnStyle").and_then(GitColumnStyle::from_key),
             colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
             text_size_in_view_menu: flag("textSizeInViewMenu"),
@@ -2401,7 +2416,22 @@ impl PreferencesUpdate {
             default_prompt_snooze_until: values.get("defaultPromptSnoozeUntil").and_then(Value::as_u64),
         };
         update.ask_nothing_in_earlier_windows_mode();
+        update.remember_git_status_as_its_choice();
         Ok(update)
+    }
+
+    /// Pure Windows mode turned on by a build with the on/off switch "Show
+    /// Git status and branch in repositories" remembers the switch: read
+    /// so, it remembers the choice that replaced it, so turning the mode
+    /// off puts that back.
+    fn remember_git_status_as_its_choice(&mut self) {
+        if let Some(windows_mode::WindowsModeChange::On(before)) = &mut self.windows_mode {
+            if let Some(remembered @ Value::Bool(_)) = before.get_mut(GIT_STATUS_KEY) {
+                if let Some(choice) = GitStatusDisplay::from_json(remembered) {
+                    *remembered = Value::String(choice.as_str().to_owned());
+                }
+            }
+        }
     }
 
     /// Pure Windows mode turned on by a build without "Ask to make
@@ -3149,6 +3179,44 @@ mod tests {
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
         assert!(read.sort_folder_shortcuts_with_folders, "read back");
+    }
+
+    /// Git status shows in the column, as icon and text, by default, which
+    /// is not stored; the on/off switch earlier releases stored reads as
+    /// the column or off; each other choice is stored under its key.
+    #[test]
+    fn git_status_shows_the_column_by_default_and_reads_the_earlier_switch() {
+        let defaults = Preferences::default();
+        assert_eq!(defaults.show_git_status, GitStatusDisplay::Column);
+        assert_eq!(defaults.git_column_style, GitColumnStyle::Both);
+        let stored = serde_json::to_value(&defaults).unwrap();
+        assert!(stored.get("showGitStatus").is_none() && stored.get("gitColumnStyle").is_none());
+        for (earlier, choice) in [
+            (json!(true), GitStatusDisplay::Column),
+            (json!(false), GitStatusDisplay::Off),
+        ] {
+            let mut read = Preferences::default();
+            read.apply(&PreferencesUpdate::from_json(&json!({"showGitStatus": earlier})).unwrap());
+            assert_eq!(read.show_git_status, choice, "{earlier} reads as {choice:?}");
+        }
+        let mut preferences = Preferences::default();
+        preferences.apply(
+            &PreferencesUpdate::from_json(&json!({"showGitStatus": "both", "gitColumnStyle": "icon"}))
+                .unwrap(),
+        );
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(
+            (&stored["showGitStatus"], &stored["gitColumnStyle"]),
+            (&json!("both"), &json!("icon"))
+        );
+        preferences.apply(
+            &PreferencesUpdate::from_json(&json!({"showGitStatus": 1, "gitColumnStyle": true})).unwrap(),
+        );
+        assert_eq!(
+            (preferences.show_git_status, preferences.git_column_style),
+            (GitStatusDisplay::Both, GitColumnStyle::Icon),
+            "a value of another kind changes nothing"
+        );
     }
 
     /// A double-click on empty space does nothing by default, as in

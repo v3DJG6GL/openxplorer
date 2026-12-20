@@ -287,9 +287,12 @@ impl FileItem {
         crate::icons::file_icons::art_for(&prepared.entry.name, prepared.art)
     }
 
-    /// The emblems over the item's icon: a link, a lock.
+    /// The emblems over the item's icon: a link, a lock, its Git status.
     pub(crate) fn emblems(&self) -> Emblems {
-        self.prepared().emblems
+        Emblems {
+            git: self.git_status(),
+            ..self.prepared().emblems
+        }
     }
 
     /// The size of a file; `None` for folders and for files of unknown

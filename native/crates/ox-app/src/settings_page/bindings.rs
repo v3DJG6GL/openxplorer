@@ -190,10 +190,30 @@ impl SettingsPage {
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
     ) -> gtk::MenuButton {
-        let labels: Vec<String> = choices
-            .iter()
-            .map(|choice| ox_core::i18n::gettext(choice.label))
-            .collect();
+        self.choice_of(choices, binding, ox_core::i18n::gettext)
+    }
+
+    /// [`Self::preference_choice`] for `choices` whose labels are marked
+    /// with the translators' `context` ([`crate::i18n::message_in`]):
+    /// short words such as "Off" that other settings use as well.
+    pub(super) fn preference_choice_in<T: Copy + PartialEq + 'static>(
+        &self,
+        context: &'static str,
+        choices: &'static [Choice<T>],
+        binding: PreferenceBinding<T>,
+    ) -> gtk::MenuButton {
+        self.choice_of(choices, binding, |label| ox_core::i18n::pgettext(context, label))
+    }
+
+    /// The drop-down of [`Self::preference_choice`], its labels translated
+    /// by `translate`.
+    fn choice_of<T: Copy + PartialEq + 'static>(
+        &self,
+        choices: &'static [Choice<T>],
+        binding: PreferenceBinding<T>,
+        translate: impl Fn(&str) -> String,
+    ) -> gtk::MenuButton {
+        let labels: Vec<String> = choices.iter().map(|choice| translate(choice.label)).collect();
         let drop_down = ChoiceButton::new(&labels);
         let list = drop_down.choices.clone();
         self.follow_preferences(glib::clone!(

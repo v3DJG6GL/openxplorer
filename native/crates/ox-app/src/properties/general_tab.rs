@@ -414,7 +414,7 @@ fn header(properties: &ItemProperties, edits: &GeneralEdits) -> gtk::Box {
     art.set_emblems(
         crate::icons::Emblems {
             link: properties.entry.is_shortcut(),
-            read_only: false,
+            ..crate::icons::Emblems::default()
         },
         HEADER_ART_SIZE,
     );

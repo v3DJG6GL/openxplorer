@@ -12,6 +12,14 @@ pub(crate) const fn message_id(message: &'static str) -> &'static str {
     message
 }
 
+/// [`message_id`] for English that needs the translators' `context` to
+/// tell it apart from the same words elsewhere; the constructor that
+/// shows it translates it in that context.
+pub(crate) const fn message_in(context: &'static str, message: &'static str) -> &'static str {
+    let _ = context;
+    message
+}
+
 pub(crate) fn translate_template(root: &impl IsA<gtk::Widget>, template: &str) {
     translate_properties(root.as_ref(), template, &|context, message| match context {
         Some(context) => pgettext(context, message),

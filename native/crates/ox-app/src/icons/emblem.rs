@@ -12,21 +12,31 @@
 //! Settings › Files and folders can leave the lock out
 //! (`lockEmblems`), as Windows 11 marks no read-only item.
 //!
+//! In a folder of a Git repository, an item Git reports as not clean
+//! carries its Git status in the bottom-right corner while Settings ›
+//! Files & folders › "Show Git status in repositories" shows badges: the
+//! Git status column's icon, in its colour. A clean item carries none.
+//!
 //! An emblem is a real bundled glyph on a small plate in the window's
 //! background colour, so it reads on any artwork. The link sits in the
 //! bottom-left corner, where Windows draws the shortcut arrow; the lock
-//! in the top-right corner, clear of the zip badge in the bottom-right.
+//! in the top-right corner, clear of the zip badge in the bottom-right,
+//! which a Git badge covers.
 
 use std::cell::Cell;
 
 use gtk::prelude::*;
 use ox_core::entry::Entry;
+use ox_core::git::GitStatus;
 
 use super::Icon;
+use crate::window::widget_tree::toggle_class;
 
 thread_local! {
     /// Whether Settings shows the lock on items the user cannot change.
     static LOCKS_SHOWN: Cell<bool> = const { Cell::new(true) };
+    /// Whether Settings shows the Git status on items' icons.
+    static GIT_BADGES_SHOWN: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Follows Settings' "Mark items you can't change with a lock": when it
@@ -42,6 +52,42 @@ pub(super) fn locks_shown() -> bool {
     LOCKS_SHOWN.get()
 }
 
+/// Follows Settings' "Show Git status in repositories": when its badges
+/// were turned on or off, the views draw their items again, as for the
+/// lock.
+pub(crate) fn follow_git_badges(shown: bool) {
+    if GIT_BADGES_SHOWN.replace(shown) != shown {
+        super::file_icons::count_new_generation();
+    }
+}
+
+/// Whether Git badges are drawn.
+pub(super) fn git_badges_shown() -> bool {
+    GIT_BADGES_SHOWN.get()
+}
+
+/// The icon of the Git status `status`, in the Git status column and on
+/// an item's icon.
+pub(crate) const fn git_status_icon(status: GitStatus) -> Icon {
+    match status {
+        GitStatus::Modified => Icon::CircleEditFilled,
+        GitStatus::Added => Icon::AddCircleFilled,
+        GitStatus::Renamed => Icon::ArrowCircleRightFilled,
+        GitStatus::Deleted => Icon::SubtractCircleFilled,
+        GitStatus::Untracked => Icon::QuestionCircle,
+        GitStatus::Ignored => Icon::Prohibited,
+        GitStatus::Conflicted => Icon::WarningFilled,
+    }
+}
+
+/// Marks `widget` with the class of `status` (`git-modified` and the
+/// like, coloured by folder-views.css), and no other.
+pub(crate) fn show_git_status_class(widget: &impl IsA<gtk::Widget>, status: Option<GitStatus>) {
+    for other in GitStatus::ALL {
+        toggle_class(widget, &format!("git-{}", other.key()), Some(other) == status);
+    }
+}
+
 /// The CSS class of every emblem, for the skin's plate.
 const EMBLEM_CLASS: &str = "emblem";
 
@@ -52,6 +98,8 @@ pub(crate) struct Emblems {
     pub(crate) link: bool,
     /// The user cannot change the item.
     pub(crate) read_only: bool,
+    /// What Git says of the item, when it is not clean.
+    pub(crate) git: Option<GitStatus>,
 }
 
 impl Emblems {
@@ -63,12 +111,13 @@ impl Emblems {
         Self {
             link: is_plain_item && (entry.is_symlink || is_launcher(entry)),
             read_only: is_plain_item && entry.can_write == Some(false),
+            git: None,
         }
     }
 
     /// True when the icon carries no emblem.
     pub(crate) fn is_empty(self) -> bool {
-        !self.link && !self.read_only
+        !self.link && !self.read_only && self.git.is_none()
     }
 }
 
@@ -100,6 +149,8 @@ pub(super) struct EmblemPieces {
     pub(super) link: gtk::Image,
     /// The lock, top right.
     pub(super) lock: gtk::Image,
+    /// The Git status, bottom right.
+    pub(super) git: gtk::Image,
 }
 
 impl EmblemPieces {
@@ -107,14 +158,19 @@ impl EmblemPieces {
         Self {
             link: emblem_image(Icon::Link, gtk::Align::Start, gtk::Align::End),
             lock: emblem_image(Icon::ShieldLock, gtk::Align::End, gtk::Align::Start),
+            git: emblem_image(Icon::CircleEditFilled, gtk::Align::End, gtk::Align::End),
         }
     }
 
     /// Shows the emblems of `emblems` over an icon `size` pixels high.
     pub(super) fn show(&self, emblems: Emblems, size: i32) {
+        let git = emblems.git.map_or(Icon::CircleEditFilled, git_status_icon);
+        self.git.set_icon_name(Some(git.name()));
+        show_git_status_class(&self.git, emblems.git);
         let pieces = [
             (&self.link, Icon::Link, emblems.link),
             (&self.lock, Icon::ShieldLock, emblems.read_only),
+            (&self.git, git, emblems.git.is_some()),
         ];
         for (image, icon, is_shown) in pieces {
             image.set_pixel_size(emblem_size(size));
@@ -163,6 +219,7 @@ mod tests {
         let both = Emblems {
             link: true,
             read_only: true,
+            git: None,
         };
         assert_eq!(
             Emblems::for_entry(&link),
@@ -220,5 +277,44 @@ mod tests {
         image.set_emblems(both, 16);
         assert!(pieces.link.is_visible() && !pieces.lock.is_visible());
         follow_lock_emblems(true);
+    }
+
+    /// While Settings shows Git badges, an item Git reports as changed
+    /// carries its status's icon, in its colour, in the bottom-right
+    /// corner, the one the link and the lock leave free, at half the
+    /// icon's size; a clean item carries none, and with badges off no item
+    /// does.
+    ///
+    /// parity: VIEW-065
+    #[gtk::test]
+    fn a_changed_item_carries_its_git_status_bottom_right_while_badges_show() {
+        let image = ArtImage::new(Art::Folder, 48);
+        let conflicted = Emblems {
+            git: Some(GitStatus::Conflicted),
+            ..Emblems::default()
+        };
+        follow_git_badges(true);
+        image.set_emblems(conflicted, 48);
+        let pieces = image.emblem_pieces().expect("the emblems were made");
+        assert!(pieces.git.is_visible());
+        assert_eq!(
+            pieces.git.icon_name().as_deref(),
+            Some(Icon::WarningFilled.name())
+        );
+        assert_eq!(
+            (pieces.git.halign(), pieces.git.valign()),
+            (gtk::Align::End, gtk::Align::End)
+        );
+        assert_eq!(pieces.git.pixel_size(), 24);
+        assert!(pieces.git.has_css_class(EMBLEM_CLASS) && pieces.git.has_css_class("git-conflicted"));
+        assert_eq!(image.shown_emblems(), conflicted);
+
+        image.set_emblems(Emblems::default(), 48);
+        assert!(!pieces.git.is_visible(), "a clean item carries none");
+        assert!(!pieces.git.has_css_class("git-conflicted"));
+
+        follow_git_badges(false);
+        image.set_emblems(conflicted, 48);
+        assert!(!pieces.git.is_visible(), "badges off");
     }
 }

@@ -165,6 +165,21 @@ pub(crate) enum Icon {
     CircleSmallFilled,
     /// `branch_20_regular`: the Git branch in the status bar.
     Branch,
+    /// `circle_edit_20_filled`: a Git status of Modified, in the Git
+    /// status column and on an item's icon.
+    CircleEditFilled,
+    /// `add_circle_20_filled`: a Git status of Added.
+    AddCircleFilled,
+    /// `arrow_circle_right_20_filled`: a Git status of Renamed.
+    ArrowCircleRightFilled,
+    /// `subtract_circle_20_filled`: a Git status of Deleted.
+    SubtractCircleFilled,
+    /// `question_circle_20_regular`: a Git status of Untracked.
+    QuestionCircle,
+    /// `prohibited_20_regular`: a Git status of Ignored.
+    Prohibited,
+    /// `warning_20_filled`: a Git status of Conflicted.
+    WarningFilled,
     /// `clipboard_paste_20_regular`: Paste.
     ClipboardPaste,
     /// `clock_20_regular`: Previous versions, and the banner of a tab that
@@ -481,6 +496,13 @@ impl Icon {
             Icon::ChevronUp16 => "ox-chevron-up-16-symbolic",
             Icon::CircleSmallFilled => "ox-circle-small-20-filled-symbolic",
             Icon::Branch => "ox-branch-20-symbolic",
+            Icon::CircleEditFilled => "ox-circle-edit-20-filled-symbolic",
+            Icon::AddCircleFilled => "ox-add-circle-20-filled-symbolic",
+            Icon::ArrowCircleRightFilled => "ox-arrow-circle-right-20-filled-symbolic",
+            Icon::SubtractCircleFilled => "ox-subtract-circle-20-filled-symbolic",
+            Icon::QuestionCircle => "ox-question-circle-20-symbolic",
+            Icon::Prohibited => "ox-prohibited-20-symbolic",
+            Icon::WarningFilled => "ox-warning-20-filled-symbolic",
             Icon::ClipboardPaste => "ox-clipboard-paste-20-symbolic",
             Icon::Clock => "ox-clock-20-symbolic",
             Icon::Cloud => "ox-cloud-20-symbolic",
@@ -652,7 +674,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 151] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -687,6 +709,13 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::ChevronUp16,
     Icon::CircleSmallFilled,
     Icon::Branch,
+    Icon::CircleEditFilled,
+    Icon::AddCircleFilled,
+    Icon::ArrowCircleRightFilled,
+    Icon::SubtractCircleFilled,
+    Icon::QuestionCircle,
+    Icon::Prohibited,
+    Icon::WarningFilled,
     Icon::ClipboardPaste,
     Icon::Clock,
     Icon::Cloud,

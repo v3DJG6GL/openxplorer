@@ -116,6 +116,10 @@ pub(crate) struct BrowserWindow {
     /// The generation of the icons chosen in File icons (LOOK-029) the
     /// details pane last showed.
     pub(super) file_icons_shown: Cell<u32>,
+    /// The Git status column style this window's views last showed
+    /// (`gitColumnStyle`): the cells' style is the process's, so each
+    /// window follows a change itself.
+    pub(super) git_column_style_shown: Cell<ox_core::settings::GitColumnStyle>,
     /// Whether colour tags were on when the window last followed the
     /// settings; `None` before it first did.
     pub(super) colour_tags_shown: Cell<Option<bool>>,

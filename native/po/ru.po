@@ -4652,6 +4652,16 @@ msgid "Also copy paths as text"
 msgstr "Также копировать пути как текст"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Badges"
+msgstr "Метки"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Both"
+msgstr "Оба"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
 msgstr "Проверяет каждый скопированный файл, прежде чем он получит свое имя. «Быстрая» сравнивает его размер и дату с оригиналом; «Полная» считывает его из места назначения и сравнивает каждый байт. Несовпадающая копия не сохраняется, и можно повторить попытку. Выкл., как в Windows."
 
@@ -4662,6 +4672,11 @@ msgstr "Буфер обмена"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
 msgstr "Цветные теги"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Column (default)"
+msgstr "Столбец (по умолчанию)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
@@ -4749,8 +4764,14 @@ msgid "How sizes are counted"
 msgstr "Как подсчитываются размеры"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
-msgstr "В папке репозитория Git на этом компьютере представление «Таблица» добавляет столбец «Состояние Git» («Изменен», «Добавлен», «Не отслеживается», «Удален», «Переименован», «Конфликт» или «Игнорируется»), а строка состояния показывает ветвь; щелкните ветвь, чтобы скопировать ее имя. Используется установленная программа git. Выкл.: как в Windows, git никогда не запускается."
+msgctxt "Git status column shows"
+msgid "Icon"
+msgstr "Значок"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Icon and text (default)"
+msgstr "Значок и текст (по умолчанию)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
@@ -4779,6 +4800,11 @@ msgstr "Помечать замком элементы, которые нель�
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
 msgstr "Вводимые имена могут содержать : * ? \" < > |, как разрешает Linux, — при переименовании на месте, в окне «Переименовать» и в свойствах. Такое имя нельзя скопировать как есть на общий ресурс Windows или USB-накопитель. Выкл.: эти символы отклоняются, как в Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Off"
+msgstr "Выкл."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
@@ -4877,8 +4903,8 @@ msgid "Show Analyze disk usage in menus"
 msgstr "Показывать «Анализ использования диска» в меню"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Show Git status and branch in repositories"
-msgstr "Показывать состояние Git и ветвь в репозиториях"
+msgid "Show Git status in repositories"
+msgstr "Показывать состояние Git в репозиториях"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
@@ -4893,6 +4919,10 @@ msgid "Show previews"
 msgstr "Показывать эскизы"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the Git status column as"
+msgstr "Показывать столбец «Состояние Git» как"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "Показывать количество элементов в папках"
 
@@ -4905,12 +4935,25 @@ msgid "Show “Today” and “Yesterday” with the time; off, every date is sh
 msgstr "Показывать «Сегодня» и «Вчера» со временем; если выкл., каждая дата показывается полностью."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git."
+msgstr "Показывает, что Git сообщает об измененных элементах в папке репозитория Git на этом компьютере: в столбце представления «Таблица», метками на их значках во всех представлениях или обоими способами. Строка состояния показывает ветвь; щелкните ее, чтобы скопировать ее имя. Выкл.: как в Windows, git никогда не запускается."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Skip very large files"
 msgstr "Пропускать очень большие файлы"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Пробел показывает элемент с фокусом поверх окна: изображения, видео, текст, код, таблицы, шрифты, PDF-файлы и архивы. Пробел или Esc закрывает его, клавиши со стрелками переходят к следующему элементу. Выкл.: Пробел только выделяет, как в Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Text"
+msgstr "Текст"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Text, an icon, or both. With an icon, hover it for the status's name."
+msgstr "Текст, значок или и то и другое. Чтобы увидеть название состояния, наведите указатель на значок."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
@@ -4993,8 +5036,12 @@ msgid "folder options file explorer options folder and search options open each 
 msgstr "параметры папок параметры проводника параметры папок и поиска открывать каждую папку в отдельном окне одним щелчком двойным щелчком показывать недавно использовавшиеся файлы часто используемые папки строка состояния всплывающее описание подсказки обработчики просмотра область просмотра всегда отображать значки а не эскизы флажки при вводе текста в режиме списка поле поиска всегда искать по именам файлов и содержимому очистить журнал проводника применить к папкам сброс вида папок восстановить значения по умолчанию folder options file explorer options folder and search options open each folder in its own window single-click double-click show recently used files frequently used folders status bar pop-up description infotips tooltips preview handlers preview pane always show icons never thumbnails check boxes when typing into list view search box always search file names and contents clear file explorer history apply to folders reset folders restore defaults"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
-msgstr "git репозиторий ветвь состояние изменен не отслеживается проиндексирован игнорируется конфликт коммит система управления версиями разработчик столбец git repository branch status modified untracked staged ignored conflict commit version control developer column"
+msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column badge badges emblem overlay icon off"
+msgstr "git репозиторий ветвь состояние изменен не отслеживается проиндексирован игнорируется конфликт коммит система управления версиями разработчик столбец git repository branch status modified untracked staged ignored conflict commit version control developer column метка метки эмблема наложение значок выкл badge badges emblem overlay icon off"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "git status column icon text both style symbol word"
+msgstr "git состояние столбец значок текст оба стиль символ слово git status column icon text both style symbol word"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"

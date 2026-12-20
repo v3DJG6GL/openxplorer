@@ -262,6 +262,7 @@ mod imp {
                 let pieces = EmblemPieces::new();
                 self.overlay.add_overlay(&pieces.link);
                 self.overlay.add_overlay(&pieces.lock);
+                self.overlay.add_overlay(&pieces.git);
                 pieces
             })
         }
@@ -359,6 +360,7 @@ impl ArtImage {
         let imp = self.imp();
         let emblems = Emblems {
             read_only: emblems.read_only && super::emblem::locks_shown(),
+            git: emblems.git.filter(|_| super::emblem::git_badges_shown()),
             ..emblems
         };
         if emblems.is_empty() && imp.emblems.get().is_none() {
@@ -381,6 +383,9 @@ impl ArtImage {
             .map_or_else(Emblems::default, |pieces| Emblems {
                 link: pieces.link.is_visible(),
                 read_only: pieces.lock.is_visible(),
+                git: ox_core::git::GitStatus::ALL.into_iter().find(|status| {
+                    pieces.git.is_visible() && pieces.git.has_css_class(&format!("git-{}", status.key()))
+                }),
             })
     }
 

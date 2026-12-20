@@ -4630,6 +4630,16 @@ msgid "Also copy paths as text"
 msgstr "パスもテキストとしてコピーする"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Badges"
+msgstr "バッジ"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Both"
+msgstr "両方"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
 msgstr "コピーした各ファイルを、名前が付けられる前に確認します。「クイック」はサイズと日付を元のファイルと比較し、「完全」はコピー先から読み戻してすべてのバイトを比較します。一致しないコピーは保持されず、再試行できます。オフは Windows と同じです。"
 
@@ -4640,6 +4650,11 @@ msgstr "クリップボード"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
 msgstr "カラー タグ"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Column (default)"
+msgstr "列 (既定)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
@@ -4727,8 +4742,14 @@ msgid "How sizes are counted"
 msgstr "サイズの数え方"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
-msgstr "このコンピューター上の Git リポジトリのフォルダーでは、「詳細」表示に「Git の状態」列 (変更済み、追加、未追跡、削除済み、名前変更済み、競合、無視) が追加され、ステータス バーにブランチが表示されます。ブランチをクリックすると、その名前がコピーされます。インストールされている git プログラムを使用します。オフにすると、Windows と同様に git は一切実行されません。"
+msgctxt "Git status column shows"
+msgid "Icon"
+msgstr "アイコン"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Icon and text (default)"
+msgstr "アイコンとテキスト (既定)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
@@ -4757,6 +4778,11 @@ msgstr "変更できない項目に鍵のマークを付ける"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
 msgstr "その場での名前の変更、「名前の変更」ダイアログ、プロパティのいずれでも、Linux で許可されている : * ? \" < > | を名前に含めることができます。そのような名前は、Windows 共有や USB ドライブにはそのままではコピーできません。オフにすると、Windows と同様に拒否されます。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Off"
+msgstr "オフ"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
@@ -4855,8 +4881,8 @@ msgid "Show Analyze disk usage in menus"
 msgstr "メニューに「ディスク使用量の分析」を表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Show Git status and branch in repositories"
-msgstr "リポジトリで Git の状態とブランチを表示する"
+msgid "Show Git status in repositories"
+msgstr "リポジトリで Git の状態を表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
@@ -4871,6 +4897,10 @@ msgid "Show previews"
 msgstr "プレビューを表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the Git status column as"
+msgstr "「Git の状態」列の表示"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "フォルダー内の項目数を表示する"
 
@@ -4883,12 +4913,25 @@ msgid "Show “Today” and “Yesterday” with the time; off, every date is sh
 msgstr "「今日」と「昨日」を時刻と一緒に表示します。オフにすると、すべての日付が完全な形式で表示されます。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git."
+msgstr "このコンピューター上の Git リポジトリのフォルダーで、変更された項目について Git が報告する内容を、「詳細」表示の列、すべての表示でのアイコン上のバッジ、またはその両方で表示します。ステータス バーにはブランチが表示され、クリックするとその名前がコピーされます。オフにすると、Windows と同様に git は一切実行されません。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Skip very large files"
 msgstr "非常に大きなファイルをスキップする"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Space キーで、フォーカスがある項目 (画像、ビデオ、テキスト、コード、表、フォント、PDF、アーカイブ) をウィンドウの上に表示します。Space キーまたは Esc キーで閉じ、方向キーで次の項目に移動します。オフ: Windows と同様に、Space キーは選択のみを行います。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Text"
+msgstr "テキスト"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Text, an icon, or both. With an icon, hover it for the status's name."
+msgstr "テキスト、アイコン、またはその両方。アイコンの場合は、ポイントすると状態の名前が表示されます。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
@@ -4971,8 +5014,12 @@ msgid "folder options file explorer options folder and search options open each 
 msgstr "フォルダー オプション エクスプローラーのオプション フォルダーと検索のオプション フォルダーごとに別のウィンドウで開く シングルクリック ダブルクリック 最近使用したファイル よく使うフォルダー ステータス バー ポップアップの説明 ヒント プレビュー ハンドラー プレビュー ウィンドウ 常にアイコンを表示 縮小版は表示しない チェック ボックス 一覧表示で入力するとき 検索ボックス ファイル名と内容を常に検索する エクスプローラーの履歴を消去 フォルダーに適用 フォルダーをリセット 既定値に戻す folder options file explorer options folder and search options open each folder in its own window single-click double-click show recently used files frequently used folders status bar pop-up description infotips tooltips preview handlers preview pane always show icons never thumbnails check boxes when typing into list view search box always search file names and contents clear file explorer history apply to folders reset folders restore defaults"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
-msgstr "Git リポジトリ ブランチ 状態 変更済み 未追跡 ステージ 無視 競合 コミット バージョン管理 開発者 列 git repository branch status modified untracked staged ignored conflict commit version control developer column"
+msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column badge badges emblem overlay icon off"
+msgstr "Git リポジトリ ブランチ 状態 変更済み 未追跡 ステージ 無視 競合 コミット バージョン管理 開発者 列 git repository branch status modified untracked staged ignored conflict commit version control developer column バッジ エンブレム オーバーレイ アイコン オフ badge badges emblem overlay icon off"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "git status column icon text both style symbol word"
+msgstr "Git 状態 列 アイコン テキスト 両方 スタイル 記号 文字 git status column icon text both style symbol word"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"

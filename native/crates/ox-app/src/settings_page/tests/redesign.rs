@@ -347,8 +347,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // The command palette, which Windows 11 lacks (CMD-042).
         "Command palette",
         // Git status and the branch in repositories, off in Pure Windows
-        // mode, as Windows has neither.
-        "Show Git status and branch in repositories",
+        // mode, as Windows has neither, and the Git status column's style.
+        "Show Git status in repositories",
+        "Show the Git status column as",
         // Tabs saved under a name, off in Pure Windows mode (TAB-061).
         "Named tab sessions",
         // Bulk rename, a power tool Windows lacks (OPS-053).

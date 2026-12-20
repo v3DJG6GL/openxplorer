@@ -26,7 +26,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, GitStatusDisplay, IconSpacing, StripPosition,
+    Theme, ZipOpening,
 };
 use super::preferences::{Preferences, PreferencesUpdate};
 use crate::transfer::CopyVerify;
@@ -153,7 +154,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),
     like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceDoubleClick::Nothing, "Double-click on empty space"),
-    like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),
+    like_windows!("showGitStatus", show_git_status, GitStatusDisplay::Off, "Show Git status in repositories"),
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
@@ -360,6 +361,7 @@ pub(super) fn read_before(value: &Value) -> Option<WindowsModeChange> {
 mod tests {
     use serde_json::json;
 
+    use super::super::choices::GitColumnStyle;
     use super::*;
 
     /// `preferences` after `update`.
@@ -634,5 +636,33 @@ mod tests {
         let mut preferences = Preferences::default();
         preferences.apply(&PreferencesUpdate::from_json(&since).unwrap());
         assert!(preferences.ask_to_make_default, "turned back on on its row");
+    }
+
+    /// Pure Windows mode turned on while "Show Git status and branch in
+    /// repositories" was an on/off switch remembers it as the choice that
+    /// replaced it, so turning the mode off puts that choice back: on as
+    /// the column, off as off. The mode itself turns it off.
+    #[test]
+    fn the_mode_puts_back_the_earlier_git_switch_as_its_choice() {
+        for (remembered, choice) in [(true, GitStatusDisplay::Column), (false, GitStatusDisplay::Off)] {
+            let file = json!({STORED_KEY: {"showGitStatus": remembered}, "showGitStatus": false});
+            let mut preferences = Preferences::default();
+            preferences.apply(&PreferencesUpdate::from_json(&file).unwrap());
+            assert_eq!(
+                preferences.show_git_status,
+                GitStatusDisplay::Off,
+                "its Windows value"
+            );
+            assert_eq!(windows_mode(&preferences), WindowsMode::Custom);
+            let off = after(&preferences, &turn_off(&preferences));
+            assert_eq!(off.show_git_status, choice, "{remembered} comes back");
+        }
+        let on = after(&Preferences::default(), &turn_on(&Preferences::default()));
+        assert_eq!(on.show_git_status, GitStatusDisplay::Off);
+        assert_eq!(
+            on.git_column_style,
+            GitColumnStyle::Both,
+            "the column's style keeps its choice"
+        );
     }
 }

@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Git status in folders of a Git repository (Settings › Files & folders
-//! › "Show Git status and branch in repositories", on by default; Pure
-//! Windows mode turns it off, as Windows 11 File Explorer shows neither).
+//! › "Show Git status in repositories": the column by default, badges on
+//! the items' icons, both, or off; Pure Windows mode turns it off, as
+//! Windows 11 File Explorer shows none of it).
 //!
 //! Once a folder on this computer is listed, its repository's status is
 //! read off the GTK thread with [`ox_core::git::folder_status`]: each
 //! item that is not clean then says what Git says of it in the Details
-//! view's "Git status" column, which shows only in such a folder, and the
-//! status bar shows the branch, how far it is from its upstream, and on
-//! a click copies its name. Nothing is read, and `git` never runs, while
-//! the setting is off or for a location that is not a folder on this
+//! view's "Git status" column, which shows only in such a folder, as its
+//! icon, its name or both ("Show the Git status column as"), and with
+//! badges on, as a badge on its icon in every view; the status bar shows
+//! the branch, how far it is from its upstream, and on a click copies its
+//! name. Nothing is read, and `git` never runs, while the setting is off
+//! or for a location that is not a folder on this
 //! computer: a share, an archive, the Recycle Bin or a landing page. A
 //! folder on a network mount or `GVfs`'s FUSE folders is refused by
 //! [`ox_core::git::repository_of`].
@@ -27,6 +30,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::git::{FolderStatus, GitCancel};
 use ox_core::location::{is_archive_location, location_kind, LocationKind};
+use ox_core::settings::GitStatusDisplay;
 
 use super::session::TabId;
 use super::BrowserWindow;
@@ -93,9 +97,14 @@ fn file_name(item: &FileItem) -> Option<OsString> {
 }
 
 impl BrowserWindow {
-    /// Whether Settings shows Git status.
-    fn shows_git_status(&self) -> bool {
+    /// Where Settings shows Git status.
+    fn git_status_display(&self) -> GitStatusDisplay {
         self.context().settings_data().preferences.show_git_status
+    }
+
+    /// Whether Settings shows Git status anywhere.
+    fn shows_git_status(&self) -> bool {
+        self.git_status_display().is_on()
     }
 
     /// Reads the Git status of tab `id`'s folder again, after it was
@@ -113,6 +122,9 @@ impl BrowserWindow {
             let mut session = self.imp().session.borrow_mut();
             let Some(tab) = session.tab_mut(id) else { return };
             let uri = tab.uri().to_owned();
+            // `show_git_state` asks for a read only of a folder this
+            // `git_folder` also accepts, so forgetting here never asks it
+            // to read again.
             let Some(folder) = git_folder(&uri, enabled) else {
                 tab.git.forget();
                 drop(session);
@@ -190,13 +202,20 @@ impl BrowserWindow {
         if let Some(side) = shown_on.filter(|_| changed) {
             self.pane_on(side).details().redraw_column(SortColumn::GitStatus);
         }
+        // Drawn rows keep their icons through `items_changed` as well.
+        if changed && self.git_status_display().shows_badges() {
+            for pane in self.folder_panes() {
+                pane.owners().show_emblems_again();
+            }
+        }
     }
 
     /// Shows the Git status column in each shown pane whose folder's
     /// status is known, and the active pane's branch in the status bar;
     /// a shown folder whose status was never read is read now.
     pub(super) fn show_git_state(&self) {
-        let enabled = self.shows_git_status();
+        let display = self.git_status_display();
+        let enabled = display.is_on();
         let shown = {
             let session = self.imp().session.borrow();
             let Some(active) = session.active() else { return };
@@ -217,7 +236,7 @@ impl BrowserWindow {
         for (index, (id, side, status, unread)) in shown.into_iter().enumerate() {
             self.pane_on(side)
                 .details()
-                .show_git_status_column(status.is_some());
+                .show_git_status_column(status.is_some() && display.shows_column());
             if index == 0 {
                 let branch = status
                     .as_ref()
@@ -234,11 +253,23 @@ impl BrowserWindow {
         }
     }
 
-    /// Follows Settings turning Git status on or off: off forgets every
-    /// tab's status and stops its reads, so the column and the branch
-    /// hide; on reads the shown folders' status.
+    /// Follows Settings turning Git status on or off, or showing it
+    /// elsewhere: off forgets every tab's status and stops its reads, so
+    /// the column, the badges and the branch hide; on reads the shown
+    /// folders' status. The badges show or hide with the views' next
+    /// drawing of their items, and the column takes its style.
     pub(super) fn follow_git_status_preference(&self) {
-        if !self.shows_git_status() {
+        let preferences = self.context().settings_data().preferences;
+        crate::icons::follow_git_badges(preferences.show_git_status.shows_badges());
+        let style = preferences.git_column_style;
+        crate::folder_view::column_widths::follow_git_column_style(style);
+        let earlier = self.imp().git_column_style_shown.replace(style);
+        if earlier != style {
+            for pane in self.folder_panes() {
+                pane.details().show_git_column_style(earlier);
+            }
+        }
+        if !preferences.show_git_status.is_on() {
             let forgotten: Vec<TabId> = {
                 let mut session = self.imp().session.borrow_mut();
                 let mut forgotten = Vec::new();

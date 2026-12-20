@@ -232,10 +232,7 @@ impl DetailsView {
         let Some(view_column) = self.column(column) else {
             return;
         };
-        let mut widest = self.widest_text(column);
-        if column == SortColumn::Name {
-            widest += self.name_check_room();
-        }
+        let widest = self.cell_fit_width(column, self.widest_text(column));
         let width = column_widths::fitted_width(column, widest);
         let fitted = column_widths::fixed_width(column, Some(width));
         let title = self.title_width(column);

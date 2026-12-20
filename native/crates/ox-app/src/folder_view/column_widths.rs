@@ -8,7 +8,9 @@
 //! 130 (Size) and 90 (Extension) pixels, and saved widths are clamped to the limits the Python app uses (ox-core's [`Column::width_range`]).
 //! The details view applies these widths and saves them after a resize.
 
-use ox_core::settings::{Column, ColumnWidths};
+use std::cell::Cell;
+
+use ox_core::settings::{Column, ColumnWidths, GitColumnStyle};
 
 use crate::folder_view::sorting::SortColumn;
 
@@ -60,20 +62,64 @@ const fn edge_gutter(column: SortColumn) -> u32 {
     }
 }
 
+thread_local! {
+    /// What the Git status column shows, as Settings has it: its cells
+    /// and its default width follow it.
+    static GIT_COLUMN_STYLE: Cell<GitColumnStyle> = const { Cell::new(GitColumnStyle::Both) };
+}
+
+/// Follows Settings' "Show the Git status column as": the Git status
+/// column's cells and default width are then that style's.
+pub(crate) fn follow_git_column_style(style: GitColumnStyle) {
+    GIT_COLUMN_STYLE.set(style);
+}
+
+/// What the Git status column shows.
+pub(crate) fn git_column_style() -> GitColumnStyle {
+    GIT_COLUMN_STYLE.get()
+}
+
+/// The Git status column's default width before it had styles. Releases
+/// before them saved it with every other column's width after any resize,
+/// so a saved 100 is no width the user chose.
+const EARLIER_GIT_STATUS_WIDTH: u32 = 100;
+
+/// GTK's fixed width for a Git status column nobody resized, in `style`,
+/// at text drawn `scale` times its 100% size. Settings save no width for
+/// a column at its style's default, so it takes another style's default
+/// when the style changes.
+pub(crate) fn git_status_default_fixed_width(style: GitColumnStyle, scale: f64) -> i32 {
+    let column = SortColumn::GitStatus;
+    fixed_width(
+        column,
+        Some(scaled_default(column, git_status_width(style), scale)),
+    )
+}
+
+/// Width of the Git status column nobody resized, in `style`: room for
+/// the longest name, "Conflicted", for its icon, or for both.
+const fn git_status_width(style: GitColumnStyle) -> u32 {
+    match style {
+        GitColumnStyle::Text => 112,
+        GitColumnStyle::Icon => 70,
+        GitColumnStyle::Both => 132,
+    }
+}
+
 /// Width of a column nobody resized (`columnDefaults` in app.js). Name has
 /// none: it takes the remaining space. Date modified shows the time too,
 /// so it starts wider than the web app's 152 pixels, enough for
 /// `12/31/2026 11:59 PM` at 125% text size. Size keeps the web app's 90
 /// pixels here, but the view widens it to [`size_minimum`], measured in the
 /// list's font, which is wider for a size such as `6,291,456 KB`.
-const fn default_width(column: SortColumn) -> Option<u32> {
+fn default_width(column: SortColumn) -> Option<u32> {
     match column {
         SortColumn::Name => None,
         SortColumn::Modified | SortColumn::Created | SortColumn::Deleted => Some(176),
         SortColumn::FolderPath | SortColumn::OriginalLocation => Some(330),
         SortColumn::Type => Some(135),
         SortColumn::Size | SortColumn::Extension => Some(90),
-        SortColumn::GitStatus => Some(100),
+        SortColumn::GitStatus => Some(git_status_width(GIT_COLUMN_STYLE.get())),
         SortColumn::Owner | SortColumn::Permissions | SortColumn::Tags => Some(110),
     }
 }
@@ -102,12 +148,15 @@ pub(crate) fn scaled_default_width(column: SortColumn, scale: f64) -> Option<u32
     if column == SortColumn::Size {
         return Some(width);
     }
+    Some(scaled_default(column, width, scale))
+}
+
+/// `width`, `column`'s default, at text drawn `scale` times its 100% size.
+fn scaled_default(column: SortColumn, width: u32, scale: f64) -> u32 {
     let growth = (scale * 100.0 / default_fits_percent(column)).max(1.0);
     let limits = width_limits(column);
     let scaled = (f64::from(width) * growth).round();
-    Some(fitted_pixels(
-        scaled.clamp(f64::from(*limits.start()), f64::from(*limits.end())),
-    ))
+    fitted_pixels(scaled.clamp(f64::from(*limits.start()), f64::from(*limits.end())))
 }
 
 /// The width `column` starts with: the saved width within the Python
@@ -117,12 +166,15 @@ pub(crate) fn start_width(column: SortColumn, saved: Option<&ColumnWidths>) -> O
 }
 
 /// [`start_width`] with text drawn `scale` times its 100% size: a column
-/// without a saved width starts at [`scaled_default_width`]. A saved width
-/// is a width at 100% and grows with the text, as Windows' scaling grows
-/// a column with the rest of the layout.
+/// without a saved width starts at [`scaled_default_width`], as does a Git
+/// status column saved at [`EARLIER_GIT_STATUS_WIDTH`]. A saved width is
+/// a width at 100% and grows with the text, as Windows' scaling grows a
+/// column with the rest of the layout.
 pub(crate) fn start_width_at(column: SortColumn, saved: Option<&ColumnWidths>, scale: f64) -> Option<u32> {
     let limits = settings_column(column).width_range();
-    let saved = saved.and_then(|widths| widths.get(settings_column(column)));
+    let saved = saved
+        .and_then(|widths| widths.get(settings_column(column)))
+        .filter(|width| column != SortColumn::GitStatus || *width != EARLIER_GIT_STATUS_WIDTH);
     let Some(saved) = saved else {
         return scaled_default_width(column, scale).map(|width| width.clamp(*limits.start(), *limits.end()));
     };

@@ -17,7 +17,9 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, ViewOptions};
+use ox_core::settings::{
+    CopyVerify, EmptySpaceDoubleClick, GitColumnStyle, GitStatusDisplay, PreferencesUpdate, ViewOptions,
+};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
@@ -351,14 +353,62 @@ const COMPACT_DENSITY: RowText = RowText {
 };
 
 const GIT_STATUS: RowText = RowText {
-    title: "Show Git status and branch in repositories",
-    description: "In a folder of a Git repository on this computer, the Details view adds a Git \
-                  status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or \
-                  Ignored) and the status bar shows the branch; click the branch to copy its name. \
-                  Uses the installed git program. Off, as in Windows, git never runs.",
+    title: "Show Git status in repositories",
+    description: "Shows what Git says of changed items in a folder of a Git repository on this \
+                  computer: in a column of the Details view, as badges on their icons in every view, \
+                  or both. The status bar shows the branch; click it to copy its name. Off, as in \
+                  Windows, never runs git.",
     keywords: "git repository branch status modified untracked staged ignored conflict commit \
-               version control developer column",
+               version control developer column badge badges emblem overlay icon off",
 };
+
+/// The translators' context of [`GIT_STATUS_DISPLAYS`]' short labels.
+const GIT_STATUS_SHOWN: &str = "Git status shown in";
+
+/// Where Git status shows, the column first as default.
+const GIT_STATUS_DISPLAYS: [Choice<GitStatusDisplay>; 4] = [
+    Choice {
+        value: GitStatusDisplay::Off,
+        label: crate::i18n::message_in("Git status shown in", "Off"),
+    },
+    Choice {
+        value: GitStatusDisplay::Column,
+        label: crate::i18n::message_in("Git status shown in", "Column (default)"),
+    },
+    Choice {
+        value: GitStatusDisplay::Badges,
+        label: crate::i18n::message_in("Git status shown in", "Badges"),
+    },
+    Choice {
+        value: GitStatusDisplay::Both,
+        label: crate::i18n::message_in("Git status shown in", "Both"),
+    },
+];
+
+const GIT_COLUMN_STYLE: RowText = RowText {
+    title: "Show the Git status column as",
+    description: "Text, an icon, or both. With an icon, hover it for the status's name.",
+    keywords: "git status column icon text both style symbol word",
+};
+
+/// The translators' context of [`GIT_COLUMN_STYLES`]' short labels.
+const GIT_COLUMN_SHOWS: &str = "Git status column shows";
+
+/// What the Git status column shows.
+const GIT_COLUMN_STYLES: [Choice<GitColumnStyle>; 3] = [
+    Choice {
+        value: GitColumnStyle::Text,
+        label: crate::i18n::message_in("Git status column shows", "Text"),
+    },
+    Choice {
+        value: GitColumnStyle::Icon,
+        label: crate::i18n::message_in("Git status column shows", "Icon"),
+    },
+    Choice {
+        value: GitColumnStyle::Both,
+        label: crate::i18n::message_in("Git status column shows", "Icon and text (default)"),
+    },
+];
 
 const ITEM_COUNTS: RowText = RowText {
     title: "Show the number of items in folders",
@@ -585,20 +635,50 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     pane_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&pane_menu);
-    // On by default, the owner's choice; off, as Windows, which has no Git.
-    let git_status = SettingRow::new(GIT_STATUS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.show_git_status,
-        write: |on| PreferencesUpdate {
-            show_git_status: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    git_status.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&git_status);
+    add_git_status_rows(page, &group);
     add_folder_size_rows(page, &group);
     group
 }
+
+/// Where Git status shows, the column by default, the owner's choice; off,
+/// as Windows, which has no Git. Under it, indented, what the column shows,
+/// which only a shown column offers.
+fn add_git_status_rows(page: &SettingsPage, group: &SettingsGroup) {
+    let display = SettingRow::new(GIT_STATUS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.show_git_status,
+        write: |choice| PreferencesUpdate {
+            show_git_status: Some(choice),
+            ..PreferencesUpdate::default()
+        },
+    };
+    display.add_control(
+        &page.preference_choice_in(GIT_STATUS_SHOWN, &GIT_STATUS_DISPLAYS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&display);
+    let style = SettingRow::new(GIT_COLUMN_STYLE);
+    style.add_css_class(SUB_SETTING_CLASS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.git_column_style,
+        write: |style| PreferencesUpdate {
+            git_column_style: Some(style),
+            ..PreferencesUpdate::default()
+        },
+    };
+    let choice = page.preference_choice_in(GIT_COLUMN_SHOWS, &GIT_COLUMN_STYLES, binding);
+    page.follow_preferences(glib::clone!(
+        #[weak]
+        choice,
+        move |preferences| choice.set_sensitive(preferences.show_git_status.shows_column())
+    ));
+    style.add_control(&choice, ControlName::RowTitle);
+    group.add_row(&style);
+}
+
+/// The CSS class of a row that only matters with the row above it, which
+/// it stands in under (settings.css).
+const SUB_SETTING_CLASS: &str = "sub-setting";
 
 /// What Replace does with the file it replaces in a copy, move, paste,
 /// drag or Recycle Bin restore. On by default, the owner's choice; off,
@@ -905,4 +985,29 @@ pub(super) fn build_folder_sizes() -> SettingsSection {
         sizes.append_text(&parts::paragraph(ox_core::i18n::gettext_static(paragraph)));
     }
     sizes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Git rows' labels are translated in the context their drop-downs
+    /// look them up in: the message template has each label under it.
+    #[test]
+    fn the_git_labels_are_in_the_template_under_their_context() {
+        let template = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../po/openxplorer.pot");
+        let template = std::fs::read_to_string(template).expect("the message template");
+        let labels = GIT_STATUS_DISPLAYS
+            .iter()
+            .map(|choice| (GIT_STATUS_SHOWN, choice.label))
+            .chain(
+                GIT_COLUMN_STYLES
+                    .iter()
+                    .map(|choice| (GIT_COLUMN_SHOWS, choice.label)),
+            );
+        for (context, label) in labels {
+            let entry = format!("msgctxt \"{context}\"\nmsgid \"{label}\"\n");
+            assert!(template.contains(&entry), "{label} under {context}");
+        }
+    }
 }

@@ -358,6 +358,132 @@ impl EmptySpaceDoubleClick {
     }
 }
 
+/// Where a folder of a Git repository shows what Git says of its items
+/// (`preferences.showGitStatus`); the status bar shows the branch with
+/// any of them but [`GitStatusDisplay::Off`]. Windows 11 File Explorer
+/// shows no Git status.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GitStatusDisplay {
+    /// Nowhere, and `git` never runs, as in Windows.
+    Off,
+    /// The Details view's Git status column (default).
+    #[default]
+    Column,
+    /// A badge on each changed item's icon, in every view.
+    Badges,
+    /// The column and the badges.
+    Both,
+}
+
+impl GitStatusDisplay {
+    /// Every choice, in display order.
+    pub const ALL: [GitStatusDisplay; 4] = [
+        GitStatusDisplay::Off,
+        GitStatusDisplay::Column,
+        GitStatusDisplay::Badges,
+        GitStatusDisplay::Both,
+    ];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            GitStatusDisplay::Off => "off",
+            GitStatusDisplay::Column => "column",
+            GitStatusDisplay::Badges => "badges",
+            GitStatusDisplay::Both => "both",
+        }
+    }
+
+    /// The choice stored as `value`: one of the keys, or the on/off switch
+    /// earlier releases stored, on as the column and off as off; `None`
+    /// for anything else.
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        match value {
+            serde_json::Value::Bool(true) => Some(GitStatusDisplay::Column),
+            serde_json::Value::Bool(false) => Some(GitStatusDisplay::Off),
+            serde_json::Value::String(key) => Self::ALL.into_iter().find(|choice| choice.as_str() == key),
+            _ => None,
+        }
+    }
+
+    /// Whether `git` runs and the status bar shows the branch.
+    pub const fn is_on(self) -> bool {
+        !matches!(self, GitStatusDisplay::Off)
+    }
+
+    /// Whether the Details view shows the Git status column.
+    pub const fn shows_column(self) -> bool {
+        matches!(self, GitStatusDisplay::Column | GitStatusDisplay::Both)
+    }
+
+    /// Whether changed items carry a badge on their icon.
+    pub const fn shows_badges(self) -> bool {
+        matches!(self, GitStatusDisplay::Badges | GitStatusDisplay::Both)
+    }
+
+    /// True for the column, the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_column(&self) -> bool {
+        *self == GitStatusDisplay::Column
+    }
+}
+
+/// What the Git status column shows of a changed item
+/// (`preferences.gitColumnStyle`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GitColumnStyle {
+    /// The status's name, such as "Modified".
+    Text,
+    /// Its icon, with the name in its tooltip.
+    Icon,
+    /// The icon, then the name (default).
+    #[default]
+    Both,
+}
+
+impl GitColumnStyle {
+    /// Every choice, in display order.
+    pub const ALL: [GitColumnStyle; 3] = [GitColumnStyle::Text, GitColumnStyle::Icon, GitColumnStyle::Both];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            GitColumnStyle::Text => "text",
+            GitColumnStyle::Icon => "icon",
+            GitColumnStyle::Both => "both",
+        }
+    }
+
+    /// The choice stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == key)
+    }
+
+    /// Whether the column shows the icon.
+    pub const fn shows_icon(self) -> bool {
+        matches!(self, GitColumnStyle::Icon | GitColumnStyle::Both)
+    }
+
+    /// Whether the column shows the status's name.
+    pub const fn shows_text(self) -> bool {
+        matches!(self, GitColumnStyle::Text | GitColumnStyle::Both)
+    }
+
+    /// True for the icon and text, the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_both(&self) -> bool {
+        *self == GitColumnStyle::Both
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
@@ -387,6 +513,41 @@ mod tests {
             assert_eq!(stored(choice), json!(choice.as_str()));
             assert_eq!(EmptySpaceDoubleClick::from_key(choice.as_str()), Some(choice));
         }
+        for choice in GitStatusDisplay::ALL {
+            assert_eq!(stored(choice), json!(choice.as_str()));
+            assert_eq!(GitStatusDisplay::from_json(&stored(choice)), Some(choice));
+        }
+        for style in GitColumnStyle::ALL {
+            assert_eq!(stored(style), json!(style.as_str()));
+            assert_eq!(GitColumnStyle::from_key(style.as_str()), Some(style));
+        }
+    }
+
+    /// The on/off switch earlier releases stored as `showGitStatus` reads
+    /// as the choice that replaced it: on as the column, off as off.
+    #[test]
+    fn the_earlier_git_status_switch_reads_as_its_choice() {
+        assert_eq!(
+            GitStatusDisplay::from_json(&json!(true)),
+            Some(GitStatusDisplay::Column)
+        );
+        assert_eq!(
+            GitStatusDisplay::from_json(&json!(false)),
+            Some(GitStatusDisplay::Off)
+        );
+        assert_eq!(GitStatusDisplay::from_json(&json!("Column")), None);
+        assert_eq!(GitStatusDisplay::from_json(&json!(1)), None);
+        let shown = GitStatusDisplay::ALL
+            .map(|choice| (choice.is_on(), choice.shows_column(), choice.shows_badges()));
+        assert_eq!(
+            shown,
+            [
+                (false, false, false),
+                (true, true, false),
+                (true, false, true),
+                (true, true, true)
+            ]
+        );
     }
 
     /// parity: SET-016

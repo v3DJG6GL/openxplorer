@@ -4526,6 +4526,16 @@ msgid "Also copy paths as text"
 msgstr "Copia anche i percorsi come testo"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Badges"
+msgstr "Badge"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Both"
+msgstr "Entrambi"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
 msgstr "Controlla ogni file copiato prima che assuma il proprio nome. Rapido ne confronta dimensione e data con quelle dell'originale; Completo lo rilegge dalla destinazione e confronta ogni byte. Una copia che non corrisponde non viene mantenuta ed è possibile riprovare. Disattivato, come in Windows."
 
@@ -4536,6 +4546,11 @@ msgstr "Appunti"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
 msgstr "Tag colorati"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Column (default)"
+msgstr "Colonna (predefinito)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
@@ -4623,8 +4638,14 @@ msgid "How sizes are counted"
 msgstr "Modalità di calcolo delle dimensioni"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
-msgstr "In una cartella di un repository Git su questo computer, la visualizzazione Dettagli aggiunge una colonna Stato Git (Modificato, Aggiunto, Non tracciato, Eliminato, Rinominato, In conflitto o Ignorato) e la barra di stato mostra il ramo; fai clic sul ramo per copiarne il nome. Usa il programma git installato. Disattivato, come in Windows: git non viene mai eseguito."
+msgctxt "Git status column shows"
+msgid "Icon"
+msgstr "Icona"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Icon and text (default)"
+msgstr "Icona e testo (predefinito)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
@@ -4653,6 +4674,11 @@ msgstr "Contrassegna con un lucchetto gli elementi che non puoi modificare"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
 msgstr "I nomi digitati possono contenere : * ? \" < > |, come consentito da Linux, sia nella ridenominazione sul posto sia nella finestra di dialogo Rinomina e in Proprietà. Un nome di questo tipo non può essere copiato così com'è in una condivisione Windows o in un'unità USB. Disattivato: questi caratteri vengono rifiutati come in Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Off"
+msgstr "Disattivato"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
@@ -4751,8 +4777,8 @@ msgid "Show Analyze disk usage in menus"
 msgstr "Mostra Analizza utilizzo disco nei menu"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Show Git status and branch in repositories"
-msgstr "Mostra stato e ramo Git nei repository"
+msgid "Show Git status in repositories"
+msgstr "Mostra stato Git nei repository"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
@@ -4767,6 +4793,10 @@ msgid "Show previews"
 msgstr "Mostra anteprime"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the Git status column as"
+msgstr "Mostra la colonna Stato Git come"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "Mostra il numero di elementi nelle cartelle"
 
@@ -4779,12 +4809,25 @@ msgid "Show “Today” and “Yesterday” with the time; off, every date is sh
 msgstr "Mostra “Oggi” e “Ieri” con l'ora; se disattivato, ogni data viene mostrata per intero."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git."
+msgstr "Mostra ciò che Git segnala degli elementi modificati in una cartella di un repository Git su questo computer: in una colonna della visualizzazione Dettagli, come badge sulle loro icone in ogni visualizzazione, o entrambi. La barra di stato mostra il ramo; fai clic su di esso per copiarne il nome. Disattivato, come in Windows: git non viene mai eseguito."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Skip very large files"
 msgstr "Ignora i file molto grandi"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Spazio mostra l'elemento con lo stato attivo sopra la finestra: immagini, video, testo, codice, tabelle, tipi di carattere, PDF e archivi. Spazio o Esc lo chiudono, i tasti di direzione passano all'elemento successivo. Disattivato: Spazio seleziona soltanto, come in Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Text"
+msgstr "Testo"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Text, an icon, or both. With an icon, hover it for the status's name."
+msgstr "Testo, un'icona o entrambi. Con un'icona, passaci sopra il puntatore per vedere il nome dello stato."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
@@ -4867,8 +4910,12 @@ msgid "folder options file explorer options folder and search options open each 
 msgstr "opzioni cartella opzioni esplora file opzioni cartelle e ricerca apri ogni cartella in una finestra diversa clic singolo doppio clic mostra file usati di recente cartelle usate di frequente barra di stato descrizione popup suggerimenti descrizioni comandi gestori anteprima riquadro di anteprima mostra sempre icone mai anteprime caselle di controllo digitazione visualizzazione elenco casella di ricerca cerca sempre nomi e contenuto dei file cancella cronologia esplora file applica a cartelle reimposta cartelle ripristina impostazioni predefinite"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
-msgstr "git repository ramo branch stato modificato non tracciato in stage ignorato conflitto commit controllo versione sviluppatore colonna"
+msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column badge badges emblem overlay icon off"
+msgstr "git repository ramo branch stato modificato non tracciato in stage ignorato conflitto commit controllo versione sviluppatore colonna badge emblema sovrapposizione icona disattivato"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "git status column icon text both style symbol word"
+msgstr "git stato colonna icona testo entrambi stile simbolo parola"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"

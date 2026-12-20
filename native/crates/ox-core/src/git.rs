@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The Git status of a folder's items and the branch of its repository,
-//! for the Details view's "Git status" column and the status bar's branch
-//! (Settings › Files & folders › "Show Git status and branch in
-//! repositories"). Windows 11 File Explorer has neither, so Pure Windows
-//! mode turns the setting off.
+//! for the Details view's "Git status" column, the badges on items' icons
+//! and the status bar's branch (Settings › Files & folders › "Show Git
+//! status in repositories"). Windows 11 File Explorer has none of them, so
+//! Pure Windows mode turns the setting off.
 //!
 //! No Git library is linked: the installed `git` program answers, once
 //! per folder, with

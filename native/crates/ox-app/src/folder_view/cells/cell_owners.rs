@@ -401,19 +401,28 @@ impl CellOwners {
         if self.file_icons.replace(generation) == generation {
             return;
         }
-        let showing: Vec<(gtk::Widget, FileItem)> = self
-            .owners
-            .borrow()
-            .iter()
-            .filter_map(CellOwner::bound_cell)
-            .collect();
         let previews = self.previews();
-        for (cell, item) in showing {
-            if let Some(cell) = cell.downcast_ref::<FileCell>() {
-                cell.show_art(&item);
-                cell.look_up_picture(&item, previews);
-            }
+        for (cell, item) in self.shown_file_cells() {
+            cell.show_art(&item);
+            cell.look_up_picture(&item, previews);
         }
+    }
+
+    /// Draws the art and emblems of every item cell on screen again, as
+    /// what Git says of their items changed.
+    pub(crate) fn show_emblems_again(&self) {
+        for (cell, item) in self.shown_file_cells() {
+            cell.show_art(&item);
+        }
+    }
+
+    /// Every item cell on screen, with the item it shows.
+    fn shown_file_cells(&self) -> Vec<(FileCell, FileItem)> {
+        let owners = self.owners.borrow();
+        let showing = owners.iter().filter_map(CellOwner::bound_cell);
+        showing
+            .filter_map(|(cell, item)| Some((cell.downcast::<FileCell>().ok()?, item)))
+            .collect()
     }
 
     /// Looks up the custom icon of the item at `uri` again in every cell

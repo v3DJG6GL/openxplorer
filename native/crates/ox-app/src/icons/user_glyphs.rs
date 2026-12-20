@@ -104,6 +104,13 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::CircleSmallFilled => glyph(0xE915, "RadioBullet"),
         Icon::ClipboardPaste => glyph(0xE77F, "Paste"),
         Icon::Branch => WindowsSource::None("Windows 11 File Explorer shows no Git branch"),
+        Icon::CircleEditFilled
+        | Icon::AddCircleFilled
+        | Icon::ArrowCircleRightFilled
+        | Icon::SubtractCircleFilled
+        | Icon::QuestionCircle
+        | Icon::Prohibited
+        | Icon::WarningFilled => WindowsSource::None("Windows 11 File Explorer shows no Git status"),
         Icon::Clock => glyph(0xE917, "Clock"),
         Icon::Cloud => glyph(0xE753, "Cloud"),
         Icon::Copy => glyph(0xE8C8, "Copy"),

@@ -4690,6 +4690,16 @@ msgid "Also copy paths as text"
 msgstr "同时以文本形式复制路径"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Badges"
+msgstr "徽章"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Both"
+msgstr "两者"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
 msgstr "在每个复制的文件采用其名称之前先进行检查。“快速”会比较其大小和日期与原文件是否相同；“完整”会从目标位置读回文件并逐字节比较。不匹配的副本不会被保留，你可以重试。关闭时与 Windows 相同。"
 
@@ -4700,6 +4710,11 @@ msgstr "剪贴板"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
 msgstr "颜色标记"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Column (default)"
+msgstr "列（默认）"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
@@ -4791,8 +4806,14 @@ msgid "How sizes are counted"
 msgstr "大小如何计算"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
-msgstr "在此电脑上 Git 仓库的文件夹中，“详细信息”视图会添加“Git 状态”列（已修改、已添加、未跟踪、已删除、已重命名、冲突或已忽略），状态栏会显示分支；点击分支即可复制其名称。使用已安装的 git 程序。关闭时，与 Windows 相同，绝不运行 git。"
+msgctxt "Git status column shows"
+msgid "Icon"
+msgstr "图标"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Icon and text (default)"
+msgstr "图标和文本（默认）"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
@@ -4821,6 +4842,11 @@ msgstr "用锁图标标记你无法更改的项目"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
 msgstr "在就地重命名、“重命名”对话框以及“属性”中，你输入的名称都可以包含 Linux 允许的 : * ? \" < > | 字符。此类名称无法直接复制到 Windows 共享或 U 盘。关闭时，会像 Windows 一样拒绝这些字符。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Off"
+msgstr "关闭"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
@@ -4927,8 +4953,8 @@ msgid "Show Analyze disk usage in menus"
 msgstr "在菜单中显示“分析磁盘使用情况”"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Show Git status and branch in repositories"
-msgstr "在仓库中显示 Git 状态和分支"
+msgid "Show Git status in repositories"
+msgstr "在仓库中显示 Git 状态"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
@@ -4943,6 +4969,10 @@ msgid "Show previews"
 msgstr "显示预览"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the Git status column as"
+msgstr "“Git 状态”列显示为"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "显示文件夹中的项目数"
 
@@ -4955,12 +4985,25 @@ msgid "Show “Today” and “Yesterday” with the time; off, every date is sh
 msgstr "显示“今天”和“昨天”并附带时间；关闭后，所有日期都完整显示。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git."
+msgstr "在此电脑上 Git 仓库的文件夹中，显示 Git 对已更改项目的报告：显示在“详细信息”视图的列中，或在所有视图中以徽章形式显示在其图标上，或两者兼有。状态栏会显示分支；点击分支即可复制其名称。关闭时，与 Windows 相同，绝不运行 git。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Skip very large files"
 msgstr "跳过超大文件"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "按空格键在窗口上方预览拥有焦点的项目：图片、视频、文本、代码、表格、字体、PDF 和压缩包。按空格键或 Esc 关闭，按方向键切换到下一项。关闭：与 Windows 相同，空格键仅用于选择。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status column shows"
+msgid "Text"
+msgstr "文本"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Text, an icon, or both. With an icon, hover it for the status's name."
+msgstr "文本、图标或两者。使用图标时，将指针悬停在图标上即可查看状态名称。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
@@ -5043,8 +5086,12 @@ msgid "folder options file explorer options folder and search options open each 
 msgstr "文件夹选项 文件资源管理器选项 在不同窗口中打开每个文件夹 单击 双击 显示最近使用的文件 常用文件夹 状态栏 弹出描述 提示 预览处理程序 预览窗格 始终显示图标 从不显示缩略图 复选框 在列表视图中输入 搜索框 始终搜索文件名和内容 清除历史记录 应用到文件夹 重置文件夹 还原默认值 folder options file explorer options folder and search options open each folder in its own window single-click double-click show recently used files frequently used folders status bar pop-up description infotips tooltips preview handlers preview pane always show icons never thumbnails check boxes when typing into list view search box always search file names and contents clear file explorer history apply to folders reset folders restore defaults"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column"
-msgstr "git 仓库 分支 状态 已修改 未跟踪 已暂存 已忽略 冲突 提交 版本控制 开发者 列 git repository branch status modified untracked staged ignored conflict commit version control developer column"
+msgid "git repository branch status modified untracked staged ignored conflict commit version control developer column badge badges emblem overlay icon off"
+msgstr "git 仓库 分支 状态 已修改 未跟踪 已暂存 已忽略 冲突 提交 版本控制 开发者 列 git repository branch status modified untracked staged ignored conflict commit version control developer column 徽章 标记 叠加 图标 关闭 badge badges emblem overlay icon off"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "git status column icon text both style symbol word"
+msgstr "git 状态 列 图标 文本 两者 样式 符号 文字 git status column icon text both style symbol word"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"

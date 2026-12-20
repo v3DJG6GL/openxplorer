@@ -49,6 +49,7 @@ _FUNCTION = r'(?<![.\w])'
 # The calls whose literal arguments are messages: (context, id, plural).
 CALLS = (
     (re.compile(_FUNCTION + r'message_id\(\s*' + _STRING, re.DOTALL), None, 1, None),
+    (re.compile(_FUNCTION + r'message_in\(\s*' + _STRING + _GAP + _STRING, re.DOTALL), 1, 2, None),
     (re.compile(_FUNCTION + r'format_message\(\s*' + _STRING, re.DOTALL), None, 1, None),
     (re.compile(_FUNCTION + r'gettext(?:_static)?\(\s*' + _STRING, re.DOTALL), None, 1, None),
     (re.compile(_FUNCTION + r'pgettext(?:_static|_if_translated)?\(\s*' + _STRING + _GAP + _STRING, re.DOTALL), 1, 2, None),

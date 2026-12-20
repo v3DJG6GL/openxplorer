@@ -789,6 +789,46 @@ fn appearance_offers_the_python_choices() {
     );
 }
 
+/// "Show Git status in repositories" offers Off, Column, Badges and Both,
+/// the column by default, and saves the choice. Under it, indented, "Show
+/// the Git status column as" offers Text, Icon, and Icon and text, the
+/// last by default; it can be changed only while the column shows.
+///
+/// parity: VIEW-065
+#[gtk::test]
+fn the_git_status_rows_offer_their_choices_and_the_style_needs_the_column() {
+    let settings = SettingsTest::open();
+    let display_row = settings.row("Show Git status in repositories");
+    let style_row = settings.row("Show the Git status column as");
+    let display = choices_of(&display_row);
+    let style = choices_of(&style_row);
+    assert_eq!(display.options(), ["Off", "Column (default)", "Badges", "Both"]);
+    assert_eq!(style.options(), ["Text", "Icon", "Icon and text (default)"]);
+    assert_eq!(display.chosen_label(), "Column (default)");
+    assert_eq!(style.chosen_label(), "Icon and text (default)");
+    assert!(style_row.has_css_class("sub-setting") && !display_row.has_css_class("sub-setting"));
+    let style_control = style_row.controls().into_iter().next().expect("the drop-down");
+    assert!(style_control.is_sensitive());
+
+    for (label, column_shown) in [
+        ("Badges", false),
+        ("Off", false),
+        ("Both", true),
+        ("Column (default)", true),
+    ] {
+        display.choose_labelled(label);
+        wait_until(&format!("{label} to be saved"), || {
+            settings.saved_preferences().show_git_status.shows_column() == column_shown
+                && display.chosen_label() == label
+        });
+        assert_eq!(style_control.is_sensitive(), column_shown, "{label}");
+    }
+    style.choose_labelled("Icon");
+    wait_until("the style to be saved", || {
+        settings.saved_preferences().git_column_style == ox_core::settings::GitColumnStyle::Icon
+    });
+}
+
 /// parity: SET-019, VIEW-045
 #[gtk::test]
 fn the_text_size_row_draws_and_saves_the_chosen_size() {

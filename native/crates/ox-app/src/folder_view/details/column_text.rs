@@ -119,7 +119,8 @@ pub(crate) fn shown_cell_text(
 
 /// The tooltip of `column`'s cell for `item` in place of the row's
 /// (`renderRows` in app.js): a search result's full path in Folder path,
-/// how a measured folder size was counted in Size, else none.
+/// how a measured folder size was counted in Size, the Git status's
+/// name in Git status, else none.
 pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
     match column {
         SortColumn::FolderPath => |item| {
@@ -132,6 +133,8 @@ pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
             )
         },
         SortColumn::Size => |item| item.folder_size().map(|measured| measured.cell_tooltip()),
+        // A status shown as its icon alone is named here.
+        SortColumn::GitStatus => |item| item.git_status().map(|status| git_status_text(status).to_owned()),
         SortColumn::OriginalLocation => |item| {
             item.entry()
                 .trash_orig_path

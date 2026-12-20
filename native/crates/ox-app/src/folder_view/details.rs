@@ -48,7 +48,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::format::DateStyle;
 use ox_core::git::GitStatus;
-use ox_core::settings::{ColumnWidth, ColumnWidths};
+use ox_core::settings::{ColumnWidth, ColumnWidths, GitColumnStyle};
 
 pub(crate) use column_choice::{chosen_from_keys, without_leading_name, FOLLOWING_NAME};
 pub(crate) use column_text::shown_cell_text;
@@ -62,6 +62,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::model::{self, FolderModel};
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
 use crate::folder_view::tree::FolderTree;
+use crate::icons::Icon;
 use crate::window::widget_tree::toggle_class;
 
 /// Icon edge in details rows: 16 pixels, as Windows 11 File Explorer's
@@ -116,37 +117,17 @@ fn text_factory(
             // `.file-row .size-cell{text-align:right}`
             label.set_xalign(1.0);
         }
-        let list_item = cells::as_list_item(object);
-        list_item.set_child(Some(&label));
-        setup_owners.register_mapped(&label, list_item, Some(Rc::clone(&positions)));
-        cells::show_row_tooltip(
-            &label,
-            &setup_owners,
-            column_text::cell_tooltip(column),
-            cells::TooltipCell::Column,
-        );
+        set_up_cell(&label, column, object, &setup_owners, &positions);
     });
     let bind_owners = Rc::clone(owners);
     let dates = Rc::clone(dates);
     factory.connect_bind(move |_, object| {
         let list_item = cells::as_list_item(object);
         let label = list_item.child().and_downcast::<gtk::Inscription>();
-        let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
         if let Some(label) = label.as_ref() {
             label.set_visible(true);
-            if is_heading {
-                // A heading's row: the line goes on across the column.
+            if bind_row_kind(list_item, label) {
                 label.set_text(None);
-                CellOwners::unstyle_cell(label);
-                list_item.set_selectable(false);
-                list_item.set_activatable(false);
-            } else {
-                list_item.set_selectable(true);
-                list_item.set_activatable(true);
-            }
-            toggle_class(label, HEADING_RULE_CLASS, is_heading);
-            if column == SortColumn::GitStatus {
-                show_git_status_class(label, None);
             }
         }
         if let (Some(item), Some(label)) = (cells::bound_item(list_item), label) {
@@ -157,9 +138,6 @@ fn text_factory(
                 bind_owners.counts_items(),
             )));
             bind_owners.style_cell(&label, &item);
-            if column == SortColumn::GitStatus {
-                show_git_status_class(&label, item.git_status());
-            }
             if column == SortColumn::Size {
                 column_text::request_item_count(&label, &item, &bind_owners);
             }
@@ -168,11 +146,139 @@ fn text_factory(
     factory
 }
 
-/// Marks a Git status cell with the class of `status` (`git-modified`
-/// and the like, coloured by folder-views.css), and no other.
-fn show_git_status_class(label: &impl IsA<gtk::Widget>, status: Option<GitStatus>) {
-    for other in GitStatus::ALL {
-        toggle_class(label, &format!("git-{}", other.key()), Some(other) == status);
+/// Puts `cell`, a cell of `column`, in the list item `object`, registered
+/// in `owners` so it follows its row, with the column's tooltip.
+fn set_up_cell(
+    cell: &impl IsA<gtk::Widget>,
+    column: SortColumn,
+    object: &glib::Object,
+    owners: &Rc<CellOwners>,
+    positions: &PositionMap,
+) {
+    let list_item = cells::as_list_item(object);
+    list_item.set_child(Some(cell));
+    owners.register_mapped(cell, list_item, Some(Rc::clone(positions)));
+    cells::show_row_tooltip(
+        cell,
+        owners,
+        column_text::cell_tooltip(column),
+        cells::TooltipCell::Column,
+    );
+}
+
+/// Readies `cell`, the child of `list_item`, for the row it shows now: a
+/// group heading's row neither selects nor activates, and its line goes
+/// on across the column; an item's row does both. True for a heading's.
+fn bind_row_kind(list_item: &gtk::ListItem, cell: &impl IsA<gtk::Widget>) -> bool {
+    let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
+    if is_heading {
+        CellOwners::unstyle_cell(cell);
+    }
+    list_item.set_selectable(!is_heading);
+    list_item.set_activatable(!is_heading);
+    toggle_class(cell, HEADING_RULE_CLASS, is_heading);
+    is_heading
+}
+
+/// The gap between the Git status column's icon and its text.
+const GIT_ICON_GAP: i32 = 6;
+
+/// The Git status column's cells: what Git says of the item as its
+/// icon, its name or both, in the style Settings has when a cell is
+/// bound ([`column_widths::git_column_style`]), in the status's colour,
+/// and blank for a clean item. The cell names the status to screen
+/// readers, and its tooltip names it too ([`column_text::cell_tooltip`]).
+fn git_status_factory(owners: &Rc<CellOwners>, positions: &PositionMap) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    let setup_owners = Rc::clone(owners);
+    let positions = Rc::clone(positions);
+    factory.connect_setup(move |_, object| {
+        set_up_cell(
+            &git_status_cell(),
+            SortColumn::GitStatus,
+            object,
+            &setup_owners,
+            &positions,
+        );
+    });
+    let bind_owners = Rc::clone(owners);
+    factory.connect_bind(move |_, object| {
+        let list_item = cells::as_list_item(object);
+        let Some(cell) = list_item.child().and_downcast::<gtk::Box>() else {
+            return;
+        };
+        let is_heading = bind_row_kind(list_item, &cell);
+        let status = cells::bound_item(list_item)
+            .filter(|_| !is_heading)
+            .and_then(|item| {
+                bind_owners.style_cell(&cell, &item);
+                item.git_status()
+            });
+        show_git_status_cell(&cell, status, column_widths::git_column_style());
+    });
+    factory
+}
+
+/// A Git status cell: the status's icon, then its name, in the muted
+/// colour of the other columns until a status colours them.
+fn git_status_cell() -> gtk::Box {
+    let cell = gtk::Box::builder()
+        .spacing(GIT_ICON_GAP)
+        .valign(gtk::Align::Center)
+        .accessible_role(gtk::AccessibleRole::Img)
+        .css_classes([GIT_STATUS_CELL_CLASS])
+        .build();
+    let icon = crate::icons::image(Icon::CircleEditFilled, ROW_ICON_SIZE);
+    icon.add_css_class("cell-dim");
+    cell.append(&icon);
+    cell.append(&cells::dim_cell_text());
+    cell
+}
+
+/// The CSS class of a Git status cell.
+pub(crate) const GIT_STATUS_CELL_CLASS: &str = "git-status-cell";
+
+/// Shows `status` in a Git status cell in `style`: its icon, its name or
+/// both, in its colour, and its name for screen readers; nothing for a
+/// clean item.
+fn show_git_status_cell(cell: &gtk::Box, status: Option<GitStatus>, style: GitColumnStyle) {
+    let icon = cell.first_child().and_downcast::<gtk::Image>();
+    let text = cell.last_child().and_downcast::<gtk::Inscription>();
+    let (Some(icon), Some(text)) = (icon, text) else {
+        return;
+    };
+    let name = status.map(column_text::git_status_text);
+    if let Some(status) = status {
+        crate::icons::set_icon(&icon, crate::icons::git_status_icon(status), ROW_ICON_SIZE);
+    }
+    icon.set_visible(status.is_some() && style.shows_icon());
+    text.set_visible(style.shows_text());
+    text.set_text(name.filter(|_| style.shows_text()));
+    text.set_hexpand(style.shows_text());
+    // An icon alone sits in the middle of its narrow column.
+    cell.set_halign(if style.shows_text() {
+        gtk::Align::Fill
+    } else {
+        gtk::Align::Center
+    });
+    crate::icons::show_git_status_class(&icon, status);
+    crate::icons::show_git_status_class(&text, status);
+    match name {
+        Some(name) => cell.update_property(&[gtk::accessible::Property::Label(name)]),
+        None => cell.reset_property(gtk::AccessibleProperty::Label),
+    }
+    // A clean item's cell shows nothing, so it is no image to hear.
+    cell.update_state(&[gtk::accessible::State::Hidden(status.is_none())]);
+}
+
+/// The width a Git status cell needs in `style` for a name `text_width`
+/// pixels wide: its icon, the gap and the name, or either alone.
+fn git_status_cell_width(style: GitColumnStyle, text_width: f64) -> f64 {
+    let icon = f64::from(ROW_ICON_SIZE);
+    match style {
+        GitColumnStyle::Text => text_width,
+        GitColumnStyle::Icon => icon,
+        GitColumnStyle::Both => icon + f64::from(GIT_ICON_GAP) + text_width,
     }
 }
 
@@ -202,6 +308,7 @@ impl CellContext {
     fn factory(&self, column: SortColumn) -> gtk::SignalListItemFactory {
         match column {
             SortColumn::Name => name_factory(&self.owners, &self.tree, &self.positions),
+            SortColumn::GitStatus => git_status_factory(&self.owners, &self.positions),
             _ => text_factory(column, &self.owners, &self.dates, &self.positions),
         }
     }
@@ -839,6 +946,34 @@ impl DetailsView {
         }
     }
 
+    /// Shows the Git status column's cells in the style Settings has now
+    /// ([`column_widths::follow_git_column_style`]), after `earlier`: the
+    /// column takes the new style's width while it has `earlier`'s
+    /// default, as nobody chose its width, and its cells are drawn again.
+    pub(crate) fn show_git_column_style(&self, earlier: GitColumnStyle) {
+        let column = SortColumn::GitStatus;
+        if let Some(view_column) = self.column(column) {
+            let scale = self.text_scale();
+            if view_column.fixed_width() == column_widths::git_status_default_fixed_width(earlier, scale) {
+                let style = column_widths::git_column_style();
+                view_column.set_fixed_width(column_widths::git_status_default_fixed_width(style, scale));
+                self.cancel_resize_report();
+            }
+        }
+        self.redraw_column(column);
+    }
+
+    /// The width a cell of `column` needs to show a text `text_width`
+    /// pixels wide whole: Name's room for the item check boxes besides,
+    /// and a Git status cell's icon in its style.
+    pub(crate) fn cell_fit_width(&self, column: SortColumn, text_width: f64) -> f64 {
+        match column {
+            SortColumn::Name => text_width + self.name_check_room(),
+            SortColumn::GitStatus => git_status_cell_width(column_widths::git_column_style(), text_width),
+            _ => text_width,
+        }
+    }
+
     /// Writes relative dates from the new day once the day has changed
     /// since they were written: "Today at …" becomes "Yesterday at …" at
     /// midnight without the folder being opened again (VIEW-022). On the
@@ -1182,13 +1317,19 @@ impl DetailsView {
 
     /// The widths the user set, in the form settings save them: as wide as
     /// at 100% text, whatever the text size now. Name counts only once it
-    /// has a width of its own.
+    /// has a width of its own, and Git status only while it is not at its
+    /// style's default, so it follows the style.
     pub(crate) fn widths_to_save(&self) -> Vec<ColumnWidth> {
         let listing = self.imp().listing.get();
         let scale = self.text_scale();
+        let git_default =
+            column_widths::git_status_default_fixed_width(column_widths::git_column_style(), scale);
         let saved = self
             .view_columns()
-            .filter(|(column, _)| saves_width(*column, listing));
+            .filter(|(column, _)| saves_width(*column, listing))
+            .filter(|(column, view_column)| {
+                *column != SortColumn::GitStatus || view_column.fixed_width() != git_default
+            });
         let widths = saved.filter_map(|(column, view_column)| {
             let pixels = (column_widths::saved_width(column, view_column.fixed_width())? / scale).round();
             let column = column_widths::settings_column(column);
@@ -1349,6 +1490,125 @@ mod tests {
     use super::*;
     use crate::test_support::harness::{wait_for, wait_until};
 
+    /// Each Git status shows as its own icon, its name or both, in its
+    /// colour, as the column's style says; the icon alone stands in the
+    /// middle of its column. A changed item's cell names its status to
+    /// screen readers and in its tooltip, and a clean item's is blank in
+    /// every style.
+    ///
+    /// parity: VIEW-065
+    #[gtk::test]
+    fn every_git_status_shows_its_icon_and_name_in_each_style() {
+        let cell = git_status_cell();
+        let icon = cell.first_child().and_downcast::<gtk::Image>().expect("the icon");
+        let text = cell
+            .last_child()
+            .and_downcast::<gtk::Inscription>()
+            .expect("the name");
+        let expected = [
+            (GitStatus::Modified, Icon::CircleEditFilled, "Modified"),
+            (GitStatus::Added, Icon::AddCircleFilled, "Added"),
+            (GitStatus::Renamed, Icon::ArrowCircleRightFilled, "Renamed"),
+            (GitStatus::Deleted, Icon::SubtractCircleFilled, "Deleted"),
+            (GitStatus::Untracked, Icon::QuestionCircle, "Untracked"),
+            (GitStatus::Ignored, Icon::Prohibited, "Ignored"),
+            (GitStatus::Conflicted, Icon::WarningFilled, "Conflicted"),
+        ];
+        assert_eq!(expected.len(), GitStatus::ALL.len());
+        for style in GitColumnStyle::ALL {
+            for (status, glyph, name) in expected {
+                show_git_status_cell(&cell, Some(status), style);
+                let class = format!("git-{}", status.key());
+                assert_eq!(icon.is_visible(), style.shows_icon(), "{style:?} {name}");
+                assert_eq!(icon.icon_name().as_deref(), Some(glyph.name()), "{name}");
+                assert!(icon.has_css_class(&class) && text.has_css_class(&class), "{name}");
+                let shown = text.text().filter(|_| text.is_visible());
+                assert_eq!(shown.as_deref(), style.shows_text().then_some(name), "{style:?}");
+                assert!(gtk::test_accessible_has_property(
+                    &cell,
+                    gtk::AccessibleProperty::Label
+                ));
+                assert!(gtk::test_accessible_has_role(&cell, gtk::AccessibleRole::Img));
+                let item = FileItem::new(crate::test_support::file_entry("notes.txt"));
+                item.set_git_status(Some(status));
+                let tooltip = column_text::cell_tooltip(SortColumn::GitStatus)(&item);
+                assert_eq!(tooltip.as_deref(), Some(name));
+            }
+            assert_eq!(
+                cell.halign(),
+                if style == GitColumnStyle::Icon {
+                    gtk::Align::Center
+                } else {
+                    gtk::Align::Fill
+                }
+            );
+            show_git_status_cell(&cell, None, style);
+            assert!(!icon.is_visible(), "a clean item shows no icon");
+            assert!(text.text().unwrap_or_default().is_empty(), "nor a name");
+            assert!(GitStatus::ALL
+                .iter()
+                .all(|status| !text.has_css_class(&format!("git-{}", status.key()))));
+            assert!(!gtk::test_accessible_has_property(
+                &cell,
+                gtk::AccessibleProperty::Label
+            ));
+        }
+        let clean = FileItem::new(crate::test_support::file_entry("README.md"));
+        assert_eq!(column_text::cell_tooltip(SortColumn::GitStatus)(&clean), None);
+    }
+
+    /// The Git status column starts as wide as its style needs, and takes
+    /// another style's width when the style changes while nobody chose
+    /// its width; a width the user chose stays. A saved width nobody
+    /// chose, any style's default or the 100 pixels of releases before
+    /// the styles, starts at the style's default too.
+    ///
+    /// parity: VIEW-065
+    #[gtk::test]
+    fn the_git_status_column_takes_its_styles_width() {
+        let view = new_details_view();
+        view.apply_column_widths(None);
+        let column = view.column(SortColumn::GitStatus).expect("the column");
+        let width = |pixels| column_widths::fixed_width(SortColumn::GitStatus, Some(pixels));
+        let follow = |earlier, style| {
+            column_widths::follow_git_column_style(style);
+            view.show_git_column_style(earlier);
+        };
+        let saves_git_width = || {
+            view.widths_to_save()
+                .iter()
+                .find(|saved| saved.column == ox_core::settings::Column::GitStatus)
+                .map(|saved| saved.pixels)
+        };
+        assert_eq!(column.fixed_width(), width(132));
+        assert_eq!(saves_git_width(), None, "the default is saved as no width");
+        follow(GitColumnStyle::Both, GitColumnStyle::Icon);
+        assert_eq!(column.fixed_width(), width(70));
+        follow(GitColumnStyle::Icon, GitColumnStyle::Text);
+        assert_eq!(column.fixed_width(), width(112));
+        column.set_fixed_width(width(132));
+        assert_eq!(saves_git_width(), Some(132.0), "another style's default, chosen");
+        follow(GitColumnStyle::Text, GitColumnStyle::Icon);
+        assert_eq!(column.fixed_width(), width(132), "a chosen width stays");
+        let saved = |pixels| {
+            ColumnWidths::from_values(&[ColumnWidth {
+                column: ox_core::settings::Column::GitStatus,
+                pixels,
+            }])
+        };
+        view.apply_column_widths(Some(&saved(100.0)));
+        assert_eq!(
+            column.fixed_width(),
+            width(70),
+            "the earlier releases' 100 is no choice"
+        );
+        for chosen in [70, 112, 150] {
+            view.apply_column_widths(Some(&saved(f64::from(chosen))));
+            assert_eq!(column.fixed_width(), width(chosen), "{chosen} saved stays");
+        }
+        follow(GitColumnStyle::Icon, GitColumnStyle::Both);
+    }
+
     /// A details view over an empty model, as a new window builds it.
     fn new_details_view() -> DetailsView {
         let model = FolderModel::new();
@@ -1430,7 +1690,8 @@ mod tests {
         );
     }
 
-    /// Folder path has a saved width of its own (`parentUri`).
+    /// Folder path has a saved width of its own (`parentUri`). Git status
+    /// at its style's default saves none, so it follows the style.
     ///
     /// parity: VIEW-028, VIEW-042
     #[gtk::test]
@@ -1474,10 +1735,6 @@ mod tests {
             ColumnWidth {
                 column: Column::Permissions,
                 pixels: 110.0,
-            },
-            ColumnWidth {
-                column: Column::GitStatus,
-                pixels: 100.0,
             },
             ColumnWidth {
                 column: Column::Tags,

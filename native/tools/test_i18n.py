@@ -73,6 +73,11 @@ class I18nTest(unittest.TestCase):
         self.assertEqual(catalogue.gettext('Terminal'), 'Terminal', 'fuzzy messages stay English')
 
 
+    def test_a_label_marked_with_its_context_is_extracted_with_it(self) -> None:
+        source = 'label: crate::i18n::message_in("Git status shown in", "Off"),'
+        self.assertEqual([(m.context, m.msgid) for m in i18n.messages_in(source, 'choices.rs')],
+                         [('Git status shown in', 'Off')])
+
     def test_the_zip_line_without_a_handler_is_one_whole_message(self) -> None:
         # The ZIP line for "the desktop choice" is a sentence of its own,
         # extracted from the sources whole, so a translation never gets an

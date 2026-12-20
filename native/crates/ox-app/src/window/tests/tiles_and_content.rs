@@ -16,7 +16,7 @@ use crate::window::session::Direction;
 use crate::window::WindowAction;
 
 /// Shows `view` in `test` and waits for its first item to be laid out.
-fn show(test: &TestWindow, view: FolderView) {
+pub(super) fn show(test: &TestWindow, view: FolderView) {
     test.activate("view", Some(view.as_str()));
     let pane = test.window.folder_pane();
     assert_eq!(pane.view(), view);
