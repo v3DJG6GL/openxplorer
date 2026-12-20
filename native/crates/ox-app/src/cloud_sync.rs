@@ -672,22 +672,33 @@ fn title_of(socket: &Path, client: &Client) -> String {
     })
 }
 
-/// `paths`, real paths, as the client at `socket` names them, under the
-/// folders it registered: `None` unless it syncs every one, each of which
-/// it can be given so named ([`sync::sendable`]), or there are none.
+/// The real path `path` as the client at `socket` names it, under the
+/// folder of its own that holds it, to be given to it: only an absolute
+/// path of plain names (no `..`, `.` or prefix, which the client would
+/// read as another item), that it syncs and can be given so named
+/// ([`sync::sendable`]).
+fn name_for(socket: &Path, path: &Path) -> Option<PathBuf> {
+    let plain = path.is_absolute()
+        && path.components().all(|component| {
+            matches!(
+                component,
+                std::path::Component::RootDir | std::path::Component::Normal(_)
+            )
+        });
+    if !plain || owner_of(path).as_deref() != Some(socket) {
+        return None;
+    }
+    named_by(socket, path).filter(|name| sync::sendable(name))
+}
+
+/// `paths`, real paths, as the client at `socket` names them
+/// ([`name_for`]): `None` unless every one can be given to it, or there
+/// are none.
 fn named_all(socket: &Path, paths: &[PathBuf]) -> Option<Vec<PathBuf>> {
     if paths.is_empty() {
         return None;
     }
-    paths
-        .iter()
-        .map(|path| {
-            (owner_of(path).as_deref() == Some(socket))
-                .then(|| named_by(socket, path))
-                .flatten()
-                .filter(|name| sync::sendable(name))
-        })
-        .collect()
+    paths.iter().map(|path| name_for(socket, path)).collect()
 }
 
 /// Whether the client at `socket` syncs every one of `paths`, each of
@@ -861,18 +872,14 @@ fn named_by(socket: &Path, path: &Path) -> Option<PathBuf> {
 }
 
 /// Sends `verb` for `paths`, real paths, to the client at `socket` only,
-/// each path it syncs and can be given, as it names it; the others are
-/// refused, and the rest still go.
+/// each path it syncs and can be given, as it names it ([`name_for`]);
+/// the others are refused, and the rest still go.
 pub(crate) fn send_to(socket: &Path, verb: &str, paths: &[PathBuf]) -> Sent {
     let mut sent = Sent::default();
     let mut given: Vec<&Path> = Vec::new();
     let mut named: Vec<PathBuf> = Vec::new();
     for path in paths {
-        let name = (owner_of(path).as_deref() == Some(socket))
-            .then(|| named_by(socket, path))
-            .flatten()
-            .filter(|name| sync::sendable(name));
-        if let Some(name) = name {
+        if let Some(name) = name_for(socket, path) {
             given.push(path);
             named.push(name);
         } else {
@@ -1819,6 +1826,55 @@ mod tests {
             owner_of(&documents.join("Report.odt")).is_none()
         });
         other.quit();
+        use_runtime_dir_for_tests(None);
+    }
+
+    /// A path is given to a client only as plain names under a folder it
+    /// registered: one that climbs out with `..` is refused though it
+    /// starts with the folder's name, as is one in a folder whose name
+    /// only begins with it; `send_to` refuses both and sends the rest.
+    ///
+    /// parity: DEV-017
+    #[gtk::test]
+    fn only_plain_paths_under_a_clients_folder_are_named_for_it() {
+        let runtime = tempfile::tempdir().expect("a runtime folder");
+        use_runtime_dir_for_tests(Some(runtime.path()));
+        let docs = PathBuf::from("/a/Docs");
+        let client = FakeClient::start(runtime.path(), "ExampleCloud", vec![docs.clone()], |_| None);
+        connect(std::slice::from_ref(&client.socket));
+        let inside = docs.join("x");
+        wait_until("the folder to be known", || owner_of(&inside).is_some());
+
+        assert_eq!(name_for(&client.socket, &inside), Some(inside.clone()));
+        let climbing = PathBuf::from("/a/Docs/../etc");
+        let collision = PathBuf::from("/a/Docs2/x");
+        assert_eq!(name_for(&client.socket, &climbing), None, "a parent");
+        assert_eq!(name_for(&client.socket, &collision), None, "another folder");
+        assert_eq!(name_for(&client.socket, Path::new("a/Docs/x")), None, "relative");
+        assert_eq!(
+            named_all(&client.socket, &[inside.clone(), climbing.clone()]),
+            None
+        );
+
+        let sent = send_to(
+            &client.socket,
+            "SHARE",
+            &[inside.clone(), climbing.clone(), collision.clone()],
+        );
+        assert_eq!(sent.sent, 1);
+        assert_eq!(sent.refused, [climbing, collision]);
+        wait_until("the command for the plain path", || {
+            client.lines().contains(&"SHARE:/a/Docs/x".to_owned())
+        });
+        assert!(
+            client
+                .lines()
+                .iter()
+                .all(|line| !line.contains("..") && !line.contains("Docs2")),
+            "{:?}",
+            client.lines()
+        );
+        client.quit();
         use_runtime_dir_for_tests(None);
     }
 
