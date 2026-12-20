@@ -550,6 +550,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
         settings.shown_rows(),
         [
             "Theme",
+            "Text previews follow the theme",
             "Neutral selection colors (like Windows)",
             "Text size",
             "Ctrl+plus and Ctrl+minus change text size",
@@ -2007,6 +2008,12 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
             title: "Show all search matches (like Windows)",
             key: "showAllSearchMatches",
             default: false,
+        },
+        NewSwitch {
+            category: Category::Appearance,
+            title: "Text previews follow the theme",
+            key: "textPreviewsFollowTheme",
+            default: true,
         },
         NewSwitch {
             category: Category::Appearance,

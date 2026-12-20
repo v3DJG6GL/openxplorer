@@ -72,11 +72,17 @@
 /* The Preview pane's file contents (VIEW-070; details_pane/contents.rs):
    "No preview available." in the middle of the pane, and a PDF's pages on
    white with a thin edge, following the theme. A text file's beginning is
-   black on white in a fixed-width font in both themes, as Windows 11's
-   text preview stays black on white when Explorer is dark, with the
-   system's blue selection; it keeps the window's text size. */
+   in a fixed-width font at the window's text size. By default it follows
+   the theme, light on the pane's surface in the dark theme ("Text
+   previews follow the theme"); with that off the window has
+   .text-preview-paper and the text is black on white in both themes, as
+   Windows 11's text preview stays when Explorer is dark, with the
+   system's blue selection (dark.css, light.css). */
 .details .preview-message { color: @ox_text; }
 .details textview.preview-text,
 .details textview.preview-text text { background-color: @ox_text_preview_bg; color: @ox_text_preview_fg; font-family: monospace; }
 .details textview.preview-text text selection { background-color: @ox_text_preview_selection_bg; color: @ox_text_preview_selection_fg; }
+window.text-preview-paper .details textview.preview-text,
+window.text-preview-paper .details textview.preview-text text { background-color: @ox_text_paper_bg; color: @ox_text_paper_fg; }
+window.text-preview-paper .details textview.preview-text text selection { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
 .details .preview-page { background-color: @ox_document_page; border: 1px solid @ox_border; }

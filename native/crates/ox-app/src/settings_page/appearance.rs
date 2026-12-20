@@ -40,6 +40,14 @@ const THEME: RowText = RowText {
     keywords: "appearance dark light system colour color mode",
 };
 
+const TEXT_PREVIEWS_FOLLOW_THEME: RowText = RowText {
+    title: "Text previews follow the theme",
+    description: "In the dark theme, text in the Preview pane and Quick preview is light on dark. \
+                  Off, it is black on white, as in Windows 11. PDF and Office pages stay white.",
+    keywords: "preview pane quick preview text file log txt csv black white paper colour color \
+               windows",
+};
+
 const TEXT_SIZE: RowText = RowText {
     title: "Text size",
     description: "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets. Desktop scaling is unchanged.",
@@ -348,6 +356,7 @@ fn theme_group(page: &SettingsPage) -> SettingsGroup {
     row.add_control(&theme_cards(), ControlName::OwnLabel);
     row.set_roomy_layout(RowLayout::ControlsBelow);
     group.add_row(&row);
+    group.add_row(&text_previews_follow_theme_row(page));
     group.add_row(&neutral_selection_colors_row(page));
     let text_size = SettingRow::new(TEXT_SIZE);
     text_size.add_control(&text_size_choice(page), ControlName::RowTitle);
@@ -936,6 +945,23 @@ fn sharp_text_row(page: &SettingsPage) -> SettingRow {
     });
     let skin = page.context().skin().clone();
     page.follow_preferences(move |preferences| skin.set_sharp_text(preferences.sharp_text));
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
+
+/// "Text previews follow the theme": on by default, the owner's choice,
+/// so a text file's preview is light on dark in the dark theme; off, it is
+/// black on white, as Windows 11's text preview stays when File Explorer
+/// is dark (VIEW-070). Every window follows the saved choice.
+fn text_previews_follow_theme_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(TEXT_PREVIEWS_FOLLOW_THEME);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.text_previews_follow_theme,
+        write: |on| PreferencesUpdate {
+            text_previews_follow_theme: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
     row.add_control(&switch, ControlName::RowTitle);
     row
 }

@@ -3585,6 +3585,10 @@ msgid "Icons from Windows icon files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "In the dark theme, text in the Preview pane and Quick preview is light on dark. Off, it is black on white, as in Windows 11. PDF and Office pages stay white."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "In the details view, Name starts 256 pixels wide, so the rows and their selection end after the last column, as in Windows 11. Off: Name fills the room the other columns leave."
 msgstr ""
 
@@ -3737,6 +3741,10 @@ msgstr ""
 msgid "System"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Text previews follow the theme"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Text size"
 msgstr ""
@@ -3884,6 +3892,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "preview pane quick preview text file log txt csv black white paper colour color windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs

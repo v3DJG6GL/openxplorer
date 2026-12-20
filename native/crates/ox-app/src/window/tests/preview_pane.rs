@@ -359,3 +359,182 @@ fn a_preview_pane_back_from_a_narrow_window_shows_the_new_selection() {
         pane.preview_text().as_deref() == Some("fn main() {}\n")
     });
 }
+
+/// The text preview's text view inside `widget`, the Preview pane or
+/// Quick preview's own pane.
+pub(super) fn text_preview_of(widget: &impl IsA<gtk::Widget>) -> gtk::TextView {
+    crate::test_support::harness::descendants::<gtk::TextView>(widget)
+        .into_iter()
+        .find(|view| view.has_css_class("preview-text"))
+        .expect("the text preview")
+}
+
+/// What the text box paints near its bottom-right corner, where no text
+/// is, as red, green, blue and alpha (premultiplied, so a transparent
+/// box is all 0).
+pub(super) fn text_box_paint(view: &gtk::TextView) -> [u8; 4] {
+    let rows = super::icons::pixel_rows(&super::icons::painted(view));
+    let row = &rows[rows.len().saturating_sub(4)];
+    let [blue, green, red, alpha] = row[row.len().saturating_sub(4)];
+    [red, green, blue, alpha]
+}
+
+/// The color `view` draws its text in, as red, green and blue.
+pub(super) fn text_color(view: &impl IsA<gtk::Widget>) -> [u8; 3] {
+    let color = view.color();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a channel between 0 and 1"
+    )]
+    let channel = |value: f32| (value * 255.0).round() as u8;
+    [
+        channel(color.red()),
+        channel(color.green()),
+        channel(color.blue()),
+    ]
+}
+
+/// Whether `actual` is `expected`, give or take rounding.
+pub(super) fn is_rgb(actual: &[u8], expected: [u8; 3]) -> bool {
+    actual
+        .iter()
+        .zip(expected)
+        .all(|(channel, expected)| channel.abs_diff(expected) <= 3)
+}
+
+/// Saves "Text previews follow the theme" as `on` and waits until
+/// `test`'s window follows it.
+pub(super) fn set_text_previews_follow_theme(test: &TestWindow, on: bool) {
+    test.context.update_preferences(
+        ox_core::settings::PreferencesUpdate {
+            text_previews_follow_theme: Some(on),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+        |result| result.expect("saved"),
+    );
+    wait_until("the window to follow the setting", || {
+        test.window.has_css_class("text-preview-paper") != on
+    });
+    wait_for_frames(&test.window, 2);
+}
+
+/// The color the skin's `name` stands for.
+fn named_color(widget: &impl IsA<gtk::Widget>, name: &str) -> Option<gtk::gdk::RGBA> {
+    #[expect(deprecated, reason = "GTK 4 has no other way to read a named color")]
+    widget.style_context().lookup_color(name)
+}
+
+/// By default a text file's preview follows the theme: in the dark
+/// theme it is light text on the pane's own #191919. "Text previews
+/// follow the theme" off makes it black on white at once, as Windows 11's
+/// text preview stays when File Explorer is dark, and on again it
+/// follows the theme again, without a restart; a window opened while it
+/// is off starts black on white. In the light theme it is
+/// black on white either way, and PDF and Office pages stay white paper
+/// in every case.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_text_preview_follows_the_theme_unless_it_is_black_on_white_like_windows() {
+    const DARK_SURFACE: [u8; 3] = [0x19, 0x19, 0x19];
+    const DARK_TEXT: [u8; 3] = [0xf1, 0xf1, 0xf1];
+    const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
+    const BLACK: [u8; 3] = [0, 0, 0];
+    let _theme = crate::test_support::harness::ThemeGuard::keep();
+    let skin = crate::test_support::harness::skin();
+    skin.set_theme(ox_core::settings::Theme::Dark);
+    let fixture = Fixture::standard();
+    let test = preview_window(&fixture);
+    assert!(
+        test.context
+            .settings_data()
+            .preferences
+            .text_previews_follow_theme,
+        "on by default"
+    );
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("Notes 2.txt");
+    wait_until("the text", || pane.preview_text().is_some());
+    wait_for_frames(&test.window, 3);
+    let text = text_preview_of(&pane);
+    let page_is_white = || {
+        named_color(&text, "ox_document_page")
+            .is_some_and(|page| (page.red(), page.green(), page.blue()) == (1.0, 1.0, 1.0))
+    };
+
+    assert!(!test.window.has_css_class("text-preview-paper"));
+    assert!(is_rgb(&text_color(&text), DARK_TEXT), "{:?}", text_color(&text));
+    let paint = text_box_paint(&text);
+    assert!(is_rgb(&paint, DARK_SURFACE) && paint[3] == 255, "{paint:?}");
+    assert!(page_is_white(), "PDF pages stay white");
+
+    set_text_previews_follow_theme(&test, false);
+    assert!(is_rgb(&text_color(&text), BLACK), "{:?}", text_color(&text));
+    let paint = text_box_paint(&text);
+    assert!(is_rgb(&paint, WHITE) && paint[3] == 255, "{paint:?}");
+    assert!(page_is_white(), "PDF pages stay white");
+    let second = test.open_beside(&fixture.uri());
+    assert!(
+        second.window.has_css_class("text-preview-paper"),
+        "a window opened while it is off starts black on white"
+    );
+    drop(second);
+
+    set_text_previews_follow_theme(&test, true);
+    assert!(is_rgb(&text_color(&text), DARK_TEXT), "{:?}", text_color(&text));
+    assert!(is_rgb(&text_box_paint(&text), DARK_SURFACE));
+
+    skin.set_theme(ox_core::settings::Theme::Light);
+    wait_for_frames(&test.window, 3);
+    for follow_theme in [true, false] {
+        set_text_previews_follow_theme(&test, follow_theme);
+        assert!(is_rgb(&text_color(&text), BLACK), "{:?}", text_color(&text));
+        let paint = text_box_paint(&text);
+        assert!(is_rgb(&paint, WHITE) && paint[3] == 255, "{paint:?}");
+        assert!(page_is_white(), "PDF pages stay white");
+    }
+    set_text_previews_follow_theme(&test, true);
+}
+
+/// A long line wraps between characters without the hyphen Pango would
+/// insert where it breaks a word: the whole text carries a tag that
+/// turns inserted hyphens off, so `source_port` never reads
+/// `sour-ce_port`.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_long_line_wraps_without_inserted_hyphens() {
+    let fixture = Fixture::standard();
+    let line = "2026-09-14 09:30:00 source_port=".to_owned() + &"source_port_".repeat(40) + "\n";
+    std::fs::write(fixture.path("ports.log"), line.repeat(3)).expect("log");
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("ports.log");
+    wait_until("the log", || pane.preview_text().is_some());
+    let shown = pane.preview_text().expect("the log's text");
+    assert_eq!(shown, line.repeat(3), "the text itself is unchanged");
+    let text = text_preview_of(&pane);
+    assert_eq!(text.wrap_mode(), gtk::WrapMode::WordChar, "long lines still wrap");
+    let buffer = text.buffer();
+    let start = buffer.start_iter();
+    let no_hyphens = start
+        .tags()
+        .into_iter()
+        .find(|tag| tag.is_insert_hyphens_set() && !tag.is_insert_hyphens())
+        .expect("a tag that turns inserted hyphens off");
+    let mut end = start;
+    end.forward_to_tag_toggle(Some(&no_hyphens));
+    assert!(end.is_end(), "it covers the whole text, up to {}", end.offset());
+
+    // The next text shown carries it too.
+    test.select_named("Notes 2.txt");
+    wait_until("the next text", || {
+        pane.preview_text().as_deref() == Some("Synthetic test data\n")
+    });
+    let start = buffer.start_iter();
+    assert!(start.has_tag(&no_hyphens));
+    let mut end = start;
+    end.forward_to_tag_toggle(Some(&no_hyphens));
+    assert!(end.is_end());
+}

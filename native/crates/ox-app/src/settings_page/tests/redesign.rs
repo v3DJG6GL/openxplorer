@@ -266,6 +266,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // characters (#116, #227, #273, #191, #382, #212).
         "Show all search matches (like Windows)",
         "Neutral selection colors (like Windows)",
+        // Text previews in the theme's colors, Windows' black on white
+        // off (VIEW-070).
+        "Text previews follow the theme",
         "Show Recent files in the navigation pane",
         "Connect to shares opened by other apps right away (like Windows)",
         "Keep Open/Save dialogs modal on GNOME (like Windows)",
