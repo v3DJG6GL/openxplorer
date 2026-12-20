@@ -356,8 +356,9 @@ fn enter_on_a_focused_close_closes_without_opening() {
 /// parity: VIEW-070
 #[gtk::test]
 fn a_quick_preview_of_text_follows_the_text_preview_setting() {
+    use super::icons::{assert_same_colour, css_colour};
     use super::preview_pane::{
-        is_rgb, set_text_previews_follow_theme, text_box_paint, text_color, text_preview_of,
+        assert_paints_opaque, corner_paint, set_text_previews_follow_theme, text_preview_of,
     };
     let _theme = crate::test_support::harness::ThemeGuard::keep();
     crate::test_support::harness::skin().set_theme(ox_core::settings::Theme::Dark);
@@ -371,20 +372,15 @@ fn a_quick_preview_of_text_follows_the_text_preview_setting() {
     wait_for_frames(&test.window, 3);
     let text = text_preview_of(&pane);
 
-    assert!(
-        is_rgb(&text_color(&text), [0xf1, 0xf1, 0xf1]),
-        "{:?}",
-        text_color(&text)
-    );
-    assert_eq!(text_box_paint(&text)[3], 0, "the card shows through");
+    assert_same_colour(text.color(), css_colour("#f1f1f1"), "light text");
+    assert_eq!(corner_paint(&text).1, 0, "the card shows through");
 
     set_text_previews_follow_theme(&test, false);
-    assert!(is_rgb(&text_color(&text), [0, 0, 0]), "{:?}", text_color(&text));
-    let paint = text_box_paint(&text);
-    assert!(is_rgb(&paint, [0xff, 0xff, 0xff]) && paint[3] == 255, "{paint:?}");
+    assert_same_colour(text.color(), css_colour("#000"), "black text");
+    assert_paints_opaque(&text, css_colour("#fff"), "the white box");
 
     set_text_previews_follow_theme(&test, true);
-    assert_eq!(text_box_paint(&text)[3], 0, "on the card again");
+    assert_eq!(corner_paint(&text).1, 0, "on the card again");
 }
 
 /// The widget of `class` that Quick preview shows now, if any.
@@ -417,8 +413,8 @@ fn code_colours(view: &gtk::TextView) -> Vec<String> {
 /// parity: VIEW-070
 #[gtk::test]
 fn quick_preview_code_and_tables_follow_the_text_preview_setting() {
-    use super::preview_pane::{is_rgb, set_text_previews_follow_theme, text_box_paint, text_color};
-    const LIGHT_TEXT: [u8; 3] = [0xf1, 0xf1, 0xf1];
+    use super::icons::{assert_same_colour, css_colour};
+    use super::preview_pane::{assert_paints_opaque, corner_paint, set_text_previews_follow_theme};
     let _theme = crate::test_support::harness::ThemeGuard::keep();
     crate::test_support::harness::skin().set_theme(ox_core::settings::Theme::Dark);
     let (fixture, _) = mixed_fixture();
@@ -432,12 +428,8 @@ fn quick_preview_code_and_tables_follow_the_text_preview_setting() {
     let themed: gtk::TextView = shown_in_quick_preview(&test, "quick-preview-code").expect("the code");
     let themed_colours = code_colours(&themed);
     assert!(!themed_colours.is_empty(), "coloured code");
-    assert!(
-        is_rgb(&text_color(&themed), LIGHT_TEXT),
-        "{:?}",
-        text_color(&themed)
-    );
-    assert_eq!(text_box_paint(&themed)[3], 0, "on the card");
+    assert_same_colour(themed.color(), css_colour("#f1f1f1"), "light code");
+    assert_eq!(corner_paint(&themed).1, 0, "on the card");
 
     set_text_previews_follow_theme(&test, false);
     wait_until("the code read again", || {
@@ -447,9 +439,8 @@ fn quick_preview_code_and_tables_follow_the_text_preview_setting() {
     wait_for_frames(&test.window, 3);
     let paper: gtk::TextView = shown_in_quick_preview(&test, "quick-preview-code").expect("the code");
     assert_ne!(code_colours(&paper), themed_colours, "the light theme's colors");
-    assert!(is_rgb(&text_color(&paper), [0, 0, 0]), "{:?}", text_color(&paper));
-    let paint = text_box_paint(&paper);
-    assert!(is_rgb(&paint, [0xff, 0xff, 0xff]) && paint[3] == 255, "{paint:?}");
+    assert_same_colour(paper.color(), css_colour("#000"), "black code");
+    assert_paints_opaque(&paper, css_colour("#fff"), "the white box");
 
     assert!(press_in_preview(&test, gdk::Key::Right));
     wait_until("the table", || {
@@ -463,23 +454,19 @@ fn quick_preview_code_and_tables_follow_the_text_preview_setting() {
             .find(|label| label.text() == "Rent")
             .expect("a cell")
     };
-    assert!(
-        is_rgb(&text_color(&cell()), [0, 0, 0]),
-        "{:?}",
-        text_color(&cell())
-    );
+    assert_same_colour(cell().color(), css_colour("#000"), "a black cell");
     let listview = table
         .first_child()
         .and_then(|header| header.next_sibling())
         .expect("the rows");
-    let rows = super::icons::pixel_rows(&super::icons::painted(&listview));
-    let [blue, green, red, alpha] = rows[rows.len() - 2][rows[0].len() - 2];
-    assert!(is_rgb(&[red, green, blue], [0xff, 0xff, 0xff]) && alpha == 255);
+    assert_paints_opaque(&listview, css_colour("#fff"), "the white rows");
 
     set_text_previews_follow_theme(&test, true);
-    let themed = text_color(&cell());
+    let themed = cell().color();
     assert!(
-        themed.iter().all(|&channel| channel > 0xc0),
-        "light text: {themed:?}"
+        [themed.red(), themed.green(), themed.blue()]
+            .iter()
+            .all(|&channel| channel > 192.0 / 255.0),
+        "light text: {themed}"
     );
 }

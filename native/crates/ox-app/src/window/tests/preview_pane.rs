@@ -7,6 +7,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::geometry::laid_out_with_details_pane;
+use super::icons::{assert_same_colour, css_colour, painted, pixel_rows, unpremultiplied_rgb};
 use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::menu_popover::MenuPopover;
 use crate::window::window_action::WindowAction;
@@ -369,38 +370,23 @@ pub(super) fn text_preview_of(widget: &impl IsA<gtk::Widget>) -> gtk::TextView {
         .expect("the text preview")
 }
 
-/// What the text box paints near its bottom-right corner, where no text
-/// is, as red, green, blue and alpha (premultiplied, so a transparent
-/// box is all 0).
-pub(super) fn text_box_paint(view: &gtk::TextView) -> [u8; 4] {
-    let rows = super::icons::pixel_rows(&super::icons::painted(view));
+/// What `widget` paints near its bottom-right corner, where no text is:
+/// the colour, and the alpha (0 where the box lets the card show
+/// through).
+pub(super) fn corner_paint(widget: &impl IsA<gtk::Widget>) -> (gtk::gdk::RGBA, u8) {
+    let rows = pixel_rows(&painted(widget));
     let row = &rows[rows.len().saturating_sub(4)];
-    let [blue, green, red, alpha] = row[row.len().saturating_sub(4)];
-    [red, green, blue, alpha]
+    let pixel = row[row.len().saturating_sub(4)];
+    let [red, green, blue] = unpremultiplied_rgb(pixel);
+    (gtk::gdk::RGBA::new(red, green, blue, 1.0), pixel[3])
 }
 
-/// The color `view` draws its text in, as red, green and blue.
-pub(super) fn text_color(view: &impl IsA<gtk::Widget>) -> [u8; 3] {
-    let color = view.color();
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a channel between 0 and 1"
-    )]
-    let channel = |value: f32| (value * 255.0).round() as u8;
-    [
-        channel(color.red()),
-        channel(color.green()),
-        channel(color.blue()),
-    ]
-}
-
-/// Whether `actual` is `expected`, give or take rounding.
-pub(super) fn is_rgb(actual: &[u8], expected: [u8; 3]) -> bool {
-    actual
-        .iter()
-        .zip(expected)
-        .all(|(channel, expected)| channel.abs_diff(expected) <= 3)
+/// Asserts that `widget` paints `colour`, opaque, near its bottom-right
+/// corner.
+pub(super) fn assert_paints_opaque(widget: &impl IsA<gtk::Widget>, colour: gtk::gdk::RGBA, what: &str) {
+    let (painted, alpha) = corner_paint(widget);
+    assert_same_colour(painted, colour, what);
+    assert_eq!(alpha, u8::MAX, "{what}: opaque");
 }
 
 /// Saves "Text previews follow the theme" as `on` and waits until
@@ -437,10 +423,10 @@ fn named_color(widget: &impl IsA<gtk::Widget>, name: &str) -> Option<gtk::gdk::R
 /// parity: VIEW-070
 #[gtk::test]
 fn a_text_preview_follows_the_theme_unless_it_is_black_on_white_like_windows() {
-    const DARK_SURFACE: [u8; 3] = [0x19, 0x19, 0x19];
-    const DARK_TEXT: [u8; 3] = [0xf1, 0xf1, 0xf1];
-    const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
-    const BLACK: [u8; 3] = [0, 0, 0];
+    let dark_surface = css_colour("#191919");
+    let dark_text = css_colour("#f1f1f1");
+    let white = css_colour("#fff");
+    let black = css_colour("#000");
     let _theme = crate::test_support::harness::ThemeGuard::keep();
     let skin = crate::test_support::harness::skin();
     skin.set_theme(ox_core::settings::Theme::Dark);
@@ -464,15 +450,13 @@ fn a_text_preview_follows_the_theme_unless_it_is_black_on_white_like_windows() {
     };
 
     assert!(!test.window.has_css_class("text-preview-paper"));
-    assert!(is_rgb(&text_color(&text), DARK_TEXT), "{:?}", text_color(&text));
-    let paint = text_box_paint(&text);
-    assert!(is_rgb(&paint, DARK_SURFACE) && paint[3] == 255, "{paint:?}");
+    assert_same_colour(text.color(), dark_text, "light text");
+    assert_paints_opaque(&text, dark_surface, "the dark box");
     assert!(page_is_white(), "PDF pages stay white");
 
     set_text_previews_follow_theme(&test, false);
-    assert!(is_rgb(&text_color(&text), BLACK), "{:?}", text_color(&text));
-    let paint = text_box_paint(&text);
-    assert!(is_rgb(&paint, WHITE) && paint[3] == 255, "{paint:?}");
+    assert_same_colour(text.color(), black, "black text");
+    assert_paints_opaque(&text, white, "the white box");
     assert!(page_is_white(), "PDF pages stay white");
     let second = test.open_beside(&fixture.uri());
     assert!(
@@ -482,16 +466,15 @@ fn a_text_preview_follows_the_theme_unless_it_is_black_on_white_like_windows() {
     drop(second);
 
     set_text_previews_follow_theme(&test, true);
-    assert!(is_rgb(&text_color(&text), DARK_TEXT), "{:?}", text_color(&text));
-    assert!(is_rgb(&text_box_paint(&text), DARK_SURFACE));
+    assert_same_colour(text.color(), dark_text, "light text again");
+    assert_same_colour(corner_paint(&text).0, dark_surface, "the dark box again");
 
     skin.set_theme(ox_core::settings::Theme::Light);
     wait_for_frames(&test.window, 3);
     for follow_theme in [true, false] {
         set_text_previews_follow_theme(&test, follow_theme);
-        assert!(is_rgb(&text_color(&text), BLACK), "{:?}", text_color(&text));
-        let paint = text_box_paint(&text);
-        assert!(is_rgb(&paint, WHITE) && paint[3] == 255, "{paint:?}");
+        assert_same_colour(text.color(), black, "black text");
+        assert_paints_opaque(&text, white, "the white box");
         assert!(page_is_white(), "PDF pages stay white");
     }
     set_text_previews_follow_theme(&test, true);
