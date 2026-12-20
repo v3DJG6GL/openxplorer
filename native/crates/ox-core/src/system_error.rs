@@ -14,8 +14,11 @@
 //! says it in that error's words, from Microsoft's "System Error Codes"
 //! pages (learn.microsoft.com/windows/win32/debug/system-error-codes);
 //! anything it cannot sort is Windows' "Unspecified error" (`E_FAIL`).
-//! GIO's own message never reaches the interface: it goes to the debug
-//! log, where `G_MESSAGES_DEBUG=OpenXplorer` shows it.
+//! A server's refusal that `GVfs`'s WebDAV and HTTP backends report only
+//! by its HTTP reason ("HTTP Error: Locked") is sorted by that reason into
+//! the Win32 error closest to it. GIO's own message never reaches the
+//! interface: it goes to the debug log, where `G_MESSAGES_DEBUG=OpenXplorer`
+//! shows it.
 //!
 //! Each error has the code Windows shows with it: a Win32 error `x` is
 //! the `HRESULT` `0x8007xxxx` (`HRESULT_FROM_WIN32`), `E_FAIL` is
@@ -242,10 +245,15 @@ const ALL: [SystemError; 43] = [
 impl SystemError {
     /// The error Windows reports for the GIO error `error`. Its `errno`
     /// decides when GIO's message ends with that `errno`'s words, as the
-    /// local and `GVfs` backends' messages do; otherwise its GIO code.
+    /// local and `GVfs` backends' messages do; then the HTTP reason a
+    /// `GVfs` web backend's message ends with, for the reasons sorted
+    /// here; otherwise its GIO code.
     pub fn from_glib(error: &glib::Error) -> Self {
         glib::g_debug!(crate::LOG_DOMAIN, "System error: {error}");
         if let Some(found) = errno_in_message(error.message()) {
+            return found;
+        }
+        if let Some(found) = http_reason(error.message()).and_then(Self::from_http_reason) {
             return found;
         }
         if let Some(code) = error.kind::<gio::IOErrorEnum>() {
@@ -363,6 +371,31 @@ impl SystemError {
             Errno::UCLEAN => FILE_CORRUPT,
             Errno::CANCELED => CANCELLED,
             Errno::REMOTEIO => UNEXPECTED_NETWORK_ERROR,
+            _ => return None,
+        };
+        Some(found)
+    }
+
+    /// The Win32 error for the HTTP reason phrase `phrase` a server
+    /// answered with, as `GVfs`'s WebDAV and HTTP backends pass it on, or
+    /// `None` for one left to the GIO code: 409 Conflict and any reason
+    /// not listed stay "Unspecified error". A WebDAV lock held elsewhere
+    /// (423 Locked) is the sharing violation Windows reports for a file in
+    /// use, and a server or gateway that cannot answer now (502, 503, 504,
+    /// 429) an unexpected network error; neither was checked against
+    /// Windows' WebDAV client. Reasons `GVfs` gives a GIO code of their own
+    /// (Forbidden, Not Found, Insufficient Storage) are sorted as that code
+    /// sorts them, in case a request reports them as a plain failure.
+    fn from_http_reason(phrase: &str) -> Option<Self> {
+        let found = match phrase.to_ascii_lowercase().as_str() {
+            "locked" => SHARING_VIOLATION,
+            "bad gateway" | "service unavailable" | "gateway timeout" | "too many requests" => {
+                UNEXPECTED_NETWORK_ERROR
+            }
+            "forbidden" | "unauthorized" => ACCESS_DENIED,
+            "not found" | "gone" => FILE_NOT_FOUND,
+            "insufficient storage" => DISK_FULL,
+            "method not allowed" | "not implemented" => NOT_SUPPORTED,
             _ => return None,
         };
         Some(found)
@@ -542,6 +575,57 @@ fn quoted_location(message: &str) -> Option<String> {
         |path| path.display().to_string(),
     ))
 }
+/// The HTTP reason phrases [`SystemError::from_http_reason`] reads, as
+/// libsoup gives them: `GVfs` translates its own words around them, never
+/// the phrase.
+const HTTP_REASONS: [&str; 13] = [
+    "Locked",
+    "Forbidden",
+    "Unauthorized",
+    "Not Found",
+    "Gone",
+    "Insufficient Storage",
+    "Method Not Allowed",
+    "Not Implemented",
+    "Bad Gateway",
+    "Service Unavailable",
+    "Gateway Timeout",
+    "Too Many Requests",
+    "Conflict",
+];
+
+/// The HTTP reason phrase a `GVfs` web backend's message ends with:
+/// "Locked" in "HTTP Error: Locked", "Forbidden" in "HTTP Client Error:
+/// Forbidden". `GVfs` translates the words before the phrase, in some
+/// languages without "HTTP", with a full-width colon (Chinese "：") or
+/// with direction marks around the phrase (Arabic, Hebrew), so the
+/// message is read from its end: one of [`HTTP_REASONS`], after spaces
+/// and direction marks, right after its last ':' or '：'. Only the text
+/// after the location a message quotes is read, so a path holding
+/// "HTTP: Locked" is never taken for a reason.
+fn http_reason(message: &str) -> Option<&'static str> {
+    let said = message.rsplit_once('”').map_or(message, |(_, said)| said);
+    let said = said.trim_end_matches(is_spacing);
+    HTTP_REASONS.into_iter().find(|reason| {
+        let Some(start) = said.len().checked_sub(reason.len()) else {
+            return false;
+        };
+        said.is_char_boundary(start)
+            && said[start..].eq_ignore_ascii_case(reason)
+            && said[..start].trim_end_matches(is_spacing).ends_with([':', '：'])
+    })
+}
+
+/// Whether `character` is a space or a direction mark, which a
+/// translated message may hold around the reason it quotes.
+fn is_spacing(character: char) -> bool {
+    character.is_whitespace()
+        || matches!(
+            character,
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
 /// The error of the `errno` whose words end `message`, as in "Error
 /// opening file “/x”: Permission denied" or "Input/output error", or end
 /// it in brackets, as `GLib`'s "Failed to execute child process “x” (No
@@ -576,6 +660,76 @@ fn errno_in_message(message: &str) -> Option<SystemError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server's refusal `GVfs` reports by its HTTP reason alone is the
+    /// Win32 error closest to it, in `GVfs`'s English and translated words
+    /// alike; 409 Conflict and unknown reasons stay "Unspecified error",
+    /// and a path holding "HTTP: " is not read as a reason.
+    /// parity: OPS-047
+    #[test]
+    fn a_servers_http_refusal_is_the_closest_windows_error() {
+        let failed = |message: &str| glib::Error::new(gio::IOErrorEnum::Failed, message);
+        let locked = failed("HTTP Error: Locked");
+        assert_eq!(SystemError::from_glib(&locked), SHARING_VIOLATION);
+        assert_eq!(
+            SystemError::from_glib(&locked).code_line(),
+            "Error 0x80070020: The process cannot access the file because it is being used by another process."
+        );
+        // GVfs's translations: German, French, Chinese with its full-width
+        // colon, Arabic with direction marks around the phrase, Persian
+        // without "HTTP". The phrase itself is libsoup's, never translated.
+        for message in [
+            "HTTP-Fehler: Locked",
+            "Erreur HTTP : Locked",
+            "HTTP 错误：Locked",
+            "\u{200F}خطأ HTTP: \u{202A}Locked\u{202C}",
+            "\u{2067}خطأ HTTP:\u{2069} \u{2066}Locked\u{2069}\u{200E}",
+            "خطای اچ‌تی‌تی‌پی: Locked",
+        ] {
+            assert_eq!(
+                SystemError::from_glib(&failed(message)),
+                SHARING_VIOLATION,
+                "{message}"
+            );
+        }
+        for reason in ["Service Unavailable", "Bad Gateway", "Too Many Requests"] {
+            let busy = failed(&format!("HTTP Error: {reason}"));
+            assert_eq!(
+                SystemError::from_glib(&busy),
+                UNEXPECTED_NETWORK_ERROR,
+                "{reason}"
+            );
+        }
+        let gateway = glib::Error::new(gio::IOErrorEnum::TimedOut, "HTTP Error: Gateway Timeout");
+        assert_eq!(SystemError::from_glib(&gateway).hresult(), 0x8007_003B);
+        let forbidden = glib::Error::new(gio::IOErrorEnum::PermissionDenied, "HTTP Client Error: Forbidden");
+        assert_eq!(SystemError::from_glib(&forbidden), ACCESS_DENIED);
+        assert_eq!(
+            SystemError::from_glib(&failed("HTTP Error: Conflict")),
+            UNSPECIFIED
+        );
+        assert_eq!(
+            SystemError::from_glib(&failed("HTTP Error: Internal Server Error")),
+            UNSPECIFIED
+        );
+        let path = failed("Error moving file “/home/ada/HTTP: Locked”: Remote server closed the session");
+        assert_eq!(SystemError::from_glib(&path), UNSPECIFIED);
+        let quoted = failed("Error moving file “/home/ada/Plans: Locked”");
+        assert_eq!(
+            SystemError::from_glib(&quoted),
+            UNSPECIFIED,
+            "the path is no reason"
+        );
+        // The phrase must follow the last colon, not end other words.
+        assert_eq!(
+            SystemError::from_glib(&failed("Error: Shelf Locked")),
+            UNSPECIFIED
+        );
+        assert_eq!(
+            SystemError::from_sentence(&SystemError::from_glib(&locked).message()),
+            Some(SHARING_VIOLATION)
+        );
+    }
 
     /// Every error the mappings give is found again by its sentence, as a
     /// failure carried as text is when its dialog shows the code ("Error
