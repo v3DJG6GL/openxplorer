@@ -14,13 +14,12 @@
 //! selecting it again starts no `pdfinfo`, and a changed PDF is read again.
 
 use std::collections::VecDeque;
-use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use gtk::{gio, glib};
 
 use super::MediaDetails;
+use crate::thumbnails::documents::Version;
 use crate::thumbnails::pdf_info::{pdf_info, PdfInfo};
 
 /// The most characters of a value shown: as many as a picture's.
@@ -33,28 +32,6 @@ const DATE_LIMIT: usize = 40;
 /// How many PDFs' properties are kept.
 const CACHE_LIMIT: usize = 64;
 
-/// A PDF as it is on disk: where it is, its size, when it was changed and
-/// its inode, which name what was read of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Version {
-    path: PathBuf,
-    size: u64,
-    modified: (i64, i64),
-    inode: (u64, u64),
-}
-
-impl Version {
-    fn of(path: PathBuf) -> Option<Self> {
-        let metadata = std::fs::metadata(&path).ok()?;
-        metadata.is_file().then(|| Self {
-            size: metadata.len(),
-            modified: (metadata.mtime(), metadata.mtime_nsec()),
-            inode: (metadata.dev(), metadata.ino()),
-            path,
-        })
-    }
-}
-
 /// The properties read of the last [`CACHE_LIMIT`] PDFs, the newest last.
 static READ: Mutex<VecDeque<(Version, MediaDetails)>> = Mutex::new(VecDeque::new());
 
@@ -64,7 +41,10 @@ static READ: Mutex<VecDeque<(Version, MediaDetails)>> = Mutex::new(VecDeque::new
 /// PDFs here, the file is no PDF, `pdfinfo` could not read it, or
 /// `cancellation` stopped it. Blocks.
 pub(super) fn read_pdf(uri: &str, details: &mut MediaDetails, cancellation: &gio::Cancellable) {
-    let Some(version) = ox_core::network::local_path(uri).and_then(Version::of) else {
+    let Some(path) = ox_core::network::local_path(uri) else {
+        return;
+    };
+    let Some(version) = Version::of_file(&path) else {
         return;
     };
     let kept = READ
@@ -77,7 +57,7 @@ pub(super) fn read_pdf(uri: &str, details: &mut MediaDetails, cancellation: &gio
         *details = kept;
         return;
     }
-    let Some(info) = pdf_info(&version.path, cancellation) else {
+    let Some(info) = pdf_info(&path, cancellation) else {
         return;
     };
     let mut read = MediaDetails::default();
@@ -148,7 +128,7 @@ pub(crate) fn cleaned(value: &str) -> Option<String> {
             shown.push('…');
             break;
         }
-        let character = if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
+        let character = if ox_core::location::breaks_a_line(character) {
             ' '
         } else {
             character

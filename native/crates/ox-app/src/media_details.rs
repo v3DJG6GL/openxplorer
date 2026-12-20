@@ -424,9 +424,11 @@ impl ReaderProcess {
 /// it could not start, failed, or did not finish within [`READ_TIMEOUT`].
 ///
 /// A PDF is read on a thread of the app's, by `pdfinfo` in its sandbox
-/// ([`pdf`]), and, with `local_only` (network previews off), only when
-/// it is on no network file system, as its preview; `None` when the
-/// reading was stopped. `local_only` concerns a PDF alone.
+/// ([`pdf`]), only when it may be read as its preview
+/// ([`crate::online_only::may_read`]: with `local_only`, network previews
+/// off, on no network file system, and never kept online only); `None`
+/// when the reading was refused or stopped. `local_only` concerns a PDF
+/// alone.
 pub(crate) async fn read_in_reader(
     uri: &str,
     kind: MediaKind,
@@ -438,11 +440,9 @@ pub(crate) async fn read_in_reader(
         let cancellation = process.start_reading();
         let (uri, cancel) = (uri.to_owned(), cancellation.clone());
         let read = gio::spawn_blocking(move || {
-            let on_network = || {
-                ox_core::network::local_path(&uri)
-                    .is_some_and(|path| crate::thumbnails::is_on_network_filesystem(&path))
-            };
-            if local_only && on_network() {
+            let refused = ox_core::network::local_path(&uri)
+                .is_some_and(|path| !crate::online_only::may_read(&path, local_only));
+            if refused {
                 return None;
             }
             Some(read_details(&uri, kind, size, &cancel))

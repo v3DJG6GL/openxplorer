@@ -205,6 +205,16 @@ pub(crate) fn is_online_only_path(path: &Path) -> bool {
     }
 }
 
+/// Whether the file at `path` may be read: with `local_only` (network
+/// previews off), only when the file system it is on, after its links,
+/// is no network one, as its thumbnail ([`crate::thumbnails`]); and
+/// never when a cloud client keeps it online only. Blocks.
+pub(crate) fn may_read(path: &Path, local_only: bool) -> bool {
+    // Never a file a cloud client keeps online only, which reading would
+    // download, whatever the row said of it (DEV-016).
+    (!local_only || !crate::thumbnails::is_on_network_filesystem(path)) && !is_online_only_path(path)
+}
+
 /// Whether reading the item at `uri` would download it
 /// ([`is_online_only_path`]); an item without a local path is not one.
 /// Blocks: asks the file system.

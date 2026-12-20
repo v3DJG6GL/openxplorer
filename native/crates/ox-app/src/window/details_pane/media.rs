@@ -479,7 +479,8 @@ impl DetailsPane {
         glib::spawn_future_local(async move {
             let source = uri.clone();
             let path = gio::spawn_blocking(move || {
-                ox_core::network::local_path(&uri).filter(|path| super::contents::allowed(path, local_only))
+                ox_core::network::local_path(&uri)
+                    .filter(|path| crate::online_only::may_read(path, local_only))
             })
             .await
             .ok()

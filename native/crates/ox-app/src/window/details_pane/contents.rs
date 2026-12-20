@@ -32,6 +32,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 use crate::icons::{Art, ArtImage};
+use crate::online_only::may_read;
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 
@@ -361,7 +362,7 @@ impl DetailsPane {
                 PreviewPage::Text(_) | PreviewPage::RichText(_) => {
                     let rich = matches!(page, PreviewPage::RichText(_));
                     let read = gio::spawn_blocking(move || {
-                        allowed(&path, local_only)
+                        may_read(&path, local_only)
                             .then(|| read_text(&path, rich, &cancellation))
                             .flatten()
                     })
@@ -379,7 +380,7 @@ impl DetailsPane {
                 PreviewPage::Picture(_) => {
                     let edge = width.max(height) * scale;
                     let decoded = gio::spawn_blocking(move || {
-                        allowed(&path, local_only)
+                        may_read(&path, local_only)
                             .then(|| decode_picture(&path, edge, &cancellation))
                             .flatten()
                     })
@@ -647,7 +648,7 @@ async fn document_pages(
 ) {
     let cancel = cancellation.clone();
     let converted = gio::spawn_blocking(move || {
-        if !allowed(&path, local_only) {
+        if !may_read(&path, local_only) {
             return Err(documents::Failure::Refused);
         }
         let converter = documents::converter().ok_or(documents::Failure::Unavailable)?;
@@ -735,7 +736,7 @@ async fn pdf_pages(
                 // Only a plain file reaches pdftoppm, which would wait on a
                 // pipe until its time limit ([`open_plain_file`]).
                 let plain = || fs::metadata(&path).is_ok_and(|metadata| metadata.is_file());
-                if first == 1 && !(plain() && allowed(&path, local_only)) {
+                if first == 1 && !(plain() && may_read(&path, local_only)) {
                     return None;
                 }
                 let drawn = match &converter {
@@ -793,17 +794,6 @@ fn online_only_page(uri: String, page: PreviewPage) -> super::preview_page::Onli
         art,
         page: Box::new(page),
     }
-}
-
-/// Whether the file at `path` may be read: with `local_only` (network
-/// previews off), only when the file system it is on, after its links,
-/// is no network one, as its thumbnail ([`crate::thumbnails`]); and
-/// never when a cloud client keeps it online only. Blocks.
-pub(super) fn allowed(path: &Path, local_only: bool) -> bool {
-    // Never a file a cloud client keeps online only, which reading would
-    // download, whatever the row said of it (DEV-016).
-    (!local_only || !crate::thumbnails::is_on_network_filesystem(path))
-        && !crate::online_only::is_online_only_path(path)
 }
 
 /// The plain file at `path`, opened for reading: a link is followed, but

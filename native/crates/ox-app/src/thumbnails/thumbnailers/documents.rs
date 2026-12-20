@@ -690,21 +690,21 @@ fn ends_as_a_pdf(pdf: &[u8]) -> bool {
 }
 
 /// A document as it is now: where it really is, its size and when it
-/// was changed, which name its PDF in the cache.
+/// was changed, which name its PDF in the cache, and what was read of a
+/// PDF's properties ([`crate::media_details`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Version {
-    path: PathBuf,
+pub(crate) struct Version {
+    pub(crate) path: PathBuf,
     size: u64,
     modified: (i64, i64),
     inode: (u64, u64),
 }
 
 impl Version {
-    /// The version of the plain file at `path` within [`SIZE_LIMIT`];
-    /// `None` for anything else.
-    fn of(path: &Path) -> Option<Self> {
+    /// The version of the plain file at `path`; `None` for anything else.
+    pub(crate) fn of_file(path: &Path) -> Option<Self> {
         let metadata = fs::metadata(path).ok()?;
-        if !metadata.is_file() || metadata.len() > SIZE_LIMIT {
+        if !metadata.is_file() {
             return None;
         }
         Some(Self {
@@ -713,6 +713,12 @@ impl Version {
             modified: (metadata.mtime(), metadata.mtime_nsec()),
             inode: (metadata.dev(), metadata.ino()),
         })
+    }
+
+    /// The version of the plain file at `path` within [`SIZE_LIMIT`];
+    /// `None` for anything else.
+    fn of(path: &Path) -> Option<Self> {
+        Self::of_file(path).filter(|version| version.size <= SIZE_LIMIT)
     }
 
     /// The name of its PDF in the cache: a digest of all of the above,

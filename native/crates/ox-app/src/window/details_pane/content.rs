@@ -164,11 +164,7 @@ impl MediaPreview {
     fn recording(item: &FileItem, rules: PreviewRules) -> Option<Self> {
         let entry = item.entry();
         let uri = entry.meta.recent_target.as_deref().unwrap_or(&entry.uri);
-        let remote = rules.remote || is_smb_location(uri);
-        if remote && !rules.remote_previews {
-            return None;
-        }
-        if gio::File::for_uri(uri).path().is_none() && !is_smb_location(uri) {
+        if !readable_under(uri, rules) {
             return None;
         }
         let content_type = entry.content_type.as_deref().unwrap_or_default();
@@ -179,6 +175,18 @@ impl MediaPreview {
             art: item.art(),
         })
     }
+}
+
+/// Whether the Preview pane's pages read the file at `uri` under `rules`:
+/// with network previews off, not in a remote folder or on an SMB share;
+/// and not at a location without a path of this computer's or an SMB
+/// share's (an archive's member, a phone's file).
+fn readable_under(uri: &str, rules: PreviewRules) -> bool {
+    let remote = rules.remote || is_smb_location(uri);
+    if remote && !rules.remote_previews {
+        return false;
+    }
+    gio::File::for_uri(uri).path().is_some() || is_smb_location(uri)
 }
 
 /// The file whose own details (a photo's camera, a song's artist, a
@@ -213,12 +221,8 @@ impl MetadataRequest {
         let kind = MediaKind::for_file(entry.content_type.as_deref().unwrap_or_default(), &entry.name)?;
         let uri = entry.item_uri();
         let local_only = kind == MediaKind::Pdf && !rules.remote_previews;
-        if kind == MediaKind::Pdf {
-            let remote = rules.remote || is_smb_location(uri);
-            let has_path = gio::File::for_uri(uri).path().is_some() || is_smb_location(uri);
-            if (remote && local_only) || !has_path || entry.is_virtual {
-                return None;
-            }
+        if kind == MediaKind::Pdf && (entry.is_virtual || !readable_under(uri, rules)) {
+            return None;
         }
         Some(Self {
             uri: uri.to_owned(),
