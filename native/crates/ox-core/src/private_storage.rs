@@ -113,6 +113,17 @@ impl StorageError {
     }
 }
 
+/// The operating system's error inside a private-storage error, or the
+/// refused rule as an error of its own.
+impl From<StorageError> for io::Error {
+    fn from(error: StorageError) -> Self {
+        match error {
+            StorageError::Io { error, .. } => error,
+            StorageError::Refused { reason, .. } => Self::other(reason),
+        }
+    }
+}
+
 /// Adds the affected path to an I/O error, as Python's `OSError` does.
 pub(crate) trait WithPath<T> {
     /// This result, with an error turned into [`StorageError::Io`] on

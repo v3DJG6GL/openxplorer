@@ -27,7 +27,7 @@ mod web_icon;
 #[cfg(test)]
 pub(crate) use web_icon::enabled as web_icons_enabled;
 pub(crate) use web_icon::{
-    follow as follow_web_icons, forget_if_unused, given_to_folder, hold, release, stored_icon,
+    follow as follow_web_icons, forget_if_unused, given_to_folder, hold, kept_in_folder, release, stored_icon,
 };
 
 /// The size of an icon in the grid, as Windows' Change Icon shows them.

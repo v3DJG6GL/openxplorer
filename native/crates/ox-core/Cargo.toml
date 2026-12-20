@@ -38,7 +38,8 @@ path = "src/bin/ox-bench.rs"
 # Off in every build of the app.
 fuzzing = []
 # Lets a test's web icon client contact the plain-HTTP servers on 127.0.0.1
-# that tests run (`WebIconClient::allowing_plain_http`). Only ox-app's
+# that tests run (`WebIconClient::allowing_plain_http`), and gives the
+# tests that server (`web_icon::test_server`). Only ox-app's
 # dev-dependencies turn it on, so no build of the app has it.
 plain-http-for-tests = []
 

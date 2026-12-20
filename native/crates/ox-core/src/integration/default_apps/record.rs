@@ -9,14 +9,11 @@
 //! desktop ID, or to `""` when the type had no handler.
 
 use std::collections::BTreeMap;
-use std::io;
 use std::path::Path;
 
 use crate::integration::mime_type::MimeType;
 use crate::integration::private_file::write_private_file;
-use crate::private_storage::{
-    private_directory, private_file, read_limited_text, PrivateFileOptions, StorageError,
-};
+use crate::private_storage::{private_directory, private_file, read_limited_text, PrivateFileOptions};
 
 use super::{DefaultAppsError, APP_ID};
 
@@ -89,7 +86,7 @@ impl PreviousDefaults {
         if let Some(directory) = path.parent() {
             private_directory(directory).map_err(|error| DefaultAppsError::RecordNotSaved {
                 path: directory.to_owned(),
-                error: into_io_error(error),
+                error: error.into(),
             })?;
         }
         write_private_file(path, ".defaults-", self.to_json().as_bytes()).map_err(|error| {
@@ -150,15 +147,6 @@ fn recorded_entry(name: &str, value: &serde_json::Value) -> Option<(MimeType, Op
 fn handler_json(handler: Option<&DesktopId>) -> serde_json::Value {
     let text = handler.map_or("", DesktopId::as_str);
     serde_json::Value::String(text.to_owned())
-}
-
-/// The operating system's error inside a private-storage error, or the
-/// refused rule as an error of its own.
-fn into_io_error(error: StorageError) -> io::Error {
-    match error {
-        StorageError::Io { error, .. } => error,
-        StorageError::Refused { reason, .. } => io::Error::other(reason),
-    }
 }
 
 /// The characters `VALID_DESKTOP` allows before `.desktop`.

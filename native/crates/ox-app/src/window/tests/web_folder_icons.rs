@@ -8,22 +8,31 @@ use std::fs;
 use gtk::glib;
 use gtk::prelude::*;
 
-use super::item_dialogs::{button, button_label, group_box, press, sub_dialog, tab};
+use ox_core::web_icon::test_server::{Answer, Server};
+
+use super::item_dialogs::{
+    button, button_label, custom_icon_of, group_box, icon_grid, press, sub_dialog, tab,
+};
 use crate::folder_view::cells::FileCell;
 use crate::properties::PropertiesWindow;
-use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
-use crate::test_support::web_server::WebServer;
+use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::pictures::png_sized;
 
 /// Saves `update` and waits until Change Icon follows "Get folder icons
 /// from the web" as `on`.
 fn save_preferences(test: &TestWindow, update: &ox_core::settings::PreferencesUpdate, on: bool) {
-    ox_core::settings::Settings::open(test.settings_directory())
-        .update_preferences(update)
-        .expect("the settings file takes the choice");
-    test.context.reload_settings();
+    test.change_preferences(update);
     wait_until("the window to read the choice", || {
         crate::properties::web_icons_enabled() == on
     });
+}
+
+/// The web address field of the Change Icon `dialog`.
+fn address_field(dialog: &PropertiesWindow) -> gtk::Entry {
+    descendants::<gtk::Entry>(dialog)
+        .into_iter()
+        .next()
+        .expect("the address field")
 }
 
 /// Opens Change Icon for the folder `Album` and answers it with the
@@ -59,14 +68,10 @@ fn offers_download(dialog: &PropertiesWindow) -> bool {
 /// parity: PROP-016, PROP-044
 #[gtk::test]
 fn change_icon_downloads_a_folder_icon_from_the_web() {
-    let server = WebServer::start();
-    let pixbuf =
-        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 32, 32).expect("pixels");
-    pixbuf.fill(0x1E_88_E5_FF);
-    server.serve(
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
         "/icons/album.png",
-        "image/png",
-        pixbuf.save_to_bufferv("png", &[]).expect("a PNG"),
+        Answer::Body("image/png", png_sized(32, 32, 0x1E_88_E5)),
     );
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Album")).expect("a folder");
@@ -76,17 +81,11 @@ fn change_icon_downloads_a_folder_icon_from_the_web() {
     assert!(offers_download(&dialog));
     let download = button(&dialog, "Download");
     assert!(!download.is_sensitive(), "nothing typed yet");
-    let field = descendants::<gtk::Entry>(&dialog)
-        .into_iter()
-        .next()
-        .expect("the address field");
+    let field = address_field(&dialog);
     field.set_text(&server.url("/icons/album.png"));
     assert!(download.is_sensitive());
     download.emit_clicked();
-    let grid = descendants::<gtk::FlowBox>(&dialog)
-        .into_iter()
-        .find(|grid| grid.has_css_class("properties-icon-grid"))
-        .expect("the grid of icons");
+    let grid = icon_grid(&dialog);
     let chosen = || {
         grid.selected_children()
             .first()
@@ -97,7 +96,7 @@ fn change_icon_downloads_a_folder_icon_from_the_web() {
         chosen().as_deref() == Some("Icon from 127.0.0.1")
     });
     assert_eq!(button_text(&dialog), "Download", "Stop turns back into Download");
-    assert_eq!(server.asked(), ["/icons/album.png"]);
+    assert_eq!(server.paths(), ["/icons/album.png"]);
     dialog.ok_button().emit_clicked();
     wait_until("Change Icon to close", || dialog.is_closed());
     window.ok_button().emit_clicked();
@@ -107,15 +106,7 @@ fn change_icon_downloads_a_folder_icon_from_the_web() {
             .iter()
             .any(|cell| cell.name() == "Album" && cell.shows_custom_icon())
     });
-    let stored = gtk::gio::File::for_uri(&fixture.uri_of("Album"))
-        .query_info(
-            "metadata::custom-icon",
-            gtk::gio::FileQueryInfoFlags::NONE,
-            gtk::gio::Cancellable::NONE,
-        )
-        .expect("metadata")
-        .attribute_string("metadata::custom-icon")
-        .expect("the folder has its icon");
+    let stored = custom_icon_of(&fixture.uri_of("Album")).expect("the folder has its icon");
     let path = gtk::gio::File::for_uri(&stored).path().expect("a local file");
     assert_eq!(path.parent(), Some(ox_core::web_icon::store_folder().as_path()));
     let bytes = fs::read(&path).expect("the icon is kept");
@@ -126,14 +117,6 @@ fn change_icon_downloads_a_folder_icon_from_the_web() {
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert!(names.is_empty(), "nothing is written into the folder: {names:?}");
-}
-
-/// A PNG of one colour, `size` pixels square.
-fn png(size: i32, rgba: u32) -> Vec<u8> {
-    let pixbuf =
-        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, size, size).expect("pixels");
-    pixbuf.fill(rgba);
-    pixbuf.save_to_bufferv("png", &[]).expect("a PNG")
 }
 
 /// The icons in the app's icon store.
@@ -154,10 +137,7 @@ fn stored_icons() -> std::collections::HashSet<std::path::PathBuf> {
 /// be chosen; answers the icon the download added to the store.
 fn download_in(dialog: &PropertiesWindow, url: &str) -> std::path::PathBuf {
     let before = stored_icons();
-    let field = descendants::<gtk::Entry>(dialog)
-        .into_iter()
-        .next()
-        .expect("the address field");
+    let field = address_field(dialog);
     field.set_text(url);
     button(dialog, "Download").emit_clicked();
     wait_until("the download", || stored_icons().len() > before.len());
@@ -175,8 +155,11 @@ fn download_in(dialog: &PropertiesWindow, url: &str) -> std::path::PathBuf {
 /// parity: PROP-044
 #[gtk::test]
 fn cancel_after_a_download_leaves_no_icon_behind() {
-    let server = WebServer::start();
-    server.serve("/icons/kiwi.png", "image/png", png(20, 0x55_8B_2F_FF));
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
+        "/icons/kiwi.png",
+        Answer::Body("image/png", png_sized(20, 20, 0x55_8B_2F)),
+    );
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Album")).expect("a folder");
     let test = TestWindow::open(&fixture.uri());
@@ -197,9 +180,15 @@ fn cancel_after_a_download_leaves_no_icon_behind() {
 /// parity: PROP-044
 #[gtk::test]
 fn ok_keeps_the_chosen_download_and_drops_the_others() {
-    let server = WebServer::start();
-    server.serve("/icons/plum.png", "image/png", png(20, 0x6A_1B_9A_FF));
-    server.serve("/icons/sand.png", "image/png", png(20, 0xF9_A8_25_FF));
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
+        "/icons/plum.png",
+        Answer::Body("image/png", png_sized(20, 20, 0x6A_1B_9A)),
+    );
+    server.answer_at(
+        "/icons/sand.png",
+        Answer::Body("image/png", png_sized(20, 20, 0xF9_A8_25)),
+    );
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Album")).expect("a folder");
     let test = TestWindow::open(&fixture.uri());
@@ -227,8 +216,11 @@ fn ok_keeps_the_chosen_download_and_drops_the_others() {
 /// parity: PROP-044
 #[gtk::test]
 fn restore_default_keeps_an_icon_another_folder_shows() {
-    let server = WebServer::start();
-    server.serve("/icons/teal.png", "image/png", png(20, 0x00_89_7B_FF));
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
+        "/icons/teal.png",
+        Answer::Body("image/png", png_sized(20, 20, 0x00_89_7B)),
+    );
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Album")).expect("a folder");
     fs::create_dir(fixture.path("Trips")).expect("a folder");
@@ -264,10 +256,7 @@ fn restore_default_keeps_an_icon_another_folder_shows() {
     press(&customize, "Restore Default");
     window.ok_button().emit_clicked();
     wait_until("the window to close", || window.is_closed());
-    let started = std::time::Instant::now();
-    while started.elapsed() < std::time::Duration::from_millis(500) {
-        glib::MainContext::default().iteration(false);
-    }
+    wait_for(std::time::Duration::from_millis(500));
     assert!(icon.exists(), "Trips still shows it");
 }
 
@@ -285,18 +274,18 @@ fn button_text(dialog: &PropertiesWindow) -> String {
 /// parity: PROP-016, PROP-044
 #[gtk::test]
 fn change_icon_says_why_a_download_was_refused() {
-    let server = WebServer::start();
-    server.serve("/notes.txt", "text/plain", "Fictional notes, not a picture.");
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
+        "/notes.txt",
+        Answer::Body("text/plain", "Fictional notes, not a picture.".into()),
+    );
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Album")).expect("a folder");
     let test = TestWindow::open(&fixture.uri());
     wait_until("the setting to be read", crate::properties::web_icons_enabled);
     let (window, dialog) = open_change_icon(&test);
     let tiles = descendants::<gtk::FlowBoxChild>(&dialog).len();
-    let field = descendants::<gtk::Entry>(&dialog)
-        .into_iter()
-        .next()
-        .expect("the address field");
+    let field = address_field(&dialog);
     field.set_text(&server.url("/notes.txt"));
     field.emit_activate();
     let status = || {
@@ -321,7 +310,7 @@ fn change_icon_says_why_a_download_was_refused() {
     wait_until("the address refused", || {
         status().is_some_and(|label| label.label().starts_with("Type a web address"))
     });
-    assert_eq!(server.asked(), ["/notes.txt"]);
+    assert_eq!(server.paths(), ["/notes.txt"]);
     dialog.close();
     window.close();
 }
@@ -332,18 +321,15 @@ fn change_icon_says_why_a_download_was_refused() {
 /// parity: PROP-016, PROP-044
 #[gtk::test]
 fn stop_and_cancel_end_a_download() {
-    let server = WebServer::start();
-    server.stay_silent("/slow.png");
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at("/slow.png", Answer::Silence);
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Album")).expect("a folder");
     let test = TestWindow::open(&fixture.uri());
     wait_until("the setting to be read", crate::properties::web_icons_enabled);
     let (window, dialog) = open_change_icon(&test);
     let tiles = descendants::<gtk::FlowBoxChild>(&dialog).len();
-    let field = descendants::<gtk::Entry>(&dialog)
-        .into_iter()
-        .next()
-        .expect("the address field");
+    let field = address_field(&dialog);
     field.set_text(&server.url("/slow.png"));
     button(&dialog, "Download").emit_clicked();
     assert_eq!(button_text(&dialog), "Stop");
@@ -353,16 +339,13 @@ fn stop_and_cancel_end_a_download() {
         .next()
         .expect("a progress ring");
     assert!(ring.is_visible());
-    wait_until("the request", || server.asked() == ["/slow.png"]);
+    wait_until("the request", || server.paths() == ["/slow.png"]);
     button(&dialog, "Stop").emit_clicked();
     assert_eq!(button_text(&dialog), "Download");
     assert!(!ring.is_visible());
     assert!(field.is_sensitive());
     // The stopped download ends without a word or a tile.
-    let started = std::time::Instant::now();
-    while started.elapsed() < std::time::Duration::from_millis(500) {
-        glib::MainContext::default().iteration(false);
-    }
+    wait_for(std::time::Duration::from_millis(500));
     assert_eq!(descendants::<gtk::FlowBoxChild>(&dialog).len(), tiles);
     assert!(!descendants::<gtk::Label>(&dialog)
         .iter()

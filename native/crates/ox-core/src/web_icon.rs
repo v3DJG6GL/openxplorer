@@ -63,7 +63,6 @@
 use std::cell::Cell;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -73,6 +72,9 @@ use std::time::Duration;
 
 use gio::prelude::*;
 use soup::prelude::*;
+
+use crate::private_storage::{private_directory, private_file, read_limited_text, PrivateFileOptions};
+use crate::update::{get_request, response_header, HTTP_URI_FLAGS, REDIRECT_STATUSES};
 
 /// The most bytes of one answer read: a page or a picture.
 pub const MAX_BYTES: usize = 5 * 1024 * 1024;
@@ -99,9 +101,6 @@ const MAX_REFERENCE: usize = 32;
 /// How much of an answer is read at a time.
 const READ_CHUNK: usize = 64 * 1024;
 
-/// HTTP statuses that redirect a GET.
-const REDIRECT_STATUSES: [u32; 5] = [301, 302, 303, 307, 308];
-
 /// How many first bytes are looked at to tell a page from a picture.
 const SNIFF_BYTES: usize = 1024;
 
@@ -110,13 +109,6 @@ const ACCEPT_ANY: &str = "image/*, text/html;q=0.9, */*;q=0.5";
 
 /// What a request for an icon a page named accepts.
 const ACCEPT_IMAGE: &str = "image/*, */*;q=0.5";
-
-/// How addresses are parsed: the path, query and fragment stay
-/// percent-encoded, as libsoup keeps them, so the address checked is the
-/// address requested.
-const URI_FLAGS: glib::UriFlags = glib::UriFlags::ENCODED_PATH
-    .union(glib::UriFlags::ENCODED_QUERY)
-    .union(glib::UriFlags::ENCODED_FRAGMENT);
 
 /// The elements whose content is raw text, which can hold no tag.
 const RAW_TEXT: [&[u8]; 9] = [
@@ -146,6 +138,10 @@ const KEPT_IN_FOLDERS: &str = ".kept-in-folders";
 /// The largest file of `GVfs`' metadata store read to look for an icon's
 /// name; a larger one counts as naming it.
 const MAX_METADATA_FILE: u64 = 64 * 1024 * 1024;
+
+/// The largest list of icons kept in folders that is read; one past it
+/// keeps every icon.
+const MAX_KEPT_LIST: u64 = 4 * 1024 * 1024;
 
 /// Why no icon was downloaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -243,7 +239,7 @@ impl WebAddress {
     /// [`WebIconError::NotWebAddress`] as [`WebAddress::from_typed`].
     pub fn parse(text: &str) -> Result<Self, WebIconError> {
         refuse_control_characters(text)?;
-        let uri = glib::Uri::parse(text, URI_FLAGS).map_err(|_| WebIconError::NotWebAddress)?;
+        let uri = glib::Uri::parse(text, HTTP_URI_FLAGS).map_err(|_| WebIconError::NotWebAddress)?;
         Self::checked(uri)
     }
 
@@ -272,7 +268,7 @@ impl WebAddress {
         refuse_control_characters(&cleaned)?;
         let uri = self
             .uri
-            .parse_relative(&cleaned, URI_FLAGS)
+            .parse_relative(&cleaned, HTTP_URI_FLAGS)
             .map_err(|_| WebIconError::NotWebAddress)?;
         Self::checked(uri)
     }
@@ -324,14 +320,8 @@ impl WebAddress {
 /// Whether `typed` starts with a scheme (`name:`), rather than a host and
 /// port such as `localhost:8080`.
 fn has_scheme(typed: &str) -> bool {
-    let Some((scheme, rest)) = typed.split_once(':') else {
-        return false;
-    };
-    let mut characters = scheme.chars();
-    let starts_with_letter = characters.next().is_some_and(|first| first.is_ascii_alphabetic());
-    let is_scheme = starts_with_letter
-        && characters.all(|character| character.is_ascii_alphanumeric() || "+-.".contains(character));
-    is_scheme && !rest.starts_with(|character: char| character.is_ascii_digit())
+    crate::location::split_scheme(typed)
+        .is_some_and(|(_, rest)| !rest.starts_with(|character: char| character.is_ascii_digit()))
 }
 
 /// Refuses an address with a control character, which no request may
@@ -525,8 +515,7 @@ impl Response {
 /// Whether `body` starts as an HTML page does.
 fn looks_like_page(body: &[u8]) -> bool {
     let head = body[..body.len().min(SNIFF_BYTES)].to_ascii_lowercase();
-    let has = |needle: &[u8]| head.windows(needle.len()).any(|window| window == needle);
-    has(b"<!doctype html") || has(b"<html")
+    find(&head, b"<!doctype html", 0).is_some() || find(&head, b"<html", 0).is_some()
 }
 
 /// The time limit of one download, and the caller's cancellation, as one
@@ -888,11 +877,7 @@ impl WebIconClient {
             }
             let route = self.route(fetching, &target)?;
             let session = self.session(&route.proxies, route.destination.as_ref());
-            let message = soup::Message::from_uri("GET", &target.uri);
-            message.set_flags(soup::MessageFlags::NO_REDIRECT);
-            if let Some(headers) = message.request_headers() {
-                headers.replace("Accept", accept);
-            }
+            let message = get_request(&target.uri, accept);
             let guarded = fetching.typed_reach == Reach::Public && route.destination.is_some();
             let stream = self.send(&session, fetching, &message, guarded)?;
             let status = message.status_code();
@@ -901,7 +886,7 @@ impl WebIconClient {
                 if redirects == MAX_REDIRECTS {
                     return Err(WebIconError::TooManyRedirects);
                 }
-                let location = header(&message, "Location").ok_or(WebIconError::Status(status))?;
+                let location = response_header(&message, "Location").ok_or(WebIconError::Status(status))?;
                 target = target
                     .join(&location)
                     .map_err(|_| WebIconError::RedirectRefused)?;
@@ -910,8 +895,8 @@ impl WebIconClient {
             if !(200..300).contains(&status) {
                 return Err(WebIconError::Status(status));
             }
-            let declared =
-                header(&message, "Content-Length").and_then(|length| length.trim().parse::<u64>().ok());
+            let declared = response_header(&message, "Content-Length")
+                .and_then(|length| length.trim().parse::<u64>().ok());
             if declared.is_some_and(|length| length > self.max_bytes as u64) {
                 return Err(WebIconError::TooLarge);
             }
@@ -1031,11 +1016,6 @@ fn is_direct(target: &WebAddress, proxies: &gio::ProxyResolver, deadline: &Deadl
     proxies
         .lookup(&target.as_str(), Some(&deadline.cancellable))
         .map_or(true, |proxies| proxies.iter().all(|proxy| proxy == "direct://"))
-}
-
-/// A header of the answer to `message`.
-fn header(message: &soup::Message, name: &str) -> Option<String> {
-    message.response_headers()?.one(name).map(String::from)
 }
 
 /// A `<link>` tag's attributes that matter here.
@@ -1353,25 +1333,20 @@ pub struct StoredPng {
 
 /// Keeps the PNG `png`, one the app encoded itself, in `folder`, named by
 /// its content's BLAKE3 hash. The same picture kept twice is one file. The
-/// folder is made private to the user (0700).
+/// folder is made private to the user ([`private_directory`]).
 ///
 /// # Errors
 ///
 /// [`io::ErrorKind::InvalidData`] when `png` is not a PNG; the error of
-/// making the folder or writing the file; [`io::ErrorKind::AlreadyExists`]
-/// when the folder, or the picture's name in it, is a symbolic link or
-/// anything but what it should be, which is never followed.
+/// making the folder or writing the file, among them `ELOOP` when the
+/// folder is a symbolic link and a refusal when it is another user's;
+/// [`io::ErrorKind::AlreadyExists`] when the picture's name in it is a
+/// symbolic link or anything but a file. No link is ever followed.
 pub fn store_png(png: &[u8], folder: &Path) -> io::Result<StoredPng> {
     if !png.starts_with(PNG_SIGNATURE) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "not a PNG"));
     }
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)?;
-    if !std::fs::symlink_metadata(folder)?.is_dir() {
-        return Err(not_regular("the icon store is not a folder"));
-    }
+    private_directory(folder)?;
     let path = folder.join(format!("{}.png", blake3::hash(png).to_hex()));
     // Kept already, by an earlier download of the same picture or one
     // that ran meanwhile; only a regular file counts.
@@ -1399,29 +1374,13 @@ fn not_regular(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::AlreadyExists, what.to_owned())
 }
 
-/// Opens the list of icons kept in folders, never through a symbolic
-/// link.
-fn open_kept_list(folder: &Path, append: bool) -> io::Result<std::fs::File> {
-    use rustix::fs::{Mode, OFlags};
-
-    let flags = if append {
-        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND
-    } else {
-        OFlags::RDONLY
-    };
-    let descriptor = rustix::fs::open(
-        folder.join(KEPT_IN_FOLDERS),
-        flags | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NOCTTY,
-        Mode::RUSR | Mode::WUSR,
-    )?;
-    Ok(std::fs::File::from(descriptor))
-}
-
-/// The list of icons kept in folders, as text.
+/// The list of icons kept in folders, as text: a private file
+/// ([`private_file`]), never read through a link, and refused past
+/// [`MAX_KEPT_LIST`].
 fn read_kept_list(folder: &Path) -> io::Result<String> {
-    let mut text = String::new();
-    open_kept_list(folder, false)?.read_to_string(&mut text)?;
-    Ok(text)
+    let path = folder.join(KEPT_IN_FOLDERS);
+    let file = private_file(&path, PrivateFileOptions::default())?;
+    Ok(read_limited_text(file, &path, MAX_KEPT_LIST)?)
 }
 
 /// The name of an icon in the store at `folder`: its hash and `.png`, or
@@ -1462,8 +1421,19 @@ pub fn remember_kept_in_folder(path: &Path, folder: &Path) -> io::Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
         _ => {}
     }
-    let mut file = open_kept_list(folder, true)?;
-    writeln!(file, "{name}")
+    let options = PrivateFileOptions {
+        create: true,
+        writable: true,
+        ..PrivateFileOptions::default()
+    };
+    let mut file = private_file(&folder.join(KEPT_IN_FOLDERS), options)?;
+    // Appended in one write, as another running copy of the app may add
+    // a name meanwhile.
+    rustix::fs::fcntl_setfl(
+        &file,
+        rustix::fs::fcntl_getfl(&file)? | rustix::fs::OFlags::APPEND,
+    )?;
+    file.write_all(format!("{name}\n").as_bytes())
 }
 
 /// Whether the icon at `path` may be removed from the store at `folder`:
@@ -1503,8 +1473,12 @@ fn mentions(file: &Path, name: &[u8]) -> bool {
     }
     let mut bytes = Vec::new();
     let read = std::fs::File::open(file).and_then(|mut opened| opened.read_to_end(&mut bytes));
-    read.is_err() || bytes.windows(name.len()).any(|window| window == name)
+    read.is_err() || find(&bytes, name, 0).is_some()
 }
+
+#[cfg(any(test, feature = "plain-http-for-tests"))]
+#[doc(hidden)]
+pub mod test_server;
 
 #[cfg(test)]
 mod tests;

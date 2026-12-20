@@ -65,6 +65,7 @@ mod diagnosis;
 mod download;
 mod error;
 mod github;
+pub(crate) use github::{get_request, response_header, REDIRECT_STATUSES};
 mod helper_report;
 mod identity;
 mod install_helper;
@@ -81,6 +82,7 @@ mod server;
 mod service;
 mod session_bus;
 mod trust;
+pub(crate) use trust::HTTP_URI_FLAGS;
 mod updater;
 mod version;
 

@@ -3,160 +3,13 @@
 //! 127.0.0.1, inside the test. Nothing reaches the internet, and no name
 //! is looked up.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::net::TcpListener;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::test_server::{Answer, Server};
 use super::*;
-
-/// What the scripted server answers to a path.
-#[derive(Clone)]
-enum Answer {
-    /// 200 with this media type and body.
-    Body(&'static str, Vec<u8>),
-    /// A redirect to this location.
-    Redirect(u32, String),
-    /// This status, with an empty body.
-    Status(u32),
-    /// A body that never ends, without a length.
-    Endless,
-    /// A body that declares this length, of which only a little is sent.
-    Declared(u64),
-    /// Nothing, until the client gives up.
-    Silence,
-}
-
-/// One request as the server received it.
-#[derive(Debug, Clone)]
-struct Received {
-    path: String,
-    /// The header lines, in lower case.
-    headers: Vec<String>,
-}
-
-/// A scripted HTTP/1.1 server on 127.0.0.1 that records every request.
-struct Server {
-    origin: String,
-    received: Arc<Mutex<Vec<Received>>>,
-}
-
-impl Server {
-    /// Starts a server on 127.0.0.1 whose answer to a path is
-    /// `answer(path)`.
-    fn start(answer: impl Fn(&str) -> Answer + Send + Sync + 'static) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
-        Self::serving(listener, answer)
-    }
-
-    /// Starts a server on `listener`.
-    fn serving(listener: TcpListener, answer: impl Fn(&str) -> Answer + Send + Sync + 'static) -> Self {
-        let origin = format!("http://{}", listener.local_addr().expect("its address"));
-        let received = Arc::new(Mutex::new(Vec::new()));
-        let answer = Arc::new(answer);
-        let log = Arc::clone(&received);
-        thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let answer = Arc::clone(&answer);
-                let log = Arc::clone(&log);
-                thread::spawn(move || serve(stream, &*answer, &log));
-            }
-        });
-        Self { origin, received }
-    }
-
-    /// The address of `path` on this server.
-    fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.origin)
-    }
-
-    /// The port it listens on.
-    fn port(&self) -> u16 {
-        self.origin.rsplit(':').next().unwrap().parse().unwrap()
-    }
-
-    /// The paths requested, in order.
-    fn paths(&self) -> Vec<String> {
-        self.received
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|request| request.path.clone())
-            .collect()
-    }
-
-    fn requests(&self) -> Vec<Received> {
-        self.received.lock().unwrap().clone()
-    }
-}
-
-/// Answers the one request on `stream`.
-fn serve(stream: TcpStream, answer: &dyn Fn(&str) -> Answer, log: &Mutex<Vec<Received>>) {
-    let mut reader = BufReader::new(stream.try_clone().expect("a second handle"));
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
-        return;
-    }
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or_default()
-        .to_owned();
-    let mut headers = Vec::new();
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-            break;
-        }
-        headers.push(line.trim().to_ascii_lowercase());
-    }
-    log.lock().unwrap().push(Received {
-        path: path.clone(),
-        headers,
-    });
-    let mut stream = stream;
-    let _ = match answer(&path) {
-        Answer::Body(media, body) => write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: {media}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        )
-        .and_then(|()| stream.write_all(&body)),
-        Answer::Redirect(status, location) => write!(
-            stream,
-            "HTTP/1.1 {status} Moved\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        ),
-        Answer::Status(status) => write!(
-            stream,
-            "HTTP/1.1 {status} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        ),
-        Answer::Endless => {
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n"
-            );
-            let chunk = vec![0x42_u8; 64 * 1024];
-            // Until the client hangs up, or far past any limit.
-            for _ in 0..1024 {
-                if stream.write_all(&chunk).is_err() {
-                    break;
-                }
-            }
-            Ok(())
-        }
-        Answer::Declared(length) => write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {length}\r\nConnection: close\r\n\r\nshort"
-        ),
-        Answer::Silence => {
-            let mut buffer = [0_u8; 1];
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
-            let _ = stream.read(&mut buffer);
-            Ok(())
-        }
-    };
-}
 
 /// A small stand-in for a PNG: its signature and a name.
 fn png(name: &str) -> Vec<u8> {
@@ -848,6 +701,38 @@ fn an_icon_is_removed_only_when_nothing_names_it() {
     std::fs::set_permissions(&unreadable, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
     let can_read_anyway = std::fs::read(&unreadable).is_ok();
     assert_eq!(may_remove(&unused, &folder, &metadata), can_read_anyway);
+}
+
+/// Every icon noted as kept in a folder is appended to the list, none
+/// written over another, and each is then kept.
+#[test]
+fn every_icon_kept_in_a_folder_is_appended() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("folder-icons");
+    let first = store_png(&png("first"), &folder).unwrap().path;
+    let second = store_png(&png("second"), &folder).unwrap().path;
+    remember_kept_in_folder(&first, &folder).unwrap();
+    remember_kept_in_folder(&second, &folder).unwrap();
+    let text = std::fs::read_to_string(folder.join(KEPT_IN_FOLDERS)).unwrap();
+    assert_eq!(text.lines().count(), 2, "{text:?}");
+    let metadata = home.path().join("gvfs-metadata");
+    assert!(!may_remove(&first, &folder, &metadata));
+    assert!(!may_remove(&second, &folder, &metadata));
+}
+
+/// A list of icons kept in folders past [`MAX_KEPT_LIST`] is neither read
+/// nor grown, and every icon is kept.
+#[test]
+fn a_kept_list_past_its_limit_keeps_every_icon() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("folder-icons");
+    let icon = store_png(&png("icon"), &folder).unwrap().path;
+    let list = folder.join(KEPT_IN_FOLDERS);
+    let too_long = usize::try_from(MAX_KEPT_LIST + 1).unwrap();
+    std::fs::write(&list, vec![b'x'; too_long]).unwrap();
+    assert!(remember_kept_in_folder(&icon, &folder).is_err());
+    assert_eq!(std::fs::metadata(&list).unwrap().len(), MAX_KEPT_LIST + 1);
+    assert!(!may_remove(&icon, &folder, &home.path().join("gvfs-metadata")));
 }
 
 /// Whether the address typed is on the user's own network is told from

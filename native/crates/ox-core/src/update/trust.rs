@@ -41,7 +41,7 @@ const HTTPS_PORT: i32 = 443;
 /// download host answers 400. Python's urllib sends a redirect's
 /// `Location` unchanged. The host is still decoded, so the host check and
 /// the request name the same host.
-const HTTP_URI_FLAGS: glib::UriFlags = glib::UriFlags::ENCODED_PATH
+pub(crate) const HTTP_URI_FLAGS: glib::UriFlags = glib::UriFlags::ENCODED_PATH
     .union(glib::UriFlags::ENCODED_QUERY)
     .union(glib::UriFlags::ENCODED_FRAGMENT);
 

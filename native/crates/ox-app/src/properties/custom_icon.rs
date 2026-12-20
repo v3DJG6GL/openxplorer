@@ -111,8 +111,7 @@ impl Pending for IconChoice {
             if let Some(path) = icon.as_deref().and_then(super::change_icon::stored_icon) {
                 super::change_icon::given_to_folder(&path);
                 if directory_icon::enabled() {
-                    let _ =
-                        ox_core::web_icon::remember_kept_in_folder(&path, &ox_core::web_icon::store_folder());
+                    super::change_icon::kept_in_folder(&path);
                 }
             }
             let before = self.current.replace(icon.clone());

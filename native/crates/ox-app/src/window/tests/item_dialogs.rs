@@ -2747,15 +2747,7 @@ fn a_custom_icon_shows_in_the_view_until_the_default_is_restored() {
     window.ok_button().emit_clicked();
 
     wait_until("the default art", || shows_custom(false));
-    let stored = gtk::gio::File::for_uri(&item)
-        .query_info(
-            "metadata::custom-icon",
-            gtk::gio::FileQueryInfoFlags::NONE,
-            gtk::gio::Cancellable::NONE,
-        )
-        .expect("metadata")
-        .attribute_string("metadata::custom-icon");
-    assert_eq!(stored, None);
+    assert_eq!(custom_icon_of(&item), None);
 }
 
 /// Saves "Keep custom folder icons in the folder" `on` and waits for the
@@ -2866,6 +2858,27 @@ pub(super) fn group_box(page: &gtk::Widget, title: &str) -> gtk::Widget {
         .find(|frame| frame.label().as_deref() == Some(title))
         .unwrap_or_else(|| panic!("a {title} group"))
         .upcast()
+}
+
+/// The grid of icons of the Change Icon `dialog`.
+pub(super) fn icon_grid(dialog: &PropertiesWindow) -> gtk::FlowBox {
+    descendants::<gtk::FlowBox>(dialog)
+        .into_iter()
+        .find(|grid| grid.has_css_class("properties-icon-grid"))
+        .expect("the grid of icons")
+}
+
+/// The custom icon `GVfs` keeps for the item at `uri`.
+pub(super) fn custom_icon_of(uri: &str) -> Option<String> {
+    gtk::gio::File::for_uri(uri)
+        .query_info(
+            "metadata::custom-icon",
+            gtk::gio::FileQueryInfoFlags::NONE,
+            gtk::gio::Cancellable::NONE,
+        )
+        .expect("metadata")
+        .attribute_string("metadata::custom-icon")
+        .map(String::from)
 }
 
 /// Stores `picture` as the folder picture of `folder`, as OK does.
@@ -3217,11 +3230,7 @@ fn change_icon_lists_the_themes_folder_icons() {
         .iter()
         .find(|tile| tile.tooltip_text().as_deref() == Some("folder-oxtest"))
         .expect("the theme's folder icon");
-    descendants::<gtk::FlowBox>(&dialog)
-        .into_iter()
-        .find(|grid| grid.has_css_class("properties-icon-grid"))
-        .expect("the grid of icons")
-        .select_child(tile);
+    icon_grid(&dialog).select_child(tile);
     dialog.ok_button().emit_clicked();
 
     wait_until("Change Icon to close", || dialog.is_closed());

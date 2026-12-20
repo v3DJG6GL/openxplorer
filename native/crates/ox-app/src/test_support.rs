@@ -9,9 +9,8 @@
 //! lets them, [`pointer`], a real pointer on the private display,
 //! [`portal`], which exports fake desktop portals,
 //! [`python`], which runs the Python app's settings code, [`search`],
-//! which starts the search cache beside a window, [`test_opener`],
-//! an application for the file types the window tests open, and
-//! [`web_server`], a scripted HTTP server on 127.0.0.1.
+//! which starts the search cache beside a window, and [`test_opener`],
+//! an application for the file types the window tests open.
 
 pub(crate) mod atspi;
 pub(crate) mod desktop_setting;
@@ -25,7 +24,6 @@ pub(crate) mod portal;
 pub(crate) mod python;
 pub(crate) mod search;
 pub(crate) mod test_opener;
-pub(crate) mod web_server;
 
 use gtk::gio;
 use gtk::prelude::*;

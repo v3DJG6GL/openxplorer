@@ -62,6 +62,7 @@ mod text;
 mod typed;
 mod virtual_place;
 
+pub(crate) use parts::split_scheme;
 pub(crate) use text::{
     decode_uri_component, has_control_character, python_strip, quote_component, unquote_without_controls,
 };

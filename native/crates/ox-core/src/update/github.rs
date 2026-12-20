@@ -28,7 +28,7 @@ const NETWORK_TIMEOUT_SECONDS: u32 = 30;
 const MAX_REDIRECTS: usize = 10;
 
 /// HTTP statuses that redirect a GET, as urllib follows them.
-const REDIRECT_STATUSES: [u32; 5] = [301, 302, 303, 307, 308];
+pub(crate) const REDIRECT_STATUSES: [u32; 5] = [301, 302, 303, 307, 308];
 
 /// What a request asks the server to answer, its `Accept` header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +162,7 @@ fn send_once(
     media_type: MediaType,
     cancel: &Cancellation,
 ) -> Result<Hop<gio::InputStream>, FetchError> {
-    let message = get_request(url, media_type);
+    let message = get_request(url.as_uri(), media_type.as_str());
     let body = session
         .send(&message, Some(cancel.cancellable()))
         .map_err(|_| FetchError::interrupted(cancel))?;
@@ -174,18 +174,19 @@ fn send_once(
     Ok(Hop::Redirect { status, location })
 }
 
-/// A GET for `url` that libsoup must not redirect by itself.
-fn get_request(url: &TrustedUrl, media_type: MediaType) -> soup::Message {
-    let message = soup::Message::from_uri("GET", url.as_uri());
+/// A GET for `url`, accepting `accept`, that libsoup must not redirect by
+/// itself.
+pub(crate) fn get_request(url: &glib::Uri, accept: &str) -> soup::Message {
+    let message = soup::Message::from_uri("GET", url);
     message.set_flags(soup::MessageFlags::NO_REDIRECT);
     if let Some(headers) = message.request_headers() {
-        headers.replace("Accept", media_type.as_str());
+        headers.replace("Accept", accept);
     }
     message
 }
 
 /// A header of the answer to `message`.
-fn response_header(message: &soup::Message, name: &str) -> Option<String> {
+pub(crate) fn response_header(message: &soup::Message, name: &str) -> Option<String> {
     let headers = message.response_headers()?;
     headers.one(name).map(String::from)
 }
@@ -268,7 +269,7 @@ mod tests {
         let latest = TrustedUrl::latest_release();
         let session = GitHubReleases::new(ReleaseVersion::new(1, 2, 3)).session();
 
-        let request = get_request(&latest, MediaType::for_url(&latest));
+        let request = get_request(latest.as_uri(), MediaType::for_url(&latest).as_str());
 
         assert_eq!(
             MediaType::for_url(&download()).as_str(),
@@ -400,7 +401,7 @@ mod tests {
         assert_eq!(fetched.result, Ok(BODY));
         assert_eq!(fetched.sent[1].address, location);
         let target = download().redirect(location).unwrap();
-        let request = get_request(&target, MediaType::OctetStream);
+        let request = get_request(target.as_uri(), MediaType::OctetStream.as_str());
         let requested = request.uri().unwrap().to_str();
         assert_eq!(requested, location, "libsoup's request keeps it too");
     }

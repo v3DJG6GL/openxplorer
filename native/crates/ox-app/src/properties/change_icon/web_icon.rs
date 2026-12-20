@@ -64,10 +64,7 @@ thread_local! {
 
 /// The icon of the store at `uri`, if it is one.
 pub(crate) fn stored_icon(uri: &str) -> Option<PathBuf> {
-    let path = uri
-        .starts_with("file:")
-        .then(|| gio::File::for_uri(uri).path())
-        .flatten()?;
+    let path = ox_core::tags::local_path(uri)?;
     web_icon::is_stored(&path, &web_icon::store_folder()).then_some(path)
 }
 
@@ -101,6 +98,13 @@ pub(crate) fn release(path: &Path) {
 /// removed as unused.
 pub(crate) fn given_to_folder(path: &Path) {
     UNUSED.with_borrow_mut(|unused| unused.remove(path));
+}
+
+/// Notes that the icon at `path` was written into a folder's `.directory`
+/// too, so it is never removed from the store
+/// ([`web_icon::remember_kept_in_folder`]).
+pub(crate) fn kept_in_folder(path: &Path) {
+    let _ = web_icon::remember_kept_in_folder(path, &web_icon::store_folder());
 }
 
 /// Removes the icon at `path`, which a folder no longer shows, from the

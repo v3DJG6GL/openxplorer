@@ -2,17 +2,11 @@
 //! Folder icons downloaded from a scripted server on 127.0.0.1, drawn in
 //! the picture decoder and kept as clean PNGs.
 
-use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+use gtk::gdk_pixbuf::Pixbuf;
+use ox_core::web_icon::test_server::{Answer, Server};
 
 use super::*;
-use crate::test_support::web_server::WebServer;
-
-/// A `size` × `size` PNG of one colour.
-fn png(size: i32, rgba: u32) -> Vec<u8> {
-    let pixbuf = Pixbuf::new(Colorspace::Rgb, true, 8, size, size).expect("pixels");
-    pixbuf.fill(rgba);
-    pixbuf.save_to_bufferv("png", &[]).expect("a PNG")
-}
+use crate::test_support::pictures::png_sized;
 
 /// An icon file holding one 32-bit bitmap of each size, each of one
 /// colour (blue, green, red, alpha), as Windows programs write them.
@@ -96,9 +90,9 @@ fn middle(pixbuf: &Pixbuf) -> [u8; 4] {
 /// PNG in the store, at its own size.
 #[test]
 fn a_png_address_keeps_a_clean_png() {
-    let server = WebServer::start();
-    let original = png(24, 0x2E_7D_32_FF);
-    server.serve("/icons/fern.png", "image/png", original.clone());
+    let server = Server::start(|_| Answer::Status(404));
+    let original = png_sized(24, 24, 0x002E_7D32);
+    server.answer_at("/icons/fern.png", Answer::Body("image/png", original.clone()));
     let path = download(&server.url("/icons/fern.png")).expect("an icon");
     let pixbuf = kept(&path);
     assert_eq!((pixbuf.width(), pixbuf.height()), (24, 24));
@@ -110,12 +104,15 @@ fn a_png_address_keeps_a_clean_png() {
 /// An SVG's address gives the picture drawn as a PNG.
 #[test]
 fn an_svg_address_is_drawn_as_a_png() {
-    let server = WebServer::start();
-    server.serve(
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
         "/icons/lake.svg",
-        "image/svg+xml",
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\" viewBox=\"0 0 48 48\">\
-         <rect width=\"48\" height=\"48\" fill=\"#1565c0\"/></svg>",
+        Answer::Body(
+            "image/svg+xml",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\" viewBox=\"0 0 48 48\">\
+         <rect width=\"48\" height=\"48\" fill=\"#1565c0\"/></svg>"
+                .into(),
+        ),
     );
     let path = download(&server.url("/icons/lake.svg")).expect("an icon");
     let pixbuf = kept(&path);
@@ -126,14 +123,16 @@ fn an_svg_address_is_drawn_as_a_png() {
 /// An icon file with several sizes gives its largest picture.
 #[test]
 fn an_ico_with_several_sizes_gives_its_largest() {
-    let server = WebServer::start();
+    let server = Server::start(|_| Answer::Status(404));
     let red = [0x00, 0x00, 0xFF, 0xFF];
     let blue = [0xFF, 0x00, 0x00, 0xFF];
     let green = [0x00, 0xFF, 0x00, 0xFF];
-    server.serve(
+    server.answer_at(
         "/favicon.ico",
-        "image/vnd.microsoft.icon",
-        icon(&[(16, red), (48, green), (32, blue)]),
+        Answer::Body(
+            "image/vnd.microsoft.icon",
+            icon(&[(16, red), (48, green), (32, blue)]),
+        ),
     );
     let path = download(&server.url("/favicon.ico")).expect("an icon");
     let pixbuf = kept(&path);
@@ -146,37 +145,50 @@ fn an_ico_with_several_sizes_gives_its_largest() {
 /// back to `/favicon.ico`.
 #[test]
 fn a_sites_page_gives_its_icon() {
-    let server = WebServer::start();
+    let server = Server::start(|_| Answer::Status(404));
     let touch = server.url("/static/touch.png");
-    server.serve(
+    server.answer_at(
         "/garden/",
-        "text/html; charset=utf-8",
-        format!(
-            "<!doctype html><html><head><title>Fictional Garden Club</title>\
+        Answer::Body(
+            "text/html; charset=utf-8",
+            format!(
+                "<!doctype html><html><head><title>Fictional Garden Club</title>\
              <link rel=\"icon\" href=\"leaf-16.png\" sizes=\"16x16\">\
              <link rel=\"apple-touch-icon\" href=\"{touch}\"></head><body></body></html>"
+            )
+            .into(),
         ),
     );
-    server.serve("/garden/leaf-16.png", "image/png", png(16, 0xFF_00_00_FF));
-    server.serve("/static/touch.png", "image/png", png(180, 0x00_80_00_FF));
+    server.answer_at(
+        "/garden/leaf-16.png",
+        Answer::Body("image/png", png_sized(16, 16, 0xFF_00_00)),
+    );
+    server.answer_at(
+        "/static/touch.png",
+        Answer::Body("image/png", png_sized(180, 180, 0x00_80_00)),
+    );
     let path = download(&server.url("/garden/")).expect("an icon");
     assert_eq!(kept(&path).width(), 180);
-    assert_eq!(server.asked(), ["/garden/", "/static/touch.png"]);
+    assert_eq!(server.paths(), ["/garden/", "/static/touch.png"]);
 
-    let plain = WebServer::start();
-    plain.serve(
+    let plain = Server::start(|_| Answer::Status(404));
+    plain.answer_at(
         "/",
-        "text/html",
-        "<!DOCTYPE html><html><head><title>Fictional</title></head></html>",
+        Answer::Body(
+            "text/html",
+            "<!DOCTYPE html><html><head><title>Fictional</title></head></html>".into(),
+        ),
     );
-    plain.serve(
+    plain.answer_at(
         "/favicon.ico",
-        "image/x-icon",
-        icon(&[(16, [0, 0, 0xFF, 0xFF]), (32, [0xFF, 0, 0, 0xFF])]),
+        Answer::Body(
+            "image/x-icon",
+            icon(&[(16, [0, 0, 0xFF, 0xFF]), (32, [0xFF, 0, 0, 0xFF])]),
+        ),
     );
     let path = download(&plain.url("/")).expect("the favicon");
     assert_eq!(kept(&path).width(), 32);
-    assert_eq!(plain.asked(), ["/", "/favicon.ico"]);
+    assert_eq!(plain.paths(), ["/", "/favicon.ico"]);
 }
 
 /// Something that is not a picture is refused before anything could be
@@ -185,10 +197,19 @@ fn a_sites_page_gives_its_icon() {
 /// the other tests keep icons there meanwhile.
 #[test]
 fn what_is_not_a_picture_is_refused() {
-    let server = WebServer::start();
-    server.serve("/notes.txt", "text/plain", "Fictional notes, not a picture.");
-    server.serve("/fake.png", "image/png", b"\x89PNG\r\n\x1a\nnot really".to_vec());
-    server.serve("/", "text/html", "<!DOCTYPE html><html><head></head></html>");
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
+        "/notes.txt",
+        Answer::Body("text/plain", "Fictional notes, not a picture.".into()),
+    );
+    server.answer_at(
+        "/fake.png",
+        Answer::Body("image/png", b"\x89PNG\r\n\x1a\nnot really".to_vec()),
+    );
+    server.answer_at(
+        "/",
+        Answer::Body("text/html", "<!DOCTYPE html><html><head></head></html>".into()),
+    );
     assert!(matches!(
         download(&server.url("/notes.txt")),
         Err(Failure::Web(WebIconError::NotAnImage))
@@ -208,24 +229,30 @@ fn what_is_not_a_picture_is_refused() {
 /// never read into it.
 #[test]
 fn an_svg_fetches_and_reads_nothing_it_links_to() {
-    let server = WebServer::start();
-    server.serve("/leak.png", "image/png", png(48, 0xFF_00_00_FF));
-    server.serve(
+    let server = Server::start(|_| Answer::Status(404));
+    server.answer_at(
+        "/leak.png",
+        Answer::Body("image/png", png_sized(48, 48, 0xFF_00_00)),
+    );
+    server.answer_at(
         "/sprite.svg",
-        "image/svg+xml",
-        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        Answer::Body(
+            "image/svg+xml",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into(),
+        ),
     );
     let folder = tempfile::tempdir().expect("a folder");
     let local = folder.path().join("Red square.png");
-    std::fs::write(&local, png(48, 0xFF_00_00_FF)).expect("a local picture");
+    std::fs::write(&local, png_sized(48, 48, 0xFF_00_00)).expect("a local picture");
     let local_uri = gio::File::for_path(&local).uri();
     let leak = server.url("/leak.png");
     let sprite = server.url("/sprite.svg#mark");
-    server.serve(
+    server.answer_at(
         "/icons/linked.svg",
-        "image/svg+xml",
-        format!(
-            "<?xml version=\"1.0\"?>\
+        Answer::Body(
+            "image/svg+xml",
+            format!(
+                "<?xml version=\"1.0\"?>\
              <svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
              xmlns:xi=\"http://www.w3.org/2001/XInclude\" width=\"48\" height=\"48\">\
              <style>@import url(\"{leak}\");</style>\
@@ -234,11 +261,13 @@ fn an_svg_fetches_and_reads_nothing_it_links_to() {
              <image xlink:href=\"{local_uri}\" width=\"48\" height=\"48\"/>\
              <use href=\"{sprite}\"/>\
              <text><xi:include href=\"{local_uri}\" parse=\"text\"/></text></svg>"
+            )
+            .into(),
         ),
     );
     let path = download(&server.url("/icons/linked.svg")).expect("the SVG is drawn");
     assert_eq!(
-        server.asked(),
+        server.paths(),
         ["/icons/linked.svg"],
         "nothing it links to is fetched"
     );
@@ -247,21 +276,24 @@ fn an_svg_fetches_and_reads_nothing_it_links_to() {
 
     // An external entity is not fetched either; the SVG is refused.
     let entity = server.url("/entity.xml");
-    server.serve("/entity.xml", "text/plain", "Fictional");
-    server.serve(
+    server.answer_at("/entity.xml", Answer::Body("text/plain", "Fictional".into()));
+    server.answer_at(
         "/icons/entity.svg",
-        "image/svg+xml",
-        format!(
-            "<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY outside SYSTEM \"{entity}\">]>\
+        Answer::Body(
+            "image/svg+xml",
+            format!(
+                "<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY outside SYSTEM \"{entity}\">]>\
              <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\">\
              <rect width=\"48\" height=\"48\" fill=\"#1565c0\"/><text>&outside;</text></svg>"
+            )
+            .into(),
         ),
     );
     let _ = download(&server.url("/icons/entity.svg"));
     assert!(
-        !server.asked().contains(&"/entity.xml".to_owned()),
+        !server.paths().contains(&"/entity.xml".to_owned()),
         "{:?}",
-        server.asked()
+        server.paths()
     );
 }
 
