@@ -176,6 +176,98 @@ fn show_git_status_class(label: &impl IsA<gtk::Widget>, status: Option<GitStatus
     }
 }
 
+/// The Status column's cells (DEV-017): the item's sync status as an icon,
+/// and Windows' "Shared" people icon beside it, as Windows 11 draws its
+/// Status column, with what they mean as the cell's accessible name and
+/// tooltip. A group's heading row shows nothing.
+fn status_factory(owners: &Rc<CellOwners>, positions: &PositionMap) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    let setup_owners = Rc::clone(owners);
+    let positions = Rc::clone(positions);
+    factory.connect_setup(move |_, object| {
+        let icons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        icons.add_css_class(CLOUD_STATUS_CLASS);
+        icons.set_valign(gtk::Align::Center);
+        icons.set_accessible_role(gtk::AccessibleRole::Img);
+        for _ in 0..2 {
+            let image = crate::icons::decorative_image();
+            image.set_pixel_size(ROW_ICON_SIZE);
+            image.set_visible(false);
+            icons.append(&image);
+        }
+        let list_item = cells::as_list_item(object);
+        list_item.set_child(Some(&icons));
+        setup_owners.register_mapped(&icons, list_item, Some(Rc::clone(&positions)));
+        cells::show_row_tooltip(
+            &icons,
+            &setup_owners,
+            column_text::cell_tooltip(SortColumn::Status),
+            cells::TooltipCell::Column,
+        );
+    });
+    let bind_owners = Rc::clone(owners);
+    factory.connect_bind(move |_, object| {
+        let list_item = cells::as_list_item(object);
+        let Some(icons) = list_item.child().and_downcast::<gtk::Box>() else {
+            return;
+        };
+        let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
+        list_item.set_selectable(!is_heading);
+        list_item.set_activatable(!is_heading);
+        toggle_class(&icons, HEADING_RULE_CLASS, is_heading);
+        let shown = cells::bound_item(list_item)
+            .map(|item| {
+                bind_owners.style_cell(&icons, &item);
+                item.cloud_shown()
+            })
+            .unwrap_or_default();
+        show_cloud_status(&icons, shown);
+    });
+    factory
+}
+
+/// The CSS class of a Status cell, and of each state's own class
+/// (`cloud-syncing`), which colours its icon.
+const CLOUD_STATUS_CLASS: &str = "cloud-status";
+
+/// Shows `shown` in the Status cell `icons`: its two images and its
+/// accessible name.
+fn show_cloud_status(icons: &gtk::Box, shown: ox_core::cloud_files::sync::Shown) {
+    let images: Vec<gtk::Image> = std::iter::successors(icons.first_child(), WidgetExt::next_sibling)
+        .filter_map(|child| child.downcast::<gtk::Image>().ok())
+        .collect();
+    let [status, shared] = images.as_slice() else {
+        return;
+    };
+    for other in ox_core::cloud_files::sync::CloudStatus::ALL {
+        toggle_class(
+            status,
+            &format!("cloud-{}", other.key()),
+            shown.status == Some(other),
+        );
+    }
+    status.set_icon_name(
+        shown
+            .status
+            .map(|state| crate::icons::cloud_status_icon(state).name()),
+    );
+    status.set_visible(shown.status.is_some());
+    shared.set_icon_name(shown.shared.then(|| crate::icons::Icon::CloudStatusShared.name()));
+    shared.set_visible(shown.shared);
+    let text = column_text::cloud_status_text(shown);
+    icons.update_property(&[gtk::accessible::Property::Label(&text)]);
+}
+
+/// The icon names the Status cell `icons` shows, for tests.
+#[cfg(test)]
+pub(crate) fn shown_cloud_icons(icons: &gtk::Widget) -> Vec<String> {
+    std::iter::successors(icons.first_child(), WidgetExt::next_sibling)
+        .filter_map(|child| child.downcast::<gtk::Image>().ok())
+        .filter(WidgetExt::is_visible)
+        .filter_map(|image| image.icon_name().map(Into::into))
+        .collect()
+}
+
 /// What the columns' cells share: the registry they are kept in, how dates
 /// are written, the folders that expand, and the map from the rows to the
 /// listing, which lists group headings among the items while grouped.
@@ -202,6 +294,7 @@ impl CellContext {
     fn factory(&self, column: SortColumn) -> gtk::SignalListItemFactory {
         match column {
             SortColumn::Name => name_factory(&self.owners, &self.tree, &self.positions),
+            SortColumn::Status => status_factory(&self.owners, &self.positions),
             _ => text_factory(column, &self.owners, &self.dates, &self.positions),
         }
     }
@@ -258,7 +351,7 @@ pub(crate) fn lists_column(listing: DetailsListing, column: SortColumn) -> bool 
         SortColumn::Modified => matches!(listing, DetailsListing::Folder | DetailsListing::RecycleBin),
         SortColumn::FolderPath => matches!(listing, DetailsListing::SearchResults),
         SortColumn::OriginalLocation | SortColumn::Deleted => matches!(listing, DetailsListing::RecycleBin),
-        SortColumn::GitStatus => matches!(listing, DetailsListing::Folder),
+        SortColumn::GitStatus | SortColumn::Status => matches!(listing, DetailsListing::Folder),
         _ => true,
     }
 }
@@ -284,13 +377,14 @@ fn saves_width(column: SortColumn, listing: DetailsListing) -> bool {
 /// Whether `column` is shown in a window with room for `columns` while it
 /// lists `listing` (the `.searching` rules of `style.css` included), when
 /// the user chose to show the columns in `chosen`; Git status shows only
-/// while `in_git` says the folder is in a Git repository.
+/// while `folder.in_git` says the folder is in a Git repository, and a
+/// chosen Status only while `folder.in_cloud` says a cloud client keeps it.
 fn is_column_shown(
     column: SortColumn,
     columns: DetailsColumns,
     listing: DetailsListing,
     chosen: &[SortColumn],
-    in_git: bool,
+    folder: FolderKind,
 ) -> bool {
     let is_roomy = matches!(columns, DetailsColumns::All);
     let is_search = matches!(listing, DetailsListing::SearchResults);
@@ -298,11 +392,21 @@ fn is_column_shown(
         && match column {
             SortColumn::Name | SortColumn::FolderPath | SortColumn::OriginalLocation => true,
             SortColumn::Deleted => is_roomy,
-            SortColumn::GitStatus => is_roomy && in_git,
+            SortColumn::GitStatus => is_roomy && folder.in_git,
             _ if !chosen.contains(&column) => false,
+            SortColumn::Status => is_roomy && folder.in_cloud,
             SortColumn::Size => is_roomy || !is_search,
             _ => is_roomy,
         }
+}
+
+/// What the folder shown is, as its own columns care.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct FolderKind {
+    /// It is in a Git repository whose status is known.
+    pub(crate) in_git: bool,
+    /// A cloud client keeps it (DEV-017).
+    pub(crate) in_cloud: bool,
 }
 
 mod imp {
@@ -348,6 +452,9 @@ mod imp {
         /// Whether the folder shown is in a Git repository whose status
         /// is known, which shows the Git status column.
         pub(super) in_git: Cell<bool>,
+        /// Whether a cloud client keeps the folder shown, which shows a
+        /// chosen Status column (DEV-017).
+        pub(super) in_cloud: Cell<bool>,
         /// Set while the view puts its own columns in order, which is not
         /// the user reordering them.
         pub(super) arranging: Cell<bool>,
@@ -933,6 +1040,31 @@ impl DetailsView {
         }
     }
 
+    /// Shows a chosen Status column while `in_cloud`, for a folder a
+    /// cloud client keeps (DEV-017), and hides it otherwise. A view sorted
+    /// by Status goes back to sorting by name when it hides.
+    pub(crate) fn show_cloud_status_column(&self, in_cloud: bool) {
+        if self.imp().in_cloud.replace(in_cloud) == in_cloud {
+            return;
+        }
+        self.show_fitting_columns();
+        if !in_cloud && self.sort_order().column == SortColumn::Status {
+            self.sort_by(SortOrder::DEFAULT);
+        }
+    }
+
+    /// Whether the folder shown is one a cloud client keeps.
+    pub(crate) fn in_cloud(&self) -> bool {
+        self.imp().in_cloud.get()
+    }
+
+    /// Whether the Status column shows, for tests.
+    #[cfg(test)]
+    pub(crate) fn shows_cloud_status_column(&self) -> bool {
+        self.column(SortColumn::Status)
+            .is_some_and(|column| column.is_visible())
+    }
+
     /// Whether the Git status column may show, for tests.
     #[cfg(test)]
     pub(crate) fn shows_git_status_column(&self) -> bool {
@@ -972,11 +1104,14 @@ impl DetailsView {
         let columns = self.imp().columns.get();
         let listing = self.imp().listing.get();
         let chosen = self.imp().chosen.borrow().clone();
-        let in_git = self.imp().in_git.get();
+        let folder = FolderKind {
+            in_git: self.imp().in_git.get(),
+            in_cloud: self.imp().in_cloud.get(),
+        };
         let changes: Vec<(gtk::ColumnViewColumn, bool)> = self
             .view_columns()
             .map(|(column, view_column)| {
-                let shown = is_column_shown(column, columns, listing, &chosen, in_git);
+                let shown = is_column_shown(column, columns, listing, &chosen, folder);
                 (view_column, shown)
             })
             .filter(|(view_column, shown)| view_column.is_visible() != *shown)
@@ -984,6 +1119,10 @@ impl DetailsView {
         for (view_column, shown) in changes {
             view_column.set_visible(shown);
         }
+        let status_shown = self
+            .column(SortColumn::Status)
+            .is_some_and(|column| column.is_visible());
+        self.cells().owners.set_cloud_column_shown(status_shown);
     }
 
     /// Applies saved column widths. Name keeps expanding until the user
@@ -1374,7 +1513,7 @@ mod tests {
         let chosen = column_choice::default_chosen();
         let shown = SortColumn::ALL
             .into_iter()
-            .filter(|column| is_column_shown(*column, columns, listing, &chosen, false));
+            .filter(|column| is_column_shown(*column, columns, listing, &chosen, FolderKind::default()));
         shown.collect()
     }
 
@@ -1443,6 +1582,10 @@ mod tests {
         type_column.set_fixed_width(200);
         wait_until("the resize to settle", || reported.borrow().is_some());
         let expected = [
+            ColumnWidth {
+                column: Column::Status,
+                pixels: 70.0,
+            },
             ColumnWidth {
                 column: Column::Modified,
                 pixels: 176.0,

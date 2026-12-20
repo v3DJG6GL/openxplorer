@@ -1,0 +1,648 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Sync status in folders a cloud client keeps (DEV-017), as Windows 11
+//! File Explorer shows `OneDrive`'s: the Details view's Status column, an
+//! emblem over each icon, and the menus' "Always keep on this device" and
+//! "Free up space".
+//!
+//! Once a folder on this computer is listed, whether it is on an `OpenVFS`
+//! mount, which client registered that mount, the folder's real path and
+//! what the user chose for it are read off the GTK thread
+//! ([`ox_core::cloud_files::sync::cloud_root_of`]). In such a folder a
+//! chosen Status column shows, and every item shows the state its
+//! attribute gave the listing. The app then connects to the client's
+//! socket ([`crate::cloud_sync`]), and tries again every
+//! [`cloud_sync::RETRY`] while the folder shows and the client is not
+//! there, so a client started or restarted later is found without moving
+//! to another folder. Once the client says it syncs the folder, the
+//! folder's items are asked for their status, which has the client push
+//! every later change of them; a burst of changes is shown at once, in
+//! one pass over the folder's items. An item whose known status changed
+//! has its attribute read again, so a file downloaded or freed up shows
+//! its new state. A folder whose attributes change is listed again as for
+//! any change of its items, which reads them anew.
+//!
+//! The client knows its folders by their real paths: a folder reached
+//! through a link (`~/Cloud` to `/data/Cloud`) is matched, asked about and
+//! sent commands under its real path, and shown under its own.
+//!
+//! Without a client, or before it answers, the items show what their
+//! attributes say, and the menus offer neither command. Listing any
+//! other folder costs one look at the mount table, off the GTK thread.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+use gtk::{gio, glib};
+use ox_core::cloud_files::{CloudState, Pin};
+use ox_core::location::{is_archive_location, location_kind, LocationKind};
+
+use super::actions::plain_action;
+use super::session::TabId;
+use super::window_action::WindowAction;
+use super::BrowserWindow;
+use crate::cloud_sync::{self, Changes};
+use crate::folder_view::item::FileItem;
+use crate::folder_view::sorting::SortColumn;
+
+/// The most items of a folder whose status is asked for at once.
+const MAX_ASKED: usize = 5_000;
+
+/// The message for items whose names a client cannot be given.
+const NOT_CHANGED: &str =
+    crate::i18n::message_id("Could not change {names}: the sync app cannot be given these names.");
+
+/// What a tab knows of its folder's cloud client.
+#[derive(Debug, Default)]
+pub(super) struct TabCloud {
+    /// The folder's mount, with the location it was read for.
+    known: Option<(String, Rc<CloudFolder>)>,
+    /// Numbers the reads, so the answer of an earlier one is dropped.
+    run: u64,
+}
+
+impl TabCloud {
+    /// The cloud folder known for the location `uri`.
+    fn folder_for(&self, uri: &str) -> Option<&Rc<CloudFolder>> {
+        self.known
+            .as_ref()
+            .filter(|(known, _)| known == uri)
+            .map(|(_, folder)| folder)
+    }
+}
+
+/// A folder on an `OpenVFS` mount.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CloudFolder {
+    /// The folder, as the tab shows it.
+    pub(crate) path: PathBuf,
+    /// Its real path, links followed, as its client knows it.
+    pub(crate) real: PathBuf,
+    /// The folder the mount is on (a real path).
+    pub(crate) mount: PathBuf,
+    /// The sockets of the client that may keep it.
+    pub(crate) sockets: Vec<PathBuf>,
+    /// What the user chose for the folder, which its items that inherit
+    /// take.
+    pub(crate) pin: Pin,
+}
+
+impl CloudFolder {
+    /// The real path of the item at `shown`, a path in the folder as the
+    /// tab shows it; `None` for a path outside it.
+    pub(crate) fn real_path(&self, shown: &Path) -> Option<PathBuf> {
+        let relative = shown.strip_prefix(&self.path).ok()?;
+        Some(if relative.as_os_str().is_empty() {
+            self.real.clone()
+        } else {
+            self.real.join(relative)
+        })
+    }
+
+    /// The socket of the connected client that syncs the folder, of those
+    /// it was found for.
+    fn socket(&self) -> Option<PathBuf> {
+        cloud_sync::owner_of(&self.real).filter(|socket| self.sockets.contains(socket))
+    }
+
+    /// The real path of `item`.
+    fn item_real_path(&self, item: &FileItem) -> Option<PathBuf> {
+        self.real_path(&item_path(item)?)
+    }
+}
+
+/// The local folder of the location `uri` whose mount may be asked about:
+/// a folder on this computer, never a share, an archive, the Recycle Bin
+/// or a page.
+fn local_folder(uri: &str) -> Option<PathBuf> {
+    if location_kind(uri) != LocationKind::Local || is_archive_location(uri) {
+        return None;
+    }
+    let (path, _) = glib::filename_from_uri(uri).ok()?;
+    path.is_absolute().then_some(path)
+}
+
+/// The local path of `item`.
+fn item_path(item: &FileItem) -> Option<PathBuf> {
+    glib::filename_from_uri(&item.entry().uri)
+        .ok()
+        .map(|(path, _)| path)
+}
+
+/// Reads whether `folder` is on an `OpenVFS` mount, and what of it the app
+/// needs then. Blocks.
+fn read_cloud_folder(folder: PathBuf) -> Option<(PathBuf, PathBuf, PathBuf, Option<String>, Pin)> {
+    let root = ox_core::cloud_files::sync::cloud_root_of(&folder)?;
+    let real = std::fs::canonicalize(&folder).ok()?;
+    let pin = ox_core::cloud_files::sync::folder_pin(&real, &root.root);
+    Some((folder, real, root.root, root.owner, pin))
+}
+
+/// The ranges of `positions`, sorted, where they follow each other: one
+/// `items_changed` each, not one per item.
+pub(crate) fn runs(mut positions: Vec<u32>) -> Vec<(u32, u32)> {
+    positions.sort_unstable();
+    positions.dedup();
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for position in positions {
+        match runs.last_mut() {
+            Some((start, length)) if *start + *length == position => *length += 1,
+            _ => runs.push((position, 1)),
+        }
+    }
+    runs
+}
+
+/// What changes the items of a folder are given in one pass.
+#[derive(Debug, Default)]
+pub(crate) struct ItemUpdate<'a> {
+    /// Only the items at these real paths; all without.
+    pub(crate) only: Option<&'a HashSet<PathBuf>>,
+    /// Attributes read again, by real path.
+    pub(crate) states: Option<&'a HashMap<PathBuf, CloudState>>,
+}
+
+/// Gives the items of `store`, in `folder`, what their client said
+/// (`socket`), what the user chose for the folder and the attributes in
+/// `update`, in one pass. Returns the items whose look changed and the
+/// ranges of their positions.
+pub(crate) fn update_items(
+    store: &gio::ListStore,
+    folder: &CloudFolder,
+    socket: Option<&Path>,
+    update: &ItemUpdate<'_>,
+) -> (Vec<FileItem>, Vec<(u32, u32)>) {
+    let mut changed = Vec::new();
+    let mut positions = Vec::new();
+    for position in 0..store.n_items() {
+        let Some(item) = store.item(position).and_downcast::<FileItem>() else {
+            continue;
+        };
+        let Some(path) = folder.item_real_path(&item) else {
+            continue;
+        };
+        if update.only.is_some_and(|only| !only.contains(&path)) {
+            continue;
+        }
+        let mut is_changed = item.set_cloud_folder_pin(Some(folder.pin));
+        let reported = socket.and_then(|socket| cloud_sync::reported_by(socket, &path));
+        is_changed |= item.set_cloud_reported(reported);
+        if let Some(state) = update.states.and_then(|states| states.get(&path)) {
+            is_changed |= item.set_cloud_state(Some(*state));
+        }
+        if is_changed {
+            positions.push(position);
+            changed.push(item);
+        }
+    }
+    (changed, runs(positions))
+}
+
+/// What the item menu offers of an item's cloud client: "Always keep on
+/// this device", checked while every item is kept so, and "Free up space".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CloudMenu {
+    /// Every item is kept on this device always, itself or by its folder.
+    pub(crate) pinned: bool,
+}
+
+impl BrowserWindow {
+    /// Adds the menus' "Always keep on this device" and "Free up space",
+    /// has the window follow what the clients say, and look for a shown
+    /// folder's client again while it is not there.
+    pub(super) fn install_cloud_actions(&self) {
+        self.add_action_entries([
+            plain_action(WindowAction::KeepOnDevice, |window| {
+                window.send_cloud_command(cloud_sync::MAKE_AVAILABLE_LOCALLY);
+            }),
+            plain_action(WindowAction::FreeUpSpace, |window| {
+                window.send_cloud_command(cloud_sync::MAKE_ONLINE_ONLY);
+            }),
+        ]);
+        let window = self.downgrade();
+        cloud_sync::subscribe(move |changes| {
+            let Some(window) = window.upgrade() else {
+                return false;
+            };
+            window.follow_cloud_changes(changes);
+            true
+        });
+        let window = self.downgrade();
+        glib::timeout_add_local(cloud_sync::RETRY, move || {
+            let Some(window) = window.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            window.look_for_cloud_clients();
+            glib::ControlFlow::Continue
+        });
+    }
+
+    /// Connects again to the client of each cloud folder shown whose
+    /// client is not there; once it registers the folder, its statuses
+    /// are asked for ([`Self::follow_cloud_changes`]).
+    pub(super) fn look_for_cloud_clients(&self) {
+        let folders: Vec<Rc<CloudFolder>> = self
+            .imp()
+            .session
+            .borrow()
+            .panes()
+            .filter_map(|tab| tab.cloud.folder_for(tab.uri()).cloned())
+            .collect();
+        for folder in folders {
+            if folder.socket().is_none() {
+                cloud_sync::connect_for(&folder.mount, &folder.sockets);
+            }
+        }
+    }
+
+    /// Reads again whether tab `id`'s folder is a cloud folder, after it
+    /// was listed: off the GTK thread, and nothing more for any other
+    /// folder.
+    pub(super) fn read_cloud_state(&self, id: TabId) {
+        let start = {
+            let mut session = self.imp().session.borrow_mut();
+            let Some(tab) = session.tab_mut(id) else { return };
+            tab.cloud.run = tab.cloud.run.wrapping_add(1);
+            let uri = tab.uri().to_owned();
+            if let Some(folder) = local_folder(&uri) {
+                Some((tab.cloud.run, uri, folder))
+            } else {
+                tab.cloud.known = None;
+                None
+            }
+        };
+        let Some((run, uri, folder)) = start else {
+            self.show_cloud_state();
+            return;
+        };
+        let window = self.downgrade();
+        glib::spawn_future_local(async move {
+            let found = gio::spawn_blocking(move || read_cloud_folder(folder))
+                .await
+                .ok()
+                .flatten();
+            if let Some(window) = window.upgrade() {
+                window.receive_cloud_folder(id, run, &uri, found);
+            }
+        });
+    }
+
+    /// Keeps the cloud folder read for tab `id`'s folder at `uri`, when it
+    /// answers read `run`, the tab's latest; shows the Status column, the
+    /// items' inherited choices and what the client said, connects to the
+    /// client and asks for the items' status.
+    fn receive_cloud_folder(
+        &self,
+        id: TabId,
+        run: u64,
+        uri: &str,
+        found: Option<(PathBuf, PathBuf, PathBuf, Option<String>, Pin)>,
+    ) {
+        let folder = {
+            let mut session = self.imp().session.borrow_mut();
+            let Some(tab) = session.tab_mut(id) else { return };
+            if tab.cloud.run != run || tab.uri() != uri {
+                return;
+            }
+            let was_cloud = tab.cloud.known.is_some();
+            tab.cloud.known = found.map(|(path, real, mount, owner, pin)| {
+                let root = ox_core::cloud_files::sync::CloudRoot {
+                    root: mount.clone(),
+                    owner,
+                };
+                let sockets = root.sockets(&cloud_sync::runtime_dir());
+                let folder = CloudFolder {
+                    path,
+                    real,
+                    mount,
+                    sockets,
+                    pin,
+                };
+                (uri.to_owned(), Rc::new(folder))
+            });
+            if !was_cloud && tab.cloud.known.is_none() {
+                // Not a cloud folder, as before: nothing to show.
+                return;
+            }
+            tab.cloud.known.as_ref().map(|(_, folder)| Rc::clone(folder))
+        };
+        self.show_cloud_state();
+        if let Some(folder) = folder {
+            self.update_cloud_items(id, &ItemUpdate::default());
+            cloud_sync::connect_for(&folder.mount, &folder.sockets);
+            self.ask_cloud_statuses(id);
+        }
+    }
+
+    /// The cloud folder tab `id` shows, if it shows one.
+    fn cloud_folder_of(&self, id: TabId) -> Option<Rc<CloudFolder>> {
+        let session = self.imp().session.borrow();
+        let tab = session.tab(id)?;
+        tab.cloud.folder_for(tab.uri()).cloned()
+    }
+
+    /// Asks the client that syncs tab `id`'s folder for the status of the
+    /// folder and its items, which has it push their changes from now on.
+    fn ask_cloud_statuses(&self, id: TabId) {
+        let Some(folder) = self.cloud_folder_of(id) else {
+            return;
+        };
+        let Some(socket) = folder.socket() else {
+            return;
+        };
+        let Some((store, _)) = self.cloud_tab_store(id) else {
+            return;
+        };
+        let mut paths = vec![folder.real.clone()];
+        paths.extend(
+            (0..store.n_items())
+                .filter_map(|position| store.item(position).and_downcast::<FileItem>())
+                .filter_map(|item| folder.item_real_path(&item))
+                .take(MAX_ASKED),
+        );
+        cloud_sync::send_to(&socket, cloud_sync::RETRIEVE_FILE_STATUS, &paths);
+    }
+
+    /// Gives tab `id`'s items what `update` holds and what their client
+    /// said, in one pass, and has the views show those that changed.
+    fn update_cloud_items(&self, id: TabId, update: &ItemUpdate<'_>) {
+        let Some(folder) = self.cloud_folder_of(id) else {
+            return;
+        };
+        let Some((store, shown_on)) = self.cloud_tab_store(id) else {
+            return;
+        };
+        let socket = folder.socket();
+        let (changed, ranges) = update_items(&store, &folder, socket.as_deref(), update);
+        for (start, length) in ranges {
+            store.items_changed(start, length, length);
+        }
+        self.redraw_cloud_items(shown_on, &changed);
+    }
+
+    /// The store of tab `id`, and the pane showing it, if one does.
+    fn cloud_tab_store(&self, id: TabId) -> Option<(gio::ListStore, Option<super::session::PaneSide>)> {
+        let session = self.imp().session.borrow();
+        let tab = session.tab(id)?;
+        let is_shown = session.is_active(id) || session.beside_active() == Some(id);
+        Some((tab.store.clone(), is_shown.then_some(tab.side)))
+    }
+
+    /// Draws the Status column and the icons of `items` again in the pane
+    /// on `side`.
+    fn redraw_cloud_items(&self, side: Option<super::session::PaneSide>, items: &[FileItem]) {
+        let Some(side) = side.filter(|_| !items.is_empty()) else {
+            return;
+        };
+        let pane = self.pane_on(side);
+        pane.details().redraw_column(SortColumn::Status);
+        let items: HashSet<&FileItem> = items.iter().collect();
+        pane.owners().show_art_again(|item| items.contains(item));
+    }
+
+    /// Shows the Status column in each shown pane whose folder a cloud
+    /// client keeps, and hides it in the others.
+    pub(super) fn show_cloud_state(&self) {
+        let shown: Vec<_> = {
+            let session = self.imp().session.borrow();
+            let Some(active) = session.active() else { return };
+            std::iter::once(active)
+                .chain(active.beside())
+                .map(|tab| (tab.side, tab.cloud.folder_for(tab.uri()).is_some()))
+                .collect()
+        };
+        for (side, in_cloud) in shown {
+            self.pane_on(side).details().show_cloud_status_column(in_cloud);
+        }
+    }
+
+    /// Follows what the clients said: asks for the statuses of every cloud
+    /// folder shown once its client registered it, shows the statuses that
+    /// changed in one pass, reads again the attributes of items whose
+    /// known status changed, and asks again for a folder whose sync ended.
+    fn follow_cloud_changes(&self, changes: &Changes) {
+        let tabs: Vec<(TabId, Rc<CloudFolder>)> = self
+            .imp()
+            .session
+            .borrow()
+            .panes()
+            .filter_map(|tab| Some((tab.id, Rc::clone(tab.cloud.folder_for(tab.uri())?))))
+            .collect();
+        for (id, folder) in tabs {
+            let in_folder = |path: &&PathBuf| path.parent() == Some(folder.real.as_path());
+            let statuses: HashSet<PathBuf> = changes.statuses.iter().filter(in_folder).cloned().collect();
+            if !statuses.is_empty() {
+                self.update_cloud_items(
+                    id,
+                    &ItemUpdate {
+                        only: Some(&statuses),
+                        states: None,
+                    },
+                );
+            }
+            let changed: Vec<PathBuf> = changes.changed.iter().filter(in_folder).cloned().collect();
+            if !changed.is_empty() {
+                self.reread_cloud_states(id, changed);
+            }
+            let updated = changes.updated.iter().any(|root| folder.real.starts_with(root));
+            if changes.roots || updated {
+                self.update_cloud_items(id, &ItemUpdate::default());
+                self.ask_cloud_statuses(id);
+            }
+        }
+    }
+
+    /// Reads the attributes of tab `id`'s items at the real `paths` again,
+    /// off the GTK thread, and shows the states they now give.
+    fn reread_cloud_states(&self, id: TabId, paths: Vec<PathBuf>) {
+        let window = self.downgrade();
+        glib::spawn_future_local(async move {
+            let states: HashMap<PathBuf, CloudState> = gio::spawn_blocking(move || {
+                paths
+                    .into_iter()
+                    .map(|path| {
+                        let state = ox_core::cloud_files::read_state(&path);
+                        (path, state)
+                    })
+                    .collect()
+            })
+            .await
+            .unwrap_or_default();
+            let Some(window) = window.upgrade() else { return };
+            let only: HashSet<PathBuf> = states.keys().cloned().collect();
+            window.update_cloud_items(
+                id,
+                &ItemUpdate {
+                    only: Some(&only),
+                    states: Some(&states),
+                },
+            );
+        });
+    }
+
+    /// The active tab's cloud folder and the socket of its connected
+    /// client, if it has both.
+    fn active_cloud_client(&self) -> Option<(Rc<CloudFolder>, PathBuf)> {
+        let folder = {
+            let session = self.imp().session.borrow();
+            let tab = session.active()?;
+            Rc::clone(tab.cloud.folder_for(tab.uri())?)
+        };
+        let socket = folder.socket()?;
+        Some((folder, socket))
+    }
+
+    /// What the item menu offers for `entry` and the selection it is in:
+    /// both commands while the folder's client syncs every item; `None`
+    /// otherwise.
+    pub(super) fn cloud_menu_for(&self, entry: &ox_core::entry::Entry) -> Option<CloudMenu> {
+        let (folder, socket) = self.active_cloud_client()?;
+        let selected = self.folder_pane().model().selected_items();
+        let in_selection = selected.iter().any(|item| item.entry().uri == entry.uri);
+        let items: Vec<FileItem> = if in_selection {
+            selected.to_vec()
+        } else {
+            let model = self.folder_pane().model();
+            let item = (0..model.n_items())
+                .filter_map(|position| model.item(position))
+                .find(|item| item.entry().uri == entry.uri)?;
+            vec![item]
+        };
+        let synced = items.iter().all(|item| {
+            item.cloud_state().is_some()
+                && folder
+                    .item_real_path(item)
+                    .is_some_and(|path| cloud_sync::owner_of(&path).as_deref() == Some(socket.as_path()))
+        });
+        (synced && !items.is_empty()).then(|| CloudMenu {
+            pinned: items
+                .iter()
+                .all(|item| item.cloud_pin() == Some(Pin::AlwaysLocal)),
+        })
+    }
+
+    /// Sends `verb` for the selected items to the client of the active
+    /// tab's folder only; says which items could not be changed.
+    fn send_cloud_command(&self, verb: &str) {
+        let Some((folder, socket)) = self.active_cloud_client() else {
+            return;
+        };
+        let selected = self.folder_pane().model().selected_items();
+        let mut names_of: HashMap<PathBuf, String> = HashMap::new();
+        let mut paths = Vec::new();
+        let mut refused_names = Vec::new();
+        for item in &selected {
+            match folder.item_real_path(item) {
+                Some(path) => {
+                    names_of.insert(path.clone(), item.entry().name.clone());
+                    paths.push(path);
+                }
+                None => refused_names.push(item.entry().name.clone()),
+            }
+        }
+        let sent = cloud_sync::send_to(&socket, verb, &paths);
+        refused_names.extend(sent.refused.iter().filter_map(|path| names_of.get(path).cloned()));
+        if !refused_names.is_empty() {
+            let names = refused_names
+                .iter()
+                .map(|name| format!("\u{201c}{name}\u{201d}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.show_message(&ox_core::i18n::format_message(NOT_CHANGED, &[("names", &names)]));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Positions that follow each other change in one range.
+    #[test]
+    fn changed_positions_are_shown_in_runs() {
+        assert_eq!(runs(vec![]), []);
+        assert_eq!(runs(vec![4, 2, 3, 9, 3, 10, 0]), [(0, 1), (2, 3), (9, 2)]);
+        assert_eq!(runs((0..20_000).collect()), [(0, 20_000)]);
+    }
+
+    /// A burst for every item of a 20,000-item folder is shown in one pass
+    /// over its items and one range of changes: each item is looked up,
+    /// not searched for, so it takes a fraction of a second, not the tens
+    /// of seconds a search per item took.
+    ///
+    /// parity: DEV-017
+    #[gtk::test]
+    fn a_burst_for_a_large_folder_is_shown_in_one_pass() {
+        use ox_core::cloud_files::Availability;
+        const COUNT: usize = 20_000;
+        let names: Vec<String> = (0..COUNT).map(|index| format!("File {index}.txt")).collect();
+        let store =
+            crate::folder_view::item::store_of_files(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let folder = CloudFolder {
+            path: PathBuf::from("/tmp/ox-test"),
+            real: PathBuf::from("/data/Cloud"),
+            mount: PathBuf::from("/data/Cloud"),
+            sockets: Vec::new(),
+            pin: Pin::Unspecified,
+        };
+        let states: HashMap<PathBuf, CloudState> = names
+            .iter()
+            .map(|name| {
+                let state = CloudState {
+                    availability: Availability::Local,
+                    pin: Pin::Inherited,
+                };
+                (folder.real.join(name), state)
+            })
+            .collect();
+        let only: HashSet<PathBuf> = states.keys().cloned().collect();
+        let started = std::time::Instant::now();
+        let (changed, ranges) = update_items(
+            &store,
+            &folder,
+            None,
+            &ItemUpdate {
+                only: Some(&only),
+                states: Some(&states),
+            },
+        );
+        let took = started.elapsed();
+        assert_eq!(changed.len(), COUNT);
+        assert_eq!(
+            ranges,
+            [(0, u32::try_from(COUNT).unwrap())],
+            "one change for the whole run"
+        );
+        assert!(took < std::time::Duration::from_millis(500), "{took:?}");
+        let (changed, ranges) = update_items(&store, &folder, None, &ItemUpdate::default());
+        assert!(
+            changed.is_empty() && ranges.is_empty(),
+            "nothing changed the second time"
+        );
+    }
+
+    /// An item's path in a folder reached through a link maps to its
+    /// real path, the folder itself to the real folder, and a path
+    /// elsewhere to none.
+    #[test]
+    fn a_linked_folders_items_map_to_their_real_paths() {
+        let folder = CloudFolder {
+            path: PathBuf::from("/home/demo/Cloud"),
+            real: PathBuf::from("/data/Cloud"),
+            mount: PathBuf::from("/data/Cloud"),
+            sockets: Vec::new(),
+            pin: Pin::Unspecified,
+        };
+        assert_eq!(
+            folder.real_path(Path::new("/home/demo/Cloud/Plans.odt")),
+            Some(PathBuf::from("/data/Cloud/Plans.odt"))
+        );
+        assert_eq!(
+            folder.real_path(Path::new("/home/demo/Cloud")),
+            Some(PathBuf::from("/data/Cloud"))
+        );
+        assert_eq!(folder.real_path(Path::new("/home/demo/Other/a")), None);
+    }
+}

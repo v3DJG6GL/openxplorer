@@ -115,6 +115,7 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         forget_the_old_default_menu(preferences, &mut update);
         forget_the_old_default_item_counts(preferences, &mut update);
         forget_the_old_default_network_icons(preferences, &mut update);
+        offer_the_status_column(preferences, &mut update);
         settings.preferences.apply(&update);
         keep_shared_previews_off(preferences, &mut settings.preferences);
     }
@@ -161,6 +162,45 @@ fn forget_the_old_default_network_icons(values: &Value, update: &mut Preferences
     };
     if !chosen && *options != icons_alone {
         options.remote_previews = true;
+    }
+}
+
+/// Details columns stored as the old default (Date modified, Type and
+/// Size), which older releases wrote whether chosen or not, give way to
+/// the new default, which adds Status first (shown only in cloud folders,
+/// DEV-017), in the settings, the shared display style and each folder's
+/// own, unless the columns were changed since (`statusColumnOffered`).
+fn offer_the_status_column(values: &Value, update: &mut PreferencesUpdate) {
+    use super::view_options::{DEFAULT_DETAILS_COLUMNS, OLD_DEFAULT_DETAILS_COLUMNS};
+    if values.get("statusColumnOffered").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    let renew = |columns: &mut Vec<String>| {
+        if *columns == OLD_DEFAULT_DETAILS_COLUMNS {
+            *columns = DEFAULT_DETAILS_COLUMNS.map(str::to_owned).to_vec();
+        }
+    };
+    if let Some(options) = update.view_options.as_mut() {
+        renew(&mut options.details_columns);
+    }
+    if let Some(columns) = update
+        .view_defaults
+        .as_mut()
+        .and_then(|style| style.details_columns.as_mut())
+    {
+        renew(columns);
+    }
+    for view in update.folder_views.iter_mut().flatten() {
+        if let Some(columns) = view.properties.details_columns.as_mut() {
+            renew(columns);
+        }
+        if let Some(columns) = view
+            .subfolders
+            .as_mut()
+            .and_then(|style| style.properties.details_columns.as_mut())
+        {
+            renew(columns);
+        }
     }
 }
 

@@ -12,6 +12,12 @@
 //! Settings › Files and folders can leave the lock out
 //! (`lockEmblems`), as Windows 11 marks no read-only item.
 //!
+//! In a folder a cloud client keeps, an item carries its sync status
+//! (DEV-017) in the bottom-left corner, as Windows 11 marks a `OneDrive`
+//! item's icon and Dolphin a synced one's: a cloud outline, a check, a
+//! filled check, two arrows, a warning or a cross. A link's arrow keeps
+//! that corner, and the status moves to the top-left one then.
+//!
 //! An emblem is a real bundled glyph on a small plate in the window's
 //! background colour, so it reads on any artwork. The link sits in the
 //! bottom-left corner, where Windows draws the shortcut arrow; the lock
@@ -20,6 +26,7 @@
 use std::cell::Cell;
 
 use gtk::prelude::*;
+use ox_core::cloud_files::sync::CloudStatus;
 use ox_core::entry::Entry;
 
 use super::Icon;
@@ -52,6 +59,8 @@ pub(crate) struct Emblems {
     pub(crate) link: bool,
     /// The user cannot change the item.
     pub(crate) read_only: bool,
+    /// Its sync status, in a folder a cloud client keeps.
+    pub(crate) cloud: Option<CloudStatus>,
 }
 
 impl Emblems {
@@ -63,12 +72,13 @@ impl Emblems {
         Self {
             link: is_plain_item && (entry.is_symlink || is_launcher(entry)),
             read_only: is_plain_item && entry.can_write == Some(false),
+            cloud: None,
         }
     }
 
     /// True when the icon carries no emblem.
     pub(crate) fn is_empty(self) -> bool {
-        !self.link && !self.read_only
+        !self.link && !self.read_only && self.cloud.is_none()
     }
 }
 
@@ -100,6 +110,8 @@ pub(super) struct EmblemPieces {
     pub(super) link: gtk::Image,
     /// The lock, top right.
     pub(super) lock: gtk::Image,
+    /// The sync status, bottom left, or top left beside a link.
+    pub(super) cloud: gtk::Image,
 }
 
 impl EmblemPieces {
@@ -107,6 +119,7 @@ impl EmblemPieces {
         Self {
             link: emblem_image(Icon::Link, gtk::Align::Start, gtk::Align::End),
             lock: emblem_image(Icon::ShieldLock, gtk::Align::End, gtk::Align::Start),
+            cloud: emblem_image(Icon::CloudStatusOnline, gtk::Align::Start, gtk::Align::End),
         }
     }
 
@@ -121,6 +134,40 @@ impl EmblemPieces {
             super::keep_loaded(image, icon.name(), emblem_size(size));
             image.set_visible(is_shown);
         }
+        let cloud = &self.cloud;
+        cloud.set_pixel_size(emblem_size(size));
+        for other in CloudStatus::ALL {
+            let class = format!("cloud-{}", other.key());
+            if emblems.cloud == Some(other) {
+                cloud.add_css_class(&class);
+            } else {
+                cloud.remove_css_class(&class);
+            }
+        }
+        if let Some(status) = emblems.cloud {
+            let icon = cloud_status_icon(status);
+            cloud.set_icon_name(Some(icon.name()));
+            super::keep_loaded(cloud, icon.name(), emblem_size(size));
+        }
+        cloud.set_valign(if emblems.link {
+            gtk::Align::Start
+        } else {
+            gtk::Align::End
+        });
+        cloud.set_visible(emblems.cloud.is_some());
+    }
+}
+
+/// The icon of the sync status `status`, in the Status column and over
+/// icons.
+pub(crate) const fn cloud_status_icon(status: CloudStatus) -> Icon {
+    match status {
+        CloudStatus::OnlineOnly => Icon::CloudStatusOnline,
+        CloudStatus::Local => Icon::CloudStatusLocal,
+        CloudStatus::AlwaysLocal => Icon::CloudStatusPinned,
+        CloudStatus::Syncing | CloudStatus::Pending => Icon::CloudStatusSyncing,
+        CloudStatus::NotSynced => Icon::CloudStatusWarning,
+        CloudStatus::Error => Icon::CloudStatusError,
     }
 }
 
@@ -163,6 +210,7 @@ mod tests {
         let both = Emblems {
             link: true,
             read_only: true,
+            cloud: None,
         };
         assert_eq!(
             Emblems::for_entry(&link),

@@ -124,7 +124,9 @@ impl CloudListing {
     }
 
     /// Reads the cloud state of `row`, the file `child`, from its
-    /// attribute, never opening it; a folder is passed over. In a folder
+    /// attribute, never opening it. A folder on the mount keeps its
+    /// state too, for the Status column (DEV-017); one elsewhere is passed
+    /// over. In a folder
     /// elsewhere only a followed link has one, its target's on an
     /// `OpenVFS` mount. A file whose contents are here and whose name does
     /// not settle its type is queried again with every listing attribute,
@@ -132,12 +134,18 @@ impl CloudListing {
     /// contents as anywhere else. Call it before the row's spelling, tags
     /// and other facts are added.
     pub fn read(self, row: &mut Entry, child: &gio::File, flags: gio::FileQueryInfoFlags) {
-        if self.mode == CloudMode::Plain || row.is_dir {
+        if self.mode == CloudMode::Plain {
             return;
         }
         let Some(path) = child.path() else {
             return;
         };
+        if row.is_dir {
+            if self.mode == CloudMode::Cloud {
+                row.meta.cloud = Some(crate::cloud_files::read_state(&path));
+            }
+            return;
+        }
         let state = match self.mode {
             CloudMode::Cloud => Some(crate::cloud_files::read_state(&path)),
             CloudMode::Links

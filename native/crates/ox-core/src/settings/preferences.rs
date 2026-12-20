@@ -122,12 +122,14 @@ pub enum Column {
     GitStatus,
     /// The colour tags (`ox_core::tags`), while colour tags are on.
     Tags,
+    /// The sync status of items in a cloud folder (`ox_core::cloud_files`).
+    Status,
 }
 
 impl Column {
     /// Every column: the Python app's, in the order it stores them, then
     /// the native app's own.
-    pub const ALL: [Column; 11] = [
+    pub const ALL: [Column; 12] = [
         Column::Name,
         Column::Modified,
         Column::ParentUri,
@@ -139,6 +141,7 @@ impl Column {
         Column::Permissions,
         Column::GitStatus,
         Column::Tags,
+        Column::Status,
     ];
 
     /// The key used in `columnWidths` and by the UI (`parentUri`, ...).
@@ -155,6 +158,7 @@ impl Column {
             Column::Permissions => "permissions",
             Column::GitStatus => "gitStatus",
             Column::Tags => "tags",
+            Column::Status => "status",
         }
     }
 
@@ -165,6 +169,7 @@ impl Column {
             Column::Modified | Column::Created => 100..=1000,
             Column::Type | Column::Owner | Column::Permissions | Column::Tags => 80..=1000,
             Column::Size | Column::Extension | Column::GitStatus => 70..=600,
+            Column::Status => 40..=600,
         }
     }
 }
@@ -216,6 +221,9 @@ pub struct ColumnWidths {
     /// Width of [`Column::Tags`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<u32>,
+    /// Width of [`Column::Status`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<u32>,
 }
 
 impl ColumnWidths {
@@ -233,6 +241,7 @@ impl ColumnWidths {
             Column::Permissions => self.permissions,
             Column::GitStatus => self.git_status,
             Column::Tags => self.tags,
+            Column::Status => self.status,
         }
     }
 
@@ -266,6 +275,7 @@ impl ColumnWidths {
             Column::Permissions => &mut self.permissions,
             Column::GitStatus => &mut self.git_status,
             Column::Tags => &mut self.tags,
+            Column::Status => &mut self.status,
         }
     }
 }
@@ -361,6 +371,12 @@ pub struct Preferences {
     /// set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub classic_menu_chosen: bool,
+    /// The details columns were changed in a release that offers the
+    /// Status column (DEV-017). Without this mark, a stored list equal to
+    /// the old default gives way to the new one, which adds Status, once
+    /// (`read.rs`). Stored only when set.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub status_column_offered: bool,
     /// Seconds between network location refreshes: 30, 60 or 300.
     pub network_interval: u32,
     /// Mapped network folders show the drive letter Map network drive
@@ -1149,6 +1165,7 @@ impl Default for Preferences {
             shift_f10_classic: false,
             f6_like_windows: false,
             classic_menu_chosen: false,
+            status_column_offered: false,
             item_counts_chosen: false,
             remote_previews_off_chosen: false,
             network_interval: DEFAULT_NETWORK_INTERVAL,
@@ -1733,6 +1750,7 @@ impl Preferences {
             return false;
         };
         let columns_changed = options.details_columns != self.view_options.details_columns;
+        self.status_column_offered |= columns_changed;
         self.view_options = options.clone();
         self.item_counts_chosen = options.count_folder_items;
         self.remote_previews_off_chosen = !options.remote_previews;

@@ -262,6 +262,7 @@ mod imp {
                 let pieces = EmblemPieces::new();
                 self.overlay.add_overlay(&pieces.link);
                 self.overlay.add_overlay(&pieces.lock);
+                self.overlay.add_overlay(&pieces.cloud);
                 pieces
             })
         }
@@ -381,6 +382,15 @@ impl ArtImage {
             .map_or_else(Emblems::default, |pieces| Emblems {
                 link: pieces.link.is_visible(),
                 read_only: pieces.lock.is_visible(),
+                cloud: pieces
+                    .cloud
+                    .is_visible()
+                    .then(|| {
+                        ox_core::cloud_files::sync::CloudStatus::ALL
+                            .into_iter()
+                            .find(|status| pieces.cloud.has_css_class(&format!("cloud-{}", status.key())))
+                    })
+                    .flatten(),
             })
     }
 

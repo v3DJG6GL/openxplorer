@@ -23,6 +23,8 @@
 //! Asking the file system blocks: run it off the main thread.
 
 mod msgpack;
+pub mod socket;
+pub mod sync;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -235,6 +237,17 @@ fn is_pretended(path: &Path) -> bool {
     pretended
         .iter()
         .any(|root| path.starts_with(root) || real.as_ref().is_some_and(|real| real.starts_with(root)))
+}
+
+/// The folder a test treats as an `OpenVFS` mount that holds the real
+/// path `real`, the deepest of several.
+fn pretended_root(real: &Path) -> Option<PathBuf> {
+    let pretended = PRETENDED.lock().unwrap_or_else(PoisonError::into_inner);
+    pretended
+        .iter()
+        .filter(|root| real.starts_with(root))
+        .max_by_key(|root| root.as_os_str().len())
+        .cloned()
 }
 
 /// A folder treated as an `OpenVFS` mount until this is dropped.

@@ -466,6 +466,11 @@ impl BrowserWindow {
             } else {
                 self.colour_tags_for_menu(entry)
             },
+            cloud: if is_recent_row(entry) {
+                None
+            } else {
+                self.cloud_menu_for(entry)
+            },
         }
     }
 

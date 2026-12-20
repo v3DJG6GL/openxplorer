@@ -489,6 +489,14 @@ mod tests {
         set(&online, 1);
         set(&here, 0);
         set(&photo, 1);
+        let pinned = folder.path().join("Pinned");
+        fs::create_dir(&pinned).expect("fixture folder");
+        xattr::set(
+            &pinned,
+            DATA_ATTRIBUTE,
+            &cloud_files::encode_data_for_tests(0, 2, 0),
+        )
+        .expect("attribute");
         let list = || {
             let rows = std::cell::RefCell::new(Vec::new());
             glib::MainContext::new()
@@ -534,6 +542,14 @@ mod tests {
             Some("application/pdf"),
             "a file that is here is typed by its contents"
         );
+        // A folder keeps its state, for the Status column (DEV-017), and is
+        // never online only.
+        let pinned = row(&rows, "Pinned");
+        assert_eq!(
+            pinned.meta.cloud.map(|state| state.pin),
+            Some(cloud_files::Pin::AlwaysLocal)
+        );
+        assert!(!pinned.is_online_only());
 
         let inspected = crate::entry::inspect(&gio::File::for_path(&online).uri(), None).expect("inspected");
         assert!(inspected.is_online_only());

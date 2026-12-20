@@ -129,6 +129,10 @@ pub(crate) struct ItemFacts {
     /// computer, the colours they all carry, which the menus' Tags
     /// checks; `None` offers no Tags.
     pub(crate) colour_tags: Option<ColourTags>,
+    /// While a cloud client syncs every selected item (DEV-017), whether
+    /// they are all kept on this device always; `None` offers neither
+    /// "Always keep on this device" nor "Free up space".
+    pub(crate) cloud: Option<crate::window::cloud_status::CloudMenu>,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -793,6 +797,34 @@ fn tags_submenu(facts: &ItemFacts) -> Option<MenuEntry> {
     )
 }
 
+/// What a cloud client's commands say when "Always keep on this device"
+/// is checked: its client has no command that undoes it on its own.
+const KEPT_ON_DEVICE: &str = crate::i18n::message_id("Choose Free up space to keep it online only");
+
+/// "Always keep on this device", checked while every item is kept so, and
+/// "Free up space", as Windows 11 lists them for an item a cloud client
+/// keeps (DEV-017). Only while the item's client syncs it.
+fn cloud_items(facts: &ItemFacts) -> Vec<MenuEntry> {
+    let Some(cloud) = facts.cloud else {
+        return Vec::new();
+    };
+    let keep = MenuItem {
+        check: ItemCheck::Fixed(cloud.pinned),
+        ..item(
+            ox_core::i18n::gettext_static("Always keep on this device"),
+            Icon::CloudStatusPinned,
+            WindowAction::KeepOnDevice,
+        )
+    }
+    .disabled_because(cloud.pinned, ox_core::i18n::gettext_static(KEPT_ON_DEVICE));
+    let free = item(
+        ox_core::i18n::gettext_static("Free up space"),
+        Icon::CloudStatusOnline,
+        WindowAction::FreeUpSpace,
+    );
+    vec![keep.into(), free.into()]
+}
+
 /// "Restore previous versions", the item's earlier versions from the
 /// file system's snapshots (Windows' wording for its Previous Versions).
 fn previous_versions_item(facts: &ItemFacts) -> MenuEntry {
@@ -1305,6 +1337,7 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     // its "in new tab" and "in new window" are in the classic menu.
     entries.extend(file_location_items(facts).into_iter().take(1));
     entries.extend(favorite_item(facts));
+    entries.extend(cloud_items(facts));
     entries.extend(other_open_items(facts));
     entries.push(compress_submenu());
     entries.push(copy_path_item());
@@ -1450,6 +1483,7 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.push(MenuEntry::Divider);
     entries.push(copy_path_item());
     entries.extend(share_item(facts).map(MenuEntry::from));
+    entries.extend(cloud_items(facts));
     entries.push(previous_versions_item(facts));
     entries.extend([MenuEntry::Divider, send_to_item(facts), MenuEntry::Divider]);
     entries.extend([cut.into(), copy.into()]);
@@ -2019,6 +2053,7 @@ mod tests {
             linux_file_manager_commands: true,
             bulk_rename: true,
             colour_tags: None,
+            cloud: None,
         }
     }
 
@@ -2111,6 +2146,47 @@ mod tests {
                 _ => None,
             })
             .expect("Send to is listed")
+    }
+
+    /// In a folder a cloud client syncs, both menus list "Always keep on
+    /// this device" and "Free up space" (the Windows 11 menu before
+    /// Compress to, the classic one after Share); the first is checked,
+    /// and grayed with the way to undo it, while the items are kept here
+    /// always. Elsewhere neither is listed.
+    ///
+    /// parity: DEV-017
+    #[test]
+    fn a_cloud_item_s_menus_offer_its_clients_commands() {
+        use crate::window::cloud_status::CloudMenu;
+        let keep = "Always keep on this device".to_owned();
+        let free = "Free up space".to_owned();
+        for style in [MenuStyle::Compact, MenuStyle::Classic] {
+            let plain = labels(&item_menu(&file(), style).entries);
+            assert!(!plain.contains(&keep) && !plain.contains(&free), "{style:?}");
+            let facts = ItemFacts {
+                cloud: Some(CloudMenu { pinned: false }),
+                ..file()
+            };
+            let entries = item_menu(&facts, style).entries;
+            let shown = labels(&entries);
+            let at = shown.iter().position(|label| *label == keep).expect("listed");
+            assert_eq!(shown.get(at + 1), Some(&free), "{style:?}");
+            let check_of = |entries: &[MenuEntry]| {
+                entries.iter().find_map(|entry| match entry {
+                    MenuEntry::Item(item) if item.label == keep => Some(item.check.clone()),
+                    _ => None,
+                })
+            };
+            assert_eq!(check_of(&entries), Some(ItemCheck::Fixed(false)));
+            assert!(disabled(&entries).is_empty(), "{style:?}");
+            let pinned = ItemFacts {
+                cloud: Some(CloudMenu { pinned: true }),
+                ..file()
+            };
+            let entries = item_menu(&pinned, style).entries;
+            assert_eq!(check_of(&entries), Some(ItemCheck::Fixed(true)));
+            assert_eq!(disabled(&entries), std::slice::from_ref(&keep), "{style:?}");
+        }
     }
 
     /// Send to lists Windows' destinations in Windows' order, each with

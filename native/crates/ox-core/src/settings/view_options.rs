@@ -15,8 +15,15 @@ use serde_json::Value;
 pub const PREVIEW_SIZE_LIMIT: u64 = 50 * 1024 * 1024;
 
 /// The details columns after Name that a new installation shows, in their
-/// order.
-pub const DEFAULT_DETAILS_COLUMNS: [&str; 3] = ["modified", "type", "size"];
+/// order. Status, first as in Windows 11's cloud folders, shows only in a
+/// folder a cloud client keeps (DEV-017).
+pub const DEFAULT_DETAILS_COLUMNS: [&str; 4] = ["status", "modified", "type", "size"];
+
+/// The details columns of a new installation before Status (DEV-017): a
+/// stored list equal to it gives way to [`DEFAULT_DETAILS_COLUMNS`] once,
+/// unless the columns were changed in a release that offers Status
+/// (`statusColumnOffered`, `read.rs`).
+pub const OLD_DEFAULT_DETAILS_COLUMNS: [&str; 3] = ["modified", "type", "size"];
 
 /// The most details columns that may be stored, and the longest key.
 const MAX_COLUMNS: usize = 16;

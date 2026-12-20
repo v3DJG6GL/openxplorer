@@ -472,6 +472,9 @@ mod imp {
         /// Whether the cell is a Details row's Name cell, whose group
         /// heading spans the whole row.
         pub(super) is_details_row: Cell<bool>,
+        /// Whether a Details row leaves out the cloud emblem, as its
+        /// Status column shows the status (DEV-017).
+        pub(super) hides_cloud_emblem: Cell<bool>,
         /// The running lookup of the custom icon or preview.
         pub(super) picture_lookup: RefCell<Option<glib::JoinHandle<()>>>,
         /// Counts the waits for a cached thumbnail, so a wait's end does
@@ -1253,7 +1256,19 @@ impl FileCell {
         let imp = self.imp();
         let icon_size = imp.icon_size.get();
         imp.image.set_art(item.art(), icon_size);
-        imp.image.set_emblems(item.emblems(), icon_size);
+        let mut emblems = item.emblems();
+        // Windows shows a Details row's status in its Status column, not
+        // over its icon.
+        if imp.is_details_row.get() && imp.hides_cloud_emblem.get() {
+            emblems.cloud = None;
+        }
+        imp.image.set_emblems(emblems, icon_size);
+    }
+
+    /// Has a Details row leave out the cloud emblem while `hidden`, as its
+    /// Status column shows (DEV-017); icon views keep it.
+    pub(crate) fn set_hides_cloud_emblem(&self, hidden: bool) {
+        self.imp().hides_cloud_emblem.set(hidden);
     }
 
     /// Shows `lines` beside the name, each line hidden while empty.
@@ -1529,6 +1544,7 @@ pub(crate) fn connect_mapped_file_cells(
             let name = bind_owners.shown_name(&item);
             list_item.set_accessible_label(&name);
             list_item.set_accessible_description(&row_tooltip::spoken_infotip(&item));
+            cell.set_hides_cloud_emblem(bind_owners.cloud_column_shown());
             cell.bind(&item);
             cell.show_name(&name, &bind_owners.marked_words());
             cell.show_item_check(bind_owners.shows_item_checks());

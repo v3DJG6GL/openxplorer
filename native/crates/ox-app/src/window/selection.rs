@@ -193,6 +193,7 @@ impl BrowserWindow {
         self.status_bar().set_counts(subject, selected);
         self.show_watch_state();
         self.show_git_state();
+        self.show_cloud_state();
     }
 
     /// The items the list shows, as the pane counts them with nothing

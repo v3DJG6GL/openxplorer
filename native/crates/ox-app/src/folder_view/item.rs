@@ -169,6 +169,17 @@ mod imp {
         /// What Git says of the item, while its folder's Git status is
         /// known and the item is not clean.
         pub(super) git_status: Cell<Option<ox_core::git::GitStatus>>,
+        /// What the cloud client that keeps the item's folder last said
+        /// of it (DEV-017).
+        pub(super) cloud_reported: Cell<Option<ox_core::cloud_files::sync::Reported>>,
+        /// Whether the item's cloud state was read again since it was
+        /// listed, as its client said its sync changed.
+        pub(super) cloud_reread: Cell<bool>,
+        /// The cloud state read then.
+        pub(super) cloud_state: Cell<Option<ox_core::cloud_files::CloudState>>,
+        /// What the user chose for the item's folder, which an item that
+        /// inherits its folder's choice takes.
+        pub(super) cloud_folder_pin: Cell<Option<ox_core::cloud_files::Pin>>,
         /// The group the item was last put in, with the grouping and the
         /// clocks it was put in under.
         pub(super) group: RefCell<Option<super::KeptGroup>>,
@@ -287,9 +298,95 @@ impl FileItem {
         crate::icons::file_icons::art_for(&prepared.entry.name, prepared.art)
     }
 
-    /// The emblems over the item's icon: a link, a lock.
+    /// The emblems over the item's icon: a link, a lock, and in a folder
+    /// a cloud client keeps, its sync status (DEV-017).
     pub(crate) fn emblems(&self) -> Emblems {
-        self.prepared().emblems
+        Emblems {
+            cloud: self.cloud_shown().status,
+            ..self.prepared().emblems
+        }
+    }
+
+    /// The item's cloud state: as listed, or as read again since.
+    pub(crate) fn cloud_state(&self) -> Option<ox_core::cloud_files::CloudState> {
+        if self.imp().cloud_reread.get() {
+            self.imp().cloud_state.get()
+        } else {
+            self.entry().meta.cloud
+        }
+    }
+
+    /// Records the cloud state read again for the item; true when that
+    /// changed what it shows.
+    pub(crate) fn set_cloud_state(&self, state: Option<ox_core::cloud_files::CloudState>) -> bool {
+        let before = self.cloud_shown();
+        self.imp().cloud_state.set(state);
+        self.imp().cloud_reread.set(true);
+        self.cloud_changed(before)
+    }
+
+    /// Records what the user chose for the item's folder, `None` where it
+    /// is not known; true when that changed what the item shows.
+    pub(crate) fn set_cloud_folder_pin(&self, pin: Option<ox_core::cloud_files::Pin>) -> bool {
+        if self.imp().cloud_folder_pin.get() == pin {
+            return false;
+        }
+        let before = self.cloud_shown();
+        self.imp().cloud_folder_pin.set(pin);
+        self.cloud_changed(before)
+    }
+
+    /// What the user chose for the item, its folder's choice where it
+    /// inherits that, as its client said or else as its attribute says.
+    pub(crate) fn cloud_pin(&self) -> Option<ox_core::cloud_files::Pin> {
+        use ox_core::cloud_files::Pin;
+        let pin = self
+            .imp()
+            .cloud_reported
+            .get()
+            .and_then(|reported| reported.pin)
+            .or_else(|| self.cloud_state().map(|state| state.pin))?;
+        match (pin, self.imp().cloud_folder_pin.get()) {
+            (Pin::Inherited, Some(folder)) => Some(folder),
+            _ => Some(pin),
+        }
+    }
+
+    /// Records what the item's cloud client said of it; true when that
+    /// changed what it shows.
+    pub(crate) fn set_cloud_reported(&self, reported: Option<ox_core::cloud_files::sync::Reported>) -> bool {
+        let before = self.cloud_shown();
+        self.imp().cloud_reported.set(reported);
+        self.cloud_changed(before)
+    }
+
+    /// Whether what the item shows changed from `before`, forgetting its
+    /// group then.
+    fn cloud_changed(&self, before: ox_core::cloud_files::sync::Shown) -> bool {
+        let changed = self.cloud_shown() != before;
+        if changed {
+            self.imp().group.replace(None);
+        }
+        changed
+    }
+
+    /// What the Status column and the icon views show of the item's sync,
+    /// which is nothing outside a folder a cloud client keeps.
+    pub(crate) fn cloud_shown(&self) -> ox_core::cloud_files::sync::Shown {
+        use ox_core::cloud_files::Pin;
+        let reported = self.imp().cloud_reported.get();
+        let mut state = self.cloud_state();
+        if state.is_none() && reported.is_none() {
+            return ox_core::cloud_files::sync::Shown::default();
+        }
+        // An item that inherits its folder's choice shows that choice: in
+        // a folder kept here always, it is always available too.
+        if let (Some(state), Some(folder)) = (state.as_mut(), self.imp().cloud_folder_pin.get()) {
+            if state.pin == Pin::Inherited {
+                state.pin = folder;
+            }
+        }
+        ox_core::cloud_files::sync::Shown::of(state, self.entry().is_dir, reported)
     }
 
     /// The size of a file; `None` for folders and for files of unknown

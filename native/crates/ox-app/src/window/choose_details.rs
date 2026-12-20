@@ -86,6 +86,11 @@ pub(crate) struct DetailsChoice {
     /// Details, rather than first by default: the places of `unlisted`
     /// count it then.
     name_placed: bool,
+    /// Whether Status, chosen but not listed here, came right after Name
+    /// (or first, after a Name first by default): OK puts it right after
+    /// Name again, wherever Name was moved, so a cloud folder shows it
+    /// beside the names (DEV-017). It is then not among `unlisted`.
+    status_follows_name: bool,
 }
 
 impl DetailsChoice {
@@ -94,23 +99,37 @@ impl DetailsChoice {
     /// ones in their order, then the other columns in alphabetical order.
     #[cfg(test)]
     pub(crate) fn new(chosen: &[SortColumn], width_of: impl Fn(SortColumn) -> u32) -> Self {
-        Self::for_listing(chosen, DetailsListing::Folder, width_of)
+        Self::for_listing(chosen, DetailsListing::Folder, false, width_of)
     }
 
     /// The list for a view of `listing` showing the `chosen` columns, as
     /// [`DetailsChoice::new`] makes it, with only the columns `listing`
     /// has: Folder path in a search, Original location and Date deleted
     /// in the Recycle Bin, after Name as the view shows them, and no Date
-    /// modified in either.
+    /// modified in either. Status is listed only `in_cloud`, a folder a
+    /// cloud client keeps, the only one that shows it (DEV-017); elsewhere
+    /// OK keeps it chosen as it was.
     pub(crate) fn for_listing(
         chosen: &[SortColumn],
         listing: DetailsListing,
+        in_cloud: bool,
         width_of: impl Fn(SortColumn) -> u32,
     ) -> Self {
-        let listed = |column: &SortColumn| lists_column(listing, *column);
+        let listed = |column: &SortColumn| {
+            lists_column(listing, *column) && (in_cloud || *column != SortColumn::Status)
+        };
+        let status_at = chosen.iter().position(|column| *column == SortColumn::Status);
+        let status_follows_name = !listed(&SortColumn::Status)
+            && status_at.is_some()
+            && status_at
+                == chosen
+                    .iter()
+                    .position(|column| *column == SortColumn::Name)
+                    .map_or(Some(0), |name| Some(name + 1));
         let unlisted = chosen
             .iter()
             .copied()
+            .filter(|column| !(status_follows_name && *column == SortColumn::Status))
             .enumerate()
             .filter(|(_, column)| !listed(column))
             .collect();
@@ -142,6 +161,7 @@ impl DetailsChoice {
             rows,
             unlisted,
             name_placed,
+            status_follows_name,
         };
         choice.place_fixed_rows();
         choice
@@ -285,6 +305,13 @@ impl DetailsChoice {
         }
         for (place, column) in &self.unlisted {
             chosen.insert((*place).min(chosen.len()), *column);
+        }
+        if self.status_follows_name {
+            let after_name = chosen
+                .iter()
+                .position(|column| *column == SortColumn::Name)
+                .map_or(0, |name| name + 1);
+            chosen.insert(after_name, SortColumn::Status);
         }
         crate::folder_view::details::without_leading_name(chosen)
     }
@@ -870,9 +897,12 @@ impl BrowserWindow {
         let side = self.imp().active_side.get();
         let target = self.choice_target(side);
         let details = self.pane_on(side).details().clone();
-        let choice = DetailsChoice::for_listing(&details.chosen_columns(), details.listing(), |column| {
-            details.width_on_screen(column)
-        });
+        let choice = DetailsChoice::for_listing(
+            &details.chosen_columns(),
+            details.listing(),
+            details.in_cloud(),
+            |column| details.width_on_screen(column),
+        );
         let state = Rc::new(State {
             choice: RefCell::new(choice),
             filling: Cell::new(false),

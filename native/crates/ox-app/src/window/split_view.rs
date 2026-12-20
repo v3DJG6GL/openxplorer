@@ -468,6 +468,7 @@ impl BrowserWindow {
         }
         self.show_pane_captions();
         self.show_git_state();
+        self.show_cloud_state();
     }
 
     /// Writes where each pane of a split tab is above it.

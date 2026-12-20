@@ -235,6 +235,14 @@ columnview.files .row-icon { margin-top: 1px; }
 .files .cell-dim.git-renamed { color: @ox_accent; }
 .files .cell-dim.git-conflicted { color: @ox_critical; font-weight: 600; }
 .files .cell-dim.git-ignored { color: @ox_text_tertiary; }
+/* Sync status in a folder a cloud client keeps (DEV-017): the Status
+   column's icons and the emblem over an item's icon, in WinUI's status
+   colours as Windows 11 draws OneDrive's: green checks, a blue sync, an
+   amber warning and a red cross; the cloud and the people follow the text. */
+.cloud-local, .cloud-always-local { -gtk-icon-palette: success @ox_success; }
+.cloud-syncing, .cloud-pending { -gtk-icon-palette: success @ox_accent; }
+.cloud-not-synced { -gtk-icon-palette: warning @ox_caution; }
+.cloud-error { -gtk-icon-palette: error @ox_critical; }
 /* Items a cut put on the clipboard, until they are pasted or the
    clipboard changes (ui-spec.md §4.5 row states, CLIP-002): only the
    icon fades, as in Windows 11 File Explorer, whose cut items keep their

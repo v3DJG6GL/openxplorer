@@ -1046,6 +1046,14 @@ msgid "Added"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Always available on this device"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Available on this device"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Conflicted"
 msgstr ""
 
@@ -1062,7 +1070,27 @@ msgid "Modified"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Not synced"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Renamed"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/sharing_panel.rs
+msgid "Shared"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Sync error"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Sync pending"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Syncing"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
@@ -1168,6 +1196,10 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/groups.rs
 msgid "No extension"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/groups.rs
+msgid "No status"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/groups.rs
@@ -1288,6 +1320,10 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
 msgid "Original location"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/sorting.rs
+msgid "Status"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/entries.rs
@@ -3015,10 +3051,6 @@ msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
 msgid "Share..."
-msgstr ""
-
-#: crates/ox-app/src/properties/sharing_panel.rs
-msgid "Shared"
 msgstr ""
 
 #: crates/ox-app/src/properties/sharing_panel.rs
@@ -6819,6 +6851,11 @@ msgid "{len} windows have {tabs} tabs open. Close them all and quit?"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/cloud_status.rs
+msgid "Could not change {names}: the sync app cannot be given these names."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/colour_tags.rs
 msgid "The colour tag could not be changed. {reason}"
 msgstr ""
@@ -7291,6 +7328,10 @@ msgstr ""
 msgid "Additional options"
 msgstr ""
 
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Always keep on this device"
+msgstr ""
+
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_tools.rs
 msgid "Analyse disk usage"
 msgstr ""
@@ -7301,6 +7342,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Calculate folder size"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Choose Free up space to keep it online only"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
@@ -7334,6 +7379,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Extract here"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Free up space"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs

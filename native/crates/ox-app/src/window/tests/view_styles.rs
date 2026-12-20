@@ -98,7 +98,12 @@ fn each_folder_keeps_its_own_style_when_asked() {
     assert_eq!(test.action_state("sort").as_deref(), Some("name"));
     assert_eq!(
         test.window.folder_pane().details().chosen_columns(),
-        [SortColumn::Modified, SortColumn::Type, SortColumn::Size]
+        [
+            SortColumn::Status,
+            SortColumn::Modified,
+            SortColumn::Type,
+            SortColumn::Size
+        ]
     );
     test.window.go_history(Direction::Backward);
     test.wait_for_listing("the folder again");

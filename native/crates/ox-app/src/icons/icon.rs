@@ -173,6 +173,27 @@ pub(crate) enum Icon {
     /// `cloud_20_regular`: Google Drive and `OneDrive` (DEV-013), as Windows
     /// 11 draws `OneDrive` in the navigation pane.
     Cloud,
+    /// "Available when online" in a cloud folder's Status column and over icons (DEV-017):
+    /// an original icon (`native/icon-sources/cloud-status-online.svg`).
+    CloudStatusOnline,
+    /// "Available on this device" in a cloud folder's Status column and over icons (DEV-017):
+    /// an original icon (`native/icon-sources/cloud-status-local.svg`).
+    CloudStatusLocal,
+    /// "Always available on this device", and "Always keep on this device" in a cloud folder's Status column and over icons (DEV-017):
+    /// an original icon (`native/icon-sources/cloud-status-pinned.svg`).
+    CloudStatusPinned,
+    /// "Syncing" in a cloud folder's Status column and over icons (DEV-017):
+    /// an original icon (`native/icon-sources/cloud-status-syncing.svg`).
+    CloudStatusSyncing,
+    /// "Not synced" in a cloud folder's Status column and over icons (DEV-017):
+    /// an original icon (`native/icon-sources/cloud-status-warning.svg`).
+    CloudStatusWarning,
+    /// "Sync error" in a cloud folder's Status column and over icons (DEV-017):
+    /// an original icon (`native/icon-sources/cloud-status-error.svg`).
+    CloudStatusError,
+    /// "Shared" in a cloud folder's Status column and over icons (DEV-017):
+    /// an original icon (`native/icon-sources/cloud-status-shared.svg`).
+    CloudStatusShared,
     /// `code_20_color`: code, HTML and JSON files at small sizes.
     CodeColor20,
     /// `code_24_color`: code, HTML and JSON files at larger sizes, the
@@ -484,6 +505,13 @@ impl Icon {
             Icon::ClipboardPaste => "ox-clipboard-paste-20-symbolic",
             Icon::Clock => "ox-clock-20-symbolic",
             Icon::Cloud => "ox-cloud-20-symbolic",
+            Icon::CloudStatusOnline => "ox-cloud-status-online-16-symbolic",
+            Icon::CloudStatusLocal => "ox-cloud-status-local-16-symbolic",
+            Icon::CloudStatusPinned => "ox-cloud-status-pinned-16-symbolic",
+            Icon::CloudStatusSyncing => "ox-cloud-status-syncing-16-symbolic",
+            Icon::CloudStatusWarning => "ox-cloud-status-warning-16-symbolic",
+            Icon::CloudStatusError => "ox-cloud-status-error-16-symbolic",
+            Icon::CloudStatusShared => "ox-cloud-status-shared-16-symbolic",
             Icon::CodeColor20 => "ox-code-20-color",
             Icon::CodeColor24 => "ox-code-24-color",
             Icon::ContentView => "ox-content-view-20-symbolic",
@@ -652,7 +680,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 151] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -690,6 +718,13 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::ClipboardPaste,
     Icon::Clock,
     Icon::Cloud,
+    Icon::CloudStatusOnline,
+    Icon::CloudStatusLocal,
+    Icon::CloudStatusPinned,
+    Icon::CloudStatusSyncing,
+    Icon::CloudStatusWarning,
+    Icon::CloudStatusError,
+    Icon::CloudStatusShared,
     Icon::CodeColor20,
     Icon::CodeColor24,
     Icon::ContentView,

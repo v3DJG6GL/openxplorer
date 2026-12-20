@@ -43,6 +43,9 @@ pub(crate) enum SortColumn {
     GitStatus,
     /// The colour tags (`ox_core::tags`), offered while colour tags are on.
     Tags,
+    /// The sync status of an item in a folder a cloud client keeps
+    /// (DEV-017), Windows 11's Status column: shown only in such a folder.
+    Status,
 }
 
 impl SortColumn {
@@ -50,8 +53,9 @@ impl SortColumn {
     /// search Folder path (`columnFields` in app.js) and the Recycle Bin
     /// Original location and Date deleted, in the same place, as Windows
     /// File Explorer and Dolphin do.
-    pub(crate) const ALL: [SortColumn; 13] = [
+    pub(crate) const ALL: [SortColumn; 14] = [
         SortColumn::Name,
+        SortColumn::Status,
         SortColumn::Modified,
         SortColumn::FolderPath,
         SortColumn::OriginalLocation,
@@ -69,7 +73,8 @@ impl SortColumn {
     /// The columns the header's menu shows and hides; Name and Folder
     /// path always show where they apply. Tags only while colour tags
     /// are on.
-    pub(crate) const CHOOSABLE: [SortColumn; 8] = [
+    pub(crate) const CHOOSABLE: [SortColumn; 9] = [
+        SortColumn::Status,
         SortColumn::Modified,
         SortColumn::Created,
         SortColumn::Type,
@@ -105,6 +110,7 @@ impl SortColumn {
             SortColumn::Permissions => "permissions",
             SortColumn::GitStatus => "gitStatus",
             SortColumn::Tags => "tags",
+            SortColumn::Status => "status",
         }
     }
 
@@ -129,6 +135,7 @@ impl SortColumn {
             SortColumn::Permissions => ox_core::i18n::gettext_static("Permissions"),
             SortColumn::GitStatus => ox_core::i18n::gettext_static("Git status"),
             SortColumn::Tags => ox_core::i18n::gettext_static("Tags"),
+            SortColumn::Status => ox_core::i18n::gettext_static("Status"),
         }
     }
 }
