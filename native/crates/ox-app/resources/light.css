@@ -167,13 +167,21 @@
 @define-color ox_caution_badge_bg #fff2d6;         /* C35 snapshot tab badge */
 @define-color ox_caution_badge_text #714a08;
 @define-color ox_caution_edge #c48c2f;             /* C35 snapshot tab top */
-/* The Preview pane's text preview and document pages: black on white in
-   both appearances, as Windows 11's text preview and PDF pages stay when
-   Explorer is dark, with the system's blue text selection. */
-@define-color ox_text_preview_bg #ffffff;
+/* A text file's preview in the Preview pane (skin/details-pane.css,
+   VIEW-070): black on white with the system's blue selection whether it
+   follows the theme or not ("Text previews follow the theme",
+   window.text-preview-paper), as Windows 11's text preview; black rather
+   than @ox_text, so the light theme's preview is the paper it always was.
+   Following the theme, Quick preview shows it on its card instead
+   (skin/quick-preview.css). PDF and Office pages are white paper too. */
+@define-color ox_text_preview_bg @ox_bg;
 @define-color ox_text_preview_fg #000000;
-@define-color ox_text_preview_selection_bg #0078d4;
-@define-color ox_text_preview_selection_fg #ffffff;
+@define-color ox_text_preview_selection_bg @ox_text_selection_bg;
+@define-color ox_text_preview_selection_fg @ox_text_selection_fg;
+@define-color ox_text_paper_bg #ffffff;
+@define-color ox_text_paper_fg #000000;
+@define-color ox_text_paper_selection_bg #0078d4;
+@define-color ox_text_paper_selection_fg #ffffff;
 @define-color ox_document_page #ffffff;
 
 /* The classic right-click menu ("Show more options", Shift+right-click),

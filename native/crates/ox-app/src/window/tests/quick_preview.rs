@@ -347,3 +347,139 @@ fn enter_on_a_focused_close_closes_without_opening() {
         "the folder was not opened"
     );
 }
+
+/// A text file in Quick preview, shown in the Preview pane's own page,
+/// follows "Text previews follow the theme" as the Preview pane does: by
+/// default its light text sits on the card, as a code file's does; off,
+/// it is black on a white box, as Windows 11's text preview.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_quick_preview_of_text_follows_the_text_preview_setting() {
+    use super::preview_pane::{
+        is_rgb, set_text_previews_follow_theme, text_box_paint, text_color, text_preview_of,
+    };
+    let _theme = crate::test_support::harness::ThemeGuard::keep();
+    crate::test_support::harness::skin().set_theme(ox_core::settings::Theme::Dark);
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("Notes 2.txt"));
+    space(&test);
+    assert_eq!(test.window.quick_preview_kind(), Some("pane"));
+    let pane = test.window.quick_preview_pane().expect("the Preview pane's page");
+    wait_until("the text", || pane.preview_text().is_some());
+    wait_for_frames(&test.window, 3);
+    let text = text_preview_of(&pane);
+
+    assert!(
+        is_rgb(&text_color(&text), [0xf1, 0xf1, 0xf1]),
+        "{:?}",
+        text_color(&text)
+    );
+    assert_eq!(text_box_paint(&text)[3], 0, "the card shows through");
+
+    set_text_previews_follow_theme(&test, false);
+    assert!(is_rgb(&text_color(&text), [0, 0, 0]), "{:?}", text_color(&text));
+    let paint = text_box_paint(&text);
+    assert!(is_rgb(&paint, [0xff, 0xff, 0xff]) && paint[3] == 255, "{paint:?}");
+
+    set_text_previews_follow_theme(&test, true);
+    assert_eq!(text_box_paint(&text)[3], 0, "on the card again");
+}
+
+/// The widget of `class` that Quick preview shows now, if any.
+fn shown_in_quick_preview<W: IsA<gtk::Widget>>(test: &TestWindow, class: &str) -> Option<W> {
+    let layer = test.window.quick_preview_layer()?;
+    crate::test_support::harness::descendants::<W>(&layer)
+        .into_iter()
+        .find(|widget| widget.has_css_class(class) && widget.is_mapped())
+}
+
+/// The colors of the code's syntax highlighting, as text.
+fn code_colours(view: &gtk::TextView) -> Vec<String> {
+    let mut colours = Vec::new();
+    view.buffer().tag_table().foreach(|tag| {
+        if let Some(colour) = tag.foreground_rgba() {
+            colours.push(colour.to_string());
+        }
+    });
+    colours.sort();
+    colours
+}
+
+/// With "Text previews follow the theme" off, Quick preview shows code
+/// and tables black on white too, as the Preview pane shows them: the
+/// code shown is read again in the light theme's colors, on a white box,
+/// and a table's cells are black on white. On, in the dark theme, code
+/// sits on the card in light colors and a table's text is light (the
+/// list's own text color).
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn quick_preview_code_and_tables_follow_the_text_preview_setting() {
+    use super::preview_pane::{is_rgb, set_text_previews_follow_theme, text_box_paint, text_color};
+    const LIGHT_TEXT: [u8; 3] = [0xf1, 0xf1, 0xf1];
+    let _theme = crate::test_support::harness::ThemeGuard::keep();
+    crate::test_support::harness::skin().set_theme(ox_core::settings::Theme::Dark);
+    let (fixture, _) = mixed_fixture();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("2 main.rs"));
+    space(&test);
+    wait_until("the code", || {
+        test.window.quick_preview_shows() == Some(Shows::Code)
+    });
+    wait_for_frames(&test.window, 3);
+    let themed: gtk::TextView = shown_in_quick_preview(&test, "quick-preview-code").expect("the code");
+    let themed_colours = code_colours(&themed);
+    assert!(!themed_colours.is_empty(), "coloured code");
+    assert!(
+        is_rgb(&text_color(&themed), LIGHT_TEXT),
+        "{:?}",
+        text_color(&themed)
+    );
+    assert_eq!(text_box_paint(&themed)[3], 0, "on the card");
+
+    set_text_previews_follow_theme(&test, false);
+    wait_until("the code read again", || {
+        shown_in_quick_preview::<gtk::TextView>(&test, "quick-preview-code")
+            .is_some_and(|view| view != themed)
+    });
+    wait_for_frames(&test.window, 3);
+    let paper: gtk::TextView = shown_in_quick_preview(&test, "quick-preview-code").expect("the code");
+    assert_ne!(code_colours(&paper), themed_colours, "the light theme's colors");
+    assert!(is_rgb(&text_color(&paper), [0, 0, 0]), "{:?}", text_color(&paper));
+    let paint = text_box_paint(&paper);
+    assert!(is_rgb(&paint, [0xff, 0xff, 0xff]) && paint[3] == 255, "{paint:?}");
+
+    assert!(press_in_preview(&test, gdk::Key::Right));
+    wait_until("the table", || {
+        test.window.quick_preview_shows() == Some(Shows::Table)
+    });
+    wait_for_frames(&test.window, 3);
+    let table: gtk::ColumnView = shown_in_quick_preview(&test, "quick-preview-table").expect("the table");
+    let cell = || {
+        crate::test_support::harness::descendants::<gtk::Label>(&table)
+            .into_iter()
+            .find(|label| label.text() == "Rent")
+            .expect("a cell")
+    };
+    assert!(
+        is_rgb(&text_color(&cell()), [0, 0, 0]),
+        "{:?}",
+        text_color(&cell())
+    );
+    let listview = table
+        .first_child()
+        .and_then(|header| header.next_sibling())
+        .expect("the rows");
+    let rows = super::icons::pixel_rows(&super::icons::painted(&listview));
+    let [blue, green, red, alpha] = rows[rows.len() - 2][rows[0].len() - 2];
+    assert!(is_rgb(&[red, green, blue], [0xff, 0xff, 0xff]) && alpha == 255);
+
+    set_text_previews_follow_theme(&test, true);
+    let themed = text_color(&cell());
+    assert!(
+        themed.iter().all(|&channel| channel > 0xc0),
+        "light text: {themed:?}"
+    );
+}

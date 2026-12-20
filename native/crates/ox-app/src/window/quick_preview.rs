@@ -728,6 +728,25 @@ impl BrowserWindow {
         }
     }
 
+    /// Reads the code shown again, in the colors text previews have now
+    /// (VIEW-070): its colors are chosen when it is read. Nothing else
+    /// shown needs it, as CSS draws the rest.
+    pub(super) fn reread_quick_preview_code(&self) {
+        let Some(preview) = self.quick_preview().filter(|preview| preview.layer.is_visible()) else {
+            return;
+        };
+        let shown = {
+            let state = preview.state.borrow();
+            match (&state.kind, state.position, &state.item) {
+                (Some(Kind::Code(_)), Some(position), Some(item)) => Some((position, item.clone())),
+                _ => None,
+            }
+        };
+        if let Some((position, item)) = shown {
+            self.show_quick_preview_item(position, &item);
+        }
+    }
+
     /// Shows `item`, at `position` in the list: its header at once, its
     /// contents once it has stayed [`SETTLE`].
     fn show_quick_preview_item(&self, position: u32, item: &FileItem) {
@@ -995,7 +1014,9 @@ impl BrowserWindow {
                     );
                 }
                 Kind::Code(key) => {
-                    let dark = preview.is_dark();
+                    // Black on white, as the Preview pane shows code,
+                    // while text previews are (VIEW-070).
+                    let dark = preview.is_dark() && !window.text_previews_are_paper();
                     let reading = cancellable.clone();
                     let read = gio::spawn_blocking(move || code::read_code(&path, &key, dark, &reading))
                         .await

@@ -32,6 +32,10 @@ use crate::folder_view::sort_roles::{SortBy, SortState};
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
 use crate::locations::Page;
 
+/// The window's class while text previews are black on white, as
+/// Windows', rather than in the theme's colors (VIEW-070).
+const TEXT_PREVIEW_PAPER: &str = "text-preview-paper";
+
 /// The date style the preferences ask for.
 pub(super) fn date_style(preferences: &Preferences) -> DateStyle {
     if preferences.absolute_dates {
@@ -445,6 +449,30 @@ impl BrowserWindow {
         }
     }
 
+    /// Draws text previews, in the Preview pane and Quick preview (its
+    /// text, code and tables), in the theme's colors when `follow_theme`,
+    /// or black on white as Windows 11's text preview stays when File
+    /// Explorer is dark: the window's `text-preview-paper` class
+    /// (VIEW-070; details-pane.css, quick-preview.css). Code shown in
+    /// Quick preview is read again in the new colors.
+    fn follow_text_preview_colors(&self, follow_theme: bool) {
+        if self.text_previews_are_paper() != follow_theme {
+            return;
+        }
+        if follow_theme {
+            self.remove_css_class(TEXT_PREVIEW_PAPER);
+        } else {
+            self.add_css_class(TEXT_PREVIEW_PAPER);
+        }
+        self.reread_quick_preview_code();
+    }
+
+    /// Whether text previews are black on white, as Windows', rather than
+    /// in the theme's colors.
+    pub(super) fn text_previews_are_paper(&self) -> bool {
+        self.has_css_class(TEXT_PREVIEW_PAPER)
+    }
+
     /// Follows the preferences of how items are shown: the date style
     /// (VIEW-004), redrawn if it changed, item check boxes (SEL-014), whether
     /// they wait for Ctrl, expandable folders (VIEW-035), hidden files
@@ -461,6 +489,7 @@ impl BrowserWindow {
         self.details_pane()
             .follow_saved_width(preferences.details_pane_width);
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
+        self.follow_text_preview_colors(preferences.text_previews_follow_theme);
         crate::icons::file_icons::follow(&preferences.file_icons);
         crate::folder_view::directory_icon::follow(preferences.directory_file_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);

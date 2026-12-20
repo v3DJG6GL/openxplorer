@@ -526,6 +526,14 @@ pub struct Preferences {
     /// `neutralSelectionColors`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub neutral_selection_colors: bool,
+    /// A text file's preview, in the Preview pane and Quick preview,
+    /// follows the theme: light text on the pane's dark surface in the
+    /// dark theme. Off, it is black on white in both themes, as Windows
+    /// 11's text preview stays when File Explorer is dark. On by default,
+    /// the owner's choice; PDF and Office pages stay white either way.
+    /// Stored as `textPreviewsFollowTheme`, only when off.
+    #[serde(rename = "textPreviewsFollowTheme", skip_serializing_if = "is_true")]
+    pub text_previews_follow_theme: bool,
     /// The navigation pane shows Recent files while it shows more items
     /// than Windows 11's. On by default, the owner's choice; Windows 11
     /// shows recent files on Home only. Stored as
@@ -1193,6 +1201,7 @@ impl Default for Preferences {
             extension_word_starts: false,
             show_all_search_matches: false,
             neutral_selection_colors: false,
+            text_previews_follow_theme: true,
             recent_files_in_navigation_pane: true,
             connect_external_shares: false,
             modal_dialogs_on_gnome: false,
@@ -1399,6 +1408,10 @@ impl Preferences {
         replace_if_some(
             &mut self.neutral_selection_colors,
             update.neutral_selection_colors,
+        );
+        replace_if_some(
+            &mut self.text_previews_follow_theme,
+            update.text_previews_follow_theme,
         );
         replace_if_some(
             &mut self.recent_files_in_navigation_pane,
@@ -1966,6 +1979,8 @@ pub struct PreferencesUpdate {
     pub show_all_search_matches: Option<bool>,
     /// See [`Preferences::neutral_selection_colors`].
     pub neutral_selection_colors: Option<bool>,
+    /// See [`Preferences::text_previews_follow_theme`].
+    pub text_previews_follow_theme: Option<bool>,
     /// See [`Preferences::recent_files_in_navigation_pane`].
     pub recent_files_in_navigation_pane: Option<bool>,
     /// See [`Preferences::connect_external_shares`].
@@ -2296,6 +2311,7 @@ impl PreferencesUpdate {
             extension_word_starts: flag("extensionWordStarts"),
             show_all_search_matches: flag("showAllSearchMatches"),
             neutral_selection_colors: flag("neutralSelectionColors"),
+            text_previews_follow_theme: flag("textPreviewsFollowTheme"),
             recent_files_in_navigation_pane: flag("recentFilesInNavigationPane"),
             connect_external_shares: flag("connectExternalShares"),
             modal_dialogs_on_gnome: flag("modalDialogsOnGnome"),
@@ -3398,6 +3414,39 @@ mod tests {
         assert_eq!(stored["itemChecksOnCtrl"], json!(false));
         let read = PreferencesUpdate::from_json(&stored).expect("read back");
         assert_eq!(read.item_checks_on_ctrl, Some(false));
+    }
+
+    /// Text previews follow the theme by default, and the choice is not
+    /// stored then; black on white, as in Windows, is saved as
+    /// `textPreviewsFollowTheme` off, read back, and on again unstored.
+    ///
+    /// parity: VIEW-070
+    #[test]
+    fn text_previews_follow_the_theme_by_default_and_are_stored_only_when_not() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.text_previews_follow_theme);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(
+            stored.get("textPreviewsFollowTheme").is_none(),
+            "not stored while on"
+        );
+
+        let off = PreferencesUpdate::from_json(&json!({ "textPreviewsFollowTheme": false }))
+            .expect("a valid preference");
+        assert_eq!(off.text_previews_follow_theme, Some(false));
+        preferences.apply(&off);
+        assert!(!preferences.text_previews_follow_theme);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["textPreviewsFollowTheme"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert_eq!(read, preferences, "round trip");
+
+        preferences.apply(&PreferencesUpdate {
+            text_previews_follow_theme: Some(true),
+            ..PreferencesUpdate::default()
+        });
+        assert_eq!(preferences, Preferences::default());
     }
 
     #[test]

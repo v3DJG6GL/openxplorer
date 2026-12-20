@@ -122,6 +122,9 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("returnBeforeMountOnUnmount", return_before_mount_on_unmount, false, "Return to the previous folder when disconnecting a mount"),
     like_windows!("editableLocation", editable_location, false, "Type addresses instead of breadcrumbs in new windows"),
     like_windows!("theme", theme, Theme::System, "Theme"),
+    // Windows 11's own text previewer stays black on white when File
+    // Explorer is dark (VIEW-070).
+    like_windows!("textPreviewsFollowTheme", text_previews_follow_theme, false, "Text previews follow the theme"),
     like_windows!("ctrlPlusMinusTextSize", ctrl_plus_minus_text_size, false, "Ctrl+plus and Ctrl+minus change text size"),
     like_windows!("textSizeInViewMenu", text_size_in_view_menu, false, "Show text size in the View menu"),
     like_windows!("contextMenu", context_menu, ContextMenu::Win11, "Right-click menu"),
@@ -504,6 +507,22 @@ mod tests {
         );
         let off = after(&chosen_off, &turn_off(&chosen_off));
         assert!(!off.space_quick_preview, "the user's own choice stays");
+    }
+
+    /// Text previews follow the theme by default; Pure Windows mode makes
+    /// them black on white, as Windows 11's text preview stays, and off
+    /// again they follow the theme.
+    ///
+    /// parity: VIEW-070
+    #[test]
+    fn pure_windows_mode_makes_text_previews_black_on_white() {
+        let mine = Preferences::default();
+        assert!(mine.text_previews_follow_theme, "on by default");
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.text_previews_follow_theme, "Windows' black on white");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+        let off = after(&on, &turn_off(&on));
+        assert!(off.text_previews_follow_theme, "the theme again");
     }
 
     /// Custom keyboard shortcuts are no line of the registry, as an object

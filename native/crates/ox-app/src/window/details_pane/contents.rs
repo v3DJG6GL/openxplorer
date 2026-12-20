@@ -100,6 +100,10 @@ pub(super) struct Contents {
     message_icon_room: gtk::Box,
     text: gtk::TextView,
     text_scroller: gtk::ScrolledWindow,
+    /// Laid over all of [`Self::text`]'s text: a long line wraps between
+    /// characters without the hyphen Pango would put where it breaks a
+    /// word, so a log's or a CSV file's text reads as it is (VIEW-070).
+    no_hyphens: gtk::TextTag,
     /// Holds the picture shown, made for each picture so that no empty
     /// picture stays in the pane.
     picture_room: gtk::ScrolledWindow,
@@ -136,7 +140,11 @@ impl Contents {
         message_box.append(&message);
         stack.add_named(&message_box, Some(MESSAGE));
 
+        let no_hyphens = gtk::TextTag::builder().insert_hyphens(false).build();
+        let buffer = gtk::TextBuffer::new(None);
+        buffer.tag_table().add(&no_hyphens);
         let text = gtk::TextView::builder()
+            .buffer(&buffer)
             .editable(false)
             .cursor_visible(false)
             .monospace(true)
@@ -197,6 +205,7 @@ impl Contents {
             message_icon_room,
             text,
             text_scroller,
+            no_hyphens,
             picture_room,
             pdf_pages,
             pdf_scroller,
@@ -559,11 +568,12 @@ impl DetailsPane {
         .flatten()
     }
 
-    /// Shows `text` from its top.
+    /// Shows `text` from its top, wrapped without inserted hyphens.
     fn show_text(&self, text: &str) {
         let contents = self.fresh_contents();
         let buffer = contents.text.buffer();
         buffer.set_text(text);
+        buffer.apply_tag(&contents.no_hyphens, &buffer.start_iter(), &buffer.end_iter());
         buffer.place_cursor(&buffer.start_iter());
         contents.text_scroller.vadjustment().set_value(0.0);
         contents.stack.set_visible_child_name(TEXT);
