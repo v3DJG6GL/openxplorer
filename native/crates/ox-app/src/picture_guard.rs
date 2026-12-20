@@ -325,22 +325,14 @@ fn decode_read_to_fit(
 ) -> Result<Decoded, Refusal> {
     // The first bytes tell a vector picture.
     let mut first = Vec::new();
-    let mut buffer = vec![0; READ_CHUNK];
-    let mut ended = false;
-    while first.len() < vector::SNIFF_BYTES {
-        if cancellable.is_some_and(CancellableExt::is_cancelled) {
-            return Err(Refusal::Cancelled);
-        }
-        if started.elapsed() >= limits.time {
-            return Err(Refusal::TimedOut);
-        }
-        let read = next_chunk(&mut buffer).map_err(|()| refusal_for(cancellable))?;
-        if read == 0 {
-            ended = true;
-            break;
-        }
-        first.extend_from_slice(&buffer[..read]);
-    }
+    let ended = read_first(
+        &mut next_chunk,
+        &mut first,
+        vector::SNIFF_BYTES,
+        started,
+        limits,
+        cancellable,
+    )?;
     if vector::may_be_vector(&first) {
         let rest = |buffer: &mut [u8]| if ended { Ok(0) } else { next_chunk(buffer) };
         let document = vector::read_document(first, rest, started, limits, cancellable)?;
@@ -376,6 +368,34 @@ fn decode_read_to_fit(
         }
     };
     decode_loaded(replayed, started, width, height, limits, cancellable)
+}
+
+/// Adds what `next_chunk` hands over to `first` until it holds at least
+/// `count` bytes, within `limits` from `started`; whether the picture
+/// ended first.
+fn read_first(
+    next_chunk: &mut impl FnMut(&mut [u8]) -> Result<usize, ()>,
+    first: &mut Vec<u8>,
+    count: usize,
+    started: Instant,
+    limits: Limits,
+    cancellable: Option<&gio::Cancellable>,
+) -> Result<bool, Refusal> {
+    let mut buffer = vec![0; READ_CHUNK];
+    while first.len() < count {
+        if cancellable.is_some_and(CancellableExt::is_cancelled) {
+            return Err(Refusal::Cancelled);
+        }
+        if started.elapsed() >= limits.time {
+            return Err(Refusal::TimedOut);
+        }
+        let read = next_chunk(&mut buffer).map_err(|()| refusal_for(cancellable))?;
+        if read == 0 {
+            return Ok(true);
+        }
+        first.extend_from_slice(&buffer[..read]);
+    }
+    Ok(false)
 }
 
 /// The picture `next_chunk` hands over a chunk at a time, decoded here by
@@ -985,10 +1005,16 @@ fn webp_size(bytes: &[u8]) -> Declared {
 /// decodes the whole picture to find its size, and aborts the process on
 /// a huge one. A vector picture is not drawn either: drawn to fit one
 /// pixel, one more than twice as wide as tall (or tall as wide) failed in
-/// glycin and showed no size (#29). Its size is the one its loader reads:
-/// its width and height, or its view box where they are percentages. One
-/// that gives neither gets the loader's own default size (glycin's is
-/// 300 × 300). Blocks.
+/// glycin and showed no size (#29). Its size is read in pure Rust from its
+/// root element, as browsers read it ([`vector::declared_size`]), from at
+/// most its first 64 KiB, read on a thread of its own for at most
+/// [`TIME_LIMIT`]: its width and height in any absolute unit at 96 dpi, or
+/// its view box where they are missing or percentages. One that gives
+/// neither has no size (`None`), rather than the 300 × 300 glycin gives
+/// it, and glycin's 90 dpi is not used for units. A file those bytes do
+/// not show as an SVG (a raster picture whose text mentions `<svg`, a
+/// compressed `.svgz`, UTF-16) is read by its loader, as before; the
+/// loader reads it again from its start. Blocks.
 pub(crate) fn dimensions(file: &gio::File) -> Option<(i32, i32)> {
     // No picture is allowed any pixels, so each is refused at its header,
     // which gives its size.
@@ -997,6 +1023,28 @@ pub(crate) fn dimensions(file: &gio::File) -> Option<(i32, i32)> {
         max_jpeg_pixels: 0,
         time: TIME_LIMIT,
     };
+    // But an SVG's is read here, from its root element, on a thread that
+    // a share that stopped answering holds instead of the caller.
+    let reading = file.clone();
+    let first = crate::bounded_io::wait_for(&file.uri(), TIME_LIMIT, move || {
+        let stream = reading.read(gio::Cancellable::NONE).ok()?;
+        let mut read = |buffer: &mut [u8]| stream.read(buffer, gio::Cancellable::NONE).map_err(|_| ());
+        let mut first = Vec::new();
+        read_first(
+            &mut read,
+            &mut first,
+            vector::SIZE_BYTES,
+            Instant::now(),
+            header_only,
+            None,
+        )
+        .ok()?;
+        Some(first)
+    })
+    .flatten()?;
+    if let Some(size) = vector::declared_size(&first) {
+        return size;
+    }
     match decode_to_fit(file, 1, 1, header_only, None) {
         Ok(decoded) => Some((decoded.width, decoded.height)),
         Err(Refusal::TooLarge { width, height }) if width > 0 && height > 0 => Some((width, height)),
@@ -1142,6 +1190,7 @@ pub(crate) fn fuzz_headers(bytes: &[u8], cuts: &[usize]) {
     let _ = refusal_by_header(whole, Limits::DISPLAY);
     let _ = refusal_by_header(whole, Limits::THUMBNAIL_FILE);
     let _ = declared_dimensions(bytes);
+    let _ = vector::declared_size(bytes);
     for &cut in cuts {
         let start = &bytes[..cut.min(bytes.len())];
         let declared = declared_size(start);
@@ -1877,6 +1926,65 @@ mod tests {
             "read in {:?}",
             started.elapsed()
         );
+    }
+
+    /// A vector picture's size is the one browsers read: its units at 96
+    /// dpi, not glycin's 90, and none at all where it gives no size and no
+    /// view box, not glycin's 300 × 300.
+    #[test]
+    fn a_vector_pictures_dimensions_are_read_as_browsers_read_them() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let svg = |name: &str, document: &str| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, document).expect("svg");
+            dimensions(&gio::File::for_path(&path))
+        };
+        let drawing = |size: &str| {
+            format!(
+                "<?xml version=\"1.0\"?>\n<!-- Fair poster -->\n\
+                 <svg xmlns=\"http://www.w3.org/2000/svg\" {size}><rect width=\"10\" height=\"10\"/></svg>"
+            )
+        };
+        assert_eq!(
+            svg("Poster pt.svg", &drawing("width=\"72pt\" height=\"36pt\"")),
+            Some((96, 48))
+        );
+        assert_eq!(
+            svg("Poster mm.svg", &drawing("width=\"254mm\" height=\"1in\"")),
+            Some((960, 96))
+        );
+        assert_eq!(svg("Sketch.svg", &drawing("")), None);
+        assert_eq!(svg("Half.svg", &drawing("width=\"640\"")), None);
+        assert_eq!(svg("Broken.svg", "<svg width=\"640\" height=\"48"), None);
+        // Its root element past the first 4 KiB, after a long comment.
+        let late = format!(
+            "<!--{}-->{}",
+            " ".repeat(16 * 1024),
+            drawing("width=\"72pt\" height=\"36pt\"")
+        );
+        assert_eq!(svg("Poster late.svg", &late), Some((96, 48)));
+    }
+
+    /// A raster picture whose text mentions `<svg` keeps the size its
+    /// header gives: only an `<svg>` root element makes a picture an SVG.
+    #[test]
+    fn a_raster_picture_mentioning_svg_keeps_its_size() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let pixbuf = Pixbuf::new(Colorspace::Rgb, false, 8, 33, 17).expect("a picture");
+        let path = folder.path().join("Stamp.png");
+        pixbuf
+            .savev(
+                &path,
+                "png",
+                &[("tEXt::Comment", "<svg width=\"1\" height=\"1\"/>")],
+            )
+            .expect("a PNG");
+        let start = std::fs::read(&path).expect("the PNG");
+        assert!(
+            vector::may_be_vector(&start),
+            "its comment is looked at as an SVG might be"
+        );
+        assert_eq!(dimensions(&gio::File::for_path(&path)), Some((33, 17)));
     }
 
     /// A picture within the limit is decoded to fit the size asked, and

@@ -41,6 +41,8 @@ syntect.workspace = true
 csv.workspace = true
 ttf-parser.workspace = true
 ab_glyph.workspace = true
+# The size an SVG declares (picture_guard::dimensions).
+quick-xml.workspace = true
 
 [lints]
 workspace = true

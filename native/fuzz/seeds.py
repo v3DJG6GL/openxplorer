@@ -342,6 +342,11 @@ def picture_files():
     pictures['jp2'] = saved(image, 'JPEG2000')
     pictures['svg'] = (b'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="10">'
                        b'<rect width="16" height="10" fill="#c33"/><circle cx="5" cy="5" r="3"/></svg>')
+    # Its own size read as browsers read it: units, one of them not ASCII,
+    # and a view box apart by commas and white space.
+    pictures['svg-units'] = ('<?xml version="1.0"?>\n<!-- Units -->\n'
+                             '<svg xmlns="http://www.w3.org/2000/svg" width="10\u00e9" height="7.5pt"'
+                             ' viewBox="0, 0 ,16 10"><rect width="16" height="10"/></svg>').encode()
     return pictures
 
 

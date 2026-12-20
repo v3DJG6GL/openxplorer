@@ -2494,6 +2494,7 @@ dependencies = [
  "gtk4",
  "kamadak-exif",
  "ox-core",
+ "quick-xml",
  "rustix",
  "ruzstd",
  "serde",

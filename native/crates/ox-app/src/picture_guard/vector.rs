@@ -13,6 +13,9 @@
 //! stops the child then, or when the caller cancels. A child that ran out
 //! of time or memory, crashed or wrote nonsense only leaves the picture
 //! refused, so the caller shows the file's type icon.
+//!
+//! A vector picture's own size is not drawn but read in pure Rust from its
+//! root element ([`declared_size`]), as a browser reads it.
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -21,6 +24,7 @@ use std::time::{Duration, Instant};
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
+use quick_xml::events::Event;
 
 use super::{decode_loaded, Decoded, Limits, Refusal};
 
@@ -67,6 +71,108 @@ pub(super) fn may_be_vector(first: &[u8]) -> bool {
     lowered.windows(4).any(|window| window == b"<svg")
 }
 
+/// How many first bytes are looked at for a vector picture's root
+/// element and its size: far more than the declaration, comments and
+/// document type before it take.
+pub(super) const SIZE_BYTES: usize = 64 * 1024;
+
+/// The size in pixels a vector picture declares on its root `<svg>`
+/// element in its first `document` bytes ([`SIZE_BYTES`]), as browsers
+/// read it: its `width` and `height` in any absolute CSS unit at 96 dpi
+/// (`em` and `ex` at the default 16 and 8 pixels); where one is missing or
+/// a percentage, its `viewBox`'s, or the other side scaled to the view
+/// box's aspect ratio. `Some(None)` when it gives no usable size and no
+/// view box. `None` when those bytes do not start, after an XML
+/// declaration, a document type, comments, processing instructions and
+/// white space, with an `<svg>` root element: a raster picture that only
+/// mentions `<svg`, a document that is not XML (or not UTF-8) there, or a
+/// root element after those bytes. No entity is expanded and no external
+/// one is read.
+#[expect(clippy::option_option, reason = "is it an SVG, then its size")]
+pub(super) fn declared_size(document: &[u8]) -> Option<Option<(i32, i32)>> {
+    let mut reader = quick_xml::Reader::from_reader(&document[..document.len().min(SIZE_BYTES)]);
+    let root = loop {
+        match reader.read_event().ok()? {
+            Event::Start(element) | Event::Empty(element) => break element,
+            Event::Decl(_) | Event::DocType(_) | Event::Comment(_) | Event::PI(_) => {}
+            Event::Text(text) if text.trim_ascii().is_empty() => {}
+            _ => return None,
+        }
+    };
+    if root.local_name().as_ref() != "svg" {
+        return None;
+    }
+    Some(size_of_root(&root))
+}
+
+/// The size in pixels the root `<svg>` element `root` declares, as
+/// [`declared_size`] reads it.
+fn size_of_root(root: &quick_xml::events::BytesStart<'_>) -> Option<(i32, i32)> {
+    let attribute = |name: &str| root.try_get_attribute(name).ok().flatten();
+    let length = |name: &str| attribute(name).and_then(|value| length_in_pixels(&value.value));
+    let view_box = attribute("viewBox").and_then(|value| view_box_size(&value.value));
+    let (width, height) = match (length("width"), length("height"), view_box) {
+        (Some(width), Some(height), _) => (width, height),
+        (Some(width), None, Some((box_width, box_height))) => (width, width * box_height / box_width),
+        (None, Some(height), Some((box_width, box_height))) => (height * box_width / box_height, height),
+        (None, None, Some(size)) => size,
+        _ => return None,
+    };
+    Some((whole_pixels(width)?, whole_pixels(height)?))
+}
+
+/// `side` rounded to whole pixels, at least 1; `None` beyond `i32`, as a
+/// raster picture's size beyond it is unknown.
+#[expect(clippy::cast_possible_truncation, reason = "the range is checked first")]
+fn whole_pixels(side: f64) -> Option<i32> {
+    let side = side.round().max(1.0);
+    (side <= f64::from(i32::MAX)).then_some(side as i32)
+}
+
+/// A `width` or `height` attribute's length in pixels, as browsers
+/// convert absolute CSS units at 96 dpi; `None` for a percentage, an
+/// unknown unit, a value that is not a number, and one that is not
+/// above 0.
+fn length_in_pixels(value: &str) -> Option<f64> {
+    let value = value.trim_ascii();
+    let number = value.trim_end_matches(|character: char| character.is_ascii_alphabetic());
+    let unit = &value[number.len()..];
+    let per_unit = match unit.to_ascii_lowercase().as_str() {
+        "" | "px" => 1.0,
+        "pt" => 96.0 / 72.0,
+        // A pica, and an em at the default font size.
+        "pc" | "em" => 16.0,
+        "in" => 96.0,
+        "cm" => 96.0 / 2.54,
+        "mm" => 96.0 / 25.4,
+        "q" => 96.0 / 101.6,
+        "ex" => 8.0,
+        _ => return None,
+    };
+    let pixels = number_value(number)? * per_unit;
+    (pixels.is_finite() && pixels > 0.0).then_some(pixels)
+}
+
+/// The width and height of a `viewBox` attribute's four numbers, apart
+/// by white space, a comma or both; `None` unless both are above 0.
+fn view_box_size(value: &str) -> Option<(f64, f64)> {
+    let numbers: Vec<f64> = value
+        .split(|character: char| character == ',' || character.is_ascii_whitespace())
+        .filter(|number| !number.is_empty())
+        .map(number_value)
+        .collect::<Option<_>>()?;
+    let &[_, _, width, height] = numbers.as_slice() else {
+        return None;
+    };
+    (width > 0.0 && height > 0.0).then_some((width, height))
+}
+
+/// A number as SVG writes one (`12`, `-0.5`, `.5`, `1e3`), never `inf` or
+/// `NaN`.
+fn number_value(number: &str) -> Option<f64> {
+    number.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
 /// The whole vector picture: `first` and what `next_chunk` reads after
 /// it, within the time limit and [`MAX_DOCUMENT_BYTES`].
 pub(super) fn read_document(
@@ -77,22 +183,18 @@ pub(super) fn read_document(
     cancellable: Option<&gio::Cancellable>,
 ) -> Result<Vec<u8>, Refusal> {
     let mut document = first;
-    let mut buffer = vec![0; super::READ_CHUNK];
-    loop {
-        if cancellable.is_some_and(CancellableExt::is_cancelled) {
-            return Err(Refusal::Cancelled);
-        }
-        if started.elapsed() >= limits.time {
-            return Err(Refusal::TimedOut);
-        }
-        let read = next_chunk(&mut buffer).map_err(|()| super::refusal_for(cancellable))?;
-        if read == 0 {
-            return Ok(document);
-        }
-        if document.len() + read > MAX_DOCUMENT_BYTES {
-            return Err(Refusal::TooLarge { width: 0, height: 0 });
-        }
-        document.extend_from_slice(&buffer[..read]);
+    let limit = MAX_DOCUMENT_BYTES + 1;
+    if super::read_first(
+        &mut next_chunk,
+        &mut document,
+        limit,
+        started,
+        limits,
+        cancellable,
+    )? {
+        Ok(document)
+    } else {
+        Err(Refusal::TooLarge { width: 0, height: 0 })
     }
 }
 
@@ -364,6 +466,182 @@ pub(crate) mod tests {
         assert!(!may_be_vector(b"\xFF\xD8\xFF\xE0\0\x10JFIF"));
         assert!(!may_be_vector(b"GIF89a"));
         assert!(!may_be_vector(b""));
+    }
+
+    /// The size the root element of `attributes` declares.
+    fn size_of(attributes: &str) -> Option<(i32, i32)> {
+        declared_size(
+            format!("<svg xmlns=\"http://www.w3.org/2000/svg\" {attributes}><rect/></svg>").as_bytes(),
+        )
+        .expect("an svg root element")
+    }
+
+    /// Every absolute CSS unit is converted as browsers convert it, at 96
+    /// dpi, and `em` and `ex` at 16 and 8 pixels; units are read in any
+    /// case.
+    #[test]
+    fn a_vector_pictures_units_are_read_at_96_dpi() {
+        for (width, expected) in [
+            ("120", 120),
+            ("120px", 120),
+            ("90pt", 120),
+            ("10pc", 160),
+            ("2in", 192),
+            ("2.54cm", 96),
+            ("25.4mm", 96),
+            ("101.6Q", 96),
+            ("101.6q", 96),
+            ("3em", 48),
+            ("3ex", 24),
+            ("1.5E2PX", 150),
+            (" 64 ", 64),
+            ("10.6", 11),
+        ] {
+            assert_eq!(
+                size_of(&format!("width=\"{width}\" height=\"1in\"")),
+                Some((expected, 96)),
+                "{width}"
+            );
+        }
+    }
+
+    /// A width or height that is missing, a percentage or not a length
+    /// gives way to the view box, whose aspect ratio gives the side not
+    /// given.
+    #[test]
+    fn a_vector_pictures_view_box_gives_the_size_it_does_not_declare() {
+        let view_box = "viewBox=\"0 0 1200 300\"";
+        assert_eq!(
+            size_of(&format!("width=\"100%\" height=\"100%\" {view_box}")),
+            Some((1200, 300))
+        );
+        assert_eq!(size_of(view_box), Some((1200, 300)));
+        assert_eq!(size_of(&format!("width=\"600\" {view_box}")), Some((600, 150)));
+        assert_eq!(
+            size_of(&format!("height=\"1in\" width=\"50%\" {view_box}")),
+            Some((384, 96))
+        );
+        assert_eq!(
+            size_of(&format!("width=\"auto\" height=\"0\" {view_box}")),
+            Some((1200, 300))
+        );
+        assert_eq!(
+            size_of(&format!("width=\"12vw\" height=\"-5\" {view_box}")),
+            Some((1200, 300))
+        );
+        // White space and commas both part its numbers.
+        for odd in ["\n\t0,0 ,\r 1200,\t300  ", "-10 -20 1200 300", "0,0,1.2e3,3e2"] {
+            assert_eq!(
+                size_of(&format!("viewBox=\"{odd}\"")),
+                Some((1200, 300)),
+                "{odd:?}"
+            );
+        }
+    }
+
+    /// A vector picture that gives no usable size and no view box has no
+    /// size, rather than a decoder's default of 300 × 300.
+    #[test]
+    fn a_vector_picture_without_a_size_has_none() {
+        assert_eq!(size_of(""), None);
+        assert_eq!(size_of("width=\"100%\" height=\"100%\""), None);
+        assert_eq!(size_of("width=\"640\""), None, "one side without a view box");
+        assert_eq!(size_of("height=\"480\""), None, "one side without a view box");
+        assert_eq!(size_of("width=\"inf\" height=\"NaN\""), None);
+        for broken in [
+            "0 0 1200",
+            "0 0 1200 300 9",
+            "0 0 0 300",
+            "0 0 1200 -300",
+            "0 0 wide 300",
+            "0 0 inf 300",
+        ] {
+            assert_eq!(size_of(&format!("viewBox=\"{broken}\"")), None, "{broken}");
+        }
+    }
+
+    /// A huge declared size is still the picture's size, as a huge raster
+    /// picture's is, up to the largest size there is.
+    #[test]
+    fn a_huge_vector_pictures_size_is_still_read() {
+        assert_eq!(
+            size_of("width=\"100000\" height=\"100000\""),
+            Some((100_000, 100_000))
+        );
+        assert_eq!(size_of("viewBox=\"0 0 2000000000 1\""), Some((2_000_000_000, 1)));
+        assert_eq!(size_of("width=\"1e300\" height=\"1\""), None);
+        assert_eq!(size_of("width=\"1e308in\" height=\"1\""), None);
+    }
+
+    /// The declaration, the document type with its own entities, comments,
+    /// processing instructions and a byte order mark before the root
+    /// element are passed by; no entity is expanded.
+    #[test]
+    fn what_comes_before_the_root_element_is_passed_by() {
+        let document = "\u{FEFF}<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+            <!-- Drawn for a fictional fair -->\n\
+            <?xml-stylesheet href=\"fair.css\"?>\n\
+            <!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [\n\
+              <!ENTITY side \"640\">\n\
+              <!ENTITY remote SYSTEM \"file:///etc/hostname\">\n\
+            ]>\n\
+            <!-- <svg width=\"1\" height=\"1\"> -->\n\
+            <svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\" width=\"64pt\" height='48pt'><svg:rect/></svg:svg>";
+        assert_eq!(declared_size(document.as_bytes()), Some(Some((85, 64))));
+        // A root element after more than the first bytes a picture's
+        // format is told by, but within those read for its size.
+        let late = format!(
+            "<!--{}--><svg width=\"72pt\" height=\"1in\"/>",
+            " ".repeat(16 * 1024)
+        );
+        assert_eq!(declared_size(late.as_bytes()), Some(Some((96, 96))));
+        assert_eq!(size_of("width=\"&side;\" height=\"&remote;\""), None);
+    }
+
+    /// A broken vector picture has no size, and reading it never panics,
+    /// whatever its units are made of.
+    #[test]
+    fn a_broken_vector_picture_has_no_size() {
+        for broken in [
+            &b"<svg"[..],
+            b"<svg width=\"10\" height=\"10\"",
+            b"<svg width=\"10 height=\"10\">",
+            b"<svg width=10 height=10>",
+            b"<!-- never closed <svg width=\"10\" height=\"10\"/>",
+            b"<!DOCTYPE svg [ <svg width=\"10\" height=\"10\"/>",
+            b"<svg width=\"\xFF\xFE\" height=\"10\"/>",
+            "<svg width=\"10\u{e9}\" height=\"1\u{20ac}\"/>".as_bytes(),
+            "<svg width=\"\u{e9}\" height=\"\u{20ac}px\"/>".as_bytes(),
+            "<svg width=\"1pt\u{e9}\" height=\"2\u{1F600}in\"/>".as_bytes(),
+        ] {
+            let read = declared_size(broken);
+            assert_eq!(read.flatten(), None, "{:?}", String::from_utf8_lossy(broken));
+        }
+        assert_eq!(size_of("width=\"10\u{e9}\" viewBox=\"0 0 2 1\""), Some((2, 1)));
+    }
+
+    /// Bytes that do not start with an `<svg>` root element are not read
+    /// as an SVG at all, so their own loader reads them: a raster picture
+    /// whose text mentions `<svg`, UTF-16, another root, or a root after the
+    /// first [`SIZE_BYTES`].
+    #[test]
+    fn what_is_not_an_svg_is_left_to_its_loader() {
+        for other in [
+            &b""[..],
+            b"   ",
+            b"\x89PNG\r\n\x1a\n\0\0\0\x1ftEXtComment\0<svg width=\"1\" height=\"1\"/>",
+            b"junk before <svg width=\"1\" height=\"1\"/>",
+            b"\xFF\xFE<\0s\0v\0g\0/\0>\0",
+            b"<html width=\"10\" height=\"10\"></html>",
+        ] {
+            assert_eq!(declared_size(other), None, "{:?}", String::from_utf8_lossy(other));
+        }
+        let late = format!(
+            "<!--{}--><svg width=\"10\" height=\"10\"/>",
+            " ".repeat(SIZE_BYTES)
+        );
+        assert_eq!(declared_size(late.as_bytes()), None);
+        assert_eq!(declared_size(b"<svg/>"), Some(None), "an SVG without a size");
     }
 
     /// An answer that is not the drawing process's is refused.

@@ -103,6 +103,10 @@ binrw = "0.15"
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 csv = "1.4"
 ttf-parser = "0.25"
+# Reads an SVG's own width, height and view box from its root element, in
+# pure Rust (picture_guard::dimensions). MIT. The version syntect's plist
+# reader already builds, so it adds no crate; it resolves no DTD entities.
+quick-xml = { version = "0.42", default-features = false }
 ab_glyph = "0.2.32"
 ox-core = { path = "crates/ox-core" }
 
