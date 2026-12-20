@@ -17,17 +17,22 @@
 //! row, a cached search result), the readers' own check finds it, and the
 //! Preview pane and Quick preview offer the download then.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
 
-use gtk::gio;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use ox_core::cloud_files::Availability;
 use ox_core::entry::Entry;
+use ox_core::i18n::gettext;
 
 use crate::i18n::message_id;
+use crate::icons::{Art, ArtImage};
+use crate::window::{BrowserWindow, ButtonStyle};
 
 /// What the Preview pane and Quick preview say of a file kept online
 /// only, as Windows' Status column names one.
@@ -42,6 +47,101 @@ pub(crate) const DOWNLOADING: &str = message_id("Downloading…");
 pub(crate) fn say(message: &gtk::Label, words: &str) {
     message.set_text(words);
     crate::announcement::announce(message, words, gtk::AccessibleAnnouncementPriority::Medium);
+}
+
+/// The size of the file's icon on its page, in pixels, as above "No
+/// preview available.".
+const PAGE_ICON_SIZE: i32 = 96;
+
+/// The room between the page's parts, in pixels.
+const PAGE_SPACING: i32 = 12;
+
+/// The page the Preview pane and Quick preview show of the file at `uri`,
+/// kept online only: its icon `art`, "Available when online" in a label
+/// of `message_class` at most `max_width_chars` wide (-1: as wide as its
+/// room), and "Download and preview". Nothing of the file is read before
+/// the button is pressed: then `start` gives the cancellable that stops
+/// the download, or `None` once the page is no longer shown, and the
+/// button waits, keeping the keyboard focus and doing nothing when
+/// pressed again, while the label says how it goes, to screen readers
+/// too. Once the download ended, `downloaded` is told whether it
+/// succeeded and gives the window while the page is still shown, having
+/// shown the file's own preview if it did; the views then draw its
+/// thumbnail and the details pane reads what it can of it. Otherwise the
+/// label says the error, and the button can be pressed again.
+pub(crate) fn download_page(
+    art: Art,
+    uri: String,
+    message_class: &str,
+    max_width_chars: i32,
+    start: impl Fn() -> Option<gio::Cancellable> + 'static,
+    downloaded: impl Fn(bool) -> Option<BrowserWindow> + 'static,
+) -> gtk::Box {
+    let page = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(PAGE_SPACING)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    page.append(&ArtImage::new(art, PAGE_ICON_SIZE));
+    let message = gtk::Label::builder()
+        .label(gettext(ONLINE_ONLY))
+        .justify(gtk::Justification::Center)
+        .wrap(true)
+        .max_width_chars(max_width_chars)
+        .css_classes([message_class])
+        .build();
+    page.append(&message);
+    let button = gtk::Button::builder()
+        .label(gettext(DOWNLOAD_AND_PREVIEW))
+        .halign(gtk::Align::Center)
+        .css_classes([ButtonStyle::Bordered.css_class()])
+        .build();
+    page.append(&button);
+    let busy = Rc::new(Cell::new(false));
+    let downloaded = Rc::new(downloaded);
+    button.connect_clicked(glib::clone!(
+        #[weak]
+        message,
+        move |button| {
+            // Pressed again while it waits: it goes on waiting.
+            if busy.replace(true) {
+                return;
+            }
+            let Some(cancellable) = start() else {
+                return;
+            };
+            button.update_state(&[gtk::accessible::State::Busy(true)]);
+            say(&message, &gettext(DOWNLOADING));
+            let uri = uri.clone();
+            let downloaded = Rc::clone(&downloaded);
+            let busy = Rc::clone(&busy);
+            let button = button.downgrade();
+            let message = message.downgrade();
+            glib::spawn_future_local(async move {
+                let result = download(uri.clone(), cancellable).await;
+                let Some(window) = downloaded(result.is_ok()) else {
+                    return;
+                };
+                match result {
+                    Ok(()) => {
+                        window.refresh_item_icon(&uri);
+                        window.update_details_pane();
+                    }
+                    Err(error) => {
+                        if let Some(message) = message.upgrade() {
+                            say(&message, &error);
+                        }
+                        if let Some(button) = button.upgrade() {
+                            button.update_state(&[gtk::accessible::State::Busy(false)]);
+                        }
+                        busy.set(false);
+                    }
+                }
+            });
+        }
+    ));
+    page
 }
 
 /// How much of a file is read at a time while it is downloaded.
@@ -105,6 +205,15 @@ pub(crate) fn is_online_only_path(path: &Path) -> bool {
     }
 }
 
+/// Whether reading the item at `uri` would download it
+/// ([`is_online_only_path`]); an item without a local path is not one.
+/// Blocks: asks the file system.
+pub(crate) fn is_online_only_uri(uri: &str) -> bool {
+    gio::File::for_uri(uri)
+        .path()
+        .is_some_and(|path| is_online_only_path(&path))
+}
+
 /// Whether reading the item at `uri` or the file `target` it stands for
 /// would download it, asked off the main thread; an item without a
 /// local path is not one.
@@ -135,8 +244,9 @@ pub(crate) async fn attributes_for(file: &gio::File) -> &'static str {
 /// The item `file`, queried off the main thread as a listing reads it on
 /// an `OpenVFS` mount, or through a link into one: typed by its name and
 /// its state read, never its contents ([`ox_core::entry::CloudListing`]).
-/// `None` for an item that is neither, which the caller queries as usual.
-pub(crate) async fn cloud_entry(file: &gio::File) -> Option<Result<Entry, ox_core::entry::EntryError>> {
+/// `None` for an item that is neither, which [`query_entry`] queries as
+/// usual.
+async fn cloud_entry(file: &gio::File) -> Option<Result<Entry, ox_core::entry::EntryError>> {
     file.path()?;
     let item = file.clone();
     gio::spawn_blocking(move || {
@@ -152,6 +262,27 @@ pub(crate) async fn cloud_entry(file: &gio::File) -> Option<Result<Entry, ox_cor
     .await
     .ok()
     .flatten()
+}
+
+/// The item `file`, queried without blocking the interface: on an
+/// `OpenVFS` mount, or through a link into one, typed by its name and
+/// never read ([`cloud_entry`]); elsewhere as usual.
+///
+/// # Errors
+///
+/// When it cannot be queried.
+pub(crate) async fn query_entry(file: &gio::File) -> Result<Entry, ox_core::entry::EntryError> {
+    if let Some(found) = cloud_entry(file).await {
+        return found;
+    }
+    let info = file
+        .query_info_future(
+            ox_core::entry::ATTRIBUTES,
+            gio::FileQueryInfoFlags::NONE,
+            glib::Priority::DEFAULT,
+        )
+        .await?;
+    Ok(ox_core::entry::entry_from_info(file, &info))
 }
 
 /// Downloads the file at `uri` by reading it to its end, off the main

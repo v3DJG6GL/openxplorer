@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::network::{mount_for_path, parse_mount_table, MountEntry};
+use crate::network::{mount_for_path, read_mount_table, MountEntry};
 
 use msgpack::Value;
 
@@ -217,8 +217,7 @@ fn mounts() -> Option<Arc<Vec<MountEntry>>> {
     if let Some((_, mounts)) = table.as_ref().filter(|(read, _)| read.elapsed() < TABLE_LIFE) {
         return Some(Arc::clone(mounts));
     }
-    let text = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
-    let mounts = Arc::new(parse_mount_table(&text));
+    let mounts = Arc::new(read_mount_table().ok()?);
     *table = Some((Instant::now(), Arc::clone(&mounts)));
     Some(mounts)
 }
@@ -314,18 +313,9 @@ pub fn mark_for_tests(path: &Path, state: u8, pin: u8) -> std::io::Result<()> {
 }
 
 /// Whether the file system of `folder` keeps user extended attributes,
-/// which some temporary folders (tmpfs before Linux 6.6) do not: a test
-/// that needs them says so and returns early where they are missing.
+/// for tests ([`crate::tags::keeps_user_attributes`]).
 #[doc(hidden)]
-pub fn keeps_user_attributes_for_tests(folder: &Path) -> bool {
-    let probe = folder.join(".ox-attribute-probe");
-    let kept = std::fs::write(&probe, b"").is_ok() && xattr::set(&probe, "user.ox-probe", b"1").is_ok();
-    let _ = std::fs::remove_file(&probe);
-    if !kept {
-        eprintln!("skipped: {} keeps no user attributes", folder.display());
-    }
-    kept
-}
+pub use crate::tags::keeps_user_attributes as keeps_user_attributes_for_tests;
 
 /// Watches files for being opened, so a test proves that something read
 /// nothing of them: only opening or reading a file is seen, never asking
@@ -361,6 +351,7 @@ impl OpenWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::parse_mount_table;
 
     /// The map `OpenVFS` writes reads as the item's state: its `state`
     /// says whether the contents are here and its `pinstate` what the user
@@ -575,8 +566,8 @@ mod tests {
             for file in [&here, &online, &bare] {
                 std::fs::write(file, b"contents").expect("the file is written");
             }
-            xattr::set(&here, DATA_ATTRIBUTE, &encode_data_for_tests(0, 0, 8)).expect("set");
-            xattr::set(&online, DATA_ATTRIBUTE, &encode_data_for_tests(1, 1, 8)).expect("set");
+            mark_for_tests(&here, 0, 0).expect("set");
+            mark_for_tests(&online, 1, 1).expect("set");
             assert!(!is_online_only(&online), "{owner:?}: not a mount yet");
             let watch = OpenWatch::new(&[&here, &online, &bare]);
             let mount = pretend_openvfs_mount(folder.path());
