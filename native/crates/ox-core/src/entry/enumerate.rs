@@ -465,7 +465,7 @@ mod tests {
     /// parity: DEV-016
     #[test]
     fn a_cloud_folder_is_listed_without_opening_online_only_files() {
-        use crate::cloud_files::{self, Availability, OpenWatch, DATA_ATTRIBUTE};
+        use crate::cloud_files::{self, Availability, OpenWatch};
 
         let folder = tempfile::tempdir().expect("temporary folder");
         if !crate::tags::keeps_user_attributes(folder.path()) {
@@ -479,12 +479,7 @@ mod tests {
             fs::write(file, pdf).expect("fixture file");
         }
         let set = |file: &std::path::Path, state| {
-            xattr::set(
-                file,
-                DATA_ATTRIBUTE,
-                &cloud_files::encode_data_for_tests(state, 0, 64),
-            )
-            .expect("attribute");
+            cloud_files::mark_for_tests(file, state, 0).expect("attribute");
         };
         set(&online, 1);
         set(&here, 0);

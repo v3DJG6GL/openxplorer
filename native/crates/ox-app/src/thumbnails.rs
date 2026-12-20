@@ -1860,10 +1860,7 @@ mod tests {
         if !cloud_files::keeps_user_attributes_for_tests(folder.path()) {
             return;
         }
-        let item = folder.path().join("Harbor.png");
-        let picture = Pixbuf::new(Colorspace::Rgb, false, 8, 400, 200).expect("a picture");
-        picture.fill(0x3366_99ff);
-        picture.savev(&item, "png", &[]).expect("the picture");
+        let item = picture_at(folder.path(), "Harbor.png", 0x3366_99ff);
         cloud_files::mark_for_tests(&item, 1, 0).expect("attribute");
         let _mount = cloud_files::pretend_openvfs_mount(folder.path());
         let watch = OpenWatch::new(&[&item]);
