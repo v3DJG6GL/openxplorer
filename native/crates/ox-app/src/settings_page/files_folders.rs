@@ -17,9 +17,6 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-
 use ox_core::settings::{click_command, CopyVerify, EmptySpaceAction, PreferencesUpdate, ViewOptions};
 
 use super::bindings::{Choice, PreferenceBinding};
@@ -156,9 +153,6 @@ const COMMAND_HINT: &str = crate::i18n::message_id(
 const COMMAND_REFUSED: &str = crate::i18n::message_id(
     "The command was not saved: it has a line break or is longer than 4096 characters.",
 );
-
-/// How long after the last key the command field saves.
-const COMMAND_SAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(600);
 
 const COLOUR_TAGS: RowText = RowText {
     title: "Colour tags",
@@ -622,10 +616,9 @@ fn empty_space_click_row(
 }
 
 /// The field of the command an empty-space click runs, which `command`
-/// reads and saves: a moment after typing stops, on Enter, and when the
-/// field loses the keyboard or goes out of sight, as when the window
-/// closes. A command it cannot keep (with a line break, or too long) is
-/// marked and reported, and not saved.
+/// reads and saves on Enter, as the "Open `OpenXplorer` to" field saves
+/// its folder. A command it cannot keep (with a line break, or too long)
+/// is reported and not saved, and the field shows the saved one again.
 fn command_field(page: &SettingsPage, text: RowText, command: &PreferenceBinding<String>) -> gtk::Entry {
     let (read_command, write_command) = (command.read, command.write);
     let field = gtk::Entry::builder()
@@ -646,115 +639,21 @@ fn command_field(page: &SettingsPage, text: RowText, command: &PreferenceBinding
     page.follow_preferences(glib::clone!(
         #[weak]
         field,
-        move |preferences| {
-            // What the user is typing stays until it is saved.
-            let typing = field.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN);
-            let saved = read_command(preferences);
-            if !typing && field.text() != saved {
-                field.set_text(&saved);
-                field.remove_css_class("error");
-            }
-        }
-    ));
-    // The refused text reported last: the same text is not reported again
-    // each time the field loses the keyboard or goes out of sight.
-    let reported: Rc<RefCell<Option<String>>> = Rc::default();
-    let save = move |page: &SettingsPage, field: &gtk::Entry| {
-        let text = field.text().to_string();
-        let Some(typed) = click_command(&text) else {
-            field.add_css_class("error");
-            if reported.borrow().as_deref() != Some(text.as_str()) {
-                page.report(&ox_core::i18n::gettext(COMMAND_REFUSED));
-                reported.replace(Some(text));
-            }
-            return;
-        };
-        reported.replace(None);
-        field.remove_css_class("error");
-        if typed != read_command(&page.context().settings_data().preferences) {
-            page.save_preferences(write_command(typed));
-        }
-    };
-    save_as_typed(page, &field, save);
-    field
-}
-
-/// Runs `save` for `field` a moment after typing stops, on Enter, and
-/// when the field loses the keyboard or goes out of sight.
-fn save_as_typed(
-    page: &SettingsPage,
-    field: &gtk::Entry,
-    save: impl Fn(&SettingsPage, &gtk::Entry) + Clone + 'static,
-) {
-    // The save waiting for typing to stop.
-    let waiting: Rc<Cell<Option<glib::SourceId>>> = Rc::default();
-    let save_now = glib::clone!(
-        #[strong]
-        waiting,
-        #[strong]
-        save,
-        move |page: &SettingsPage, field: &gtk::Entry| {
-            if let Some(source) = waiting.take() {
-                source.remove();
-            }
-            save(page, field);
-        }
-    );
-    field.connect_changed(glib::clone!(
-        #[weak]
-        page,
-        #[strong]
-        waiting,
-        move |field| {
-            let save = save.clone();
-            if !page.is_user_change() {
-                return;
-            }
-            if let Some(source) = waiting.take() {
-                source.remove();
-            }
-            let later = glib::timeout_add_local_once(
-                COMMAND_SAVE_DELAY,
-                glib::clone!(
-                    #[weak]
-                    page,
-                    #[weak]
-                    field,
-                    #[strong]
-                    waiting,
-                    move || {
-                        // This source has run; it is not removed again.
-                        waiting.take();
-                        save(&page, &field);
-                    }
-                ),
-            );
-            waiting.set(Some(later));
-        }
+        move |preferences| field.set_text(&read_command(preferences))
     ));
     field.connect_activate(glib::clone!(
         #[weak]
         page,
-        #[strong]
-        save_now,
-        move |field| save_now(&page, field)
+        move |field| {
+            match click_command(&field.text()) {
+                Some(typed) => page.save_preferences(write_command(typed)),
+                None => page.report(&ox_core::i18n::gettext(COMMAND_REFUSED)),
+            }
+            // The field shows what is saved, also after a refusal.
+            page.show_current_preferences();
+        }
     ));
-    let focus = gtk::EventControllerFocus::new();
-    focus.connect_leave(glib::clone!(
-        #[weak]
-        page,
-        #[weak]
-        field,
-        #[strong]
-        save_now,
-        move |_| save_now(&page, &field)
-    ));
-    field.add_controller(focus);
-    field.connect_unmap(glib::clone!(
-        #[weak]
-        page,
-        move |field| save_now(&page, field)
-    ));
+    field
 }
 
 /// What the views show of each item, and folder sizes.

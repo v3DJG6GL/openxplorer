@@ -2081,7 +2081,7 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
 
 /// The double-click and the middle-click on empty space offer the same
 /// actions; the command field shows only while "Custom command…" is
-/// chosen, and Enter saves what it holds for that click alone.
+/// chosen, and only Enter saves what it holds, for that click alone.
 ///
 /// parity: VIEW-077
 #[gtk::test]
@@ -2129,15 +2129,8 @@ fn the_empty_space_clicks_offer_their_actions_and_a_command_field() {
         "the other click keeps its own"
     );
 
-    // Typing is saved a moment after it stops, without Enter.
-    field.grab_focus();
-    field.set_text("konsole --workdir {path}");
-    wait_until("the typed command to be saved", || {
-        settings.saved_preferences().empty_space_middle_click_command == "konsole --workdir {path}"
-    });
-    assert!(!field.has_css_class("error"));
-
-    // A command it cannot keep is marked and reported, and not saved.
+    // A command it cannot keep is reported and not saved, and the field
+    // shows the saved one again.
     let too_long = format!(
         "code {path} {}",
         "x".repeat(ox_core::settings::MAX_CLICK_COMMAND),
@@ -2152,45 +2145,25 @@ fn the_empty_space_clicks_offer_their_actions_and_a_command_field() {
             .shown_message()
             .contains("The command was not saved")
     });
-    assert!(field.has_css_class("error"), "the field is marked");
-    assert_eq!(field.text(), too_long, "what was typed stays to be fixed");
-    // The same text is reported once, not again on each Enter, focus loss
-    // or hiding; a changed one is.
-    settings.test.window.show_message("");
-    field.emit_activate();
-    crate::test_support::harness::wait_for(std::time::Duration::from_millis(200));
-    assert_eq!(settings.test.window.shown_message(), "", "reported once");
-    field.set_text(&format!("{too_long}y"));
-    field.emit_activate();
-    wait_until("the changed text to be reported", || {
-        settings
-            .test
-            .window
-            .shown_message()
-            .contains("The command was not saved")
-    });
+    assert_eq!(field.text(), "code {path}", "the field shows the saved command");
     assert_eq!(
         settings.saved_preferences().empty_space_middle_click_command,
-        "konsole --workdir {path}"
+        "code {path}"
     );
-    field.set_text("code {path}");
-    field.emit_activate();
-    wait_until("the fixed command to be saved", || {
-        settings.saved_preferences().empty_space_middle_click_command == "code {path}"
-    });
-    assert!(!field.has_css_class("error"), "the mark goes with the fix");
 
-    // What is typed but not yet saved is saved when the field goes out
-    // of sight, as when Custom command… is left.
+    // Only Enter saves: what is typed without it is not kept, as in the
+    // other text fields of Settings.
+    field.grab_focus();
     field.set_text("code --new-window {path}");
     choices_of(&row).choose_labelled("Do nothing (default)");
-    wait_until("the field to hide", || !field.get_visible());
-    wait_until("the command to be saved on hiding", || {
-        settings.saved_preferences().empty_space_middle_click_command == "code --new-window {path}"
+    wait_until("the choice to be saved", || {
+        settings.saved_preferences().empty_space_middle_click == EmptySpaceAction::Nothing
     });
+    wait_until("the field to hide", || !field.get_visible());
     assert_eq!(
-        settings.saved_preferences().empty_space_middle_click,
-        EmptySpaceAction::Nothing,
-        "the command is kept"
+        settings.saved_preferences().empty_space_middle_click_command,
+        "code {path}",
+        "the saved command is kept, the typing is not"
     );
+    assert_eq!(field.text(), "code {path}", "the field shows the saved command");
 }
