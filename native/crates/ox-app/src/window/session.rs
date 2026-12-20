@@ -178,6 +178,11 @@ pub(super) struct Tab {
     /// or takes the tab elsewhere (NET-004). Refreshes the folder watch
     /// starts do not count.
     pub waits_to_mount: bool,
+    /// The user refreshed the tab (F5): once a listing completes, the
+    /// Details columns of a folder nobody resized are measured again, as
+    /// after opening it; a listing after a change on disk does not
+    /// measure them (VIEW-076).
+    pub measures_columns: bool,
     /// An item of this tab is being opened; a second one waits for it
     /// (`tab.opening` in `openEntry`).
     pub is_activating: bool,
@@ -222,6 +227,7 @@ impl Tab {
             revealed_item: None,
             changed_while_hidden: false,
             waits_to_mount: false,
+            measures_columns: false,
             is_activating: false,
             opening: None,
             busy_clock: BusyClock::default(),

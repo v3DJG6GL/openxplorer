@@ -547,7 +547,7 @@ impl BrowserWindow {
 /// too: each action and its accelerators, as GTK parses them. The keys a
 /// text field keeps are in [`super::window_keys`], [`super::file_ops`] and,
 /// for the history keys, [`super::navigation_buttons`].
-const WINDOW_ACCELERATORS: [(WindowAction, &[&str]); 14] = [
+const WINDOW_ACCELERATORS: [(WindowAction, &[&str]); 15] = [
     // Ctrl+F5 is Windows' other Refresh key (CMD-039).
     (WindowAction::Refresh, &["F5", "<Primary>r", "<Primary>F5"]),
     (WindowAction::Location, &["<Primary>l", "<Alt>d"]),
@@ -576,6 +576,9 @@ const WINDOW_ACCELERATORS: [(WindowAction, &[&str]); 14] = [
     // columns to fit text" (VIEW-072). Ctrl+plus on the main keyboard
     // keeps changing the text size.
     (WindowAction::FitAllColumns, &["<Primary>KP_Add"]),
+    // The app's own "Size All Columns to Fit Window" (VIEW-076), one of
+    // its extra keys.
+    (WindowAction::FitColumnsToWindow, &["<Primary><Shift>KP_Add"]),
 ];
 
 /// Ctrl+Shift+P: the command palette, from any focus, one of the app's

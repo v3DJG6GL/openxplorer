@@ -275,8 +275,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Column header style",
         // The line under the column titles, which Windows 11 has not.
         "Show a line under column titles",
-        // Name at Windows' 256 pixels instead of filling the room.
-        "Name column starts at Windows' width (256 px)",
+        // The column widths of folders nobody resized: Windows' fixed
+        // widths, fitted to their contents or to the window (VIEW-076).
+        "Column widths in folders you haven't resized",
         // The owner's opt-in for Windows' permanent delete on removable
         // drives (OPS-018).
         "Delete files on removable drives permanently (like Windows)",

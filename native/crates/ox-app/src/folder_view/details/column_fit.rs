@@ -409,6 +409,7 @@ impl DetailsView {
         let Some(view_column) = self.column(column) else {
             return;
         };
+        self.stop_following();
         view_column.set_expand(false);
         view_column.set_fixed_width(column_widths::fixed_width(column, Some(width)));
     }
@@ -432,6 +433,7 @@ impl DetailsView {
         } else {
             fitted
         };
+        self.stop_following();
         view_column.set_expand(false);
         view_column.set_fixed_width(fixed);
     }

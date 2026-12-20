@@ -26,13 +26,22 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme,
+    UnresizedColumnWidths, ZipOpening,
 };
 use super::preferences::{Preferences, PreferencesUpdate};
 use crate::transfer::CopyVerify;
 
 /// The key `settings.json` stores the earlier values under.
 pub const STORED_KEY: &str = "behaveLikeWindows";
+
+/// The key of the setting that replaced [`LEGACY_NAME_WIDTH_KEY`] in the
+/// registry.
+const UNRESIZED_WIDTHS_KEY: &str = "unresizedColumnWidths";
+
+/// The key an earlier version's registry had in place of
+/// [`UNRESIZED_WIDTHS_KEY`]: whether Name started at Windows' width.
+const LEGACY_NAME_WIDTH_KEY: &str = "nameColumnWindowsWidth";
 
 /// The most earlier values kept, which is well above the registry's size.
 const MAX_REMEMBERED: usize = 128;
@@ -147,12 +156,12 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("iconSpacing", icon_spacing, IconSpacing::Windows, "Icon grid spacing"),
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
     like_windows!("animateMenus", animate_menus, false, "Animate menus when they open"),
-    like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),
     like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceDoubleClick::Nothing, "Double-click on empty space"),
+    like_windows!("unresizedColumnWidths", unresized_column_widths, UnresizedColumnWidths::Fixed, "Column widths in folders you haven't resized"),
     like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
@@ -260,8 +269,23 @@ pub fn turn_on(preferences: &Preferences) -> PreferencesUpdate {
 /// without such a value keeps its own. Unknown keys a newer build stored
 /// are not applied.
 pub fn turn_off(preferences: &Preferences) -> PreferencesUpdate {
-    let remembered = preferences.windows_mode_before.iter().flatten();
+    let mut remembered = preferences.windows_mode_before.clone().unwrap_or_default();
+    // A version before `unresizedColumnWidths` remembered Name's width
+    // instead: Windows' width on was Fixed, off Name filling the room,
+    // which Fit window does now.
+    if let (Some(Value::Bool(windows_width)), false) = (
+        remembered.get(LEGACY_NAME_WIDTH_KEY).cloned(),
+        remembered.contains_key(UNRESIZED_WIDTHS_KEY),
+    ) {
+        let widths = if windows_width {
+            UnresizedColumnWidths::Fixed
+        } else {
+            UnresizedColumnWidths::FitWindow
+        };
+        remembered.insert(UNRESIZED_WIDTHS_KEY.to_owned(), json(widths));
+    }
     let mut values: Map<String, Value> = remembered
+        .iter()
         .filter(|(key, value)| {
             WINDOWS_SETTINGS
                 .iter()
@@ -614,6 +638,43 @@ mod tests {
             "a value of the wrong type is not put back"
         );
         assert_eq!(windows_mode(&off), WindowsMode::Off);
+    }
+
+    /// Pure Windows mode turned on before "Column widths in folders you
+    /// haven't resized" replaced "Name column starts at Windows' width"
+    /// remembered the old switch: the file reads Fixed, Windows' value,
+    /// and turning the mode off brings back what the old switch was,
+    /// off (Name filling the room) as Fit window, on as Fixed.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn the_mode_from_before_the_column_widths_setting_puts_name_widths_back() {
+        for (remembered, expected) in [
+            (false, UnresizedColumnWidths::FitWindow),
+            (true, UnresizedColumnWidths::Fixed),
+        ] {
+            let file = json!({
+                STORED_KEY: {"nameColumnWindowsWidth": remembered},
+                "nameColumnWindowsWidth": true,
+            });
+            let mut preferences = Preferences::default();
+            preferences.apply(&PreferencesUpdate::from_json(&file).unwrap());
+            assert_eq!(preferences.unresized_column_widths, UnresizedColumnWidths::Fixed);
+            assert_eq!(windows_mode(&preferences), WindowsMode::Custom, "others differ");
+            let off = after(&preferences, &turn_off(&preferences));
+            assert_eq!(off.unresized_column_widths, expected);
+            assert_eq!(off.name_column_windows_width, remembered);
+        }
+        let mine = with(
+            &Preferences::default(),
+            "unresizedColumnWidths",
+            &json!("fitContents"),
+        );
+        let on = after(&mine, &turn_on(&mine));
+        assert_eq!(on.unresized_column_widths, UnresizedColumnWidths::Fixed);
+        assert!(on.name_column_windows_width, "older versions see Windows' width");
+        let off = after(&on, &turn_off(&on));
+        assert_eq!(off.unresized_column_widths, UnresizedColumnWidths::FitContents);
     }
 
     /// Pure Windows mode turned on before "Ask to make `OpenXplorer` the

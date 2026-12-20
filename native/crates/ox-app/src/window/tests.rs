@@ -149,6 +149,7 @@ mod tooltip_hiding;
 mod tooltips;
 mod typed_addresses;
 mod undo_without_recycle_bin;
+mod unresized_widths;
 pub(super) mod view_styles;
 mod views;
 mod window_decorations;

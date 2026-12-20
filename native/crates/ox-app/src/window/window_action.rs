@@ -203,6 +203,10 @@ pub(crate) enum WindowAction {
     /// Fits every shown details column to its widest content and title
     /// ("Size all columns to fit", Ctrl+keypad plus, VIEW-072).
     FitAllColumns,
+    /// Shares the pane out among the shown details columns as Fit window
+    /// does, Name taking the room left ("Size All Columns to Fit Window",
+    /// Ctrl+Shift+keypad plus, VIEW-076).
+    FitColumnsToWindow,
     /// Opens Choose Details for the details columns ("More..." in the
     /// column titles' menu, VIEW-033).
     ChooseDetails,
@@ -729,6 +733,7 @@ impl WindowAction {
             WindowAction::DetailsColumn => "details-column",
             WindowAction::FitColumn => "fit-column",
             WindowAction::FitAllColumns => "fit-all-columns",
+            WindowAction::FitColumnsToWindow => "fit-columns-to-window",
             WindowAction::ChooseDetails => "choose-details",
             WindowAction::Stop => "stop",
             WindowAction::Sidebar => "sidebar",

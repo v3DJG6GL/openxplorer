@@ -196,14 +196,6 @@ const COLUMN_TITLE_LINE: RowText = RowText {
     keywords: "column header title line border separator underline divider details view windows",
 };
 
-const NAME_COLUMN_WINDOWS_WIDTH: RowText = RowText {
-    title: "Name column starts at Windows' width (256 px)",
-    description: "In the details view, Name starts 256 pixels wide, so the rows and their selection \
-                  end after the last column, as in Windows 11. Off: Name fills the room the other \
-                  columns leave.",
-    keywords: "name column width wide fill details view selection row windows 256",
-};
-
 const COLUMN_HEADER_STYLE: RowText = RowText {
     title: "Column header style",
     description: "How the Details view marks the sorted column. OpenXplorer puts an arrow after its \
@@ -1198,8 +1190,9 @@ fn navigation_pane_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// How the Details view marks the sorted column, the line under the
-/// column titles and Name's width.
+/// How the Details view marks the sorted column and the line under the
+/// column titles. The columns' widths are Files & folders' (Folder views
+/// › "Column widths in folders you haven't resized").
 fn columns_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Columns"));
     group.add_row(&column_header_style_row(page));
@@ -1211,14 +1204,6 @@ fn columns_group(page: &SettingsPage) -> SettingsGroup {
         },
     };
     group.add_row(&page.switch_row(COLUMN_TITLE_LINE, binding));
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.name_column_windows_width,
-        write: |on| PreferencesUpdate {
-            name_column_windows_width: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    group.add_row(&page.switch_row(NAME_COLUMN_WINDOWS_WIDTH, binding));
     group
 }
 

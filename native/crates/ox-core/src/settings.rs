@@ -57,7 +57,7 @@ pub use crate::private_storage::{StorageError, StorageRefusal};
 pub use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 pub use choices::{
     Appearance, ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme,
-    View, ZipOpening,
+    UnresizedColumnWidths, View, ZipOpening,
 };
 pub use error::SettingsError;
 pub use file_icons::{
@@ -577,9 +577,11 @@ impl Settings {
     }
 
     /// Forgets every folder's display style, the shared one, the view the
-    /// Python app reads and the Group by chosen in Downloads, so every
-    /// folder shows the default style, Details (Windows' Reset Folders),
-    /// and Downloads is grouped by date again. Whether hidden files show
+    /// Python app reads, the Group by chosen in Downloads and the shared
+    /// column widths, so every folder shows the default style, Details
+    /// (Windows' Reset Folders), Downloads is grouped by date again and
+    /// no folder has widths the user gave it, so the columns get the
+    /// widths of a folder nobody resized again. Whether hidden files show
     /// stays, as Reset Folders leaves it in Windows.
     ///
     /// # Errors
@@ -591,6 +593,7 @@ impl Settings {
             view_properties::reset(&mut preferences.folder_views, &mut preferences.view_defaults);
             preferences.view = View::default();
             preferences.downloads_group_by = None;
+            preferences.column_widths = None;
             Ok(preferences.clone())
         })
     }

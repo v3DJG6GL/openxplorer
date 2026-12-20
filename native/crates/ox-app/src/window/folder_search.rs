@@ -396,6 +396,11 @@ impl BrowserWindow {
             self.show_searched_items();
         }
         self.show_search_state();
+        // The results are measured once found, not when a change on disk
+        // finds them again (VIEW-076).
+        if !run.refreshes {
+            self.folder_pane().details().measure_listed_columns();
+        }
         self.restore_results_view();
     }
 

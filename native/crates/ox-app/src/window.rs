@@ -248,6 +248,7 @@ pub(crate) use button_style::ButtonStyle;
 #[cfg(feature = "fuzzing")]
 pub(crate) use caller_window::fuzz_parent;
 pub(crate) use closing::{QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};
+pub(crate) use column_header_style::WINDOWS_CLASS as WINDOWS_COLUMN_HEADERS_CLASS;
 pub(crate) use compact_density::DENSITY_CLASS as COMPACT_DENSITY_CLASS;
 #[cfg(feature = "fuzzing")]
 pub(crate) use desktop_link::fuzz_link;

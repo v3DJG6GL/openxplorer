@@ -35,16 +35,36 @@ fn first_row(test: &TestWindow) -> gtk::Widget {
         .expect("the fixture has rows")
 }
 
-/// parity: VIEW-001
+/// Fixed widths, Windows' for a folder nobody resized, are the web
+/// design's; by default, Fit window, the columns fill the list to its
+/// end.
+///
+/// parity: VIEW-001, VIEW-076
 #[gtk::test]
 fn columns_run_from_14_pixels_in_with_the_web_widths() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
+    let titles_now = || -> Vec<Bounds> {
+        column_titles(&test)
+            .iter()
+            .map(|title| bounds(&test, title))
+            .collect()
+    };
     let list = bounds(&test, test.window.folder_pane().details().column_view());
-    let titles: Vec<Bounds> = column_titles(&test)
-        .iter()
-        .map(|title| bounds(&test, title))
-        .collect();
+    let filled = titles_now();
+    assert_eq!(filled[0].x, list.x, "Name holds the 14 pixels before the columns");
+    assert_eq!(
+        filled[3].right(),
+        list.right(),
+        "Fit window: Size holds the 14 pixels after them"
+    );
+
+    test.change_preferences(&PreferencesUpdate {
+        unresized_column_widths: Some(ox_core::settings::UnresizedColumnWidths::Fixed),
+        ..PreferencesUpdate::default()
+    });
+    wait_for_frames(&test.window, 3);
+    let titles = titles_now();
     let widths: Vec<i32> = titles.iter().map(|title| title.width).collect();
     // Size is as wide as its text needs in the list's font.
     let size = i32::try_from(test.window.folder_pane().details().size_minimum()).expect("a width");
@@ -55,9 +75,9 @@ fn columns_run_from_14_pixels_in_with_the_web_widths() {
     );
     assert_eq!(titles[0].x, list.x, "Name holds the 14 pixels before the columns");
     assert_eq!(
-        titles[3].right(),
-        list.right(),
-        "Size holds the 14 pixels after them"
+        widths[0],
+        column_widths::fixed_width(SortColumn::Name, Some(column_widths::WINDOWS_NAME_WIDTH)),
+        "Name at Windows' width"
     );
     assert!(
         titles.iter().all(|title| title.height == 31),

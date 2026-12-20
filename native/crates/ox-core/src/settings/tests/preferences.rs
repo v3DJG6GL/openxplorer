@@ -503,6 +503,30 @@ fn reset_folders_forgets_the_group_by_chosen_in_downloads() {
     assert_eq!(reread.downloads_group_by, None, "saved to disk");
 }
 
+/// Reset folders forgets the shared column widths too, so no folder has
+/// widths the user gave it and every folder gets the widths of one
+/// nobody resized again.
+/// parity: VIEW-020, VIEW-076
+#[test]
+fn reset_folders_forgets_the_shared_column_widths() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    store
+        .update_preferences(&PreferencesUpdate::from_json(&json!({"columnWidths": {"name": 320}})).unwrap())
+        .unwrap();
+    assert!(store.snapshot().preferences.column_widths.is_some());
+
+    let reset = store.reset_folder_views().unwrap();
+
+    assert_eq!(reset.column_widths, None);
+    assert_eq!(
+        reset.view_for("file:///home/someone/Projects").column_widths,
+        None
+    );
+    let reread = Settings::open(root.path()).snapshot().preferences;
+    assert_eq!(reread.column_widths, None, "saved to disk");
+}
+
 /// Views saved before Folder Options replaced the display style dialog
 /// still load: a folder saved "and its subfolders" still reaches below it,
 /// and the dropped "hidden items last" is ignored. Saving another change

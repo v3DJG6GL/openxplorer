@@ -16,7 +16,7 @@ use super::widget_tree::toggle_class;
 use super::BrowserWindow;
 
 /// The window's class while its column titles follow Windows' style.
-const WINDOWS_CLASS: &str = "windows-column-headers";
+pub(crate) const WINDOWS_CLASS: &str = "windows-column-headers";
 
 /// The window's class while no line runs under its column titles, as in
 /// Windows 11 (Settings > Appearance > Columns > "Show a line under column
@@ -31,16 +31,13 @@ impl BrowserWindow {
         toggle_class(self, WINDOWS_CLASS, style == ColumnHeaderStyle::Windows);
     }
 
-    /// Starts the Name column at Windows' width or lets it fill the room,
-    /// in every pane, as the preferences say.
-    pub(super) fn follow_name_column_preference(&self) {
-        let on = self
-            .context()
-            .settings_data()
-            .preferences
-            .name_column_windows_width;
+    /// Gives the columns of folders nobody resized the widths the
+    /// preferences say ("Column widths in folders you haven't resized"),
+    /// in every pane (VIEW-076).
+    pub(super) fn follow_column_widths_preference(&self) {
+        let choice = self.context().settings_data().preferences.unresized_column_widths;
         for pane in self.folder_panes() {
-            pane.details().set_name_starts_at_windows_width(on);
+            pane.details().set_unresized_widths(choice);
         }
     }
 

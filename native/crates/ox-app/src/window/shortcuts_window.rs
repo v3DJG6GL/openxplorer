@@ -88,6 +88,7 @@ fn describe_view(name: &str) -> Option<(Group, String)> {
         "win.sidebar" => ox_core::i18n::gettext_static("Navigation pane"),
         "win.full-screen" => ox_core::i18n::gettext_static("Full screen"),
         "win.fit-all-columns" => ox_core::i18n::gettext_static("Size all columns to fit"),
+        "win.fit-columns-to-window" => ox_core::i18n::gettext_static("Size all columns to fit the window"),
         _ => return None,
     };
     Some((Group::View, label.to_owned()))
@@ -243,6 +244,10 @@ pub(super) fn key_labels<'a>(triggers: impl IntoIterator<Item = &'a str>) -> Vec
 fn key_label(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
     if key == gdk::Key::KP_Add && modifiers == gdk::ModifierType::CONTROL_MASK {
         return ox_core::i18n::gettext_static("Ctrl+Plus (numeric keypad)").to_owned();
+    }
+    if key == gdk::Key::KP_Add && modifiers == gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK
+    {
+        return ox_core::i18n::gettext_static("Ctrl+Shift+Plus (numeric keypad)").to_owned();
     }
     let keypad = [gdk::Key::KP_Add, gdk::Key::KP_Subtract, gdk::Key::KP_Multiply];
     if let (true, Some(symbol)) = (modifiers.is_empty() && keypad.contains(&key), key.to_unicode()) {

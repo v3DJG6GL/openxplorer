@@ -698,6 +698,15 @@ impl BrowserWindow {
         if is_listed {
             self.read_git_status(id);
         }
+        // Opened or refreshed, not listed again after a change on disk. A
+        // refresh that failed asks no later listing to measure.
+        let refreshed = self
+            .imp()
+            .session
+            .borrow_mut()
+            .tab_mut(id)
+            .is_some_and(|tab| std::mem::take(&mut tab.measures_columns));
+        let measures_columns = is_listed && (run.mode == LoadMode::Navigate || refreshed);
         if self.imp().session.borrow().is_active(id) {
             crate::startup_trace::window_listed(self);
             self.restore_selection(id);
@@ -713,6 +722,9 @@ impl BrowserWindow {
             self.restore_scroll_after_listing(id);
             self.folder_pane().move_keyboard_onto_an_item_once_drawn();
             self.restore_expanded_after_listing(id);
+            if measures_columns {
+                self.folder_pane().details().measure_listed_columns();
+            }
             self.reveal_located_item(id);
             if is_listed {
                 // Searches keep a separate result store. A cache refresh
@@ -722,6 +734,11 @@ impl BrowserWindow {
             }
         } else {
             self.finish_beside_listing(id);
+            let beside = self.imp().session.borrow().beside_active() == Some(id);
+            if measures_columns && beside {
+                let side = self.imp().active_side.get().other();
+                self.pane_on(side).details().measure_listed_columns();
+            }
             // Its progress ring gives way to its icon (SRCH-048).
             self.render_tabs();
         }

@@ -12,8 +12,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, View,
-    ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme,
+    UnresizedColumnWidths, View, ZipOpening,
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
@@ -324,10 +324,24 @@ pub struct Preferences {
     pub animate_menus: bool,
     /// The Details view's Name column starts 256 pixels wide, as Windows
     /// 11's does, rather than filling the room the other columns leave.
-    /// Off by default (the owner's choice). Stored as
-    /// `nameColumnWindowsWidth`, only when on.
+    /// Stored as `nameColumnWindowsWidth`, only when on. Since
+    /// [`Self::unresized_column_widths`] replaced its Settings row, it
+    /// follows that setting: on exactly while it is Fixed, so a version
+    /// that reads only this key shows Windows' Name width then too.
     #[serde(rename = "nameColumnWindowsWidth", skip_serializing_if = "std::ops::Not::not")]
     pub name_column_windows_width: bool,
+    /// The widths the Details columns get in a folder whose widths the
+    /// user never changed: Windows' fixed defaults, as wide as most of
+    /// their texts, or that and made to fit the pane, the default (the
+    /// owner's choice, 2026-12-20). Stored as `unresizedColumnWidths`,
+    /// only when not Fit window. A settings file without it, from before
+    /// it, reads Fixed where `nameColumnWindowsWidth` is on, the user's
+    /// own choice of Windows' widths, else the default.
+    #[serde(
+        rename = "unresizedColumnWidths",
+        skip_serializing_if = "UnresizedColumnWidths::is_fit_window"
+    )]
+    pub unresized_column_widths: UnresizedColumnWidths,
     /// Shift+F10 opens the classic (Windows 10) menu instead of the
     /// right-click menu's style, which Windows 11 opens on Shift+F10.
     /// Stored only when on.
@@ -1146,6 +1160,7 @@ impl Default for Preferences {
             column_title_line: true,
             animate_menus: false,
             name_column_windows_width: false,
+            unresized_column_widths: UnresizedColumnWidths::FitWindow,
             shift_f10_classic: false,
             f6_like_windows: false,
             classic_menu_chosen: false,
@@ -1645,6 +1660,10 @@ impl Preferences {
             &mut self.name_column_windows_width,
             update.name_column_windows_width,
         );
+        if let Some(widths) = update.unresized_column_widths {
+            self.unresized_column_widths = widths;
+            self.name_column_windows_width = widths == UnresizedColumnWidths::Fixed;
+        }
         if let Some(options) = &update.details_pane_options {
             self.details_pane_options = options.clone();
         }
@@ -1905,6 +1924,8 @@ pub struct PreferencesUpdate {
     pub animate_menus: Option<bool>,
     /// Whether the Name column starts at Windows' 256 pixels.
     pub name_column_windows_width: Option<bool>,
+    /// See [`Preferences::unresized_column_widths`].
+    pub unresized_column_widths: Option<UnresizedColumnWidths>,
     /// Whether Shift+F10 opens the classic menu.
     pub shift_f10_classic: Option<bool>,
     /// Whether F6 visits only the regions Windows 11's F6 does.
@@ -2253,6 +2274,14 @@ impl PreferencesUpdate {
             column_title_line: flag("columnTitleLine"),
             animate_menus: flag("animateMenus"),
             name_column_windows_width: flag("nameColumnWindowsWidth"),
+            // Before `unresizedColumnWidths`, Windows' Name width on was
+            // the user's choice of Windows' fixed widths (stored only
+            // when on); without either, the default stays.
+            unresized_column_widths: text("unresizedColumnWidths")
+                .and_then(UnresizedColumnWidths::from_key)
+                .or_else(|| {
+                    (flag("nameColumnWindowsWidth") == Some(true)).then_some(UnresizedColumnWidths::Fixed)
+                }),
             shift_f10_classic: flag("shiftF10Classic"),
             f6_like_windows: flag("f6LikeWindows"),
             network_interval: values.get("networkInterval").and_then(read_network_interval),
@@ -3189,6 +3218,76 @@ mod tests {
             .unwrap()
             .get("emptySpaceDoubleClick")
             .is_none());
+    }
+
+    /// The widths of the columns in folders nobody resized are fitted to
+    /// the window by default, which is not stored; Fixed and Fit contents
+    /// are stored under their keys and read back, and Fixed keeps the old
+    /// `nameColumnWindowsWidth` on, so an earlier version shows Windows'
+    /// Name width too. A file from before the setting reads Fixed where
+    /// that old key is on, the user's choice of Windows' widths, and the
+    /// default without it; the new key wins over the old one.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn unresized_column_widths_fit_the_window_by_default_and_migrate_windows_name_width() {
+        let mut preferences = Preferences::default();
+        assert_eq!(
+            preferences.unresized_column_widths,
+            UnresizedColumnWidths::FitWindow
+        );
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert!(stored.get("unresizedColumnWidths").is_none());
+        assert!(stored.get("nameColumnWindowsWidth").is_none());
+        for (key, choice, windows_name) in [
+            ("fixed", UnresizedColumnWidths::Fixed, true),
+            ("fitContents", UnresizedColumnWidths::FitContents, false),
+        ] {
+            preferences.apply(&PreferencesUpdate::from_json(&json!({"unresizedColumnWidths": key})).unwrap());
+            assert_eq!(preferences.unresized_column_widths, choice);
+            let stored = serde_json::to_value(&preferences).unwrap();
+            assert_eq!(stored["unresizedColumnWidths"], json!(key));
+            assert_eq!(
+                stored.get("nameColumnWindowsWidth").is_some(),
+                windows_name,
+                "the old key is on exactly while the widths are fixed"
+            );
+            let mut read = Preferences::default();
+            read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+            assert_eq!(read.unresized_column_widths, choice, "read back");
+        }
+        preferences.apply(&PreferencesUpdate::from_json(&json!({"unresizedColumnWidths": "fit"})).unwrap());
+        assert_eq!(
+            preferences.unresized_column_widths,
+            UnresizedColumnWidths::FitContents,
+            "an unknown value changes nothing"
+        );
+        preferences
+            .apply(&PreferencesUpdate::from_json(&json!({"unresizedColumnWidths": "fitWindow"})).unwrap());
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert!(stored.get("unresizedColumnWidths").is_none());
+        assert!(stored.get("nameColumnWindowsWidth").is_none());
+
+        let read = |file: Value| {
+            let mut read = Preferences::default();
+            read.apply(&PreferencesUpdate::from_json(&file).unwrap());
+            read.unresized_column_widths
+        };
+        assert_eq!(
+            read(json!({"nameColumnWindowsWidth": true})),
+            UnresizedColumnWidths::Fixed,
+            "Windows' Name width, chosen before, keeps Windows' widths"
+        );
+        assert_eq!(
+            read(json!({"nameColumnWindowsWidth": false})),
+            UnresizedColumnWidths::FitWindow
+        );
+        assert_eq!(read(json!({})), UnresizedColumnWidths::FitWindow);
+        assert_eq!(
+            read(json!({"nameColumnWindowsWidth": true, "unresizedColumnWidths": "fitContents"})),
+            UnresizedColumnWidths::FitContents,
+            "the new key wins"
+        );
     }
 
     /// The progress window's "More details" stays as it was last left,

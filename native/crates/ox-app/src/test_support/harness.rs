@@ -268,6 +268,19 @@ impl TestWindow {
         test
     }
 
+    /// A window like [`Self::open_with_skin`] whose settings file holds
+    /// `update` before the window first reads it, for tests of how a
+    /// window starts with a setting.
+    pub(crate) fn open_with_skin_and_preferences(
+        uri: &str,
+        skin: &Skin,
+        update: &ox_core::settings::PreferencesUpdate,
+    ) -> Self {
+        let test = Self::with_settings(skin, None, Some(update), |_| {});
+        test.show(uri);
+        test
+    }
+
     /// A window with its own settings file and no tab yet, for tests that
     /// watch the first listing.
     pub(crate) fn without_tabs() -> Self {
@@ -315,7 +328,23 @@ impl TestWindow {
         folders: Option<FolderLocations>,
         prepare: impl FnOnce(&AppContext),
     ) -> Self {
+        Self::with_settings(skin, folders, None, prepare)
+    }
+
+    /// [`Self::with_context`] whose settings file holds `preferences`, if
+    /// any, from the start.
+    fn with_settings(
+        skin: &Skin,
+        folders: Option<FolderLocations>,
+        preferences: Option<&ox_core::settings::PreferencesUpdate>,
+        prepare: impl FnOnce(&AppContext),
+    ) -> Self {
         let settings = tempfile::tempdir().expect("the test home has room for settings");
+        if let Some(update) = preferences {
+            Settings::open(settings.path())
+                .update_preferences(update)
+                .expect("the settings file takes the preferences");
+        }
         let stored = Settings::open(settings.path());
         let context = match folders {
             Some(folders) => AppContext::with_folder_locations(skin.clone(), stored, folders),
