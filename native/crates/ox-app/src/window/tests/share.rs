@@ -14,14 +14,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, gio};
 use ox_core::integration::BluetoothSender;
 use ox_core::settings::ContextMenu;
 
-use super::command_bar::command_bar_controls;
+use super::command_bar::{clipboard_text, command_bar_controls};
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::{require_private_trash, select_names};
 use super::geometry::{button_for, laid_out, laid_out_with_details_pane};
+use super::properties_width::TextSizeGuard;
 use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::portal::{session_connection, EmailPortal, SettingsPortal};
 use crate::window::menu_popover::MenuPopover;
@@ -195,8 +196,7 @@ fn share_opens_its_window_from_the_button_and_email_attaches_the_files() {
     assert_eq!((at.x(), at.y()), (0, 0), "it opens from the button");
     assert_eq!((at.width(), at.height()), (button.width(), button.height()));
     assert!(portal.calls().is_empty(), "opening the window asks no portal");
-    menu.popdown();
-    wait_until("the share window to close", || !menu.is_visible());
+    close(&menu);
 
     select_names(&test, &["Notes 2.txt", "Résumé.txt"]);
     let menu = share_from_the_command_bar(&test);
@@ -377,8 +377,7 @@ fn the_details_panes_share_opens_the_window_from_its_button() {
         share_rows(&menu).into_iter().find(|row| !row.starts_with('[')),
         "the keyboard starts on the first row"
     );
-    menu.popdown();
-    wait_until("the share window to close", || !menu.is_visible());
+    close(&menu);
 
     // From the command bar the heading names the file again.
     let menu = share_from_the_command_bar(&test);
@@ -446,8 +445,7 @@ fn the_strip_opens_it_where_the_menu_was_and_a_command_over_the_list() {
     let view = test.window.folder_pane().input_widget();
     let at = pointing_in(&menu, &view);
     assert_eq!((at.x(), at.y()), (point.x(), point.y()), "where the menu was");
-    menu.popdown();
-    wait_until("the share window to close", || !menu.is_visible());
+    close(&menu);
 
     test.activate("share", None);
     let menu = open_share_window(&test);
@@ -462,15 +460,6 @@ fn the_strip_opens_it_where_the_menu_was_and_a_command_over_the_list() {
         at.y(),
         pane.height()
     );
-}
-
-/// Puts the text size back when a test ends, also when it fails.
-struct TextSizeGuard(crate::text_size::TextSize);
-
-impl Drop for TextSizeGuard {
-    fn drop(&mut self) {
-        crate::test_support::harness::skin().set_text_size(self.0);
-    }
 }
 
 /// Opened over the file list for a name of medium length, one line at
@@ -870,13 +859,7 @@ impl Drop for FakeKdeConnect {
 fn a_paired_phone_is_listed_and_gets_the_files_in_pure_windows_mode_too() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
-    let phone = FakeKdeConnect::start();
-    wait_until("the app to find the phone", || {
-        test.context
-            .phones()
-            .iter()
-            .any(|found| found.name == "Test phone")
-    });
+    let phone = paired_phone(&test);
     select_names(&test, &["Notes 2.txt"]);
     let menu = share_from_the_command_bar(&test);
     assert_eq!(
@@ -892,8 +875,7 @@ fn a_paired_phone_is_listed_and_gets_the_files_in_pure_windows_mode_too() {
     assert!(!test.context.settings_data().preferences.own_menu_commands);
     let menu = share_from_the_command_bar(&test);
     assert_eq!(share_rows(&menu), ["[Devices]", "Test phone", "[Apps]", "Email"]);
-    menu.popdown();
-    wait_until("the share window to close", || !menu.is_visible());
+    close(&menu);
     test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
     let context = test.window.context_menu();
     wait_until("the right-click menu", || context.is_mapped());
@@ -1129,21 +1111,14 @@ fn the_share_windows_copy_as_path_says_path_or_paths_copied() {
     let menu = share_from_the_command_bar(&test);
     choose(&test, &menu, "Copy as path");
     wait_for_message(&test, "Path copied.");
-    let copied = |test: &TestWindow| {
-        glib::MainContext::default()
-            .block_on(test.window.clipboard().read_text_future())
-            .ok()
-            .flatten()
-            .map(|text| text.to_string())
-    };
     let one = format!("\"{}\"", fixture.path("Notes 2.txt").display());
-    assert_eq!(copied(&test).as_deref(), Some(one.as_str()));
+    assert_eq!(clipboard_text(&test).as_deref(), Some(one.as_str()));
 
     select_names(&test, &["Notes 2.txt", "Résumé.txt"]);
     let menu = share_from_the_command_bar(&test);
     choose(&test, &menu, "Copy as path");
     wait_for_message(&test, "Paths copied.");
-    assert_eq!(copied(&test).map(|text| text.lines().count()), Some(2));
+    assert_eq!(clipboard_text(&test).map(|text| text.lines().count()), Some(2));
 
     test.window.hide_message();
     test.activate("copy-path", None);

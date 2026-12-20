@@ -1063,9 +1063,7 @@ impl MenuPopover {
         let Some(box_) = self.imp().heading.get() else {
             return;
         };
-        while let Some(child) = box_.first_child() {
-            box_.remove(&child);
-        }
+        super::widget_tree::remove_children(box_);
         box_.set_visible(heading.is_some());
         let name = heading.as_ref().map(|heading| heading.name.clone());
         if let Some(heading) = heading {

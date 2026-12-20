@@ -86,7 +86,8 @@ popover.ox-menu list > row image.menu-mark { color: @ox_text; }
 popover.ox-menu list > row image.menu-dot { -gtk-icon-transform: translateX(-2px); }
 popover.ox-menu list > row image.menu-mark,
 popover.ox-menu list > row .menu-mark-slot { margin-right: 1px; }
-popover.ox-menu list > separator { min-height: 1px; margin: 4px 5px; background-color: @ox_border; }
+popover.ox-menu list > separator,
+popover.ox-menu list > .menu-section > separator { min-height: 1px; margin: 4px 5px; background-color: @ox_border; }
 /* A row whose submenu is open stays highlighted while the pointer is in the
    submenu, as Windows 11 keeps Show highlighted under View > Show. */
 popover.ox-menu list > row.submenu-open { background-color: @ox_hover; }
@@ -96,7 +97,6 @@ popover.ox-menu list > row.submenu-open { background-color: @ox_hover; }
    colour over their first row, a divider above every one but the first. */
 popover.ox-menu .menu-heading { padding: 8px 12px 10px 12px; }
 popover.ox-menu .menu-heading-title { font-weight: 600; }
-popover.ox-menu list > .menu-section > separator { min-height: 1px; margin: 4px 5px; background-color: @ox_border; }
 popover.ox-menu list > .menu-section > .menu-section-title { color: @ox_muted; font-size: 0.85em; padding: 6px 12px 2px 12px; }
 /* A submenu's chevron, at the far right. */
 popover.ox-menu list > row .submenu-arrow { color: @ox_muted; margin-left: 12px; }

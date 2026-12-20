@@ -342,9 +342,8 @@ impl BrowserWindow {
         }
         let count = u64::try_from(sources.len()).unwrap_or(u64::MAX);
         let shown = count.to_string();
-        let title = ox_core::i18n::format_message(
-            &ox_core::i18n::ngettext("{count} item", "{count} items", count),
-            &[("count", &shown)],
+        let title = crate::folder_view::details::column_text::item_count_text(
+            u32::try_from(sources.len()).unwrap_or(u32::MAX),
         );
         let name = ox_core::i18n::format_message(
             &ox_core::i18n::ngettext("Share {count} item", "Share {count} items", count),

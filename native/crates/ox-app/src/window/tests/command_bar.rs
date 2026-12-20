@@ -1362,7 +1362,7 @@ fn the_view_menu_keeps_the_text_size_items_and_checks_the_current_view() {
 }
 
 /// The text on the clipboard of `test`'s window.
-fn clipboard_text(test: &TestWindow) -> Option<String> {
+pub(super) fn clipboard_text(test: &TestWindow) -> Option<String> {
     let clipboard = test.window.clipboard();
     let read = glib::MainContext::default().block_on(clipboard.read_text_future());
     read.ok().flatten().map(|text| text.to_string())

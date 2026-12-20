@@ -922,11 +922,7 @@ fn the_share_windows_copy_as_path_copies_a_recent_rows_file() {
     let menu = super::share::open_share_window(&test);
     super::share::choose(&test, &menu, "Copy as path");
     wait_until("Path copied.", || test.window.shown_message() == "Path copied.");
-    let copied = gtk::glib::MainContext::default()
-        .block_on(test.window.clipboard().read_text_future())
-        .ok()
-        .flatten()
-        .map(|text| text.to_string());
+    let copied = super::command_bar::clipboard_text(&test);
     let plan = format!("\"{}\"", fixture.path("Documents/plan.txt").display());
     assert_eq!(copied.as_deref(), Some(plan.as_str()));
 }
