@@ -1249,7 +1249,10 @@ mod tests {
         };
         let none = find(more_menu(&state)).expect("This PC has it");
         assert!(none.submenu.is_empty());
-        assert_eq!(none.disabled_reason, Some("No network drive is connected."));
+        assert_eq!(
+            none.disabled_reason.as_deref(),
+            Some("No network drive is connected.")
+        );
 
         let state = MoreMenuState {
             network_drives: vec![NetworkDrive {

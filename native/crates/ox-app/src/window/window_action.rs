@@ -159,8 +159,12 @@ pub(crate) enum WindowAction {
     PinLocation,
     /// Copies the path of the selection, or of the folder.
     CopyPath,
-    /// Emails the selected files through the desktop's Email portal.
+    /// Opens the share window for the selected files (CMD-037): the ways
+    /// this computer has to share them.
     Share,
+    /// Emails the selected files through the desktop's Email portal: the
+    /// share window's Email, and Mail recipient in Send to and Share with.
+    ShareByEmail,
     /// Shows what this build is.
     /// Opens the offline user manual at the topic of what the window
     /// shows (F1, CMD-033).
@@ -713,6 +717,7 @@ impl WindowAction {
             WindowAction::PinLocation => "pin-location",
             WindowAction::CopyPath => "copy-path",
             WindowAction::Share => "share",
+            WindowAction::ShareByEmail => "share-by-email",
             WindowAction::About => "about",
             WindowAction::Help => "help",
             WindowAction::NetworkDiscoveryHelp => "network-discovery-help",

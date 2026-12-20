@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Share in the command bar, as Windows 11 has it between Rename and
-//! Delete: it emails the selected files through the desktop's Email
-//! portal, and is hidden where the desktop has none. A fake portal on a
-//! second connection to the test's private session bus stands in for the
-//! desktop's, under its unique name, so no real portal or email app is
-//! reached.
+//! Delete, in the Details pane and in the compact menu's strip: it opens
+//! the share window, which lists the ways this computer has to share the
+//! selected files. Its Email emails them through the desktop's Email
+//! portal. A fake portal on a second connection to the test's private
+//! session bus stands in for the desktop's, under its unique name, so no
+//! real portal or email app is reached; a fake KDE Connect on that private
+//! bus stands in for a paired phone, and a script in a temporary folder
+//! for the Bluetooth sender.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use gtk::prelude::*;
+use gtk::{gdk, gio};
+use ox_core::integration::BluetoothSender;
+use ox_core::settings::ContextMenu;
 
 use super::command_bar::command_bar_controls;
-use super::file_ops_support::select_names;
-use super::geometry::{button_for, laid_out};
-use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::test_support::portal::{EmailPortal, SettingsPortal};
+use super::context_menus::{choose_menu_style, position_of};
+use super::file_ops_support::{require_private_trash, select_names};
+use super::geometry::{button_for, laid_out, laid_out_with_details_pane};
+use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::portal::{session_connection, EmailPortal, SettingsPortal};
+use crate::window::menu_popover::MenuPopover;
 
 /// Points `test`'s window at the portal called `portal` and waits until
 /// it knows whether that portal can share.
@@ -29,13 +41,89 @@ fn share_button(test: &TestWindow) -> gtk::Button {
     button_for(test, "win.share")
 }
 
+/// The share window of `test`, once it is open and laid out.
+fn open_share_window(test: &TestWindow) -> MenuPopover {
+    wait_until("the share window to open", || {
+        test.window.share_window().is_some_and(|menu| menu.is_mapped())
+    });
+    let menu = test.window.share_window().expect("the share window");
+    wait_until("its rows", || menu.has_every_row());
+    wait_for_frames(&test.window, 2);
+    menu
+}
+
+/// Clicks Share in the command bar and waits for the share window.
+fn share_from_the_command_bar(test: &TestWindow) -> MenuPopover {
+    share_button(test).emit_clicked();
+    open_share_window(test)
+}
+
+/// Chooses `label` in the open share window `menu`, which closes it.
+fn choose(test: &TestWindow, menu: &MenuPopover, label: &str) {
+    let row = menu.row(label);
+    assert!(row.is_sensitive(), "{label} can be chosen");
+    row.emit_activate();
+    wait_until("the share window to close", || !menu.is_visible());
+    wait_for_frames(&test.window, 2);
+}
+
+/// The labels of the share window's rows, a section's heading in
+/// brackets before its first row and a divider as `-`.
+fn share_rows(menu: &MenuPopover) -> Vec<String> {
+    let headings: Vec<String> = descendants::<gtk::Label>(&menu.row_list())
+        .into_iter()
+        .filter(|label| label.has_css_class("menu-section-title"))
+        .map(|label| label.label().to_string())
+        .collect();
+    let mut headings = headings.into_iter();
+    let mut rows = Vec::new();
+    for row in menu.rows() {
+        let header = row.header();
+        if header
+            .as_ref()
+            .is_some_and(|header| header.has_css_class("menu-section"))
+        {
+            rows.push(format!("[{}]", headings.next().expect("a heading per section")));
+        } else if header.is_some() {
+            rows.push("-".to_owned());
+        }
+        rows.push(crate::window::menu_popover::row_label(&row).unwrap_or_default());
+    }
+    rows
+}
+
+/// Where the share window points, in `widget`'s coordinates.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "widget coordinates are small"
+)]
+fn pointing_in(menu: &MenuPopover, widget: &impl IsA<gtk::Widget>) -> gdk::Rectangle {
+    let (pointed, area) = menu.pointing_to();
+    assert!(pointed, "the share window points somewhere");
+    let pane = menu.parent().expect("the share window has its pane");
+    let corner = pane
+        .compute_point(
+            widget,
+            &gtk::graphene::Point::new(area.x() as f32, area.y() as f32),
+        )
+        .expect("the pane and the widget share the window");
+    gdk::Rectangle::new(
+        corner.x().round() as i32,
+        corner.y().round() as i32,
+        area.width(),
+        area.height(),
+    )
+}
+
 /// Share shows, as in Windows 11, also where no Email portal can take
 /// files: one without Email, nobody answering, or Email version 1, which
-/// takes no attachments. A click then says why, and asks no portal.
+/// takes no attachments. Its window still lists Email, which then says
+/// why, and asks no portal.
 ///
 /// parity: CMD-037
 #[gtk::test]
-fn share_shows_without_an_email_portal_and_says_why() {
+fn share_shows_without_an_email_portal_and_email_says_why() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let button = share_button(&test);
@@ -53,15 +141,20 @@ fn share_shows_without_an_email_portal_and_says_why() {
     select_names(&test, &["Notes 2.txt"]);
     assert!(button.is_sensitive(), "a file can be shared");
 
-    button.emit_clicked();
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Email");
     let message = test.wait_for_dialog("the reason");
     assert_eq!(message.title(), "Share");
     assert!(first.calls().is_empty(), "version 1 is not asked");
 }
 
+/// Share opens the share window from the command bar's button, headed
+/// by the file's name; its Email attaches the selected files, and nothing
+/// else is asked.
+///
 /// parity: CMD-037
 #[gtk::test]
-fn with_an_email_portal_share_attaches_the_selected_files() {
+fn share_opens_its_window_from_the_button_and_email_attaches_the_files() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let portal = EmailPortal::answering(0);
@@ -90,9 +183,25 @@ fn with_an_email_portal_share_attaches_the_selected_files() {
     );
     assert_eq!(actions[share + 1].as_deref(), Some("win.trash"), "before Delete");
 
+    select_names(&test, &["Notes 2.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(menu.heading_title().as_deref(), Some("Notes 2.txt"));
+    assert_eq!(
+        share_rows(&menu),
+        ["[Apps]", "Email", "-", "Copy as path"],
+        "no phone or Bluetooth sender in the tests; the app's own Copy as path"
+    );
+    let at = pointing_in(&menu, &button);
+    assert_eq!((at.x(), at.y()), (0, 0), "it opens from the button");
+    assert_eq!((at.width(), at.height()), (button.width(), button.height()));
+    assert!(portal.calls().is_empty(), "opening the window asks no portal");
+    menu.popdown();
+    wait_until("the share window to close", || !menu.is_visible());
+
     select_names(&test, &["Notes 2.txt", "Résumé.txt"]);
-    assert!(button.is_sensitive(), "files can be shared");
-    button.emit_clicked();
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(menu.heading_title().as_deref(), Some("2 items"));
+    choose(&test, &menu, "Email");
     wait_until("the portal to be asked", || !portal.calls().is_empty());
 
     let calls = portal.calls();
@@ -116,12 +225,84 @@ fn with_an_email_portal_share_attaches_the_selected_files() {
     assert!(test.shown_dialog().is_none(), "nothing to report");
 }
 
-/// Windows cannot share a folder; nor can Share send an item of the
-/// Recycle Bin or of a ZIP, which have no file for the email app.
+/// The Details pane's Share opens the window from its own button.
+///
+/// parity: CMD-037, PROP-009
+#[gtk::test]
+fn the_details_panes_share_opens_the_window_from_its_button() {
+    let fixture = Fixture::standard();
+    let test = laid_out_with_details_pane(&fixture.uri());
+    select_names(&test, &["Résumé.txt"]);
+    wait_until("the pane to offer Share", || {
+        test.window.details_pane().shows_share()
+    });
+    wait_for_frames(&test.window, 3);
+    let button = descendants::<gtk::Button>(test.window.details_pane())
+        .into_iter()
+        .find(|button| button.action_name().as_deref() == Some("win.share"))
+        .expect("the pane's Share");
+    button.emit_clicked();
+    let menu = open_share_window(&test);
+    assert_eq!(menu.heading_title().as_deref(), Some("Résumé.txt"));
+    let at = pointing_in(&menu, &button);
+    assert_eq!((at.x(), at.y()), (0, 0), "it opens from the pane's button");
+}
+
+/// The compact menu's Share opens the window where the menu was, and a
+/// menu or the keyboard (the command palette, a key the user gave it)
+/// opens it over the file list, centred.
+///
+/// parity: CMD-037, CMD-008
+#[gtk::test]
+fn the_strip_opens_it_where_the_menu_was_and_a_command_over_the_list() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win11);
+    select_names(&test, &["Notes 2.txt"]);
+    test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
+    let context = test.window.context_menu();
+    wait_until("the right-click menu", || context.is_mapped());
+    let (_, point) = context.pointing_to();
+    let share = descendants::<gtk::Button>(&context)
+        .into_iter()
+        .find(|button| {
+            button
+                .tooltip_text()
+                .is_some_and(|tooltip| tooltip.lines().next() == Some("Share"))
+        })
+        .expect("the strip's Share");
+    share.emit_clicked();
+    let menu = open_share_window(&test);
+    assert!(!context.is_visible(), "the right-click menu closed");
+    let view = test.window.folder_pane().input_widget();
+    let at = pointing_in(&menu, &view);
+    assert_eq!((at.x(), at.y()), (point.x(), point.y()), "where the menu was");
+    menu.popdown();
+    wait_until("the share window to close", || !menu.is_visible());
+
+    test.activate("share", None);
+    let menu = open_share_window(&test);
+    assert_eq!(menu.halign(), gtk::Align::Center, "centred");
+    let pane = test.window.folder_pane();
+    let at = pointing_in(&menu, pane);
+    assert_eq!((at.x(), at.width()), (0, pane.width()), "across the file list");
+    let height = menu.child().expect("the rows").height();
+    assert!(
+        (at.y() - (pane.height() - height) / 2).abs() <= 1,
+        "halfway down: {} for a window {height} high in a list {} high",
+        at.y(),
+        pane.height()
+    );
+}
+
+/// Share is grayed for a folder, saying only files can be shared, and
+/// its window opens for files of the Recycle Bin and of Recent files,
+/// sharing the files they stand for.
 ///
 /// parity: CMD-037
 #[gtk::test]
-fn share_needs_files_and_skips_folders() {
+fn share_takes_files_recycled_files_and_recent_files_but_no_folders() {
+    require_private_trash();
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let portal = EmailPortal::answering(0);
@@ -130,10 +311,47 @@ fn share_needs_files_and_skips_folders() {
 
     select_names(&test, &["Documents"]);
     assert!(!button.is_sensitive(), "a folder alone");
+    assert_eq!(
+        test.window
+            .disabled_reason(crate::window::window_action::WindowAction::Share),
+        Some("Only files can be shared.")
+    );
     select_names(&test, &["Documents", "Notes 2.txt"]);
     assert!(!button.is_sensitive(), "a folder among files");
     select_names(&test, &["Notes 2.txt"]);
     assert!(button.is_sensitive(), "one file");
+
+    // A recycled file, by its file in the trash folder.
+    let name = format!("Shared from the bin {}.txt", std::process::id());
+    std::fs::write(fixture.path(&name), b"Synthetic notes\n").expect("a file to recycle");
+    gio::File::for_path(fixture.path(&name))
+        .trash(None::<&gio::Cancellable>)
+        .expect("the private Trash takes the file");
+    test.activate("go-to", Some(ox_core::location::TRASH_URI));
+    wait_until("the recycled file", || test.names().contains(&name));
+    select_names(&test, &[name.as_str()]);
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(menu.heading_title().as_deref(), Some(name.as_str()));
+    choose(&test, &menu, "Email");
+    wait_until("the portal to be asked", || portal.calls().len() == 1);
+    let attached = portal.calls()[0].attachments.clone();
+    assert_eq!(attached.len(), 1);
+    assert!(
+        attached[0].ends_with(format!("Trash/files/{name}")),
+        "{attached:?}"
+    );
+
+    // A Recent row, by the file it stands for.
+    let recent = format!("Shared from Recent {}.txt", std::process::id());
+    std::fs::write(fixture.path(&recent), b"Synthetic notes\n").expect("a recent file");
+    crate::app_context::add_to_desktop_history(&fixture.uri_of(&recent), "text/plain");
+    test.activate("go-to", Some(ox_core::location::RECENT_URI));
+    wait_until("the recent file", || test.names().contains(&recent));
+    select_names(&test, &[recent.as_str()]);
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Email");
+    wait_until("the portal to be asked again", || portal.calls().len() == 2);
+    assert_eq!(portal.calls()[1].attachments, [fixture.path(&recent)]);
 }
 
 /// parity: CMD-037
@@ -145,7 +363,8 @@ fn a_failed_email_shows_the_error_and_cancelling_shows_nothing() {
     use_portal(&test, &failing.name());
     select_names(&test, &["Notes 2.txt"]);
 
-    share_button(&test).emit_clicked();
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Email");
     // A failure is a message to read, in a dialog of its own.
     let dialog = test.wait_for_dialog("the error");
     let shown = super::item_dialogs::texts(&dialog);
@@ -164,16 +383,19 @@ fn a_failed_email_shows_the_error_and_cancelling_shows_nothing() {
     let cancelled = EmailPortal::answering(1);
     use_portal(&test, &cancelled.name());
     select_names(&test, &["Notes 2.txt"]);
-    share_button(&test).emit_clicked();
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Email");
     wait_until("the portal to be asked", || !cancelled.calls().is_empty());
     wait_for_frames(&test.window, 3);
     assert!(test.shown_dialog().is_none(), "the user chose to");
 }
 
 /// One email takes at most 16 files, as one D-Bus message carries at
-/// most 16 file descriptors; more are refused before the portal is asked.
+/// most 16 file descriptors: the share window grays Email out with the
+/// reason, and Mail recipient, which emails at once, refuses them before
+/// the portal is asked.
 ///
-/// parity: CMD-037
+/// parity: CMD-037, CMD-038
 #[gtk::test]
 fn more_files_than_an_email_takes_are_refused_with_a_reason() {
     let fixture = Fixture::with_files(17);
@@ -182,7 +404,16 @@ fn more_files_than_an_email_takes_are_refused_with_a_reason() {
     use_portal(&test, &portal.name());
     test.window.folder_model().select_all();
 
-    share_button(&test).emit_clicked();
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(menu.heading_title().as_deref(), Some("17 items"));
+    assert!(!menu.row("Email").is_sensitive());
+    assert_eq!(
+        menu.disabled_reason_of("Email").as_deref(),
+        Some("Share can attach up to 16 files to one email.")
+    );
+    menu.popdown();
+
+    test.activate("share-by-email", None);
     wait_until("the reason", || !test.window.shown_message().is_empty());
     assert_eq!(
         test.window.shown_message().as_str(),
@@ -206,7 +437,8 @@ fn a_file_the_email_address_would_misread_is_refused_by_name() {
     use_portal(&test, &portal.name());
     select_names(&test, &[name]);
 
-    share_button(&test).emit_clicked();
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Email");
     // A refusal is a message to read, in a dialog of its own.
     let dialog = test.wait_for_dialog("the reason");
     let reason = format!(
@@ -242,4 +474,261 @@ fn a_compact_window_hides_share() {
     wait_until("the wide width", || test.window.width() >= 1300);
     wait_for_frames(&test.window, 3);
     assert!(button.is_visible(), "back in a wide window");
+}
+
+/// KDE Connect's part the app calls: its daemon's paired devices, a
+/// device's plugins and the share plugin's `shareUrl`.
+const KDE_CONNECT_XML: &str = r#"<node>
+  <interface name="org.kde.kdeconnect.daemon">
+    <method name="deviceNames">
+      <arg type="b" name="onlyReachable" direction="in"/>
+      <arg type="b" name="onlyPaired" direction="in"/>
+      <arg type="a{ss}" name="names" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.kde.kdeconnect.device">
+    <method name="hasPlugin">
+      <arg type="s" name="name" direction="in"/>
+      <arg type="b" name="loaded" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.kde.kdeconnect.device.share">
+    <method name="shareUrl">
+      <arg type="s" name="url" direction="in"/>
+    </method>
+  </interface>
+</node>"#;
+
+/// A KDE Connect daemon on the test's private session bus, under its
+/// well-known name, with one paired, reachable phone, "Test phone", that
+/// takes files; it records the addresses shared with it. Dropping it
+/// leaves the bus, which gives the name back.
+struct FakeKdeConnect {
+    connection: gio::DBusConnection,
+    registrations: Vec<gio::RegistrationId>,
+    shared: Rc<RefCell<Vec<String>>>,
+}
+
+impl FakeKdeConnect {
+    fn start() -> Self {
+        let connection = session_connection();
+        let node = gio::DBusNodeInfo::for_xml(KDE_CONNECT_XML).expect("the interface XML is valid");
+        let shared = Rc::new(RefCell::new(Vec::new()));
+        let interface = |name: &str| node.lookup_interface(name).expect("declared");
+        let mut registrations = Vec::new();
+        registrations.push(
+            connection
+                .register_object("/modules/kdeconnect", &interface("org.kde.kdeconnect.daemon"))
+                .method_call(|_, _, _, _, _, _, invocation| {
+                    let names = HashMap::from([("test1".to_owned(), "Test phone".to_owned())]);
+                    invocation.return_value(Some(&(names,).to_variant()));
+                })
+                .build()
+                .expect("the daemon is exported"),
+        );
+        registrations.push(
+            connection
+                .register_object(
+                    "/modules/kdeconnect/devices/test1",
+                    &interface("org.kde.kdeconnect.device"),
+                )
+                .method_call(|_, _, _, _, _, parameters, invocation| {
+                    let plugin = parameters.child_value(0).get::<String>().unwrap_or_default();
+                    invocation.return_value(Some(&(plugin == "kdeconnect_share",).to_variant()));
+                })
+                .build()
+                .expect("the device is exported"),
+        );
+        let recorded = Rc::clone(&shared);
+        registrations.push(
+            connection
+                .register_object(
+                    "/modules/kdeconnect/devices/test1/share",
+                    &interface("org.kde.kdeconnect.device.share"),
+                )
+                .method_call(move |_, _, _, _, _, parameters, invocation| {
+                    if let Some(url) = parameters.child_value(0).get::<String>() {
+                        recorded.borrow_mut().push(url);
+                    }
+                    invocation.return_value(None);
+                })
+                .build()
+                .expect("the share plugin is exported"),
+        );
+        let reply = connection
+            .call_sync(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "RequestName",
+                Some(&("org.kde.kdeconnect", 4_u32).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                5_000,
+                gio::Cancellable::NONE,
+            )
+            .expect("the private bus answers");
+        assert_eq!(reply.get::<(u32,)>(), Some((1,)), "the fake owns the name");
+        Self {
+            connection,
+            registrations,
+            shared,
+        }
+    }
+
+    fn shared(&self) -> Vec<String> {
+        self.shared.borrow().clone()
+    }
+}
+
+impl Drop for FakeKdeConnect {
+    fn drop(&mut self) {
+        for registration in self.registrations.drain(..) {
+            let _ = self.connection.unregister_object(registration);
+        }
+        let _ = self.connection.close_sync(gio::Cancellable::NONE);
+    }
+}
+
+/// A phone paired with KDE Connect is listed under Devices by its name and
+/// gets the files; in Pure Windows mode too, as Windows 11's share window
+/// lists a phone linked with Phone Link, while Copy as path, which
+/// Windows' window lacks, and Share with's phones, which Windows' menu
+/// lacks, are left out there.
+///
+/// parity: CMD-037, CMD-041
+#[gtk::test]
+fn a_paired_phone_is_listed_and_gets_the_files_in_pure_windows_mode_too() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let phone = FakeKdeConnect::start();
+    wait_until("the app to find the phone", || {
+        test.context
+            .phones()
+            .iter()
+            .any(|found| found.name == "Test phone")
+    });
+    select_names(&test, &["Notes 2.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(
+        share_rows(&menu),
+        ["[Devices]", "Test phone", "[Apps]", "Email", "-", "Copy as path"]
+    );
+    choose(&test, &menu, "Test phone");
+    wait_until("the phone to get the file", || !phone.shared().is_empty());
+    assert_eq!(phone.shared(), [fixture.uri_of("Notes 2.txt")]);
+
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+    assert!(!test.context.settings_data().preferences.own_menu_commands);
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(share_rows(&menu), ["[Devices]", "Test phone", "[Apps]", "Email"]);
+    menu.popdown();
+    wait_until("the share window to close", || !menu.is_visible());
+    test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
+    let context = test.window.context_menu();
+    wait_until("the right-click menu", || context.is_mapped());
+    let rows = context.row_labels();
+    let share_with = context
+        .items()
+        .into_iter()
+        .find(|item| item.label == "Share with");
+    assert!(
+        share_with.is_none_or(|item| item.submenu.iter().all(|entry| !matches!(
+            entry,
+            crate::window::menu_popover::MenuEntry::Item(row) if row.label == "Test phone"
+        ))),
+        "Share with lists no phone in Pure Windows mode: {rows:?}"
+    );
+    context.popdown();
+}
+
+/// "Bluetooth device…" starts the desktop's Bluetooth sender with the
+/// selected files' paths, the sender asking for the device.
+///
+/// parity: CMD-037, CMD-038
+#[gtk::test]
+fn bluetooth_device_starts_the_sender_with_the_files() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let bin = tempfile::tempdir().expect("a folder for the fake sender");
+    let sender = bin.path().join("bluetooth-sendto");
+    let sent = bin.path().join("sent");
+    std::fs::write(
+        &sender,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}.part' && mv '{0}.part' '{0}'\n",
+            sent.display()
+        ),
+    )
+    .expect("the fake sender");
+    std::fs::set_permissions(&sender, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    test.context
+        .use_bluetooth_sender(Some((BluetoothSender::Gnome, sender.clone())));
+
+    select_names(&test, &["Notes 2.txt", "Résumé.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    assert_eq!(
+        share_rows(&menu),
+        [
+            "[Devices]",
+            "Bluetooth device…",
+            "[Apps]",
+            "Email",
+            "-",
+            "Copy as path"
+        ]
+    );
+    choose(&test, &menu, "Bluetooth device…");
+    wait_until("the sender to start", || sent.exists());
+    let arguments = std::fs::read_to_string(&sent).expect("the sender's arguments");
+    let mut files: Vec<&str> = arguments.lines().skip(1).collect();
+    files.sort_unstable();
+    assert_eq!(arguments.lines().next(), Some("--"), "{arguments}");
+    let mut expected = [
+        fixture.path("Notes 2.txt").display().to_string(),
+        fixture.path("Résumé.txt").display().to_string(),
+    ];
+    expected.sort();
+    assert_eq!(files, expected);
+}
+
+/// The keyboard reaches the window's rows, Escape closes it, and the
+/// keyboard goes back to the button that opened it.
+///
+/// parity: CMD-037, ACC-009
+#[gtk::test]
+fn escape_closes_the_share_window_and_the_keyboard_goes_back() {
+    use crate::test_support::pointer::{screen_point, Pointer};
+
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    test.window.present();
+    select_names(&test, &["Notes 2.txt"]);
+    let mut pointer = Pointer::connect();
+    let (x, y) = screen_point(&mut pointer, &test.window, (300.0, 300.0), (300, 300));
+    pointer.move_to(x, y);
+    wait_until("the window to have the keyboard", || test.window.is_active());
+    let button = share_button(&test);
+    button.grab_focus();
+    wait_until("Share to have the keyboard", || button.has_focus());
+
+    pointer.tap_key(gdk::Key::space);
+    let menu = open_share_window(&test);
+    let focus = gtk::prelude::GtkWindowExt::focus(&test.window).expect("a focused widget");
+    assert!(focus.is_ancestor(&menu.row_list()), "the keyboard is in the rows");
+    assert_eq!(
+        crate::window::menu_popover::row_label(
+            &focus
+                .downcast::<gtk::ListBoxRow>()
+                .expect("a row has the keyboard")
+        )
+        .as_deref(),
+        Some("Email")
+    );
+    pointer.tap_key(gdk::Key::Escape);
+    wait_until("Escape to close it", || !menu.is_visible());
+    wait_until("the keyboard back on Share", || button.has_focus());
 }

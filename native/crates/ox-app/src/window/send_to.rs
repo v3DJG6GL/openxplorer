@@ -6,7 +6,8 @@
 //! saved network location goes through the transfer engine with the
 //! name-conflict dialog, progress and Undo, as a paste into that folder
 //! does, and the sent items stay selected as in Windows; Compressed (zipped) folder is Compress to ZIP file; Mail
-//! recipient is Share, the desktop's Email portal; Desktop (create
+//! recipient emails them through the desktop's Email portal, as the share
+//! window's Email does ([`super::share`]); Desktop (create
 //! shortcut) makes Windows-named shortcuts with ox-core's
 //! [`ox_core::ops::create_shortcuts`], undone by moving them to the Trash; Bluetooth
 //! device hands the files to the desktop's Bluetooth sender, which asks
@@ -22,14 +23,12 @@
 //! whether to place the shortcut on the desktop instead, and Yes is Desktop
 //! (create shortcut).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::integration::{
-    host_sees_path, send_to_phone, BluetoothSender, ExecutableSearch, Phone, PhoneError, Sandbox,
-};
+use ox_core::integration::{host_sees_path, send_to_phone, Phone, PhoneError, Sandbox};
 use ox_core::location::same_location;
 use ox_core::network::local_path;
 use ox_core::ops::LinkRequest;
@@ -114,11 +113,6 @@ async fn can_write(uri: &str) -> bool {
         })
 }
 
-/// The desktop's Bluetooth sender, where the computer has an adapter.
-fn bluetooth_sender() -> Option<(BluetoothSender, PathBuf)> {
-    BluetoothSender::find(&ExecutableSearch::for_sandbox(Sandbox::detect()), Path::new("/"))
-}
-
 impl BrowserWindow {
     /// Adds the actions of Send to's own entries.
     pub(super) fn install_send_to_actions(&self) {
@@ -140,6 +134,7 @@ impl BrowserWindow {
         ]);
         self.update_send_to_actions();
         self.context().follow_phones();
+        self.context().follow_bluetooth_sender();
     }
 
     /// Enables Send to and its entries while something is selected: items
@@ -199,7 +194,7 @@ impl BrowserWindow {
             )
         };
         SendToTargets {
-            bluetooth: bluetooth_sender().is_some(),
+            bluetooth: self.context().bluetooth_sender().is_some(),
             desktop: known(KnownFolder::Desktop).is_some(),
             documents: known(KnownFolder::Documents),
             mail: self.share_portal().is_some(),
@@ -364,7 +359,16 @@ impl BrowserWindow {
     /// The phones Send to offers: none where the app shows only Windows'
     /// commands, as Windows' Send to lists no phone.
     fn send_to_phones(&self) -> Vec<SendToPhone> {
-        if !self.own_menu_commands() || self.is_picking() {
+        if !self.own_menu_commands() {
+            return Vec::new();
+        }
+        self.followed_phones()
+    }
+
+    /// Every phone the app follows that takes files now, as last read;
+    /// none in an Open or Save dialog.
+    pub(super) fn followed_phones(&self) -> Vec<SendToPhone> {
+        if self.is_picking() {
             return Vec::new();
         }
         self.context()
@@ -375,6 +379,15 @@ impl BrowserWindow {
                 label: phone.name,
             })
             .collect()
+    }
+
+    /// The addresses a phone or the Bluetooth sender gets for the
+    /// selection: the files Share shares where it can share them all
+    /// ([`Self::selected_sources`]), so a recycled file goes from its file
+    /// in the trash folder, as the share window offers it; else each
+    /// row's own ([`Self::selected_uris`]).
+    fn sendable_uris(&self) -> Vec<String> {
+        self.selected_sources().unwrap_or_else(|| self.selected_uris())
     }
 
     /// Send to ▸ a phone: hands the selected files to KDE Connect or
@@ -391,7 +404,7 @@ impl BrowserWindow {
                 return;
             }
         }
-        let uris = self.selected_uris();
+        let uris = self.sendable_uris();
         let window = self.downgrade();
         glib::spawn_future_local(async move {
             // A share's mount path may take a moment to find. The service
@@ -436,10 +449,10 @@ impl BrowserWindow {
                 return;
             }
         }
-        let Some((sender, program)) = bluetooth_sender() else {
+        let Some((sender, program)) = self.context().bluetooth_sender() else {
             return;
         };
-        let uris = self.selected_uris();
+        let uris = self.sendable_uris();
         let window = self.downgrade();
         glib::spawn_future_local(async move {
             // A share's mount path may take a moment to find.

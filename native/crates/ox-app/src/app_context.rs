@@ -20,6 +20,7 @@
 //! being formatted and the quick writes, which wait for each other in
 //! every window ([`write_holds`]).
 
+mod bluetooth;
 mod clipboard_keeper;
 mod default_open;
 mod default_prompt;
@@ -189,6 +190,8 @@ mod imp {
         /// The phones paired with KDE Connect or GSConnect, followed once
         /// the first window opens.
         pub(super) phone_links: super::phones::PhoneLinksCell,
+        /// The desktop's Bluetooth sender, looked for off the main thread.
+        pub(super) bluetooth: super::bluetooth::BluetoothCache,
         /// GNOME's privacy settings, which say what may be remembered of
         /// the files opened, when the desktop has them.
         pub(super) privacy: RefCell<Option<gtk::gio::Settings>>,

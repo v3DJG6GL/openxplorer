@@ -1070,7 +1070,7 @@ msgid "Untracked"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/share_window.rs crates/ox-app/src/window/status_bar.rs
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] ""
@@ -7280,10 +7280,6 @@ msgid "Analyse disk usage"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
-msgid "Bluetooth device"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Calculate folder size"
 msgstr ""
 
@@ -7299,7 +7295,7 @@ msgstr ""
 msgid "Compressed (zipped) folder"
 msgstr ""
 
-#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/share_window.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Copy as path"
 msgstr ""
 
@@ -7322,10 +7318,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Items in a previous version are read-only."
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs
-msgid "Mail recipient"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
@@ -7578,6 +7570,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/disabled_reasons.rs
 msgid "Only files can be attached to an email."
+msgstr ""
+
+#: crates/ox-app/src/window/disabled_reasons.rs
+msgid "Only files can be shared."
 msgstr ""
 
 #: crates/ox-app/src/window/disabled_reasons.rs
@@ -9822,12 +9818,48 @@ msgid "Opening your email app…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/share.rs
+#: crates/ox-app/src/window/share.rs crates/ox-app/src/window/share_window.rs
 msgid "Share can attach up to {count} files to one email."
 msgstr ""
 
 #: crates/ox-app/src/window/share.rs
 msgid "This desktop has no way to send files by email: no email app is set up, or its desktop portal has no email service. Set up an email app, then share again."
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Apps"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Bluetooth device"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Bluetooth device…"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Devices"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Email"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Mail recipient"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/share_window.rs
+msgid "Share {count} item"
+msgid_plural "Share {count} items"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/share_window.rs
+msgid "Share “{name}”"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

@@ -5,6 +5,8 @@
 //! Ports the item objects `openMenu` in `v2.0.0:desktop/ui/app.js` takes
 //! (`{label, icon, fn, shortcut, disabled}` and `'-'`).
 
+use std::borrow::Cow;
+
 use gtk::glib;
 use gtk::prelude::*;
 
@@ -118,7 +120,7 @@ pub(in crate::window) struct MenuItem {
     pub emphasised: bool,
     /// Why it is disabled in this menu, which its accessible description
     /// tells screen readers (a strip button also shows it in its tooltip).
-    pub disabled_reason: Option<&'static str>,
+    pub disabled_reason: Option<Cow<'static, str>>,
     /// The icon of the application it opens
     /// ([`ox_core::integration::ApplicationInfo::icon`]), which replaces
     /// the glyph.
@@ -150,6 +152,9 @@ pub(in crate::window) struct MenuItem {
     /// A colour tag's dot, drawn by CSS in the glyph's place, as the item
     /// menu's Tags draws each colour.
     pub swatch: Option<ox_core::tags::TagColour>,
+    /// The heading of the section it starts, drawn above its row in place
+    /// of a divider, as the share window heads its Devices and Apps.
+    pub section: Option<String>,
 }
 
 /// How a menu item's glyph is drawn: as the bundled file draws it, or
@@ -184,6 +189,7 @@ impl MenuItem {
             legacy_glyph: false,
             action_picture: true,
             swatch: None,
+            section: None,
         }
     }
 
@@ -281,6 +287,14 @@ impl MenuItem {
         }
     }
 
+    /// The same item, starting a section headed `heading`.
+    pub(in crate::window) fn starting_section(self, heading: &str) -> Self {
+        Self {
+            section: Some(heading.to_owned()),
+            ..self
+        }
+    }
+
     /// The same item showing `shortcut`.
     /// Underlines the label's character `at` (counted from its start) as
     /// its access key in a legacy menu.
@@ -354,12 +368,16 @@ impl MenuItem {
 
     /// The same item, disabled in this menu when `disabled` holds, with
     /// `reason` in its accessible description.
-    pub(in crate::window) fn disabled_because(self, disabled: bool, reason: &'static str) -> Self {
+    pub(in crate::window) fn disabled_because(
+        self,
+        disabled: bool,
+        reason: impl Into<Cow<'static, str>>,
+    ) -> Self {
         if !disabled {
             return self;
         }
         Self {
-            disabled_reason: Some(reason),
+            disabled_reason: Some(reason.into()),
             ..self.disabled_when(true)
         }
     }

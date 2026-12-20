@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The share window (CMD-037): what Share opens, from the command bar,
+//! the Details pane and the compact menu's strip, as Windows 11's Share
+//! opens its share window.
+//!
+//! It is one of the app's menus ([`MenuPopover`]), so the keyboard, the
+//! screen reader names, the reduced motion and the room a narrow window
+//! leaves are those of every menu: the arrow keys move between its rows,
+//! Enter runs one, Escape closes it and the keyboard goes back where it
+//! was. It opens from the button pressed, or over the file list when a
+//! menu or the keyboard ran Share. Its heading is the shared file's icon
+//! and name, or "N items", and its rows are the ways this computer has to
+//! share the files, a section per provider ([`PROVIDERS`]), each listed
+//! only when it offers something:
+//!
+//! - **Devices**: the phones paired with KDE Connect or GSConnect and
+//!   connected now, by name, as Windows' share window lists a phone
+//!   linked with Phone Link under Nearby Share; then "Bluetooth device…",
+//!   where the computer has an adapter and a sender, which asks for the
+//!   device as Send to's does.
+//! - **Apps**: Email, through the desktop's Email portal, as Windows lists
+//!   the mail apps under "Share using". It is there also where the
+//!   desktop has no Email portal, and then says why, as Share always did;
+//!   more files than one email takes gray it out with the reason.
+//!
+//! "Copy as path" ends it while the menus show the app's own commands
+//! (CMD-041), which Pure Windows mode turns off, as Windows' share window
+//! has no such row.
+//!
+//! "Share with" in the right-click menus is built from the same list
+//! ([`share_targets`]), with two differences: it lists Mail recipient
+//! only where the desktop's Email portal can attach files, where the
+//! window keeps Email and says why; and it lists the phones only while
+//! the menus show the app's own commands, where the window keeps them in
+//! Pure Windows mode too. A provider of its own, such as a sync client's
+//! share options through its socket, joins the window as one more entry
+//! of [`PROVIDERS`].
+//!
+//! Opening it reads only lists the app keeps: the phones the app follows
+//! on the session bus, the Bluetooth sender found on a worker thread
+//! ([`crate::app_context::AppContext::bluetooth_sender`]) and whether the
+//! Email portal answered when the window opened. It never waits.
+
+use std::time::{Duration, Instant};
+
+use gtk::gdk;
+use gtk::glib;
+use gtk::prelude::*;
+use ox_core::integration::MAX_ATTACHMENTS;
+
+use super::context_menu::SendToPhone;
+use super::menu_popover::{MenuEntry, MenuHeading, MenuItem, MenuPopover, MenuStyle};
+use super::window_action::WindowAction;
+use super::BrowserWindow;
+use crate::icons::{Art, Icon};
+
+/// The name of the share window a folder pane keeps
+/// ([`MenuPopover::kept_by`]).
+const SHARE_WINDOW: &str = "share-window";
+
+/// The least room kept between the file list's top and the share window
+/// opened over it.
+const CENTRED_MARGIN: i32 = 8;
+
+/// How long a noted anchor stands for the Share that is running: a click
+/// whose action did not run (Share was disabled) leaves one behind, which
+/// a later Share from the keyboard must not open from.
+const ANCHOR_LIFETIME: Duration = Duration::from_secs(1);
+
+/// Where the share window opens from: the button that ran Share, or
+/// `area` of it.
+#[derive(Debug, Clone)]
+pub(super) struct ShareAnchor {
+    widget: glib::WeakRef<gtk::Widget>,
+    area: Option<gdk::Rectangle>,
+    /// When the button noted it.
+    noted: Instant,
+}
+
+impl ShareAnchor {
+    /// The anchor `area` of `widget`, or all of it with `None`.
+    pub(super) fn new(widget: &gtk::Widget, area: Option<gdk::Rectangle>) -> Self {
+        Self {
+            widget: widget.downgrade(),
+            area,
+            noted: Instant::now(),
+        }
+    }
+
+    /// Whether it was noted for the Share running now, not left behind by
+    /// a click whose action did not run ([`ANCHOR_LIFETIME`]).
+    pub(super) fn is_fresh(&self) -> bool {
+        self.noted.elapsed() < ANCHOR_LIFETIME
+    }
+}
+
+/// Notes that `button`, a Share button, ran Share, so the share window
+/// opens from it ([`BrowserWindow::remember_share_anchor`]).
+pub(super) fn remember_share_button(button: &gtk::Button) {
+    if let Some(window) = button.root().and_downcast::<BrowserWindow>() {
+        window.remember_share_anchor(button.upcast_ref(), None);
+    }
+}
+
+/// One way this computer has to share files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ShareTarget {
+    /// The desktop's Bluetooth sender, which asks for the device.
+    Bluetooth,
+    /// The desktop's Email portal, which opens the email app.
+    Email,
+    /// A phone paired with KDE Connect or GSConnect.
+    Phone(SendToPhone),
+}
+
+/// The share window's sections, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShareSection {
+    /// Phones and Bluetooth, as Windows' Nearby Share.
+    Devices,
+    /// Email, as Windows' "Share using" apps.
+    Apps,
+}
+
+impl ShareSection {
+    /// The section's heading.
+    fn heading(self) -> &'static str {
+        match self {
+            ShareSection::Devices => ox_core::i18n::gettext_static("Devices"),
+            ShareSection::Apps => ox_core::i18n::gettext_static("Apps"),
+        }
+    }
+}
+
+impl ShareTarget {
+    /// The section of the share window that lists it.
+    pub(crate) fn section(&self) -> ShareSection {
+        match self {
+            ShareTarget::Bluetooth | ShareTarget::Phone(_) => ShareSection::Devices,
+            ShareTarget::Email => ShareSection::Apps,
+        }
+    }
+
+    /// Its row in "Share with" and Send to, named as Windows names them
+    /// there: Bluetooth device, Mail recipient, the phone's name.
+    pub(crate) fn menu_item(&self) -> MenuItem {
+        match self {
+            ShareTarget::Bluetooth => MenuItem::new(
+                ox_core::i18n::gettext_static("Bluetooth device"),
+                Icon::Bluetooth,
+                WindowAction::SendToBluetooth,
+            ),
+            ShareTarget::Email => MenuItem::new(
+                ox_core::i18n::gettext_static("Mail recipient"),
+                Icon::MailColor20,
+                WindowAction::ShareByEmail,
+            ),
+            ShareTarget::Phone(phone) => phone_item(phone),
+        }
+    }
+
+    /// Its row in the share window, for `files` files: "Bluetooth
+    /// device…", which asks for the device, Email, the phone's name.
+    fn window_item(&self, files: usize) -> MenuItem {
+        match self {
+            ShareTarget::Bluetooth => MenuItem::new(
+                ox_core::i18n::gettext_static("Bluetooth device…"),
+                Icon::Bluetooth,
+                WindowAction::SendToBluetooth,
+            ),
+            ShareTarget::Email => MenuItem::new(
+                ox_core::i18n::gettext_static("Email"),
+                Icon::MailColor20,
+                WindowAction::ShareByEmail,
+            )
+            .disabled_because(files > MAX_ATTACHMENTS, too_many_attachments()),
+            ShareTarget::Phone(phone) => phone_item(phone),
+        }
+    }
+}
+
+/// A phone's row, named as KDE Connect or GSConnect names it, which sends
+/// the files to it.
+pub(crate) fn phone_item(phone: &SendToPhone) -> MenuItem {
+    MenuItem::with_text_target(
+        &phone.label,
+        Icon::Phone,
+        WindowAction::SendToPhone,
+        &phone.target,
+    )
+}
+
+/// Why Email is grayed for more files than one email takes.
+fn too_many_attachments() -> String {
+    ox_core::i18n::format_message(
+        "Share can attach up to {count} files to one email.",
+        &[("count", &MAX_ATTACHMENTS.to_string())],
+    )
+}
+
+/// The ways to share that the computer has, in "Share with"'s order:
+/// Bluetooth device where it has a sender (`bluetooth`), Mail recipient
+/// where it has an email way (`email`), then the `phones`.
+pub(crate) fn share_targets(bluetooth: bool, email: bool, phones: &[SendToPhone]) -> Vec<ShareTarget> {
+    let mut targets = Vec::new();
+    if bluetooth {
+        targets.push(ShareTarget::Bluetooth);
+    }
+    if email {
+        targets.push(ShareTarget::Email);
+    }
+    targets.extend(phones.iter().cloned().map(ShareTarget::Phone));
+    targets
+}
+
+/// What the share window is opened for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ShareFacts {
+    /// The ways to share ([`share_targets`]).
+    pub(crate) targets: Vec<ShareTarget>,
+    /// How many files are shared.
+    pub(crate) files: usize,
+    /// The menus show the app's own commands (CMD-041), so the window
+    /// ends with Copy as path.
+    pub(crate) own_commands: bool,
+}
+
+/// A section of the share window: its heading and its rows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ShareGroup {
+    /// The heading over its first row.
+    pub(crate) heading: String,
+    /// Its rows, in order.
+    pub(crate) items: Vec<MenuItem>,
+}
+
+/// What one provider offers for the files that `ShareFacts` describes; a
+/// group without rows lists nothing.
+type Provider = fn(&ShareFacts) -> ShareGroup;
+
+/// The providers, in the order the window lists their sections. A sync
+/// client's section (its share options, internal link and web page,
+/// through the client's own socket) joins here.
+const PROVIDERS: [Provider; 2] = [devices, apps];
+
+/// The rows of the targets of `section`, in that section's order.
+fn section_group(facts: &ShareFacts, section: ShareSection, order: fn(&ShareTarget) -> u8) -> ShareGroup {
+    let mut targets: Vec<&ShareTarget> = facts
+        .targets
+        .iter()
+        .filter(|target| target.section() == section)
+        .collect();
+    targets.sort_by_key(|target| order(target));
+    ShareGroup {
+        heading: section.heading().to_owned(),
+        items: targets
+            .into_iter()
+            .map(|target| target.window_item(facts.files))
+            .collect(),
+    }
+}
+
+/// Devices: the phones, then Bluetooth device…, as Windows' Nearby Share
+/// lists a linked phone first.
+fn devices(facts: &ShareFacts) -> ShareGroup {
+    section_group(facts, ShareSection::Devices, |target| {
+        u8::from(*target == ShareTarget::Bluetooth)
+    })
+}
+
+/// Apps: Email.
+fn apps(facts: &ShareFacts) -> ShareGroup {
+    section_group(facts, ShareSection::Apps, |_| 0)
+}
+
+/// The share window's rows for `facts`: each provider's section that has
+/// rows, its heading over its first row, then Copy as path while the
+/// app's own commands are shown.
+pub(crate) fn share_window_entries(facts: &ShareFacts) -> Vec<MenuEntry> {
+    let mut entries: Vec<MenuEntry> = Vec::new();
+    for group in PROVIDERS.iter().map(|provider| provider(facts)) {
+        let mut items = group.items.into_iter();
+        let Some(first) = items.next() else {
+            continue;
+        };
+        entries.push(first.starting_section(&group.heading).into());
+        entries.extend(items.map(MenuEntry::from));
+    }
+    if facts.own_commands {
+        if !entries.is_empty() {
+            entries.push(MenuEntry::Divider);
+        }
+        entries.push(
+            MenuItem::new(
+                ox_core::i18n::gettext_static("Copy as path"),
+                Icon::CopyAsPath,
+                WindowAction::CopyPath,
+            )
+            .with_shortcut("Ctrl+Shift+C")
+            .into(),
+        );
+    }
+    entries
+}
+
+impl BrowserWindow {
+    /// What the share window lists for `files` files: every phone the app
+    /// follows, also where the menus show only Windows' commands, as
+    /// Windows' share window lists a phone linked with Phone Link; the
+    /// Bluetooth sender as last found; and Email, always, which says why
+    /// where the desktop cannot email.
+    fn share_facts(&self, files: usize) -> ShareFacts {
+        let bluetooth = self.context().bluetooth_sender().is_some();
+        ShareFacts {
+            targets: share_targets(bluetooth, true, &self.followed_phones()),
+            files,
+            own_commands: self.own_menu_commands(),
+        }
+    }
+
+    /// The share window's heading for the files at `sources`: the one
+    /// selected item's icon and name, or "N items". Screen readers hear
+    /// "Share “name”", or "Share N items".
+    fn share_heading(&self, sources: &[String]) -> MenuHeading {
+        let one = || -> Option<(Art, String)> {
+            if let Some(uri) = self.selected_home_file() {
+                let name = gtk::gio::File::for_uri(&uri)
+                    .basename()
+                    .map(|name| name.to_string_lossy().into_owned())?;
+                // Drawn as Home draws the row.
+                return Some((Art::for_file_name(&name), name));
+            }
+            let items = self.folder_pane().model().selected_items();
+            let [item] = items.as_slice() else {
+                return None;
+            };
+            Some((item.art(), item.entry().name.clone()))
+        };
+        if let (1, Some((art, title))) = (sources.len(), one()) {
+            let name = ox_core::i18n::format_message("Share “{name}”", &[("name", &title)]);
+            return MenuHeading { art, title, name };
+        }
+        let count = u64::try_from(sources.len()).unwrap_or(u64::MAX);
+        let shown = count.to_string();
+        let title = ox_core::i18n::format_message(
+            &ox_core::i18n::ngettext("{count} item", "{count} items", count),
+            &[("count", &shown)],
+        );
+        let name = ox_core::i18n::format_message(
+            &ox_core::i18n::ngettext("Share {count} item", "Share {count} items", count),
+            &[("count", &shown)],
+        );
+        MenuHeading {
+            art: Art::Glyph(Icon::DocumentCopy),
+            title,
+            name,
+        }
+    }
+
+    /// Opens the share window for the selected files from `anchor`, or
+    /// over the file list without one or when the anchor is not shown
+    /// (a compact window hides the command bar's Share). Nothing opens
+    /// for a selection Share cannot share.
+    pub(super) fn open_share_window(&self, anchor: Option<ShareAnchor>) {
+        let Some(sources) = self.selected_sources().filter(|_| self.share_offered()) else {
+            return;
+        };
+        let pane: gtk::Widget = self.folder_pane().clone().upcast();
+        if pane.root().is_none() {
+            return;
+        }
+        let entries = share_window_entries(&self.share_facts(sources.len()));
+        // The keyboard goes back where it was once the window closes.
+        let focus = GtkWindowExt::focus(self).map(|focus| focus.downgrade());
+        let menu = MenuPopover::kept_by(&pane, SHARE_WINDOW);
+        menu.set_legacy_look(false, false);
+        menu.set_windows_10_look(false);
+        menu.set_entries(entries);
+        menu.set_style_and_strip(MenuStyle::Classic, Vec::new());
+        menu.set_heading(Some(self.share_heading(&sources)));
+        menu.set_position(gtk::PositionType::Bottom);
+        let from_anchor = anchor.and_then(|anchor| anchor_area(&anchor, &pane));
+        if let Some(area) = from_anchor {
+            menu.set_halign(gtk::Align::Start);
+            menu.set_offset(0, 4);
+            menu.set_pointing_to(Some(&area));
+        } else {
+            // Centred over the file list, as Windows centres its share
+            // window over the window when no button opened it. The
+            // popover measures nothing until it shows; its content does.
+            let height = menu
+                .child()
+                .map_or(0, |content| content.measure(gtk::Orientation::Vertical, -1).1);
+            let top = ((pane.height() - height) / 2).max(CENTRED_MARGIN);
+            menu.set_halign(gtk::Align::Center);
+            menu.set_offset(0, 0);
+            menu.set_pointing_to(Some(&gdk::Rectangle::new(0, top, pane.width().max(1), 1)));
+        }
+        let window = self.downgrade();
+        menu.after_close(move |_| {
+            let focus = focus.as_ref().and_then(glib::WeakRef::upgrade);
+            if let Some(focus) = focus.filter(WidgetExt::is_drawable) {
+                focus.grab_focus();
+            } else if let Some(window) = window.upgrade() {
+                window.folder_pane().input_widget().grab_focus();
+            }
+        });
+        menu.popup();
+    }
+
+    /// The share window of the folder pane shown, for tests: open or not.
+    #[cfg(test)]
+    pub(super) fn share_window(&self) -> Option<MenuPopover> {
+        super::widget_tree::children(self.folder_pane())
+            .filter_map(|child| child.downcast::<MenuPopover>().ok())
+            .find(|menu| menu.widget_name() == SHARE_WINDOW)
+    }
+}
+
+/// The area of `pane` that `anchor` covers, `None` when its widget is gone
+/// or not shown, as Share in a compact window's "…" menu.
+fn anchor_area(anchor: &ShareAnchor, pane: &gtk::Widget) -> Option<gdk::Rectangle> {
+    let widget = anchor.widget.upgrade().filter(WidgetExt::is_drawable)?;
+    let area = anchor
+        .area
+        .unwrap_or_else(|| gdk::Rectangle::new(0, 0, widget.width(), widget.height()));
+    #[expect(clippy::cast_precision_loss, reason = "widget coordinates are small")]
+    let corner = widget.compute_point(pane, &gtk::graphene::Point::new(area.x() as f32, area.y() as f32))?;
+    #[expect(clippy::cast_possible_truncation, reason = "widget coordinates are small")]
+    Some(gdk::Rectangle::new(
+        corner.x().round() as i32,
+        corner.y().round() as i32,
+        area.width().max(1),
+        area.height().max(1),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn phone(name: &str) -> SendToPhone {
+        SendToPhone {
+            label: name.to_owned(),
+            target: format!("kdeconnect:/modules/kdeconnect/devices/{}", name.len()),
+        }
+    }
+
+    /// The labels of `entries`, a divider as "-", a section's heading in
+    /// brackets before its first row.
+    fn labels(entries: &[MenuEntry]) -> Vec<String> {
+        let mut labels = Vec::new();
+        for entry in entries {
+            match entry {
+                MenuEntry::Item(item) => {
+                    if let Some(section) = &item.section {
+                        labels.push(format!("[{section}]"));
+                    }
+                    labels.push(item.label.clone());
+                }
+                MenuEntry::Divider => labels.push("-".to_owned()),
+            }
+        }
+        labels
+    }
+
+    /// Devices lists the phones, then Bluetooth device…; Apps lists
+    /// Email; Copy as path ends it with the app's own commands.
+    ///
+    /// parity: CMD-037
+    #[test]
+    fn the_share_window_lists_devices_then_apps() {
+        let facts = ShareFacts {
+            targets: share_targets(true, true, &[phone("Test phone")]),
+            files: 1,
+            own_commands: true,
+        };
+        assert_eq!(
+            labels(&share_window_entries(&facts)),
+            [
+                "[Devices]",
+                "Test phone",
+                "Bluetooth device…",
+                "[Apps]",
+                "Email",
+                "-",
+                "Copy as path"
+            ]
+        );
+    }
+
+    /// A section with nothing in it is left out; without the app's own
+    /// commands, as Pure Windows mode sets them, there is no Copy as path,
+    /// which Windows' share window lacks, but the phones stay, as Windows
+    /// lists a phone linked with Phone Link.
+    ///
+    /// parity: CMD-037, CMD-041
+    #[test]
+    fn empty_sections_and_the_apps_own_row_are_left_out() {
+        let email_only = ShareFacts {
+            targets: share_targets(false, true, &[]),
+            files: 2,
+            own_commands: false,
+        };
+        assert_eq!(labels(&share_window_entries(&email_only)), ["[Apps]", "Email"]);
+        let windows = ShareFacts {
+            targets: share_targets(false, true, &[phone("Test phone")]),
+            files: 1,
+            own_commands: false,
+        };
+        assert_eq!(
+            labels(&share_window_entries(&windows)),
+            ["[Devices]", "Test phone", "[Apps]", "Email"]
+        );
+    }
+
+    /// Each row runs the way it names; Email is grayed with the reason for
+    /// more files than one email takes, and the others stay.
+    ///
+    /// parity: CMD-037
+    #[test]
+    fn rows_run_their_way_and_email_says_when_it_takes_too_many() {
+        let test_phone = phone("Test phone");
+        let facts = ShareFacts {
+            targets: share_targets(true, true, std::slice::from_ref(&test_phone)),
+            files: MAX_ATTACHMENTS + 1,
+            own_commands: false,
+        };
+        let items: Vec<MenuItem> = share_window_entries(&facts)
+            .into_iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => Some(item),
+                MenuEntry::Divider => None,
+            })
+            .collect();
+        let actions: Vec<(super::super::menu_popover::MenuAction, Option<String>)> = items
+            .iter()
+            .map(|item| {
+                (
+                    item.action,
+                    item.target.as_ref().and_then(glib::Variant::get::<String>),
+                )
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                (WindowAction::SendToPhone.into(), Some(test_phone.target.clone())),
+                (WindowAction::SendToBluetooth.into(), None),
+                (WindowAction::ShareByEmail.into(), None),
+            ]
+        );
+        let email = items.last().expect("Email");
+        assert_eq!(
+            email.availability,
+            super::super::menu_popover::ItemAvailability::Disabled
+        );
+        assert_eq!(
+            email.disabled_reason.as_deref(),
+            Some("Share can attach up to 16 files to one email.")
+        );
+        assert!(items[..2]
+            .iter()
+            .all(|item| item.availability != super::super::menu_popover::ItemAvailability::Disabled));
+    }
+
+    /// "Share with" is built from the share window's list of ways, each
+    /// under Windows' name for it in the menu.
+    ///
+    /// parity: CMD-037, CMD-038
+    #[test]
+    fn share_with_names_the_same_ways_as_windows_menu_does() {
+        let targets = share_targets(true, true, &[phone("Test phone")]);
+        let labels: Vec<String> = targets.iter().map(|target| target.menu_item().label).collect();
+        assert_eq!(labels, ["Bluetooth device", "Mail recipient", "Test phone"]);
+        assert_eq!(
+            share_targets(false, false, &[]),
+            Vec::<ShareTarget>::new(),
+            "nothing where the computer has no way"
+        );
+    }
+}

@@ -369,6 +369,8 @@ impl CommandBar {
             );
             if command.action == WindowAction::Share {
                 button.set_visible(false);
+                // The share window opens from the button (CMD-037).
+                button.connect_clicked(super::share_window::remember_share_button);
                 imp.share_button
                     .set(button.clone())
                     .expect("the bar has one Share");

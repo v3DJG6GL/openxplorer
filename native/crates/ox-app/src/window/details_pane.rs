@@ -425,6 +425,9 @@ impl DetailsPane {
     fn bind_actions(&self) {
         let imp = self.imp();
         WindowAction::Share.assign_to(&*imp.share_button);
+        // The share window opens from the button (CMD-037).
+        imp.share_button
+            .connect_clicked(super::share_window::remember_share_button);
         WindowAction::Properties.assign_to(&*imp.properties_button);
     }
 

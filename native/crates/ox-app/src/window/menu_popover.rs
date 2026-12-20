@@ -90,6 +90,29 @@ pub(crate) const SUBMENU_DELAY: Duration = Duration::from_millis(400);
 /// while it fills.
 const ROW_BATCH: usize = 100;
 
+/// The class of a row that starts a section with a heading of its own
+/// ([`MenuItem::section`]).
+const STARTS_SECTION: &str = "starts-section";
+
+/// The size of the art beside a menu's heading ([`MenuPopover::set_heading`]).
+const HEADING_ART: i32 = 32;
+
+/// The most characters a heading shows before its middle gives way to an
+/// ellipsis, so a long file name keeps the menu narrow enough for a
+/// small window.
+const HEADING_CHARS: i32 = 36;
+
+/// What a menu's heading shows ([`MenuPopover::set_heading`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MenuHeading {
+    /// The art beside the title, such as the shared file's icon.
+    pub art: icons::Art,
+    /// The visible title, such as the shared file's name.
+    pub title: String,
+    /// The menu's name for screen readers, such as "Share “plan.txt”".
+    pub name: String,
+}
+
 /// The class of a row whose submenu is open, which stays highlighted.
 const SUBMENU_OPEN: &str = "submenu-open";
 
@@ -155,6 +178,14 @@ mod imp {
     pub(crate) struct MenuPopover {
         /// The compact style's labeled buttons, above or below the list.
         pub(super) strip: OnceCell<gtk::Box>,
+        /// The heading above the rows, as the share window names what it
+        /// shares; hidden in every other menu.
+        pub(super) heading: OnceCell<gtk::Box>,
+        /// The screen readers' name of the menu while it has a heading.
+        pub(super) heading_name: RefCell<Option<String>>,
+        /// The headings of the sections the rows start, by row index
+        /// ([`super::MenuItem::section`]).
+        pub(super) section_headings: RefCell<Vec<(i32, String)>>,
         /// The rows, built by `constructed`.
         pub(super) list: OnceCell<gtk::ListBox>,
         /// What the rows show, dividers included.
@@ -278,9 +309,11 @@ mod imp {
             popover.set_halign(gtk::Align::Start);
             popover.set_offset(0, 4);
             popover.add_css_class("ox-menu");
+            let heading = super::heading_box();
             let strip = super::strip_box();
             let list = super::item_list(&popover);
             let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            content.append(&heading);
             content.append(&strip);
             // A service catalogue can make a menu taller than the monitor.
             // Keep every command reachable by scrolling and keyboard focus;
@@ -311,6 +344,9 @@ mod imp {
             popover.connect_map(super::MenuPopover::refit_if_shown);
             popover.set_child(Some(&content));
             self.strip.set(strip).expect("constructed runs once per object");
+            self.heading
+                .set(heading)
+                .expect("constructed runs once per object");
             self.list.set(list).expect("constructed runs once per object");
             popover.set_style(MenuStyle::Classic);
             // Check marks follow the actions' state when the menu opens,
@@ -450,6 +486,40 @@ fn strip_box() -> gtk::Box {
     strip
 }
 
+/// The heading above a menu's rows (`.menu-heading`): the art and the
+/// name of what the menu is for, hidden until a menu is given one
+/// ([`MenuPopover::set_heading`]).
+fn heading_box() -> gtk::Box {
+    gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(10)
+        .css_classes(["menu-heading"])
+        .visible(false)
+        .build()
+}
+
+/// A section's heading over its first row, `heading`, with a divider
+/// above it unless it starts the menu (`after_rows`). Not a row, so the
+/// keyboard never lands on it; screen readers read it with the rows.
+fn section_heading(heading: &str, after_rows: bool) -> gtk::Box {
+    let header = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .css_classes(["menu-section"])
+        .build();
+    if after_rows {
+        header.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    }
+    let label = gtk::Label::builder()
+        .label(heading)
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["menu-section-title"])
+        .accessible_role(gtk::AccessibleRole::Heading)
+        .build();
+    header.append(&label);
+    header
+}
+
 /// The list of rows of `popover`.
 /// The widest a menu's rows grow to fit their text, in pixels; a longer
 /// row ends in an ellipsis.
@@ -462,14 +532,23 @@ fn item_list(popover: &MenuPopover) -> gtk::ListBox {
         .accessible_role(gtk::AccessibleRole::Menu)
         .build();
     // A divider is the header of the row after it, so the keyboard never
-    // lands on it. GTK clears the headers of a list without a header
-    // function, so rows only carry a class.
-    list.set_header_func(|row, _| {
-        let divider = row
-            .has_css_class(AFTER_DIVIDER)
-            .then(|| gtk::Separator::new(gtk::Orientation::Horizontal));
-        row.set_header(divider.as_ref());
-    });
+    // lands on it, and so is a section's heading. GTK clears the headers
+    // of a list without a header function, so rows only carry a class.
+    list.set_header_func(glib::clone!(
+        #[weak]
+        popover,
+        move |row, _| {
+            let header: Option<gtk::Widget> = if row.has_css_class(STARTS_SECTION) {
+                popover
+                    .section_heading(row.index())
+                    .map(|heading| section_heading(&heading, row.index() > 0).upcast())
+            } else {
+                row.has_css_class(AFTER_DIVIDER)
+                    .then(|| gtk::Separator::new(gtk::Orientation::Horizontal).upcast())
+            };
+            row.set_header(header.as_ref());
+        }
+    ));
     list.connect_row_activated(glib::clone!(
         #[weak]
         popover,
@@ -960,12 +1039,67 @@ impl MenuPopover {
         adjustment.set_value((adjustment.value() + delta).clamp(adjustment.lower(), last));
     }
 
-    /// Draws the menu in `style` and names it for screen readers.
+    /// Draws the menu in `style` and names it for screen readers, by its
+    /// heading where it has one.
     fn set_style(&self, style: MenuStyle) {
         let previous = self.imp().style.replace(style);
         self.remove_css_class(previous.css_class());
         self.add_css_class(style.css_class());
-        self.update_property(&[gtk::accessible::Property::Label(style.accessible_name())]);
+        let heading_name = self.imp().heading_name.borrow().clone();
+        let name = heading_name.as_deref().unwrap_or(style.accessible_name());
+        self.update_property(&[gtk::accessible::Property::Label(name)]);
+    }
+
+    /// Shows `heading` above the rows, as the share window names what it
+    /// shares: `art` beside `title`, the menu named `name` for screen
+    /// readers; `None` hides it and names the menu by its style again.
+    pub(super) fn set_heading(&self, heading: Option<MenuHeading>) {
+        let Some(box_) = self.imp().heading.get() else {
+            return;
+        };
+        while let Some(child) = box_.first_child() {
+            box_.remove(&child);
+        }
+        box_.set_visible(heading.is_some());
+        let name = heading.as_ref().map(|heading| heading.name.clone());
+        if let Some(heading) = heading {
+            let art = icons::ArtImage::new(heading.art, HEADING_ART);
+            art.set_valign(gtk::Align::Center);
+            box_.append(&art);
+            let title = gtk::Label::builder()
+                .label(&heading.title)
+                .xalign(0.0)
+                .hexpand(true)
+                .ellipsize(gtk::pango::EllipsizeMode::Middle)
+                .max_width_chars(HEADING_CHARS)
+                .css_classes(["menu-heading-title"])
+                .build();
+            box_.append(&title);
+        }
+        self.imp().heading_name.replace(name);
+        self.set_style(self.imp().style.get());
+    }
+
+    /// The title of the heading shown above the rows, for tests.
+    #[cfg(test)]
+    pub(crate) fn heading_title(&self) -> Option<String> {
+        let box_ = self.imp().heading.get()?;
+        if !box_.is_visible() {
+            return None;
+        }
+        super::widget_tree::children(box_)
+            .find_map(|child| child.downcast::<gtk::Label>().ok())
+            .map(|label| label.label().to_string())
+    }
+
+    /// The heading of the section that the row at `index` starts.
+    fn section_heading(&self, index: i32) -> Option<String> {
+        self.imp()
+            .section_headings
+            .borrow()
+            .iter()
+            .find(|(row, _)| *row == index)
+            .map(|(_, heading)| heading.clone())
     }
 
     /// Calls `on_middle_click` with the index of a row middle-clicked and
@@ -1082,6 +1216,7 @@ impl MenuPopover {
         self.close_submenu();
         self.stop_filling_rows();
         self.redraw_strip();
+        self.imp().section_headings.borrow_mut().clear();
         self.list().remove_all();
         let mut after_divider = false;
         let entries = self.imp().entries.borrow().clone();
@@ -1154,13 +1289,28 @@ impl MenuPopover {
         glyphs: GlyphColumn,
     ) {
         let list = self.list();
-        for (item, after_divider, look) in rows {
+        // The index of the first row appended, so a section's heading
+        // is recorded before its row joins the list, which asks for its
+        // header as it does.
+        let first = super::widget_tree::children(list)
+            .filter_map(|child| child.downcast::<gtk::ListBoxRow>().ok())
+            .count();
+        for (offset, (item, after_divider, look)) in rows.enumerate() {
             let can_choose = self.can_choose(&item);
             let row = item_row(&item, self.check_mark(&item), marks, glyphs, look);
             row.set_sensitive(can_choose);
             describe_unavailable_row(self, &row, &item, can_choose);
             if after_divider {
                 row.add_css_class(AFTER_DIVIDER);
+            }
+            if let Some(heading) = &item.section {
+                if let Ok(index) = i32::try_from(first + offset) {
+                    self.imp()
+                        .section_headings
+                        .borrow_mut()
+                        .push((index, heading.clone()));
+                }
+                row.add_css_class(STARTS_SECTION);
             }
             list.append(&row);
         }
@@ -1317,9 +1467,30 @@ impl MenuPopover {
         button.connect_clicked(glib::clone!(
             #[weak(rename_to = popover)]
             self,
-            move |_| popover.choose(&item)
+            move |_| {
+                // Share opens its window where the menu was, as it opens
+                // from the command bar's button (CMD-037).
+                if item.action == MenuAction::Window(super::window_action::WindowAction::Share) {
+                    popover.remember_as_share_anchor();
+                }
+                popover.choose(&item);
+            }
         ));
         button
+    }
+
+    /// Notes the place this menu points at, in the widget it opens from,
+    /// as where the share window opens.
+    fn remember_as_share_anchor(&self) {
+        let first = self.root_menu();
+        let (Some(owner), Some(window)) = (
+            first.parent(),
+            first.root().and_downcast::<crate::window::BrowserWindow>(),
+        ) else {
+            return;
+        };
+        let (pointed, area) = first.pointing_to();
+        window.remember_share_anchor(&owner, pointed.then_some(area));
     }
 
     /// True when `item` can be chosen now: it is not disabled in this menu
@@ -2254,7 +2425,7 @@ fn item_tooltip(item: &MenuItem) -> String {
 /// menu gave, or its action's in the window of `menu`.
 fn disabled_reason(menu: &MenuPopover, item: &MenuItem) -> Option<String> {
     if item.availability == ItemAvailability::Disabled {
-        if let Some(reason) = item.disabled_reason {
+        if let Some(reason) = item.disabled_reason.as_deref() {
             return Some(reason.to_owned());
         }
     }

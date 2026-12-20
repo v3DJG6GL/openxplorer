@@ -19,6 +19,7 @@ use crate::icons::Icon;
 use crate::integration::{ApplicationChoice, EditorShortcut};
 use crate::window::cache_folder::cache_item;
 use crate::window::menu_popover::{ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
+use crate::window::share_window::{phone_item, share_targets, ShareTarget};
 use crate::window::window_action::WindowAction;
 
 /// What the right-clicked item is, as far as its menu cares.
@@ -542,9 +543,9 @@ pub(super) fn open_with_submenu(facts: &ItemFacts) -> MenuEntry {
     for_one_item(open_with, facts, true).into()
 }
 
-/// Share, the desktop's email share (CMD-037): offered where the desktop
-/// can share and on files only, as Windows offers it for what it can
-/// share. Its action decides when it is enabled.
+/// Share, which opens the share window (CMD-037): offered where the
+/// window can share and on files only, as Windows offers it for what it
+/// can share. Its action decides when it is enabled.
 pub(super) fn share_item(facts: &ItemFacts) -> Option<MenuItem> {
     // Not for a selection with a folder in it, as Windows 11's strip then
     // has no Share.
@@ -560,34 +561,17 @@ pub(super) fn share_item(facts: &ItemFacts) -> Option<MenuItem> {
 /// "Share with", Windows 11's submenu of the ways to share a file: here
 /// the computer's own, Bluetooth device, Mail recipient and the phones
 /// paired with KDE Connect or GSConnect, where it has them; none on a
-/// folder or where the computer has none of them.
+/// folder or where the computer has none of them. It is built from the
+/// share window's list ([`share_targets`]), but lists Mail recipient only
+/// where the desktop's Email portal can attach files, and the phones only
+/// while the app's own commands are shown; the window keeps both.
 pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
     // None for a folder or a selection with one, as Windows 11 lists it.
     if facts.shape == ItemShape::Folder || facts.send_to.has_folder {
         return None;
     }
-    let mut entries: Vec<MenuEntry> = Vec::new();
-    if facts.send_to.bluetooth {
-        entries.push(
-            item(
-                ox_core::i18n::gettext_static("Bluetooth device"),
-                Icon::Bluetooth,
-                WindowAction::SendToBluetooth,
-            )
-            .into(),
-        );
-    }
-    if facts.send_to.mail {
-        entries.push(
-            item(
-                ox_core::i18n::gettext_static("Mail recipient"),
-                Icon::MailColor20,
-                WindowAction::Share,
-            )
-            .into(),
-        );
-    }
-    entries.extend(facts.send_to.phones.iter().map(|phone| phone_item(phone).into()));
+    let targets = share_targets(facts.send_to.bluetooth, facts.send_to.mail, &facts.send_to.phones);
+    let entries: Vec<MenuEntry> = targets.iter().map(|target| target.menu_item().into()).collect();
     if entries.is_empty() {
         return None;
     }
@@ -863,12 +847,7 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
     let targets = &facts.send_to;
     let mut entries: Vec<MenuEntry> = Vec::new();
     if targets.bluetooth {
-        let bluetooth = item(
-            ox_core::i18n::gettext_static("Bluetooth device"),
-            Icon::Bluetooth,
-            WindowAction::SendToBluetooth,
-        )
-        .disabled_because(
+        let bluetooth = ShareTarget::Bluetooth.menu_item().disabled_because(
             targets.has_folder,
             ox_core::i18n::gettext_static(BLUETOOTH_FILES_ONLY),
         );
@@ -916,14 +895,7 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
         );
     }
     if targets.mail {
-        entries.push(
-            item(
-                ox_core::i18n::gettext_static("Mail recipient"),
-                Icon::MailColor20,
-                WindowAction::Share,
-            )
-            .into(),
-        );
+        entries.push(ShareTarget::Email.menu_item().into());
     }
     for phone in &targets.phones {
         let phone = phone_item(phone).disabled_because(
@@ -948,16 +920,6 @@ pub(super) fn send_to_item(facts: &ItemFacts) -> MenuEntry {
         entries,
     )
     .into()
-}
-
-/// Send to ▸ `phone`, named as KDE Connect or GSConnect names it.
-fn phone_item(phone: &SendToPhone) -> MenuItem {
-    MenuItem::with_text_target(
-        &phone.label,
-        Icon::Phone,
-        WindowAction::SendToPhone,
-        &phone.target,
-    )
 }
 
 /// `item`, a destination Send to copies to, disabled with the reason
@@ -2156,7 +2118,7 @@ mod tests {
                 (WindowAction::CompressToZip.into(), None),
                 (WindowAction::SendToDesktop.into(), None),
                 (WindowAction::SendTo.into(), text("file:///home/demo/Documents")),
-                (WindowAction::Share.into(), None),
+                (WindowAction::ShareByEmail.into(), None),
                 (
                     WindowAction::SendToPhone.into(),
                     text("kdeconnect:/modules/kdeconnect/devices/a1b2c3"),
@@ -2230,23 +2192,29 @@ mod tests {
             send_to: everything(),
             ..file()
         };
-        let reasons = |facts: &ItemFacts| -> Vec<(String, Option<&'static str>)> {
+        let reasons = |facts: &ItemFacts| -> Vec<(String, Option<String>)> {
             items_of(&send_to_of(facts).submenu)
                 .filter(|item| item.availability == ItemAvailability::Disabled)
-                .map(|item| (item.label.clone(), item.disabled_reason))
+                .map(|item| (item.label.clone(), item.disabled_reason.clone().map(String::from)))
                 .collect()
         };
 
         assert_eq!(
             reasons(&with_folder),
             [
-                ("Bluetooth device".to_owned(), Some(BLUETOOTH_FILES_ONLY)),
-                ("Pixel 8".to_owned(), Some(PHONE_FILES_ONLY)),
+                (
+                    "Bluetooth device".to_owned(),
+                    Some(BLUETOOTH_FILES_ONLY.to_owned())
+                ),
+                ("Pixel 8".to_owned(), Some(PHONE_FILES_ONLY.to_owned())),
             ]
         );
         assert_eq!(
             reasons(&in_version),
-            [("Desktop (create shortcut)".to_owned(), Some(READ_ONLY_VERSION)),]
+            [(
+                "Desktop (create shortcut)".to_owned(),
+                Some(READ_ONLY_VERSION.to_owned())
+            ),]
         );
     }
 
@@ -2267,12 +2235,12 @@ mod tests {
             },
             ..file()
         };
-        let reasons: Vec<(String, Option<&'static str>)> = items_of(&send_to_of(&facts).submenu)
+        let reasons: Vec<(String, Option<String>)> = items_of(&send_to_of(&facts).submenu)
             .filter(|item| item.availability == ItemAvailability::Disabled)
-            .map(|item| (item.label.clone(), item.disabled_reason))
+            .map(|item| (item.label.clone(), item.disabled_reason.clone().map(String::from)))
             .collect();
 
-        let disabled = |label: &str| (label.to_owned(), Some(wait));
+        let disabled = |label: &str| (label.to_owned(), Some(wait.to_owned()));
         assert_eq!(
             reasons,
             [
@@ -2767,7 +2735,7 @@ mod tests {
             ..folder()
         };
 
-        let reasons = |facts: &ItemFacts| -> Vec<(String, Option<&'static str>)> {
+        let reasons = |facts: &ItemFacts| -> Vec<(String, Option<std::borrow::Cow<'static, str>>)> {
             let menu = item_menu(facts, MenuStyle::Classic);
             let items = menu.entries.into_iter().filter_map(|entry| match entry {
                 MenuEntry::Item(item) if item.availability == ItemAvailability::Disabled => Some(item),
@@ -2782,10 +2750,10 @@ mod tests {
         };
         assert_eq!(editor.application_icon.as_deref(), Some("com.visualstudio.code"));
         for (label, reason) in reasons(&in_version) {
-            assert_eq!(reason, Some(READ_ONLY_VERSION), "{label}");
+            assert_eq!(reason.as_deref(), Some(READ_ONLY_VERSION), "{label}");
         }
         for (label, reason) in reasons(&several) {
-            assert_eq!(reason, Some(ONE_ITEM_AT_A_TIME), "{label}");
+            assert_eq!(reason.as_deref(), Some(ONE_ITEM_AT_A_TIME), "{label}");
         }
     }
 

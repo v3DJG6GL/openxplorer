@@ -1,26 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Share: the command bar button that Windows 11 has between Rename and
-//! Delete (CMD-037), and the Share button of the details pane (PROP-009). It emails the selected files through the desktop's
-//! Email portal ([`ox_core::integration::compose_email`]), which opens the
-//! user's own email app with the files attached; nothing is sent until the
-//! user sends the message there.
+//! Delete (CMD-037), the Share button of the details pane (PROP-009) and
+//! the compact menu's strip. Each opens the share window
+//! ([`super::share_window`]), which lists the ways this computer has to
+//! share the selected files; its Email (and Mail recipient in Send to and
+//! Share with) emails them through the desktop's Email portal
+//! ([`ox_core::integration::compose_email`]), which opens the user's own
+//! email app with the files attached; nothing is sent until the user
+//! sends the message there.
 //!
-//! The button shows only where the desktop can share: the window asks the
-//! portal for its Email interface when it opens (version 2 or later, which
-//! takes attachments), and keeps the button
-//! hidden, not disabled, when no portal backend of the desktop implements
-//! it (as on a desktop without KDE's or GTK's portal). An Open or Save
-//! dialog never shows it. Like Windows' Share it is offered only for what
-//! it can attach: files, on this computer or on a share, Recent rows (by
-//! the file they stand for) and recycled files (by their file in the
-//! trash folder, as Windows 11 offers Share for a recycled file). A
-//! folder, an item inside a ZIP, and a Recent row or recycled item that
-//! names no file, disable it.
+//! The window asks the portal for its Email interface when it opens
+//! (version 2 or later, which takes attachments). Share shows also where
+//! no portal backend of the desktop implements it (as on a desktop
+//! without KDE's or GTK's portal), as in Windows: Email then says why.
+//! An Open or Save dialog never shows it. Like Windows' Share it is
+//! offered only for what it can share: files, on this computer or on a
+//! share, Recent rows (by the file they stand for) and recycled files (by
+//! their file in the trash folder, as Windows 11 offers Share for a
+//! recycled file). A folder, an item inside a ZIP, and a Recent row or
+//! recycled item that names no file, disable it.
 //! Following the selection reads only addresses, never the disk: a share
 //! that is not mounted, or a Recent file that is gone, is found when
-//! Share opens the files on a worker thread, and says so. One email
-//! takes at most
-//! [`MAX_ATTACHMENTS`] files; more are refused with the reason.
+//! Email opens the files on a worker thread, and says so. One email
+//! takes at most [`MAX_ATTACHMENTS`] files; the share window grays Email
+//! out with the reason for more.
 //!
 //! Before, the button with the share glyph copied the path ("Copy path
 //! (does not change sharing permissions)"); Copy as path stays in the
@@ -71,6 +74,9 @@ pub(super) struct ShareState {
     /// The portal's bus name when it can set the desktop background, as
     /// the latest check found.
     wallpaper: RefCell<Option<String>>,
+    /// Where the button that ran Share is, so the share window opens
+    /// from it; taken when the window opens.
+    pub(super) anchor: RefCell<Option<super::share_window::ShareAnchor>>,
 }
 
 /// Whether the item at `uri` of kind `kind` can be attached to an email:
@@ -218,6 +224,7 @@ impl BrowserWindow {
         self.command_bar().offer_share(offered);
         let enabled = offered && self.selected_sources().is_some();
         self.set_action_enabled(WindowAction::Share, enabled);
+        self.set_action_enabled(WindowAction::ShareByEmail, enabled);
         // The pane shows Share only for what it can share.
         self.details_pane().offer_share(enabled);
     }
@@ -227,9 +234,10 @@ impl BrowserWindow {
         !self.is_picking()
     }
 
-    /// The addresses of the files Share attaches for the selection
-    /// ([`attachment_sources`]): Recent rows by the file they stand for.
-    fn selected_sources(&self) -> Option<Vec<String>> {
+    /// The addresses of the files Share shares for the selection
+    /// ([`attachment_sources`]): Recent rows by the file they stand for,
+    /// recycled files by their file in the trash folder.
+    pub(super) fn selected_sources(&self) -> Option<Vec<String>> {
         // A row selected on Home stands for its file (HOME-036).
         if let Some(uri) = self.selected_home_file() {
             return attachment_sources(std::iter::once((uri.as_str(), None, EntryKind::File)));
@@ -249,9 +257,41 @@ impl BrowserWindow {
         }))
     }
 
-    /// Opens a new email in the desktop's email app with the selected
-    /// files attached; a failure shows in the toast.
+    /// Share: opens the share window for the selected files, from the
+    /// button that ran it, or over the file list from a menu or the
+    /// keyboard. A button tells where it is as it is clicked
+    /// ([`Self::remember_share_anchor`]), which GTK may do after it ran
+    /// the action, so the window opens once the click is over; the
+    /// anchor is taken then, also when nothing opens, and one noted too
+    /// long ago, by a click whose action did not run, is ignored.
     pub(super) fn share(&self) {
+        let window = self.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(window) = window.upgrade() {
+                let anchor = window
+                    .imp()
+                    .share
+                    .anchor
+                    .take()
+                    .filter(super::share_window::ShareAnchor::is_fresh);
+                window.open_share_window(anchor);
+            }
+        });
+    }
+
+    /// Notes that `widget` ran Share, at `area` of it (all of it when
+    /// `None`), so the share window opens from there.
+    pub(super) fn remember_share_anchor(&self, widget: &gtk::Widget, area: Option<gtk::gdk::Rectangle>) {
+        self.imp()
+            .share
+            .anchor
+            .replace(Some(super::share_window::ShareAnchor::new(widget, area)));
+    }
+
+    /// Opens a new email in the desktop's email app with the selected
+    /// files attached: the share window's Email, and Mail recipient. A
+    /// failure is a message to read.
+    pub(super) fn email_selection(&self) {
         let Some(sources) = self.selected_sources() else {
             return;
         };

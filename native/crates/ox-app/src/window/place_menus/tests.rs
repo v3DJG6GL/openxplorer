@@ -281,7 +281,7 @@ fn a_phone_cannot_be_copied_and_a_drive_can() {
     let phone_copy = copy(&phone);
     assert_eq!(phone_copy.availability, ItemAvailability::Disabled);
     assert_eq!(
-        phone_copy.disabled_reason,
+        phone_copy.disabled_reason.as_deref(),
         Some("A phone or camera cannot be copied. Open it and select what to copy.")
     );
     assert_ne!(copy(&drive).availability, ItemAvailability::Disabled);
