@@ -101,6 +101,22 @@ pub(super) fn pixel_rows(texture: &gdk::Texture) -> Vec<Vec<Pixel>> {
     rows.map(|row| row.as_chunks::<4>().0.to_vec()).collect()
 }
 
+/// The pixels a column title draws, row by row, as the header draws it
+/// in place, so they are the title's own, unscaled; `None` when it draws
+/// nothing.
+pub(super) fn title_pixels(title: &gtk::Widget) -> Option<Vec<Vec<Pixel>>> {
+    let renderer = title
+        .native()
+        .and_then(|native| native.renderer())
+        .expect("the title is on a drawn window");
+    let header = title.parent().expect("a title is in the header");
+    let place = title.compute_bounds(&header).expect("the title is laid out");
+    let snapshot = gtk::Snapshot::new();
+    header.snapshot_child(title, &snapshot);
+    let node = snapshot.to_node()?;
+    Some(pixel_rows(&renderer.render_texture(&node, Some(&place))))
+}
+
 /// The colour `image` paints its icon in: the average of its inked
 /// pixels.
 pub(super) fn painted_ink(image: &gtk::Image) -> gdk::RGBA {

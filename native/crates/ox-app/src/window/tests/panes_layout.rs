@@ -6,7 +6,7 @@ use gtk::prelude::*;
 use ox_core::settings::{PreferencesUpdate, Settings};
 
 use super::geometry::{bounds, laid_out, laid_out_with_details_pane, Bounds};
-use super::icons::{pixel_rows, Pixel};
+use super::icons::{title_pixels, Pixel};
 use crate::folder_view::column_widths;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{
@@ -97,18 +97,7 @@ struct Ink {
 /// `columns.0` up to `columns.1`, measured against its top-left pixel;
 /// `None` where it paints nothing there.
 fn ink_in(title: &gtk::Widget, columns: (i32, i32), limit: i32) -> Option<Ink> {
-    let renderer = title
-        .native()
-        .and_then(|native| native.renderer())
-        .expect("the title is on a drawn window");
-    // Drawn in place by the header, so its pixels are the title's own,
-    // unscaled.
-    let header = title.parent().expect("a title is in the header");
-    let place = title.compute_bounds(&header).expect("the title is laid out");
-    let snapshot = gtk::Snapshot::new();
-    header.snapshot_child(title, &snapshot);
-    let node = snapshot.to_node()?;
-    let rows = pixel_rows(&renderer.render_texture(&node, Some(&place)));
+    let rows = title_pixels(title)?;
     let corner = rows[1][1];
     let differs = |pixel: &Pixel| {
         pixel

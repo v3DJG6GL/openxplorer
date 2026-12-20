@@ -553,9 +553,7 @@ impl DetailsView {
                 let arrows = column_view.has_css_class(crate::folder_view::tree::ARROWS_CLASS);
                 if view.imp().arrows_shown.replace(arrows) != arrows {
                     // Name's title pads for the arrows once laid out again.
-                    view.forget_measured_widths();
-                    view.imp().measure_after_layout.set(true);
-                    view.queue_allocate();
+                    view.measure_again();
                 }
             }
         ));

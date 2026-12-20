@@ -27,13 +27,15 @@
 //! above the header, and takes a second press on a divider before GTK
 //! sees it: neither GTK's double-click nor a title's sort click gets it.
 
+use std::rc::Rc;
+
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::{shown_cell_text, DetailsView};
+use crate::folder_view::cells::CellOwners;
 use crate::folder_view::column_widths;
 use crate::folder_view::item::FileItem;
-use crate::folder_view::shown_name::{shown_name, shows_whole, Extensions};
 use crate::folder_view::sorting::SortColumn;
 
 /// The most items a column is measured against (`fitColumn`): by a fit,
@@ -534,32 +536,36 @@ impl DetailsView {
             return Vec::new();
         };
         let shown = model.n_items().min(FIT_ITEM_LIMIT);
-        let measure = CellMeasure {
-            // The cells draw equal-width figures, which the column view's
-            // own font may not.
-            layout: self.cell_text_layout(None),
-            dates: self.date_style(),
-            counts_items: self.counts_items(),
-            extensions: self.extensions(),
-            #[expect(clippy::cast_possible_truncation, reason = "a few dozen pixels")]
-            name_extras: self.name_cell_extras().ceil() as i32,
-        };
+        let measure = self.cell_measure();
         (0..shown)
             .filter_map(|position| model.item(position).and_downcast::<FileItem>())
             .map(|item| Self::content_width(column, &item, &measure))
             .collect()
     }
 
+    /// What measuring the cells' content needs, once for any number of
+    /// items.
+    pub(super) fn cell_measure(&self) -> CellMeasure {
+        CellMeasure {
+            // The cells draw equal-width figures, which the column view's
+            // own font may not.
+            layout: self.cell_text_layout(None),
+            dates: self.date_style(),
+            owners: Rc::clone(&self.cells().owners),
+            #[expect(clippy::cast_possible_truncation, reason = "a few dozen pixels")]
+            name_extras: self.name_cell_extras().ceil() as i32,
+        }
+    }
+
     /// How wide `column`'s content is for `item`: its text as the cells
     /// draw it, in Name the name shown, without the extension of a known
     /// type while extensions are hidden, and the item check box and the
     /// folder arrows' room before the icon.
-    fn content_width(column: SortColumn, item: &FileItem, measure: &CellMeasure) -> i32 {
+    pub(super) fn content_width(column: SortColumn, item: &FileItem, measure: &CellMeasure) -> i32 {
         let text = if column == SortColumn::Name {
-            let entry = item.entry();
-            shown_name(&entry.name, shows_whole(entry), measure.extensions).to_owned()
+            measure.owners.shown_name(item)
         } else {
-            shown_cell_text(column, item, measure.dates, measure.counts_items)
+            shown_cell_text(column, item, measure.dates, measure.owners.counts_items())
         };
         measure.layout.set_text(&text);
         let text = measure.layout.pixel_size().0;
@@ -572,15 +578,14 @@ impl DetailsView {
 
 /// What measuring a column's content needs once, whichever item it
 /// measures.
-struct CellMeasure {
+pub(super) struct CellMeasure {
     /// A layout in the cells' font and figures.
     layout: gtk::pango::Layout,
     /// How dates are written.
     dates: ox_core::format::DateStyle,
-    /// Whether folders' Size says how many items they hold.
-    counts_items: bool,
-    /// Whether Name shows the extensions of known types.
-    extensions: Extensions,
+    /// The cells' owners: the name Name shows, and whether folders' Size
+    /// says how many items they hold.
+    owners: Rc<CellOwners>,
     /// The room Name's cells keep before the icon.
     name_extras: i32,
 }
@@ -935,19 +940,6 @@ mod tests {
         );
     }
 
-    /// The pixels "9,999,999 KB", a Size of 9.5 GB, takes as the cells
-    /// draw it: in the list's own font, which a larger desktop font or
-    /// text size widens, with equal-width figures (`"tnum" 1` in
-    /// folder-views.css).
-    fn size_text_width(view: &DetailsView) -> i32 {
-        let text = ox_core::format::column_size_text(Some(9_999_999 * 1024));
-        let figures = gtk::pango::AttrList::new();
-        figures.insert(gtk::pango::AttrFontFeatures::new("tnum 1"));
-        let layout = view.column_view().create_pango_layout(Some(&text));
-        layout.set_attributes(Some(&figures));
-        layout.pixel_size().0
-    }
-
     /// The room a Size cell's text has in a Size column `fixed` pixels
     /// wide: its padding (folder-views.css) is 12 pixels at the start and
     /// 12 at the end, only 4 as the last column, the list's own 14 drawn
@@ -978,7 +970,7 @@ mod tests {
         window.present();
         wait_until("the list to be shown", || view.column_view().is_mapped());
         let size = view.column(SortColumn::Size).expect("a Size column");
-        let text = size_text_width(&view);
+        let text = view.size_that_fits_width();
         let fits = |what: &str| {
             assert!(
                 text <= size_text_room(size.fixed_width()),
@@ -1075,7 +1067,7 @@ mod tests {
         );
         let text = ox_core::format::column_size_text(Some(9_999_999 * 1024));
         let plain = view.column_view().create_pango_layout(Some(&text)).pixel_size().0;
-        let figures = size_text_width(&view);
+        let figures = view.size_that_fits_width();
         eprintln!("Adwaita Sans: {plain} pixels in its own figures, {figures} in equal-width ones");
 
         let size = view.column(SortColumn::Size).expect("a Size column");

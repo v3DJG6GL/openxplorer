@@ -12,12 +12,12 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 
-use super::column_edge_double_click::double_click_after;
-use super::icons::{pixel_rows, Pixel};
+use super::column_edge_double_click::{divider_point, double_click_after, drag_from, title};
+use super::icons::{title_pixels, Pixel};
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::test_support::pointer::{screen_point, Pointer};
 
 /// Where the pointer first looks for the window.
 const PROBE: (i32, i32) = (8, 8);
@@ -36,15 +36,6 @@ fn window_with_pane(fixture: &Fixture) -> (TestWindow, DetailsView) {
 fn settle(test: &TestWindow) {
     wait_for(Duration::from_millis(400));
     wait_for_frames(&test.window, 3);
-}
-
-/// The title of `column`.
-fn title(details: &DetailsView, column: SortColumn) -> gtk::Widget {
-    details
-        .titles_by_column()
-        .title(column)
-        .cloned()
-        .expect("a title for every column")
 }
 
 /// The last shown column.
@@ -68,16 +59,7 @@ fn differ(one: Pixel, other: Pixel) -> bool {
 /// the pixels 3 to its left down the title's middle half, counted from
 /// the title's left; `None` when none does.
 fn divider_in(title: &gtk::Widget) -> Option<usize> {
-    let renderer = title
-        .native()
-        .and_then(|native| native.renderer())
-        .expect("the title is on a drawn window");
-    let header = title.parent().expect("a title is in the header");
-    let place = title.compute_bounds(&header).expect("the title is laid out");
-    let snapshot = gtk::Snapshot::new();
-    header.snapshot_child(title, &snapshot);
-    let node = snapshot.to_node().expect("the title draws something");
-    let rows = pixel_rows(&renderer.render_texture(&node, Some(&place)));
+    let rows = title_pixels(title).expect("the title draws something");
     let width = rows.first().map_or(0, Vec::len);
     let middle = &rows[rows.len() / 4..rows.len() * 3 / 4];
     (width.saturating_sub(16)..width)
@@ -150,12 +132,7 @@ fn the_last_titles_divider_shows_at_its_end_wherever_the_pointer_is() {
 /// Presses the primary button at `at` on the screen, drags 40 pixels to
 /// the right with the real pointer and lets go.
 fn drag_right(test: &TestWindow, pointer: &mut Pointer, at: (i32, i32)) {
-    pointer.move_to(at.0, at.1);
-    wait_for(Duration::from_millis(300));
-    pointer.press(Button::Primary);
-    pointer.move_to(at.0 + 20, at.1);
-    pointer.move_to(at.0 + 40, at.1);
-    pointer.release(Button::Primary);
+    drag_from(pointer, at, 40);
     settle(test);
 }
 
@@ -310,16 +287,7 @@ fn the_last_columns_edge_and_the_panes_edge_keep_their_own_pixels() {
 /// Drags `column`'s divider, 2 pixels inside its title's end, where the
 /// last column's is, 40 pixels to the right.
 fn drag_divider(test: &TestWindow, pointer: &mut Pointer, details: &DetailsView, column: SortColumn) {
-    let header = details.header().expect("column titles");
-    let bounds = title(details, column)
-        .compute_bounds(&header)
-        .expect("the title is laid out");
-    let at = on_screen(
-        pointer,
-        &header,
-        f64::from(bounds.x() + bounds.width()) - 2.0,
-        f64::from(bounds.y() + bounds.height() / 2.0),
-    );
+    let at = divider_point(pointer, details, column, -2.0);
     drag_right(test, pointer, at);
 }
 

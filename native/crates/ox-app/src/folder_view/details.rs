@@ -964,11 +964,6 @@ impl DetailsView {
         }
     }
 
-    /// Whether Name shows the extensions of known types.
-    pub(crate) fn extensions(&self) -> crate::folder_view::shown_name::Extensions {
-        self.cells().owners.extensions()
-    }
-
     /// Whether folders in the Size column say how many items they hold.
     pub(crate) fn counts_items(&self) -> bool {
         self.cells().owners.counts_items()
@@ -1356,8 +1351,11 @@ impl DetailsView {
     /// Room for the widest size among the first items shown and the rows
     /// bound now, as a fit measures it, as a GTK fixed width.
     fn measured_size_floor(&self) -> i32 {
-        #[expect(clippy::cast_possible_truncation, reason = "a text's width in pixels")]
-        let widest = self.widest_content(SortColumn::Size).ceil() as i32;
+        let widest = self
+            .content_widths(SortColumn::Size)
+            .into_iter()
+            .max()
+            .unwrap_or(0);
         self.size_width_for(widest).max(self.bound_sizes_width())
     }
 
@@ -1403,6 +1401,12 @@ impl DetailsView {
         column_widths::measured_size_width_at(text_width, self.size_is_last())
     }
 
+    /// The GTK fixed width that shows `text` whole in Size where it is
+    /// shown now, measured as the cells draw it ([`Self::size_width_for`]).
+    pub(crate) fn size_width_for_text(&self, text: &str) -> i32 {
+        self.size_width_for(self.cell_text_layout(Some(text)).pixel_size().0)
+    }
+
     /// Whether Size widens by itself for a wider size it shows: only while
     /// the folder follows Fit window or Fit contents, whose sizes were
     /// measured. Fixed, as Windows, and widths the user gave a folder cut
@@ -1427,7 +1431,7 @@ impl DetailsView {
         let Some(floor) = self.imp().size_floor.get() else {
             return;
         };
-        let needed = self.size_width_for(self.cell_text_layout(Some(text)).pixel_size().0);
+        let needed = self.size_width_for_text(text);
         if needed <= floor {
             return;
         }
@@ -1472,15 +1476,11 @@ impl DetailsView {
             .values()
             .filter_map(glib::WeakRef::upgrade)
             .collect();
-        let layout = self.cell_text_layout(None);
-        let (dates, counts) = (self.date_style(), self.counts_items());
+        let measure = self.cell_measure();
         let widest = rows
             .iter()
             .filter_map(|row| row.item().and_downcast::<FileItem>())
-            .map(|item| {
-                layout.set_text(&shown_cell_text(SortColumn::Size, &item, dates, counts));
-                layout.pixel_size().0
-            })
+            .map(|item| Self::content_width(SortColumn::Size, &item, &measure))
             .max()
             .unwrap_or_default();
         self.size_width_for(widest)

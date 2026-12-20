@@ -53,7 +53,7 @@ fn fixture() -> Fixture {
 }
 
 /// The title of `column`.
-fn title(details: &DetailsView, column: SortColumn) -> gtk::Widget {
+pub(super) fn title(details: &DetailsView, column: SortColumn) -> gtk::Widget {
     details
         .titles_by_column()
         .title(column)
@@ -61,9 +61,14 @@ fn title(details: &DetailsView, column: SortColumn) -> gtk::Widget {
         .expect("every column has a title")
 }
 
-/// Double-clicks the primary button `dx` pixels after the end of
-/// `column`'s title, halfway down it, apart from any earlier click.
-pub(super) fn double_click_after(pointer: &mut Pointer, details: &DetailsView, column: SortColumn, dx: f64) {
+/// The point on the screen `dx` pixels after the end of `column`'s
+/// title, halfway down it.
+pub(super) fn divider_point(
+    pointer: &mut Pointer,
+    details: &DetailsView,
+    column: SortColumn,
+    dx: f64,
+) -> (i32, i32) {
     let header = details.header().expect("column titles");
     let bounds = title(details, column)
         .compute_bounds(&header)
@@ -72,12 +77,31 @@ pub(super) fn double_click_after(pointer: &mut Pointer, details: &DetailsView, c
         f64::from(bounds.x() + bounds.width()) + dx,
         f64::from(bounds.y() + bounds.height() / 2.0),
     );
-    let on_screen = screen_point(pointer, &header, at, PROBE);
+    screen_point(pointer, &header, at, PROBE)
+}
+
+/// Double-clicks the primary button `dx` pixels after the end of
+/// `column`'s title, halfway down it, apart from any earlier click.
+pub(super) fn double_click_after(pointer: &mut Pointer, details: &DetailsView, column: SortColumn, dx: f64) {
+    let on_screen = divider_point(pointer, details, column, dx);
     wait_for(APART);
     pointer.move_to(on_screen.0, on_screen.1);
     pointer.double_tap(Button::Primary);
     // Long enough for GTK to have finished with both clicks.
     wait_for(Duration::from_millis(300));
+}
+
+/// Presses the primary button at `at` on the screen, apart from any
+/// earlier click, drags `dx` pixels to the right with the real pointer and
+/// lets go.
+pub(super) fn drag_from(pointer: &mut Pointer, at: (i32, i32), dx: i32) {
+    wait_for(APART);
+    pointer.move_to(at.0, at.1);
+    wait_for(Duration::from_millis(300));
+    pointer.press(Button::Primary);
+    pointer.move_to(at.0 + dx / 2, at.1);
+    pointer.move_to(at.0 + dx, at.1);
+    pointer.release(Button::Primary);
 }
 
 /// Each shown date cell's text, with whether it is cut short: wider than
