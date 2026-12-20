@@ -91,6 +91,12 @@ impl TooltipsOff {
     }
 }
 
+/// Lets tooltips back in every window of the app once a drag ended,
+/// also when the window it started in has closed.
+pub(super) fn end_drag_quiet_everywhere() {
+    set_drag_tooltips_off_everywhere(false);
+}
+
 /// Turns tooltips off in every window of the app for a drag (`during`),
 /// or lets them back.
 fn set_drag_tooltips_off_everywhere(during: bool) {
@@ -331,13 +337,10 @@ impl BrowserWindow {
     }
 
     /// Turns tooltips off in every window of the app while a drag of this
-    /// window's items lasts, once GTK has started it (`during`), as the
-    /// drag can pass over any of them; or lets them back once it ended.
-    pub(super) fn quiet_tooltips_for_drag(&self, during: bool) {
-        if !during {
-            set_drag_tooltips_off_everywhere(false);
-            return;
-        }
+    /// window's items lasts, once GTK has started it, as the drag can pass
+    /// over any of them; [`end_drag_quiet_everywhere`] lets them back once
+    /// it ended.
+    pub(super) fn quiet_tooltips_for_drag(&self) {
         glib::idle_add_local_once(glib::clone!(
             #[weak(rename_to = window)]
             self,

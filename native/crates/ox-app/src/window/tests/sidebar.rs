@@ -15,6 +15,7 @@ use ox_core::settings::{
 };
 
 use super::file_ops_support::{is_enabled, open_dialog, wait_for_no_dialog};
+use super::right_drag::{item_on_screen, HOLD, PROBE};
 use super::support::middle_click_at;
 use crate::icons::{Art, ArtImage, Icon};
 use crate::locations::Page;
@@ -22,6 +23,9 @@ use crate::test_support::harness::{
     capture, capture_with_menus, descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
     ThemeGuard,
 };
+use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::window::file_drag::drags_pin_only;
+use crate::window::file_drop::DropZone;
 use crate::window::menu_popover::{MenuEntry, MenuPopover, MenuStyle};
 use crate::window::place_menus::PlaceMenu;
 use crate::window::sidebar::entries::{RowLevel, RowTarget, Section, SidebarEntry};
@@ -352,6 +356,252 @@ fn dragging_a_pin_before_another_moves_it_there() {
         beta < alpha
     });
     assert_eq!(test.context.settings_data().pins.len(), 2, "the pin moved");
+}
+
+/// A fictional Nextcloud folder, on a host that does not resolve.
+const SCANS: &str = "davs://cloud.example/remote.php/dav/files/demo/Scans";
+/// A fictional SFTP folder, on a host that does not resolve.
+const MEDIA: &str = "sftp://nas.example/srv/media";
+
+/// Pins `pins` (address, label) through the settings file, as another
+/// window would, and waits until the sidebar shows them.
+fn seed_pins(test: &TestWindow, pins: &[(&str, &str)]) {
+    let mut settings = Settings::open(test.settings_directory());
+    for (uri, label) in pins {
+        settings
+            .bookmark(
+                BookmarkAction::Add,
+                BookmarkKind::Pin,
+                &BookmarkRequest::new(*uri, *label),
+            )
+            .expect("the settings file takes a pin");
+    }
+    test.activate("refresh", None);
+    for (_, label) in pins {
+        wait_for_row(test, label);
+    }
+}
+
+/// The positions of the rows labelled `labels` in the sidebar.
+fn positions(test: &TestWindow, labels: &[&str]) -> Vec<Option<usize>> {
+    let shown = test.window.sidebar().labels();
+    labels
+        .iter()
+        .map(|label| shown.iter().position(|row| row == label))
+        .collect()
+}
+
+/// Pins of WebDAV and SFTP folders move among local pins as those do,
+/// as Windows 11 reorders every pin, network locations too; their hosts
+/// do not resolve, and nothing asks them: the move ends at once, with no
+/// error.
+///
+/// parity: SIDE-008
+#[gtk::test]
+fn webdav_and_sftp_pins_move_among_the_pins() {
+    let fixture = Fixture::standard();
+    for name in ["Alpha", "Beta"] {
+        fs::create_dir(fixture.path(name)).expect("fixture folder");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    let (alpha, beta) = (fixture.uri_of("Alpha"), fixture.uri_of("Beta"));
+    seed_pins(
+        &test,
+        &[
+            (&alpha, "Alpha"),
+            (SCANS, "Scans"),
+            (MEDIA, "Media"),
+            (&beta, "Beta"),
+        ],
+    );
+    let order = ["Alpha", "Scans", "Media", "Beta"];
+    let shown = positions(&test, &order);
+    assert!(shown.iter().all(Option::is_some), "every pin is shown: {shown:?}");
+    assert!(shown.windows(2).all(|pair| pair[0] < pair[1]), "{shown:?}");
+
+    test.window
+        .pin_dropped(&[SCANS.to_owned()], Some(alpha.clone()))
+        .expect("a WebDAV pin moves");
+    wait_until("Scans before Alpha", || {
+        let shown = positions(&test, &["Scans", "Alpha", "Media", "Beta"]);
+        shown.windows(2).all(|pair| pair[0] < pair[1])
+    });
+    wait_until("the move to end", || !test.window.imp().pinning.get());
+    test.window
+        .pin_dropped(&[MEDIA.to_owned()], None)
+        .expect("an SFTP pin moves");
+    wait_until("Media last", || {
+        let shown = positions(&test, &["Scans", "Alpha", "Beta", "Media"]);
+        shown.windows(2).all(|pair| pair[0] < pair[1])
+    });
+    wait_until("the move to end", || !test.window.imp().pinning.get());
+
+    let saved = test.context.settings_data();
+    assert_eq!(saved.pins.len(), 4, "the pins moved, none was added");
+    let scans = saved.quick_order.iter().position(|uri| uri == SCANS);
+    let alpha_at = saved.quick_order.iter().position(|uri| *uri == alpha);
+    assert!(scans < alpha_at, "the order is saved: {:?}", saved.quick_order);
+    assert!(
+        !test.window.shown_message().contains("Could not pin"),
+        "{}",
+        test.window.shown_message()
+    );
+    assert_eq!(
+        test.window.pin_dropped(
+            &["davs://cloud.example/remote.php/dav/files/demo/Other".to_owned()],
+            None
+        ),
+        Err(crate::window::file_drop::DropRefusal::NotPinnable),
+        "a WebDAV folder that is not pinned yet is not pinned by a drop"
+    );
+}
+
+/// A drag that only moves a pin goes between pins from anywhere on a
+/// pinned row, and nowhere outside Quick access.
+///
+/// parity: SIDE-008
+#[gtk::test]
+fn a_pin_only_drag_goes_between_pins_from_anywhere_on_a_pinned_row() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Alpha")).expect("fixture folder");
+    let test = TestWindow::open(&fixture.uri());
+    let alpha = fixture.uri_of("Alpha");
+    seed_pins(&test, &[(&alpha, "Alpha"), (SCANS, "Scans")]);
+    wait_for_frames(&test.window, 3);
+    let sidebar = test.window.sidebar();
+
+    let top = sidebar.top_edge_of("Alpha");
+    let above_middle = sidebar.middle_of("Alpha") - 2.0;
+    let below_middle = sidebar.middle_of("Alpha") + 2.0;
+    for y in [top, above_middle] {
+        assert!(
+            matches!(sidebar.pin_spot_at(y), Some(SidebarDropSpot::Pin { before: Some(ref before), .. }) if *before == alpha),
+            "before Alpha at {y}: {:?}",
+            sidebar.pin_spot_at(y)
+        );
+    }
+    assert!(
+        matches!(sidebar.pin_spot_at(below_middle), Some(SidebarDropSpot::Pin { before: Some(ref before), .. }) if before == SCANS),
+        "after Alpha, before Scans: {:?}",
+        sidebar.pin_spot_at(below_middle)
+    );
+    assert_eq!(
+        sidebar.pin_spot_at(sidebar.middle_of("Local Disk")),
+        None,
+        "nothing outside Quick access"
+    );
+}
+
+/// Drags with the real pointer from `from` to `onto` and releases there.
+fn drag_with_pointer(pointer: &mut Pointer, test: &TestWindow, from: (i32, i32), onto: (i32, i32)) {
+    pointer.move_to(from.0, from.1);
+    pointer.press(Button::Primary);
+    pointer.glide(from, (from.0 + 12, from.1 + 12), 4);
+    pointer.glide((from.0 + 12, from.1 + 12), onto, 12);
+    wait_for(HOLD);
+    pointer.release(Button::Primary);
+    wait_until("the drag to end", || {
+        test.window.imp().outgoing_drag.borrow().is_none()
+    });
+}
+
+/// A WebDAV pin dragged with the real pointer onto the upper half of
+/// another pin moves before it; dragged onto a folder of the file list,
+/// it goes nowhere and copies nothing.
+///
+/// parity: SIDE-008
+#[gtk::test]
+fn a_webdav_pin_dragged_by_the_pointer_moves_and_goes_into_no_folder() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Alpha")).expect("fixture folder");
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    let alpha = fixture.uri_of("Alpha");
+    seed_pins(&test, &[(&alpha, "Alpha"), (SCANS, "Scans")]);
+    wait_for_frames(&test.window, 3);
+    let list = test.window.sidebar().list().clone();
+    let row_point = |pointer: &mut Pointer, y: f64| screen_point(pointer, &list, (60.0, y), PROBE);
+
+    let from = row_point(&mut pointer, test.window.sidebar().middle_of("Scans"));
+    let onto = row_point(&mut pointer, test.window.sidebar().middle_of("Alpha") - 3.0);
+    drag_with_pointer(&mut pointer, &test, from, onto);
+    wait_until("Scans before Alpha", || {
+        let shown = positions(&test, &["Scans", "Alpha"]);
+        shown[0] < shown[1]
+    });
+    wait_until("the move to end", || !test.window.imp().pinning.get());
+    assert!(
+        !test.window.shown_message().contains("Could not pin"),
+        "{}",
+        test.window.shown_message()
+    );
+
+    let documents = fs::read_dir(fixture.path("Documents"))
+        .expect("Documents")
+        .count();
+    wait_for_frames(&test.window, 3);
+    let from = row_point(&mut pointer, test.window.sidebar().middle_of("Scans"));
+    let folder = item_on_screen(&mut pointer, &test, "Documents");
+    drag_with_pointer(&mut pointer, &test, from, folder);
+    wait_for(HOLD);
+
+    assert_eq!(
+        fs::read_dir(fixture.path("Documents"))
+            .expect("Documents")
+            .count(),
+        documents,
+        "nothing went into the folder"
+    );
+    let saved = test.context.settings_data();
+    assert_eq!(saved.pins.len(), 2);
+    let shown = positions(&test, &["Scans", "Alpha"]);
+    assert!(shown[0] < shown[1], "the pins stayed where they were");
+    pointer.move_to(720, 500);
+}
+
+/// A window that closes while a pin is dragged out of it leaves no
+/// drag behind: once the button is released, another window takes drops
+/// again, as GTK ends the drag without the window that started it.
+///
+/// parity: SIDE-008
+#[gtk::test]
+fn a_pin_drag_whose_window_closed_leaves_other_windows_taking_drops() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    let other = test.open_beside(&fixture.uri());
+    seed_pins(&other, &[(SCANS, "Scans")]);
+    wait_for_frames(&other.window, 3);
+    let from = {
+        let list = other.window.sidebar().list().clone();
+        screen_point(
+            &mut pointer,
+            &list,
+            (60.0, other.window.sidebar().middle_of("Scans")),
+            PROBE,
+        )
+    };
+    pointer.move_to(from.0, from.1);
+    pointer.press(Button::Primary);
+    pointer.glide(from, (from.0 + 12, from.1 + 12), 4);
+    pointer.glide((from.0 + 12, from.1 + 12), (from.0 + 200, from.1 + 60), 8);
+    wait_until("the pin drag to start", drags_pin_only);
+
+    let source = other.window.downgrade();
+    drop(other);
+    wait_until("the source window to be gone", || source.upgrade().is_none());
+    pointer.release(Button::Primary);
+    wait_until("the drag to end", || !drags_pin_only());
+    wait_for(HOLD);
+
+    let view = test.window.folder_pane().input_widget();
+    let blank = (200.0, f64::from(view.height()) - 4.0);
+    assert!(
+        test.window
+            .takes_drop_at(DropZone::FolderView, view.upcast_ref(), blank.0, blank.1),
+        "the other window takes drops on its blank space"
+    );
+    pointer.move_to(720, 500);
 }
 
 /// A volume that still has to be mounted mounts when clicked, but a

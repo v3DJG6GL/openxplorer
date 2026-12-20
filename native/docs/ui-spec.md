@@ -137,6 +137,19 @@ and does not "improve" them away.
      treats a preview the user can make taller or shorter as common-sense
      quality of life, not a difference to switch off (the owner's decision,
      2026-12-08). Until it is moved the preview is as tall as Windows' is.
+   - A folder that GVfs alone reaches (WebDAV such as Nextcloud, SFTP, FTP
+     and the like) cannot be dragged into another folder or another app, and
+     its Quick access pin can only be dragged to reorder Quick access
+     (SIDE-008), in Pure Windows mode as well. Windows drags any folder of
+     its navigation pane, network locations included, wherever it is
+     dropped; here such a folder has no local path other apps could use,
+     and a drag must never contact its server, so the pin's drag carries
+     only its own address inside the app, and no other folder, tab, the
+     Recycle Bin or another app takes it. Because that drag goes into no
+     folder, the whole height of a pinned row places it, its upper half
+     before the pin and its lower half after it; a local or SMB folder's
+     drag still goes into a pinned folder dropped on the middle of its row
+     and between pins only on the row's top and bottom quarters.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

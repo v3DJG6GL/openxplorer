@@ -346,6 +346,27 @@ mod tests {
         assert_eq!(settings.quick_order[0], "smb://offline/work");
     }
 
+    /// A WebDAV, SFTP or FTP pin is reordered like a share's: from the
+    /// order shown, without anything asked of its server.
+    ///
+    /// parity: SIDE-008
+    #[test]
+    fn reorder_network_pins_of_any_kind() {
+        for uri in [
+            "davs://cloud.example/remote.php/dav/files/demo/Scans",
+            "sftp://nas.example/srv/media",
+            "ftp://nas.example/pub",
+        ] {
+            let mut settings = SettingsData::default();
+            let items = [pin(uri)];
+            pin_many(&mut settings, &items, None, Some(&shown_quick_order())).unwrap();
+            let order = settings.quick_order.clone();
+            pin_many(&mut settings, &items, Some(DESKTOP), Some(&order)).unwrap();
+            assert_eq!(settings.quick_order[0], uri);
+            assert_eq!(settings.pins.len(), 1, "{uri} moved, not pinned twice");
+        }
+    }
+
     /// Ported from `v2.0.0:desktop/tests/test_pins.py::PinTests::test_drop_on_self_keeps_order`
     /// parity: SIDE-008
     #[test]

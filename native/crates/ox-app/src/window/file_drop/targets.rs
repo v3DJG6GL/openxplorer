@@ -31,7 +31,7 @@ use spot::DropSpot;
 use ox_core::location::is_archive_location;
 
 use super::action::OfferedDrop;
-use crate::window::file_drag::DraggedItems;
+use crate::window::file_drag::{drags_pin_only, DraggedItems};
 use crate::window::BrowserWindow;
 
 /// Why a ZIP opened like a folder takes no drop, in the words of its
@@ -111,7 +111,11 @@ impl BrowserWindow {
         x: f64,
         y: f64,
     ) -> gdk::DragAction {
-        if zone == DropZone::FolderView {
+        // A Quick access pin dragged only to move it goes nowhere but
+        // between pins (SIDE-008): it activates no pane, opens no
+        // subfolder menu, expands no folder and explains nothing.
+        let pin_only = drags_pin_only();
+        if zone == DropZone::FolderView && !pin_only {
             // A drag over the other pane of a split tab makes it active,
             // so the drop goes where any drop on a folder view goes.
             let side = target.widget().and_then(|widget| self.side_holding(&widget));
@@ -125,7 +129,9 @@ impl BrowserWindow {
         match zone {
             DropZone::Breadcrumbs => {
                 self.keep_drag_crumb_menu();
-                self.open_subfolders_after_hover(x, y);
+                if !pin_only {
+                    self.open_subfolders_after_hover(x, y);
+                }
             }
             DropZone::CrumbMenu => self.keep_drag_crumb_menu(),
             DropZone::Sidebar => {
@@ -134,14 +140,18 @@ impl BrowserWindow {
             }
             DropZone::FolderTree => {
                 self.close_drag_crumb_menu();
-                let position = self.folder_tree().folder_at(y).map(|(position, _)| position);
+                let position = self
+                    .folder_tree()
+                    .folder_at(y)
+                    .map(|(position, _)| position)
+                    .filter(|_| !pin_only);
                 self.folder_tree().expand_after_drag_hover(position);
             }
             DropZone::FolderView | DropZone::Tabs => self.close_drag_crumb_menu(),
         }
         // Asked at every motion, even where nothing takes the drop, so the
         // first offer is remembered as the drag reaches the window.
-        if spot.is_none() && zone == DropZone::FolderView {
+        if spot.is_none() && zone == DropZone::FolderView && !pin_only {
             self.explain_refused_drop(drop);
         }
         let action = self.hover_action(drop);

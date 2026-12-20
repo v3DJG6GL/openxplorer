@@ -13,6 +13,7 @@
 use std::fs;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 use crate::app_context::add_to_desktop_history;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
@@ -323,6 +324,56 @@ fn a_tile_dragged_onto_another_moves_there() {
         })
         .collect();
     assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+}
+
+/// A Quick access tile of a WebDAV folder, on a host that does not
+/// resolve, is dragged into a new order as a local folder's is: nothing
+/// asks its server, and no error shows.
+///
+/// parity: HOME-037, SIDE-008
+#[gtk::test]
+fn a_webdav_tile_dragged_onto_another_moves_there() {
+    const SCANS: &str = "davs://cloud.example/remote.php/dav/files/demo/Scans";
+    let fixture = Fixture::standard();
+    for name in ["Alpha", "Gamma"] {
+        fs::create_dir(fixture.path(name)).expect("fixture folder");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    open_quick_access_on_home(&test, true);
+    for name in ["Alpha", "Gamma"] {
+        test.activate("pin-location", Some(&fixture.uri_of(name)));
+        wait_until("the pin", || home_tiles(&test).contains(&name.to_owned()));
+    }
+    ox_core::settings::Settings::open(test.settings_directory())
+        .bookmark(
+            ox_core::settings::BookmarkAction::Add,
+            ox_core::settings::BookmarkKind::Pin,
+            &ox_core::settings::BookmarkRequest::new(SCANS, "Scans"),
+        )
+        .expect("the settings file takes a pin");
+    test.context.reload_settings();
+    let ours = |tiles: Vec<String>| -> Vec<String> {
+        tiles
+            .into_iter()
+            .filter(|name| ["Alpha", "Gamma", "Scans"].contains(&name.as_str()))
+            .collect()
+    };
+    wait_until("the tiles", || {
+        ours(home_tiles(&test)) == ["Alpha", "Gamma", "Scans"]
+    });
+
+    let mut pointer = Pointer::connect();
+    drag_tile(&mut pointer, &test, "Scans", "Alpha", 0.2);
+    wait_until("Scans before Alpha", || {
+        ours(home_tiles(&test)) == ["Scans", "Alpha", "Gamma"]
+    });
+    wait_until("the move to end", || !test.window.imp().pinning.get());
+    assert!(
+        !test.window.shown_message().contains("Could not pin"),
+        "{}",
+        test.window.shown_message()
+    );
+    assert_eq!(test.context.settings_data().pins.len(), 3, "the tile moved");
 }
 
 /// The Quick access tiles Home shows, in order.

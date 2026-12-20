@@ -16,6 +16,7 @@ use super::entries::{ExpanderKind, RowLevel, Section, SidebarEntry};
 /// expands (DND-027).
 const DRAG_EXPAND_DELAY: std::time::Duration = std::time::Duration::from_millis(750);
 use super::{row, Sidebar};
+use crate::window::file_drag::drags_pin_only;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
 
@@ -151,7 +152,11 @@ impl Sidebar {
     /// expands, as Windows Explorer's navigation pane expands a collapsed
     /// node under a drag. Nothing in the sidebar opens in the folder view.
     pub(in crate::window) fn expand_after_drag_hover(&self, y: Option<f64>) {
-        let section = y.and_then(|y| self.collapsed_head_at(y));
+        // A pin dragged only to move it (SIDE-008) has nothing to go
+        // into in This PC or Network: only Quick access opens for it.
+        let section = y
+            .and_then(|y| self.collapsed_head_at(y))
+            .filter(|section| !drags_pin_only() || *section == Section::QuickAccess);
         let waiting = self
             .imp()
             .drag_expand

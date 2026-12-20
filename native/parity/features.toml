@@ -1381,7 +1381,7 @@ sources = [
 python_tests = []
 bridge = []
 native = "done"
-native_note = "native/crates/ox-app/src/window/home_page.rs (connect_tile_reordering, tile_drop_place), saving through BrowserWindow::pin_dropped (native/crates/ox-app/src/window/quick_access.rs). Tested with a real XTEST drag in native/crates/ox-app/src/window/tests/home_recent.rs (a_tile_dragged_onto_another_moves_there). No insertion mark is drawn while dragging; Windows draws one, to check in Windows."
+native_note = "native/crates/ox-app/src/window/home_page.rs (connect_tile_reordering, tile_drop_place), saving through BrowserWindow::pin_dropped (native/crates/ox-app/src/window/quick_access.rs). Tiles of every location kind are reordered: a pin Quick access already shows moves without any GIO check, so a WebDAV, SFTP or FTP tile moves too and its server is never contacted. Tested with a real XTEST drag in native/crates/ox-app/src/window/tests/home_recent.rs (a_tile_dragged_onto_another_moves_there, a_webdav_tile_dragged_onto_another_moves_there). No insertion mark is drawn while dragging; Windows draws one, to check in Windows."
 
 [[feature]]
 id = "HOME-038"
@@ -5990,7 +5990,7 @@ python_tests = [
 bridge = ["pin"]
 dolphin = "KFilePlacesView internal move"
 native = "done"
-native_note = "native/crates/ox-core/src/settings/mutate.rs (insert_before_documents, reorder_offline_pin_without_querying_nas, drop_on_self_keeps_order); native/crates/ox-app/src/window/tests/sidebar.rs (dragging_a_pin_before_another_moves_it_there). Sidebar rows are drag sources and a drop on Quick access pins before the row under the pointer; a pin already shown keeps its label and is not checked through GIO, so reordering never contacts an offline NAS."
+native_note = "native/crates/ox-core/src/settings/mutate.rs (insert_before_documents, reorder_offline_pin_without_querying_nas, reorder_network_pins_of_any_kind, drop_on_self_keeps_order); native/crates/ox-app/src/window/tests/sidebar.rs (dragging_a_pin_before_another_moves_it_there, webdav_and_sftp_pins_move_among_the_pins, a_pin_only_drag_goes_between_pins_from_anywhere_on_a_pinned_row, and the real XTEST drags a_webdav_pin_dragged_by_the_pointer_moves_and_goes_into_no_folder and a_pin_drag_whose_window_closed_leaves_other_windows_taking_drops); native/crates/ox-app/src/window/file_drag.rs (a_webdav_pin_is_dragged_only_to_move_it); native/crates/ox-app/src/window/quick_access.rs (a_shown_pin_of_any_location_moves_and_a_new_network_drop_is_refused). Sidebar rows are drag sources and a drop on Quick access pins before the row under the pointer; a pin already shown keeps its label and is not checked through GIO, so reordering never contacts an offline NAS. Pins of every location kind can be reordered, as in Windows 11: a local or SMB pin drags as its folder, and a pin of a location that may not leave the app (WebDAV, SFTP, FTP and other GVfs locations) is dragged only to move it: its drag carries only the pin's own address for this app (no file list or text for other apps, nothing looked up), goes between pins from anywhere on a pinned row, and no folder, tab, the Recycle Bin or another app takes it. A WebDAV, SFTP or FTP folder that is not pinned yet is still not pinned by a drop. A drag's process-wide state is cleared when it ends even if the window it started in has closed. Why this differs from Windows is recorded in native/docs/ui-spec.md §1.2 rule 2."
 
 [[feature]]
 id = "SIDE-009"

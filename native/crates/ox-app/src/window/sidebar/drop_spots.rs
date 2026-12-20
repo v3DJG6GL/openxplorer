@@ -20,6 +20,7 @@ use ox_core::location::{GALLERY_URI, RECENT_URI};
 
 use super::entries::{RowTarget, Section};
 use super::Sidebar;
+use crate::icons::Art;
 
 /// The share of a Quick access row's height, at its top and at its
 /// bottom, where a drop pins between pins instead of going into the
@@ -151,14 +152,44 @@ impl Sidebar {
                 uri: uri.clone(),
             });
         }
-        let next = self.quick_access_pin(index + 1);
-        Some(match next {
+        Some(self.pin_after(index))
+    }
+
+    /// Where a drag that only moves a Quick access pin goes at `y`
+    /// (SIDE-008): between pins, from anywhere on a pinned row, before it
+    /// on its top half and after it on its bottom half, as it goes into
+    /// no folder; on the "Pin to Quick access" row and Gallery's edge as
+    /// any pin does; and nowhere outside Quick access.
+    pub(in crate::window) fn pin_spot_at(&self, y: f64) -> Option<SidebarDropSpot> {
+        match self.drop_spot_where(y, true)? {
+            spot @ SidebarDropSpot::Pin { .. } => Some(spot),
+            SidebarDropSpot::Folder { index, uri } => {
+                self.quick_access_pin(index)?;
+                let bounds = self.list().row_at_index(index)?.compute_bounds(self.list())?;
+                let middle = f64::from(bounds.y()) + f64::from(bounds.height()) / 2.0;
+                Some(if y < middle {
+                    SidebarDropSpot::Pin {
+                        index,
+                        before: Some(uri),
+                    }
+                } else {
+                    self.pin_after(index)
+                })
+            }
+            SidebarDropSpot::Volume { .. } => None,
+        }
+    }
+
+    /// The spot after the pinned row at `index`: before the next pin, or
+    /// after the last one.
+    fn pin_after(&self, index: i32) -> SidebarDropSpot {
+        match self.quick_access_pin(index + 1) {
             Some(before) => SidebarDropSpot::Pin {
                 index: index + 1,
                 before: Some(before),
             },
             None => SidebarDropSpot::Pin { index, before: None },
-        })
+        }
     }
 
     /// The location of the Quick access row at `index`, if it is one.
@@ -167,6 +198,21 @@ impl Sidebar {
         let entry = entries.get(usize::try_from(index).ok()?)?;
         match (&entry.target, entry.section) {
             (RowTarget::Location(uri), Section::QuickAccess) => Some(uri.clone()),
+            _ => None,
+        }
+    }
+
+    /// The Quick access pin of the row at `y`: its location, its label
+    /// and its glyph, which a drag of it shows (SIDE-008).
+    pub(in crate::window) fn pin_at(&self, y: f64) -> Option<(String, String, Art)> {
+        #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+        let row = self.list().row_at_y(y as i32)?;
+        let entries = self.imp().entries.borrow();
+        let entry = entries.get(usize::try_from(row.index()).ok()?)?;
+        match (&entry.target, entry.section) {
+            (RowTarget::Location(uri), Section::QuickAccess) => {
+                Some((uri.clone(), entry.label.clone(), entry.icon))
+            }
             _ => None,
         }
     }

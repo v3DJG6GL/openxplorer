@@ -198,11 +198,31 @@ impl DragPayload {
         })
     }
 
+    /// What a drag of the Quick access pin at `uri` offers when its
+    /// location may not leave the app (a WebDAV, SFTP, FTP or other
+    /// network folder): only its own address, for this app's Quick
+    /// access to reorder (SIDE-008). Nothing is looked up, so the drag
+    /// never contacts the pin's server, and other apps get nothing.
+    pub(crate) fn pin_only(uri: String) -> Self {
+        Self {
+            uris: vec![uri],
+            exported: Vec::new(),
+            text: String::new(),
+            remote_only: 0,
+        }
+    }
+
+    /// The items' own addresses, which only this process can read: the
+    /// whole content of a [`Self::pin_only`] drag.
+    pub(crate) fn own_content(&self) -> gdk::ContentProvider {
+        gdk::ContentProvider::for_value(&DraggedItems(self.uris.clone()).to_value())
+    }
+
     /// The drag's content: the items' own addresses for this process, a
     /// file list (which GTK serves as `text/uri-list`, the desktop portal's
     /// formats and text), and KDE's address list.
     pub(crate) fn content(&self) -> gdk::ContentProvider {
-        let own = gdk::ContentProvider::for_value(&DraggedItems(self.uris.clone()).to_value());
+        let own = self.own_content();
         let files: Vec<gio::File> = self.exported.iter().map(|uri| gio::File::for_uri(uri)).collect();
         let file_list = gdk::ContentProvider::for_value(&gdk::FileList::from_array(&files).to_value());
         let kde_list = glib::Bytes::from_owned(self.uris.join("\r\n").into_bytes());

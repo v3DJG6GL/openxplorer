@@ -35,23 +35,31 @@ const FOLDERS_ONLY: &str =
 
 /// The folders a drop on Quick access pins: local and SMB locations,
 /// canonical, in order and without duplicates. A share may be pinned
-/// whole; a server may not.
+/// whole; a server may not. A pin Quick access already `shown` is moved
+/// whatever its location, a WebDAV, SFTP or FTP folder too, as Windows
+/// 11 reorders every pin (SIDE-008), and keeps the address it is saved
+/// under.
 ///
 /// # Errors
 ///
 /// [`DropRefusal::PinCount`] for no items or more than 200, and
 /// [`DropRefusal::NotPinnable`] for anything else (`receiveFileDrop`).
-fn pinnable_uris(uris: &[String]) -> Result<Vec<String>, DropRefusal> {
+fn pinnable_uris(uris: &[String], shown: &[Place]) -> Result<Vec<String>, DropRefusal> {
     if !(1..=MAX_DROPPED_PINS).contains(&uris.len()) {
         return Err(DropRefusal::PinCount);
     }
     let mut pins: Vec<String> = Vec::with_capacity(uris.len());
     for uri in uris {
         let pin = normalise(uri).map_err(|_| DropRefusal::NotPinnable)?;
-        // A copy taken out of a ZIP is removed a day later (ARC-026).
-        if !is_draggable_location(&pin) || super::zip_copies::is_zip_copy(&pin) {
-            return Err(DropRefusal::NotPinnable);
-        }
+        let shown_pin = shown.iter().find(|place| same_location(&place.uri, &pin));
+        let pin = match shown_pin {
+            Some(place) => place.uri.clone(),
+            // A copy taken out of a ZIP is removed a day later (ARC-026).
+            None if !is_draggable_location(&pin) || super::zip_copies::is_zip_copy(&pin) => {
+                return Err(DropRefusal::NotPinnable);
+            }
+            None => pin,
+        };
         if !pins.contains(&pin) {
             pins.push(pin);
         }
@@ -60,8 +68,8 @@ fn pinnable_uris(uris: &[String]) -> Result<Vec<String>, DropRefusal> {
 }
 
 /// The pin to save for the dropped `uri`: a place Quick access shows
-/// already keeps its label, and may be reordered while its share is away
-/// (`verify_batch`); anything else is pinned only once GIO confirms a
+/// already keeps its label, and may be reordered while its share or
+/// server is away, without GIO (`verify_batch`); anything else is pinned only once GIO confirms a
 /// folder or share. Runs GIO synchronously; call it on a worker.
 fn verified_pin(uri: &str, shown: &[Place]) -> Result<BookmarkRequest, EntryError> {
     if let Some(place) = shown.iter().find(|place| place.uri == uri) {
@@ -181,11 +189,11 @@ impl BrowserWindow {
     /// As [`pinnable_uris`]; what GIO or the settings file refuse later
     /// shows in the toast.
     pub(super) fn pin_dropped(&self, uris: &[String], before: Option<String>) -> Result<(), DropRefusal> {
-        let uris = pinnable_uris(uris)?;
+        let shown = self.places().quick_access;
+        let uris = pinnable_uris(uris, &shown)?;
         if !self.start_pinning() {
             return Ok(());
         }
-        let shown = self.places().quick_access;
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -263,6 +271,62 @@ impl BrowserWindow {
                     }
                 }
             ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A WebDAV folder pinned to Quick access, fictional.
+    const SCANS: &str = "davs://cloud.example/remote.php/dav/files/demo/Scans";
+
+    /// Quick access showing a local pin and the WebDAV pin.
+    fn shown() -> Vec<Place> {
+        [("file:///home/demo/Projects", "Projects"), (SCANS, "Scans")]
+            .into_iter()
+            .map(|(uri, label)| Place {
+                label: label.to_owned(),
+                uri: uri.to_owned(),
+                known_folder: None,
+                is_shared: false,
+            })
+            .collect()
+    }
+
+    /// A pin Quick access shows is moved whatever its location; a WebDAV,
+    /// SFTP or FTP folder dropped from elsewhere is still not pinned.
+    ///
+    /// parity: SIDE-008, HOME-037
+    #[test]
+    fn a_shown_pin_of_any_location_moves_and_a_new_network_drop_is_refused() {
+        let shown = shown();
+
+        assert_eq!(
+            pinnable_uris(&[SCANS.to_owned()], &shown),
+            Ok(vec![SCANS.to_owned()])
+        );
+        assert_eq!(
+            pinnable_uris(&[format!("{SCANS}/")], &shown),
+            Ok(vec![SCANS.to_owned()]),
+            "the pin keeps the address it is saved under"
+        );
+        for new in [
+            "davs://cloud.example/remote.php/dav/files/demo/Other",
+            "sftp://nas.example/srv/media",
+            "ftp://nas.example/pub",
+        ] {
+            assert_eq!(
+                pinnable_uris(&[new.to_owned()], &shown),
+                Err(DropRefusal::NotPinnable),
+                "{new}"
+            );
+        }
+        assert_eq!(
+            pinnable_uris(&["file:///home/demo/Notes".to_owned()], &shown),
+            Ok(vec!["file:///home/demo/Notes".to_owned()]),
+            "a local folder is pinned once GIO confirms it"
         );
     }
 }

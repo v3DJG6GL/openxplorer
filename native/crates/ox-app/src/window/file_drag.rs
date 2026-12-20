@@ -6,8 +6,11 @@
 //! and `finishNativeFileDrag` of `v2.0.0:desktop/ui/app.js` and `NativeFileDrag`
 //! of `v2.0.0:desktop/native_file_drag.py` on GTK's own drag source. Dragging a
 //! selected item carries the whole selection; dragging another item
-//! selects only it first; a sidebar row carries its folder. What the drag
-//! offers is built in [`payload`]. While the drag lasts its items are
+//! selects only it first; a sidebar row carries its folder. A Quick access
+//! pin whose folder may not leave the app (a WebDAV, SFTP or FTP folder)
+//! is dragged only to move it among the pins (SIDE-008): its drag carries
+//! nothing for other apps, looks nothing up, and no other place of the
+//! app takes it. What the drag offers is built in [`payload`]. While the drag lasts its items are
 //! dimmed, and clicks on items are ignored from its start until shortly
 //! after its end, so the gesture never opens or reselects an item. Screen
 //! readers hear the drag start, with what it carries, and end (ACC-002).
@@ -107,6 +110,9 @@ pub(crate) struct OutgoingDrag {
     /// Whether anything dragged is not a folder, which cannot be pinned
     /// (DND-014).
     has_files: bool,
+    /// The label of the Quick access pin a pin-only drag moves, which
+    /// only goes between pins (SIDE-008); `None` for a drag of files.
+    pin: Option<String>,
 }
 
 /// The mouse button a drag of files is made with.
@@ -158,6 +164,9 @@ thread_local! {
     /// Whether the items this process drags now include a file, which a
     /// drop between Quick access pins cannot pin (DND-014).
     static DRAGGED_FILES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether this process drags only a Quick access pin, which goes
+    /// nowhere but between pins (SIDE-008).
+    static DRAGGED_PIN_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 thread_local! {
@@ -209,6 +218,27 @@ fn cancel_file_drag() -> bool {
     true
 }
 
+/// A file drag of this process ended: forgets what it dragged, for
+/// every window of the process, whether or not the window it started in
+/// is still open. The window, when it is, then ends its own feedback
+/// ([`BrowserWindow::end_file_drag`]).
+fn finish_process_drag(drag: &gdk::Drag) {
+    super::drag_surface::keep_finished_drag(drag);
+    SECONDARY_DRAG.with(|secondary| secondary.borrow().set(None));
+    forget_file_drag();
+    label::forget_drag_label();
+    forget_dragged();
+}
+
+/// Forgets the items this process drags and what they are, and lets
+/// tooltips back in every window.
+fn forget_dragged() {
+    set_dragged(HashSet::new());
+    DRAGGED_FILES.with(|files| files.set(false));
+    DRAGGED_PIN_ONLY.with(|pin_only| pin_only.set(false));
+    super::quiet_tooltips::end_drag_quiet_everywhere();
+}
+
 /// True while the item at `uri` is being dragged by this process.
 pub(crate) fn is_being_dragged(uri: &str) -> bool {
     DRAGGED.with(|dragged| dragged.borrow().contains(uri))
@@ -218,6 +248,12 @@ pub(crate) fn is_being_dragged(uri: &str) -> bool {
 /// drag cannot pin, so over a pinned folder it only goes into it.
 pub(crate) fn drags_files() -> bool {
     DRAGGED_FILES.with(std::cell::Cell::get)
+}
+
+/// True while this process drags a Quick access pin that only moves
+/// among the pins: no folder, tab, app or Recycle Bin takes it (SIDE-008).
+pub(crate) fn drags_pin_only() -> bool {
+    DRAGGED_PIN_ONLY.with(std::cell::Cell::get)
 }
 
 /// The items this process drags now, from any of its windows.
@@ -362,10 +398,7 @@ pub(super) fn attach_drive_tile_drag(
         }
     });
     source.connect_drag_end(move |source, drag, _| {
-        super::drag_surface::keep_finished_drag(drag);
-        SECONDARY_DRAG.with(|secondary| secondary.borrow().set(None));
-        forget_file_drag();
-        label::forget_drag_label();
+        finish_process_drag(drag);
         if let Some(window) = window_of(source) {
             window.end_file_drag();
         }
@@ -428,6 +461,10 @@ impl BrowserWindow {
             None,
             move |source, _, y| {
                 let button = pressed_button(source)?;
+                if let Some(content) = window.sidebar_pin_drag_content(y) {
+                    source.set_actions(offered_actions(button, source.current_event_state()));
+                    return Some(content);
+                }
                 let uri = window.sidebar().location_at(y)?;
                 let is_drive = window.are_all_drives(std::slice::from_ref(&uri));
                 let content = window.sidebar_drag_content(uri)?;
@@ -512,17 +549,16 @@ impl BrowserWindow {
                 window.begin_file_drag(drag);
             }
         ));
-        source.connect_drag_end(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_, drag, _| {
-                super::drag_surface::keep_finished_drag(drag);
-                SECONDARY_DRAG.with(|secondary| secondary.borrow().set(None));
-                forget_file_drag();
-                label::forget_drag_label();
+        // The process-wide drag state is cleared even when this window
+        // closed during the drag, or its drag would hold every other
+        // window's drops back.
+        let window = self.downgrade();
+        source.connect_drag_end(move |_, drag, _| {
+            finish_process_drag(drag);
+            if let Some(window) = window.upgrade() {
                 window.end_file_drag();
             }
-        ));
+        });
     }
 
     /// Escape in this window, while a file drag of the app is in
@@ -572,6 +608,7 @@ impl BrowserWindow {
                 payload,
                 art,
                 has_files,
+                pin: None,
             }));
             return Some(content);
         }
@@ -594,6 +631,30 @@ impl BrowserWindow {
             Art::Folder
         };
         self.offer_drag(DragPayload::new(vec![uri], local_path), art, false)
+    }
+
+    /// What dragging the sidebar row at `y` offers when it is a Quick
+    /// access pin whose folder may not leave the app, a WebDAV, SFTP, FTP
+    /// or other network folder: a drag that only moves the pin among the
+    /// pins (SIDE-008), as Windows 11 lets every pin be reordered. It
+    /// carries only the pin's own address, for this process: no file
+    /// list or text for other apps, and nothing is asked of GIO or the
+    /// pin's server. `None` for any other row, which drags as its folder
+    /// ([`Self::sidebar_drag_content`]), and while drags are held back.
+    pub(super) fn sidebar_pin_drag_content(&self, y: f64) -> Option<gdk::ContentProvider> {
+        let (uri, label, art) = self.sidebar().pin_at(y)?;
+        if is_draggable_location(&uri) || !self.may_start_drag() {
+            return None;
+        }
+        let payload = DragPayload::pin_only(uri);
+        let content = payload.own_content();
+        self.imp().outgoing_drag.replace(Some(OutgoingDrag {
+            payload,
+            art,
+            has_files: false,
+            pin: Some(label),
+        }));
+        Some(content)
     }
 
     /// True while nothing holds drags back: no file operation runs or is
@@ -621,6 +682,7 @@ impl BrowserWindow {
                     payload,
                     art,
                     has_files,
+                    pin: None,
                 }));
                 Some(content)
             }
@@ -652,12 +714,17 @@ impl BrowserWindow {
         let dragged: HashSet<String> = outgoing.payload.uris.iter().cloned().collect();
         set_dragged(dragged.clone());
         DRAGGED_FILES.with(|files| files.set(outgoing.has_files));
-        self.quiet_tooltips_for_drag(true);
+        DRAGGED_PIN_ONLY.with(|pin_only| pin_only.set(outgoing.pin.is_some()));
+        self.quiet_tooltips_for_drag();
         self.folder_pane().owners().show_dragged_items(dragged);
         if outgoing.payload.remote_only > 0 {
             self.show_message(ox_core::i18n::gettext_static(REMOTE_ONLY_MESSAGE));
         }
-        let announcement = drag_announcement(&outgoing.payload.uris);
+        // A pin is named by its label: its address is not looked up.
+        let announcement = outgoing.pin.as_ref().map_or_else(
+            || drag_announcement(&outgoing.payload.uris),
+            |label| ox_core::i18n::format_message("Dragging {name}", &[("name", label)]),
+        );
         announce(self, &announcement, gtk::AccessibleAnnouncementPriority::Medium);
         Some(outgoing)
     }
@@ -674,9 +741,7 @@ impl BrowserWindow {
                 gtk::AccessibleAnnouncementPriority::Medium,
             );
         }
-        set_dragged(HashSet::new());
-        DRAGGED_FILES.with(|files| files.set(false));
-        self.quiet_tooltips_for_drag(false);
+        forget_dragged();
         for pane in self.folder_panes() {
             pane.owners().show_dragged_items(HashSet::new());
         }
@@ -828,6 +893,84 @@ mod tests {
         assert!(local_disk.is_some(), "a drive is dragged as its folder");
     }
 
+    /// A Quick access pin of a WebDAV folder is dragged only to move it:
+    /// the drag carries its own address for this app and nothing for other
+    /// apps, and is announced by the pin's label; a local pin still drags
+    /// as its folder, and the WebDAV folder anywhere but Quick access
+    /// drags nothing.
+    ///
+    /// parity: SIDE-008, DND-001
+    #[gtk::test]
+    fn a_webdav_pin_is_dragged_only_to_move_it() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let scans = "davs://cloud.example/remote.php/dav/files/demo/Scans";
+        let mut settings = ox_core::settings::Settings::open(test.settings_directory());
+        for (uri, label) in [(scans, "Scans"), (fixture.uri().as_str(), "Projects")] {
+            settings
+                .bookmark(
+                    ox_core::settings::BookmarkAction::Add,
+                    ox_core::settings::BookmarkKind::Pin,
+                    &ox_core::settings::BookmarkRequest::new(uri, label),
+                )
+                .expect("the settings file takes a pin");
+        }
+        test.activate("refresh", None);
+        crate::test_support::harness::wait_until("the pins", || {
+            let labels = test.window.sidebar().labels();
+            ["Scans", "Projects"]
+                .iter()
+                .all(|label| labels.iter().any(|shown| shown == label))
+        });
+        crate::test_support::harness::wait_until("the rows to be laid out", || {
+            let y = test.window.sidebar().middle_of("Scans");
+            test.window.sidebar().pin_at(y).is_some()
+        });
+        let sidebar = test.window.sidebar();
+
+        let content = test
+            .window
+            .sidebar_pin_drag_content(sidebar.middle_of("Scans"))
+            .expect("a WebDAV pin can be dragged");
+        let own = content
+            .value(DraggedItems::static_type())
+            .expect("the drag offers its own address to this process");
+        assert_eq!(own.get::<DraggedItems>().expect("the dragged items").0, [scans]);
+        let formats = content.formats();
+        assert!(!formats.contains_type(gdk::FileList::static_type()), "{formats}");
+        assert!(!formats.contains_type(glib::GString::static_type()), "{formats}");
+        assert!(
+            formats.mime_types().is_empty(),
+            "nothing for other apps: {formats}"
+        );
+
+        test.window.show_file_drag_feedback();
+        assert!(drags_pin_only());
+        assert!(!drags_files());
+        test.window.end_file_drag();
+        assert!(!drags_pin_only());
+
+        assert!(
+            test.window
+                .sidebar_pin_drag_content(sidebar.middle_of("Projects"))
+                .is_none(),
+            "a local pin drags as its folder"
+        );
+        let projects = test.window.sidebar_drag_content(fixture.uri());
+        let projects = projects.expect("a local pin can be dragged");
+        assert!(projects.formats().contains_type(gdk::FileList::static_type()));
+        assert!(
+            test.window
+                .sidebar_pin_drag_content(sidebar.middle_of("Home"))
+                .is_none(),
+            "Home is no pin"
+        );
+        assert!(
+            test.window.sidebar_drag_content(scans.to_owned()).is_none(),
+            "outside Quick access a WebDAV folder drags nothing"
+        );
+    }
+
     /// parity: DND-004
     #[gtk::test]
     fn dragging_an_unmounted_smb_item_says_which_apps_can_open_it() {
@@ -840,6 +983,7 @@ mod tests {
             payload,
             art: Art::Folder,
             has_files: true,
+            pin: None,
         }));
 
         test.window.show_file_drag_feedback();

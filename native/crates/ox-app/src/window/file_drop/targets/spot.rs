@@ -7,13 +7,14 @@
 //! in Quick access to pin; the breadcrumbs and the tabs on their folders,
 //! and the tab strip beside the tabs to open dropped folders as tabs.
 //! The Recycle Bin takes drops too, to move them to the Trash.
-//! Nothing takes drops while a file operation runs.
+//! Nothing takes drops while a file operation runs, and a Quick access pin
+//! dragged only to move it goes nowhere but between pins (SIDE-008).
 
 use gtk::subclass::prelude::*;
 use ox_core::location::{same_location, TRASH_URI};
 
 use super::DropZone;
-use crate::window::file_drag::{drags_files, is_being_dragged, is_draggable_location};
+use crate::window::file_drag::{drags_files, drags_pin_only, is_being_dragged, is_draggable_location};
 use crate::window::file_drop::DropDestination;
 use crate::window::session::TabId;
 use crate::window::sidebar::SidebarDropSpot;
@@ -68,6 +69,14 @@ impl BrowserWindow {
         if self.check_idle().is_err() {
             return None;
         }
+        // A pin that may not leave the app only moves among the pins
+        // (SIDE-008): no folder, tab or Recycle Bin takes it.
+        if drags_pin_only() {
+            return match zone {
+                DropZone::Sidebar => self.sidebar().pin_spot_at(y).map(DropSpot::Sidebar),
+                _ => None,
+            };
+        }
         match zone {
             DropZone::FolderView => {
                 let position = self.folder_pane().owners().position_at(widget, x, y);
@@ -97,6 +106,19 @@ impl BrowserWindow {
                 })
             }
         }
+    }
+
+    /// Whether a drop at (`x`, `y`) of `widget`, the window's `zone`,
+    /// would be taken, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn takes_drop_at(
+        &self,
+        zone: DropZone,
+        widget: &gtk::Widget,
+        x: f64,
+        y: f64,
+    ) -> bool {
+        self.drop_spot(zone, widget, x, y).is_some()
     }
 
     /// Where a drop on the folder view at `position`, or on blank space,
