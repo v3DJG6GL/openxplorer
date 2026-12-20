@@ -152,7 +152,7 @@ const SIZE_TEXT_PADDING: i32 = 12 + 26 - 14 + 2;
 /// digit. As the last column the cell pads only 4 at its end, which
 /// leaves 8 to spare. A fit's `fit_padding` and the end gutter kept 44,
 /// which left Size 28 pixels of nothing before its figures.
-pub(crate) const SIZE_CELL_ROOM: i32 = 12 + 12 + 2;
+pub(crate) const SIZE_CELL_ROOM: i32 = CELL_PADDING + CELL_PADDING + ROUNDING_ROOM;
 
 /// The width, in the pixels settings save, that shows a Size text
 /// `text_width` pixels wide whole: the text and [`SIZE_CELL_ROOM`],
@@ -199,15 +199,39 @@ pub(crate) fn saved_width(column: SortColumn, fixed_width: i32) -> Option<f64> {
     Some(f64::from(without_gutter))
 }
 
-/// Room a fitted column keeps beside its widest text (`fitColumn` in
-/// app.js): the icon, its gap and the padding in Name, the padding
-/// elsewhere.
-const fn fit_padding(column: SortColumn) -> f64 {
-    match column {
-        SortColumn::Name => 64.0,
-        _ => 30.0,
-    }
+/// A cell's padding at each end (`columnview.files > listview > row >
+/// cell` in folder-views.css).
+const CELL_PADDING: i32 = 12;
+
+/// The pixels a fit adds beside a measured text, so rounding never cuts
+/// its last letter.
+const ROUNDING_ROOM: i32 = 2;
+
+/// The icon edge and the gap after it in a Name cell (`ROW_ICON_SIZE` in
+/// details.rs, `ROW_ICON_GAP` in cells.rs).
+const NAME_ICON_ROOM: i32 = 16 + 11;
+
+/// Room a fitted column keeps beside its widest text, in the pixels
+/// settings save, as its cells draw it: a cell's padding at both ends and
+/// [`ROUNDING_ROOM`], and in Name its icon and the gap after it too, its
+/// 2-pixel end gutter being part of its 14-pixel start. The folder
+/// arrows' and the item check boxes' room is the view's to add
+/// (`DetailsView::name_cell_extras`). `fitColumn` in app.js kept 30
+/// pixels, 64 in Name, which left 4 to 11 pixels of nothing beside every
+/// fitted text.
+fn fit_padding(column: SortColumn) -> f64 {
+    let room = match column {
+        SortColumn::Name => CELL_PADDING + NAME_ICON_ROOM + CELL_PADDING + ROUNDING_ROOM,
+        _ => CELL_PADDING + CELL_PADDING + ROUNDING_ROOM,
+    };
+    f64::from(room)
 }
+
+/// The narrowest a title of the Name column's content may be
+/// (`button.name-title { min-width: 115px }` in folder-views.css): GTK
+/// keeps Name's title at least this wide, with its padding and border,
+/// however little room the other columns leave it.
+pub(crate) const NAME_TITLE_MIN_WIDTH: i32 = 115;
 
 /// The width `column` may have, without its end gutter.
 pub(crate) fn width_limits(column: SortColumn) -> std::ops::RangeInclusive<u32> {
@@ -301,13 +325,16 @@ mod tests {
     }
 
     /// Ported from `fitColumn` in `v2.0.0:desktop/ui/app.js`: the widest text and
-    /// its padding, never below or above the column's limits.
+    /// the room its cell keeps beside it, never below or above the
+    /// column's limits.
     ///
     /// parity: VIEW-029
     #[test]
     fn a_fitted_column_holds_its_widest_text_within_its_limits() {
-        assert_eq!(fitted_width(SortColumn::Name, 200.4), 265);
-        assert_eq!(fitted_width(SortColumn::Type, 90.0), 120);
+        // Name: 12 at each end, the 16-pixel icon, its 11-pixel gap, 2
+        // for rounding; the others: 12 at each end and 2 for rounding.
+        assert_eq!(fitted_width(SortColumn::Name, 200.4), 254);
+        assert_eq!(fitted_width(SortColumn::Type, 90.0), 116);
         assert_eq!(
             fitted_width(SortColumn::Size, 10.0),
             70,
@@ -380,9 +407,9 @@ mod tests {
         // 12 at both ends and 2 for rounding, as a GTK fixed width.
         assert_eq!(measured_size_width(100), 126);
         assert_eq!(size_room(100), 112, "saved without the end gutter");
-        // A fit gives Size the same, other columns 30 pixels and the gutter.
+        // A fit gives Size the same, and other columns the same room.
         assert_eq!(fitted_fixed_width(SortColumn::Size, 99.5), 126);
-        assert_eq!(fitted_fixed_width(SortColumn::Type, 100.0), 130);
+        assert_eq!(fitted_fixed_width(SortColumn::Type, 100.0), 126);
         // Never below the column's 70 pixels and its 14-pixel end gutter.
         assert_eq!(measured_size_width(10), 84);
         let most = i32::try_from(*width_limits(SortColumn::Size).end()).expect("a small width");

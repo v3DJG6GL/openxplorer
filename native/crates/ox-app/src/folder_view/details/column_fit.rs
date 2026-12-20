@@ -35,8 +35,9 @@ use crate::folder_view::column_widths;
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
 
-/// The most items a fitted column is measured against (`fitColumn`).
-const FIT_ITEM_LIMIT: u32 = 2_000;
+/// The most items a column is measured against (`fitColumn`): by a fit,
+/// and for the widths of a folder nobody resized.
+pub(super) const FIT_ITEM_LIMIT: u32 = 2_000;
 
 /// How far either side of a title's end a press is on its divider: half
 /// of GTK's 8-pixel resize zone (`DRAG_WIDTH` in `gtkcolumnview.c`), so a
@@ -156,11 +157,11 @@ impl DetailsView {
                     // space: after a resize, every width is exact.
                     view_column.set_expand(false);
                     let mut clamped = column_widths::clamped_fixed_width(column, width);
-                    // Size never gets narrower than its text in the list's
+                    // Size never gets narrower than its sizes in the list's
                     // font, whatever drags or keys ask.
                     if column == SortColumn::Size {
                         if let Some(view) = view.upgrade() {
-                            clamped = clamped.max(view.size_narrowest());
+                            clamped = clamped.max(view.size_floor());
                         }
                     }
                     if clamped != width {
@@ -413,20 +414,24 @@ impl DetailsView {
         view_column.set_fixed_width(column_widths::fixed_width(column, Some(width)));
     }
 
-    /// Fits `column` to the widest text among the first
-    /// [`FIT_ITEM_LIMIT`] shown items (`fitColumn`), Size with only its
-    /// cell's padding beside it ([`column_widths::fitted_fixed_width`]),
-    /// and never narrower than its title, as Windows File Explorer fits a
-    /// column.
+    /// Fits `column` to its widest content among the first
+    /// [`FIT_ITEM_LIMIT`] shown items (`fitColumn`), with only the room its
+    /// cells keep beside it ([`column_widths::fitted_fixed_width`]), and
+    /// never narrower than its title, as Windows File Explorer fits a
+    /// column. Size fits its widest size, which becomes the narrowest it
+    /// may be dragged to ([`Self::size_floor`]), not a 9.5 GB size.
     pub(crate) fn fit_column(&self, column: SortColumn) {
         let Some(view_column) = self.column(column) else {
             return;
         };
-        let mut widest = self.widest_text(column);
-        if column == SortColumn::Name {
-            widest += self.name_check_room();
-        }
-        let fitted = column_widths::fitted_fixed_width(column, widest);
+        let fitted = if column == SortColumn::Size {
+            // A size shown further down than the items measured too.
+            let fitted = self.measured_size_floor();
+            self.set_size_floor(fitted);
+            fitted
+        } else {
+            column_widths::fitted_fixed_width(column, self.widest_content(column))
+        };
         let title = self.title_width(column);
         let fixed = if title > fitted {
             column_widths::clamped_fixed_width(column, title)
@@ -464,12 +469,27 @@ impl DetailsView {
             return 0;
         };
         let needed = content.measure(gtk::Orientation::Horizontal, -1).1;
-        // `width()` leaves out the title's own padding and border; its
-        // bounds, its border box, include them.
-        let outer = title.compute_bounds(title).map_or(0.0, |bounds| bounds.width());
-        #[expect(clippy::cast_possible_truncation, reason = "a title's width fits in i32")]
-        let padding = ((f64::from(outer) - f64::from(title.width())).ceil() as i32).max(0);
-        needed + padding
+        needed + title_padding(title)
+    }
+
+    /// The narrowest Name's title is drawn, as GTK measures it while Name
+    /// fills the room: the least its content needs, never less than the
+    /// width folder-views.css asks of it
+    /// ([`column_widths::NAME_TITLE_MIN_WIDTH`]), with its padding and
+    /// border, which folder arrows widen by 10, and never less than the
+    /// width larger text asks of it (`keep_room_for_names`). Its own
+    /// measure cannot say once Name has a width of its own, as GTK then
+    /// measures the title at that width. Name given less room than this
+    /// makes the list scroll sideways, by as much as it lacks.
+    pub(crate) fn name_title_minimum(&self) -> i32 {
+        let Some(title) = self.titles_by_column().title(SortColumn::Name) else {
+            return 0;
+        };
+        let content = title
+            .first_child()
+            .map_or(0, |content| content.measure(gtk::Orientation::Horizontal, -1).0);
+        let drawn = content.max(column_widths::NAME_TITLE_MIN_WIDTH) + title_padding(title);
+        drawn.max(title.width_request())
     }
 
     /// The middle of `column`'s shown title, a position in the titles'
@@ -499,28 +519,72 @@ impl DetailsView {
             .map(|(column, _)| column)
     }
 
-    /// The width in pixels of the widest text `column` shows for the first
-    /// [`FIT_ITEM_LIMIT`] items.
-    pub(crate) fn widest_text(&self, column: SortColumn) -> f64 {
-        let view = self.column_view();
-        let Some(model) = view.model() else { return 0.0 };
-        let shown = model.n_items().min(FIT_ITEM_LIMIT);
-        // The cells draw equal-width figures, which the column view's own
-        // font may not.
-        let layout = self.cell_text_layout(None);
-        let widths = (0..shown)
-            .filter_map(|position| model.item(position).and_downcast::<FileItem>())
-            .map(|item| {
-                layout.set_text(&shown_cell_text(
-                    column,
-                    &item,
-                    self.date_style(),
-                    self.counts_items(),
-                ));
-                layout.pixel_size().0
-            });
-        f64::from(widths.max().unwrap_or_default())
+    /// The width in pixels of the widest content `column` shows for the
+    /// first [`FIT_ITEM_LIMIT`] items ([`Self::content_widths`]).
+    pub(crate) fn widest_content(&self, column: SortColumn) -> f64 {
+        f64::from(self.content_widths(column).into_iter().max().unwrap_or_default())
     }
+
+    /// How wide `column`'s content is for each of the first
+    /// [`FIT_ITEM_LIMIT`] shown items, without the room its cells keep
+    /// beside it ([`column_widths::fitted_fixed_width`] adds that). Every
+    /// fit and the widths of a folder nobody resized measure through here
+    /// ([`super::unresized`]); a column whose cells draw something else
+    /// than their text measures it in [`Self::content_width`].
+    pub(crate) fn content_widths(&self, column: SortColumn) -> Vec<i32> {
+        let Some(model) = self.column_view().model() else {
+            return Vec::new();
+        };
+        let shown = model.n_items().min(FIT_ITEM_LIMIT);
+        let measure = CellMeasure {
+            // The cells draw equal-width figures, which the column view's
+            // own font may not.
+            layout: self.cell_text_layout(None),
+            dates: self.date_style(),
+            counts_items: self.counts_items(),
+            #[expect(clippy::cast_possible_truncation, reason = "a few dozen pixels")]
+            name_extras: self.name_cell_extras().ceil() as i32,
+        };
+        (0..shown)
+            .filter_map(|position| model.item(position).and_downcast::<FileItem>())
+            .map(|item| Self::content_width(column, &item, &measure))
+            .collect()
+    }
+
+    /// How wide `column`'s content is for `item`: its text as the cells
+    /// draw it, and in Name the item check box and the folder arrows' room
+    /// before the icon.
+    fn content_width(column: SortColumn, item: &FileItem, measure: &CellMeasure) -> i32 {
+        let text = shown_cell_text(column, item, measure.dates, measure.counts_items);
+        measure.layout.set_text(&text);
+        let text = measure.layout.pixel_size().0;
+        match column {
+            SortColumn::Name => text + measure.name_extras,
+            _ => text,
+        }
+    }
+}
+
+/// What measuring a column's content needs once, whichever item it
+/// measures.
+struct CellMeasure {
+    /// A layout in the cells' font and figures.
+    layout: gtk::pango::Layout,
+    /// How dates are written.
+    dates: ox_core::format::DateStyle,
+    /// Whether folders' Size says how many items they hold.
+    counts_items: bool,
+    /// The room Name's cells keep before the icon.
+    name_extras: i32,
+}
+
+/// The padding and border of `title`: `width()` leaves them out, its
+/// bounds, its border box, include them.
+fn title_padding(title: &gtk::Widget) -> i32 {
+    let outer = title.compute_bounds(title).map_or(0.0, |bounds| bounds.width());
+    #[expect(clippy::cast_possible_truncation, reason = "a title's width fits in i32")]
+    let padding = ((f64::from(outer) - f64::from(title.width())).ceil() as i32).max(0);
+    padding
 }
 
 /// Tells screen readers that `title` resizes `column` from the keyboard,
@@ -553,7 +617,7 @@ mod tests {
     use crate::folder_view::cells::CellOwners;
     use crate::folder_view::model::FolderModel;
     use crate::test_support::file_entry;
-    use crate::test_support::harness::wait_until;
+    use crate::test_support::harness::{wait_for, wait_until};
     use crate::test_support::{window_font, WINDOW_FONT_STACK};
 
     /// A details view showing files named `names`.
@@ -585,7 +649,8 @@ mod tests {
 
         assert_eq!(model.n_items(), FIT_ITEM_LIMIT + 1);
         assert!(
-            (with_more.widest_text(SortColumn::Name) - bounded.widest_text(SortColumn::Name)).abs() < 0.5,
+            (with_more.widest_content(SortColumn::Name) - bounded.widest_content(SortColumn::Name)).abs()
+                < 0.5,
             "the 2,001st item is not measured"
         );
     }
@@ -606,10 +671,9 @@ mod tests {
             view.title_key(SortColumn::Name, gdk::Key::Home),
             glib::Propagation::Stop
         );
-        let widest = view.widest_text(SortColumn::Name);
+        let widest = view.widest_content(SortColumn::Name);
         assert!(widest > 100.0, "the long name was measured");
-        let room = view.name_check_room();
-        let fitted = column_widths::fitted_width(SortColumn::Name, widest + room);
+        let fitted = column_widths::fitted_width(SortColumn::Name, widest);
         assert_eq!(
             name.fixed_width(),
             column_widths::fixed_width(SortColumn::Name, Some(fitted))
@@ -694,7 +758,7 @@ mod tests {
         assert!(view.fit_column_at_edge(&header, edge, middle));
 
         let name = view.column(SortColumn::Name).expect("a Name column");
-        let widest = view.widest_text(SortColumn::Name) + view.name_check_room();
+        let widest = view.widest_content(SortColumn::Name);
         let fitted = column_widths::fitted_width(SortColumn::Name, widest);
         assert_eq!(
             name.fixed_width(),
@@ -765,7 +829,8 @@ mod tests {
 
     /// "Size all columns to fit" fits every shown column to its widest
     /// text, and a column whose title is wider than its values to the
-    /// title; hidden columns keep their widths (VIEW-072).
+    /// title, Size too, not to a 9.5 GB size; hidden columns keep their
+    /// widths (VIEW-072).
     ///
     /// parity: VIEW-072
     #[gtk::test]
@@ -792,18 +857,10 @@ mod tests {
         view.fit_all_columns();
 
         for (column, view_column) in view.view_columns().filter(|(_, column)| column.is_visible()) {
-            let mut widest = view.widest_text(column);
-            if column == SortColumn::Name {
-                widest += view.name_check_room();
-            }
-            let text = column_widths::fitted_fixed_width(column, widest);
+            let text = column_widths::fitted_fixed_width(column, view.widest_content(column));
             let title = view.title_width(column);
             assert!(title > 0, "{column:?} has a title");
-            let mut expected = text.max(column_widths::clamped_fixed_width(column, title));
-            if column == SortColumn::Size {
-                // Never narrower than its text in the list's font.
-                expected = expected.max(view.size_narrowest());
-            }
+            let expected = text.max(column_widths::clamped_fixed_width(column, title));
             assert_eq!(view_column.fixed_width(), expected, "{column:?}");
             assert!(!view_column.expands(), "{column:?}");
         }
@@ -894,11 +951,14 @@ mod tests {
 
     /// Size's default and narrowest width follow the list's font: with a
     /// font as large as the desktop's at 125% text size, "9,999,999 KB"
-    /// still fits a Size column nobody resized, one restored from a saved
-    /// width narrower than that, and one dragged as narrow as it goes; a
-    /// wider width the user chose is kept.
+    /// still fits a Size column nobody resized and one dragged as narrow
+    /// as it goes while its sizes are not measured. A saved width the
+    /// user's fit gave it, narrower than that, is kept, and a drag stops
+    /// there; a Size cell showing a wider size does not widen the user's
+    /// Size, as Windows cuts it short. A wider width the user chose is
+    /// kept.
     ///
-    /// parity: VIEW-028
+    /// parity: VIEW-028, VIEW-076
     #[gtk::test]
     fn size_fits_nine_digits_of_kilobytes_in_the_lists_own_font() {
         let (view, _model) = view_of(&["a.txt"]);
@@ -919,17 +979,43 @@ mod tests {
                 size.fixed_width()
             );
         };
+        let reported = Rc::new(RefCell::new(false));
+        let sink = Rc::clone(&reported);
+        view.connect_columns_resized(move |_| {
+            sink.replace(true);
+        });
 
+        // Fixed's widths, as Windows', which measure no sizes.
+        view.set_unresized_widths(ox_core::settings::UnresizedColumnWidths::Fixed);
         view.apply_column_widths(None);
         fits("the default width");
+        size.set_fixed_width(0);
+        fits("a drag past the column's start");
+
+        // Date modified's 300 pixels make the widths the user's.
         let narrow = ox_core::settings::ColumnWidths {
-            size: Some(90),
+            modified: Some(300),
+            size: Some(80),
             ..Default::default()
         };
         view.apply_column_widths(Some(&narrow));
-        fits("a narrower saved width");
+        assert_eq!(
+            size.fixed_width(),
+            column_widths::fixed_width(SortColumn::Size, Some(80)),
+            "a narrower saved width is kept"
+        );
+        let saved = size.fixed_width();
+        let nine_digits = ox_core::format::column_size_text(Some(column_widths::SIZE_THAT_FITS));
+        view.keep_size_text_whole(&nine_digits);
+        wait_for(std::time::Duration::from_millis(700));
+        assert_eq!(
+            size.fixed_width(),
+            saved,
+            "the user's Size does not widen by itself"
+        );
+        assert!(!*reported.borrow(), "nothing to save");
         size.set_fixed_width(0);
-        fits("a drag past the column's start");
+        assert_eq!(size.fixed_width(), saved, "a drag stops at the saved width");
         let wide = size.fixed_width() + 60;
         size.set_fixed_width(wide);
         assert_eq!(size.fixed_width(), wide, "a wider width the user chose is kept");
@@ -939,9 +1025,10 @@ mod tests {
     }
 
     /// In Adwaita Sans, GNOME's font, the cells' equal-width figures are
-    /// wider than the font's own: Size's narrowest still holds a 9.5 GB
-    /// size drawn with them and a cell's padding at both ends, as Size
-    /// pads where it is not the last column.
+    /// wider than the font's own: Size's narrowest, while its sizes are
+    /// not measured, still holds a 9.5 GB size drawn with them and a
+    /// cell's padding at both ends, as Size pads where it is not the last
+    /// column.
     ///
     /// parity: VIEW-028, VIEW-076
     #[gtk::test]
@@ -962,6 +1049,9 @@ mod tests {
         let display = gdk::Display::default().expect("a display");
         gtk::style_context_add_provider_for_display(&display, &adwaita, gtk::STYLE_PROVIDER_PRIORITY_USER);
         view.show_chosen_columns(vec![SortColumn::Modified, SortColumn::Size, SortColumn::Type]);
+        // Fixed's widths, as Windows', which measure no sizes: Size's
+        // narrowest holds a 9.5 GB size.
+        view.set_unresized_widths(ox_core::settings::UnresizedColumnWidths::Fixed);
         let window = gtk::Window::new();
         window.set_child(Some(&view));
         window.present();

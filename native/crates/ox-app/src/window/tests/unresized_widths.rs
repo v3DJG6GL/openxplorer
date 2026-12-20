@@ -149,7 +149,7 @@ fn fit_window_fills_the_pane_without_scrolling_sideways() {
         SortColumn::Name,
         Some(column_widths::fitted_width(
             SortColumn::Name,
-            details.widest_text(SortColumn::Name) + details.name_check_room(),
+            details.widest_content(SortColumn::Name),
         )),
     );
     assert!(
@@ -627,7 +627,7 @@ fn search_results_are_measured_once_found() {
         SortColumn::FolderPath,
         Some(column_widths::fitted_width(
             SortColumn::FolderPath,
-            details.widest_text(SortColumn::FolderPath),
+            details.widest_content(SortColumn::FolderPath),
         )),
     );
     assert!(
@@ -978,21 +978,347 @@ fn name_gets_most_of_its_names_before_type_grows_in_a_documents_folder() {
     let room = give_room(&test, &details, typical + name.wanted + lacking + 50);
     assert!(room >= typical + name.wanted + lacking, "a pane of {room}");
     wait_until("Type at its widest", || width_of(SortColumn::Type) == kind.widest);
-    let widest_type = details.widest_text(SortColumn::Type);
+    let widest_type = details.widest_content(SortColumn::Type);
     assert!(
-        f64::from(width_of(SortColumn::Type)) <= widest_type + 30.0,
+        f64::from(width_of(SortColumn::Type)) <= widest_type + f64::from(column_widths::SIZE_CELL_ROOM),
         "no room after Type's widest text and its padding: {} for {widest_type}",
         width_of(SortColumn::Type)
     );
     #[expect(clippy::cast_possible_truncation, reason = "a text's width")]
-    let widest_size = details.widest_text(SortColumn::Size) as i32;
-    let size_needs = column_widths::measured_size_width(widest_size)
-        .max(details.title_width(SortColumn::Size))
-        .max(details.size_narrowest());
+    let widest_size = details.widest_content(SortColumn::Size) as i32;
+    let size_needs =
+        column_widths::measured_size_width(widest_size).max(details.title_width(SortColumn::Size));
     assert_eq!(
         width_of(SortColumn::Size),
         size_needs,
         "Size holds its widest size or its title"
     );
     assert!(width_of(SortColumn::Size) <= widest_size + column_widths::SIZE_CELL_ROOM);
+}
+
+/// While folders show arrows, Name's title is 10 pixels wider (its
+/// padding grows for them), and Fit window keeps Name at least as wide as
+/// GTK draws it: in a pane with room for the others' typical widths and
+/// Name's narrowest without arrows, but not with them, the others give
+/// way and the list does not scroll sideways.
+///
+/// parity: VIEW-076, VIEW-035
+#[gtk::test]
+fn name_keeps_the_room_its_title_needs_with_folder_arrows() {
+    let fixture = two_folders();
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let without = details.measured_need(SortColumn::Name).expect("Name measured");
+    let passes = details.measure_passes();
+
+    test.window.folder_pane().model().set_expandable(true);
+
+    wait_until("the arrows to measure the columns again", || {
+        details.measure_passes() > passes && is_fitted_to_window(&details)
+    });
+    let name = details.measured_need(SortColumn::Name).expect("Name measured");
+    let title = details
+        .titles_by_column()
+        .title(SortColumn::Name)
+        .cloned()
+        .expect("Name's title");
+    wait_for_frames(&test.window, 3);
+    let drawn = title.measure(gtk::Orientation::Horizontal, -1).0;
+    assert!(
+        name.narrowest >= drawn,
+        "Name's narrowest {} holds its title's {drawn}",
+        name.narrowest
+    );
+    assert_eq!(details.name_title_minimum(), drawn, "while Name fills the room");
+    assert!(
+        name.narrowest > without.narrowest,
+        "the arrows widen Name: {} against {}",
+        name.narrowest,
+        without.narrowest
+    );
+
+    // Five pixels short of the others' typical widths beside Name's
+    // narrowest with arrows, which is more than its narrowest without.
+    let typical: i32 = others(&details)
+        .iter()
+        .filter_map(|(column, _)| details.measured_need(*column))
+        .map(|need| need.typical)
+        .sum();
+    let band = typical + without.narrowest + 1..typical + name.narrowest;
+    let mut room = give_room(&test, &details, typical + name.narrowest - 5);
+    let mut width = test.window.width();
+    for _ in 0..12 {
+        if band.contains(&room) {
+            break;
+        }
+        // The window keeps a default size asked for again: step it.
+        width += if room < band.start { 3 } else { -3 };
+        test.window.set_default_size(width, 800);
+        wait_for(Duration::from_millis(400));
+        wait_for_frames(&test.window, 3);
+        room = details.column_view().width();
+    }
+    assert!(
+        room - typical > without.narrowest && room - typical < name.narrowest,
+        "a pane of {room} for {typical} and Name's {}",
+        name.narrowest
+    );
+    wait_until("the others to give way", || {
+        let taken: i32 = others(&details).iter().map(|(_, width)| width).sum();
+        room - taken >= name.narrowest
+    });
+    wait_for_frames(&test.window, 3);
+    assert!(!scrolls_sideways(&details), "the columns fit the pane");
+    assert!(details
+        .column(SortColumn::Name)
+        .is_some_and(|name| name.expands()));
+}
+
+/// A folder of small files: Size is as wide as its widest size or its
+/// title needs, not as a 9.5 GB size, in Fit window and after Size All
+/// Columns to Fit Window, which saves it, also once the folder is opened
+/// again. A larger file that comes later widens it, Name giving up the
+/// room, without measuring the folder or saving a width.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn size_is_as_wide_as_its_sizes_and_widens_for_a_larger_one() {
+    let fixture = two_folders();
+    let inner = fixture.uri_of("Inner");
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let size = details.column(SortColumn::Size).expect("a Size column");
+    #[expect(clippy::cast_possible_truncation, reason = "a text's width")]
+    let widest = details.widest_content(SortColumn::Size) as i32;
+    let fitted = column_widths::measured_size_width(widest);
+    let need = details.measured_need(SortColumn::Size).expect("Size measured");
+    assert_eq!(need.narrowest, need.widest, "every size shows whole");
+    assert!(
+        size.fixed_width() < details.size_narrowest(),
+        "no room for a 9.5 GB size: {} against {}",
+        size.fixed_width(),
+        details.size_narrowest()
+    );
+    assert!(size.fixed_width() >= fitted, "the sizes fit");
+    assert_eq!(details.size_floor(), fitted, "and Size may get no narrower");
+
+    // A larger file after a change on disk: Size widens to it, Name gives
+    // up the room, nothing is measured or saved.
+    let passes = details.measure_passes();
+    let large = std::fs::File::create(fixture.path("archive copy.zip")).expect("a fixture file");
+    large.set_len(8_490_653_000).expect("a sparse fixture file");
+    drop(large);
+    wait_until("the larger file to be listed", || {
+        test.names().iter().any(|name| name.starts_with("archive copy"))
+    });
+    let text = ox_core::format::column_size_text(Some(8_490_653_000));
+    let needed = column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0);
+    wait_until("Size to widen to the larger size", || {
+        size.fixed_width() >= needed
+    });
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert!(!scrolls_sideways(&details), "Name gave up the room");
+    assert!(details.follows_unresized_widths());
+    assert_eq!(details.measure_passes(), passes, "nothing measured again");
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "nothing saved");
+    std::fs::remove_file(fixture.path("archive copy.zip")).expect("the large file goes");
+
+    // Size All Columns to Fit Window after F5: the sizes are small again.
+    test.activate("refresh", None);
+    test.wait_for_listing("the refresh");
+    wait_until("the columns to fit the window", || {
+        is_fitted_to_window(&details) && size.fixed_width() < needed
+    });
+    test.activate("fit-columns-to-window", None);
+    wait_until("the widths to be saved", || {
+        !details.follows_unresized_widths() && saved_widths(&test, &fixture.uri()).is_some()
+    });
+    let fitted = size.fixed_width();
+    assert!(fitted < details.size_narrowest(), "no room for a 9.5 GB size");
+
+    test.window.navigate(&inner).expect("Inner");
+    test.wait_for_listing("Inner");
+    test.activate("back", None);
+    test.wait_for_listing("the folder again");
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert!(!details.follows_unresized_widths());
+    assert_eq!(size.fixed_width(), fitted, "the saved Size is kept");
+}
+
+/// A size shown far down a folder of more than 2,000 items, past the
+/// items the columns are measured against, widens Size in Fit window,
+/// and stays whole when the columns are measured again: after F5 and
+/// after a text-size change.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn a_size_shown_past_the_measured_items_stays_whole_when_measured_again() {
+    let skin = crate::test_support::harness::skin();
+    let _restore = TextSizeBack(skin.clone(), skin.text_size());
+    let fixture = Fixture::empty();
+    for number in 0..2100 {
+        fixture.write(&format!("note {number:04}.txt"));
+    }
+    let big: u64 = 5_000_000_000;
+    let large = std::fs::File::create(fixture.path("zz large.iso")).expect("a fixture file");
+    large.set_len(big).expect("a sparse fixture file");
+    drop(large);
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let size = details.column(SortColumn::Size).expect("a Size column");
+    let needed = || {
+        let text = ox_core::format::column_size_text(Some(big));
+        column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0)
+    };
+    assert!(
+        size.fixed_width() < needed(),
+        "the large file is past the measured items"
+    );
+    let scroll_to_end = || {
+        let count = details.column_view().model().expect("a model").n_items();
+        details
+            .column_view()
+            .scroll_to(count - 1, None, gtk::ListScrollFlags::NONE, None);
+    };
+    scroll_to_end();
+    wait_until("Size to widen for the large file", || {
+        size.fixed_width() >= needed()
+    });
+
+    test.activate("refresh", None);
+    test.wait_for_listing("the refresh");
+    wait_for(Duration::from_millis(800));
+    wait_for_frames(&test.window, 3);
+    assert!(
+        size.fixed_width() >= needed(),
+        "F5 keeps the large size whole: {} for {}",
+        size.fixed_width(),
+        needed()
+    );
+
+    scroll_to_end();
+    test.activate("text-larger", None);
+    wait_for(Duration::from_millis(1_500));
+    wait_for_frames(&test.window, 3);
+    assert!(
+        size.fixed_width() >= needed(),
+        "larger text keeps the large size whole: {} for {}",
+        size.fixed_width(),
+        needed()
+    );
+    assert!(!scrolls_sideways(&details));
+}
+
+/// Fixed, Pure Windows mode's choice, keeps Size at its default, room
+/// for a 9.5 GB size, and cuts a larger size short as Windows does
+/// rather than widening by itself.
+///
+/// parity: VIEW-076, VIEW-028
+#[gtk::test]
+fn fixed_never_widens_size_by_itself() {
+    let fixture = two_folders();
+    let (test, details) = open(&fixture);
+    choose(&test, UnresizedColumnWidths::Fixed);
+    let size = details.column(SortColumn::Size).expect("a Size column");
+    wait_until("Size at its default", || {
+        size.fixed_width() >= details.size_narrowest()
+    });
+    assert_eq!(details.size_floor(), details.size_narrowest());
+    let default = size.fixed_width();
+    // Ten terabytes: "9,765,625,000 KB", wider than a 9.5 GB size.
+    let big: u64 = 10_000_000_000_000;
+    let text = ox_core::format::column_size_text(Some(big));
+    let needed = column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0);
+    assert!(
+        needed > default,
+        "{text} needs {needed}, more than Size's {default}"
+    );
+    let large = std::fs::File::create(fixture.path("archive copy.zip")).expect("a fixture file");
+    large.set_len(big).expect("a sparse fixture file");
+    drop(large);
+    wait_until("the larger file to be listed", || {
+        test.names().iter().any(|name| name.starts_with("archive copy"))
+    });
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    assert_eq!(size.fixed_width(), default, "Size keeps Windows' width");
+    assert_eq!(details.size_floor(), details.size_narrowest());
+}
+
+/// A folder whose widths the user gave it, Size narrow for its sizes,
+/// opened again with a larger font: its sizes in that font are wider
+/// than the saved Size, which widens to them once listed, without saving
+/// a width (ACC-012).
+///
+/// parity: VIEW-028, ACC-012
+#[gtk::test]
+fn a_saved_narrow_size_widens_for_a_larger_font_when_opened_again() {
+    let fixture = two_folders();
+    // "48,829 KB": a Size much narrower than a 9.5 GB size.
+    let big: u64 = 50_000_000;
+    let large = std::fs::File::create(fixture.path("disc image.iso")).expect("a fixture file");
+    large.set_len(big).expect("a sparse fixture file");
+    drop(large);
+    let inner = fixture.uri_of("Inner");
+    let (test, details) = open(&fixture);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    test.activate("fit-columns-to-window", None);
+    wait_until("the widths to be saved", || {
+        saved_widths(&test, &fixture.uri()).is_some_and(|widths| widths.size.is_some())
+    });
+    let saved = saved_widths(&test, &fixture.uri()).and_then(|widths| widths.size);
+    let size = details.column(SortColumn::Size).expect("a Size column");
+    assert!(
+        size.fixed_width() < details.size_narrowest(),
+        "a narrow Size saved"
+    );
+
+    test.window.navigate(&inner).expect("Inner");
+    test.wait_for_listing("Inner");
+    let larger = LargerFont::new("columnview { font-size: 22px; }");
+    wait_for(Duration::from_millis(500));
+    wait_for_frames(&test.window, 3);
+    test.activate("back", None);
+    test.wait_for_listing("the folder again");
+    let text = ox_core::format::column_size_text(Some(big));
+    let at_restore = column_widths::fixed_width(SortColumn::Size, saved);
+    assert!(
+        at_restore < column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0),
+        "the larger font needs more than the saved Size"
+    );
+    let needed = || column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0);
+    wait_until("Size to hold its largest size in the larger font", || {
+        size.fixed_width() >= needed()
+    });
+    wait_for(Duration::from_millis(700));
+    assert!(!details.follows_unresized_widths());
+    assert_eq!(
+        saved_widths(&test, &fixture.uri()).and_then(|widths| widths.size),
+        saved,
+        "the widening is not saved"
+    );
+    drop(larger);
+}
+
+/// A style sheet that draws the list's text larger while it lives.
+struct LargerFont(gtk::CssProvider);
+
+impl LargerFont {
+    fn new(css: &str) -> Self {
+        let provider = gtk::CssProvider::new();
+        provider.load_from_string(css);
+        let display = gdk::Display::default().expect("a display");
+        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        Self(provider)
+    }
+}
+
+impl Drop for LargerFont {
+    fn drop(&mut self) {
+        if let Some(display) = gdk::Display::default() {
+            gtk::style_context_remove_provider_for_display(&display, &self.0);
+        }
+    }
 }

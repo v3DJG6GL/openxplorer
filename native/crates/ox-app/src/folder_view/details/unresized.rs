@@ -15,12 +15,21 @@
 //!
 //! The columns are measured ([`unresized_widths::typical_width`] and
 //! [`unresized_widths::most_widths`] of the texts of the first
-//! [`FIT_ITEM_LIMIT`] shown items, in the cells' tabular figures, never
-//! narrower than the title and room for its sort arrow) when the
-//! folder's listing completes after it was opened or refreshed, not when
-//! a change on disk lists it again. A pane that gets wider or narrower
-//! shares the measured widths out again without measuring. Widths laid
-//! out here are never saved, so the folder stays one nobody resized.
+//! [`FIT_ITEM_LIMIT`](super::column_fit::FIT_ITEM_LIMIT) shown items, in
+//! the cells' tabular figures, never narrower than the title and room
+//! for its sort arrow) when the folder's listing completes after it was
+//! opened or refreshed, not when a change on disk lists it again. A pane
+//! that gets wider or narrower shares the measured widths out again
+//! without measuring. Widths laid out here are never saved, so the folder
+//! stays one nobody resized.
+//!
+//! Size is as wide as its widest size, never narrower: that is also the
+//! narrowest it may be dragged to ([`DetailsView::size_floor`]), rather
+//! than room for a 9.5 GB size, and a wider size it shows later widens
+//! it, Name giving up the room ([`DetailsView::keep_size_text_whole`]).
+//! Name is never narrower than GTK draws its title
+//! ([`DetailsView::name_title_minimum`]), so the columns never take more
+//! than the pane while it has room for their narrowest.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -29,13 +38,8 @@ use ox_core::settings::{ColumnWidths, UnresizedColumnWidths};
 
 use super::DetailsView;
 use crate::folder_view::column_widths;
-use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
 use crate::folder_view::unresized_widths::{self, ColumnNeed};
-
-/// The most items a column is measured against, as a fit measures
-/// (`fitColumn`).
-const FIT_ITEM_LIMIT: u32 = 2_000;
 
 /// The room the sort arrow takes after a title in the app's own column
 /// header style: a 12-pixel chevron 6 pixels after the label
@@ -103,9 +107,11 @@ impl DetailsView {
     /// A listing again after a change on disk does not call this.
     pub(crate) fn measure_listed_columns(&self) {
         self.imp().needs.borrow_mut().clear();
+        self.reset_size_floor();
         if self.follows_unresized_widths() && self.unresized_widths() != UnresizedColumnWidths::Fixed {
             self.lay_out_unresized();
         }
+        self.fit_restored_size_to_its_sizes();
     }
 
     /// Forgets the measured widths: what they measured has changed (the
@@ -284,20 +290,17 @@ impl DetailsView {
 
     /// How wide `column` wants to be and may get, as GTK fixed widths:
     /// the width that shows most of its rows whole and the width most of
-    /// its texts take among the first [`FIT_ITEM_LIMIT`] shown items, and
-    /// the width its widest takes, with the room a fit keeps beside them
-    /// (Size its cell's padding alone), never narrower than its title
-    /// with room for the sort arrow, its lower limit, and for Size its
-    /// text in the list's font.
+    /// its contents take among the first
+    /// [`FIT_ITEM_LIMIT`](super::column_fit::FIT_ITEM_LIMIT) shown items,
+    /// and the width its widest takes, with the room its cells keep beside
+    /// them, never narrower than its title with room for the sort arrow
+    /// and its lower limit; Name never narrower than GTK draws its title,
+    /// and Size never narrower than its widest size, which becomes the
+    /// narrowest Size may get ([`DetailsView::size_floor`]).
     fn measure(&self, column: SortColumn) -> ColumnNeed {
-        let texts = self.text_widths(column);
-        let check_room = if column == SortColumn::Name {
-            self.name_check_room()
-        } else {
-            0.0
-        };
-        let fitted = |text: i32| column_widths::fitted_fixed_width(column, f64::from(text) + check_room);
-        let widest = fitted(texts.iter().copied().max().unwrap_or(0));
+        let texts = self.content_widths(column);
+        let fitted = |text: i32| column_widths::fitted_fixed_width(column, f64::from(text));
+        let mut widest = fitted(texts.iter().copied().max().unwrap_or(0));
         let typical = fitted(unresized_widths::typical_width(texts.clone()));
         let most = fitted(unresized_widths::most_widths(texts));
         let title = column_widths::clamped_fixed_width(
@@ -311,8 +314,16 @@ impl DetailsView {
             lowest
         };
         let mut narrowest = column_widths::fixed_width(column, Some(lowest)).max(title);
-        if column == SortColumn::Size {
-            narrowest = narrowest.max(column_widths::measured_size_width(self.size_that_fits_width()));
+        match column {
+            SortColumn::Name => narrowest = narrowest.max(self.name_title_minimum()),
+            SortColumn::Size => {
+                // Every size shows whole, a row's shown further down too;
+                // none is cut to leave room for the others.
+                widest = widest.max(self.bound_sizes_width());
+                self.set_size_floor(widest);
+                narrowest = narrowest.max(widest);
+            }
+            _ => {}
         }
         let wanted = most.max(narrowest);
         ColumnNeed {
@@ -338,24 +349,47 @@ impl DetailsView {
         }
     }
 
-    /// How wide `column`'s text is for each of the first
-    /// [`FIT_ITEM_LIMIT`] shown items, in the cells' equal-width figures
-    /// (`"tnum" 1` in folder-views.css), through one layout.
-    fn text_widths(&self, column: SortColumn) -> Vec<i32> {
-        let view = self.column_view();
-        let Some(model) = view.model() else {
-            return Vec::new();
-        };
-        let shown = model.n_items().min(FIT_ITEM_LIMIT);
-        let layout = self.cell_text_layout(None);
-        let (date_style, counts_items) = (self.date_style(), self.counts_items());
-        (0..shown)
-            .filter_map(|position| model.item(position).and_downcast::<FileItem>())
-            .map(|item| {
-                layout.set_text(&super::shown_cell_text(column, &item, date_style, counts_items));
-                layout.pixel_size().0
-            })
-            .collect()
+    /// A Size cell showed a size wider than Size, which now may get no
+    /// narrower than `floor`: the measured Size grows to it, so the
+    /// columns laid out again give it the room, the others and Name
+    /// sharing out what is left.
+    pub(super) fn widen_measured_size(&self, floor: i32) {
+        let mut needs = self.imp().needs.borrow_mut();
+        if let Some(size) = needs.iter_mut().find(|need| need.column == SortColumn::Size) {
+            size.narrowest = size.narrowest.max(floor);
+            size.typical = size.typical.max(floor);
+            size.wanted = size.wanted.max(floor);
+            size.widest = size.widest.max(floor);
+        }
+    }
+
+    /// Measures the columns again once folders start or stop showing
+    /// arrows, or items their check boxes: both widen Name's cells and
+    /// its title.
+    pub(super) fn measure_again_for_name_extras(&self) {
+        self.forget_measured_widths();
+        self.lay_out_unresized_soon();
+    }
+
+    /// Measures the columns again when folders start or stop showing
+    /// arrows (`.has-folder-arrows` on the column view).
+    pub(super) fn watch_folder_arrows(&self) {
+        let column_view = self.column_view();
+        let arrows = column_view.has_css_class(crate::folder_view::tree::ARROWS_CLASS);
+        self.imp().arrows_shown.set(arrows);
+        column_view.connect_css_classes_notify(glib::clone!(
+            #[weak(rename_to = view)]
+            self,
+            move |column_view| {
+                let arrows = column_view.has_css_class(crate::folder_view::tree::ARROWS_CLASS);
+                if view.imp().arrows_shown.replace(arrows) != arrows {
+                    // Name's title pads for the arrows once laid out again.
+                    view.forget_measured_widths();
+                    view.imp().measure_after_layout.set(true);
+                    view.queue_allocate();
+                }
+            }
+        ));
     }
 }
 

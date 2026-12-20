@@ -199,8 +199,14 @@ pub(crate) fn permissions_text(mode: u32) -> String {
 /// shows, when `owners` count items and it was neither counted nor
 /// measured. The count shows once known, if the cell still shows the
 /// folder; a cell that shows another item by the time a count could
-/// start is skipped, as a row scrolled away is.
-pub(super) fn request_item_count(label: &gtk::Inscription, item: &FileItem, owners: &Rc<CellOwners>) {
+/// start is skipped, as a row scrolled away is. A count wider than Size
+/// widens it ([`super::DetailsView::keep_size_text_whole`]).
+pub(super) fn request_item_count(
+    label: &gtk::Inscription,
+    item: &FileItem,
+    owners: &Rc<CellOwners>,
+    view: &glib::WeakRef<super::DetailsView>,
+) {
     let entry = item.entry();
     let wanted = owners.counts_items()
         && entry.is_dir
@@ -212,6 +218,7 @@ pub(super) fn request_item_count(label: &gtk::Inscription, item: &FileItem, owne
         return;
     }
     let (label, item, owners) = (label.downgrade(), item.clone(), Rc::downgrade(owners));
+    let view = view.clone();
     glib::spawn_future_local(async move {
         let shows_item = || {
             let (Some(label), Some(owners)) = (label.upgrade(), owners.upgrade()) else {
@@ -237,12 +244,11 @@ pub(super) fn request_item_count(label: &gtk::Inscription, item: &FileItem, owne
         };
         if let Some(label) = shows_item() {
             let counts_items = owners.counts_items();
-            label.set_text(Some(&shown_cell_text(
-                SortColumn::Size,
-                &item,
-                DateStyle::Absolute,
-                counts_items,
-            )));
+            let text = shown_cell_text(SortColumn::Size, &item, DateStyle::Absolute, counts_items);
+            label.set_text(Some(&text));
+            if let Some(view) = view.upgrade() {
+                view.keep_size_text_whole(&text);
+            }
         }
     });
 }

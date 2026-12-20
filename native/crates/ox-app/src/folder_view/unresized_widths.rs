@@ -511,6 +511,32 @@ mod tests {
         );
     }
 
+    /// Size, measured as wide as its widest size at its narrowest too,
+    /// never gives way: in a pane too narrow, the others shrink and Size
+    /// keeps every size whole.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn a_column_as_narrow_as_its_widest_text_never_gives_way() {
+        let others = [
+            need(SortColumn::Modified, 150, 100),
+            need(SortColumn::Type, 130, 80),
+            need(SortColumn::Size, 96, 96),
+        ];
+        let widths = fit_window(&others, &name(142, 142), 500);
+        assert_eq!(widths[2], (SortColumn::Size, 96));
+        assert_eq!(widths.iter().map(|(_, width)| width).sum::<i32>(), 500 - 142);
+        let squeezed = fit_window(&others, &name(142, 142), 300);
+        assert_eq!(
+            squeezed,
+            [
+                (SortColumn::Modified, 100),
+                (SortColumn::Type, 80),
+                (SortColumn::Size, 96)
+            ]
+        );
+    }
+
     /// The same columns and room always give the same widths, whatever
     /// the order of equal shares.
     ///

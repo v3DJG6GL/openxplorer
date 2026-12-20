@@ -83,7 +83,11 @@ impl DetailsView {
     /// Shows the check box while item check boxes are `shown`.
     pub(crate) fn show_select_all(&self, shown: bool) {
         if let Some(check) = self.imp().select_all.get() {
-            check.set_visible(shown);
+            if check.is_visible() != shown {
+                check.set_visible(shown);
+                // Name's cells and title widen or narrow by a check box.
+                self.measure_again_for_name_extras();
+            }
         }
     }
 

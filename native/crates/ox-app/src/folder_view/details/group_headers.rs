@@ -40,6 +40,7 @@ impl DetailsView {
         // Other items: the widths measured were theirs.
         if other_items {
             self.forget_measured_widths();
+            self.reset_size_floor();
             self.lay_out_unresized_soon();
         }
     }

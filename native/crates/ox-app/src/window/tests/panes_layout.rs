@@ -540,10 +540,12 @@ fn a_selected_tile_keeps_the_text_colour() {
     );
 }
 
-/// A larger text size widens Size so a 9.5 GB size still shows whole,
-/// at 1x and at 2x alike, since the list measures in its own pixels.
+/// A larger text size widens Size so its sizes still show whole, at 1x
+/// and at 2x alike, since the list measures in its own pixels: the
+/// folder, which fits the window, measures its sizes again in the larger
+/// text.
 ///
-/// parity: VIEW-028
+/// parity: VIEW-028, VIEW-076
 #[gtk::test]
 fn a_larger_text_size_widens_size_to_its_text() {
     let fixture = Fixture::standard();
@@ -555,7 +557,11 @@ fn a_larger_text_size_widens_size_to_its_text() {
         test.activate("text-larger", None);
     }
     crate::test_support::harness::wait_until("Size to follow the larger text", || {
-        details.size_minimum() > before && size.fixed_width() >= details.size_narrowest()
+        let widest = details.widest_content(SortColumn::Size);
+        details.size_minimum() > before
+            && size.fixed_width() >= details.size_floor()
+            && f64::from(size.fixed_width())
+                >= widest + f64::from(crate::folder_view::column_widths::SIZE_CELL_ROOM)
     });
     // The text size belongs to the whole app: the next test starts at 100%.
     test.activate("text-reset", None);
