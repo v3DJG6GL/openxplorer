@@ -12,8 +12,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, View,
-    ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceAction, IconSpacing, StripPosition, Theme, View, ZipOpening,
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
@@ -688,15 +687,42 @@ pub struct Preferences {
     /// (VIEW-074). Stored as `sortFolderShortcutsWithFolders`, only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sort_folder_shortcuts_with_folders: bool,
-    /// What a double-click on the empty space of the file view does: go
-    /// up a folder or select every item, as KDE Dolphin offers. Nothing by
-    /// default, as in Windows 11. Stored as `emptySpaceDoubleClick`, only
-    /// when not nothing.
+    /// What a double-click on the empty space of the file view does, such
+    /// as go up a folder or select every item, as KDE Dolphin offers.
+    /// Nothing by default, as in Windows 11. Stored as
+    /// `emptySpaceDoubleClick`, only when not nothing.
     #[serde(
         rename = "emptySpaceDoubleClick",
-        skip_serializing_if = "EmptySpaceDoubleClick::is_nothing"
+        skip_serializing_if = "EmptySpaceAction::is_nothing"
     )]
-    pub empty_space_double_click: EmptySpaceDoubleClick,
+    pub empty_space_double_click: EmptySpaceAction,
+    /// The command [`EmptySpaceAction::CustomCommand`] runs for a
+    /// double-click on empty space, as typed: split as a shell would split
+    /// it but run without one, `{path}` standing for the folder shown.
+    /// Kept while another action is chosen. Stored as
+    /// `emptySpaceDoubleClickCommand`, only when not empty.
+    #[serde(
+        rename = "emptySpaceDoubleClickCommand",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub empty_space_double_click_command: String,
+    /// What a middle-click on the empty space of the file view does: the
+    /// same choices as [`Self::empty_space_double_click`]. Nothing by
+    /// default, as in Windows 11. Stored as `emptySpaceMiddleClick`, only
+    /// when not nothing.
+    #[serde(
+        rename = "emptySpaceMiddleClick",
+        skip_serializing_if = "EmptySpaceAction::is_nothing"
+    )]
+    pub empty_space_middle_click: EmptySpaceAction,
+    /// The command a middle-click on empty space runs, as
+    /// [`Self::empty_space_double_click_command`]. Stored as
+    /// `emptySpaceMiddleClickCommand`, only when not empty.
+    #[serde(
+        rename = "emptySpaceMiddleClickCommand",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub empty_space_middle_click_command: String,
     /// Folders in a Git repository show each item's Git status in the
     /// Details view and the branch in the status bar, which Windows 11
     /// has not. On by default; stored only when off.
@@ -1213,7 +1239,10 @@ impl Default for Preferences {
             status_bar_notes: true,
             lock_emblems: true,
             sort_folder_shortcuts_with_folders: false,
-            empty_space_double_click: EmptySpaceDoubleClick::Nothing,
+            empty_space_double_click: EmptySpaceAction::Nothing,
+            empty_space_double_click_command: String::new(),
+            empty_space_middle_click: EmptySpaceAction::Nothing,
+            empty_space_middle_click_command: String::new(),
             show_git_status: true,
             colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
@@ -1721,6 +1750,24 @@ impl Preferences {
             &mut self.empty_space_double_click,
             update.empty_space_double_click,
         );
+        replace_if_some(
+            &mut self.empty_space_middle_click,
+            update.empty_space_middle_click,
+        );
+        if let Some(command) = update
+            .empty_space_double_click_command
+            .as_deref()
+            .and_then(click_command)
+        {
+            self.empty_space_double_click_command = command;
+        }
+        if let Some(command) = update
+            .empty_space_middle_click_command
+            .as_deref()
+            .and_then(click_command)
+        {
+            self.empty_space_middle_click_command = command;
+        }
         replace_if_some(&mut self.show_git_status, update.show_git_status);
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
@@ -2024,7 +2071,15 @@ pub struct PreferencesUpdate {
     /// See [`Preferences::sort_folder_shortcuts_with_folders`].
     pub sort_folder_shortcuts_with_folders: Option<bool>,
     /// See [`Preferences::empty_space_double_click`].
-    pub empty_space_double_click: Option<EmptySpaceDoubleClick>,
+    pub empty_space_double_click: Option<EmptySpaceAction>,
+    /// See [`Preferences::empty_space_double_click_command`]; empty clears
+    /// it, and a command too long or with a control character is ignored.
+    pub empty_space_double_click_command: Option<String>,
+    /// See [`Preferences::empty_space_middle_click`].
+    pub empty_space_middle_click: Option<EmptySpaceAction>,
+    /// See [`Preferences::empty_space_middle_click_command`], read as
+    /// [`Self::empty_space_double_click_command`].
+    pub empty_space_middle_click_command: Option<String>,
     /// Show Git status and the branch in repositories, or not.
     pub show_git_status: Option<bool>,
     /// Offer colour tags, or not.
@@ -2316,7 +2371,10 @@ impl PreferencesUpdate {
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
-            empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
+            empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceAction::from_key),
+            empty_space_double_click_command: text("emptySpaceDoubleClickCommand").map(str::to_owned),
+            empty_space_middle_click: text("emptySpaceMiddleClick").and_then(EmptySpaceAction::from_key),
+            empty_space_middle_click_command: text("emptySpaceMiddleClickCommand").map(str::to_owned),
             show_git_status: flag("showGitStatus"),
             colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
@@ -2615,6 +2673,19 @@ fn is_zero(value: &u32) -> bool {
 )]
 fn is_zero_u64(value: &u64) -> bool {
     *value == 0
+}
+
+/// The longest command an empty-space click keeps, in bytes.
+pub const MAX_CLICK_COMMAND: usize = 4096;
+
+/// The command an empty-space click keeps for `typed`, without the
+/// spaces around it; `None` for one too long or with a control
+/// character, such as a line break, which a one-line field cannot show.
+#[must_use]
+pub fn click_command(typed: &str) -> Option<String> {
+    let command = typed.trim();
+    let fits = command.len() <= MAX_CLICK_COMMAND && !command.chars().any(char::is_control);
+    fits.then(|| command.to_owned())
 }
 
 /// Stores `value` in `slot` if there is one.
@@ -3157,17 +3228,14 @@ mod tests {
     #[test]
     fn empty_space_double_click_is_nothing_by_default_and_stored_only_when_changed() {
         let mut preferences = Preferences::default();
-        assert_eq!(
-            preferences.empty_space_double_click,
-            EmptySpaceDoubleClick::Nothing
-        );
+        assert_eq!(preferences.empty_space_double_click, EmptySpaceAction::Nothing);
         assert!(serde_json::to_value(&preferences)
             .unwrap()
             .get("emptySpaceDoubleClick")
             .is_none());
         for (key, choice) in [
-            ("go-up", EmptySpaceDoubleClick::GoUp),
-            ("select-all", EmptySpaceDoubleClick::SelectAll),
+            ("go-up", EmptySpaceAction::GoUp),
+            ("select-all", EmptySpaceAction::SelectAll),
         ] {
             preferences.apply(&PreferencesUpdate::from_json(&json!({"emptySpaceDoubleClick": key})).unwrap());
             assert_eq!(preferences.empty_space_double_click, choice);
@@ -3180,7 +3248,7 @@ mod tests {
         preferences.apply(&PreferencesUpdate::from_json(&json!({"emptySpaceDoubleClick": "Up"})).unwrap());
         assert_eq!(
             preferences.empty_space_double_click,
-            EmptySpaceDoubleClick::SelectAll,
+            EmptySpaceAction::SelectAll,
             "an unknown value changes nothing"
         );
         preferences
@@ -3188,6 +3256,77 @@ mod tests {
         assert!(serde_json::to_value(&preferences)
             .unwrap()
             .get("emptySpaceDoubleClick")
+            .is_none());
+    }
+
+    /// A middle-click on empty space does nothing by default too and
+    /// offers the double-click's choices; each click keeps its own
+    /// command, without the spaces around it, stored only when there is
+    /// one, and a command with a line break or too long is ignored.
+    #[test]
+    fn empty_space_middle_click_and_the_commands_are_stored_only_when_set() {
+        let mut preferences = Preferences::default();
+        assert_eq!(preferences.empty_space_middle_click, EmptySpaceAction::Nothing);
+        assert_eq!(preferences.empty_space_double_click_command, "");
+        assert_eq!(preferences.empty_space_middle_click_command, "");
+        let stored = serde_json::to_value(&preferences).unwrap();
+        for key in [
+            "emptySpaceMiddleClick",
+            "emptySpaceDoubleClickCommand",
+            "emptySpaceMiddleClickCommand",
+        ] {
+            assert!(stored.get(key).is_none(), "{key} is not stored");
+        }
+        for choice in EmptySpaceAction::ALL {
+            preferences.apply(
+                &PreferencesUpdate::from_json(&json!({"emptySpaceMiddleClick": choice.as_str()})).unwrap(),
+            );
+            assert_eq!(preferences.empty_space_middle_click, choice);
+            let mut read = Preferences::default();
+            read.apply(&PreferencesUpdate::from_json(&serde_json::to_value(&preferences).unwrap()).unwrap());
+            assert_eq!(read.empty_space_middle_click, choice, "read back");
+        }
+        assert_eq!(preferences.empty_space_double_click, EmptySpaceAction::Nothing);
+
+        preferences.apply(
+            &PreferencesUpdate::from_json(&json!({
+                "emptySpaceDoubleClickCommand": "  code {path} ",
+                "emptySpaceMiddleClickCommand": "konsole --workdir '{path}'",
+            }))
+            .unwrap(),
+        );
+        assert_eq!(preferences.empty_space_double_click_command, "code {path}");
+        assert_eq!(
+            preferences.empty_space_middle_click_command,
+            "konsole --workdir '{path}'"
+        );
+        let stored = serde_json::to_value(&preferences).unwrap();
+        assert_eq!(stored["emptySpaceDoubleClickCommand"], json!("code {path}"));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+        assert_eq!(
+            read.empty_space_middle_click_command,
+            "konsole --workdir '{path}'"
+        );
+
+        for refused in [
+            json!("rm -rf ~\nreboot"),
+            json!("x".repeat(MAX_CLICK_COMMAND + 1)),
+            json!(3),
+        ] {
+            preferences.apply(
+                &PreferencesUpdate::from_json(&json!({"emptySpaceDoubleClickCommand": refused})).unwrap(),
+            );
+            assert_eq!(
+                preferences.empty_space_double_click_command, "code {path}",
+                "{refused} is ignored"
+            );
+        }
+        preferences
+            .apply(&PreferencesUpdate::from_json(&json!({"emptySpaceDoubleClickCommand": ""})).unwrap());
+        assert!(serde_json::to_value(&preferences)
+            .unwrap()
+            .get("emptySpaceDoubleClickCommand")
             .is_none());
     }
 

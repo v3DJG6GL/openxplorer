@@ -237,8 +237,8 @@ impl ChoiceList {
         }
     }
 
-    /// Every option's label, top to bottom, for tests.
-    #[cfg(test)]
+    /// Every option's label, top to bottom, which the search matches one
+    /// at a time.
     pub(crate) fn options(&self) -> Vec<String> {
         self.imp().options.borrow().clone()
     }

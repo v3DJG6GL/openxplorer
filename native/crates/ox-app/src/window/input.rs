@@ -486,9 +486,16 @@ impl BrowserWindow {
             }
         ));
         area.add_controller(press);
-        self.attach_empty_space_double_click(area, |window, area, x, y| {
-            !window.dialog_in_front() && !is_on_focusable_part(area, x, y)
-        });
+        let is_empty_space: fn(&Self, &gtk::Widget, f64, f64) -> bool =
+            |window, area, x, y| !window.dialog_in_front() && !is_on_focusable_part(area, x, y);
+        self.attach_empty_space_double_click(area, is_empty_space);
+        area.add_controller(gestures::middle_click(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[weak]
+            area,
+            move |gesture, x, y| window.middle_click_on_empty_space(gesture, &area, (x, y), is_empty_space)
+        )));
         self.attach_context_menu(area);
         self.attach_file_drop_zone(area, DropZone::FolderView);
         // A landing page's blank space (Home, This PC) has the page's menu,
@@ -792,7 +799,8 @@ impl BrowserWindow {
     }
 
     /// Middle-click on a folder opens it in a tab without selecting it;
-    /// files are never launched this way.
+    /// files are never launched this way. On empty space it does what
+    /// Settings chooses.
     fn folder_middle_click(&self, view: &gtk::Widget) -> gtk::GestureClick {
         gestures::middle_click(glib::clone!(
             #[weak(rename_to = window)]
@@ -805,6 +813,12 @@ impl BrowserWindow {
                     return;
                 }
                 let Some(uri) = window.folder_at(&view, x, y) else {
+                    window.middle_click_on_empty_space(
+                        gesture,
+                        &view,
+                        (x, y),
+                        Self::is_empty_space_to_double_click,
+                    );
                     return;
                 };
                 window.reset_typeahead();

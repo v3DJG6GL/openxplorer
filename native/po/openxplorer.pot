@@ -1504,7 +1504,7 @@ msgid "ZIP files now open in OpenXplorer."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/integration/custom_command.rs
+#: crates/ox-app/src/integration/custom_command.rs crates/ox-app/src/integration/folder_command.rs
 msgid "The command could not be started: {error}"
 msgstr ""
 
@@ -1599,6 +1599,29 @@ msgstr ""
 
 #: crates/ox-app/src/integration/file_dialog_service.rs
 msgid "The desktop portal restarted. Open and Save dialogs follow the new choice."
+msgstr ""
+
+#: crates/ox-app/src/integration/folder_command.rs
+msgid "Give the program by its name or its full path, such as /usr/bin/tool or ~/bin/tool: a relative path would run a program from the folder."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/integration/folder_command.rs
+msgid "Put {path} in the command as a word of its own, such as --working-directory {path}. The folder is also in $OX_FOLDER, for a shell command such as sh -c 'cd \"$OX_FOLDER\" && make'"
+msgstr ""
+
+#: crates/ox-app/src/integration/folder_command.rs
+msgid "Type the command to run in Settings > Files & folders > Folder views."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/integration/folder_command.rs
+msgid "{path} cannot be the code a shell or another program runs: a folder's name would run as commands. Pass it as an argument: sh -c 'cd \"$1\" && make' sh {path}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/integration/folder_command.rs
+msgid "{program} was not found. Install it, or give its full path."
 msgstr ""
 
 #: crates/ox-app/src/integration/launch_shortcut_service.rs
@@ -3119,7 +3142,7 @@ msgstr ""
 msgid "Read-only in OpenXplorer · Restore a copy to edit"
 msgstr ""
 
-#: crates/ox-app/src/properties/snapshot_source.rs crates/ox-app/src/settings_page/section.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/properties/snapshot_source.rs crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/settings_page/section.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Back"
 msgstr ""
 
@@ -4750,6 +4773,11 @@ msgstr ""
 msgid "Colour tags"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Command, such as code {path}"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
 msgstr ""
@@ -4768,6 +4796,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Copying, moving and deleting"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Custom command…"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4880,7 +4912,15 @@ msgid "Mark items you can't change with a lock"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Middle-click on empty space"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/new_items.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "New folder"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4903,8 +4943,20 @@ msgstr ""
 msgid "Open Folder Options"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Open in Terminal"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_usage.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Open in new tab"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "PDFs, office documents, fonts and every other type the desktop can preview."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Paste"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4945,6 +4997,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Quick (size and date)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/stop_listing.rs
+msgid "Refresh"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5040,6 +5096,10 @@ msgid "The Size column says how many items a folder on this computer holds."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The command was not saved: it has a line break or is longer than 4096 characters."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The rest of File Explorer's folder options: browsing folders in one window or several, privacy, the status bar, pop-up descriptions, typing into the search box, and Apply to Folders. Also in … > Options."
 msgstr ""
 
@@ -5051,8 +5111,13 @@ msgstr ""
 msgid "Verify copied files"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What a double-click on the empty space of a folder or search results does: go up one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does nothing."
+msgid "What a double-click on the empty space of a folder or search results does, such as go up one folder (Alt+Up), select all (Ctrl+A), open Terminal there, or run a command you type, in which {path} stands for the folder. Windows does nothing."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What a middle-click on the empty space of a folder or search results does, with the choices of a double-click; a middle-click on a folder still opens it in a new tab. Windows does nothing."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5112,7 +5177,7 @@ msgid "disk usage analyzer analyse space treemap biggest largest files folders d
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "double-click double click empty space blank area background go up parent folder select all mouse windows"
+msgid "double-click double click empty space blank area background parent folder mouse windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5129,6 +5194,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "middle-click middle click wheel click empty space blank area background mouse windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5205,6 +5274,11 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "{path} is the folder shown, as a word of its own; the command runs in that folder, with its path in $OX_FOLDER too, and no shell reads it. For a shell command, pass the folder as an argument: sh -c 'cd \"$1\" && make' sh {path}"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -6654,10 +6728,6 @@ msgid_plural "Delete Multiple Items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/file_ops/new_items.rs crates/ox-app/src/window/shortcuts_window.rs
-msgid "New folder"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/archive_edit.rs
 msgid "Remove {count} item from {archive}? This cannot be undone."
@@ -6861,10 +6931,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs crates/ox-core/src/ops/undo.rs
 msgid "New"
-msgstr ""
-
-#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/shortcuts_window.rs
-msgid "Paste"
 msgstr ""
 
 #: crates/ox-app/src/window/command_bar.rs
@@ -7133,10 +7199,6 @@ msgstr ""
 msgid "Go to this location"
 msgstr ""
 
-#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Open in Terminal"
-msgstr ""
-
 #: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
 msgid "Open with…"
 msgstr ""
@@ -7364,10 +7426,6 @@ msgstr ""
 msgid "Open folder with…"
 msgstr ""
 
-#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_usage.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Open in new tab"
-msgstr ""
-
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Open in new tabs"
 msgstr ""
@@ -7388,10 +7446,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Pin this folder"
-msgstr ""
-
-#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-app/src/window/stop_listing.rs
-msgid "Refresh"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs

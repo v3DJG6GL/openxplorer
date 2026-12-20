@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 use ox_core::location::{file_uri, same_location};
-use ox_core::settings::{EmptySpaceDoubleClick, PreferencesUpdate};
+use ox_core::settings::{EmptySpaceAction, PreferencesUpdate};
 
 use super::pointer_feedback::points_round_an_icon;
 use super::right_drag::{blank_on_screen, PROBE};
@@ -30,7 +30,7 @@ const APART: Duration = Duration::from_millis(700);
 const VIEWS: [&str; 2] = ["details", "medium"];
 
 /// Saves `choice` for a double-click on empty space.
-fn choose(test: &TestWindow, choice: EmptySpaceDoubleClick) {
+fn choose(test: &TestWindow, choice: EmptySpaceAction) {
     test.change_preferences(&PreferencesUpdate {
         empty_space_double_click: Some(choice),
         ..PreferencesUpdate::default()
@@ -74,10 +74,7 @@ fn a_double_click_on_empty_space_does_nothing_by_default() {
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
     let preferences = test.window.context().settings_data().preferences;
-    assert_eq!(
-        preferences.empty_space_double_click,
-        EmptySpaceDoubleClick::Nothing
-    );
+    assert_eq!(preferences.empty_space_double_click, EmptySpaceAction::Nothing);
     for view in VIEWS {
         show_view(&test, view);
         test.window.folder_model().select_only(1);
@@ -101,7 +98,7 @@ fn select_all_selects_every_item_in_folders_and_search_results() {
     std::fs::write(fixture.path("Documents/notes inside.txt"), b"x").expect("fixture file");
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
-    choose(&test, EmptySpaceDoubleClick::SelectAll);
+    choose(&test, EmptySpaceAction::SelectAll);
     let all_selected = || {
         let mut names = test.names();
         let mut selected = test.selected_names();
@@ -143,7 +140,7 @@ fn go_up_opens_the_folder_above_as_up_does() {
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
-    choose(&test, EmptySpaceDoubleClick::GoUp);
+    choose(&test, EmptySpaceAction::GoUp);
     let above = file_uri(fixture.root().parent().expect("the fixture has a parent"));
     for view in VIEWS {
         show_view(&test, view);
@@ -175,7 +172,7 @@ fn only_a_double_click_wholly_on_empty_space_goes_up() {
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
-    choose(&test, EmptySpaceDoubleClick::GoUp);
+    choose(&test, EmptySpaceAction::GoUp);
     show_view(&test, "details");
     let pane = test.window.folder_pane();
     let view = pane.view_widget();
@@ -263,7 +260,7 @@ fn a_click_after_a_short_band_does_not_go_up() {
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
-    choose(&test, EmptySpaceDoubleClick::GoUp);
+    choose(&test, EmptySpaceAction::GoUp);
     for view in VIEWS {
         show_view(&test, view);
         let blank = blank_on_screen(&mut pointer, &test);
@@ -289,7 +286,7 @@ fn a_double_click_between_two_icons_selects_all() {
     let fixture = Fixture::standard();
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
-    choose(&test, EmptySpaceDoubleClick::SelectAll);
+    choose(&test, EmptySpaceAction::SelectAll);
     show_view(&test, "large");
     wait_for_frames(&test.window, 3);
     let view = test.window.folder_pane().input_widget();
@@ -311,7 +308,7 @@ fn go_up_works_in_an_empty_folder_and_a_search_without_matches() {
     std::fs::create_dir(fixture.path("Empty")).expect("an empty fixture folder");
     let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri_of("Empty"));
-    choose(&test, EmptySpaceDoubleClick::GoUp);
+    choose(&test, EmptySpaceAction::GoUp);
     test.wait_for_listing("the empty folder");
     wait_for_frames(&test.window, 3);
     let blank = blank_on_screen(&mut pointer, &test);

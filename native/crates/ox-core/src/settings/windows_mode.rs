@@ -26,7 +26,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceAction, IconSpacing, StripPosition, Theme, ZipOpening,
 };
 use super::preferences::{Preferences, PreferencesUpdate};
 use crate::transfer::CopyVerify;
@@ -152,7 +152,8 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),
-    like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceDoubleClick::Nothing, "Double-click on empty space"),
+    like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceAction::Nothing, "Double-click on empty space"),
+    like_windows!("emptySpaceMiddleClick", empty_space_middle_click, EmptySpaceAction::Nothing, "Middle-click on empty space"),
     like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
@@ -533,6 +534,35 @@ mod tests {
         assert_eq!(off.custom_shortcuts, keys);
     }
 
+    /// The empty-space clicks do nothing in Pure Windows mode, as in
+    /// Windows; their commands are no lines of the registry, as only the
+    /// choice runs one, so the typed commands are kept, and off again the
+    /// clicks do what they did.
+    #[test]
+    fn pure_windows_mode_turns_the_empty_space_clicks_off_and_keeps_their_commands() {
+        for key in ["emptySpaceDoubleClickCommand", "emptySpaceMiddleClickCommand"] {
+            assert!(WINDOWS_SETTINGS.iter().all(|setting| setting.key != key));
+        }
+        let mut mine = Preferences::default();
+        mine.apply(
+            &PreferencesUpdate::from_json(&json!({
+                "emptySpaceDoubleClick": "open-terminal",
+                "emptySpaceMiddleClick": "custom-command",
+                "emptySpaceMiddleClickCommand": "code {path}",
+            }))
+            .unwrap(),
+        );
+
+        let on = after(&mine, &turn_on(&mine));
+        assert_eq!(on.empty_space_double_click, EmptySpaceAction::Nothing);
+        assert_eq!(on.empty_space_middle_click, EmptySpaceAction::Nothing);
+        assert_eq!(on.empty_space_middle_click_command, "code {path}", "kept");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert_eq!(off, mine);
+    }
+
     /// Off → on → one setting changed on its own row → the switch reads
     /// Custom, not off; off then restores what came before the switch,
     /// that setting too.
@@ -564,15 +594,15 @@ mod tests {
             "iconSpacing",
             &json!("extra-spacious"),
         );
-        assert_eq!(mine.empty_space_double_click, EmptySpaceDoubleClick::GoUp);
+        assert_eq!(mine.empty_space_double_click, EmptySpaceAction::GoUp);
         assert_eq!(mine.icon_spacing, IconSpacing::ExtraSpacious);
 
         let on = after(&mine, &turn_on(&mine));
-        assert_eq!(on.empty_space_double_click, EmptySpaceDoubleClick::Nothing);
+        assert_eq!(on.empty_space_double_click, EmptySpaceAction::Nothing);
         assert_eq!(on.icon_spacing, IconSpacing::Windows);
 
         let off = after(&on, &turn_off(&on));
-        assert_eq!(off.empty_space_double_click, EmptySpaceDoubleClick::GoUp);
+        assert_eq!(off.empty_space_double_click, EmptySpaceAction::GoUp);
         assert_eq!(off.icon_spacing, IconSpacing::ExtraSpacious);
         assert_eq!(off, mine);
     }

@@ -51,6 +51,7 @@ mod duplicate_tab;
 pub(super) mod empty_folder;
 mod empty_folder_look;
 mod empty_space_double_click;
+mod empty_space_middle_click;
 mod environment;
 mod expand_arrows;
 mod explorer_keys;

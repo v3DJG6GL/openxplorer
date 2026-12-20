@@ -38,6 +38,7 @@ mod custom_command;
 mod editors;
 mod file_dialog_service;
 mod file_manager_service;
+mod folder_command;
 mod launch_shortcut_service;
 mod mime_backend;
 mod open_with_dialog;
@@ -69,12 +70,13 @@ pub(crate) use brave_dialog::BraveDialog;
 pub(crate) use changes::{ChangeOutcome, IntegrationError, MakeDefaultChoice};
 pub(crate) use editors::{editor_shortcuts_in_background, text_editor_for, EditorShortcut};
 pub(crate) use file_dialog_service::{AfterLogin, FileDialogsStatus};
+pub(crate) use folder_command::{folder_command_arguments, resolved_command, run_folder_command};
 pub(crate) use launch_shortcut_service::ShortcutStatus;
 pub(crate) use mime_backend::MimeBackend;
 pub(crate) use open_with_dialog::{Launcher, OpenWithDialog, OpenWithSubject};
 use shortcut_backend::ShortcutBackend;
 pub(crate) use status::{DefaultPromptStatus, DefaultsReport, IntegrationStatus};
-pub(crate) use terminal::{open_terminal, terminal_icon};
+pub(crate) use terminal::{command_folder, open_terminal, terminal_icon};
 pub(crate) use tools::{installed_application, system_information, Tool};
 pub(crate) use type_associations::{
     change_type, other_applications, type_applications, TypeApplication, TypeChange,

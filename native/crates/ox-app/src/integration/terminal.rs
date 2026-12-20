@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ox_core::entry::{inspect, Entry, EntryError};
-use ox_core::integration::{open_terminal_in_background, DirectoryChecks, Sandbox, TerminalError};
+use ox_core::integration::{
+    open_terminal_in_background, prepare_directory, DirectoryChecks, Sandbox, TerminalError,
+};
 use ox_core::network::local_path;
 use ox_core::transfer::Cancellation;
 use ox_core::versions::{PreviousVersions, VersionsError};
@@ -103,4 +105,24 @@ pub(crate) async fn open_terminal(
             ("display", &launched.path.display().to_string()),
         ],
     ))
+}
+
+/// The local folder a command for the folder `uri` runs in (an
+/// empty-space click's custom command), checked on a worker thread as
+/// Open in Terminal checks its folder: a share's through its local mount,
+/// and never a server's share list, a link or a previous version.
+///
+/// # Errors
+///
+/// The [`TerminalError`] of the checks, whose message the window shows,
+/// such as a share without a local mount.
+pub(crate) async fn command_folder(uri: String, settings_directory: &Path) -> Result<PathBuf, TerminalError> {
+    let checks = AppChecks {
+        versions: Arc::new(PreviousVersions::new(settings_directory)),
+    };
+    gtk::gio::spawn_blocking(move || {
+        prepare_directory(&uri, &checks, &Cancellation::new()).map(|prepared| prepared.path)
+    })
+    .await
+    .unwrap_or(Err(TerminalError::Cancelled))
 }

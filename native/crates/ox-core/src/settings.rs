@@ -56,8 +56,8 @@ use std::path::{Path, PathBuf};
 pub use crate::private_storage::{StorageError, StorageRefusal};
 pub use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 pub use choices::{
-    Appearance, ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme,
-    View, ZipOpening,
+    Appearance, ColumnHeaderStyle, ContextMenu, EmptySpaceAction, IconSpacing, StripPosition, Theme, View,
+    ZipOpening,
 };
 pub use error::SettingsError;
 pub use file_icons::{
@@ -68,9 +68,10 @@ pub use model::{Bookmark, RecentEntry, SettingsData};
 pub use mutate::{BookmarkAction, BookmarkKind, BookmarkRequest};
 pub use pane_options::DetailsPaneOptions;
 pub use preferences::{
-    favorite_key, gallery_folder_key, own_style_place, Column, ColumnWidth, ColumnWidths, Preferences,
-    PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,
-    NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
+    click_command, favorite_key, gallery_folder_key, own_style_place, Column, ColumnWidth, ColumnWidths,
+    Preferences, PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS,
+    DETAILS_PREVIEW_HEIGHTS, MAX_CLICK_COMMAND, NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS,
+    TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
 };
 pub use shortcuts::{
     is_shortcut_command, is_shortcut_key, CustomShortcuts, MAX_CUSTOM_SHORTCUTS, MAX_KEYS_PER_COMMAND,

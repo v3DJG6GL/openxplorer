@@ -11,7 +11,7 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::settings::{ContextMenu, Settings, Theme};
+use ox_core::settings::{ContextMenu, EmptySpaceAction, Settings, Theme};
 
 use super::category_row::CategoryRow;
 use super::choice_list::ChoiceList;
@@ -370,7 +370,9 @@ fn the_search_finds_what_buttons_options_and_headings_show() {
             // The card's Refresh all button names both words, so a row
             // with "all" only in its ⓘ note ("locally"), Indexed folders,
             // is left out; the network row's keywords name both
-            // ("refresh", "fallback").
+            // ("refresh", "fallback"). The empty-space clicks' options
+            // Refresh and Select all are found one at a time, so neither
+            // holds both words.
             shown: &["Check network and unwatched folders every"],
         },
         ShownTextCase {
@@ -2075,4 +2077,120 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
         switch.set_active(new.default);
         wait_until("the default to be saved", || !stored().contains(new.key));
     }
+}
+
+/// The double-click and the middle-click on empty space offer the same
+/// actions; the command field shows only while "Custom command…" is
+/// chosen, and Enter saves what it holds for that click alone.
+///
+/// parity: VIEW-077
+#[gtk::test]
+fn the_empty_space_clicks_offer_their_actions_and_a_command_field() {
+    let settings = SettingsTest::open();
+    let actions = [
+        "Do nothing (default)",
+        "Go up one folder",
+        "Select all",
+        "Open in Terminal",
+        "Paste",
+        "New folder",
+        "Refresh",
+        "Back",
+        "Open in new tab",
+        "Custom command…",
+    ];
+    for title in ["Double-click on empty space", "Middle-click on empty space"] {
+        let row = settings.row(title);
+        assert_eq!(choices_of(&row).options(), actions, "{title}");
+        assert_eq!(choices_of(&row).chosen_label(), "Do nothing (default)");
+    }
+    let row = settings.row("Middle-click on empty space");
+    let field = row
+        .controls()
+        .into_iter()
+        .find_map(|control| control.downcast::<gtk::Entry>().ok())
+        .expect("the row has a command field");
+    assert!(!field.get_visible(), "no field while nothing is chosen");
+
+    choices_of(&row).choose_labelled("Custom command…");
+    wait_until("the choice to be saved", || {
+        settings.saved_preferences().empty_space_middle_click == EmptySpaceAction::CustomCommand
+    });
+    assert!(field.get_visible(), "the field shows for Custom command…");
+    field.set_text("code {path}");
+    field.emit_activate();
+    wait_until("the command to be saved", || {
+        settings.saved_preferences().empty_space_middle_click_command == "code {path}"
+    });
+    let saved = settings.saved_preferences();
+    assert_eq!(saved.empty_space_double_click, EmptySpaceAction::Nothing);
+    assert_eq!(
+        saved.empty_space_double_click_command, "",
+        "the other click keeps its own"
+    );
+
+    // Typing is saved a moment after it stops, without Enter.
+    field.grab_focus();
+    field.set_text("konsole --workdir {path}");
+    wait_until("the typed command to be saved", || {
+        settings.saved_preferences().empty_space_middle_click_command == "konsole --workdir {path}"
+    });
+    assert!(!field.has_css_class("error"));
+
+    // A command it cannot keep is marked and reported, and not saved.
+    let too_long = format!(
+        "code {path} {}",
+        "x".repeat(ox_core::settings::MAX_CLICK_COMMAND),
+        path = "{path}"
+    );
+    field.set_text(&too_long);
+    field.emit_activate();
+    wait_until("the refusal", || {
+        settings
+            .test
+            .window
+            .shown_message()
+            .contains("The command was not saved")
+    });
+    assert!(field.has_css_class("error"), "the field is marked");
+    assert_eq!(field.text(), too_long, "what was typed stays to be fixed");
+    // The same text is reported once, not again on each Enter, focus loss
+    // or hiding; a changed one is.
+    settings.test.window.show_message("");
+    field.emit_activate();
+    crate::test_support::harness::wait_for(std::time::Duration::from_millis(200));
+    assert_eq!(settings.test.window.shown_message(), "", "reported once");
+    field.set_text(&format!("{too_long}y"));
+    field.emit_activate();
+    wait_until("the changed text to be reported", || {
+        settings
+            .test
+            .window
+            .shown_message()
+            .contains("The command was not saved")
+    });
+    assert_eq!(
+        settings.saved_preferences().empty_space_middle_click_command,
+        "konsole --workdir {path}"
+    );
+    field.set_text("code {path}");
+    field.emit_activate();
+    wait_until("the fixed command to be saved", || {
+        settings.saved_preferences().empty_space_middle_click_command == "code {path}"
+    });
+    assert!(!field.has_css_class("error"), "the mark goes with the fix");
+
+    // What is typed but not yet saved is saved when the field goes out
+    // of sight, as when Custom command… is left.
+    field.set_text("code --new-window {path}");
+    choices_of(&row).choose_labelled("Do nothing (default)");
+    wait_until("the field to hide", || !field.get_visible());
+    wait_until("the command to be saved on hiding", || {
+        settings.saved_preferences().empty_space_middle_click_command == "code --new-window {path}"
+    });
+    assert_eq!(
+        settings.saved_preferences().empty_space_middle_click,
+        EmptySpaceAction::Nothing,
+        "the command is kept"
+    );
 }

@@ -10,6 +10,9 @@
 //! `v2.0.0:desktop/winspace.py`, UPD-005). The work itself is in
 //! [`crate::integration`] and [`crate::update`].
 
+use std::ffi::OsString;
+use std::path::Path;
+
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -409,6 +412,11 @@ impl BrowserWindow {
     /// server's share list is never mounted: it has no folder to open, and
     /// the terminal check says so.
     fn open_terminal_at(&self, uri: String) {
+        // Tests that record runs never start a terminal.
+        #[cfg(test)]
+        if self.context().record_run(&format!("terminal: {uri}")) {
+            return;
+        }
         // A server is refused before anything mounts it.
         if is_smb_server(&uri) {
             self.show_message(&TerminalError::ServerListing.to_string());
@@ -433,6 +441,79 @@ impl BrowserWindow {
                 }
             }
         ));
+    }
+
+    /// Runs an empty-space click's custom `command` in the folder shown,
+    /// `{path}` standing for its local path, as Dolphin's custom command
+    /// does; nothing on a landing page, as Open Terminal. The folder is
+    /// checked as Open in Terminal checks it, a share's mounted first, and
+    /// the message line says why the command did not run. As for Open
+    /// with's command, a command that started is not reported.
+    pub(super) fn run_command_in_folder(&self, command: String) {
+        let Some(folder) = self.folder_subject() else {
+            return;
+        };
+        // An empty or unbalanced command is reported before any share
+        // mounts.
+        if let Err(message) = integration::folder_command_arguments(&command, Path::new("/")) {
+            self.show_message(&message);
+            return;
+        }
+        let uri = folder.uri;
+        if is_smb_server(&uri) {
+            self.show_message(&TerminalError::ServerListing.to_string());
+            return;
+        }
+        let place = uri.clone();
+        self.after_mounting(&place, move |window| {
+            window.run_command_in_mounted(uri, command);
+        });
+    }
+
+    /// [`Self::run_command_in_folder`] once the share holding `uri` is
+    /// mounted.
+    fn run_command_in_mounted(&self, uri: String, command: String) {
+        let settings_directory = self
+            .context()
+            .desktop_integration()
+            .settings_directory()
+            .to_owned();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let folder = match integration::command_folder(uri, &settings_directory).await {
+                    Ok(folder) => folder,
+                    Err(error) => {
+                        window.show_message(&error.to_string());
+                        return;
+                    }
+                };
+                let started = integration::folder_command_arguments(&command, &folder)
+                    .and_then(|arguments| window.start_folder_command(arguments, &folder));
+                if let Err(message) = started {
+                    window.show_message(&message);
+                }
+            }
+        ));
+    }
+
+    /// Starts `arguments` in `folder`, or records them in tests that
+    /// record runs, which must never start a program.
+    #[cfg_attr(
+        not(test),
+        expect(clippy::unused_self, reason = "tests record the run in the window's context")
+    )]
+    fn start_folder_command(&self, arguments: Vec<OsString>, folder: &Path) -> Result<(), String> {
+        let arguments = integration::resolved_command(arguments, ox_core::integration::Sandbox::detect())?;
+        #[cfg(test)]
+        if self
+            .context()
+            .record_run(&format!("{}: {arguments:?}", folder.display()))
+        {
+            return Ok(());
+        }
+        integration::run_folder_command(&arguments, folder)
     }
 
     /// Open in <editor>: the item in the code editor whose desktop ID is

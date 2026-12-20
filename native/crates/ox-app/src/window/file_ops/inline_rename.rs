@@ -280,6 +280,13 @@ impl BrowserWindow {
         self.imp().file_operations.borrow_mut().rename_next.take()
     }
 
+    /// Whether the keyboard is in a name being edited in place.
+    pub(in crate::window) fn is_editing_a_name(&self) -> bool {
+        let focus = GtkWindowExt::focus(self);
+        let editor = focus.and_then(|focus| focus.ancestor(gtk::Entry::static_type()));
+        editor.is_some_and(|editor| editor.has_css_class(NAME_EDITOR_CLASS))
+    }
+
     /// Starts renaming the selected item in place once the view has laid
     /// out its rows: the item Tab moved on to.
     pub(in crate::window) fn continue_renaming(&self) {

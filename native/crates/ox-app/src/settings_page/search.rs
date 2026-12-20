@@ -24,6 +24,7 @@
 use gtk::prelude::*;
 use ox_core::i18n::{gettext, ngettext};
 
+use super::choice_list::ChoiceList;
 use crate::window::children;
 
 /// The class of a setting that matches the settings search.
@@ -376,6 +377,31 @@ fn collect_label_texts(widget: &gtk::Widget, texts: &mut Vec<String>) {
     }
     for child in children(widget) {
         collect_label_texts(&child, texts);
+    }
+}
+
+/// Every label `widget` shows, as [`shown_text`], but the options of its
+/// drop-downs apart, each on its own: a search finds a row by one of its
+/// options only when that option holds the words the row does not, so
+/// "refresh all" does not find a row whose options are "Refresh" and
+/// "Select all".
+pub(crate) fn shown_text_and_options(widget: &impl IsA<gtk::Widget>) -> (String, Vec<String>) {
+    let mut texts = Vec::new();
+    let mut options = Vec::new();
+    collect_texts_and_options(widget.upcast_ref(), &mut texts, &mut options);
+    (texts.join(" "), options)
+}
+
+fn collect_texts_and_options(widget: &gtk::Widget, texts: &mut Vec<String>, options: &mut Vec<String>) {
+    if let Some(list) = widget.downcast_ref::<ChoiceList>() {
+        options.extend(list.options());
+        return;
+    }
+    if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+        texts.push(label.text().into());
+    }
+    for child in children(widget) {
+        collect_texts_and_options(&child, texts, options);
     }
 }
 

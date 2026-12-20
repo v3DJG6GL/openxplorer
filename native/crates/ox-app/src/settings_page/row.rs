@@ -18,7 +18,7 @@ use gtk::subclass::prelude::*;
 use ox_core::i18n::gettext;
 
 use super::info_bubble::InfoBubble;
-use super::search::{jump_to, shown_text, RowText, SearchQuery};
+use super::search::{jump_to, shown_text_and_options, Finding, RowText, SearchQuery};
 use crate::window::children;
 
 /// What a screen reader calls a control put on a row.
@@ -237,8 +237,16 @@ impl SettingRow {
         }
         let text = self.text();
         let details = format!("{} {}", text.detail_words(), self.imp().more_words.borrow());
-        let controls = shown_text(&*self.imp().control_slot);
-        let finding = query.find_in_parts(&[&text.name_words(), &controls, heading], &[&details]);
+        let (controls, options) = shown_text_and_options(&*self.imp().control_slot);
+        let names = text.name_words();
+        let mut finding = query.find_in_parts(&[&names, &controls, heading], &[&details]);
+        // A drop-down's options are found one at a time.
+        let found_by_option = |option: &String| {
+            query.find_in_parts(&[&names, &controls, heading, option], &[&details]) == Finding::Match
+        };
+        if finding == Finding::Miss && options.iter().any(found_by_option) {
+            finding = Finding::Match;
+        }
         finding.show_on(self);
         finding.is_shown()
     }

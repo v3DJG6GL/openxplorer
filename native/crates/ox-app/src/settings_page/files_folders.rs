@@ -17,7 +17,10 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, ViewOptions};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use ox_core::settings::{click_command, CopyVerify, EmptySpaceAction, PreferencesUpdate, ViewOptions};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
@@ -75,29 +78,87 @@ const SORT_FOLDER_SHORTCUTS_WITH_FOLDERS: RowText = RowText {
 
 const EMPTY_SPACE_DOUBLE_CLICK: RowText = RowText {
     title: "Double-click on empty space",
-    description: "What a double-click on the empty space of a folder or search results does: go up \
-                  one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does \
-                  nothing.",
-    keywords: "double-click double click empty space blank area background go up parent folder \
-               select all mouse windows",
+    description: "What a double-click on the empty space of a folder or search results does, such as \
+                  go up one folder (Alt+Up), select all (Ctrl+A), open Terminal there, or run a \
+                  command you type, in which {path} stands for the folder. Windows does nothing.",
+    // The actions are the drop-down's options, which the search finds
+    // one at a time.
+    keywords: "double-click double click empty space blank area background parent folder mouse \
+               windows",
 };
 
-/// What a double-click on empty space does, Windows' nothing first as
-/// default.
-const EMPTY_SPACE_DOUBLE_CLICKS: [Choice<EmptySpaceDoubleClick>; 3] = [
+const EMPTY_SPACE_MIDDLE_CLICK: RowText = RowText {
+    title: "Middle-click on empty space",
+    description: "What a middle-click on the empty space of a folder or search results does, with \
+                  the choices of a double-click; a middle-click on a folder still opens it in a new \
+                  tab. Windows does nothing.",
+    keywords: "middle-click middle click wheel click empty space blank area background mouse \
+               windows",
+};
+
+/// What a double-click or a middle-click on empty space can do, Windows'
+/// nothing first as default.
+const EMPTY_SPACE_ACTIONS: [Choice<EmptySpaceAction>; 10] = [
     Choice {
-        value: EmptySpaceDoubleClick::Nothing,
+        value: EmptySpaceAction::Nothing,
         label: crate::i18n::message_id("Do nothing (default)"),
     },
     Choice {
-        value: EmptySpaceDoubleClick::GoUp,
+        value: EmptySpaceAction::GoUp,
         label: crate::i18n::message_id("Go up one folder"),
     },
     Choice {
-        value: EmptySpaceDoubleClick::SelectAll,
+        value: EmptySpaceAction::SelectAll,
         label: crate::i18n::message_id("Select all"),
     },
+    Choice {
+        value: EmptySpaceAction::OpenTerminal,
+        label: crate::i18n::message_id("Open in Terminal"),
+    },
+    Choice {
+        value: EmptySpaceAction::Paste,
+        label: crate::i18n::message_id("Paste"),
+    },
+    Choice {
+        value: EmptySpaceAction::NewFolder,
+        label: crate::i18n::message_id("New folder"),
+    },
+    Choice {
+        value: EmptySpaceAction::Refresh,
+        label: crate::i18n::message_id("Refresh"),
+    },
+    Choice {
+        value: EmptySpaceAction::Back,
+        label: crate::i18n::message_id("Back"),
+    },
+    Choice {
+        value: EmptySpaceAction::NewTab,
+        label: crate::i18n::message_id("Open in new tab"),
+    },
+    Choice {
+        value: EmptySpaceAction::CustomCommand,
+        label: crate::i18n::message_id("Custom command…"),
+    },
 ];
+
+/// What the command field of an empty-space click shows while it is
+/// empty.
+const COMMAND_PLACEHOLDER: &str = crate::i18n::message_id("Command, such as code {path}");
+
+/// How the command field's command runs, in its tooltip.
+const COMMAND_HINT: &str = crate::i18n::message_id(
+    "{path} is the folder shown, as a word of its own; the command runs in that folder, with its path \
+     in $OX_FOLDER too, and no shell reads it. For a shell command, pass the folder as an argument: \
+     sh -c 'cd \"$1\" && make' sh {path}",
+);
+
+/// Why the command field's command is not saved.
+const COMMAND_REFUSED: &str = crate::i18n::message_id(
+    "The command was not saved: it has a line break or is longer than 4096 characters.",
+);
+
+/// How long after the last key the command field saves.
+const COMMAND_SAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(600);
 
 const COLOUR_TAGS: RowText = RowText {
     title: "Colour tags",
@@ -428,9 +489,9 @@ pub(super) fn compact_view_row(page: &SettingsPage) -> SettingRow {
 
 /// "Remember each folder's view settings", the hidden files, the file
 /// name extensions, which Folder Options, View > Show and Ctrl+H change,
-/// the lock on items the user cannot change, what a double-click on empty
-/// space does, and the row that opens Folder Options for the rest of its
-/// options.
+/// the lock on items the user cannot change, what a double-click and a
+/// middle-click on empty space do, and the row that opens Folder Options
+/// for the rest of its options.
 fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Folder views"));
     let rows = [
@@ -490,7 +551,42 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
         row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
         group.add_row(&row);
     }
-    group.add_row(&empty_space_double_click_row(page));
+    group.add_row(&empty_space_click_row(
+        page,
+        EMPTY_SPACE_DOUBLE_CLICK,
+        PreferenceBinding {
+            read: |preferences| preferences.empty_space_double_click,
+            write: |choice| PreferencesUpdate {
+                empty_space_double_click: Some(choice),
+                ..PreferencesUpdate::default()
+            },
+        },
+        &PreferenceBinding {
+            read: |preferences| preferences.empty_space_double_click_command.clone(),
+            write: |command| PreferencesUpdate {
+                empty_space_double_click_command: Some(command),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    group.add_row(&empty_space_click_row(
+        page,
+        EMPTY_SPACE_MIDDLE_CLICK,
+        PreferenceBinding {
+            read: |preferences| preferences.empty_space_middle_click,
+            write: |choice| PreferencesUpdate {
+                empty_space_middle_click: Some(choice),
+                ..PreferencesUpdate::default()
+            },
+        },
+        &PreferenceBinding {
+            read: |preferences| preferences.empty_space_middle_click_command.clone(),
+            write: |command| PreferencesUpdate {
+                empty_space_middle_click_command: Some(command),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
     let options = SettingRow::new(FOLDER_OPTIONS);
     let open = parts::button_with_glyph(&ox_core::i18n::gettext("Open Folder Options"), Icon::Options24);
     WindowAction::FolderOptions.assign_to(&open);
@@ -499,22 +595,166 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// "Double-click on empty space": go up a folder, select every item or,
-/// as in Windows, nothing.
-fn empty_space_double_click_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(EMPTY_SPACE_DOUBLE_CLICK);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.empty_space_double_click,
-        write: |choice| PreferencesUpdate {
-            empty_space_double_click: Some(choice),
-            ..PreferencesUpdate::default()
-        },
-    };
+/// "Double-click on empty space" or "Middle-click on empty space", as
+/// `text` says: a drop-down of what the click does, which `choice` reads
+/// and saves, and, while that is "Custom command…", the field of the
+/// command it runs, which `command` reads and saves.
+fn empty_space_click_row(
+    page: &SettingsPage,
+    text: RowText,
+    choice: PreferenceBinding<EmptySpaceAction>,
+    command: &PreferenceBinding<String>,
+) -> SettingRow {
+    let row = SettingRow::new(text);
     row.add_control(
-        &page.preference_choice(&EMPTY_SPACE_DOUBLE_CLICKS, binding),
+        &page.preference_choice(&EMPTY_SPACE_ACTIONS, choice),
         ControlName::RowTitle,
     );
+    let field = command_field(page, text, command);
+    page.follow_preferences(glib::clone!(
+        #[weak]
+        field,
+        move |preferences| field.set_visible((choice.read)(preferences) == EmptySpaceAction::CustomCommand)
+    ));
+    // Named by its own label, which says which click it is for.
+    row.add_control(&field, ControlName::OwnLabel);
     row
+}
+
+/// The field of the command an empty-space click runs, which `command`
+/// reads and saves: a moment after typing stops, on Enter, and when the
+/// field loses the keyboard or goes out of sight, as when the window
+/// closes. A command it cannot keep (with a line break, or too long) is
+/// marked and reported, and not saved.
+fn command_field(page: &SettingsPage, text: RowText, command: &PreferenceBinding<String>) -> gtk::Entry {
+    let (read_command, write_command) = (command.read, command.write);
+    let field = gtk::Entry::builder()
+        .placeholder_text(ox_core::i18n::gettext(COMMAND_PLACEHOLDER))
+        .tooltip_text(ox_core::i18n::gettext(COMMAND_HINT))
+        .hexpand(true)
+        .width_chars(12)
+        .max_width_chars(36)
+        .build();
+    field.update_property(&[
+        gtk::accessible::Property::Label(&format!(
+            "{}: {}",
+            ox_core::i18n::gettext(text.title),
+            ox_core::i18n::gettext("Custom command…")
+        )),
+        gtk::accessible::Property::Description(&ox_core::i18n::gettext(COMMAND_HINT)),
+    ]);
+    page.follow_preferences(glib::clone!(
+        #[weak]
+        field,
+        move |preferences| {
+            // What the user is typing stays until it is saved.
+            let typing = field.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN);
+            let saved = read_command(preferences);
+            if !typing && field.text() != saved {
+                field.set_text(&saved);
+                field.remove_css_class("error");
+            }
+        }
+    ));
+    // The refused text reported last: the same text is not reported again
+    // each time the field loses the keyboard or goes out of sight.
+    let reported: Rc<RefCell<Option<String>>> = Rc::default();
+    let save = move |page: &SettingsPage, field: &gtk::Entry| {
+        let text = field.text().to_string();
+        let Some(typed) = click_command(&text) else {
+            field.add_css_class("error");
+            if reported.borrow().as_deref() != Some(text.as_str()) {
+                page.report(&ox_core::i18n::gettext(COMMAND_REFUSED));
+                reported.replace(Some(text));
+            }
+            return;
+        };
+        reported.replace(None);
+        field.remove_css_class("error");
+        if typed != read_command(&page.context().settings_data().preferences) {
+            page.save_preferences(write_command(typed));
+        }
+    };
+    save_as_typed(page, &field, save);
+    field
+}
+
+/// Runs `save` for `field` a moment after typing stops, on Enter, and
+/// when the field loses the keyboard or goes out of sight.
+fn save_as_typed(
+    page: &SettingsPage,
+    field: &gtk::Entry,
+    save: impl Fn(&SettingsPage, &gtk::Entry) + Clone + 'static,
+) {
+    // The save waiting for typing to stop.
+    let waiting: Rc<Cell<Option<glib::SourceId>>> = Rc::default();
+    let save_now = glib::clone!(
+        #[strong]
+        waiting,
+        #[strong]
+        save,
+        move |page: &SettingsPage, field: &gtk::Entry| {
+            if let Some(source) = waiting.take() {
+                source.remove();
+            }
+            save(page, field);
+        }
+    );
+    field.connect_changed(glib::clone!(
+        #[weak]
+        page,
+        #[strong]
+        waiting,
+        move |field| {
+            let save = save.clone();
+            if !page.is_user_change() {
+                return;
+            }
+            if let Some(source) = waiting.take() {
+                source.remove();
+            }
+            let later = glib::timeout_add_local_once(
+                COMMAND_SAVE_DELAY,
+                glib::clone!(
+                    #[weak]
+                    page,
+                    #[weak]
+                    field,
+                    #[strong]
+                    waiting,
+                    move || {
+                        // This source has run; it is not removed again.
+                        waiting.take();
+                        save(&page, &field);
+                    }
+                ),
+            );
+            waiting.set(Some(later));
+        }
+    ));
+    field.connect_activate(glib::clone!(
+        #[weak]
+        page,
+        #[strong]
+        save_now,
+        move |field| save_now(&page, field)
+    ));
+    let focus = gtk::EventControllerFocus::new();
+    focus.connect_leave(glib::clone!(
+        #[weak]
+        page,
+        #[weak]
+        field,
+        #[strong]
+        save_now,
+        move |_| save_now(&page, &field)
+    ));
+    field.add_controller(focus);
+    field.connect_unmap(glib::clone!(
+        #[weak]
+        page,
+        move |field| save_now(&page, field)
+    ));
 }
 
 /// What the views show of each item, and folder sizes.

@@ -456,6 +456,8 @@ mod tests {
             "middleClickDuplicatesTab": true, "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "emptySpaceDoubleClick": "go-up",
+            "emptySpaceDoubleClickCommand": "code {path}", "emptySpaceMiddleClick": "open-terminal",
+            "emptySpaceMiddleClickCommand": "konsole --workdir {path}",
             "showGitStatus": false,
             "lockEmblems": false, "colourTags": true,
             "hiddenSidebarSections": ["network"],

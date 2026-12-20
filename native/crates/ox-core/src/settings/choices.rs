@@ -310,12 +310,13 @@ impl IconSpacing {
     }
 }
 
-/// What a double-click on the empty space of the file view does
-/// (`preferences.emptySpaceDoubleClick`), as KDE Dolphin offers it.
-/// Windows 11 File Explorer does nothing there.
+/// What a double-click or a middle-click on the empty space of the file
+/// view does (`preferences.emptySpaceDoubleClick` and
+/// `preferences.emptySpaceMiddleClick`), as KDE Dolphin offers it for a
+/// double-click. Windows 11 File Explorer does nothing there.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum EmptySpaceDoubleClick {
+pub enum EmptySpaceAction {
     /// Nothing happens, as in Windows (default).
     #[default]
     Nothing,
@@ -323,22 +324,52 @@ pub enum EmptySpaceDoubleClick {
     GoUp,
     /// Selects every item, as Ctrl+A.
     SelectAll,
+    /// Opens the terminal in the folder shown, as Open Terminal
+    /// (Shift+F4); Dolphin's "Open Terminal".
+    OpenTerminal,
+    /// Pastes into the folder shown, as Ctrl+V.
+    Paste,
+    /// Makes a new folder in the folder shown, as Ctrl+Shift+N.
+    NewFolder,
+    /// Lists the folder again, as F5.
+    Refresh,
+    /// Back in the tab's history, as Alt+Left.
+    Back,
+    /// Opens the folder shown in a new tab, as its Open in new tab.
+    NewTab,
+    /// Runs the command the user typed for this click in the folder shown,
+    /// `{path}` standing for it; Dolphin's "Custom Command…".
+    CustomCommand,
 }
 
-impl EmptySpaceDoubleClick {
+impl EmptySpaceAction {
     /// Every choice, in display order.
-    pub const ALL: [EmptySpaceDoubleClick; 3] = [
-        EmptySpaceDoubleClick::Nothing,
-        EmptySpaceDoubleClick::GoUp,
-        EmptySpaceDoubleClick::SelectAll,
+    pub const ALL: [EmptySpaceAction; 10] = [
+        EmptySpaceAction::Nothing,
+        EmptySpaceAction::GoUp,
+        EmptySpaceAction::SelectAll,
+        EmptySpaceAction::OpenTerminal,
+        EmptySpaceAction::Paste,
+        EmptySpaceAction::NewFolder,
+        EmptySpaceAction::Refresh,
+        EmptySpaceAction::Back,
+        EmptySpaceAction::NewTab,
+        EmptySpaceAction::CustomCommand,
     ];
 
     /// The value stored in `settings.json`.
     pub const fn as_str(self) -> &'static str {
         match self {
-            EmptySpaceDoubleClick::Nothing => "nothing",
-            EmptySpaceDoubleClick::GoUp => "go-up",
-            EmptySpaceDoubleClick::SelectAll => "select-all",
+            EmptySpaceAction::Nothing => "nothing",
+            EmptySpaceAction::GoUp => "go-up",
+            EmptySpaceAction::SelectAll => "select-all",
+            EmptySpaceAction::OpenTerminal => "open-terminal",
+            EmptySpaceAction::Paste => "paste",
+            EmptySpaceAction::NewFolder => "new-folder",
+            EmptySpaceAction::Refresh => "refresh",
+            EmptySpaceAction::Back => "back",
+            EmptySpaceAction::NewTab => "new-tab",
+            EmptySpaceAction::CustomCommand => "custom-command",
         }
     }
 
@@ -354,7 +385,7 @@ impl EmptySpaceDoubleClick {
         reason = "serde passes the field by reference"
     )]
     pub(super) fn is_nothing(&self) -> bool {
-        *self == EmptySpaceDoubleClick::Nothing
+        *self == EmptySpaceAction::Nothing
     }
 }
 
@@ -383,9 +414,9 @@ mod tests {
             assert_eq!(stored(style), json!(style.as_str()));
             assert_eq!(ContextMenu::from_key(style.as_str()), Some(style));
         }
-        for choice in EmptySpaceDoubleClick::ALL {
+        for choice in EmptySpaceAction::ALL {
             assert_eq!(stored(choice), json!(choice.as_str()));
-            assert_eq!(EmptySpaceDoubleClick::from_key(choice.as_str()), Some(choice));
+            assert_eq!(EmptySpaceAction::from_key(choice.as_str()), Some(choice));
         }
     }
 
@@ -398,6 +429,29 @@ mod tests {
         assert_eq!(Theme::from_key("Dark"), None);
         assert_eq!(View::from_key("large"), None);
         assert_eq!(ContextMenu::from_key(""), None);
+    }
+
+    /// The empty-space clicks keep the values the double-click stored
+    /// before the other actions came, and the order Settings lists them in.
+    #[test]
+    fn empty_space_actions_keep_their_stored_values() {
+        assert_eq!(
+            EmptySpaceAction::ALL.map(EmptySpaceAction::as_str),
+            [
+                "nothing",
+                "go-up",
+                "select-all",
+                "open-terminal",
+                "paste",
+                "new-folder",
+                "refresh",
+                "back",
+                "new-tab",
+                "custom-command",
+            ]
+        );
+        assert_eq!(EmptySpaceAction::default(), EmptySpaceAction::Nothing);
+        assert_eq!(EmptySpaceAction::from_key("Go-Up"), None);
     }
 
     /// parity: LOOK-003
