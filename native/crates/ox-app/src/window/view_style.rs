@@ -448,7 +448,8 @@ impl BrowserWindow {
     /// Follows the preferences of how items are shown: the date style
     /// (VIEW-004), redrawn if it changed, item check boxes (SEL-014), whether
     /// they wait for Ctrl, expandable folders (VIEW-035), hidden files
-    /// (VIEW-023) and Folder Options' own choices (VIEW-021); and the
+    /// (VIEW-023), Folder Options' own choices (VIEW-021) and the Status
+    /// column in folders synced without virtual files (DEV-017); and the
     /// navigation pane's folder tree and icon size, which Pure Windows
     /// mode sets too.
     pub(super) fn follow_item_preferences(&self) {
@@ -465,6 +466,8 @@ impl BrowserWindow {
         crate::folder_view::directory_icon::follow(preferences.directory_file_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
         self.follow_git_status_preference();
+        // The Status column in folders synced without virtual files.
+        self.show_cloud_state();
         self.follow_colour_tags(preferences.colour_tags);
         for pane in self.folder_panes() {
             pane.details().set_date_style(date_style(&preferences));

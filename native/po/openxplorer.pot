@@ -4900,6 +4900,10 @@ msgid "How sizes are counted"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In a folder a sync client such as Nextcloud keeps in full on this computer, without virtual files, the Details view shows the Status column, as in folders of virtual files. Off, as in Windows, only the emblems over the icons show the sync state."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
 msgstr ""
 
@@ -5053,6 +5057,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show previews"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the Status column in folders synced without virtual files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5245,6 +5253,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "sort folder shortcuts symbolic links symlinks folders first above files order windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "sync status column cloud nextcloud opencloud owncloud classic virtual files emblem overlay synced details windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

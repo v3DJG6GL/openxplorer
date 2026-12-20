@@ -154,6 +154,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),
     like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceDoubleClick::Nothing, "Double-click on empty space"),
     like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),
+    like_windows!("classicSyncStatusColumn", classic_sync_status_column, false, "Show the Status column in folders synced without virtual files"),
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),

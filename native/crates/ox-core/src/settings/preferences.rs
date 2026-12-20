@@ -719,6 +719,15 @@ pub struct Preferences {
     /// has not. On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub show_git_status: bool,
+    /// A plain folder a sync client keeps without virtual files (such as
+    /// `~/Documents` synced by Nextcloud) shows the Details view's Status
+    /// column (DEV-017), as a folder of virtual files does; Windows 11
+    /// shows such a folder's sync state only as the client's emblems over
+    /// icons, with an empty Status column. Off, the emblems stay and the
+    /// column hides. On by default; stored only when off, which Pure
+    /// Windows mode sets. Stored as `classicSyncStatusColumn`.
+    #[serde(skip_serializing_if = "is_true")]
+    pub classic_sync_status_column: bool,
     /// Items can be marked with colour tags kept in their `user.xdg.tags`
     /// attribute ([`crate::tags`]): a dot by the name, the Tags column,
     /// the item menu's Tags, the navigation pane's Tags and `tag:` in
@@ -1234,6 +1243,7 @@ impl Default for Preferences {
             sort_folder_shortcuts_with_folders: false,
             empty_space_double_click: EmptySpaceDoubleClick::Nothing,
             show_git_status: true,
+            classic_sync_status_column: true,
             colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
@@ -1741,6 +1751,10 @@ impl Preferences {
             update.empty_space_double_click,
         );
         replace_if_some(&mut self.show_git_status, update.show_git_status);
+        replace_if_some(
+            &mut self.classic_sync_status_column,
+            update.classic_sync_status_column,
+        );
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
 
@@ -2047,6 +2061,9 @@ pub struct PreferencesUpdate {
     pub empty_space_double_click: Option<EmptySpaceDoubleClick>,
     /// Show Git status and the branch in repositories, or not.
     pub show_git_status: Option<bool>,
+    /// Show the Status column in folders synced without virtual files, or
+    /// only the emblems.
+    pub classic_sync_status_column: Option<bool>,
     /// Offer colour tags, or not.
     pub colour_tags: Option<bool>,
     /// List Folder tree and Terminal in the View menu, or not.
@@ -2338,6 +2355,7 @@ impl PreferencesUpdate {
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
             empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
             show_git_status: flag("showGitStatus"),
+            classic_sync_status_column: flag("classicSyncStatusColumn"),
             colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
             text_size_in_view_menu: flag("textSizeInViewMenu"),
@@ -3466,6 +3484,23 @@ mod tests {
         assert!(!preferences.select_matching_in_more_menu);
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         assert_eq!(stored.get("selectMatchingInMoreMenu"), Some(&json!(false)));
+    }
+
+    /// The Status column in folders a sync client keeps without virtual
+    /// files (DEV-017) starts on and is not stored then; turned off, as
+    /// Pure Windows mode does, it is saved and read back.
+    #[test]
+    fn the_classic_sync_status_column_starts_on_and_is_stored_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.classic_sync_status_column);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("classicSyncStatusColumn").is_none());
+        let off = PreferencesUpdate::from_json(&json!({"classicSyncStatusColumn": false}))
+            .expect("valid preferences");
+        preferences.apply(&off);
+        assert!(!preferences.classic_sync_status_column);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored.get("classicSyncStatusColumn"), Some(&json!(false)));
     }
 
     /// Analyze disk usage… in menus, the owner's addition, starts on and is

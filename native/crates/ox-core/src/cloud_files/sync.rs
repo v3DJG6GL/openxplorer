@@ -33,6 +33,13 @@
 //! `user.openvfs.registration` of the folder it mounts on, and some
 //! builds name it as the mount's source too. The ownCloud family's
 //! clients listen on `$XDG_RUNTIME_DIR/<client>/socket`.
+//!
+//! A folder a client syncs in full, without virtual files (a plain
+//! folder on this computer, such as `~/Documents`), is on no mount: it is
+//! found among the folders the family's clients register
+//! ([`family_sockets`]), and has no attributes. Such a client speaks the
+//! same protocol, never sends `+VIRT`, `+AL` or `+OO`, and offers neither
+//! command; an item it calls in step is on this device.
 
 use std::path::{Path, PathBuf};
 
@@ -266,7 +273,10 @@ impl Shown {
     /// only what the user chose for it (always kept here, or online only)
     /// or a sync the client reports as running, waiting or failed: a
     /// folder the client calls in step may still hold files online only,
-    /// so it shows no status, as Windows shows none.
+    /// so it shows no status, as Windows shows none. Without an attribute,
+    /// in a folder a client syncs without virtual files, everything is
+    /// here: an item, file or folder, the client calls in step is on this
+    /// device, and one it knows nothing of shows nothing.
     pub fn of(state: Option<CloudState>, is_dir: bool, reported: Option<Reported>) -> Self {
         let shared = reported.is_some_and(|reported| reported.shared);
         let activity = reported.map(|reported| reported.activity);
@@ -282,6 +292,13 @@ impl Shown {
         };
         let status = from_activity.or_else(|| {
             let pinned = pin == Some(Pin::AlwaysLocal);
+            let Some(state) = state else {
+                return match activity {
+                    Some(Activity::UpToDate) if pinned => Some(CloudStatus::AlwaysLocal),
+                    Some(Activity::UpToDate) => Some(CloudStatus::Local),
+                    _ => None,
+                };
+            };
             if is_dir {
                 return match pin {
                     Some(Pin::AlwaysLocal) => Some(CloudStatus::AlwaysLocal),
@@ -289,7 +306,7 @@ impl Shown {
                     _ => None,
                 };
             }
-            match state?.availability {
+            match state.availability {
                 Availability::Local if pinned => Some(CloudStatus::AlwaysLocal),
                 Availability::Local => Some(CloudStatus::Local),
                 Availability::Downloading => Some(CloudStatus::Syncing),
@@ -337,12 +354,31 @@ impl CloudRoot {
     /// to try them, under the runtime folder `runtime`: its owner's,
     /// or, where it records none, each of the ownCloud family's.
     pub fn sockets(&self, runtime: &Path) -> Vec<PathBuf> {
-        let socket = |client: &str| runtime.join(client).join("socket");
         match self.owner.as_deref() {
-            Some(owner) => client_name(owner).map(socket).into_iter().collect(),
-            None => FAMILY.into_iter().map(socket).collect(),
+            Some(owner) => client_name(owner)
+                .map(|client| client_socket(runtime, client))
+                .into_iter()
+                .collect(),
+            None => family_sockets(runtime),
         }
     }
+}
+
+/// The socket of the client `client` under the runtime folder `runtime`.
+fn client_socket(runtime: &Path, client: &str) -> PathBuf {
+    runtime.join(client).join("socket")
+}
+
+/// The sockets of the ownCloud family's clients under the runtime folder
+/// `runtime`, in the order to try them: those a folder on no mount, which
+/// a client syncs without virtual files, is looked for among. Only these
+/// are tried, never every socket in the folder, which other programs
+/// keep there too.
+pub fn family_sockets(runtime: &Path) -> Vec<PathBuf> {
+    FAMILY
+        .into_iter()
+        .map(|client| client_socket(runtime, client))
+        .collect()
 }
 
 /// The client's name in the owner `owner` (`Nextcloud:3c6e…` gives
@@ -645,6 +681,48 @@ mod tests {
         assert!(shared.shared);
         assert!(!shared.is_empty());
         assert!(Shown::default().is_empty());
+    }
+
+    /// In a folder a client syncs without virtual files, where items have
+    /// no attribute, an item it calls in step, file or folder, is on this
+    /// device, as Dolphin and Files show such a folder; one it leaves out
+    /// is not synced, a sync it runs, waits for or failed shows as such,
+    /// and one it knows nothing of shows nothing.
+    ///
+    /// parity: DEV-017
+    #[test]
+    fn a_classic_folders_items_show_what_their_client_says() {
+        for is_dir in [false, true] {
+            let shown = |token| Shown::of(None, is_dir, Reported::parse(token)).status;
+            assert_eq!(shown("OK"), Some(CloudStatus::Local), "is_dir {is_dir}");
+            assert_eq!(shown("OK+SWM"), Some(CloudStatus::Local), "is_dir {is_dir}");
+            assert_eq!(shown("IGNORE"), Some(CloudStatus::NotSynced), "is_dir {is_dir}");
+            assert_eq!(shown("WARNING"), Some(CloudStatus::NotSynced), "is_dir {is_dir}");
+            assert_eq!(shown("SYNC"), Some(CloudStatus::Syncing), "is_dir {is_dir}");
+            assert_eq!(shown("NEW"), Some(CloudStatus::Pending), "is_dir {is_dir}");
+            assert_eq!(shown("ERROR"), Some(CloudStatus::Error), "is_dir {is_dir}");
+            assert_eq!(shown("NOP"), None, "is_dir {is_dir}");
+            assert_eq!(Shown::of(None, is_dir, None).status, None, "is_dir {is_dir}");
+        }
+        let shared = Shown::of(None, false, Reported::parse("OK+SWM"));
+        assert!(shared.shared);
+    }
+
+    /// The ownCloud family's sockets are the ones a folder on no mount is
+    /// looked for among: one per client, in the runtime folder.
+    ///
+    /// parity: DEV-017
+    #[test]
+    fn a_folder_on_no_mount_is_looked_for_among_the_familys_sockets() {
+        let runtime = Path::new("/run/user/1000");
+        assert_eq!(
+            family_sockets(runtime),
+            [
+                PathBuf::from("/run/user/1000/Nextcloud/socket"),
+                PathBuf::from("/run/user/1000/OpenCloud/socket"),
+                PathBuf::from("/run/user/1000/ownCloud/socket"),
+            ]
+        );
     }
 
     /// The client is the owner's, named before the colon, and its socket
