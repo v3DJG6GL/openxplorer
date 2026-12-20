@@ -24,26 +24,39 @@ fn key_in(label: &str, key: char) -> Option<usize> {
         .map(|(at, _)| at)
 }
 
+/// What [`MenuPopover::replace_item`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) enum Replacement {
+    /// The item is in place.
+    Replaced,
+    /// Nothing yet: a submenu is open beside a row, which a change under it
+    /// would close. It can be done once the submenu closes
+    /// ([`MenuPopover::after_submenu_closes`]).
+    SubmenuOpen,
+    /// Nothing: the menu has no such item, as when its rows were replaced
+    /// by others.
+    NoSuchItem,
+}
+
 impl MenuPopover {
     /// Puts `item` in place of the first item `replaces` picks, redrawing
     /// its row alone. The row keeps its access key where its new label has
     /// it, and none otherwise; the keyboard, if it was on the row, stays
-    /// on it. False, and nothing changed, when no item is picked, or while
-    /// a submenu is open beside a row, which a change under it would
-    /// close: see [`Self::after_submenu_closes`].
+    /// on it. Nothing changes while a submenu is open beside a row, or when
+    /// no item is picked.
     pub(in crate::window) fn replace_item(
         &self,
         replaces: impl Fn(&MenuItem) -> bool,
         item: &MenuItem,
-    ) -> bool {
-        if self.open_submenu_menu().is_some() {
-            return false;
-        }
+    ) -> Replacement {
         let (index, columns_before) = {
             let entries = self.imp().entries.borrow();
             let Some(index) = items_of(&entries).position(replaces) else {
-                return false;
+                return Replacement::NoSuchItem;
             };
+            if self.open_submenu_menu().is_some() {
+                return Replacement::SubmenuOpen;
+            }
             (index, columns(&entries))
         };
         {
@@ -65,7 +78,7 @@ impl MenuPopover {
         // keeps, takes drawing them all again.
         let Some(old_row) = row.filter(|_| (marks, glyphs) == columns_before) else {
             self.redraw_keeping_the_keyboard();
-            return true;
+            return Replacement::Replaced;
         };
         let legacy = self.imp().legacy.get();
         let key = if legacy {
@@ -106,7 +119,7 @@ impl MenuPopover {
             row.grab_focus();
         }
         self.refit_if_shown();
-        true
+        Replacement::Replaced
     }
 
     /// Runs `after` once the submenu open beside a row closes, when the

@@ -22,11 +22,13 @@
 //! later of 1.x, which it says as the connection opens, with its name for
 //! its menu). The protocol has no question numbers: a client answers its
 //! questions in the order asked, each with a `BEGIN`…`END`, or an `ERROR`
-//! for one it does not know, so each answer goes to the oldest question
-//! waiting. One not answered within [`MENU_ANSWER_WAIT`] tells its asker
-//! so, and stays in the order; a client that falls behind by
-//! [`MAX_UNANSWERED`] questions, or sends an answer out of step, is
-//! connected to again, and every question waiting is told it got none. A
+//! naming the question when it does not know it, so each answer goes to
+//! the oldest question waiting. One not answered within
+//! [`MENU_ANSWER_WAIT`] tells its asker so, and stays in the order; a
+//! client with [`MAX_UNANSWERED`] questions waiting is asked nothing more
+//! until it answers them. One that sends an answer out of step is left,
+//! as a client that went, every question waiting told it got none, and
+//! tried again after [`RETRY`], as any other. A
 //! chosen item goes back to the client that offered it, for the paths it
 //! was offered for, and only while it still keeps every one
 //! ([`send_offered`]).
@@ -67,9 +69,8 @@ const MAX_WAITING: usize = 8_192;
 /// shown, so a client that pushes thousands of statuses is shown once.
 const GATHER: Duration = Duration::from_millis(50);
 
-/// The most menu questions a client may leave unanswered: past it, with
-/// the oldest waiting longer than [`MENU_ANSWER_WAIT`], it is behind, and
-/// it is connected to again.
+/// The most menu questions a client may leave unanswered: while it has
+/// that many, it is asked nothing more.
 const MAX_UNANSWERED: usize = 4;
 
 /// The most paths one menu question carries.
@@ -160,8 +161,6 @@ struct Question {
     /// should it still come, is then read and left, so the answers after
     /// it go to their own questions.
     answer: Option<MenuAnswer>,
-    /// When it was asked.
-    asked: Instant,
 }
 
 /// A client's menu questions waiting for an answer, the answer being read,
@@ -382,8 +381,10 @@ fn start_connection(socket: PathBuf) {
             if ended {
                 return;
             }
+            // Its answers can no longer be told apart: it is left, and
+            // tried again after `RETRY`, as a client that went.
             if received.lost_step {
-                reconnect(&socket);
+                set_gone(&socket, Some(number));
                 return;
             }
         }
@@ -400,30 +401,20 @@ fn is_current(socket: &Path, number: u64) -> bool {
     })
 }
 
-/// Whether the client at `socket` has menu questions to answer.
+/// Whether a menu waits for an answer of the client at `socket`: a
+/// question it has not answered whose asker has not been told it took too
+/// long. One past that only keeps its place in the order, and does not
+/// keep the client's bursts from gathering.
 fn waits_for_menus(socket: &Path) -> bool {
     CLIENTS.with_borrow(|clients| {
-        clients
-            .get(socket)
-            .is_some_and(|client| !client.menus.waiting.is_empty())
+        clients.get(socket).is_some_and(|client| {
+            client
+                .menus
+                .waiting
+                .iter()
+                .any(|question| question.answer.is_some())
+        })
     })
-}
-
-/// Leaves the connection to the client at `socket`, as when it went, and
-/// connects to it again at once: for a client that fell behind or lost
-/// its step, whose answers can no longer be told apart.
-fn reconnect(socket: &Path) {
-    set_gone(socket, None);
-    let kept = CLIENTS.with_borrow_mut(|clients| match clients.get_mut(socket) {
-        Some(client) => {
-            client.link = Link::Connecting;
-            true
-        }
-        None => false,
-    });
-    if kept {
-        start_connection(socket.to_path_buf());
-    }
 }
 
 /// Marks `socket` unreachable since now and forgets what its client said,
@@ -537,7 +528,7 @@ fn receive(socket: &Path, messages: impl Iterator<Item = Message>) -> Received {
                     }
                 }
                 // The client does not know the oldest question.
-                Message::Error => {
+                Message::MenuError => {
                     if client.menus.reading.is_none() {
                         if let Some(answer) = client
                             .menus
@@ -583,22 +574,15 @@ fn keeps_all(socket: &Path, paths: &[PathBuf]) -> bool {
             .all(|path| sync::sendable(path) && owner_of(path).as_deref() == Some(socket))
 }
 
-/// Why [`ask_menu`] asked nothing.
-enum NotAsked {
-    /// The client cannot be asked now.
-    Cannot,
-    /// The client fell behind: it is connected to again.
-    Behind,
-}
-
 /// Asks the client at `socket` for its menu for `paths` (DEV-018), real
 /// paths it syncs, and hands its answer to `answer` when it comes, or
 /// `None` should it have none (see [`MenuAnswer`]). Returns at once with
 /// the client's name and its recent answer for the same paths. Asks
 /// nothing, and returns `None`, when the client is not connected, its
 /// protocol has no menu questions, it does not sync every path, a path
-/// cannot be given to it, there are too many, or it has too many
-/// questions unanswered.
+/// cannot be given to it, there are too many, or it has
+/// [`MAX_UNANSWERED`] questions unanswered: a slow client is asked again
+/// once it caught up.
 pub(crate) fn ask_menu(
     socket: &Path,
     paths: &[PathBuf],
@@ -611,27 +595,12 @@ pub(crate) fn ask_menu(
     let line = sync::command(client_menu::GET_MENU_ITEMS, &borrowed)?;
     let number = next_number();
     let asked = CLIENTS.with_borrow_mut(|clients| {
-        let client = clients.get_mut(socket).ok_or(NotAsked::Cannot)?;
+        let client = clients.get_mut(socket)?;
         let Link::Connected(connection) = &client.link else {
-            return Err(NotAsked::Cannot);
+            return None;
         };
-        if !client.menus_known {
-            return Err(NotAsked::Cannot);
-        }
-        if client.menus.waiting.len() >= MAX_UNANSWERED {
-            let behind = client
-                .menus
-                .waiting
-                .front()
-                .is_some_and(|oldest| oldest.asked.elapsed() >= MENU_ANSWER_WAIT);
-            return Err(if behind {
-                NotAsked::Behind
-            } else {
-                NotAsked::Cannot
-            });
-        }
-        if !connection.send(line) {
-            return Err(NotAsked::Cannot);
+        if !client.menus_known || client.menus.waiting.len() >= MAX_UNANSWERED || !connection.send(line) {
+            return None;
         }
         let recent = client
             .menus
@@ -643,25 +612,15 @@ pub(crate) fn ask_menu(
             number,
             paths: paths.to_vec(),
             answer: Some(Box::new(answer)),
-            asked: Instant::now(),
         });
-        Ok(MenuAsked {
+        Some(MenuAsked {
             title: title_of(socket, client),
             recent,
         })
-    });
-    match asked {
-        Ok(asked) => {
-            let socket = socket.to_path_buf();
-            glib::timeout_add_local_once(MENU_ANSWER_WAIT, move || answer_late(&socket, number));
-            Some(asked)
-        }
-        Err(NotAsked::Behind) => {
-            reconnect(socket);
-            None
-        }
-        Err(NotAsked::Cannot) => None,
-    }
+    })?;
+    let socket = socket.to_path_buf();
+    glib::timeout_add_local_once(MENU_ANSWER_WAIT, move || answer_late(&socket, number));
+    Some(asked)
 }
 
 /// Tells who asked menu question `number` of the client at `socket` that
@@ -1014,6 +973,26 @@ pub(crate) mod fake_client {
                 connections,
                 socket,
             }
+        }
+
+        /// Sends each of `lines` from a thread of its own, `gap` apart, as
+        /// a client that reports one status at a time.
+        pub(crate) fn push_trickle(&self, lines: Vec<String>, gap: Duration) -> thread::JoinHandle<bool> {
+            let stream = self
+                .stream
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .and_then(|stream| stream.try_clone().ok());
+            thread::spawn(move || {
+                let Some(mut stream) = stream else {
+                    return false;
+                };
+                lines.iter().all(|line| {
+                    thread::sleep(gap);
+                    writeln!(stream, "{line}").is_ok()
+                })
+            })
         }
 
         /// How many connections the app made to it.
@@ -1399,11 +1378,12 @@ mod tests {
         use_runtime_dir_for_tests(None);
     }
 
-    /// A question the client does not know (`ERROR:`) is answered with no
-    /// menu, and the next answer still goes to its own question; one not
-    /// answered in time tells its asker so and keeps its place, so its
-    /// late answer goes to no one else; a client that falls behind is
-    /// connected to again, and every question waiting gets no answer.
+    /// A question the client does not know (`ERROR:` naming it) is
+    /// answered with no menu, and an `ERROR:` about another command answers
+    /// nothing; one not answered in time tells its asker so and keeps its
+    /// place, so its late answer goes to no one else; a client with
+    /// [`MAX_UNANSWERED`] questions waiting is asked nothing more, and not
+    /// connected to again, until it caught up.
     ///
     /// parity: DEV-018
     #[gtk::test]
@@ -1430,9 +1410,12 @@ mod tests {
         wait_until("no answer in time", || answers.borrow().len() == 1);
         assert!(started.elapsed() >= MENU_ANSWER_WAIT);
         assert_eq!(answers.borrow()[0], (1, None));
-        assert!(waits_for_menus(&client.socket), "kept in the order");
-        // Its late answer goes to no one; the next one to the next question.
+        assert_eq!(waiting_of(&client.socket), 1, "kept in the order");
+        assert!(!waits_for_menus(&client.socket), "no menu waits for it");
+        // Its late answer goes to no one; the next one to the next question,
+        // and an error about another command to none.
         assert!(ask_menu(&client.socket, std::slice::from_ref(&plans), keep(&answers, 2)).is_some());
+        assert!(client.push("ERROR:Function command_MAKE_ONLINE_ONLY(QString,SocketListener*) not found"));
         assert!(client.push("GET_MENU_ITEMS:BEGIN\nMENU_ITEM:LATE::Late\nGET_MENU_ITEMS:END"));
         assert!(client.push("GET_MENU_ITEMS:BEGIN\nMENU_ITEM:SHARE::Share\nGET_MENU_ITEMS:END"));
         wait_until("the second answer", || answers.borrow().len() == 2);
@@ -1449,8 +1432,8 @@ mod tests {
             ["SHARE"]
         );
 
-        // Four questions left unanswered past the wait: the client is
-        // behind, and connected to again.
+        // Four questions unanswered: the client is asked nothing more, and
+        // kept, until it answers them.
         answers.borrow_mut().clear();
         for number in 1..=4 {
             assert!(ask_menu(
@@ -1466,20 +1449,16 @@ mod tests {
         );
         wait_until("every question told", || answers.borrow().len() == 4);
         assert!(answers.borrow().iter().all(|(_, menu)| menu.is_none()));
-        assert_eq!(client.connections(), 1);
         assert!(
             ask_menu(&client.socket, std::slice::from_ref(&plans), |_| {}).is_none(),
-            "behind"
+            "still behind"
         );
-        wait_until("a new connection", || client.connections() == 2);
-        wait_until("the client again", || {
-            CLIENTS.with_borrow(|clients| {
-                clients
-                    .get(&client.socket)
-                    .is_some_and(|client| client.menus_known)
-            })
-        });
-        assert!(!waits_for_menus(&client.socket), "its questions forgotten");
+        crate::test_support::harness::wait_for(RETRY * 2);
+        assert_eq!(client.connections(), 1, "a slow client is not left");
+        assert!(owner_of(&plans).is_some());
+        let caught_up = "GET_MENU_ITEMS:BEGIN\nGET_MENU_ITEMS:END\n".repeat(4);
+        assert!(client.push(caught_up.trim_end()));
+        wait_until("the client to catch up", || waiting_of(&client.socket) == 0);
         assert!(ask_menu(&client.socket, std::slice::from_ref(&plans), |_| {}).is_some());
         client.quit();
         use_runtime_dir_for_tests(None);
@@ -1487,7 +1466,9 @@ mod tests {
 
     /// An answer out of step, a `BEGIN` within an answer or an answer no
     /// one asked for, leaves the answers unmatched: every question waiting
-    /// gets no menu, and the client is connected to again.
+    /// gets no menu, and the client is left as one that went, to be tried
+    /// again only after [`RETRY`], so a client that is always out of step
+    /// is not connected to over and over.
     ///
     /// parity: DEV-018
     #[gtk::test]
@@ -1505,28 +1486,92 @@ mod tests {
             .push("GET_MENU_ITEMS:BEGIN\nMENU_ITEM:SHARE::Share\nGET_MENU_ITEMS:BEGIN\nGET_MENU_ITEMS:END"));
         wait_until("both questions told", || answers.borrow().len() == 2);
         assert!(answers.borrow().iter().all(|(_, menu)| menu.is_none()));
-        wait_until("a new connection", || client.connections() == 2);
-        wait_until("the client again", || {
-            CLIENTS.with_borrow(|clients| {
-                clients
-                    .get(&client.socket)
-                    .is_some_and(|client| client.menus_known)
-            })
-        });
+        let left_at = Instant::now();
+        assert!(CLIENTS.with_borrow(|clients| matches!(
+            clients.get(&client.socket).map(|client| &client.link),
+            Some(Link::Gone(_))
+        )));
+        connect_for(Path::new("/home/demo"), std::slice::from_ref(&client.socket));
+        crate::test_support::harness::wait_for(Duration::from_millis(50));
+        assert_eq!(client.connections(), 1, "not at once");
+        let again = || {
+            wait_until("the client again", || {
+                connect_for(Path::new("/home/demo"), std::slice::from_ref(&client.socket));
+                CLIENTS.with_borrow(|clients| {
+                    clients
+                        .get(&client.socket)
+                        .is_some_and(|client| client.menus_known)
+                })
+            });
+        };
+        again();
+        assert!(left_at.elapsed() >= RETRY / 2, "{:?}", left_at.elapsed());
+        assert_eq!(client.connections(), 2);
 
         // An answer no one asked for.
         assert!(client.push("GET_MENU_ITEMS:BEGIN\nMENU_ITEM:DELETE_ITEM::Delete\nGET_MENU_ITEMS:END"));
-        wait_until("a third connection", || client.connections() == 3);
-        wait_until("the client again", || {
+        wait_until("the client to be left", || {
             CLIENTS.with_borrow(|clients| {
-                clients
-                    .get(&client.socket)
-                    .is_some_and(|client| client.menus_known)
+                matches!(
+                    clients.get(&client.socket).map(|client| &client.link),
+                    Some(Link::Gone(_))
+                )
             })
         });
+        again();
+        assert_eq!(client.connections(), 3);
         assert!(CLIENTS.with_borrow(|clients| clients
             .get(&client.socket)
             .is_some_and(|client| client.menus.last.is_none())));
+        client.quit();
+        use_runtime_dir_for_tests(None);
+    }
+
+    /// How many menu questions the client at `socket` has not answered.
+    fn waiting_of(socket: &Path) -> usize {
+        CLIENTS.with_borrow(|clients| clients.get(socket).map_or(0, |client| client.menus.waiting.len()))
+    }
+
+    /// A question answered too late keeps its place in the order, but no
+    /// longer keeps the client's messages from gathering: a client that
+    /// reports a status a millisecond is still shown a few times a second,
+    /// not once per status.
+    ///
+    /// parity: DEV-018
+    #[gtk::test]
+    fn an_expired_question_lets_a_clients_messages_gather() {
+        use super::fake_client::MenuReply;
+        const LINES: usize = 500;
+
+        let runtime = tempfile::tempdir().expect("a runtime folder");
+        use_runtime_dir_for_tests(Some(runtime.path()));
+        let (client, root) = menu_client(runtime.path(), MenuReply::Silent);
+        let answers: Answers = std::rc::Rc::default();
+        assert!(ask_menu(&client.socket, &[root.join("Plans.odt")], keep(&answers, 1)).is_some());
+        assert!(waits_for_menus(&client.socket));
+        wait_until("no answer in time", || answers.borrow().len() == 1);
+        assert_eq!(waiting_of(&client.socket), 1);
+
+        let bursts = std::rc::Rc::new(Cell::new(0_usize));
+        let counted = std::rc::Rc::clone(&bursts);
+        subscribe(move |changes| {
+            if !changes.statuses.is_empty() {
+                counted.set(counted.get() + 1);
+            }
+            true
+        });
+        let lines: Vec<String> = (0..LINES)
+            .map(|index| format!("STATUS:OK:/home/demo/Cloud/File {index}.txt"))
+            .collect();
+        let started = Instant::now();
+        let pushing = client.push_trickle(lines, Duration::from_millis(1));
+        let last = PathBuf::from(format!("/home/demo/Cloud/File {}.txt", LINES - 1));
+        wait_until("every status", || reported_by(&client.socket, &last).is_some());
+        assert!(pushing.join().expect("pushed"));
+        let took = started.elapsed();
+        // One burst a GATHER at most, and a few more for the timing.
+        let most = usize::try_from(took.as_millis() / GATHER.as_millis()).unwrap_or(usize::MAX) + 5;
+        assert!(bursts.get() <= most, "{} bursts in {took:?}", bursts.get());
         client.quit();
         use_runtime_dir_for_tests(None);
     }

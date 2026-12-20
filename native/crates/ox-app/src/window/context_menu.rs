@@ -667,6 +667,8 @@ impl BrowserWindow {
         let Some(popover) = context_menu_of(&view) else {
             return;
         };
+        // Its rows go, the sync client's with them (DEV-018).
+        self.forget_client_menu();
         popover.set_legacy_look(false, false);
         popover.set_entries(entries);
         popover.set_style_and_strip(MenuStyle::Classic, Vec::new());

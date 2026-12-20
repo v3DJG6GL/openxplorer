@@ -42,10 +42,22 @@ use super::context_menu::client_menu::{
     grayed_row, is_client_row, lists_pin_commands, offered_row, parse_command_target, place_row, Grayed,
     Place,
 };
-use super::menu_popover::{MenuEntry, MenuPopover, MenuStyle};
+use super::menu_popover::{MenuEntry, MenuPopover, MenuStyle, Replacement};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 use crate::cloud_sync::{self, ClientMenu};
+
+#[cfg(test)]
+thread_local! {
+    /// How many times a client row was drawn, or tried to be, for tests.
+    static DRAWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a client row was drawn, or tried to be, for tests.
+#[cfg(test)]
+pub(super) fn client_row_draws() -> usize {
+    DRAWS.get()
+}
 
 /// How long a menu without the client's recent answer waits for it before
 /// it shows: what a client on this computer answers in when it is not
@@ -283,9 +295,19 @@ impl BrowserWindow {
         }
     }
 
+    /// Forgets the client's menu of the context menu, whose rows are
+    /// replaced by others, as by the folder menu's "View" shown in its
+    /// place: a late answer then draws nothing.
+    pub(super) fn forget_client_menu(&self) {
+        self.imp().client_menu.borrow_mut().shown = None;
+    }
+
     /// Draws the client's latest answer to question `id` in its row, in
-    /// place: once the open submenu closes, if one is.
+    /// place: once the open submenu closes, if one is. A menu whose rows
+    /// were replaced, so that it has no client row, is left alone.
     fn draw_client_row(&self, id: u64) {
+        #[cfg(test)]
+        DRAWS.set(DRAWS.get() + 1);
         let (popover, row, outcome) = {
             let mut state = self.imp().client_menu.borrow_mut();
             let number = state.next_number();
@@ -306,14 +328,21 @@ impl BrowserWindow {
         let MenuEntry::Item(item) = row else {
             return;
         };
-        if !popover.replace_item(is_client_row, &item) {
-            let window = self.downgrade();
-            popover.after_submenu_closes(move |_| {
-                if let Some(window) = window.upgrade() {
-                    window.draw_client_row(id);
-                }
-            });
-            return;
+        match popover.replace_item(is_client_row, &item) {
+            Replacement::Replaced => {}
+            Replacement::SubmenuOpen => {
+                let window = self.downgrade();
+                popover.after_submenu_closes(move |_| {
+                    if let Some(window) = window.upgrade() {
+                        window.draw_client_row(id);
+                    }
+                });
+                return;
+            }
+            Replacement::NoSuchItem => {
+                self.forget_client_menu();
+                return;
+            }
         }
         let mut state = self.imp().client_menu.borrow_mut();
         if let Some(shown) = state.shown.as_mut().filter(|shown| shown.id == id) {

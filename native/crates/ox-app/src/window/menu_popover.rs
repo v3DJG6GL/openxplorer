@@ -72,6 +72,7 @@ use gtk::{gdk, glib};
 use crate::icons::{self, Icon};
 use crate::integration;
 
+pub(super) use in_place::Replacement;
 pub(super) use items::{ItemAvailability, ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
 #[cfg(test)]
 pub(crate) use motion::Slide;

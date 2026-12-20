@@ -142,9 +142,11 @@ pub enum Message {
     /// The version of the socket protocol the client speaks
     /// (`VERSION:<client>:<major>.<minor>`, DEV-018).
     Version(u32, u32),
-    /// The client could not do what it was asked (`ERROR:…`), such as a
-    /// question it does not know: the answer to the oldest one.
-    Error,
+    /// The client does not know the menu question (`ERROR:…` naming
+    /// `GET_MENU_ITEMS`): the answer to the oldest one. An `ERROR:` about
+    /// anything else, such as a command an older client does not know, is
+    /// [`Message::Other`].
+    MenuError,
     /// Anything else: other strings, an item that cannot be offered.
     Other,
 }
@@ -182,7 +184,9 @@ impl Message {
                 let (major, minor) = protocol.split_once('.')?;
                 Some(Self::Version(major.parse().ok()?, minor.parse().ok()?))
             }),
-            "ERROR" => Some(Self::Error),
+            "ERROR" => rest
+                .contains(client_menu::GET_MENU_ITEMS)
+                .then_some(Self::MenuError),
             _ => None,
         };
         message.unwrap_or(Self::Other)
@@ -567,9 +571,16 @@ mod tests {
         assert_eq!(Message::parse("VERSION:3.13.0git:1.1\n"), Message::Version(1, 1));
         assert_eq!(Message::parse("VERSION:2.6.0:1.0"), Message::Version(1, 0));
         assert_eq!(
-            Message::parse("ERROR:Function GET_MENU_ITEMS not found"),
-            Message::Error
+            Message::parse("ERROR:Function command_GET_MENU_ITEMS(QString,SocketListener*) not found"),
+            Message::MenuError
         );
+        for other in [
+            "ERROR:Function command_MAKE_ONLINE_ONLY(QString,SocketListener*) not found",
+            "ERROR:argument count is wrong",
+            "ERROR:",
+        ] {
+            assert_eq!(Message::parse(other), Message::Other, "{other:?}");
+        }
     }
 
     /// Commands carry their paths parted by the record separator and end

@@ -549,6 +549,67 @@ fn a_slow_clients_row_is_filled_in_where_it_is() {
     );
 }
 
+/// Runs the main loop for `duration` a step at a time, so a callback that
+/// keeps adding itself again cannot hold the test up for ever, as
+/// [`settle`] would.
+fn run_for(duration: Duration) {
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline {
+        gtk::glib::MainContext::default().iteration(false);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A menu whose rows were replaced while the client's row waited, as by
+/// the folder menu's "View" shown in its place, or by any other rows, is
+/// left alone when the answer comes: it gains no client row, and the
+/// answer is drawn at most once, never over and over while idle.
+///
+/// parity: DEV-018
+#[gtk::test]
+fn a_menu_whose_rows_were_replaced_takes_no_late_answer() {
+    use crate::window::cloud_menu::client_row_draws;
+
+    let Some(cloud) = CloudMenuTest::start(MenuScript {
+        delay: Duration::from_millis(300),
+        ..example_script()
+    }) else {
+        return;
+    };
+    // "View" in place of the folder menu, while the client's row waits.
+    let menu = cloud.right_click(None);
+    assert!(menu.row_labels().contains(&grayed()), "{:?}", menu.row_labels());
+    WidgetExt::activate_action(&cloud.test.window, "win.show-view-menu", None).expect("the action");
+    let rows = menu.row_labels();
+    assert!(!rows.iter().any(|row| row.starts_with(CLIENT)), "{rows:?}");
+    let draws = client_row_draws();
+    run_for(Duration::from_millis(700));
+    assert_eq!(menu.row_labels(), rows, "the late answer adds nothing");
+    assert_eq!(client_row_draws(), draws, "nothing is drawn");
+    menu.popdown();
+    settle();
+
+    // Other rows set in its place.
+    select_names(&cloud.test, &["Minutes.txt"]);
+    let menu = cloud.right_click(Some("Minutes.txt"));
+    assert!(menu.row_labels().contains(&grayed()), "{:?}", menu.row_labels());
+    let others: Vec<MenuEntry> = menu
+        .entries()
+        .into_iter()
+        .filter(|entry| !matches!(entry, MenuEntry::Item(item) if item.label.starts_with(CLIENT)))
+        .collect();
+    menu.set_entries(others);
+    let rows = menu.row_labels();
+    let draws = client_row_draws();
+    run_for(Duration::from_millis(700));
+    assert_eq!(menu.row_labels(), rows);
+    assert!(
+        client_row_draws() - draws <= 1,
+        "{} draws",
+        client_row_draws() - draws
+    );
+}
+
 /// A client that offers nothing for an item, or never answers, leaves
 /// its row grayed for the menu's life, saying why; a client that went
 /// has no row, and nothing is asked of it.
