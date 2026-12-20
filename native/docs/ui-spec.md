@@ -72,8 +72,11 @@ and does not "improve" them away.
    with Windows. §1.1's identity and each setting's default stay the app's own
    choice, and the switch is off by default. A difference with no Windows
    value to turn to, because Linux cannot do what Windows does, the thing is
-   Windows-proprietary (rule 5), or the owner has decided against it for
-   safety, is listed here with why:
+   Windows-proprietary (rule 5), or the owner has decided against it, for
+   safety or because Windows' behaviour is a bug or plainly unintuitive (an
+   order the user set that Windows forgets, for example), is listed here
+   with why and the date of the owner's decision. Copying a Windows bug is
+   never the goal; whether something is one is the owner's call:
    - No Segoe fonts, Segoe Fluent Icons or Explorer artwork ship (rule 5,
      §7): the font stack falls back to Noto Sans where Segoe UI is not
      installed, icons are the bundled Fluent files, and folder and file art
