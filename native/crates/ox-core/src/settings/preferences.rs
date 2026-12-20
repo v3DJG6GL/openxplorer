@@ -3511,15 +3511,9 @@ mod tests {
     /// Windows mode does, it is saved and read back.
     #[test]
     fn the_sync_client_menu_starts_on_and_is_stored_when_off() {
-        let mut preferences = Preferences::default();
-        assert!(preferences.sync_client_menu);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert!(stored.get("syncClientMenu").is_none());
-        let off = PreferencesUpdate::from_json(&json!({"syncClientMenu": false})).expect("valid preferences");
-        preferences.apply(&off);
-        assert!(!preferences.sync_client_menu);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert_eq!(stored.get("syncClientMenu"), Some(&json!(false)));
+        assert_on_by_default_and_stored_when_off("syncClientMenu", |preferences| {
+            preferences.sync_client_menu
+        });
     }
 
     /// The Status column in folders a sync client keeps without virtual

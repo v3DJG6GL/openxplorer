@@ -23,6 +23,8 @@
 //! ([`is_sendable_command`]). The protocol is reimplemented here from its
 //! description; no client code is used.
 
+use crate::search::truncate_chars;
+
 /// The most items kept of one menu; the rest are dropped.
 pub const MAX_MENU_ITEMS: usize = 32;
 
@@ -160,13 +162,10 @@ pub fn clean_text(raw: &str, max_chars: usize) -> Option<String> {
         }
         if chars >= max_chars {
             // Cut short: the last character gives way to the ellipsis.
-            let cut = cleaned
-                .char_indices()
-                .nth(max_chars.saturating_sub(1))
-                .map_or(cleaned.len(), |(at, _)| at);
-            cleaned.truncate(cut);
-            let trimmed = cleaned.trim_end().len();
-            cleaned.truncate(trimmed);
+            let kept = truncate_chars(&cleaned, max_chars.saturating_sub(1))
+                .trim_end()
+                .len();
+            cleaned.truncate(kept);
             cleaned.push('…');
             return Some(cleaned);
         }

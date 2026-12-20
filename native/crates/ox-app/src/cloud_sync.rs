@@ -701,12 +701,6 @@ fn named_all(socket: &Path, paths: &[PathBuf]) -> Option<Vec<PathBuf>> {
     paths.iter().map(|path| name_for(socket, path)).collect()
 }
 
-/// Whether the client at `socket` syncs every one of `paths`, each of
-/// which it can be given ([`named_all`]).
-fn keeps_all(socket: &Path, paths: &[PathBuf]) -> bool {
-    named_all(socket, paths).is_some()
-}
-
 /// Asks the client at `socket` for its menu for `paths` (DEV-018), real
 /// paths it syncs, on an `OpenVFS` mount or in a plain folder, each named
 /// as the client registered its folder, and hands its answer to `answer`
@@ -788,7 +782,7 @@ pub(crate) fn send_offered(menu: &ClientMenu, index: usize) -> bool {
     };
     if !item.enabled
         || !client_menu::is_sendable_command(&item.command)
-        || !keeps_all(&menu.socket, &menu.paths)
+        || named_all(&menu.socket, &menu.paths).is_none()
     {
         return false;
     }
@@ -993,6 +987,18 @@ pub(crate) mod fake_client {
         pub(crate) delay: Duration,
     }
 
+    /// The answer to `question`: `lines` between its `BEGIN` and `END`.
+    fn answer_block(question: &str, lines: &[String]) -> String {
+        let mut text = format!("{question}:BEGIN\n");
+        for line in lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+        text.push_str(question);
+        text.push_str(":END\n");
+        text
+    }
+
     /// A fake client listening at `<runtime>/<name>/socket`.
     pub(crate) struct FakeClient {
         /// Every line the app sent.
@@ -1078,12 +1084,7 @@ pub(crate) mod fake_client {
                         }
                     }
                     if line == "GET_STRINGS:" {
-                        let mut text = String::from("GET_STRINGS:BEGIN\n");
-                        for string in &script.strings {
-                            text.push_str(string);
-                            text.push('\n');
-                        }
-                        text.push_str("GET_STRINGS:END\n");
+                        let text = answer_block("GET_STRINGS", &script.strings);
                         let _ = writer.write_all(text.as_bytes());
                     }
                     let Some(paths) = line.strip_prefix("GET_MENU_ITEMS:") else {
@@ -1102,13 +1103,7 @@ pub(crate) mod fake_client {
                         }
                         MenuReply::Items(menu) => {
                             let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-                            let mut text = String::from("GET_MENU_ITEMS:BEGIN\n");
-                            for item in menu(&paths) {
-                                text.push_str(&item);
-                                text.push('\n');
-                            }
-                            text.push_str("GET_MENU_ITEMS:END\n");
-                            text
+                            answer_block("GET_MENU_ITEMS", &menu(&paths))
                         }
                     };
                     let _ = writer.write_all(text.as_bytes());
@@ -1251,10 +1246,7 @@ mod tests {
         client.quit();
         wait_until("the client to be forgotten", || owner_of(&file).is_none());
         assert_eq!(reported(&file), None);
-        assert!(CLIENTS.with_borrow(|clients| matches!(
-            clients.get(&missing).map(|client| &client.link),
-            Some(Link::Gone(_))
-        )));
+        assert!(is_gone(&missing));
         use_runtime_dir_for_tests(None);
     }
 
@@ -1646,10 +1638,7 @@ mod tests {
         wait_until("both questions told", || answers.borrow().len() == 2);
         assert!(answers.borrow().iter().all(|(_, menu)| menu.is_none()));
         let left_at = Instant::now();
-        assert!(CLIENTS.with_borrow(|clients| matches!(
-            clients.get(&client.socket).map(|client| &client.link),
-            Some(Link::Gone(_))
-        )));
+        assert!(is_gone(&client.socket));
         connect(std::slice::from_ref(&client.socket));
         crate::test_support::harness::wait_for(Duration::from_millis(50));
         assert_eq!(client.connections(), 1, "not at once");
@@ -1669,14 +1658,7 @@ mod tests {
 
         // An answer no one asked for.
         assert!(client.push("GET_MENU_ITEMS:BEGIN\nMENU_ITEM:DELETE_ITEM::Delete\nGET_MENU_ITEMS:END"));
-        wait_until("the client to be left", || {
-            CLIENTS.with_borrow(|clients| {
-                matches!(
-                    clients.get(&client.socket).map(|client| &client.link),
-                    Some(Link::Gone(_))
-                )
-            })
-        });
+        wait_until("the client to be left", || is_gone(&client.socket));
         again();
         assert_eq!(client.connections(), 3);
         assert!(CLIENTS.with_borrow(|clients| clients
@@ -1684,6 +1666,16 @@ mod tests {
             .is_some_and(|client| client.menus.last.is_none())));
         client.quit();
         use_runtime_dir_for_tests(None);
+    }
+
+    /// Whether the client at `socket` is known and was left.
+    fn is_gone(socket: &Path) -> bool {
+        CLIENTS.with_borrow(|clients| {
+            matches!(
+                clients.get(socket).map(|client| &client.link),
+                Some(Link::Gone(_))
+            )
+        })
     }
 
     /// How many menu questions the client at `socket` has not answered.
@@ -1797,14 +1789,7 @@ mod tests {
         look_for_clients();
         let family = sync::family_sockets(runtime.path());
         wait_until("the family's sockets to be tried", || {
-            CLIENTS.with_borrow(|clients| {
-                family.iter().all(|socket| {
-                    matches!(
-                        clients.get(socket).map(|client| &client.link),
-                        Some(Link::Gone(_))
-                    )
-                })
-            })
+            family.iter().all(|socket| is_gone(socket))
         });
         assert!(
             CLIENTS.with_borrow(|clients| !clients.contains_key(&other.socket)),

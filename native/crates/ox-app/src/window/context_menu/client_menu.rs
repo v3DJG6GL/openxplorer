@@ -20,6 +20,8 @@ use crate::icons::Icon;
 use crate::window::menu_popover::{MenuAction, MenuEntry, MenuItem};
 use crate::window::window_action::WindowAction;
 
+use super::runs;
+
 /// The client's commands that DEV-017's "Always keep on this device" and
 /// "Free up space" stand for, and its line saying which one is chosen.
 const PIN_COMMANDS: [&str; 3] = ["MAKE_AVAILABLE_LOCALLY", "MAKE_ONLINE_ONLY", "CURRENT_PIN"];
@@ -58,11 +60,6 @@ pub(in crate::window) enum Place {
 /// Whether `item` is the client's row.
 pub(in crate::window) fn is_client_row(item: &MenuItem) -> bool {
     item.action == MenuAction::Window(WindowAction::SyncClientMenu)
-}
-
-/// Whether `entry` runs `action`.
-fn runs(entry: &MenuEntry, action: WindowAction) -> bool {
-    matches!(entry, MenuEntry::Item(item) if item.action == MenuAction::Window(action))
 }
 
 /// Whether `entries` list "Always keep on this device" or "Free up space"

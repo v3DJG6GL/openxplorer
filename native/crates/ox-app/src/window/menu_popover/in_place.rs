@@ -9,8 +9,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::{
-    describe_unavailable_row, item_row, items_of, shows_a_glyph, with_more_options_key, GlyphColumn,
-    ItemCheck, MarkColumn, MenuEntry, MenuItem, MenuPopover, RowLook, AFTER_DIVIDER, SHIFT_F10_TEXT,
+    columns, describe_unavailable_row, item_row, items_of, with_more_options_key, MenuEntry, MenuItem,
+    MenuPopover, RowLook, AFTER_DIVIDER, SHIFT_F10_TEXT,
 };
 
 /// The byte offset in `label` of the access key `key`: at the start of a
@@ -146,19 +146,4 @@ impl MenuPopover {
             move || after(&menu)
         ));
     }
-}
-
-/// The columns every row of `entries` keeps: for marks, and for glyphs.
-fn columns(entries: &[MenuEntry]) -> (MarkColumn, GlyphColumn) {
-    let marks = if items_of(entries).any(|item| item.check != ItemCheck::Plain) {
-        MarkColumn::Shown
-    } else {
-        MarkColumn::None
-    };
-    let glyphs = if items_of(entries).any(shows_a_glyph) {
-        GlyphColumn::Shown
-    } else {
-        GlyphColumn::None
-    };
-    (marks, glyphs)
 }

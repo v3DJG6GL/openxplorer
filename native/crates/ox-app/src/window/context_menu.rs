@@ -974,6 +974,11 @@ pub(super) fn menu_style_for(preferred: MenuStyle, modifiers: gdk::ModifierType)
     }
 }
 
+/// Whether `entry` runs `action`.
+fn runs(entry: &MenuEntry, action: WindowAction) -> bool {
+    matches!(entry, MenuEntry::Item(item) if item.action == MenuAction::Window(action))
+}
+
 /// Adds `extras`, the service actions and "Open as administrator…", in a
 /// group of their own: in Windows 11's compact menu above its last item,
 /// "Show more options", as Explorer puts the commands other programs add
@@ -983,13 +988,9 @@ fn add_extras(entries: &mut Vec<MenuEntry>, extras: Vec<MenuEntry>) {
     if extras.is_empty() {
         return;
     }
-    let more = entries.iter().rposition(|entry| {
-        matches!(
-            entry,
-            MenuEntry::Item(item)
-                if item.action == super::menu_popover::MenuAction::Window(WindowAction::ShowMoreOptions)
-        )
-    });
+    let more = entries
+        .iter()
+        .rposition(|entry| runs(entry, WindowAction::ShowMoreOptions));
     if let Some(at) = more {
         let group = std::iter::once(MenuEntry::Divider).chain(extras);
         // Before the divider that sets "Show more options" apart.
@@ -1001,13 +1002,9 @@ fn add_extras(entries: &mut Vec<MenuEntry>, extras: Vec<MenuEntry>) {
         entries.splice(before..before, group);
     } else {
         // The classic menu ends with Properties, as Windows' does.
-        let properties = entries.iter().rposition(|entry| {
-            matches!(
-                entry,
-                MenuEntry::Item(item)
-                    if item.action == super::menu_popover::MenuAction::Window(WindowAction::Properties)
-            )
-        });
+        let properties = entries
+            .iter()
+            .rposition(|entry| runs(entry, WindowAction::Properties));
         match properties {
             Some(at) => {
                 let after_divider = at == 0 || matches!(entries[at - 1], MenuEntry::Divider);

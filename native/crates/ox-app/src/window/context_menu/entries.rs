@@ -21,6 +21,8 @@ use crate::window::cache_folder::cache_item;
 use crate::window::menu_popover::{ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
 use crate::window::window_action::WindowAction;
 
+use super::runs;
+
 /// What the right-clicked item is, as far as its menu cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ItemShape {
@@ -1154,13 +1156,10 @@ pub(crate) fn windows_10_look(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
             entry => entry,
         })
         .collect();
-    let is_action = |entry: &MenuEntry, wanted: WindowAction| matches!(entry, MenuEntry::Item(item) if item.action == MenuAction::Window(wanted));
-    let share = entries
-        .iter()
-        .position(|entry| is_action(entry, WindowAction::Share));
+    let share = entries.iter().position(|entry| runs(entry, WindowAction::Share));
     let open_with = entries
         .iter()
-        .position(|entry| is_action(entry, WindowAction::OpenWith));
+        .position(|entry| runs(entry, WindowAction::OpenWith));
     if let Some((share, open_with)) = share
         .zip(open_with)
         .filter(|(share, open_with)| share > open_with)

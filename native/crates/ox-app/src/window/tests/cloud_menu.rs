@@ -20,6 +20,7 @@ use super::file_ops_support::select_names;
 use crate::cloud_sync::fake_client::{FakeClient, MenuLines, MenuReply, MenuScript};
 use crate::cloud_sync::{use_runtime_dir_for_tests, MENU_ANSWER_WAIT};
 use crate::test_support::harness::{settle, wait_for, wait_until, Fixture, TestWindow};
+use crate::window::context_menu::client_menu::{command_target, parse_command_target};
 use crate::window::menu_popover::{MenuEntry, MenuPopover, MenuStyle};
 
 /// The fake client's name, as its texts give it.
@@ -149,7 +150,7 @@ impl Drop for CloudMenuTest {
 }
 
 /// The menu number the items of `submenu` carry.
-fn menu_number(submenu: &MenuPopover) -> String {
+fn menu_number(submenu: &MenuPopover) -> u64 {
     submenu
         .entries()
         .iter()
@@ -158,8 +159,8 @@ fn menu_number(submenu: &MenuPopover) -> String {
                 .target
                 .as_ref()
                 .and_then(|target| target.str())
-                .and_then(|target| target.split_once(':'))
-                .map(|(menu, _)| menu.to_owned()),
+                .and_then(parse_command_target)
+                .map(|(menu, _)| menu),
             MenuEntry::Divider => None,
         })
         .expect("an item with a target")
@@ -167,11 +168,11 @@ fn menu_number(submenu: &MenuPopover) -> String {
 
 /// Runs the client's item `index` of the menu drawn as `number`, as a
 /// stale row would.
-fn run_item(test: &TestWindow, number: &str, index: usize) {
+fn run_item(test: &TestWindow, number: u64, index: usize) {
     WidgetExt::activate_action(
         &test.window,
         "win.sync-client-command",
-        Some(&format!("{number}:{index}").to_variant()),
+        Some(&command_target(number, index).to_variant()),
     )
     .expect("the action");
 }
@@ -352,7 +353,7 @@ fn a_hostile_clients_texts_are_cleaned_and_its_menu_kept_short() {
         .chars()
         .any(|c| c.is_control() || ('\u{202A}'..='\u{202E}').contains(&c))));
     // A grayed item is not sent even when its action is run by hand.
-    run_item(&cloud.test, &menu_number(&submenu), 2);
+    run_item(&cloud.test, menu_number(&submenu), 2);
     submenu.click_row("Item 0");
     settle();
     let agenda = cloud.cloud.real_of("Agenda.txt");
@@ -438,7 +439,7 @@ fn an_item_runs_what_its_row_says_when_the_client_reorders() {
     });
     // The first menu's Copy internal link, at 0, is Delete online in the
     // newer one: a row of the first menu is refused.
-    run_item(&cloud.test, &drawn_first, 0);
+    run_item(&cloud.test, drawn_first, 0);
     wait_for(Duration::from_millis(100));
     assert_eq!(
         cloud.commands(),
