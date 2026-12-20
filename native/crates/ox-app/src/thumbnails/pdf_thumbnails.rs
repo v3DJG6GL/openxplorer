@@ -23,11 +23,7 @@ use super::{documents, making, thumbnailers, Made, Missing, PreviewRequest};
 
 /// Whether `request` is for a PDF ([`documents::is_pdf`]).
 pub(super) fn is_pdf(request: &PreviewRequest) -> bool {
-    let name = request.uri.rsplit('/').next().unwrap_or_default();
-    // A name that is not UTF-8 keeps U+FFFD for its bytes; only the
-    // extension matters here.
-    let name = ox_core::location::unquote_lossy(name);
-    documents::is_pdf(&request.content_type, &name)
+    documents::is_pdf(&request.content_type, &super::item_name(request))
 }
 
 /// The thumbnail of the PDF `request` asks for, once no thumbnailer of the
@@ -73,29 +69,14 @@ pub(super) async fn after_thumbnailers(
 mod tests {
     use std::sync::Arc;
 
-    use gtk::prelude::*;
     use gtk::{gio, glib};
     use ox_core::entry::{thumbnail_file, ThumbnailFlavor};
 
-    use super::super::{make_thumbnail_with, Catalogue, OnScreen};
+    use super::super::tests::request_of;
+    use super::super::{make_thumbnail_with, Catalogue};
     use super::*;
     use crate::test_support::desktop_setting::DesktopSetting;
     use crate::test_support::pdfs;
-
-    /// The request for the PDF at `path` at the normal size.
-    fn request_of(path: &Path) -> PreviewRequest {
-        PreviewRequest {
-            uri: gio::File::for_path(path).uri().to_string(),
-            content_type: "application/pdf".to_owned(),
-            modified: Some(1_700_000_000),
-            size: None,
-            pixels: 128,
-            local_only: false,
-            target_uri: None,
-            on_network: false,
-            on_screen: OnScreen::default(),
-        }
-    }
 
     /// With no thumbnailer of the desktop's for PDFs, the app draws the
     /// PDF's first page itself, and writes it into the cache.
@@ -110,7 +91,7 @@ mod tests {
         let cache = folder.path().join("cache");
         let item = folder.path().join("Floor plan.pdf");
         pdfs::write(&item, &[(0x33, 0x66, 0xcc)]);
-        let request = request_of(&item);
+        let request = request_of(&item, "application/pdf");
 
         let made = glib::MainContext::default()
             .block_on(make_thumbnail_with(
@@ -155,7 +136,7 @@ mod tests {
         let cache = folder.path().join("cache");
         let item = folder.path().join("Turned off.pdf");
         pdfs::write(&item, &[(0x33, 0x66, 0xcc)]);
-        let request = request_of(&item);
+        let request = request_of(&item, "application/pdf");
 
         let made = glib::MainContext::default().block_on(make_thumbnail_with(
             &request,
