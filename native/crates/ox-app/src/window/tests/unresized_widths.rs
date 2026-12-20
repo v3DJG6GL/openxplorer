@@ -1350,8 +1350,9 @@ fn the_others_show_their_texts_before_name_grows_past_its_median_in_a_documents_
     );
     #[expect(clippy::cast_possible_truncation, reason = "a text's width")]
     let widest_size = details.widest_content(SortColumn::Size) as i32;
-    let size_needs =
-        column_widths::measured_size_width(widest_size).max(details.title_width(SortColumn::Size));
+    let size_needs = details
+        .size_width_for(widest_size)
+        .max(details.title_width(SortColumn::Size));
     assert_eq!(
         width_of(SortColumn::Size),
         size_needs,
@@ -1432,7 +1433,9 @@ fn a_narrower_window_takes_the_room_from_name_first() {
     let widest_size = details.widest_content(SortColumn::Size) as i32;
     assert_eq!(
         size.narrowest,
-        column_widths::measured_size_width(widest_size).max(details.title_width(SortColumn::Size)),
+        details
+            .size_width_for(widest_size)
+            .max(details.title_width(SortColumn::Size)),
         "Size as wide as its widest size or its title, no arrow room"
     );
     assert!(kind.typical < kind.widest, "{kind:?}");
@@ -1600,7 +1603,7 @@ fn size_is_as_wide_as_its_sizes_and_widens_for_a_larger_one() {
     let size = details.column(SortColumn::Size).expect("a Size column");
     #[expect(clippy::cast_possible_truncation, reason = "a text's width")]
     let widest = details.widest_content(SortColumn::Size) as i32;
-    let fitted = column_widths::measured_size_width(widest);
+    let fitted = details.size_width_for(widest);
     let need = details.measured_need(SortColumn::Size).expect("Size measured");
     assert_eq!(need.narrowest, need.widest, "every size shows whole");
     assert!(
@@ -1622,7 +1625,7 @@ fn size_is_as_wide_as_its_sizes_and_widens_for_a_larger_one() {
         test.names().iter().any(|name| name.starts_with("archive copy"))
     });
     let text = ox_core::format::column_size_text(Some(8_490_653_000));
-    let needed = column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0);
+    let needed = details.size_width_for(details.cell_text_layout(Some(&text)).pixel_size().0);
     wait_until("Size to widen to the larger size", || {
         size.fixed_width() >= needed
     });
@@ -1685,7 +1688,7 @@ fn a_size_shown_past_the_measured_items_stays_whole_when_measured_again() {
     let size = details.column(SortColumn::Size).expect("a Size column");
     let needed = || {
         let text = ox_core::format::column_size_text(Some(big));
-        column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0)
+        details.size_width_for(details.cell_text_layout(Some(&text)).pixel_size().0)
     };
     assert!(
         size.fixed_width() < needed(),
@@ -1779,7 +1782,7 @@ fn fixed_never_widens_size_by_itself() {
     // Ten terabytes: "9,765,625,000 KB", wider than a 9.5 GB size.
     let big: u64 = 10_000_000_000_000;
     let text = ox_core::format::column_size_text(Some(big));
-    let needed = column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0);
+    let needed = details.size_width_for(details.cell_text_layout(Some(&text)).pixel_size().0);
     assert!(
         needed > default,
         "{text} needs {needed}, more than Size's {default}"
@@ -1834,10 +1837,10 @@ fn a_saved_narrow_size_widens_for_a_larger_font_when_opened_again() {
     let text = ox_core::format::column_size_text(Some(big));
     let at_restore = column_widths::fixed_width(SortColumn::Size, saved);
     assert!(
-        at_restore < column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0),
+        at_restore < details.size_width_for(details.cell_text_layout(Some(&text)).pixel_size().0),
         "the larger font needs more than the saved Size"
     );
-    let needed = || column_widths::measured_size_width(details.cell_text_layout(Some(&text)).pixel_size().0);
+    let needed = || details.size_width_for(details.cell_text_layout(Some(&text)).pixel_size().0);
     wait_until("Size to hold its largest size in the larger font", || {
         size.fixed_width() >= needed()
     });
@@ -2003,8 +2006,7 @@ fn showing_hidden_items_measures_the_columns_again() {
     });
     assert!(kind.fixed_width() > folders_only.widest);
     let image_size = ox_core::format::column_size_text(Some(9_000_000_000));
-    let image_width =
-        column_widths::measured_size_width(details.cell_text_layout(Some(&image_size)).pixel_size().0);
+    let image_width = details.size_width_for(details.cell_text_layout(Some(&image_size)).pixel_size().0);
     assert!(
         image_width > folders_size,
         "the image's size needs more than the folders' Size: {image_width} against {folders_size}"
@@ -2208,4 +2210,201 @@ fn only_the_sorted_title_keeps_room_for_its_sort_arrow() {
     wait_for_frames(&test.window, 3);
     assert_eq!(details.measure_passes(), passes, "nothing measured again");
     assert!(extension.fixed_width() >= title(), "the title shows whole");
+}
+
+/// A Downloads folder shaped like the owner's (2026-12-20): 248 files
+/// with long dated names, subtitles of a few KB beside videos of about
+/// 374 MB, documents, pictures, programs and a few tiny notes, all with
+/// fictional names. The large files are sparse.
+fn downloads_fixture() -> Fixture {
+    let fixture = Fixture::empty();
+    let kinds: [(&str, u64); 8] = [
+        (".srt", 16_000),
+        (".srt", 21_500),
+        (".mkv", 382_956_000),
+        (".pdf", 1_280_000),
+        (".png", 212_000),
+        (".mp4", 71_572_000),
+        (".AppImage", 24_009_000),
+        (".txt", 300),
+    ];
+    for number in 0..248_u64 {
+        let (extension, size) = kinds[usize::try_from(number).expect("a small number") % kinds.len()];
+        let name = format!(
+            "2026.11.{:02}_{:02}-{:02} An example documentary about the fictional garden club, \
+             part {number:03}{extension}",
+            1 + number % 28,
+            number % 24,
+            number % 60
+        );
+        let file = std::fs::File::create(fixture.path(&name)).expect("a fixture file");
+        file.set_len(size + number).expect("a sparse fixture file");
+    }
+    fixture
+}
+
+/// How far the columns reach past the end of the view the list is seen
+/// in, in pixels: the end of the last shown title against the view's
+/// width. 0 or less while every column is seen whole.
+fn overflow(details: &DetailsView) -> i32 {
+    let titles = details.titles_by_column();
+    let end = details
+        .column_order()
+        .into_iter()
+        .filter_map(|column| titles.title(column).cloned())
+        .filter(WidgetExt::is_visible)
+        .filter_map(|title| title.compute_bounds(details))
+        .map(|bounds| bounds.x() + bounds.width())
+        .fold(0.0_f32, f32::max);
+    #[expect(clippy::cast_possible_truncation, reason = "a widget's width")]
+    let end = end.ceil() as i32;
+    end - details.width()
+}
+
+/// The Size cells shown now, each with the width of the size it shows
+/// as the cells draw it.
+fn size_cells(details: &DetailsView) -> Vec<(gtk::Inscription, i32)> {
+    fn collect(widget: &gtk::Widget, found: &mut Vec<gtk::Inscription>) {
+        for child in std::iter::successors(widget.first_child(), WidgetExt::next_sibling) {
+            if let Ok(text) = child.clone().downcast::<gtk::Inscription>() {
+                // Size's cells alone are right-aligned.
+                if (text.xalign() - 1.0).abs() < 0.01 && text.text().is_some_and(|text| !text.is_empty()) {
+                    found.push(text);
+                }
+            }
+            collect(&child, found);
+        }
+    }
+    let mut found = Vec::new();
+    collect(details.column_view().upcast_ref(), &mut found);
+    found
+        .into_iter()
+        .filter(|cell| cell.is_mapped() && cell.width() > 0)
+        .map(|cell| {
+            let text = cell.text().unwrap_or_default();
+            let width = details.cell_text_layout(Some(&text)).pixel_size().0;
+            (cell, width)
+        })
+        .collect()
+}
+
+/// The owner's Downloads beside a wide Details pane (2026-12-20), with
+/// larger text: Fit window keeps every column inside a list as wide as
+/// their narrowest widths, so Size's figures are not cut at the pane's
+/// edge, and Size, the last column, is only as wide as its widest size,
+/// the padding its cells draw, 12 pixels before the figures and 4 after
+/// them as the last cell pads, and 2 so rounding never cuts a digit. It
+/// kept 7 more, which ran the columns past such a list. The list fits
+/// again when the Details pane closes, opens and gets wider, as long as
+/// no divider was dragged.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn fitted_columns_stay_inside_the_list_beside_the_details_pane() {
+    let skin = crate::test_support::harness::skin();
+    let _restore = TextSizeBack(skin.clone(), skin.text_size());
+    skin.set_text_size(crate::text_size::TextSize::from_percent(125));
+    let fixture = downloads_fixture();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1190, 800);
+    test.open_details_pane();
+    let details = test.window.folder_pane().details().clone();
+    wait_until("the 248 files to be listed", || test.names().len() == 248);
+    wait_until("the columns to be measured", || {
+        details.measured_need(SortColumn::Size).is_some() && !size_cells(&details).is_empty()
+    });
+    let pane = test.window.details_pane();
+    let size = details.column(SortColumn::Size).expect("a Size column");
+    // Size's width for its widest size and the padding its cells draw
+    // beside it, with 2 pixels for rounding.
+    let snug = || {
+        let (cell, _) = size_cells(&details).into_iter().next().expect("a Size cell");
+        let padding = size.fixed_width() - cell.width();
+        #[expect(clippy::cast_possible_truncation, reason = "a text's width")]
+        let widest = details.widest_content(SortColumn::Size) as i32;
+        column_widths::clamped_fixed_width(SortColumn::Size, widest + padding + 2)
+            .max(details.title_width(SortColumn::Size))
+    };
+    let settled = |what: &str| {
+        wait_for(Duration::from_millis(700));
+        wait_for_frames(&test.window, 3);
+        eprintln!(
+            "{what}: list {} wide, columns {:?}, {} pixels past the list",
+            details.width(),
+            others(&details),
+            overflow(&details)
+        );
+        assert!(
+            overflow(&details) <= 0 && !scrolls_sideways(&details),
+            "{what}: the columns reach {} pixels past the list, Size's figures cut",
+            overflow(&details)
+        );
+        assert_eq!(
+            size.fixed_width(),
+            snug(),
+            "{what}: Size as wide as its widest size and its cells' padding, or its title"
+        );
+        for (cell, text) in size_cells(&details) {
+            assert!(
+                cell.width() > text,
+                "{what}: {:?} cut short in a cell {} wide",
+                cell.text(),
+                cell.width()
+            );
+        }
+    };
+
+    // A list just as wide as every column at its narrowest, as the
+    // owner's beside a wide Details pane: Name and Date modified at their
+    // titles', Type at its least and Size at its sizes'.
+    wait_for(Duration::from_millis(700));
+    wait_for_frames(&test.window, 3);
+    let need = |column| details.measured_need(column).expect("measured");
+    let narrowest: i32 = others(&details)
+        .into_iter()
+        .filter(|(column, _)| *column != SortColumn::Size)
+        .map(|(column, _)| need(column).narrowest)
+        .sum::<i32>()
+        + need(SortColumn::Name).narrowest
+        + snug();
+    // A wider pane, as the owner's, then the window a few pixels
+    // narrower or wider, the pane keeping the width given it.
+    let list = || {
+        wait_for(Duration::from_millis(300));
+        wait_for_frames(&test.window, 3);
+        details.column_view().width()
+    };
+    while list() > narrowest + 50 {
+        pane.press_on_width_edge(gdk::Key::Left, true);
+    }
+    while list() > narrowest {
+        pane.press_on_width_edge(gdk::Key::Left, false);
+    }
+    for _ in 0..4 {
+        let room = list();
+        if room == narrowest {
+            break;
+        }
+        let (width, height) = test.window.default_size();
+        test.window.set_default_size(width + narrowest - room, height);
+    }
+    assert_eq!(list(), narrowest, "the list as narrow as the columns");
+    settled("the list as narrow as every column's narrowest");
+
+    pane.press_on_width_edge(gdk::Key::Home, false);
+    test.window.set_default_size(1190, 800);
+    settled("beside the Details pane");
+    test.activate("details-pane", None);
+    wait_until("the Details pane to close", || !pane.is_visible());
+    settled("the Details pane closed");
+    test.activate("details-pane", None);
+    wait_until("the Details pane to open", || pane.is_visible());
+    settled("the Details pane open again");
+    for _ in 0..2 {
+        pane.press_on_width_edge(gdk::Key::Left, true);
+    }
+    settled("the Details pane wider");
+
+    assert!(details.follows_unresized_widths());
+    assert_eq!(saved_widths(&test, &fixture.uri()), None, "nothing saved");
 }

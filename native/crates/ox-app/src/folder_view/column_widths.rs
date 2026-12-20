@@ -149,10 +149,25 @@ const SIZE_TEXT_PADDING: i32 = 12 + 26 - 14 + 2;
 /// The room a measured Size cell keeps beside its text, as a GTK fixed
 /// width: the cell's 12 pixels at both ends (folder-views.css), its end
 /// gutter drawn within them, and 2 so rounding never cuts the last
-/// digit. As the last column the cell pads only 4 at its end, which
-/// leaves 8 to spare. A fit's `fit_padding` and the end gutter kept 44,
-/// which left Size 28 pixels of nothing before its figures.
+/// digit. As the last column the cell pads only 4 at its end, so it
+/// needs less ([`measured_size_width_at`]). A fit's
+/// `fit_padding` and the end gutter kept 44, which left Size 28 pixels
+/// of nothing before its figures.
 pub(crate) const SIZE_CELL_ROOM: i32 = CELL_PADDING + CELL_PADDING + ROUNDING_ROOM;
+
+/// A cell's padding at its end as the last column
+/// (`cell:last-child { padding-right: 4px }` in folder-views.css).
+const LAST_CELL_END_PADDING: i32 = 4;
+
+/// The border GTK's own style draws at the start of every cell but a
+/// row's first (`columnview > listview > row > cell:not(:first-child)`,
+/// 1px, transparent), before its padding.
+const CELL_START_BORDER: i32 = 1;
+
+/// The room the last column's Size cell keeps beside its text: its
+/// start border, its padding, 12 before the text and 4 after it, and 2
+/// so rounding never cuts the last digit.
+const LAST_SIZE_CELL_ROOM: i32 = CELL_START_BORDER + CELL_PADDING + LAST_CELL_END_PADDING + ROUNDING_ROOM;
 
 /// The width, in the pixels settings save, that shows a Size text
 /// `text_width` pixels wide whole: the text and [`SIZE_CELL_ROOM`],
@@ -169,6 +184,20 @@ pub(crate) fn size_room(text_width: i32) -> u32 {
 /// Size may get.
 pub(crate) fn measured_size_width(text_width: i32) -> i32 {
     fixed_width(SortColumn::Size, Some(size_room(text_width)))
+}
+
+/// [`measured_size_width`] for Size shown `last`, the last column, whose
+/// cell pads only 4 at its end: [`LAST_SIZE_CELL_ROOM`] beside the text,
+/// 7 pixels less than [`SIZE_CELL_ROOM`], so they stand neither before
+/// its figures nor past the list's end. Size measured this way is
+/// measured again once it is no longer last, or becomes last
+/// (`DetailsView::size_width_for`).
+pub(crate) fn measured_size_width_at(text_width: i32, last: bool) -> i32 {
+    if last {
+        measured_size_width(text_width + LAST_SIZE_CELL_ROOM - SIZE_CELL_ROOM)
+    } else {
+        measured_size_width(text_width)
+    }
 }
 
 /// The narrowest width Size may have, in the pixels settings save, when
@@ -412,6 +441,13 @@ mod tests {
         assert_eq!(fitted_fixed_width(SortColumn::Type, 100.0), 126);
         // Never below the column's 70 pixels and its 14-pixel end gutter.
         assert_eq!(measured_size_width(10), 84);
+        assert_eq!(
+            measured_size_width_at(100, true),
+            119,
+            "the last column pads 4 at its end, not 12"
+        );
+        assert_eq!(measured_size_width_at(100, false), 126);
+        assert_eq!(measured_size_width_at(10, true), 84, "within its limits");
         let most = i32::try_from(*width_limits(SortColumn::Size).end()).expect("a small width");
         assert_eq!(measured_size_width(2_000), most + 14);
     }

@@ -350,6 +350,7 @@ impl DetailsView {
         if !self.is_mapped() {
             return None;
         }
+        self.forget_size_moved_from_last();
         let missing: Vec<SortColumn> = {
             let needs = self.imp().needs.borrow();
             self.shown_view_columns()
@@ -365,6 +366,24 @@ impl DetailsView {
             imp.needs.borrow_mut().extend(measured);
         }
         Some(self.imp().needs.borrow().clone())
+    }
+
+    /// Forgets Size's measured widths once it became the last column
+    /// shown, or stopped being it: its cell then pads 8 pixels less, or
+    /// more, at its end ([`Self::size_width_for`]), so it is measured
+    /// again, its floor with it.
+    fn forget_size_moved_from_last(&self) {
+        let imp = self.imp();
+        let last = self.note_size_place();
+        if imp.size_measured_last.replace(Some(last)) == Some(last) {
+            return;
+        }
+        imp.needs
+            .borrow_mut()
+            .retain(|need| need.column != SortColumn::Size);
+        imp.text_widths
+            .borrow_mut()
+            .retain(|widths| widths.column != SortColumn::Size);
     }
 
     /// How wide `column` wants to be and may get, as GTK fixed widths:
@@ -440,7 +459,13 @@ impl DetailsView {
             return kept;
         }
         let texts = self.content_widths(column);
-        let fitted = |text: i32| column_widths::fitted_fixed_width(column, f64::from(text));
+        let fitted = |text: i32| {
+            if column == SortColumn::Size {
+                self.size_width_for(text)
+            } else {
+                column_widths::fitted_fixed_width(column, f64::from(text))
+            }
+        };
         let measured = TextWidths {
             column,
             widest: fitted(texts.iter().copied().max().unwrap_or(0)),

@@ -426,6 +426,7 @@ impl DetailsView {
             return;
         };
         let fitted = if column == SortColumn::Size {
+            self.note_size_place();
             // A size shown further down than the items measured too.
             let fitted = self.measured_size_floor();
             self.set_size_floor(fitted);

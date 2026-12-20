@@ -166,6 +166,7 @@ fn text_factory(
             }
             if column == SortColumn::Size {
                 if let Some(view) = view.upgrade() {
+                    view.imp().size_cell.set(Some(&label));
                     view.keep_size_text_whole(&text);
                 }
                 column_text::request_item_count(&label, &item, &bind_owners, &view);
@@ -400,6 +401,16 @@ mod imp {
         /// width, once a fit or a saved width set it; `None` keeps room for
         /// a 9.5 GB size ([`super::DetailsView::size_floor`]).
         pub(super) size_floor: Cell<Option<i32>>,
+        /// Whether Size was the last column shown when it was measured,
+        /// which keeps 7 pixels less room ([`super::DetailsView::size_width_for`]).
+        pub(super) size_measured_last: Cell<Option<bool>>,
+        /// A Size cell's text bound last, whose place among its row's
+        /// cells says whether it pads as the last one
+        /// ([`super::DetailsView::note_size_place`]).
+        pub(super) size_cell: glib::WeakRef<gtk::Inscription>,
+        /// Whether Size's cells pad as the last of their row's when
+        /// last noted ([`super::DetailsView::size_is_last`]).
+        pub(super) size_last: Cell<bool>,
         /// Size waits for the next idle to widen to a size it shows that
         /// is wider than it.
         pub(super) size_growth_soon: Cell<bool>,
@@ -1332,8 +1343,51 @@ impl DetailsView {
     /// Room for the widest size among the first items shown and the rows
     /// bound now, as a fit measures it, as a GTK fixed width.
     fn measured_size_floor(&self) -> i32 {
-        column_widths::fitted_fixed_width(SortColumn::Size, self.widest_content(SortColumn::Size))
-            .max(self.bound_sizes_width())
+        #[expect(clippy::cast_possible_truncation, reason = "a text's width in pixels")]
+        let widest = self.widest_content(SortColumn::Size).ceil() as i32;
+        self.size_width_for(widest).max(self.bound_sizes_width())
+    }
+
+    /// Whether Size's cells pad as the last of their row's, only 4 at
+    /// their end (`cell:last-child` in folder-views.css), as last noted
+    /// ([`Self::note_size_place`]).
+    pub(crate) fn size_is_last(&self) -> bool {
+        self.imp().size_last.get()
+    }
+
+    /// Notes whether Size's cells pad as the last of their row's: no
+    /// shown cell follows a Size cell in its row, which is what the style
+    /// goes by, as GTK may keep a row's cells in another order than the
+    /// columns' after columns were moved or shown; before any is shown,
+    /// whether Size is the last column shown. Never while rows are bound,
+    /// whose cells are still being put in place: the measures and fits
+    /// note it before they measure Size.
+    pub(super) fn note_size_place(&self) -> bool {
+        let shown_cell = self
+            .imp()
+            .size_cell
+            .upgrade()
+            .filter(WidgetExt::is_mapped)
+            .and_then(|text| text.parent());
+        let last = if let Some(cell) = shown_cell {
+            let mut after = std::iter::successors(cell.next_sibling(), WidgetExt::next_sibling);
+            !after.any(|sibling| sibling.is_visible())
+        } else {
+            let mut shown = self.column_order().into_iter().filter(|column| {
+                self.column(*column)
+                    .is_some_and(|view_column| view_column.is_visible())
+            });
+            shown.next_back() == Some(SortColumn::Size)
+        };
+        self.imp().size_last.set(last);
+        last
+    }
+
+    /// The GTK fixed width that shows a size `text_width` pixels wide
+    /// whole in Size where it is shown now: as the last column, 7 pixels
+    /// less ([`column_widths::measured_size_width_at`]).
+    pub(crate) fn size_width_for(&self, text_width: i32) -> i32 {
+        column_widths::measured_size_width_at(text_width, self.size_is_last())
     }
 
     /// Whether Size widens by itself for a wider size it shows: only while
@@ -1360,7 +1414,7 @@ impl DetailsView {
         let Some(floor) = self.imp().size_floor.get() else {
             return;
         };
-        let needed = column_widths::measured_size_width(self.cell_text_layout(Some(text)).pixel_size().0);
+        let needed = self.size_width_for(self.cell_text_layout(Some(text)).pixel_size().0);
         if needed <= floor {
             return;
         }
@@ -1416,7 +1470,7 @@ impl DetailsView {
             })
             .max()
             .unwrap_or_default();
-        column_widths::measured_size_width(widest)
+        self.size_width_for(widest)
     }
 
     /// Size's floor for other items, or a folder listed again: while Size
@@ -1451,6 +1505,7 @@ impl DetailsView {
         let Some(size) = self.column(SortColumn::Size) else {
             return;
         };
+        self.note_size_place();
         let needed = self.measured_size_floor();
         if size.fixed_width() >= 0 && size.fixed_width() < needed {
             let users = self.imp().resize_timer.borrow().is_some();
