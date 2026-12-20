@@ -46,6 +46,9 @@ ab_glyph.workspace = true
 workspace = true
 
 [dev-dependencies]
+# The web icon tests' servers on 127.0.0.1 speak plain HTTP, which only a
+# test's client may contact; see ox-core's manifest.
+ox-core = { workspace = true, features = ["plain-http-for-tests"] }
 tempfile.workspace = true
 # Writes the .tar.zst fixtures of the archive tests.
 ruzstd.workspace = true

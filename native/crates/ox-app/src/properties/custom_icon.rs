@@ -21,12 +21,16 @@
 //! Every choice waits for OK or Apply, and, but for that `.directory`,
 //! none writes into the folder: the template goes to the app's settings,
 //! beside each folder's view, and the pictures to the user's `GVfs`
-//! metadata store.
+//! metadata store. An icon Change Icon downloaded is held while it is
+//! chosen here; once applied it is the folder's, and once the folder's
+//! icon is changed again it leaves the app's icon store unless something
+//! may still use it ([`super::change_icon::forget_if_unused`]).
 
 mod folder_picture;
 mod folder_type;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -50,6 +54,9 @@ struct IconChoice {
     chosen: RefCell<Option<String>>,
     preview: gtk::Box,
     restore: gtk::Button,
+    /// The downloaded icon chosen, held until it is applied or the window
+    /// closes.
+    held: RefCell<Option<PathBuf>>,
 }
 
 impl IconChoice {
@@ -71,6 +78,13 @@ impl IconChoice {
     }
 
     fn choose(&self, icon: Option<String>) {
+        let downloaded = icon.as_deref().and_then(super::change_icon::stored_icon);
+        if let Some(path) = &downloaded {
+            super::change_icon::hold(path);
+        }
+        if let Some(path) = self.held.replace(downloaded) {
+            super::change_icon::release(&path);
+        }
         self.show(icon.as_deref());
         self.chosen.replace(icon);
         if let Some(window) = self.window.upgrade() {
@@ -94,7 +108,21 @@ impl Pending for IconChoice {
             // Kept in the folder too, where it can be; a folder that
             // cannot be written to keeps it in the store above only.
             directory_icon::store(&uri, icon.as_deref()).await;
-            self.current.replace(icon);
+            if let Some(path) = icon.as_deref().and_then(super::change_icon::stored_icon) {
+                super::change_icon::given_to_folder(&path);
+                if directory_icon::enabled() {
+                    let _ =
+                        ox_core::web_icon::remember_kept_in_folder(&path, &ox_core::web_icon::store_folder());
+                }
+            }
+            let before = self.current.replace(icon.clone());
+            if let Some(old) = before
+                .filter(|old| Some(old) != icon.as_ref())
+                .as_deref()
+                .and_then(super::change_icon::stored_icon)
+            {
+                super::change_icon::forget_if_unused(old);
+            }
             if let Some(opener) = self.window.upgrade().and_then(|window| window.opener()) {
                 opener.announce_item_icon(&uri);
             }
@@ -144,6 +172,13 @@ pub(super) fn customize_tab(
         chosen: RefCell::new(current.map(str::to_owned)),
         preview,
         restore: restore.clone(),
+        held: RefCell::new(None),
+    });
+    let releasing = Rc::downgrade(&choice);
+    window.connect_closed_once(move || {
+        if let Some(path) = releasing.upgrade().and_then(|choice| choice.held.take()) {
+            super::change_icon::release(&path);
+        }
     });
     choice.show(current);
     if current.is_none() && directory_icon::enabled() {

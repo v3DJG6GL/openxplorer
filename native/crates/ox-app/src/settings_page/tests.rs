@@ -577,6 +577,7 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Name column starts at Windows' width (256 px)",
             "Folder icon",
             "Keep custom folder icons in the folder",
+            "Get folder icons from the web",
             "ZIP archive icon",
             "Document icon",
             "Text file icon",

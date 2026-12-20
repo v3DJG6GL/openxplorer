@@ -464,6 +464,7 @@ mod tests {
             "homeQuickAccess": true, "favorites": ["file:///home/demo/Plans/q3.txt"],
             "homeFolded": ["recent"], "galleryFolders": ["file:///home/demo/Photos"],
             "useIconFiles": true, "iconFiles": ["/mnt/windows/imageres.dll.mun"], "directoryFileIcons": true,
+            "webFolderIcons": false,
             "symbolFont": "/mnt/windows/SegoeIcons.ttf", "explorerIcons": "/mnt/windows/Assets/images",
             "fileIcons": {"zip": "zip-document"},
             "restoreSession": true, "askToMakeDefault": false, "startupFolder": "file:///home/demo/Plans",

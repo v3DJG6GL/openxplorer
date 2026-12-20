@@ -1849,6 +1849,93 @@ msgstr ""
 msgid "_Select an icon from the list below:"
 msgstr ""
 
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "A site's or a picture's address. Only https:// addresses can be used; https:// is added when you leave it out."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Couldn't reach the site. Check the address and your internet connection."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Download"
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Download an icon from a _web address:"
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Downloading…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Icon from {site}"
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "No icon was found on this site."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Only https:// addresses can be used."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs crates/ox-app/src/window/stop_listing.rs
+msgid "Stop"
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The file is too large to use as an icon."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The icon couldn't be saved: {error}"
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The icon was downloaded and added to the list."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The site answered with an error ({status})."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The site led to an address on your own network, which a site on the internet may not do."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The site redirected to an address that isn't an https:// address."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The site redirected too many times."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "The site took too long to answer."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "This address doesn't lead to a picture that can be used as an icon."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "This contacts the site, its /favicon.ico, any site it redirects to or takes icons from, your name server, and your proxy if you have one."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Type a web address, such as https://www.example.com."
+msgstr ""
+
+#: crates/ox-app/src/properties/change_icon/web_icon.rs
+msgid "Your proxy can only be given a site's name on the internet, not an IP address or a name on your own network."
+msgstr ""
+
 #: crates/ox-app/src/properties/custom_icon.rs
 msgid "Change Icon..."
 msgstr ""
@@ -4528,6 +4615,10 @@ msgid ".zip files, which look like folders unless you choose another icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "A folder's Change Icon offers to download an icon from a web address: a picture's, or a site's, whose own icon is found. Only that address and the icons its page names are contacted, and the icon is kept as a picture of its own. Windows' Change Icon has no such field, so this is off in Pure Windows mode."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "A folder's icon chosen in its Properties is also saved in a hidden .directory file in the folder, as KDE's Dolphin does, so the icon stays with the folder and Dolphin shows it too. A folder whose .directory names an icon shows that icon; one chosen in OpenXplorer comes first. Windows keeps folder icons its own way, so this is off in Pure Windows mode."
 msgstr ""
 
@@ -4582,6 +4673,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Folder icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Get folder icons from the web"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4696,6 +4791,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "folder icon custom web internet download url address favicon site website png svg ico change icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -10335,10 +10434,6 @@ msgid "{count} item selected"
 msgid_plural "{count} items selected"
 msgstr[0] ""
 msgstr[1] ""
-
-#: crates/ox-app/src/window/stop_listing.rs
-msgid "Stop"
-msgstr ""
 
 #: crates/ox-app/src/window/stop_listing.rs
 msgid "Stopped. Some items may be missing; press F5 to list the folder again."

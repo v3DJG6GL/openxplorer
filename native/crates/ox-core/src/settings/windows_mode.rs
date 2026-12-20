@@ -151,6 +151,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
+    like_windows!("webFolderIcons", web_folder_icons, false, "Get folder icons from the web"),
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),
     like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceDoubleClick::Nothing, "Double-click on empty space"),
     like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),

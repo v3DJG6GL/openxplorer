@@ -812,6 +812,12 @@ pub struct Preferences {
     /// value is off. Off by default; stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub directory_file_icons: bool,
+    /// Offer "Download" in a folder's Change Icon (PROP-016): an icon
+    /// fetched from a web address the user types, a picture's or a site's
+    /// ([`crate::web_icon`]). Windows' Change Icon has no such field, so
+    /// Windows' value is off. On by default; stored only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub web_folder_icons: bool,
     /// The Windows icon files the user chose (`.dll`, `.mun` or `.exe`),
     /// as absolute paths, in the order chosen; only the paths are stored,
     /// never the icons. Stored only when there is one.
@@ -1235,6 +1241,7 @@ impl Default for Preferences {
             gallery_folders: Vec::new(),
             use_icon_files: false,
             directory_file_icons: false,
+            web_folder_icons: true,
             icon_files: Vec::new(),
             symbol_font: None,
             explorer_icons: None,
@@ -1449,6 +1456,7 @@ impl Preferences {
         }
         replace_if_some(&mut self.use_icon_files, update.use_icon_files);
         replace_if_some(&mut self.directory_file_icons, update.directory_file_icons);
+        replace_if_some(&mut self.web_folder_icons, update.web_folder_icons);
         if let Some(files) = &update.icon_files {
             self.icon_files = canonical_icon_files(files);
         }
@@ -2072,6 +2080,8 @@ pub struct PreferencesUpdate {
     pub use_icon_files: Option<bool>,
     /// See [`Preferences::directory_file_icons`].
     pub directory_file_icons: Option<bool>,
+    /// See [`Preferences::web_folder_icons`].
+    pub web_folder_icons: Option<bool>,
     /// Replaces the chosen Windows icon files; see
     /// [`Preferences::icon_files`].
     pub icon_files: Option<Vec<String>>,
@@ -2341,6 +2351,7 @@ impl PreferencesUpdate {
             gallery_folders: values.get("galleryFolders").and_then(read_keys),
             use_icon_files: flag("useIconFiles"),
             directory_file_icons: flag("directoryFileIcons"),
+            web_folder_icons: flag("webFolderIcons"),
             icon_files: values.get("iconFiles").and_then(read_keys),
             symbol_font: text("symbolFont").map(str::to_owned),
             explorer_icons: text("explorerIcons").map(str::to_owned),

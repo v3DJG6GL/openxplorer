@@ -463,6 +463,7 @@ impl BrowserWindow {
         self.wait_for_ctrl_with_item_checks(preferences.item_checks_on_ctrl);
         crate::icons::file_icons::follow(&preferences.file_icons);
         crate::folder_view::directory_icon::follow(preferences.directory_file_icons);
+        crate::properties::follow_web_icons(preferences.web_folder_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
         self.follow_git_status_preference();
         self.follow_colour_tags(preferences.colour_tags);

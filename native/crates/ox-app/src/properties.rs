@@ -36,7 +36,7 @@
 //! | `details_rows` | The Details tab's headings, rows and value wording |
 //! | `permissions_editor` | Changing several items' permissions together |
 //! | `custom_icon` | The Customize tab: Change Icon... and Restore Default |
-//! | `change_icon` | The Change Icon dialog: the theme's folder icons and Browse... |
+//! | `change_icon` | The Change Icon dialog: the theme's folder icons, Browse... and Download from a web address |
 //! | `location_panel` | [`LocationPanel`](location_panel::LocationPanel): the Location tab of a standard folder |
 //! | `mount_assistant` | The network mount assistant of the Location tab |
 //! | `sharing_panel` | The Sharing tab: Samba user shares of a local folder |
@@ -85,6 +85,9 @@ use ox_core::places::KnownFolder;
 /// Shown while the properties are read.
 const READING: &str = crate::i18n::message_id("Reading file properties…");
 
+pub(crate) use change_icon::follow_web_icons;
+#[cfg(test)]
+pub(crate) use change_icon::web_icons_enabled;
 #[cfg(test)]
 pub(crate) use custom_icon::set_custom_icon;
 pub(crate) use details_rows::pane_media_rows;

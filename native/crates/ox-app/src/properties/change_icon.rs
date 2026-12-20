@@ -3,7 +3,9 @@
 //! dialog. "Select an icon from the list below:" over a grid of the icon
 //! theme's folder icons, where Windows lists those of a system file, then
 //! Browse... for a picture of the user's own, which joins the grid
-//! chosen, and OK and Cancel. OK, or a double click on an icon, hands the
+//! chosen, then, with "Get folder icons from the web" on, a field for a
+//! web address and Download ([`web_icon`]), whose icon joins the grid
+//! chosen too, and OK and Cancel. OK, or a double click on an icon, hands the
 //! icon chosen to the Customize tab, which applies it on its own OK or
 //! Apply.
 //!
@@ -19,6 +21,14 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::window::{page, push_button, ApplyFuture, Pending, PropertiesWindow};
+
+mod web_icon;
+
+#[cfg(test)]
+pub(crate) use web_icon::enabled as web_icons_enabled;
+pub(crate) use web_icon::{
+    follow as follow_web_icons, forget_if_unused, given_to_folder, hold, release, stored_icon,
+};
 
 /// The size of an icon in the grid, as Windows' Change Icon shows them.
 const ICON_SIZE: i32 = 32;
@@ -64,8 +74,22 @@ impl IconGrid {
         let name = file
             .basename()
             .map_or_else(|| uri.clone(), |name| name.display().to_string());
+        self.add_named_picture(uri, &name);
+    }
+
+    /// Adds the picture at `uri`, called `name`, first, chosen; a picture
+    /// the grid has already is chosen where it is.
+    fn add_named_picture(&self, uri: String, name: &str) {
+        let known = self.uris.borrow().iter().position(|known| *known == uri);
+        if let Some(child) = known
+            .and_then(|index| i32::try_from(index).ok())
+            .and_then(|index| self.grid.child_at_index(index))
+        {
+            self.grid.select_child(&child);
+            return;
+        }
         let image = crate::picture_guard::guarded_image(&uri, ICON_SIZE);
-        let tile = self.insert(&image, uri, &name, 0);
+        let tile = self.insert(&image, uri, name, 0);
         self.grid.select_child(&tile);
     }
 }
@@ -199,6 +223,12 @@ pub(super) fn open(
     });
     let browsing = Rc::clone(&icons);
     browse.connect_clicked(move |button| browse_for_picture(button, &browsing));
+    if web_icon::enabled() {
+        let downloaded = Rc::clone(&icons);
+        content.append(&web_icon::controls(&dialog, move |uri, name| {
+            downloaded.add_named_picture(uri, name);
+        }));
+    }
     dialog.add_pending(icons);
     dialog.present();
     dialog

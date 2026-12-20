@@ -9,7 +9,10 @@
 //! chosen. "File name endings" gives files that end a certain way, such
 //! as `.iso` or `.tar.gz`, an icon of their own. Each choice is saved at
 //! once in `fileIcons` and every window draws its items again
-//! ([`crate::icons::file_icons`]).
+//! ([`crate::icons::file_icons`]). Beside the folder icon, two switches
+//! for the icon a folder is given in its Properties (PROP-016): "Keep
+//! custom folder icons in the folder" and "Get folder icons from the web",
+//! which offers Download in Change Icon.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -143,6 +146,16 @@ const DIRECTORY_FILE_ICONS: RowText = RowText {
     keywords: "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable",
 };
 
+const WEB_FOLDER_ICONS: RowText = RowText {
+    title: "Get folder icons from the web",
+    description: "A folder's Change Icon offers to download an icon from a web address: a picture's, or a \
+                  site's, whose own icon is found. Only that address and the icons its page names are \
+                  contacted, and the icon is kept as a picture of its own. Windows' Change Icon has no such \
+                  field, so this is off in Pure Windows mode.",
+    keywords: "folder icon custom web internet download url address favicon site website png svg ico \
+               change icon",
+};
+
 const ENDINGS: RowText = RowText {
     title: "File name endings",
     description: "Give files whose names end a certain way, such as .iso or .tar.gz, an icon of their \
@@ -164,6 +177,16 @@ pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
                     read: |preferences| preferences.directory_file_icons,
                     write: |on| PreferencesUpdate {
                         directory_file_icons: Some(on),
+                        ..PreferencesUpdate::default()
+                    },
+                },
+            ));
+            group.add_row(&page.switch_row(
+                WEB_FOLDER_ICONS,
+                PreferenceBinding {
+                    read: |preferences| preferences.web_folder_icons,
+                    write: |on| PreferencesUpdate {
+                        web_folder_icons: Some(on),
                         ..PreferencesUpdate::default()
                     },
                 },

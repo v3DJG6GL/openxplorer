@@ -143,7 +143,7 @@ pub(super) fn answer_attribute_changes(window: &PropertiesWindow, answer: &str, 
 }
 
 /// A button's text: its label, or the label inside it.
-fn button_label(button: &gtk::Button) -> Option<String> {
+pub(super) fn button_label(button: &gtk::Button) -> Option<String> {
     if let Some(label) = button.label() {
         return Some(crate::test_support::harness::without_mnemonic(&label));
     }
@@ -201,7 +201,7 @@ fn refusal_over(window: &PropertiesWindow) -> Dialog {
 
 /// The Properties dialog (Edit..., Advanced, Advanced Sharing) over
 /// `window`, titled `title`.
-fn sub_dialog(window: &PropertiesWindow, title: &str) -> PropertiesWindow {
+pub(super) fn sub_dialog(window: &PropertiesWindow, title: &str) -> PropertiesWindow {
     let find = || {
         gtk::Window::list_toplevels()
             .into_iter()
@@ -2860,7 +2860,7 @@ fn a_folders_directory_file_icon_shows_only_while_kept_in_the_folder() {
 }
 
 /// The group box of the Customize tab titled `title`.
-fn group_box(page: &gtk::Widget, title: &str) -> gtk::Widget {
+pub(super) fn group_box(page: &gtk::Widget, title: &str) -> gtk::Widget {
     descendants::<gtk::Frame>(page)
         .into_iter()
         .find(|frame| frame.label().as_deref() == Some(title))
