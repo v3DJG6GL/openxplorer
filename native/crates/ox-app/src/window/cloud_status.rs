@@ -461,6 +461,7 @@ impl BrowserWindow {
             tab.cloud.known.as_ref().map(|(_, folder)| Rc::clone(folder))
         };
         self.show_cloud_state();
+        self.update_share_command();
         if let Some(folder) = folder {
             self.update_cloud_items(id, &ItemUpdate::default());
             cloud_sync::connect(&folder.sockets);
@@ -725,6 +726,11 @@ impl BrowserWindow {
                 self.update_cloud_items(id, &ItemUpdate::default());
                 self.ask_cloud_statuses(id);
             }
+        }
+        if changes.roots || changes.menus {
+            // Share for a folder follows whether its client syncs it and
+            // answers menu questions (`super::share_client`).
+            self.update_share_command();
         }
     }
 

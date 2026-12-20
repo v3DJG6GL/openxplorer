@@ -532,7 +532,7 @@ fn share_takes_files_recycled_files_and_recent_files_but_no_folders() {
     assert_eq!(
         test.window
             .disabled_reason(crate::window::window_action::WindowAction::Share),
-        Some("Only files can be shared.")
+        Some("Only files, or one folder a sync client syncs, can be shared.")
     );
     select_names(&test, &["Documents", "Notes 2.txt"]);
     assert!(!button.is_sensitive(), "a folder among files");

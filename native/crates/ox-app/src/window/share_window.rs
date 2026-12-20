@@ -24,7 +24,7 @@
 //!   more files than one email takes gray it out with the reason.
 //! - **The sync client**, headed with its name (such as "Nextcloud"),
 //!   where every file is in a folder a connected sync client of the
-//!   ownCloud family syncs (Windows 11's share window lists OneDrive's
+//!   ownCloud family syncs (Windows 11's share window lists `OneDrive`'s
 //!   own Share options; whether it lists a third-party client's is
 //!   unverified): the client's Share, "Copy private link"
 //!   and "Send private link by email" where it offers them, with its own
@@ -469,7 +469,7 @@ impl BrowserWindow {
     /// (a compact window hides the command bar's Share). Nothing opens
     /// for a selection Share cannot share.
     pub(super) fn open_share_window(&self, anchor: Option<ShareAnchor>) {
-        let Some(sources) = self.selected_sources().filter(|_| self.share_offered()) else {
+        let Some((sources, folder)) = self.share_window_sources().filter(|_| self.share_offered()) else {
             return;
         };
         let pane: gtk::Widget = self.folder_pane().clone().upcast();
@@ -480,6 +480,10 @@ impl BrowserWindow {
         let focus = GtkWindowExt::focus(self).map(|focus| focus.downgrade());
         let menu = MenuPopover::kept_by(&pane, SHARE_WINDOW);
         let mut facts = self.share_facts(sources.len());
+        if folder {
+            // Devices and Apps take files only (`super::share_client`).
+            facts.targets.clear();
+        }
         let waits = self.ask_share_client(&menu, &mut facts);
         menu.set_legacy_look(false, false);
         menu.set_windows_10_look(false);

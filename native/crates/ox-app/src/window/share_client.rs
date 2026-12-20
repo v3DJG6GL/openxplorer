@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The sync client's section of the share window (CMD-037). Windows 11's
-//! share window lists OneDrive's own Share options; whether it lists a
+//! share window lists `OneDrive`'s own Share options; whether it lists a
 //! third-party client's is unverified.
 //!
 //! When every selected file is in a folder a connected sync client of the
@@ -23,6 +23,21 @@
 //! and leaves its row grayed, saying why, when it says so after. Only a
 //! row of the answer drawn runs, for the one file it was offered for
 //! ([`crate::cloud_sync::send_offered`]).
+//!
+//! A folder is shared only this way: when exactly one folder is selected
+//! and a connected client that answers menu questions syncs it, Share is
+//! enabled for it ([`BrowserWindow::shared_folder_uri`]), and the window
+//! lists the client's section and Copy as path only, as Devices and Apps
+//! take files only (KDE Connect's and `GSConnect`'s share plugins, the
+//! Bluetooth sender and the Email portal all send a file's contents).
+//! The client offers its share options for a folder too. Its section
+//! keeps its grayed row, saying why, also when the client offers nothing
+//! or does not answer before the window shows, or is asked nothing as it
+//! has questions unanswered, as it is all the window has to share the
+//! folder. A folder that is a link is not shared so: its folder may be
+//! one the client does not sync. Windows 11 grays Share for a folder, but
+//! offers `OneDrive`'s own Share for a folder `OneDrive` syncs; any other
+//! folder keeps Share grayed here too.
 //!
 //! The section does not follow Settings' "Show the sync client's menu in
 //! the context menu" (`syncClientMenu`), which keeps the client's submenu
@@ -79,6 +94,9 @@ struct ShownShareClient {
     drawn: Option<(u64, ClientMenu)>,
     /// The share window waits for the answer before it shows.
     popup_waits: bool,
+    /// It shares a folder: the section is all the window has, so it stays
+    /// when the client offers nothing.
+    folder: bool,
 }
 
 impl BrowserWindow {
@@ -100,6 +118,7 @@ impl BrowserWindow {
         let Some((socket, first)) = self.share_client_path() else {
             return false;
         };
+        let folder = self.selected_sources().is_none();
         let id = self.imp().share_client.borrow_mut().next_number();
         let window = self.downgrade();
         let Some(asked) = cloud_sync::ask_menu(&socket, std::slice::from_ref(&first), move |answer| {
@@ -107,13 +126,20 @@ impl BrowserWindow {
                 window.receive_share_client(id, answer);
             }
         }) else {
+            // Asked nothing, as a client with questions unanswered is not
+            // asked more until it answers them: a folder, which the window
+            // shares only through the client, keeps its section grayed,
+            // saying why, so the window is never empty; files keep none,
+            // as for a client that did not answer before the window shows.
+            if folder {
+                facts.client = Some(ClientShare {
+                    title: section_title(cloud_sync::menu_title(&socket)),
+                    offer: ClientOffer::Grayed(Grayed::NoAnswer),
+                });
+            }
             return false;
         };
-        let title = if asked.title.is_empty() {
-            ox_core::i18n::gettext("Sync client")
-        } else {
-            asked.title
-        };
+        let title = section_title(asked.title);
         let number = self.imp().share_client.borrow_mut().next_number();
         let (offer, drawn) = match asked.recent {
             Some(recent) => (
@@ -125,9 +151,12 @@ impl BrowserWindow {
             ),
             None => (ClientOffer::Waiting, None),
         };
-        let client = ClientShare { title, offer };
+        let mut client = ClientShare { title, offer };
+        if folder && client_share_items(&client, facts.files).is_empty() {
+            client.offer = ClientOffer::Grayed(Grayed::OffersNothing);
+        }
         // A recent answer that offers nothing to share leaves the section
-        // out, as a section with no row is.
+        // out, as a section with no row is; a folder's keeps it grayed.
         facts.client = (!client_share_items(&client, facts.files).is_empty()).then_some(client);
         let popup_waits = drawn.is_none() && !menu.is_visible();
         self.imp().share_client.borrow_mut().shown = Some(ShownShareClient {
@@ -136,6 +165,7 @@ impl BrowserWindow {
             facts: facts.clone(),
             drawn,
             popup_waits,
+            folder,
         });
         if popup_waits {
             let window = self.downgrade();
@@ -146,6 +176,37 @@ impl BrowserWindow {
             });
         }
         popup_waits
+    }
+
+    /// The address of the one folder selected, when Share shares it: a
+    /// connected client that answers menu questions syncs it
+    /// ([`Self::share_client_path`]). `None` for anything else, a folder
+    /// among several items, a link to a folder or one no such client
+    /// syncs, whose Share stays grayed, as in Windows.
+    pub(super) fn shared_folder_uri(&self) -> Option<String> {
+        if !self.share_offered() || self.selected_home_file().is_some() {
+            return None;
+        }
+        let items = self.folder_pane().model().selected_items();
+        let [item] = items.as_slice() else {
+            return None;
+        };
+        // A link's folder may be outside what the client syncs, and the
+        // client would be asked about the link alone.
+        if !item.entry().is_dir || item.entry().is_symlink {
+            return None;
+        }
+        let (socket, _) = self.share_client_path()?;
+        cloud_sync::answers_menus(&socket).then(|| item.entry().uri.clone())
+    }
+
+    /// What Share shares, and whether it is a folder: the files
+    /// ([`Self::selected_sources`]), else the one folder a sync client
+    /// syncs ([`Self::shared_folder_uri`]).
+    pub(super) fn share_window_sources(&self) -> Option<(Vec<String>, bool)> {
+        self.selected_sources()
+            .map(|sources| (sources, false))
+            .or_else(|| self.shared_folder_uri().map(|uri| (vec![uri], true)))
     }
 
     /// The socket of the client that syncs every file selected, and the
@@ -214,8 +275,9 @@ impl BrowserWindow {
             if let (ClientOffer::Offered { .. }, Some(menu)) = (&client.offer, answer) {
                 shown.drawn = Some((number, menu));
             }
-            if shown.popup_waits && matches!(client.offer, ClientOffer::Grayed(_)) {
-                // Not shown yet: a section with nothing in it is left out.
+            if shown.popup_waits && !shown.folder && matches!(client.offer, ClientOffer::Grayed(_)) {
+                // Not shown yet: a section with nothing in it is left out,
+                // but for a folder, which the window shares only so.
                 shown.facts.client = None;
             }
             (popover, shown.popup_waits, shown.facts.clone())
@@ -329,5 +391,15 @@ impl BrowserWindow {
         if shares {
             cloud_sync::send_offered(&menu, index);
         }
+    }
+}
+
+/// The section's heading for a client named `title`: "Sync client" for
+/// one that gives no name.
+fn section_title(title: String) -> String {
+    if title.is_empty() {
+        ox_core::i18n::gettext("Sync client")
+    } else {
+        title
     }
 }

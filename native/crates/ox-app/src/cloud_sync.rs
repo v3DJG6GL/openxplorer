@@ -297,6 +297,9 @@ pub(crate) struct Changes {
     pub(crate) changed: Vec<PathBuf>,
     /// The folders whose sync ended.
     pub(crate) updated: Vec<PathBuf>,
+    /// A client began or stopped answering menu questions (DEV-018), so
+    /// what the share window offers for a folder it syncs changed.
+    pub(crate) menus: bool,
 }
 
 /// A window's callback for [`Changes`]; false once the window is gone.
@@ -607,7 +610,10 @@ fn receive(socket: &Path, messages: impl Iterator<Item = Arrived>) -> Received {
                         changes.updated.push(folder);
                     }
                 }
-                Message::Version(major, minor) => client.menus_known = major == 1 && minor >= 1,
+                Message::Version(major, minor) => {
+                    let known = major == 1 && minor >= 1;
+                    changes.menus |= std::mem::replace(&mut client.menus_known, known) != known;
+                }
                 Message::MenuTitle(title) => client.title = Some(title),
                 Message::MenuBegin => {
                     if client.menus.reading.is_some() || client.menus.waiting.is_empty() {
@@ -706,6 +712,29 @@ pub(crate) fn named_all(socket: &Path, paths: &[PathBuf]) -> Option<Vec<PathBuf>
         return None;
     }
     paths.iter().map(|path| name_for(socket, path)).collect()
+}
+
+/// The name the client at `socket` gives its submenu, as [`ask_menu`]
+/// tells it ([`MenuAsked::title`]), without asking anything: for a section
+/// that stands for a client that cannot be asked now. Empty for a client
+/// not known.
+pub(crate) fn menu_title(socket: &Path) -> String {
+    CLIENTS.with_borrow(|clients| {
+        clients
+            .get(socket)
+            .map(|client| title_of(socket, client))
+            .unwrap_or_default()
+    })
+}
+
+/// Whether the client at `socket` is connected and answers menu
+/// questions (DEV-018): protocol 1.1 or later of 1.x.
+pub(crate) fn answers_menus(socket: &Path) -> bool {
+    CLIENTS.with_borrow(|clients| {
+        clients
+            .get(socket)
+            .is_some_and(|client| client.menus_known && matches!(client.link, Link::Connected(_)))
+    })
 }
 
 /// Asks the client at `socket` for its menu for `paths` (DEV-018), real

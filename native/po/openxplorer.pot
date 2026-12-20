@@ -7700,7 +7700,7 @@ msgid "Only files can be attached to an email."
 msgstr ""
 
 #: crates/ox-app/src/window/disabled_reasons.rs
-msgid "Only files can be shared."
+msgid "Only files, or one folder a sync client syncs, can be shared."
 msgstr ""
 
 #: crates/ox-app/src/window/disabled_reasons.rs

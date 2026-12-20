@@ -18,7 +18,10 @@
 //! share, Recent rows (by the file they stand for) and recycled files (by
 //! their file in the trash folder, as Windows 11 offers Share for a
 //! recycled file). A folder, an item inside a ZIP, and a Recent row or
-//! recycled item that names no file, disable it.
+//! recycled item that names no file, disable it; but the one folder
+//! selected that a sync client syncs is shared through the client
+//! ([`super::share_client`]), as Windows 11 offers `OneDrive`'s Share for a
+//! folder `OneDrive` syncs.
 //! Following the selection reads only addresses, never the disk: a share
 //! that is not mounted, or a Recent file that is gone, is found when
 //! Email opens the files on a worker thread, and says so. One email
@@ -222,9 +225,12 @@ impl BrowserWindow {
         // Only an Open or Save dialog has no Share.
         let offered = self.share_offered();
         self.command_bar().offer_share(offered);
-        let enabled = offered && self.selected_sources().is_some();
+        let files = offered && self.selected_sources().is_some();
+        // A folder a sync client syncs is shared through the client
+        // ([`super::share_client`]); it cannot be emailed.
+        let enabled = files || self.shared_folder_uri().is_some();
         self.set_action_enabled(WindowAction::Share, enabled);
-        self.set_action_enabled(WindowAction::ShareByEmail, enabled);
+        self.set_action_enabled(WindowAction::ShareByEmail, files);
         // The pane shows Share only for what it can share.
         self.details_pane().offer_share(enabled);
     }

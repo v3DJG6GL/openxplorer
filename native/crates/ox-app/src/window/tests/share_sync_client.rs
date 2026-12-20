@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The share window's sync client section (CMD-037), in a real window.
-//! Windows 11's share window lists OneDrive's own Share options; whether
+//! Windows 11's share window lists `OneDrive`'s own Share options; whether
 //! it lists a third-party client's is unverified, and the app keeps the
 //! section in every mode by the owner's decision (2026-12-20). The folder is a plain one a fake client syncs without virtual
 //! files, on a socket in a temporary folder
@@ -11,14 +11,16 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gtk::prelude::*;
-use ox_core::settings::turn_on;
+use ox_core::settings::{turn_on, ContextMenu};
 
+use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::select_names;
 use super::share::{choose, open_share_window, share_rows};
 use crate::cloud_sync::fake_client::{FakeClient, MenuReply, MenuScript};
 use crate::cloud_sync::use_runtime_dir_for_tests;
 use crate::test_support::harness::{settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::menu_popover::MenuPopover;
+use crate::window::window_action::WindowAction;
 
 /// The fake client's name, as its texts give it.
 const CLIENT: &str = "ExampleCloud";
@@ -27,6 +29,12 @@ const CLIENT: &str = "ExampleCloud";
 fn heading() -> String {
     format!("[{CLIENT}]")
 }
+
+/// A folder in the synced folder, and one of the same name elsewhere.
+const PROJECTS: &str = "Projects";
+
+/// Why Share is grayed for a folder no sync client shares.
+const NOT_SHAREABLE: &str = "Only files, or one folder a sync client syncs, can be shared.";
 
 /// Why its rows are grayed for several files.
 const ONE_AT_A_TIME: &str = "ExampleCloud shares one item at a time.";
@@ -77,6 +85,7 @@ impl ShareClientTest {
             for name in ["Report.odt", "Notes.txt"] {
                 std::fs::write(folder.join(name), "Synthetic test data\n").expect("a file");
             }
+            std::fs::create_dir_all(folder.join(PROJECTS)).expect("a folder in it");
         }
         let runtime = tempfile::tempdir().expect("a runtime folder");
         use_runtime_dir_for_tests(Some(runtime.path()));
@@ -578,4 +587,282 @@ fn assert_keyboard_on(menu: &MenuPopover, label: &str) {
         Some(label),
         "the keyboard stays on its row"
     );
+}
+
+/// Whether Share can run for the selection: the command bar's button.
+fn share_enabled(share: &ShareClientTest) -> bool {
+    super::geometry::button_for(&share.test, "win.share").is_sensitive()
+}
+
+/// Selects `names` and waits until Share is `enabled` for them.
+fn select_until_share(share: &ShareClientTest, names: &[&str], enabled: bool) {
+    select_names(&share.test, names);
+    wait_until("Share to follow the selection", || {
+        share_enabled(share) == enabled
+    });
+}
+
+/// The labels of the right-click menu's strip and rows on `name`, in the
+/// menu style `style`.
+fn menu_on(share: &ShareClientTest, name: &str, style: ContextMenu) -> (Vec<String>, Vec<String>) {
+    choose_menu_style(&share.test, style);
+    share
+        .test
+        .window
+        .right_click(Some(position_of(&share.test, name)));
+    let menu = share.test.window.context_menu();
+    wait_until("the menu to show", || menu.is_visible());
+    let labels = (menu.strip_labels(), menu.row_labels());
+    menu.popdown();
+    settle();
+    labels
+}
+
+/// One folder of a synced folder: Share is enabled in the command bar, the
+/// Details pane and the right-click menus, as Windows 11 offers `OneDrive`'s
+/// Share for a folder `OneDrive` syncs. Its window lists the client's
+/// section, asked about the folder's path, and Copy as path, but neither
+/// Devices nor Apps, which take files only; choosing an option sends it
+/// for the folder.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn a_synced_folder_is_shared_through_its_client() {
+    let share = ShareClientTest::start(script(Duration::ZERO));
+    let projects = share.synced.join(PROJECTS);
+    share.test.open_details_pane();
+    select_until_share(&share, &[PROJECTS], true);
+    wait_until("the Details pane to offer Share", || {
+        share.test.window.details_pane().shows_share()
+    });
+    let (strip, _) = menu_on(&share, PROJECTS, ContextMenu::Win11);
+    assert!(strip.contains(&"Share".to_owned()), "{strip:?}");
+    let (_, rows) = menu_on(&share, PROJECTS, ContextMenu::Win10);
+    assert!(rows.contains(&"Share".to_owned()), "{rows:?}");
+
+    // The right-click menus asked for the client's own submenu.
+    let asked = share.questions().len();
+    select_names(&share.test, &[PROJECTS]);
+    share.test.activate("share", None);
+    let menu = open_share_window(&share.test);
+    assert_eq!(menu.heading_title().as_deref(), Some(PROJECTS));
+    assert_eq!(
+        share_rows(&menu),
+        [
+            heading().as_str(),
+            "Share options",
+            "Copy internal link",
+            "Send private link by email",
+            "-",
+            "Copy as path"
+        ]
+    );
+    assert_eq!(
+        share.questions()[asked..],
+        [format!("GET_MENU_ITEMS:{}", projects.display())],
+        "asked about the folder"
+    );
+    choose(&share.test, &menu, "Share options");
+    let shared = format!("SHARE:{}", projects.display());
+    wait_until("Share options to reach the client", || {
+        share.client.lines().contains(&shared)
+    });
+}
+
+/// A folder no sync client syncs, a folder among several items, and a
+/// synced folder whose client is not running keep Share grayed, as
+/// Windows does for a folder, saying why; the client is asked nothing.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn other_folders_keep_share_grayed() {
+    let share = ShareClientTest::start(script(Duration::ZERO));
+    select_until_share(&share, &[PROJECTS, "Report.odt"], false);
+    assert_eq!(
+        share.test.window.disabled_reason(WindowAction::Share),
+        Some(NOT_SHAREABLE)
+    );
+    assert!(!share.test.window.details_pane().shows_share());
+    let (strip, _) = menu_on(&share, PROJECTS, ContextMenu::Win11);
+    assert!(!strip.contains(&"Share".to_owned()), "{strip:?}");
+    // The right-click menu asked for the client's own submenu.
+    let asked = share.questions().len();
+
+    let other = ox_core::location::file_uri(&share.other);
+    share.test.window.navigate(&other).expect("the folder opens");
+    wait_until("the other folder", || {
+        share.test.window.current_uri() == Some(other.clone())
+            && share.test.names().contains(&PROJECTS.to_owned())
+    });
+    select_until_share(&share, &[PROJECTS], false);
+    assert_eq!(
+        share.test.window.disabled_reason(WindowAction::Share),
+        Some(NOT_SHAREABLE)
+    );
+
+    let synced = ox_core::location::file_uri(&share.synced);
+    share.test.window.navigate(&synced).expect("the folder opens");
+    wait_until("the synced folder", || {
+        share.test.window.current_uri() == Some(synced.clone())
+            && share.test.names().contains(&PROJECTS.to_owned())
+    });
+    select_until_share(&share, &[PROJECTS], true);
+    // Asked before the client quits, while it could still hear a question.
+    assert_eq!(share.questions().len(), asked, "Share asks nothing");
+    let projects = share.synced.join(PROJECTS);
+    share.client.quit();
+    wait_until("the client to be gone", || {
+        crate::cloud_sync::owner_of(&projects).is_none()
+    });
+    wait_until("Share grayed once the client went", || !share_enabled(&share));
+    select_until_share(&share, &[PROJECTS], false);
+}
+
+/// For a folder the client's section is all the window has, so a client
+/// that offers nothing to share for it, or does not answer, leaves its
+/// grayed row under its heading, saying why, also before the window shows.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn a_folders_section_stays_grayed_when_the_client_offers_nothing() {
+    let share = ShareClientTest::start(script_offering(
+        Duration::ZERO,
+        &["MENU_ITEM:OPEN_PRIVATE_LINK::Open in browser"],
+    ));
+    select_until_share(&share, &[PROJECTS], true);
+    share.test.activate("share", None);
+    let menu = open_share_window(&share.test);
+    assert_grayed_for(&share, &menu, "The sync client offers nothing here");
+    assert!(!share_rows(&menu).contains(&"[Apps]".to_owned()));
+    menu.popdown();
+    settle();
+    drop(share);
+
+    let mut silent = script(Duration::ZERO);
+    silent.menu = MenuReply::Silent;
+    let share = ShareClientTest::start(silent);
+    select_until_share(&share, &[PROJECTS], true);
+    share.test.activate("share", None);
+    let menu = open_share_window(&share.test);
+    assert_grayed_for(&share, &menu, "The sync client did not answer");
+}
+
+/// Pure Windows mode keeps Share for a synced folder and its window's
+/// client section, by the owner's decision (2026-12-20); Copy as path,
+/// one of the app's own commands, is left out.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn pure_windows_mode_shares_a_synced_folder() {
+    let share = ShareClientTest::start(script(Duration::ZERO));
+    let preferences = share.test.context.settings_data().preferences;
+    share.test.change_preferences(&turn_on(&preferences));
+    select_until_share(&share, &[PROJECTS], true);
+    share.test.activate("share", None);
+    let menu = open_share_window(&share.test);
+    assert_eq!(
+        share_rows(&menu),
+        [
+            heading().as_str(),
+            "Share options",
+            "Copy internal link",
+            "Send private link by email"
+        ]
+    );
+}
+
+/// A client that never answers is asked nothing more once its questions
+/// wait unanswered, yet Share stays enabled for its folder: each time the
+/// window opens, also past that and in Pure Windows mode, it lists the
+/// client's grayed row under its heading, saying why, never nothing.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn a_silent_clients_folder_window_is_never_empty() {
+    let mut silent = script(Duration::ZERO);
+    silent.menu = MenuReply::Silent;
+    let share = ShareClientTest::start(silent);
+    select_until_share(&share, &[PROJECTS], true);
+    for round in 1..=6 {
+        share.test.activate("share", None);
+        let menu = open_share_window(&share.test);
+        assert_grayed_for(&share, &menu, "The sync client did not answer");
+        menu.popdown();
+        wait_until("the share window to close", || !menu.is_visible());
+        settle();
+        assert!(share_enabled(&share), "Share stays enabled, round {round}");
+    }
+    assert!(
+        share.questions().len() < 6,
+        "a silent client is asked nothing more: {:?}",
+        share.questions()
+    );
+
+    let preferences = share.test.context.settings_data().preferences;
+    share.test.change_preferences(&turn_on(&preferences));
+    select_until_share(&share, &[PROJECTS], true);
+    share.test.activate("share", None);
+    let menu = open_share_window(&share.test);
+    assert_grayed_for(&share, &menu, "The sync client did not answer");
+    assert_eq!(
+        share_rows(&menu),
+        [heading(), format!("{CLIENT}…")],
+        "the section alone"
+    );
+}
+
+/// A client that says it answers menu questions only after its folder is
+/// shown: Share for a folder it syncs follows, grayed until then.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn share_follows_a_clients_late_version() {
+    let mut late = script(Duration::ZERO);
+    late.protocol = None;
+    let share = ShareClientTest::start(late);
+    select_until_share(&share, &["Report.odt"], true);
+    select_until_share(&share, &[PROJECTS], false);
+    assert_eq!(
+        share.test.window.disabled_reason(WindowAction::Share),
+        Some(NOT_SHAREABLE)
+    );
+    assert!(share.client.push("VERSION:9.9.9:1.1"));
+    wait_until("Share enabled once the client answers menu questions", || {
+        share_enabled(&share)
+    });
+}
+
+/// A link in the synced folder to a folder elsewhere keeps Share grayed,
+/// saying why, as its folder may be one the client does not sync; the
+/// client is asked nothing for Share.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn a_linked_folder_keeps_share_grayed() {
+    const LINKED: &str = "Linked";
+    let share = ShareClientTest::start(script(Duration::ZERO));
+    std::os::unix::fs::symlink(share.other.join(PROJECTS), share.synced.join(LINKED))
+        .expect("a link to a folder elsewhere");
+    wait_until("the link listed", || {
+        share.test.names().contains(&LINKED.to_owned())
+    });
+    select_until_share(&share, &[PROJECTS], true);
+    let asked = share.questions().len();
+    select_until_share(&share, &[LINKED], false);
+    assert_eq!(
+        share.test.window.disabled_reason(WindowAction::Share),
+        Some(NOT_SHAREABLE)
+    );
+    assert!(!share.test.window.details_pane().shows_share());
+    share.test.activate("share", None);
+    wait_for(Duration::from_millis(200));
+    assert!(
+        !share
+            .test
+            .window
+            .share_window()
+            .is_some_and(|menu| menu.is_visible()),
+        "no share window opens"
+    );
+    assert_eq!(share.questions().len(), asked, "nothing is asked");
 }

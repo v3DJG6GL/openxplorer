@@ -461,6 +461,7 @@ impl BrowserWindow {
             disk_tool: disk_tool_of(entry),
             send_to: self.send_to_targets(),
             can_share: self.share_offered(),
+            shares_folder: entry.is_dir && self.shared_folder_uri().as_deref() == Some(entry.uri.as_str()),
             favorite: self.favorite_fact(entry, is_single),
             is_recent: is_recent_row(entry),
             own_commands: self.own_menu_commands(),

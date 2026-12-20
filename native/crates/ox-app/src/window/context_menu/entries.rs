@@ -102,6 +102,9 @@ pub(crate) struct ItemFacts {
     pub(crate) send_to: SendToTargets,
     /// The desktop can share files, so the menus offer Share (CMD-037).
     pub(crate) can_share: bool,
+    /// The item is the one folder selected and a sync client syncs it, so
+    /// Share shares it through the client (CMD-037).
+    pub(crate) shares_folder: bool,
     /// For one file (HOME-014): the file it adds or removes and whether it
     /// is a favorite already; `None` offers neither.
     pub(crate) favorite: Option<(String, bool)>,
@@ -550,12 +553,15 @@ pub(super) fn open_with_submenu(facts: &ItemFacts) -> MenuEntry {
 }
 
 /// Share, which opens the share window (CMD-037): offered where the
-/// window can share and on files only, as Windows offers it for what it
-/// can share. Its action decides when it is enabled.
+/// window can share, on files, and on the one folder selected where a
+/// sync client syncs it, as Windows offers it for what it can share and
+/// `OneDrive`'s Share for a folder it syncs. Its action decides when it is
+/// enabled.
 pub(super) fn share_item(facts: &ItemFacts) -> Option<MenuItem> {
     // Not for a selection with a folder in it, as Windows 11's strip then
-    // has no Share.
-    (facts.can_share && facts.shape != ItemShape::Folder && !facts.send_to.has_folder).then(|| {
+    // has no Share, unless a sync client shares that one folder.
+    let files = facts.shape != ItemShape::Folder && !facts.send_to.has_folder;
+    (facts.can_share && (files || facts.shares_folder)).then(|| {
         item(
             ox_core::i18n::gettext_static("Share"),
             Icon::Share,
@@ -2007,6 +2013,7 @@ mod tests {
             disk_tool: None,
             send_to: SendToTargets::default(),
             can_share: false,
+            shares_folder: false,
             favorite: None,
             is_recent: false,
             own_commands: true,
