@@ -308,8 +308,8 @@ fn choosing_a_location_shows_only_its_photos() {
 }
 
 /// A photo's right-click menu is Windows 11's: Cut, Copy, Share and
-/// Delete in the strip, then Open, Open with, Share with, Set as desktop
-/// background, Rotate right, Rotate left, Open file location, Add to
+/// Delete in the strip, then Open, Open with, the app's Quick preview
+/// (CMD-044), Share with, Set as desktop background, Rotate right, Rotate left, Open file location, Add to
 /// Favorites, Compress to, Copy as path, Properties and Show more
 /// options.
 ///
@@ -324,6 +324,8 @@ fn a_photos_menu_is_windows_galleries() {
     let expected = [
         "Open",
         "Open with",
+        // The app's own (CMD-044).
+        "Quick preview",
         "Set as desktop background",
         "Rotate right",
         "Rotate left",
@@ -446,17 +448,78 @@ fn set_as_background_is_enabled_and_says_why_it_cannot_work() {
     assert_eq!(message.title(), "Set as background");
 }
 
-/// Gallery's menus are Windows 11's: neither "…" nor a photo's right-click
-/// menu, compact or classic, offers the app's Quick preview there.
+/// A photo's right-click menus in Gallery offer the app's Quick preview
+/// (the owner's decision, 2026-12-20): the compact one after Open with,
+/// with "Space", and the classic one, whose look shows no key; choosing it
+/// shows the photo. "…" offers it too, with "Space", as a folder's does;
+/// Settings' "Show Quick preview in menus" off, as Pure Windows mode sets
+/// it, takes it out of all of them.
 ///
 /// parity: CMD-044
 #[gtk::test]
-fn gallery_menus_offer_no_quick_preview() {
+fn gallery_photo_menus_offer_quick_preview() {
     let (_home, test) = one_photo();
     test.window.folder_model().select_only(0);
     let offers = |menu: &MenuPopover| menu.items_labels().iter().any(|label| label == "Quick preview");
 
-    assert!(!offers(&super::command_bar::menu_of(&test, "See more")), "…");
+    let more = super::command_bar::menu_of(&test, "See more");
+    let in_more = more
+        .items()
+        .into_iter()
+        .find(|item| item.label == "Quick preview")
+        .expect("in … for the photo selected");
+    assert_eq!(in_more.shortcut, Some("Space"));
+    more.popup();
+    wait_until("…", || more.is_visible());
+    more.click_row("Quick preview");
+    wait_until("the photo from …", || {
+        test.window.quick_preview_name().as_deref() == Some("a.png")
+    });
+    test.window.close_quick_preview();
+
+    test.window.right_click(Some(0));
+    let menu = test.window.context_menu();
+    let rows = menu.row_labels();
+    let open_with = rows
+        .iter()
+        .position(|row| row.starts_with("Open with"))
+        .expect("Open with");
+    assert_eq!(
+        rows.get(open_with + 1).map(String::as_str),
+        Some("Quick preview"),
+        "{rows:?}"
+    );
+    let key = menu
+        .items()
+        .into_iter()
+        .find(|item| item.label == "Quick preview")
+        .and_then(|item| item.shortcut);
+    assert_eq!(key, Some("Space"));
+    menu.click_row("Quick preview");
+    wait_until("the photo in the quick preview", || {
+        test.window.quick_preview_name().as_deref() == Some("a.png")
+    });
+    test.window.close_quick_preview();
+    // Space shows it too, as the key beside it says.
+    test.window.folder_pane().focus_view();
+    test.window.folder_pane().select_and_reveal(0);
+    wait_until("the photo to have the keyboard", || {
+        test.window.folder_pane().focused_position() == Some(0)
+    });
+    super::selection::press_key(&test, gtk::gdk::Key::space, gtk::gdk::ModifierType::empty());
+    wait_until("the photo shown by Space", || {
+        test.window.quick_preview_name().as_deref() == Some("a.png")
+    });
+    test.window.close_quick_preview();
+
+    super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
+    test.window.right_click(Some(0));
+    let menu = test.window.context_menu();
+    assert!(offers(&menu), "classic: {:?}", menu.items_labels());
+    close(&menu);
+
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
     for style in [
         ox_core::settings::ContextMenu::Win11,
         ox_core::settings::ContextMenu::Win10,
@@ -467,4 +530,9 @@ fn gallery_menus_offer_no_quick_preview() {
         assert!(!offers(&menu), "{style:?}: {:?}", menu.items_labels());
         close(&menu);
     }
+    test.window.folder_model().select_only(0);
+    assert!(
+        !offers(&super::command_bar::menu_of(&test, "See more")),
+        "Pure Windows …"
+    );
 }

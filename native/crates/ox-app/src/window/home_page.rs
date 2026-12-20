@@ -1687,6 +1687,9 @@ fn item_box(page: &gtk::Box, items: Vec<Item>, section: Section, rows: bool) -> 
             }
         ));
         item.child.add_controller(right_click);
+        if rows {
+            connect_space_preview(&item.child);
+        }
     }
     connect_item_keys(&flow, &items);
     connect_edge_keys(&flow, page, section);
@@ -1714,6 +1717,35 @@ fn item_box(page: &gtk::Box, items: Vec<Item>, section: Section, rows: bool) -> 
         }
     ));
     flow
+}
+
+/// Space on a Recent or Favorites row selects it and shows its file in
+/// the quick preview, as Space does in a folder's list, while Settings'
+/// "Press Space to quick-preview files" is on (the owner's decision,
+/// 2026-12-20); otherwise it does what it did.
+fn connect_space_preview(row: &gtk::FlowBoxChild) {
+    let preview = gtk::CallbackAction::new(|row, _| {
+        let Some(row) = row.downcast_ref::<gtk::FlowBoxChild>() else {
+            return glib::Propagation::Proceed;
+        };
+        let Some(window) = row.root().and_downcast::<BrowserWindow>() else {
+            return glib::Propagation::Proceed;
+        };
+        if let Some(flow) = row.parent().and_downcast::<gtk::FlowBox>() {
+            flow.select_child(row);
+        }
+        if window.quick_preview_with_space() {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    let shortcuts = gtk::ShortcutController::new();
+    for key in ["space", "KP_Space"] {
+        let trigger = gtk::ShortcutTrigger::parse_string(key);
+        shortcuts.add_shortcut(gtk::Shortcut::new(trigger, Some(preview.clone())));
+    }
+    row.add_controller(shortcuts);
 }
 
 /// What an empty list or section says.
@@ -2418,10 +2450,9 @@ impl BrowserWindow {
         is_recent: bool,
         style: MenuStyle,
     ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
-        // No key beside it: Space does not preview on Home.
         let quick_preview = self
             .home_offers_quick_preview(uri)
-            .then(|| super::context_menu::quick_preview_row(None, true));
+            .then(|| super::context_menu::quick_preview_row(self.quick_preview_shortcut(), true));
         if !is_recent {
             return file_menu(uri, is_favorite, false, style, quick_preview);
         }

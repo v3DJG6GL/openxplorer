@@ -917,8 +917,8 @@ fn homes_more_menu_is_windows_11s() {
 
 /// The menus of a Recent row offer the app's Quick preview of a file that
 /// has one (the owner's decision, 2026-12-20): the compact menu after Open
-/// with and the classic one before it, without "Space", as Space does not
-/// preview on Home; so does "…" while the row is selected. Choosing it
+/// with, with "Space", as Space previews on Home too, and the classic one
+/// before it; so does "…" while the row is selected, with "Space". Choosing it
 /// shows the file, and the row has the keyboard again once it closes. A
 /// ZIP gets none, and Pure Windows mode takes it out of every menu.
 ///
@@ -945,7 +945,11 @@ fn home_offers_quick_preview_of_a_recent_file() {
         Some("Quick preview"),
         "{rows:?}"
     );
-    assert_eq!(shortcut_of(&menu, "Quick preview"), None, "no Space on Home");
+    assert_eq!(
+        shortcut_of(&menu, "Quick preview").as_deref(),
+        Some("Space"),
+        "Space previews on Home"
+    );
     menu.click_row("Show more options");
     let classic = open_menu(&test);
     let rows = rows_without_share(&classic);
@@ -969,7 +973,7 @@ fn home_offers_quick_preview_of_a_recent_file() {
 
     let more = super::command_bar::menu_of(&test, "See more");
     let item = quick_preview(&more).expect("in … for the row selected");
-    assert_eq!(item.shortcut, None);
+    assert_eq!(item.shortcut, Some("Space"));
     more.popup();
     wait_until("…", || more.is_visible());
     more.click_row("Quick preview");
@@ -1044,4 +1048,76 @@ fn open_in_the_quick_preview_of_a_recent_file_opens_it() {
         [fixture.uri_of("Documents/extra_4.txt")]
     );
     assert!(test.window.quick_preview_name().is_none(), "the card closed");
+}
+
+/// Space on a Recent row shows its file in the quick preview, as Space
+/// does in a folder's list (the owner's decision, 2026-12-20), and the row
+/// has the keyboard again once it closes; without "Press Space to
+/// quick-preview files" it does not.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn space_on_a_recent_row_shows_its_quick_preview() {
+    let (_fixture, test) = recent_home(&["extra_5.txt"]);
+    assert!(home_page::select_named(body(&test), "extra_5"));
+    let row = home_page::item_named(body(&test), "extra_5");
+    wait_until("the row to have the keyboard", || row.has_focus());
+    let space = |test: &TestWindow| {
+        super::selection::press_key(test, gtk::gdk::Key::space, gtk::gdk::ModifierType::empty());
+    };
+
+    space(&test);
+    wait_until("the file's text", || {
+        test.window
+            .quick_preview_pane()
+            .and_then(|pane| pane.preview_text())
+            .is_some_and(|text| text.contains("Synthetic notes"))
+    });
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("extra_5.txt"));
+    assert!(row.is_selected());
+    test.window.close_quick_preview();
+    wait_until("the row to have the keyboard", || row.has_focus());
+
+    test.set_space_quick_preview(false);
+    assert!(!test.window.quick_preview_with_space(), "Space only selects");
+    assert!(test.window.quick_preview_name().is_none());
+}
+
+/// Shift+Space in a folder's list only selects, and Shift held there
+/// last is no reason for Space on a Recent row to open its file instead
+/// of showing it in the quick preview.
+///
+/// parity: CMD-044
+#[gtk::test]
+fn space_on_a_recent_row_after_shift_in_a_folder_still_previews() {
+    let (fixture, test) = recent_home(&["extra_5.txt"]);
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("the folder");
+    test.wait_for_listing("the folder's listing");
+    test.window.folder_pane().focus_view();
+    test.window.folder_model().select_only(0);
+    super::selection::press_key(&test, gtk::gdk::Key::space, gtk::gdk::ModifierType::SHIFT_MASK);
+    wait_for(std::time::Duration::from_millis(300));
+    assert!(
+        test.window.quick_preview_name().is_none(),
+        "Shift+Space only selects"
+    );
+
+    test.activate("home", None);
+    wait_until("the Home page", || {
+        test.window.current_uri().as_deref() == Some(HOME_PAGE)
+    });
+    wait_until("the recent file", || {
+        recent_names(&test).contains(&"extra_5".to_owned())
+    });
+    assert!(home_page::select_named(body(&test), "extra_5"));
+    let row = home_page::item_named(body(&test), "extra_5");
+    wait_until("the row to have the keyboard", || row.has_focus());
+    super::selection::press_key(&test, gtk::gdk::Key::space, gtk::gdk::ModifierType::empty());
+    wait_until("the preview", || {
+        test.window.quick_preview_name().as_deref() == Some("extra_5.txt")
+    });
+    assert!(test.context.recorded_launches().is_empty(), "nothing opened");
+    test.window.close_quick_preview();
 }

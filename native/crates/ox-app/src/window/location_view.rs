@@ -530,10 +530,10 @@ impl BrowserWindow {
                 && self.folder_pane().model().selection().selection().size() > 1,
             organize: self.organizes_shown_folder(),
             disk_usage: place == MorePlace::Folder && self.offers_disk_usage(&uri),
-            // In a folder, a search, the Recycle Bin or an archive, for a
-            // selected file it can show there, and on Home for the file
-            // row selected; This PC, Network and Gallery keep Windows 11's
-            // "…".
+            // In a folder, a search, Gallery, the Recycle Bin or an
+            // archive, for a selected file it can show there, and on Home
+            // for the file row selected; This PC and Network keep Windows
+            // 11's "…".
             quick_preview: match page {
                 None => self.more_menu_offers_quick_preview(),
                 Some(Page::Home) => self
@@ -541,10 +541,7 @@ impl BrowserWindow {
                     .is_some_and(|uri| self.home_offers_quick_preview(&uri)),
                 Some(_) => false,
             },
-            // Space does not preview on Home.
-            quick_preview_key: self
-                .quick_preview_shortcut()
-                .filter(|_| page != Some(Page::Home)),
+            quick_preview_key: self.quick_preview_shortcut(),
         };
         self.command_bar().show_more_menu(state);
         // Filter shows on Home's own page, not on a search from it, and

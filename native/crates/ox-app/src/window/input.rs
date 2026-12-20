@@ -590,7 +590,7 @@ impl BrowserWindow {
             self.reset_typeahead();
             return glib::Propagation::Proceed;
         }
-        if let Some(handled) = self.prefix_editing_key(controller, input, key) {
+        if let Some(handled) = self.prefix_editing_key(controller, input, key, modifiers) {
             return handled;
         }
         if let Some(handled) = self.grid_row_key(key, modifiers) {
@@ -627,6 +627,7 @@ impl BrowserWindow {
         controller: &gtk::EventControllerKey,
         input: &gtk::IMMulticontext,
         key: gdk::Key,
+        modifiers: gdk::ModifierType,
     ) -> Option<glib::Propagation> {
         let now = monotonic_now();
         let prefix_active = self.imp().typeahead.borrow().is_active(now);
@@ -670,10 +671,13 @@ impl BrowserWindow {
             }
             // Space selects the current item, unless a prefix is typed, as
             // in Windows Explorer; with Settings' quick preview on (the
-            // default), it also shows the item in the quick preview.
+            // default), it also shows the item in the quick preview, but
+            // not with Shift.
             gdk::Key::space if !prefix_active => {
                 self.select_current_item();
-                self.quick_preview_with_space();
+                if !modifiers.contains(gdk::ModifierType::SHIFT_MASK) {
+                    self.quick_preview_with_space();
+                }
             }
             _ => return None,
         }

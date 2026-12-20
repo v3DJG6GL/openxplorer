@@ -1556,25 +1556,32 @@ impl BrowserWindow {
         self.quick_preview().is_some() && !self.is_picking()
     }
 
-    /// Space in the file list, with no typed prefix: opens the quick
-    /// preview of the item with keyboard focus when Settings has it on,
-    /// outside an Open or Save dialog, without Shift. Whether it opened.
+    /// Space in the file list, with no typed prefix, in Gallery or on a
+    /// Recent or Favorites row of Home: opens the quick preview of the item
+    /// with keyboard focus, or of Home's row selected, when Settings has it on,
+    /// outside an Open or Save dialog. Whether it opened. Shift+Space never
+    /// calls it: the folder view leaves it out, and Home's rows take only
+    /// a plain Space.
     pub(super) fn quick_preview_with_space(&self) -> bool {
         let wanted = self.context().settings_data().preferences.space_quick_preview;
-        let shift = self
-            .imp()
-            .view_modifiers
-            .get()
-            .is_some_and(|modifiers| modifiers.contains(gdk::ModifierType::SHIFT_MASK));
-        if !wanted || shift || !self.takes_quick_preview() {
+        if !wanted || !self.takes_quick_preview() {
             return false;
         }
         let pane = self.folder_pane();
-        let focused = GtkWindowExt::focus(self).and_then(|focus| pane.owners().position_of(&focus));
-        let Some(position) = focused else {
-            return false;
+        // Gallery's photos are drawn on one canvas, which knows its own.
+        let focused = if self.shows_gallery() {
+            pane.focused_position()
+        } else {
+            GtkWindowExt::focus(self).and_then(|focus| pane.owners().position_of(&focus))
         };
-        self.open_quick_preview(position)
+        if let Some(position) = focused {
+            return self.open_quick_preview(position);
+        }
+        let home_file = self.quick_preview_home_file();
+        if let Some(uri) = &home_file {
+            self.quick_preview_file_at(uri);
+        }
+        home_file.is_some()
     }
 
     /// Adds Quick preview, which shows the one selected item: in the
@@ -1653,14 +1660,10 @@ impl BrowserWindow {
     /// Whether the menus offer Quick preview: Settings' "Show Quick
     /// preview in menus" and the app's own commands are on, which Pure
     /// Windows mode turns off, and the window is no Open or Save dialog.
-    /// Gallery's menus stay Windows 11's, without it. The command itself
-    /// works either way.
+    /// The command itself works either way.
     pub(super) fn offers_quick_preview(&self) -> bool {
         let preferences = &self.context().settings_data().preferences;
-        preferences.quick_preview_in_menus
-            && preferences.own_menu_commands
-            && !self.is_picking()
-            && !self.shows_gallery()
+        preferences.quick_preview_in_menus && preferences.own_menu_commands && !self.is_picking()
     }
 
     /// Whether Settings' "Show thumbnails in network folders" off keeps

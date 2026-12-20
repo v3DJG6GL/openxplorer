@@ -1375,6 +1375,8 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
 pub(crate) fn gallery_photo_menu(facts: &ItemFacts) -> ContextMenu {
     let mut entries = vec![open_item(facts)];
     entries.extend(compact_open_with(facts));
+    // The app's own, after Open with, as in a folder's menu.
+    entries.extend(quick_preview_item(facts));
     entries.extend(share_with_item(facts));
     entries.push(
         item(
