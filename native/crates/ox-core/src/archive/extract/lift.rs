@@ -80,11 +80,14 @@ pub fn private_extraction_name() -> std::io::Result<String> {
 /// Makes the lone folder inside `extracted` the output, beside the
 /// archive under the first free name based on its own. Returns the
 /// output as it ends up: lifted, or `extracted` unchanged when there is
-/// nothing to lift, the archive had a link or a rename fails. Blocking.
+/// nothing to lift, a link would lead out of the lifted folder, or a
+/// rename fails. Blocking.
 pub fn lift_single_folder(extracted: ExtractedFolder) -> ExtractedFolder {
-    // ARC-016: a link was checked against the new folder; lifting the
-    // folder inside it out could lead the link beside the output.
-    if extracted.summary.link_count > 0 {
+    // ARC-016: a link was checked against the new folder. Lifting the
+    // folder inside it out is safe only when every link stays inside that
+    // folder too, as a GitHub download's links do; otherwise it could
+    // lead a link beside the output.
+    if extracted.summary.keeps_outer_folder {
         return extracted;
     }
     let outer = gio::File::for_uri(&extracted.uri);
@@ -151,6 +154,7 @@ mod tests {
             archive_uri: file_uri(&root.join(format!("{name}.zip"))),
             destination_uri: file_uri(root),
             summary: ExtractionSummary::default(),
+            left_out: Vec::new(),
         }
     }
 

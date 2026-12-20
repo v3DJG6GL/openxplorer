@@ -547,9 +547,10 @@ fn write_zip_with_links(fixture: &Fixture) {
 
 /// A link elsewhere in a ZIP no longer stops copying other files out of
 /// it, and a link inside a copied folder is left out with a note; the
-/// rest pastes as real files (ARC-026).
+/// rest pastes as real files (ARC-026). The browser lists a ZIP's link,
+/// whose target it does not read, as extracting may keep it (ARC-004).
 ///
-/// parity: ARC-026
+/// parity: ARC-004, ARC-026
 #[gtk::test]
 fn a_link_in_the_zip_does_not_stop_copying_other_items_out() {
     let fixture = fixture_with_zip();
@@ -558,7 +559,11 @@ fn a_link_in_the_zip_does_not_stop_copying_other_items_out() {
     let root = ArchiveLocation::root(&fixture.uri_of("Linked.zip"));
     test.window.navigate(&root.uri()).expect("the ZIP");
     test.wait_for_listing("the ZIP's listing");
-    assert_eq!(test.names(), ["Docs", "notes.txt"], "the links are hidden");
+    assert_eq!(
+        test.names(),
+        ["Docs", "notes.txt", "top-link"],
+        "the link is listed"
+    );
 
     let listing_notice = test.window.shown_message();
     test.select_named("notes.txt");

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Symbolic links in TAR archives (ARC-016, ARC-024): a relative link
 //! whose target stays inside the extracted folder is extracted as a link,
-//! as `tar` extracts it; an absolute link, a link that leaves the folder
-//! and every other special file still stop the extraction before anything
-//! is written. Compress to › TAR File writes a plain TAR that the archive
-//! browser reads back (ARC-023).
+//! as `tar` extracts it; an absolute link, a link that leaves the folder,
+//! hard links and special files are left out and named, and the rest is
+//! extracted. A path through a link still stops the extraction before
+//! anything is written. Compress to › TAR File writes a plain TAR that the
+//! archive browser reads back (ARC-023).
 
 mod archive_support;
 
@@ -14,7 +15,7 @@ use std::process::Command;
 
 use ox_core::archive::{
     private_extraction_name, ArchiveBrowser, ArchiveError, CompressionRequest, ExtractionRequest,
-    ZipCompressor,
+    LeftOutMember, LeftOutMemberReason, ZipCompressor,
 };
 use ox_core::transfer::Cancellation;
 
@@ -113,19 +114,18 @@ fn links_that_stay_inside_through_parent_folders_extract() {
 }
 
 /// A link leaving the extracted folder, by `..` or by an absolute path,
-/// stops the extraction before anything is written, with a message that
-/// names it.
+/// is left out and named, and everything else is extracted.
 ///
 /// parity: ARC-016, ARC-024
 #[test]
-fn links_that_leave_the_folder_are_refused_by_name() {
+fn links_that_leave_the_folder_are_left_out_by_name() {
     let cases: [&[&str]; 6] = [
         &["f:a.txt:a", "l:outside:../outside"],
         &["f:a.txt:a", "l:passwd:/etc/passwd"],
-        &["d:lib", "l:lib/up:../../x"],
+        &["f:a.txt:a", "d:lib", "l:lib/up:../../x"],
         // `..` after a link: `d/s` leads to the top, so `d/s/..` would
         // be its parent.
-        &["d:d", "l:d/s:..", "l:t:d/s/../x"],
+        &["f:a.txt:a", "d:d", "l:d/s:..", "l:t:d/s/../x"],
         &["f:a.txt:a", "l:empty:"],
         // `.` stays put, so `./..` still climbs out.
         &["f:a.txt:a", "l:dotted:./../x"],
@@ -134,40 +134,63 @@ fn links_that_leave_the_folder_are_refused_by_name() {
     for (entries, name) in cases.into_iter().zip(names) {
         let fixture = fixture_with(entries);
 
-        let refused = fixture.extract("Unpacked").unwrap_err();
+        let extracted = fixture.extract("Unpacked").expect("the rest extracts");
 
-        assert_eq!(refused, ArchiveError::UnsafeLink(name.to_owned()), "{entries:?}");
-        assert!(refused.to_string().contains(name), "{refused}");
-        assert!(!fixture.destination.join("Unpacked").exists(), "{entries:?}");
-        fixture.assert_no_output();
+        let root = fixture.destination.join("Unpacked");
+        assert_eq!(
+            fs::read(root.join("a.txt")).expect("extracted"),
+            b"a",
+            "{entries:?}"
+        );
+        assert!(fs::symlink_metadata(root.join(name)).is_err(), "{entries:?}");
+        assert_eq!(
+            extracted.left_out,
+            [LeftOutMember {
+                name: name.to_owned(),
+                reason: LeftOutMemberReason::UnsafeLink,
+            }],
+            "{entries:?}"
+        );
     }
 }
 
-/// FIFOs and hard links are still special files, and nothing is ever
-/// written through a link: a path below a link is refused.
+/// FIFOs are special files and hard links keep no target the app
+/// extracts: both are left out and named. Nothing is ever written
+/// through a link: a path below a link still refuses the archive.
 ///
 /// parity: ARC-015, ARC-016
 #[test]
-fn special_files_and_paths_through_a_link_are_still_refused() {
+fn special_files_are_left_out_and_paths_through_a_link_still_refused() {
     let fifo = fixture_with(&["f:a.txt:a", "p:pipe"]);
     let hard = fixture_with(&["f:a.txt:a", "h:b.txt:a.txt"]);
     let through = fixture_with(&["d:real", "l:alias:real", "f:alias/evil.txt:x"]);
 
+    let fifo_left_out = fifo.extract("Unpacked").expect("the rest extracts").left_out;
+    let hard_left_out = hard.extract("Unpacked").expect("the rest extracts").left_out;
+
     assert_eq!(
-        fifo.extract("Unpacked").unwrap_err(),
-        ArchiveError::LinkOrSpecialFile
+        fifo_left_out,
+        [LeftOutMember {
+            name: "pipe".to_owned(),
+            reason: LeftOutMemberReason::SpecialFile,
+        }]
     );
     assert_eq!(
-        hard.extract("Unpacked").unwrap_err(),
-        ArchiveError::LinkOrSpecialFile
+        hard_left_out,
+        [LeftOutMember {
+            name: "b.txt".to_owned(),
+            reason: LeftOutMemberReason::UnreadableLink,
+        }]
     );
+    for fixture in [&fifo, &hard] {
+        let root = fixture.destination.join("Unpacked");
+        assert_eq!(fs::read(root.join("a.txt")).expect("extracted"), b"a");
+    }
     assert_eq!(
         through.extract("Unpacked").unwrap_err(),
         ArchiveError::AmbiguousPaths
     );
-    for fixture in [fifo, hard, through] {
-        fixture.assert_no_output();
-    }
+    through.assert_no_output();
 }
 
 /// The archive browser lists a relative link that stays inside the
@@ -209,12 +232,12 @@ fn the_browser_lists_safe_links_and_hides_the_rest() {
 }
 
 /// A link stored with a folder's ending (`link/`, `link//`) is hidden and
-/// counted, as extracting refuses its empty name segment: the browser
-/// never shows a row that extracting the same archive would refuse.
+/// counted; extracting leaves it out and names it, as it is no folder to
+/// make and no name a link could take, and extracts the rest.
 ///
 /// parity: ARC-004, ARC-016
 #[test]
-fn a_link_named_like_a_folder_is_hidden_as_extracting_refuses_it() {
+fn a_link_named_like_a_folder_is_hidden_and_left_out() {
     for name in ["bundle/lib/folder/", "bundle/lib/folder//"] {
         let temporary = tempfile::tempdir().expect("a temporary folder");
         let archive = temporary.path().join("Bundle.tar.gz");
@@ -231,8 +254,109 @@ fn a_link_named_like_a_folder_is_hidden_as_extracting_refuses_it() {
         assert_eq!(listing.hidden_unsafe_count, 1, "{name}");
 
         let fixture = fixture_with(&["f:bundle/lib/libx.so.1:library", &link]);
-        assert!(fixture.extract("Unpacked").is_err(), "{name} is refused");
+        let extracted = fixture.extract("Unpacked").expect("the rest extracts");
+        assert_eq!(
+            extracted.left_out,
+            [LeftOutMember {
+                name: "bundle/lib/folder".to_owned(),
+                reason: LeftOutMemberReason::UnreadableLink,
+            }],
+            "{name}"
+        );
+        let lib = fixture.destination.join("Unpacked/bundle/lib");
+        assert!(lib.join("libx.so.1").is_file(), "{name}");
+        assert!(fs::symlink_metadata(lib.join("folder")).is_err(), "{name}");
     }
+}
+
+/// Writes a `.tar.gz` at `path` with Python's `tarfile` in GNU format,
+/// one member per `(name, typeflag)`, each holding `hello world` unless it
+/// is a device or FIFO.
+fn write_typed_tar(path: &Path, members: &[(&str, char)]) {
+    let script = "import io, sys, tarfile\n\
+                  with tarfile.open(sys.argv[1], 'w:gz', format=tarfile.GNU_FORMAT) as archive:\n\
+                  \x20   for entry in sys.argv[2:]:\n\
+                  \x20       kind, name = entry[0], entry[2:]\n\
+                  \x20       data = b'' if kind in '346' else b'hello world'\n\
+                  \x20       member = tarfile.TarInfo(name); member.type = kind.encode(); member.size = len(data)\n\
+                  \x20       archive.addfile(member, io.BytesIO(data))\n";
+    let entries: Vec<String> = members
+        .iter()
+        .map(|(name, kind)| format!("{kind}:{name}"))
+        .collect();
+    let output = Command::new("python3")
+        .args(["-I", "-c", script])
+        .arg(path)
+        .args(&entries)
+        .output()
+        .expect("Python 3 is required to write reference archives");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// A GNU sparse file (`S`), the continuation of a multi-volume file (`M`),
+/// a dump directory (`D`) and a vendor type (`A`) hold data in a form the
+/// reader does not rebuild: rather than leave such a file out as if it
+/// held nothing, or write its raw data, extracting refuses the archive
+/// before anything is written, as before.
+///
+/// parity: ARC-016, ARC-024
+#[test]
+fn tar_types_the_reader_cannot_rebuild_refuse_the_archive() {
+    for kind in ['S', 'M', 'D', 'A'] {
+        let fixture = ExtractionFixture::new();
+        write_typed_tar(&fixture.archive, &[("ok.txt", '0'), ("disk.img", kind)]);
+
+        let refused = fixture.extract("Unpacked").unwrap_err();
+
+        assert_eq!(refused, ArchiveError::UnsupportedItemType, "{kind}");
+        fixture.assert_no_output();
+    }
+}
+
+/// Character and block devices and FIFOs are left out and named as
+/// special files; a volume label names the archive, not a member, and is
+/// skipped without a word.
+///
+/// parity: ARC-016, ARC-024
+#[test]
+fn devices_and_fifos_are_left_out_and_a_volume_label_skipped() {
+    let fixture = ExtractionFixture::new();
+    write_typed_tar(
+        &fixture.archive,
+        &[
+            ("Backup 2026", 'V'),
+            ("ok.txt", '0'),
+            ("tty", '3'),
+            ("disk", '4'),
+            ("pipe", '6'),
+        ],
+    );
+
+    let extracted = fixture.extract("Unpacked").expect("the rest extracts");
+
+    let special = |name: &str| LeftOutMember {
+        name: name.to_owned(),
+        reason: LeftOutMemberReason::SpecialFile,
+    };
+    assert_eq!(
+        extracted.left_out,
+        [special("tty"), special("disk"), special("pipe")]
+    );
+    let names: Vec<String> = fs::read_dir(fixture.destination.join("Unpacked"))
+        .expect("listed")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(names, ["ok.txt"]);
 }
 
 /// A TAR member whose time is 0, as tools that strip times write it, has
@@ -372,56 +496,58 @@ fn tar_gz_and_tar_bz2_are_written_and_the_level_changes_the_size() {
 /// folder inside it whose items are then moved in, where a link checked
 /// against the private folder could resolve through what the existing
 /// folder already holds: `leak -> existing/secret`, with `existing`
-/// already a link elsewhere. An archive with any link is therefore
-/// refused there, by name, before anything is written; into a new
-/// folder the same archive extracts.
+/// already a link elsewhere. Every link is therefore left out there, and
+/// named; into a new folder the same archive extracts with its link.
 ///
 /// parity: ARC-012, ARC-016
 #[test]
-fn a_link_is_refused_when_extracting_into_an_existing_folder() {
+fn a_link_is_left_out_when_extracting_into_an_existing_folder() {
     let fixture = fixture_with(&["f:a.txt:a", "l:leak:existing/secret"]);
     let outside = tempfile::tempdir().expect("a folder outside");
     std::os::unix::fs::symlink(outside.path(), fixture.destination.join("existing"))
         .expect("a link already in the destination");
+    let private = private_extraction_name().expect("random");
     let request = ExtractionRequest {
         archive_uri: fixture.archive_uri(),
         destination_uri: fixture.destination_uri(),
-        folder_name: private_extraction_name().expect("random"),
+        folder_name: private.clone(),
     };
 
-    let refused = fixture
+    let extracted = fixture
         .extractor()
         .into_existing_folder()
         .extract(&request, &Cancellation::new())
-        .unwrap_err();
+        .expect("the rest extracts");
 
-    assert_eq!(refused, ArchiveError::LinkIntoExistingFolder("leak".to_owned()));
-    assert!(refused.to_string().contains("leak"), "{refused}");
-    let names: Vec<String> = fs::read_dir(&fixture.destination)
-        .expect("listed")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    assert_eq!(names, ["existing"], "nothing was written");
-    fixture
+    assert_eq!(
+        extracted.left_out,
+        [LeftOutMember {
+            name: "leak".to_owned(),
+            reason: LeftOutMemberReason::LinkIntoExistingFolder,
+        }]
+    );
+    let unpacked = fixture.destination.join(&private);
+    assert_eq!(fs::read(unpacked.join("a.txt")).expect("extracted"), b"a");
+    assert!(fs::symlink_metadata(unpacked.join("leak")).is_err(), "no link");
+    let into_new = fixture
         .extract("Unpacked")
         .expect("into a new folder it extracts");
+    assert_eq!(into_new.left_out, Vec::<LeftOutMember>::new());
+    let link = fixture.destination.join("Unpacked/leak");
+    assert!(fs::symlink_metadata(link).is_ok_and(|metadata| metadata.file_type().is_symlink()));
 }
 
 /// Extract here and Extract all lift a lone top-level folder out of the
 /// new folder; a link inside it was checked against the new folder, so
 /// lifting could lead it out beside the output (`pkg/leak ->
-/// ../outside/secret`, with `outside` already beside it). An archive
-/// with a link is therefore never lifted: it stays in the new folder.
+/// ../outside/secret`, with `outside` already beside it). Such an
+/// archive is therefore never lifted: it stays in the new folder. Links
+/// that stay inside the top folder (`pkg/lib/libx.so -> libx.so.1`) do
+/// not stop the lift.
 ///
 /// parity: ARC-016, ARC-025
 #[test]
-fn an_archive_with_a_link_is_never_lifted() {
+fn a_link_leading_out_of_the_top_folder_keeps_it_nested() {
     for lift in [
         ox_core::archive::lift_single_folder as fn(_) -> _,
         ox_core::archive::lift_same_named_folder,
@@ -430,6 +556,7 @@ fn an_archive_with_a_link_is_never_lifted() {
         fs::create_dir(fixture.destination.join("outside")).expect("a folder beside the output");
 
         let extracted = fixture.extract("pkg").expect("into a new folder it extracts");
+        assert!(extracted.summary.keeps_outer_folder);
         let output = lift(extracted);
 
         assert_eq!(output.name, "pkg");
@@ -438,5 +565,18 @@ fn an_archive_with_a_link_is_never_lifted() {
             fs::symlink_metadata(&link).is_ok_and(|metadata| metadata.file_type().is_symlink()),
             "the link stays inside the new folder"
         );
+
+        let inside = fixture_with(&["f:pkg/lib/libx.so.1:library", "l:pkg/lib/libx.so:libx.so.1"]);
+        let extracted = inside.extract("pkg").expect("it extracts");
+        assert!(!extracted.summary.keeps_outer_folder);
+        let output = lift(extracted);
+
+        assert_eq!(output.name, "pkg");
+        let link = inside.destination.join("pkg/lib/libx.so");
+        assert_eq!(
+            fs::read(link).expect("lifted, and it still leads to the file"),
+            b"library"
+        );
+        assert!(!inside.destination.join("pkg/pkg").exists());
     }
 }

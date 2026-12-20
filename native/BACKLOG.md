@@ -134,10 +134,12 @@ is missing.
   archives made with LZMA, LZMA2 (with their filters and BCJ2) or BZip2 are
   browsed and extracted like ZIP; encrypted 7z archives and other methods
   such as PPMd and Deflate are refused plainly, as Windows 11 refuses
-  encrypted archives. RAR and AES-encrypted ZIPs still need additional codecs. A TAR's
-  relative links that stay inside the archive are listed and extracted; ZIP
-  links stay hidden and refused. Search inside an opened archive is still
-  unavailable.
+  encrypted archives. RAR and AES-encrypted ZIPs still need additional codecs. Links
+  in a TAR, ZIP or 7z whose relative target stays inside the archive are
+  listed and extracted as links; other links and special files are left out
+  and named after extracting. The browser lists a ZIP's or 7z's link
+  without reading its target, so a link it shows may still be left out.
+  Search inside an opened archive is still unavailable.
 - **Flatpak:** "Show in folder" answers only while OpenXplorer runs unless the
   desktop's Background portal starts it at login (native/packaging/README.md,
   "Differences inside the Flatpak"). Flathub publication needs the owner.

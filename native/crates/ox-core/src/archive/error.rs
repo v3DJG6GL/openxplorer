@@ -247,31 +247,18 @@ pub enum ArchiveError {
         )
     )]
     ReservedDeviceName,
-    /// ARC-016: a member is a symbolic link, FIFO, device or socket.
-    #[error("{}", crate::i18n::gettext("The archive contains a symbolic link or special file. Nothing was extracted. Use an archive manager."))]
-    LinkOrSpecialFile,
-    /// ARC-016: a TAR's symbolic link, named here, is absolute or leads
-    /// out of the folder the archive is extracted into.
+    /// ARC-016: a member of a type extracting does not take: a file entry
+    /// recording a folder's mode, or a type no file system here stores,
+    /// such as a TAR's sparse file or multi-volume continuation. Links
+    /// and special files are not refused but left out and named
+    /// ([`super::ExtractedFolder::left_out`]).
     #[error(
         "{}",
-        crate::i18n::format_message(
-            "“{name}” is a link to a place outside the extracted folder. Nothing was extracted.",
-            &[("name", .0)]
+        crate::i18n::gettext(
+            "The archive contains an item that is neither a file, a folder nor a link. Nothing was extracted. Use an archive manager."
         )
     )]
-    UnsafeLink(String),
-    /// ARC-012, ARC-016: a TAR's symbolic link, named here, in an archive
-    /// extracted into a folder that already exists, whose items could
-    /// change where the link leads; links are only extracted into a new
-    /// folder.
-    #[error(
-        "{}",
-        crate::i18n::format_message(
-            "“{name}” is a link, and links are only extracted into a new folder. Nothing was extracted.",
-            &[("name", .0)]
-        )
-    )]
-    LinkIntoExistingFolder(String),
+    UnsupportedItemType,
     /// A member to open or extract is encrypted and no password was
     /// given: the window asks for it and tries again.
     #[error(

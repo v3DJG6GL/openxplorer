@@ -176,17 +176,34 @@ fn a_script_is_not_opened() {
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::ZipTests::test_symlink_hidden_and_rejected`.
+/// Differs (2026-12-20): a ZIP's link is listed, as Windows lists it and
+/// as extracting may keep it (ARC-016); its target is its data, which
+/// listing does not read, so extracting checks it and names the link if
+/// it leaves it out. It is still never opened. A link whose target could
+/// not be read (encrypted, over 4,096 bytes) stays hidden.
 ///
 /// parity: ARC-004, ARC-006
 #[test]
-fn a_link_is_hidden_and_not_opened() {
+fn a_link_is_listed_but_not_opened() {
     let link = TestMember::with_unix_mode("link.txt", file_type::SYMLINK | 0o777, b"/etc/passwd");
-    let fixture = BrowseFixture::bank(&[link]);
+    let long = "a/".repeat(2049);
+    let unreadable = [
+        TestMember::with_unix_mode("long.txt", file_type::SYMLINK | 0o777, long.as_bytes()),
+        TestMember::with_unix_mode("locked.txt", file_type::SYMLINK | 0o777, b"readme.txt")
+            .with_flags(ENCRYPTED_FLAG),
+    ];
+    let fixture = BrowseFixture::bank(&[link, unreadable[0].clone(), unreadable[1].clone()]);
 
     let listing = fixture.list("").expect("the archive lists");
     let result = fixture.preview("link.txt");
 
-    assert_eq!(listing.hidden_unsafe_count, 2);
+    let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(names, ["Documents", "link.txt", "readme.txt"]);
+    assert!(!listing.entries[1].can_open);
+    assert_eq!(
+        listing.hidden_unsafe_count, 3,
+        "../escape.txt, the long and the encrypted link"
+    );
     assert_eq!(result.unwrap_err(), ArchiveError::MemberNotPreviewable);
 }
 
@@ -272,10 +289,12 @@ fn an_empty_archive_lists_nothing() {
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_terminal_security.py::AdditionalSecurityTests::test_zip_preview_rejects_special_members`.
+/// Differs (2026-12-20): a symbolic link is listed, as extracting now
+/// keeps a link that stays inside (ARC-016), but it is still not opened.
 ///
 /// parity: ARC-004, ARC-006
 #[test]
-fn fifos_devices_and_links_are_hidden_and_not_opened() {
+fn fifos_and_devices_are_hidden_and_nothing_special_is_opened() {
     let temporary = tempfile::tempdir().expect("create a temporary folder");
     let members = [
         TestMember::with_unix_mode("pipe.txt", file_type::FIFO | 0o600, b"contents"),
@@ -291,10 +310,18 @@ fn fifos_devices_and_links_are_hidden_and_not_opened() {
         .expect("the archive lists");
     let result = browser.preview_member("file:///sample.zip", "pipe.txt", &cancel);
 
+    let link = browser.preview_member("file:///sample.zip", "link.txt", &cancel);
+
     let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
-    assert_eq!(names, ["ordinary.txt"]);
-    assert_eq!(listing.hidden_unsafe_count, 3);
+    assert_eq!(
+        names,
+        ["link.txt", "ordinary.txt"],
+        "a link shows, as extracting keeps it"
+    );
+    assert!(!listing.entries[0].can_open, "a link does not open as a copy");
+    assert_eq!(listing.hidden_unsafe_count, 2);
     assert_eq!(result.unwrap_err(), ArchiveError::MemberNotPreviewable);
+    assert_eq!(link.unwrap_err(), ArchiveError::MemberNotPreviewable);
 }
 
 /// ARC-003: folders first, then files, each ignoring case, with the sizes

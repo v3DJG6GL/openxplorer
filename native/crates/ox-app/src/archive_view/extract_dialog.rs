@@ -347,10 +347,20 @@ pub(super) fn summary_text(summary: &ExtractionSummary) -> String {
         folders,
     );
     let bytes = format::pretty_bytes(summary.unpacked_bytes);
-    ox_core::i18n::format_message(
+    let text = ox_core::i18n::format_message(
         "{files} · {folders} · {bytes} unpacked",
         &[("files", &files), ("folders", &folders), ("bytes", &bytes)],
-    )
+    );
+    // ARC-016: links and special files that will not be extracted.
+    if summary.left_out == 0 {
+        return text;
+    }
+    let left_out = u64::try_from(summary.left_out).unwrap_or(u64::MAX);
+    let left_out = counted(
+        ox_core::i18n::ngettext("{count} item left out", "{count} items left out", left_out),
+        left_out,
+    );
+    format!("{text} · {left_out}")
 }
 
 /// The fields Extract reads.
@@ -428,7 +438,7 @@ mod tests {
         );
     }
 
-    /// parity: ARC-008, ARC-009
+    /// parity: ARC-008, ARC-009, ARC-016
     #[test]
     fn the_summary_counts_files_and_folders_in_the_singular_and_plural() {
         let one_each = ExtractionSummary {
@@ -438,17 +448,22 @@ mod tests {
             entry_count: 2,
             left_out: 0,
             link_count: 0,
+            keeps_outer_folder: false,
         };
         let several = ExtractionSummary {
             file_count: 3,
             folder_count: 0,
             unpacked_bytes: 1280,
             entry_count: 3,
-            left_out: 0,
+            left_out: 2,
             link_count: 0,
+            keeps_outer_folder: false,
         };
 
         assert_eq!(summary_text(&one_each), "1 file · 1 folder · 912 bytes unpacked");
-        assert_eq!(summary_text(&several), "3 files · 0 folders · 1.3 KB unpacked");
+        assert_eq!(
+            summary_text(&several),
+            "3 files · 0 folders · 1.3 KB unpacked · 2 items left out"
+        );
     }
 }

@@ -11,12 +11,22 @@
 //!   file and a folder or spelled differently in case or Unicode
 //!   normalisation, so a case-insensitive share ends up with exactly the
 //!   archive's contents.
-//! - ARC-016: special files, encrypted members, exotic compression and
-//!   folders carrying data are refused, and so are links, except a TAR's
-//!   symbolic link whose target is relative and stays inside the
-//!   extracted folder ([`check_link_target`]). A link is a leaf of the
-//!   archive's paths, so no member is ever written through one.
+//! - ARC-016: encrypted members, exotic compression and folders carrying
+//!   data are refused. A symbolic link is extracted as a link when its
+//!   target is relative and stays inside the extracted folder
+//!   ([`check_link_target`]); every other link and every special file
+//!   (FIFO, device, socket) is left out and named in
+//!   [`ExtractionPlan::left_out`] rather than refusing the archive. A
+//!   link is a leaf of the archive's paths even when it is left out, so
+//!   a member below it (`link` and `link/x`) still refuses the archive
+//!   and nothing is ever written through one.
 //! - ARC-017: the [`ExtractionLimits`] against ZIP bombs.
+//!
+//! A ZIP and a 7z store a link's target as the link's data. It is not
+//! read here but while the members are unpacked, in archive order with
+//! the files (see `unpack`), so neither listing nor checking an archive
+//! reads a member, and a link whose target turns out to be unsafe is
+//! left out then.
 //!
 //! Copying items out of a ZIP (ARC-026) checks only the members it
 //! copies, with the same rules ([`plan_selected`]): a link or a broken
@@ -27,6 +37,8 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use super::limits::ExtractionLimits;
+use crate::archive::member_names::is_hidden_character;
+use crate::archive::source::{MemberLink, OpenedArchive};
 use crate::archive::zip::{MemberFileType, ZipMember};
 use crate::archive::ArchiveError;
 use crate::transfer::Cancellation;
@@ -36,11 +48,16 @@ const MAX_NAME_CHARS: usize = 4096;
 /// The longest path segment, in UTF-8 bytes: the limit of Linux file
 /// systems and SMB.
 const MAX_SEGMENT_BYTES: usize = 255;
+/// ARC-016: the longest link target read from a ZIP's or a 7z's data, in
+/// bytes: Linux's `PATH_MAX`. A longer one is left out unread.
+pub(in crate::archive) const MAX_LINK_TARGET_LEN: usize = 4096;
+/// [`MAX_LINK_TARGET_LEN`] as a member size.
+const MAX_LINK_TARGET_BYTES: u64 = MAX_LINK_TARGET_LEN as u64;
 
 /// What an archive holds, as the Extract dialog summarises it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExtractionSummary {
-    /// The files to extract.
+    /// The files to extract, links included.
     pub file_count: usize,
     /// The folders to create, including those only implied by member
     /// paths.
@@ -49,13 +66,47 @@ pub struct ExtractionSummary {
     pub unpacked_bytes: u64,
     /// The members of the archive, folder entries included.
     pub entry_count: usize,
-    /// Members inside the items copied out of the archive that were left
-    /// out because the archive browser hides them: links, special files
-    /// and names that are not safe (ARC-026).
+    /// The members left out: of items copied out of the archive, those
+    /// the archive browser hides (ARC-026); of an extraction, the links
+    /// and special files [`super::ExtractedFolder::left_out`] names
+    /// (ARC-016).
     pub left_out: usize,
-    /// The symbolic links extracted (a TAR's, ARC-016); an output with
-    /// any is never lifted (ARC-025).
+    /// The symbolic links extracted (ARC-016).
     pub link_count: usize,
+    /// Some extracted link would lead out of the archive's top folder
+    /// if that folder became the output, so the output is never lifted
+    /// (ARC-025).
+    pub keeps_outer_folder: bool,
+}
+
+/// A member an extraction left out instead of refusing the archive
+/// (ARC-016), named as the archive names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOutMember {
+    /// Its path in the archive: `icons/apps/editor.svg`.
+    pub name: String,
+    /// Why it is not in the extracted folder.
+    pub reason: LeftOutMemberReason,
+}
+
+/// Why an extraction left a member out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftOutMemberReason {
+    /// A symbolic link whose target is absolute or leads out of the
+    /// extracted folder.
+    UnsafeLink,
+    /// A link whose target cannot be read safely: encrypted, longer than
+    /// 4,096 bytes, compressed with a method the reader lacks or not
+    /// text, a hard link, or a Windows link in a 7z.
+    UnreadableLink,
+    /// A FIFO, device or socket, which holds no data.
+    SpecialFile,
+    /// A link in an archive extracted into a folder that already exists,
+    /// whose items could change where it leads (ARC-012).
+    LinkIntoExistingFolder,
+    /// A link the destination could not create, such as a share that
+    /// cannot store links.
+    LinkNotCreated,
 }
 
 /// Whether a path is a file or a folder.
@@ -65,7 +116,7 @@ pub(super) enum PathKind {
     File,
     /// A folder: a folder entry, or a folder a member path implies.
     Folder,
-    /// A TAR's symbolic link to a place inside the extracted folder.
+    /// A symbolic link to a place inside the extracted folder.
     Link,
 }
 
@@ -80,6 +131,16 @@ impl PathKind {
     }
 }
 
+/// Where a planned link's target comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum PlannedLink {
+    /// A target the archive's headers record, already checked.
+    Target(String),
+    /// A ZIP's or a 7z's link, whose data is its target: read and
+    /// checked while unpacking.
+    InData,
+}
+
 /// One member that passed every check, with its path split into segments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PlannedMember {
@@ -89,70 +150,161 @@ pub(super) struct PlannedMember {
     pub(super) segments: Vec<String>,
     /// A folder entry, a file or a link.
     pub(super) kind: PathKind,
-    /// A link's checked, relative target.
-    pub(super) link_target: Option<String>,
+    /// Where a link's target comes from.
+    pub(super) link_target: Option<PlannedLink>,
 }
 
-/// An archive that may be extracted: its members in archive order and its
-/// summary.
+/// An archive that may be extracted: its members in archive order, its
+/// summary, and the members left out with their indexes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ExtractionPlan {
     pub(super) members: Vec<PlannedMember>,
     pub(super) summary: ExtractionSummary,
+    pub(super) left_out: Vec<(usize, LeftOutMember)>,
 }
 
-/// Checks every member of an archive and summarises it (`plan`).
-/// `links` holds the targets of a TAR's symbolic links by member index;
-/// any other link or special file is refused.
+/// What becomes of one member that passed the checks.
+enum Disposition {
+    /// It is extracted; a link with its target's source.
+    Extracted(Option<PlannedLink>),
+    /// It is left out, for this reason.
+    LeftOut(LeftOutMemberReason),
+}
+
+/// Checks every member of `archive` and summarises it (`plan`). Links
+/// that cannot be extracted and special files are left out, and so is
+/// every link when `into_existing` says the archive is extracted into a
+/// folder that already exists.
 ///
 /// # Errors
 ///
 /// The first refusal of the rules in the module documentation, or
 /// [`ArchiveError::Cancelled`].
 pub(super) fn plan(
-    members: &[ZipMember],
-    links: Option<&HashMap<usize, String>>,
+    archive: &OpenedArchive,
+    into_existing: bool,
     limits: &ExtractionLimits,
     cancel: &Cancellation,
 ) -> Result<ExtractionPlan, ArchiveError> {
+    let members = archive.members();
     if members.len() > limits.max_entries {
         return Err(ArchiveError::TooManyEntries);
     }
     let mut paths = ArchivePaths::default();
     let mut planned = Vec::with_capacity(members.len());
+    let mut left_out = Vec::new();
     let mut summary = ExtractionSummary {
         entry_count: members.len(),
         ..ExtractionSummary::default()
     };
+    // ARC-017: every member counts towards the total, left out or not.
+    let mut declared_bytes = 0u64;
     for (index, member) in members.iter().enumerate() {
         cancel.check()?;
-        let link_target = links.and_then(|links| links.get(&index));
-        let (segments, kind) = match link_target {
-            Some(target) => (link_segments(member, target, limits)?, PathKind::Link),
-            None => (member_segments(member, limits)?, PathKind::of(member)),
-        };
+        let (segments, kind, disposition) =
+            member_plan(member, archive.link_of(index), into_existing, limits)?;
+        declared_bytes = declared_bytes.saturating_add(member.size);
+        if declared_bytes > limits.max_total_bytes {
+            return Err(ArchiveError::ArchiveTooLarge);
+        }
         paths.add(&segments, kind)?;
         if paths.count() > limits.max_paths {
             return Err(ArchiveError::TooManyPaths);
         }
-        if kind != PathKind::Folder {
-            count_file(&mut summary, member.size, limits)?;
+        match disposition {
+            Disposition::Extracted(link_target) => {
+                if kind != PathKind::Folder {
+                    count_file(&mut summary, member.size, limits)?;
+                }
+                if kind == PathKind::Link {
+                    summary.link_count += 1;
+                }
+                planned.push(PlannedMember {
+                    index,
+                    segments,
+                    kind,
+                    link_target,
+                });
+            }
+            Disposition::LeftOut(reason) => {
+                let name = member.name.trim_end_matches('/').to_owned();
+                left_out.push((index, LeftOutMember { name, reason }));
+                // The folders it is in are still made, as the archive
+                // records them.
+                if let Some((_, folders)) = segments.split_last().filter(|(_, folders)| !folders.is_empty()) {
+                    planned.push(PlannedMember {
+                        index,
+                        segments: folders.to_vec(),
+                        kind: PathKind::Folder,
+                        link_target: None,
+                    });
+                }
+            }
         }
-        if kind == PathKind::Link {
-            summary.link_count += 1;
-        }
-        planned.push(PlannedMember {
-            index,
-            segments,
-            kind,
-            link_target: link_target.cloned(),
-        });
     }
     summary.folder_count = paths.folder_count();
+    summary.left_out = left_out.len();
     Ok(ExtractionPlan {
         members: planned,
         summary,
+        left_out,
     })
+}
+
+/// The checked path of `member`, what kind of path it takes, and whether
+/// it is extracted or left out. `link` says whether it is a link and
+/// where its target is.
+///
+/// # Errors
+///
+/// The refusal of the first rule `member` breaks.
+fn member_plan(
+    member: &ZipMember,
+    link: MemberLink<'_>,
+    into_existing: bool,
+    limits: &ExtractionLimits,
+) -> Result<(Vec<String>, PathKind, Disposition), ArchiveError> {
+    let file_type = member.file_type();
+    let is_link = link != MemberLink::None || file_type == MemberFileType::Symlink;
+    if is_link {
+        let segments = link_segments(member, limits)?;
+        // A link named like a folder (`link/`, a Windows folder link in a
+        // 7z) is no folder to create and no name a link could take.
+        let disposition = if member.name.ends_with('/') {
+            Disposition::LeftOut(LeftOutMemberReason::UnreadableLink)
+        } else if into_existing {
+            Disposition::LeftOut(LeftOutMemberReason::LinkIntoExistingFolder)
+        } else {
+            match link {
+                MemberLink::Target(target) if check_link_target(&segments, target) => {
+                    Disposition::Extracted(Some(PlannedLink::Target(target.to_owned())))
+                }
+                MemberLink::Target(_) => Disposition::LeftOut(LeftOutMemberReason::UnsafeLink),
+                MemberLink::TargetInData if is_readable_link(member) => {
+                    Disposition::Extracted(Some(PlannedLink::InData))
+                }
+                MemberLink::TargetInData | MemberLink::None => {
+                    Disposition::LeftOut(LeftOutMemberReason::UnreadableLink)
+                }
+            }
+        };
+        return Ok((segments, PathKind::Link, disposition));
+    }
+    if file_type == MemberFileType::Special {
+        let segments = checked_segments(member, limits)?;
+        check_limits(member, limits)?;
+        let disposition = Disposition::LeftOut(LeftOutMemberReason::SpecialFile);
+        return Ok((segments, PathKind::File, disposition));
+    }
+    let segments = member_segments(member, limits)?;
+    Ok((segments, PathKind::of(member), Disposition::Extracted(None)))
+}
+
+/// ARC-016: true for a ZIP's or a 7z's link whose data may be read as its
+/// target: not encrypted, compressed with a method the reader has, and
+/// no longer than [`MAX_LINK_TARGET_BYTES`].
+pub(in crate::archive) fn is_readable_link(member: &ZipMember) -> bool {
+    !member.is_encrypted() && member.method_refusal().is_none() && member.size <= MAX_LINK_TARGET_BYTES
 }
 
 /// Checks the members at or below one of `selected` (path segments, as
@@ -208,6 +360,7 @@ pub(super) fn plan_selected(
     Ok(ExtractionPlan {
         members: planned,
         summary,
+        left_out: Vec::new(),
     })
 }
 
@@ -245,6 +398,15 @@ pub(super) fn member_segments(
     member: &ZipMember,
     limits: &ExtractionLimits,
 ) -> Result<Vec<String>, ArchiveError> {
+    let segments = checked_segments(member, limits)?;
+    check_type(member)?;
+    check_size(member, limits)?;
+    Ok(segments)
+}
+
+/// The path segments of `member`, after checking its name and each
+/// segment (ARC-014) and its depth (ARC-017).
+fn checked_segments(member: &ZipMember, limits: &ExtractionLimits) -> Result<Vec<String>, ArchiveError> {
     check_name(member)?;
     let segments: Vec<String> = member
         .name
@@ -259,59 +421,43 @@ pub(super) fn member_segments(
     for segment in &segments {
         check_segment(segment)?;
     }
-    check_type(member)?;
-    check_size(member, limits)?;
     Ok(segments)
 }
 
-/// The path segments of the TAR symbolic link `member` to `target`,
-/// after checking its name as [`member_segments`] does and its target
-/// with [`check_link_target`]. Its type is not refused: it is a link.
+/// The path segments of the symbolic link `member`, after checking its
+/// name as [`member_segments`] does, and its sizes against the limits.
+/// Its type is not refused: it is a link. A link named like a folder
+/// (`link/`) takes the path without the slash, a leaf as any link is.
+/// Its target is checked by the caller.
 ///
 /// # Errors
 ///
 /// The refusal of the first rule `member` breaks.
-fn link_segments(
-    member: &ZipMember,
-    target: &str,
-    limits: &ExtractionLimits,
-) -> Result<Vec<String>, ArchiveError> {
-    check_name(member)?;
-    let segments: Vec<String> = member.name.split('/').map(str::to_owned).collect();
-    if segments.len() > limits.max_depth {
-        return Err(ArchiveError::NestingTooDeep);
-    }
-    for segment in &segments {
-        check_segment(segment)?;
-    }
-    check_link_target(&member.name, &segments, target)?;
-    check_size(member, limits)?;
+fn link_segments(member: &ZipMember, limits: &ExtractionLimits) -> Result<Vec<String>, ArchiveError> {
+    let segments = checked_segments(member, limits)?;
+    check_limits(member, limits)?;
     Ok(segments)
 }
 
 /// ARC-016: a link at path `segments` may point to `target` only when the
 /// target stays inside the extracted folder however the links in it
-/// resolve. It must be relative plain text; `.` is skipped; `..` may only come first and
-/// may climb no higher than the extracted folder, through the real
-/// folders that hold the link; then come plain names only, so no `..`
-/// follows a name that could itself be a link. Each link therefore leads
-/// to a place inside the folder, and so does any path through it.
-///
-/// # Errors
-///
-/// [`ArchiveError::UnsafeLink`] naming the link otherwise.
-pub(in crate::archive) fn check_link_target(
-    name: &str,
-    segments: &[String],
-    target: &str,
-) -> Result<(), ArchiveError> {
-    let refuse = || ArchiveError::UnsafeLink(name.trim_end_matches('/').to_owned());
+/// resolve. It must be relative plain text; `.` is skipped; `..` may
+/// only come first and may climb no higher than the extracted folder,
+/// through the real folders that hold the link; then come plain names
+/// only, so no `..` follows a name that could itself be a link. Each link
+/// therefore leads to a place inside the folder, and so does any path
+/// through it. Every name must also be one a member could have
+/// ([`check_segment`]: no `...`, trailing space or dot, colon or device
+/// name), and no character may be hidden or reorder the text
+/// ([`is_hidden_character`]), so a share or Windows reads the target as
+/// it is written.
+pub(in crate::archive) fn check_link_target(segments: &[String], target: &str) -> bool {
     let is_plain_text = !target.is_empty()
         && target.chars().count() <= MAX_NAME_CHARS
         && !target.contains('\\')
-        && !target.chars().any(char::is_control);
+        && !target.chars().any(is_hidden_character);
     if !is_plain_text || target.starts_with('/') {
-        return Err(refuse());
+        return false;
     }
     let parent_depth = segments.len().saturating_sub(1);
     let mut climbs = 0usize;
@@ -322,14 +468,12 @@ pub(in crate::archive) fn check_link_target(
             // the rest of the target.
             "." => {}
             ".." if !has_descended => climbs += 1,
-            "" | ".." => return Err(refuse()),
+            "" | ".." => return false,
+            name if check_segment(name).is_err() => return false,
             _ => has_descended = true,
         }
     }
-    if climbs > parent_depth {
-        return Err(refuse());
-    }
-    Ok(())
+    climbs <= parent_depth
 }
 
 /// ARC-014: the member name as a whole.
@@ -369,15 +513,15 @@ fn check_segment(segment: &str) -> Result<(), ArchiveError> {
 /// ARC-016: only plain files and folders, unencrypted or encrypted with
 /// the traditional method the reader decrypts, with a compression method
 /// the reader supports. The password itself is asked when the extraction
-/// starts.
+/// starts. Links and special files are left out before this is asked.
 fn check_type(member: &ZipMember) -> Result<(), ArchiveError> {
     let is_link_or_special = match member.file_type() {
         MemberFileType::Unrecorded | MemberFileType::Regular => false,
         MemberFileType::Directory => !member.is_directory(),
-        MemberFileType::LinkOrSpecial => true,
+        MemberFileType::Symlink | MemberFileType::Special | MemberFileType::Unknown => true,
     };
     if is_link_or_special {
-        return Err(ArchiveError::LinkOrSpecialFile);
+        return Err(ArchiveError::UnsupportedItemType);
     }
     if let Some(refusal) = member.encryption_refusal().or_else(|| member.method_refusal()) {
         return Err(refusal);
@@ -391,6 +535,12 @@ fn check_size(member: &ZipMember, limits: &ExtractionLimits) -> Result<(), Archi
     if member.is_directory() && member.size != 0 {
         return Err(ArchiveError::InconsistentSizes);
     }
+    check_limits(member, limits)
+}
+
+/// ARC-017: any member, extracted or left out, is within the per-member
+/// size and compression ratio limits.
+fn check_limits(member: &ZipMember, limits: &ExtractionLimits) -> Result<(), ArchiveError> {
     let ratio_limit = member.compressed_size.max(1).saturating_mul(limits.max_ratio);
     if member.size > limits.max_member_bytes || member.size > ratio_limit {
         return Err(ArchiveError::MemberTooLarge);

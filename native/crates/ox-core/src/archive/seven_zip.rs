@@ -144,6 +144,22 @@ impl SevenZipArchive {
             .map(|time| time / NT_TICKS_PER_SECOND)
     }
 
+    /// True when the member at `index` is a symbolic link as p7zip and
+    /// 7-Zip store one with its Unix mode, whose data is its target
+    /// (ARC-016). A Windows link or other reparse point holds binary
+    /// reparse data instead, and is left out.
+    pub(crate) fn stores_link_target(&self, index: usize) -> bool {
+        let Some(file) = self
+            .member_files
+            .get(index)
+            .map(|&file| &self.parsed.headers.files[file])
+        else {
+            return false;
+        };
+        let attributes = file.attributes.unwrap_or(0);
+        attributes & UNIX_EXTENSION != 0 && (attributes >> 16) & 0o170_000 == SYMBOLIC_LINK & 0o170_000
+    }
+
     /// Starts reading the data of the member at `index`, decoding its
     /// block from where the last member read left it, or from its start.
     ///

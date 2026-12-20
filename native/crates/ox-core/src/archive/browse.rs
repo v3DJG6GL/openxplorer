@@ -11,12 +11,12 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::extract::check_link_target;
+use super::extract::{check_link_target, is_readable_link};
 use super::member_names::{is_previewable, is_safe_member};
 use super::preview::MAX_PREVIEW_BYTES;
-use super::source::{open_archive, ArchiveOpener};
+use super::source::{open_archive, ArchiveOpener, MemberLink};
 use super::worker::on_worker;
-use super::zip::{CompressionMethod, Encryption, MemberFileType, ZipMember};
+use super::zip::{CompressionMethod, Encryption, ZipMember};
 use super::{ArchiveError, ArchivePassword};
 use crate::transfer::Cancellation;
 
@@ -131,11 +131,9 @@ impl ArchiveBrowser {
         let prefix = folder_prefix(prefix)?;
         let archive = open_archive(&self.opener, uri, cancel)?;
         let mut rows = ListingRows::new(prefix);
-        let link_targets = archive.link_targets();
         for (index, member) in archive.members().iter().enumerate() {
             cancel.check()?;
-            let link_target = link_targets.and_then(|targets| targets.get(&index));
-            rows.add(member, link_target.map(String::as_str));
+            rows.add(member, archive.link_of(index));
             if rows.is_full() {
                 break;
             }
@@ -225,18 +223,20 @@ fn folder_prefix(prefix: &str) -> Result<String, ArchiveError> {
 /// ARC-004: true for a member the browser may show: a safe name the
 /// archive records unaltered, and a regular file, a folder or no type.
 pub(crate) fn is_listable(member: &ZipMember) -> bool {
-    is_safe_member(&member.name)
-        && member.has_unaltered_name()
-        && member.file_type() != MemberFileType::LinkOrSpecial
+    is_safe_member(&member.name) && member.has_unaltered_name() && !member.file_type().is_link_or_special()
 }
 
-/// ARC-004, ARC-016: true for a TAR's symbolic link to `target` that the
-/// browser shows, as extracting keeps it: a safe name the archive
-/// records unaltered, and a relative target that stays inside the
-/// archive (the rule of [`check_link_target`]). A link named with a
-/// folder's ending (`link/`) is hidden, as extracting refuses its empty
-/// last segment. Every other link, and every special file, stays hidden.
-fn is_listable_link(member: &ZipMember, target: &str) -> bool {
+/// ARC-004, ARC-016: true for a symbolic link the browser shows, as
+/// extracting keeps it: a safe name the archive records unaltered, and
+/// a target extracting accepts. A target the headers record (a TAR's,
+/// an ISO's) must be relative and stay inside the archive (the rule of
+/// [`check_link_target`]). A ZIP's or a 7z's target is the link's data,
+/// which listing does not read, so such a link shows when its target
+/// could be read ([`is_readable_link`]); extracting checks the target
+/// and names the link if it leaves it out. A link named with a folder's
+/// ending (`link/`) is hidden, as extracting refuses its empty last
+/// segment. Every other link, and every special file, stays hidden.
+fn is_listable_link(member: &ZipMember, link: MemberLink<'_>) -> bool {
     if !is_safe_member(&member.name) || !member.has_unaltered_name() {
         return false;
     }
@@ -245,7 +245,11 @@ fn is_listable_link(member: &ZipMember, target: &str) -> bool {
     if segments.iter().any(String::is_empty) {
         return false;
     }
-    check_link_target(&member.name, &segments, target).is_ok()
+    match link {
+        MemberLink::Target(target) => check_link_target(&segments, target),
+        MemberLink::TargetInData => is_readable_link(member),
+        MemberLink::None => false,
+    }
 }
 
 /// The rows of one folder, collected member by member.
@@ -270,12 +274,15 @@ impl ListingRows {
     }
 
     /// Adds the row `member` shows in this folder, if any: itself, or the
-    /// folder of this folder's that it is inside. `link_target` is where a
-    /// TAR's symbolic link points.
-    fn add(&mut self, member: &ZipMember, link_target: Option<&str>) {
-        let is_link = link_target.is_some();
-        let is_shown =
-            link_target.map_or_else(|| is_listable(member), |target| is_listable_link(member, target));
+    /// folder of this folder's that it is inside. `link` says whether it
+    /// is a symbolic link and where its target is.
+    fn add(&mut self, member: &ZipMember, link: MemberLink<'_>) {
+        let is_link = link != MemberLink::None;
+        let is_shown = if is_link {
+            is_listable_link(member, link)
+        } else {
+            is_listable(member)
+        };
         if !is_shown {
             self.hidden_unsafe_count += 1;
             return;

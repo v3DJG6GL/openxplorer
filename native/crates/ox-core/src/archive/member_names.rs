@@ -21,6 +21,59 @@ const PREVIEWABLE_EXTENSIONS: [&str; 30] = [
 /// The folder name suggested when nothing is left of the archive's name.
 const FALLBACK_FOLDER_NAME: &str = "Extracted files";
 
+/// The most characters of a member name a message shows; a longer one
+/// keeps its start and end around an ellipsis.
+const MAX_SHOWN_NAME_CHARS: usize = 80;
+
+/// True for a character that is invisible or changes how the text around
+/// it reads: a control (`Cc`, such as U+0085), a format character (`Cf`,
+/// such as the bidirectional overrides U+202E and U+2066 or a zero-width
+/// space) or a line or paragraph separator (U+2028, U+2029). The
+/// zero-width non-joiner and joiner (U+200C, U+200D) are not: they belong
+/// in ordinary Persian and Indic names and in emoji sequences.
+pub fn is_hidden_character(character: char) -> bool {
+    use glib::Unichar;
+    const ZERO_WIDTH_NON_JOINER: char = '\u{200c}';
+    const ZERO_WIDTH_JOINER: char = '\u{200d}';
+    if matches!(character, ZERO_WIDTH_NON_JOINER | ZERO_WIDTH_JOINER) {
+        return false;
+    }
+    matches!(
+        character.unicode_type(),
+        glib::UnicodeType::Control
+            | glib::UnicodeType::Format
+            | glib::UnicodeType::LineSeparator
+            | glib::UnicodeType::ParagraphSeparator
+    )
+}
+
+/// A member name as a message may show it (ARC-016): every hidden
+/// character ([`is_hidden_character`]) as U+FFFD, so a name can neither
+/// break the message's lines nor reorder its text, and a name longer than
+/// 80 characters shortened in the middle, so a list of names fits on the
+/// screen.
+pub fn shown_member_name(name: &str) -> String {
+    let characters: Vec<char> = name
+        .chars()
+        .map(|character| {
+            if is_hidden_character(character) {
+                char::REPLACEMENT_CHARACTER
+            } else {
+                character
+            }
+        })
+        .collect();
+    if characters.len() <= MAX_SHOWN_NAME_CHARS {
+        return characters.into_iter().collect();
+    }
+    let kept = MAX_SHOWN_NAME_CHARS - 1;
+    let head = kept.div_ceil(2);
+    let tail = kept - head;
+    let start = characters[..head].iter();
+    let end = characters[characters.len() - tail..].iter();
+    start.chain(std::iter::once(&'…')).chain(end).collect()
+}
+
 /// ARC-004: true for a member path the browser may show and open.
 ///
 /// Refused are empty and overlong names, control characters, backslashes,
@@ -173,6 +226,28 @@ fn strip_zip_extension(archive_name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// parity: ARC-016
+    #[test]
+    fn shown_names_hide_controls_and_bidi_and_shorten_in_the_middle() {
+        assert_eq!(shown_member_name("icons/editor.svg"), "icons/editor.svg");
+        assert_eq!(
+            shown_member_name("a\u{85}b\u{2028}c\u{2029}d\u{202e}gpj.exe\u{2066}\u{200b}"),
+            "a\u{fffd}b\u{fffd}c\u{fffd}d\u{fffd}gpj.exe\u{fffd}\u{fffd}"
+        );
+        assert!(!is_hidden_character('é') && !is_hidden_character(' '));
+        // A Persian name with a non-joiner and an emoji family joined by
+        // joiners are shown as written.
+        let persian = "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}.txt";
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}.png";
+        assert_eq!(shown_member_name(persian), persian);
+        assert_eq!(shown_member_name(family), family);
+
+        let long = format!("{}{}", "a".repeat(60), "b".repeat(60));
+        let shown = shown_member_name(&long);
+        assert_eq!(shown.chars().count(), 80);
+        assert_eq!(shown, format!("{}…{}", "a".repeat(40), "b".repeat(39)));
+    }
 
     /// Ported from `v2.0.0:desktop/tests/test_v05.py::ZipTests::test_absolute_rejected`,
     /// `test_windows_path_rejected` and `test_backslash_rejected`.

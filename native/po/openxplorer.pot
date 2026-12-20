@@ -438,7 +438,7 @@ msgstr ""
 msgid "a name that is not valid text"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/compress.rs
+#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/archive_view/extraction.rs
 msgid "a special file, which holds no data"
 msgstr ""
 
@@ -448,7 +448,7 @@ msgid "{error}\n\nNo existing file was replaced."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/archive_view/compress.rs
+#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/archive_view/extraction.rs
 msgid "{name} ({reason})"
 msgstr ""
 
@@ -458,7 +458,7 @@ msgid "{name} was created without these items:\n\n{items}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/window/organizer_dialog.rs
+#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/archive_view/extraction.rs crates/ox-app/src/window/organizer_dialog.rs
 msgid "…and {count} more."
 msgstr ""
 
@@ -535,6 +535,13 @@ msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extract_dialog.rs
+msgid "{count} item left out"
+msgid_plural "{count} items left out"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extract_dialog.rs
 msgid "{files} · {folders} · {bytes} unpacked"
 msgstr ""
 
@@ -549,9 +556,34 @@ msgstr[1] ""
 msgid "Extraction stopped"
 msgstr ""
 
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "Some items were not extracted"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "a link this location cannot store"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "a link to a place outside the extracted folder"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "a link whose target cannot be read"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "a link, which is only extracted into a new folder"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "{error}\n\nThe archive is unchanged. Existing files were not overwritten."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "{name} was extracted without these items:\n\n{items}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -11200,11 +11232,11 @@ msgid "The archive contains a reserved device filename. Use an archive manager t
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
-msgid "The archive contains a symbolic link or special file. Nothing was extracted. Use an archive manager."
+msgid "The archive contains an invalid or overlong member name."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
-msgid "The archive contains an invalid or overlong member name."
+msgid "The archive contains an item that is neither a file, a folder nor a link. Nothing was extracted. Use an archive manager."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
@@ -11368,16 +11400,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/archive/error.rs
 msgid "{cause}\nThe incomplete archive remains at {staging_uri}. Inspect it before removing it. {cleanup}"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/archive/error.rs
-msgid "“{name}” is a link to a place outside the extracted folder. Nothing was extracted."
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/archive/error.rs
-msgid "“{name}” is a link, and links are only extracted into a new folder. Nothing was extracted."
 msgstr ""
 
 #: crates/ox-core/src/archive/extract.rs

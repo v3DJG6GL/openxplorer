@@ -36,6 +36,11 @@ const MAX_NAME_BYTES: usize = 32 * 1024 * 1024;
 const REGULAR_FILE: u32 = 0o100_000;
 const DIRECTORY: u32 = 0o040_000;
 const SYMBOLIC_LINK: u32 = 0o120_000;
+/// The type bits a device or FIFO is recorded with: a FIFO's.
+const SPECIAL_FILE: u32 = 0o010_000;
+/// The type bits of a member of a type the reader does not take: all of
+/// them, which no file type has, so extracting refuses it.
+const UNKNOWN_TYPE: u32 = 0o170_000;
 
 /// How the TAR stream is compressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -373,7 +378,22 @@ impl TarArchive {
                     self.skip(metadata_blocks)?;
                     continue;
                 }
-                HeaderKind::File | HeaderKind::Folder | HeaderKind::SymbolicLink | HeaderKind::Special => {}
+                // A volume label names the archive, not a member; the
+                // long name or pax records before it are its own.
+                HeaderKind::VolumeLabel => {
+                    long_name = None;
+                    long_link = None;
+                    pax_size = None;
+                    pax_owner = None;
+                    self.skip(metadata_blocks)?;
+                    continue;
+                }
+                HeaderKind::File
+                | HeaderKind::Folder
+                | HeaderKind::SymbolicLink
+                | HeaderKind::HardLink
+                | HeaderKind::Special
+                | HeaderKind::Unsupported => {}
             }
             let size = pax_size.take().unwrap_or(header.size);
             let owner = match pax_owner.take() {
@@ -519,7 +539,10 @@ fn member(name: &str, kind: HeaderKind, mode: u32, size: u64, modified: u64) -> 
             (folder, DIRECTORY, 0)
         }
         HeaderKind::File => (name.to_owned(), REGULAR_FILE, size),
-        _ => (name.to_owned(), SYMBOLIC_LINK, 0),
+        // A hard link is a link without a target to keep: left out.
+        HeaderKind::SymbolicLink | HeaderKind::HardLink => (name.to_owned(), SYMBOLIC_LINK, 0),
+        HeaderKind::Special => (name.to_owned(), SPECIAL_FILE, 0),
+        _ => (name.to_owned(), UNKNOWN_TYPE, 0),
     };
     Some(ZipMember {
         original_name: name.clone(),
@@ -636,7 +659,7 @@ pub(super) mod tests {
         assert!(archive.members()[0].is_directory());
         assert_eq!(
             archive.members()[2].file_type(),
-            super::super::zip::MemberFileType::LinkOrSpecial
+            super::super::zip::MemberFileType::Symlink
         );
         assert_eq!(read_all(&mut archive, 3), b"notes");
         assert_eq!(read_all(&mut archive, 1), b"the plan", "going back starts again");

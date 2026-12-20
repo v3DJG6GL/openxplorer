@@ -18,7 +18,7 @@ use super::member_names::{has_iso_name, has_rar_name, has_seven_zip_name, has_ta
 use super::rar::{RarArchive, RarMemberReader, SIGNATURE as RAR_SIGNATURE};
 use super::seven_zip::{SevenZipArchive, SevenZipMemberReader, SIGNATURE as SEVEN_ZIP_SIGNATURE};
 use super::tar::{TarArchive, TarCompression, TarMemberReader};
-use super::zip::{MemberReader, ZipArchive, ZipMember};
+use super::zip::{MemberFileType, MemberReader, ZipArchive, ZipMember};
 use super::{ArchiveError, ArchivePassword};
 use crate::location::normalise;
 use crate::network::local_path;
@@ -110,15 +110,38 @@ impl OpenedArchive {
         }
     }
 
-    /// The targets of the members that are symbolic links, by index: a
-    /// TAR's, a RAR's or an ISO's, which may be extracted (ARC-016);
-    /// `None` for a ZIP or a 7z, whose links are all refused.
+    /// The targets of the members that are symbolic links, by index, as
+    /// the headers of a TAR, a RAR or an ISO record them; `None` for a
+    /// ZIP or a 7z, which store a link's target as its data (see
+    /// [`Self::link_of`]).
     pub(super) fn link_targets(&self) -> Option<&std::collections::HashMap<usize, String>> {
         match self {
             Self::Zip(_) | Self::SevenZip(_) => None,
             Self::Tar(archive) => Some(archive.link_targets()),
             Self::Rar(archive) => archive.link_targets(),
             Self::Iso(archive) => Some(archive.link_targets()),
+        }
+    }
+
+    /// Whether the member at `index` is a symbolic link whose target can
+    /// be known, and where that target is (ARC-016). Nothing is read: a
+    /// ZIP's or a 7z's target is its data, read only when it is extracted.
+    pub(super) fn link_of(&self, index: usize) -> MemberLink<'_> {
+        match self {
+            Self::Zip(archive) => {
+                let is_link = archive.members()[index].file_type() == MemberFileType::Symlink;
+                if is_link {
+                    MemberLink::TargetInData
+                } else {
+                    MemberLink::None
+                }
+            }
+            Self::SevenZip(archive) if archive.stores_link_target(index) => MemberLink::TargetInData,
+            Self::SevenZip(_) => MemberLink::None,
+            _ => match self.link_targets().and_then(|targets| targets.get(&index)) {
+                Some(target) => MemberLink::Target(target),
+                None => MemberLink::None,
+            },
         }
     }
 
@@ -142,6 +165,21 @@ impl OpenedArchive {
             Self::Iso(archive) => MemberData::Iso(archive.open_member(index)?),
         })
     }
+}
+
+/// Where the target of a member that is a symbolic link is (ARC-016).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MemberLink<'a> {
+    /// No link with a target the archive keeps: a file, a folder, a
+    /// special file, or a link whose target is lost (a hard link, a
+    /// Windows link in a 7z, a RAR's link as `lsar` lists it).
+    None,
+    /// A link whose target the archive's headers record: a TAR's, a
+    /// RAR's or an ISO's.
+    Target(&'a str),
+    /// A link whose target is its data, as a ZIP and a 7z store one:
+    /// read only when it is extracted, so listing never reads members.
+    TargetInData,
 }
 
 /// The data of one member being read.

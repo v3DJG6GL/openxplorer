@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The checks every member passes before an extraction writes anything:
-//! unsafe paths, ambiguous names, links and special files, encryption,
-//! compression methods and the limits against ZIP bombs. Ports those cases
+//! unsafe paths, ambiguous names, links and special files (left out and
+//! named rather than refused), encryption, compression methods and the
+//! limits against ZIP bombs. Ports those cases
 //! of `ZipExtractTests` in `v2.0.0:desktop/tests/test_zip_extract.py`; the
 //! archives that `test_encrypted_flag`, `test_nul_truncation` and
 //! `test_unsupported_compression` changed in memory are written with the
@@ -9,7 +10,7 @@
 
 mod archive_support;
 
-use ox_core::archive::{ArchiveError, ExtractionLimits};
+use ox_core::archive::{ArchiveError, ExtractionLimits, LeftOutMember, LeftOutMemberReason};
 
 use archive_support::{file_type, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
 
@@ -214,26 +215,48 @@ fn a_path_used_as_file_and_folder_is_refused_in_either_order() {
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_zip_extract.py::ZipExtractTests::test_archive_symlink`.
+/// Differs (2026-12-20): the link no longer refuses the archive. Its
+/// target leads out of the extracted folder, so it is left out and named,
+/// and everything else is extracted (`archive_zip_links.rs` covers the
+/// links that are kept).
 ///
 /// parity: ARC-014, ARC-016
 #[test]
-fn a_symbolic_link_member_is_refused() {
+fn a_symbolic_link_leading_out_is_left_out_and_named() {
     let fixture = ExtractionFixture::new();
     let link = TestMember::with_unix_mode("link", file_type::SYMLINK | 0o777, b"../../outside");
-    fixture.write_zip(&[link]);
+    fixture.write_zip(&[TestMember::file("kept.txt", b"kept"), link]);
 
-    let error = refusal(&fixture);
+    let extracted = fixture.extract("Unpacked").expect("the rest extracts");
 
-    assert_eq!(error, ArchiveError::LinkOrSpecialFile);
-    assert!(error.to_string().contains("symbolic link"));
+    let root = fixture.destination.join("Unpacked");
+    assert_eq!(std::fs::read(root.join("kept.txt")).expect("extracted"), b"kept");
+    assert!(std::fs::symlink_metadata(root.join("link")).is_err(), "no link");
+    assert_eq!(
+        extracted.left_out,
+        [LeftOutMember {
+            name: "link".to_owned(),
+            reason: LeftOutMemberReason::UnsafeLink,
+        }]
+    );
+    assert_eq!(
+        (
+            extracted.summary.file_count,
+            extracted.summary.left_out,
+            extracted.summary.link_count
+        ),
+        (1, 1, 0)
+    );
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_zip_extract.py::ZipExtractTests::test_special_files`.
+/// Differs (2026-12-20): FIFOs, devices and sockets are never created,
+/// but they no longer refuse the archive: they are left out and named,
+/// and the folder they are in is still made.
 ///
 /// parity: ARC-016
 #[test]
-fn fifos_devices_and_sockets_are_refused() {
-    let fixture = ExtractionFixture::new();
+fn fifos_devices_and_sockets_are_left_out_and_named() {
     let special_types = [
         file_type::FIFO,
         file_type::CHARACTER_DEVICE,
@@ -241,13 +264,45 @@ fn fifos_devices_and_sockets_are_refused() {
         file_type::SOCKET,
     ];
     for special_type in special_types {
-        fixture.write_zip(&[TestMember::with_unix_mode("special", special_type | 0o600, b"")]);
+        let fixture = ExtractionFixture::new();
+        fixture.write_zip(&[
+            TestMember::file("readme.txt", b"read me"),
+            TestMember::with_unix_mode("tools/special", special_type | 0o600, b""),
+        ]);
 
-        let error = refusal(&fixture);
+        let extracted = fixture.extract("Unpacked").expect("the rest extracts");
 
-        assert_eq!(error, ArchiveError::LinkOrSpecialFile, "{special_type:o}");
-        assert!(error.to_string().contains("special file"));
+        let root = fixture.destination.join("Unpacked");
+        assert!(root.join("readme.txt").is_file(), "{special_type:o}");
+        assert!(root.join("tools").is_dir(), "{special_type:o}");
+        assert!(
+            std::fs::symlink_metadata(root.join("tools/special")).is_err(),
+            "{special_type:o}"
+        );
+        assert_eq!(
+            extracted.left_out,
+            [LeftOutMember {
+                name: "tools/special".to_owned(),
+                reason: LeftOutMemberReason::SpecialFile,
+            }],
+            "{special_type:o}"
+        );
     }
+}
+
+/// A special file is still a path of the archive: a member below it
+/// refuses the archive as before.
+///
+/// parity: ARC-015, ARC-016
+#[test]
+fn a_member_below_a_special_file_still_refuses_the_archive() {
+    let fixture = ExtractionFixture::new();
+    fixture.write_zip(&[
+        TestMember::with_unix_mode("pipe", file_type::FIFO | 0o600, b""),
+        TestMember::file("pipe/evil.txt", b"x"),
+    ]);
+
+    assert_eq!(refusal(&fixture), ArchiveError::AmbiguousPaths);
 }
 
 /// A file entry with a folder's mode is refused like a special file, as
@@ -263,7 +318,7 @@ fn a_file_entry_with_a_folder_mode_is_refused() {
         b"",
     )]);
 
-    assert_eq!(refusal(&fixture), ArchiveError::LinkOrSpecialFile);
+    assert_eq!(refusal(&fixture), ArchiveError::UnsupportedItemType);
 }
 
 /// Ported from `v2.0.0:desktop/tests/test_zip_extract.py::ZipExtractTests::test_encrypted_flag`.

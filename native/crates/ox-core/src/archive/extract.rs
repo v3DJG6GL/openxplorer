@@ -9,7 +9,9 @@
 //! - ARC-012: the output is always a new folder in a real destination
 //!   folder; an existing name, even a file or a dangling link, stops it.
 //! - ARC-014 to ARC-017: every member is checked before anything is
-//!   written (see `plan`).
+//!   written (see `plan`). Links that cannot be extracted safely and
+//!   special files are left out and named
+//!   ([`ExtractedFolder::left_out`]) instead of refusing the archive.
 //! - ARC-020: the write guard is asked about the destination folder, the
 //!   new folder and every path inside it before anything is written.
 //! - ARC-013: the contents are built in a private staging folder and
@@ -32,7 +34,7 @@ mod lift;
 mod limits;
 mod output;
 mod plan;
-pub(super) use plan::check_link_target;
+pub(super) use plan::{check_link_target, is_readable_link};
 mod staging;
 mod unpack;
 
@@ -44,7 +46,7 @@ use std::sync::Arc;
 pub use lift::{lift_same_named_folder, lift_single_folder, private_extraction_name};
 pub use limits::ExtractionLimits;
 pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
-pub use plan::ExtractionSummary;
+pub use plan::{ExtractionSummary, LeftOutMember, LeftOutMemberReason};
 
 use super::progress::JobProgress;
 use super::source::{open_archive, ArchiveOpener, OpenedArchive};
@@ -86,6 +88,9 @@ pub struct ExtractedFolder {
     pub destination_uri: String,
     /// What was extracted.
     pub summary: ExtractionSummary,
+    /// The links and special files left out (ARC-016), in archive order,
+    /// for the app to name.
+    pub left_out: Vec<LeftOutMember>,
 }
 
 /// Checks and extracts ZIP archives.
@@ -154,9 +159,8 @@ impl ZipExtractor {
     /// for a folder and everything in it, `Docs/a.txt` for a file), at
     /// their paths inside the new folder, for copying items out of a ZIP
     /// (ARC-026). Only those members are checked, with every rule; a
-    /// link, special file or unsafe name inside them, which the archive
-    /// browser hides, is left out and counted in
-    /// [`ExtractionSummary::left_out`].
+    /// link, special file or unsafe name inside them is left out and
+    /// counted in [`ExtractionSummary::left_out`].
     #[must_use]
     pub fn with_selection(mut self, members: &[String]) -> Self {
         let selected = members
@@ -234,7 +238,7 @@ impl ZipExtractor {
     ) -> Result<ExtractionSummary, ArchiveError> {
         let archive = open_archive(&self.opener, archive_uri, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
-        let plan = plan(archive.members(), archive.link_targets(), &self.limits, cancel)?;
+        let plan = plan(&archive, false, &self.limits, cancel)?;
         Ok(plan.summary)
     }
 
@@ -280,18 +284,13 @@ impl ZipExtractor {
         // ARC-026: a copy out of the archive checks only what it copies.
         let plan = match &self.selection {
             Some(selected) => plan_selected(archive.members(), selected, &self.limits, cancel)?,
-            None => plan(archive.members(), archive.link_targets(), &self.limits, cancel)?,
+            // ARC-012, ARC-016: a link is checked against the folder the
+            // archive is unpacked in. Into an existing folder that is a
+            // private folder whose items are then moved in beside what the
+            // folder already holds, through which a link could lead
+            // anywhere, so every link is left out there.
+            None => plan(&archive, self.into_existing, &self.limits, cancel)?,
         };
-        // ARC-012, ARC-016: a link is checked against the folder the
-        // archive is unpacked in. Into an existing folder that is a private
-        // folder whose items are then moved in beside what the folder
-        // already holds, through which a link could lead anywhere, so an
-        // archive with a link is refused there before anything is written.
-        if self.into_existing {
-            if let Some(link) = plan.members.iter().find(|member| member.kind == PathKind::Link) {
-                return Err(ArchiveError::LinkIntoExistingFolder(link.segments.join("/")));
-            }
-        }
         self.check_password(&mut archive, &plan)
             .map_err(|error| error.unless_cancelled(cancel))?;
         self.check_member_destinations(destination.new_folder.as_ref(), &plan, cancel)
@@ -305,11 +304,24 @@ impl ZipExtractor {
         let mut staging = ExtractionStaging::create(destination.folder.as_ref(), output, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         let mut unpacking = Unpacking::new(self, plan.summary, cancel);
-        if let Err(error) = unpacking.run(&mut archive, &plan, &mut staging, destination.new_folder.as_ref())
+        let unpacked = match unpacking.run(&mut archive, &plan, &mut staging, destination.new_folder.as_ref())
         {
-            return Err(staging.discard(error.unless_cancelled(cancel)));
-        }
-        let files = plan.summary.file_count;
+            Ok(unpacked) => unpacked,
+            Err(error) => return Err(staging.discard(error.unless_cancelled(cancel))),
+        };
+        let mut summary = plan.summary;
+        let links_left_out = unpacked.left_out.len();
+        // Named in archive order, whether the plan or unpacking left
+        // them out.
+        let mut left_out = plan.left_out;
+        left_out.extend(unpacked.left_out);
+        left_out.sort_by_key(|(index, _)| *index);
+        let left_out = left_out.into_iter().map(|(_, member)| member).collect();
+        summary.file_count = summary.file_count.saturating_sub(links_left_out);
+        summary.left_out += links_left_out;
+        summary.link_count = unpacked.links;
+        summary.keeps_outer_folder = unpacked.keeps_outer_folder;
+        let files = summary.file_count;
         let finished = JobProgress {
             files_total: unpack::count(files),
             ..JobProgress::default()
@@ -326,7 +338,8 @@ impl ZipExtractor {
             name,
             archive_uri,
             destination_uri,
-            summary: plan.summary,
+            summary,
+            left_out,
         })
     }
 

@@ -8,19 +8,20 @@ mod archive_support;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ox_core::archive::{
     is_supported_archive, suggested_folder_name, ArchiveBrowser, ArchiveEntryKind, ArchiveError,
-    ArchiveOpener, ArchiveStream, ZipExtractor,
+    ArchiveOpener, ArchiveStream, LeftOutMember, LeftOutMemberReason, ZipExtractor,
 };
 use ox_core::transfer::Cancellation;
 
 use archive_support::{
     coded_seven_zip, encoded_header_seven_zip, gio_factory, lzma_seven_zip_bytes, memory_opener,
-    one_file_seven_zip, raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files,
+    one_file_seven_zip, raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files, seven_zip_with_anti_item,
     seven_zip_with_empty_file_between, seven_zip_without_sub_streams, ExtractionFixture, LocalFileOutput,
     SevenEntry, TestCoder, AES, BCJ2, BZIP2, COPY, DEFLATE, LZMA2, PPMD, SEVEN_ZIP_MODIFIED,
 };
@@ -213,28 +214,139 @@ fn unsafe_7z_names_are_hidden_and_refuse_extraction() {
     }
 }
 
-/// A symbolic link stored as p7zip stores it is hidden and refuses the
-/// extraction, as a ZIP's link does.
+/// A symbolic link stored as p7zip stores it, its target as its data, is
+/// extracted as a link when the target stays inside, read as the block
+/// is decoded, solid or not; one leading out is left out and named. The
+/// browser lists both without decoding anything, as their targets are
+/// read only when extracting.
 ///
 /// parity: ARC-004, ARC-016
 #[test]
-fn a_7z_symbolic_link_is_hidden_and_refuses_extraction() {
+fn a_7z_symbolic_link_extracts_when_it_stays_inside() {
     let entries = [
+        SevenEntry::link("alias", "ok.txt"),
         SevenEntry::file("ok.txt", b"ok"),
         SevenEntry::link("escape", "/etc/passwd"),
     ];
-    let bytes = seven_zip_bytes(&entries, false);
+    for solid in [false, true] {
+        let bytes = seven_zip_bytes(&entries, solid);
+        let root = tempfile::tempdir().expect("a folder");
+        let listing = browser_of(bytes.clone(), root.path())
+            .list("file:///fixture/Bundle.7z", "", &Cancellation::new())
+            .expect("lists");
+        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["alias", "escape", "ok.txt"], "solid: {solid}");
+        assert!(!listing.entries[0].can_open, "a link does not open as a copy");
+
+        let fixture = fixture_with(&bytes);
+        let extracted = fixture.extract("Unpacked").expect("it extracts");
+
+        let unpacked = fixture.destination.join("Unpacked");
+        let link = unpacked.join("alias");
+        assert_eq!(
+            fs::read_link(&link).expect("a link"),
+            Path::new("ok.txt"),
+            "solid: {solid}"
+        );
+        assert_eq!(fs::read(&link).expect("it leads to the file"), b"ok");
+        assert!(
+            fs::symlink_metadata(unpacked.join("escape")).is_err(),
+            "solid: {solid}"
+        );
+        assert_eq!(
+            extracted.left_out,
+            [LeftOutMember {
+                name: "escape".to_owned(),
+                reason: LeftOutMemberReason::UnsafeLink,
+            }],
+            "solid: {solid}"
+        );
+        assert_eq!(
+            (extracted.summary.link_count, extracted.summary.file_count),
+            (1, 2)
+        );
+    }
+}
+
+/// An empty folder, at the top or inside another, extracts as a folder,
+/// solid or not.
+///
+/// parity: ARC-022
+#[test]
+fn an_empty_folder_in_a_7z_extracts() {
+    let entries = [
+        SevenEntry::folder("Empty"),
+        SevenEntry::folder("Project"),
+        SevenEntry::folder("Project/Drafts"),
+        SevenEntry::file("Project/plan.txt", b"plan"),
+    ];
+    for solid in [false, true] {
+        let fixture = fixture_with(&seven_zip_bytes(&entries, solid));
+
+        let extracted = fixture.extract("Unpacked").expect("it extracts");
+
+        let unpacked = fixture.destination.join("Unpacked");
+        assert!(unpacked.join("Empty").is_dir(), "solid: {solid}");
+        assert!(unpacked.join("Project/Drafts").is_dir(), "solid: {solid}");
+        assert_eq!(fs::read_dir(unpacked.join("Empty")).expect("listed").count(), 0);
+        assert_eq!(
+            (extracted.summary.folder_count, extracted.summary.file_count),
+            (3, 1),
+            "solid: {solid}"
+        );
+    }
+}
+
+/// An anti-item, which 7-Zip's update writes to record a deletion, is no
+/// item of the archive: it is neither listed nor extracted nor named.
+///
+/// parity: ARC-022
+#[test]
+fn an_anti_item_in_a_7z_is_left_out() {
+    let bytes = seven_zip_with_anti_item(b"kept");
     let root = tempfile::tempdir().expect("a folder");
-    let listing = browser_of(bytes.clone(), root.path())
-        .list("file:///fixture/Bundle.7z", "", &Cancellation::new())
-        .expect("lists");
-    assert_eq!(listing.entries.len(), 1);
-    assert_eq!(listing.hidden_unsafe_count, 1);
+    assert_eq!(
+        listed(&browser_of(bytes.clone(), root.path()), ""),
+        [("Kept.txt".to_owned(), false)]
+    );
 
     let fixture = fixture_with(&bytes);
-    let error = fixture.extract("Unpacked").expect_err("refused");
-    assert!(matches!(error, ArchiveError::LinkOrSpecialFile), "{error:?}");
-    fixture.assert_no_output();
+    let extracted = fixture.extract("Unpacked").expect("it extracts");
+
+    let unpacked = fixture.destination.join("Unpacked");
+    assert_eq!(fs::read(unpacked.join("Kept.txt")).expect("the file"), b"kept");
+    assert!(fs::symlink_metadata(unpacked.join("Gone.txt")).is_err());
+    assert_eq!(extracted.left_out, Vec::<LeftOutMember>::new());
+    assert_eq!(extracted.summary.entry_count, 1);
+}
+
+/// A Windows link to a folder (a directory symbolic link or a junction)
+/// is stored as a folder with the reparse point attribute: no folder to
+/// make and no target a link could take. It is left out and named, and
+/// the rest extracts, rather than the archive being refused.
+///
+/// parity: ARC-016
+#[test]
+fn a_windows_folder_link_in_a_7z_is_left_out_and_named() {
+    let entries = [
+        SevenEntry::folder("Project"),
+        SevenEntry::file("Project/plan.txt", b"plan"),
+        SevenEntry::windows_folder_link("Project/Shared"),
+    ];
+    let fixture = fixture_with(&seven_zip_bytes(&entries, true));
+
+    let extracted = fixture.extract("Unpacked").expect("the rest extracts");
+
+    assert_eq!(
+        extracted.left_out,
+        [LeftOutMember {
+            name: "Project/Shared".to_owned(),
+            reason: LeftOutMemberReason::UnreadableLink,
+        }]
+    );
+    let project = fixture.destination.join("Unpacked/Project");
+    assert_eq!(fs::read(project.join("plan.txt")).expect("the file"), b"plan");
+    assert!(fs::symlink_metadata(project.join("Shared")).is_err());
 }
 
 /// parity: ARC-017

@@ -45,7 +45,8 @@ pub(crate) use compress::{
 };
 pub(crate) use extract_dialog::{extract_dialog, ExtractDialogSetup, ExtractionChoice};
 pub(crate) use extraction::{
-    extraction_failure_text, extraction_success_text, unique_folder_names, EXTRACTION_STOPPED,
+    extraction_failure_text, extraction_left_out_text, extraction_success_text, unique_folder_names,
+    EXTRACTION_STOPPED, ITEMS_NOT_EXTRACTED,
 };
 
 /// A ZIP archive the user acted on.

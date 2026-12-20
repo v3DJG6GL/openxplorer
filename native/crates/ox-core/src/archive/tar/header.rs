@@ -16,8 +16,20 @@ pub(super) enum HeaderKind {
     /// A symbolic link: extracted only when its target is relative and
     /// stays inside the extracted folder (ARC-016).
     SymbolicLink,
-    /// A hard link, device, FIFO or anything else: never extracted.
+    /// A hard link: never extracted, and left out as a link (ARC-016).
+    HardLink,
+    /// A character or block device or a FIFO (`3`, `4`, `6`): never
+    /// extracted, and left out as a special file.
     Special,
+    /// A tape volume label (GNU `V`), which names the archive rather than
+    /// a member: skipped.
+    VolumeLabel,
+    /// Any other type: a GNU sparse file (`S`), the continuation of a
+    /// multi-volume file (`M`), a dump directory (`D`), a vendor type
+    /// (`A`–`Z`) or one no tool defines. Its data may be a file in a form
+    /// the reader does not rebuild, so extracting refuses the archive
+    /// rather than leave it out or write it wrongly (ARC-016).
+    Unsupported,
     /// The next header's long name (GNU `L`).
     LongName,
     /// The next header's long link target (GNU `K`).
@@ -86,12 +98,15 @@ pub(super) fn parse(block: &[u8; BLOCK]) -> Result<Header, BadHeader> {
     let kind = match block[156] {
         b'0' | 0 | b'7' => HeaderKind::File,
         b'5' => HeaderKind::Folder,
+        b'1' => HeaderKind::HardLink,
         b'2' => HeaderKind::SymbolicLink,
         b'L' => HeaderKind::LongName,
         b'K' => HeaderKind::LongLink,
         b'x' => HeaderKind::Pax,
         b'g' => HeaderKind::GlobalPax,
-        _ => HeaderKind::Special,
+        b'3' | b'4' | b'6' => HeaderKind::Special,
+        b'V' => HeaderKind::VolumeLabel,
+        _ => HeaderKind::Unsupported,
     };
     let mut name = text(&block[0..100]);
     let is_ustar = &block[257..262] == b"ustar";

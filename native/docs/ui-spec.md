@@ -137,6 +137,20 @@ and does not "improve" them away.
      treats a preview the user can make taller or shorter as common-sense
      quality of life, not a difference to switch off (the owner's decision,
      2026-12-08). Until it is moved the preview is as tall as Windows' is.
+   - Extract all and Extract here create an archive's symbolic links as
+     links (ARC-016), in Pure Windows mode as well, with no setting.
+     Windows 11's Extract all is believed (unverified) not to create links
+     from a ZIP but to write each as a small file holding its target's
+     text; that would break the extracted tree, since an icon theme's or a
+     program's links would no longer lead to their files, and gains
+     nothing in safety: a link is only created when its target is
+     relative and stays inside the extracted folder, after every file and
+     folder, and never into a folder that already exists. Links that do
+     not qualify and special files (FIFOs, devices, sockets) are left out,
+     so nothing is written that could lead outside the folder. The "Some
+     items were not extracted" message that names them afterwards is part
+     of the same decision, and has no setting either (the owner's
+     decision, 2026-12-20).
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

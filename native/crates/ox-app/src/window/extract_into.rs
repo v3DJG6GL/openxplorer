@@ -14,7 +14,9 @@
 //!   removed afterwards, with whatever the user chose to skip.
 //!
 //! Either way Undo takes the extracted items away again, as Undo Copy
-//! (OPS-029). The extraction shows in the transfer panel, and the result
+//! (OPS-029). Links that cannot be extracted safely and special files
+//! are left out, and a message names them afterwards (ARC-016); into an
+//! existing folder every link is left out. The extraction shows in the transfer panel, and the result
 //! is shown in the tab it started from if that is still in front, else
 //! in a new tab, or its folder is listed again. Cancel just stops, with
 //! no message, as in Windows Explorer.
@@ -31,7 +33,10 @@ use ox_core::location::{parent_location, validate_name};
 use ox_core::ops::UndoRecord;
 use ox_core::transfer::{Cancellation, Node, TransferMode};
 
-use crate::archive_view::{extraction_failure_text, ArchiveTarget, ExtractionChoice, EXTRACTION_STOPPED};
+use crate::archive_view::{
+    extraction_failure_text, extraction_left_out_text, ArchiveTarget, ExtractionChoice, EXTRACTION_STOPPED,
+    ITEMS_NOT_EXTRACTED,
+};
 
 use super::archive_actions::OPERATION_RUNNING;
 use super::file_ops::IncomingItems;
@@ -135,7 +140,16 @@ impl BrowserWindow {
                     Err(message) => Err(message),
                 };
                 match result {
-                    Ok(Some(shown)) => window.conclude_extraction(&shown, &choice, origin),
+                    Ok(Some((shown, left_out))) => {
+                        window.conclude_extraction(&shown, &choice, origin);
+                        // ARC-016: links and special files left out are named.
+                        if let Some(text) = left_out {
+                            window.show_result_dialog(
+                                ox_core::i18n::gettext_static(ITEMS_NOT_EXTRACTED),
+                                &text,
+                            );
+                        }
+                    }
                     // Windows Explorer says nothing after Cancel.
                     Ok(None) => {}
                     Err(text) => {
@@ -147,12 +161,13 @@ impl BrowserWindow {
     }
 
     /// Creates the chosen folder and extracts into it. Returns the folder
-    /// to show, or `None` when the user cancelled.
+    /// to show and the message naming the items left out, or `None` when
+    /// the user cancelled.
     async fn extract_into_new_folder(
         &self,
         archive: &ArchiveTarget,
         choice: &ExtractionChoice,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<(String, Option<String>)>, String> {
         let target = &choice.target_uri;
         let parent =
             parent_location(target).ok_or_else(|| ox_core::i18n::gettext_static(NOT_A_FOLDER).to_owned())?;
@@ -178,17 +193,19 @@ impl BrowserWindow {
             .await
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         self.remember_extraction(&lifted.uri);
-        Ok(Some(lifted.uri))
+        let left_out = extraction_left_out_text(&lifted);
+        Ok(Some((lifted.uri, left_out)))
     }
 
     /// Extracts into a private folder inside the chosen one, then moves
     /// the items in with the name-conflict question. Returns the folder
-    /// to show, or `None` when the user cancelled.
+    /// to show and the message naming the items left out, or `None` when
+    /// the user cancelled.
     async fn extract_into_existing_folder(
         &self,
         archive: &ArchiveTarget,
         choice: &ExtractionChoice,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<(String, Option<String>)>, String> {
         let target = choice.target_uri.clone();
         let private = private_extraction_name().map_err(|error| error.to_string())?;
         let request = ExtractionRequest {
@@ -205,6 +222,12 @@ impl BrowserWindow {
             extracted => extracted.map_err(|error| extraction_failure_text(&error))?,
         };
         let staging = extracted.uri.clone();
+        // The private folder's name means nothing to the user: the
+        // message names the chosen folder.
+        let left_out = extraction_left_out_text(&ExtractedFolder {
+            name: last_name(&target).unwrap_or_default(),
+            ..extracted
+        });
         let listed = staging.clone();
         let items = gio::spawn_blocking(move || children_of(&listed))
             .await
@@ -229,7 +252,7 @@ impl BrowserWindow {
                 .await
                 .is_some_and(|outcome| !outcome.result.cancelled);
         self.discard_private_folder(staging).await;
-        Ok(moved.then_some(target))
+        Ok(moved.then_some((target, left_out)))
     }
 
     /// Remembers the extraction that made the folder at `uri` for Undo, as

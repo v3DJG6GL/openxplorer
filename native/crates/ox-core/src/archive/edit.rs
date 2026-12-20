@@ -50,7 +50,7 @@ use super::progress::JobProgress;
 use super::source::{open_archive, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
-use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, ZipMember};
+use super::zip::{CompressionMethod, Encryption, SevenZipCoding, ZipMember};
 use super::ArchiveError;
 use crate::location::{file_uri, normalise, validate_name};
 use crate::private_storage::KernelOpenFlags;
@@ -524,7 +524,7 @@ fn check_keepable(archive: &OpenedArchive, format: Format) -> Result<(), Archive
         if !member.has_unaltered_name() || member.name.is_empty() {
             return Err(ArchiveError::EditWouldLoseItems);
         }
-        let is_link_or_special = member.file_type() == MemberFileType::LinkOrSpecial;
+        let is_link_or_special = member.file_type().is_link_or_special();
         match format {
             // Copied as stored, whatever it holds.
             Format::Zip => {}

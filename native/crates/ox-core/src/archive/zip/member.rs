@@ -16,6 +16,11 @@ const FILE_TYPE_MASK: u32 = 0o170_000;
 const REGULAR_FILE: u32 = 0o100_000;
 /// A directory (`S_IFDIR`).
 const DIRECTORY: u32 = 0o040_000;
+/// A symbolic link (`S_IFLNK`).
+const SYMBOLIC_LINK: u32 = 0o120_000;
+/// A FIFO (`S_IFIFO`), a character device (`S_IFCHR`), a block device
+/// (`S_IFBLK`) and a socket (`S_IFSOCK`).
+const SPECIAL_FILES: [u32; 4] = [0o010_000, 0o020_000, 0o060_000, 0o140_000];
 
 /// How a member's data is compressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,8 +112,25 @@ pub(crate) enum MemberFileType {
     Regular,
     /// A directory.
     Directory,
-    /// A symbolic link, FIFO, device or socket: never extracted or opened.
-    LinkOrSpecial,
+    /// A symbolic link: never opened; extracted as a link only when its
+    /// target stays inside the extracted folder (ARC-016).
+    Symlink,
+    /// A FIFO, device or socket: never extracted or opened.
+    Special,
+    /// Any other type, which no file system here stores and no tool
+    /// agrees on: never opened, and refused by extracting (ARC-016).
+    Unknown,
+}
+
+impl MemberFileType {
+    /// True for a symbolic link, a special file or an unknown type:
+    /// anything but a file or a folder.
+    pub(crate) fn is_link_or_special(self) -> bool {
+        matches!(
+            self,
+            MemberFileType::Symlink | MemberFileType::Special | MemberFileType::Unknown
+        )
+    }
 }
 
 /// A member's modification time in MS-DOS format, as stored in the archive.
@@ -274,7 +296,9 @@ impl ZipMember {
             0 => MemberFileType::Unrecorded,
             REGULAR_FILE => MemberFileType::Regular,
             DIRECTORY => MemberFileType::Directory,
-            _ => MemberFileType::LinkOrSpecial,
+            SYMBOLIC_LINK => MemberFileType::Symlink,
+            kind if SPECIAL_FILES.contains(&kind) => MemberFileType::Special,
+            _ => MemberFileType::Unknown,
         }
     }
 }
@@ -309,11 +333,12 @@ mod tests {
             member("a/", 0o040_755 << 16).file_type(),
             MemberFileType::Directory
         );
-        for special in [0o120_777, 0o010_600, 0o020_600, 0o060_600, 0o140_600] {
-            assert_eq!(
-                member("a", special << 16).file_type(),
-                MemberFileType::LinkOrSpecial
-            );
+        assert_eq!(member("a", 0o120_777 << 16).file_type(), MemberFileType::Symlink);
+        for special in [0o010_600, 0o020_600, 0o060_600, 0o140_600] {
+            assert_eq!(member("a", special << 16).file_type(), MemberFileType::Special);
+        }
+        for unknown in [0o030_600, 0o050_600, 0o160_600, 0o170_600] {
+            assert_eq!(member("a", unknown << 16).file_type(), MemberFileType::Unknown);
         }
     }
 

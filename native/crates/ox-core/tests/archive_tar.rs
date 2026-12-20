@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use ox_core::archive::{ArchiveBrowser, ArchiveError};
+use ox_core::archive::{ArchiveBrowser, ArchiveError, LeftOutMember, LeftOutMemberReason};
 
 use archive_support::{file_uri, opener, ExtractionFixture};
 
@@ -56,20 +56,30 @@ fn compressed_tars_extract_into_a_new_folder() {
     }
 }
 
-/// parity: ARC-024
+/// An absolute link is left out and named, and the rest extracts
+/// (ARC-016).
+///
+/// parity: ARC-016, ARC-024
 #[test]
-fn a_tar_with_a_link_extracts_nothing() {
+fn a_tar_with_an_absolute_link_extracts_without_it() {
     let fixture = ExtractionFixture::new();
     write_tar(&fixture.archive, "w:gz", true);
 
-    let refused = fixture.extract("Unpacked");
+    let extracted = fixture.extract("Unpacked").expect("the rest extracts");
 
-    // An absolute link is refused by name (ARC-016).
+    let docs = fixture.destination.join("Unpacked/Docs");
     assert_eq!(
-        refused.unwrap_err(),
-        ArchiveError::UnsafeLink("Docs/escape".to_owned())
+        fs::read(docs.join("Guide.txt")).expect("extracted"),
+        b"hello world"
     );
-    assert!(!fixture.destination.join("Unpacked").exists());
+    assert!(fs::symlink_metadata(docs.join("escape")).is_err(), "no link");
+    assert_eq!(
+        extracted.left_out,
+        [LeftOutMember {
+            name: "Docs/escape".to_owned(),
+            reason: LeftOutMemberReason::UnsafeLink,
+        }]
+    );
 }
 
 /// parity: ARC-022

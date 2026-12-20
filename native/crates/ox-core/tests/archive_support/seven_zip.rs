@@ -24,6 +24,8 @@ pub struct SevenEntry {
     pub data: Option<Vec<u8>>,
     /// The Unix mode recorded beside the Windows attributes, if any.
     pub unix_mode: Option<u32>,
+    /// Windows attributes recorded without a Unix mode, if any.
+    pub windows_attributes: Option<u32>,
 }
 
 impl SevenEntry {
@@ -33,6 +35,7 @@ impl SevenEntry {
             name: name.to_owned(),
             data: Some(data.to_vec()),
             unix_mode: None,
+            windows_attributes: None,
         }
     }
 
@@ -42,6 +45,17 @@ impl SevenEntry {
             name: name.to_owned(),
             data: None,
             unix_mode: None,
+            windows_attributes: None,
+        }
+    }
+
+    /// A Windows link to a folder (a directory symbolic link or a
+    /// junction) `name`, as 7-Zip stores one from Windows: a folder with
+    /// the reparse point attribute and no Unix mode.
+    pub fn windows_folder_link(name: &str) -> Self {
+        Self {
+            windows_attributes: Some(0x10 | 0x400),
+            ..Self::folder(name)
         }
     }
 
@@ -52,6 +66,7 @@ impl SevenEntry {
             name: name.to_owned(),
             data: Some(target.as_bytes().to_vec()),
             unix_mode: Some(0o120_777),
+            windows_attributes: None,
         }
     }
 
@@ -67,6 +82,17 @@ impl SevenEntry {
             entry.has_windows_attributes = true;
             entry.windows_attributes = (mode << 16) | UNIX_EXTENSION;
         }
+        if let Some(attributes) = self.windows_attributes {
+            entry.has_windows_attributes = true;
+            entry.windows_attributes = attributes;
+        }
+        // sevenz-rust2 0.20.2 writes the anti-item flag inverted: an entry
+        // without data that is *not* an anti-item is marked as one, and
+        // every reader then drops it. Setting the flag keeps the record out
+        // of the header, as the app's writer does
+        // (`create/seven_zip_writer.rs`); the writer reads it only for
+        // entries without data.
+        entry.is_anti_item = true;
         entry
     }
 }
@@ -258,6 +284,23 @@ pub fn seven_zip_with_empty_file_between(
     header.extend(names_property(&["First.txt", "Empty.txt", "Second.txt"]));
     header.extend([0x00, 0x00]);
     raw_seven_zip(&[first, second].concat(), &header)
+}
+
+/// A 7z of `Kept.txt` holding `kept`, stored (Copy), and an anti-item
+/// `Gone.txt`: an empty file 7-Zip's update records as deleted, which is
+/// no item of the archive.
+pub fn seven_zip_with_anti_item(kept: &[u8]) -> Vec<u8> {
+    let size = kept.len() as u64;
+    let mut header = vec![0x01, 0x04];
+    header.extend(one_block_streams(&[0x00], &[], size, size));
+    header.push(0x05); // kFilesInfo
+    header.extend(number(2));
+    header.extend([0x0e, 0x01, 0b0100_0000]); // kEmptyStream: the second
+    header.extend([0x0f, 0x01, 0b1000_0000]); // kEmptyFile: a file
+    header.extend([0x10, 0x01, 0b1000_0000]); // kAnti: an anti-item
+    header.extend(names_property(&["Kept.txt", "Gone.txt"]));
+    header.extend([0x00, 0x00]);
+    raw_seven_zip(kept, &header)
 }
 
 /// A 7z whose header is "encoded": packed with `method` (AES here, so the
