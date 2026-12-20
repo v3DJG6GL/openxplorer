@@ -1252,9 +1252,10 @@ fn copy_as_path_in_the_menu_copies_the_items_path() {
 
 /// A pinned folder's compact menu, as Windows 11's: Open in new tab, Open
 /// in new window, Unpin from Quick access, Compress to, Copy as path, New,
-/// Properties, Open in Terminal and Show more options; a standard folder
-/// such as Downloads has only Copy in its strip, and the user's own pin
-/// has Cut, Copy, Rename and Delete. The strip is on the side nearest the
+/// Properties, Open in Terminal and Show more options; the user's own pin
+/// adds the app's own Edit… after Unpin from Quick access. Every pin's
+/// strip has only Copy, with no Cut, Rename or Delete, as Windows 11's
+/// pins have (owner's check, 2026-12-20). The strip is on the side nearest the
 /// pointer: at the top of a menu opening downward and at the bottom of
 /// one opening upward, as Windows 11 draws it, unless Settings puts it
 /// always at the top or always at the bottom. With
@@ -1262,7 +1263,7 @@ fn copy_as_path_in_the_menu_copies_the_items_path() {
 /// `context-menu-match-strip-{pointer,top,bottom}-{down,up}-{light,dark}.png`
 /// and `context-menu-match-pinned-{down,up}-{light,dark}.png`.
 ///
-/// parity: SIDE-014, CMD-010
+/// parity: SIDE-014, SIDE-011, CMD-010
 #[gtk::test]
 fn a_pinned_folder_menu_is_windows_11_and_keeps_its_strip_nearest_the_pointer() {
     let _theme = crate::test_support::harness::ThemeGuard::keep();
@@ -1341,7 +1342,24 @@ fn a_pinned_folder_menu_is_windows_11_and_keeps_its_strip_nearest_the_pointer() 
     wait_until("the menu to close", || !menu.is_mapped());
 
     let menu = open_menu("Alpha");
-    assert_eq!(menu.strip_labels(), ["Cut", "Copy", "Rename", "Delete"]);
+    assert_eq!(menu.strip_labels(), ["Copy"]);
+    assert_eq!(
+        menu.row_labels(),
+        [
+            "Open in new tab",
+            "Open in new window",
+            "Unpin from Quick access",
+            "Edit…",
+            "Compress to…",
+            "Copy as path",
+            "New",
+            "Properties",
+            "-",
+            "Open in Terminal",
+            "-",
+            "Show more options",
+        ]
+    );
     menu.popdown();
     wait_until("the menu to close", || !menu.is_mapped());
 

@@ -25,6 +25,7 @@ use gtk::subclass::prelude::*;
 use ox_core::location::{is_smb_location, is_smb_share_root, is_virtual_location, same_location};
 use ox_core::settings::FolderTreeOptions;
 
+use crate::i18n::message_id;
 use crate::icons::{Art, Icon};
 use crate::locations::Page;
 use crate::window::cache_folder::cache_item;
@@ -38,49 +39,69 @@ use crate::window::BrowserWindow;
 use super::entries::{drive_menu, local_disk_menu, RowLevel, RowTarget, Section, SidebarEntry};
 use super::{HiddenRow, Sidebar};
 
-/// The menu of the pin that opens `uri`; `facts.caching` says whether it
-/// is cached for search, `None` where it cannot be, and
-/// `facts.own_commands` whether the app's own commands are listed. A pin
-/// of the user's own is `editable` (SIDE-011); a standard folder is not.
-pub(in crate::window) fn pin_menu(uri: &str, facts: PlaceFacts, editable: bool) -> Vec<MenuEntry> {
+/// Where a pin's classic menu opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) enum PinMenuAt {
+    /// A pin's row in the navigation pane, whose menu starts with Expand.
+    NavigationPane,
+    /// A Quick access tile on Home, whose menu starts with Open, in bold.
+    Home,
+}
+
+/// The classic menu of the pin that opens `uri` ("Show more options"),
+/// in the order of Windows 11's classic menu of a pinned folder (owner's
+/// check, 2026-12-20): in the navigation pane Expand, greyed out as a pin
+/// has nothing to expand, on Home Open, the default, in bold; Open in new tab, Open in new window, Open in Terminal, Unpin from Quick
+/// access, Restore previous versions, Copy as path, Copy (not on a share's
+/// root), Paste (only while there is something to paste, `facts.can_paste`),
+/// New and Properties, with no Cut, Rename or Delete: those act on the
+/// folder, in the file list. Windows' Give access to, Include in library,
+/// Pin to Start and Send to are not here.
+///
+/// `facts.own_commands` says whether the app's own commands are listed:
+/// Open in the navigation pane, Open folder with…, "Cache this folder for search" (as
+/// `facts.caching` says, `None` where the folder cannot be cached), Sign
+/// out of server… and, on a pin of the user's own (`editable`, SIDE-011;
+/// a standard folder is not), Edit…. `templates` are the Templates
+/// folder's entries for New.
+pub(in crate::window) fn pin_menu(
+    uri: &str,
+    at: PinMenuAt,
+    facts: PlaceFacts,
+    editable: bool,
+    templates: Vec<MenuEntry>,
+) -> Vec<MenuEntry> {
     let own = facts.own_commands;
-    let mut entries: Vec<MenuEntry> = vec![
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Open"),
-            Icon::Folder,
-            WindowAction::GoTo,
-            uri,
-        )
-        .into(),
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Open in new tab"),
+    let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
+        MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
+    };
+    let mut entries = pin_menu_start(uri, at, own);
+    entries.extend([
+        target(
+            message_id("Open in new tab"),
             Icon::OpenInNewTab,
             WindowAction::OpenTab,
-            uri,
         )
         .into(),
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Open in new window"),
+        target(
+            message_id("Open in new window"),
             Icon::OpenInNewWindow,
             WindowAction::OpenWindow,
-            uri,
         )
         .into(),
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Open in Terminal"),
+        target(
+            message_id("Open in Terminal"),
             Icon::WindowConsole,
             WindowAction::OpenInTerminalOf,
-            uri,
         )
         .into(),
-    ];
+    ]);
     if own {
         entries.push(
-            MenuItem::with_text_target(
-                &ox_core::i18n::gettext("Open folder with…"),
+            target(
+                message_id("Open folder with…"),
                 Icon::Apps,
                 WindowAction::OpenWithOf,
-                uri,
             )
             .into(),
         );
@@ -89,51 +110,115 @@ pub(in crate::window) fn pin_menu(uri: &str, facts: PlaceFacts, editable: bool) 
         entries.push(cache_item(uri, caching).into());
     }
     if own && is_smb_location(uri) {
-        let sign_out = MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Sign out of server…"),
-            Icon::ArrowEject,
-            WindowAction::SignOut,
-            uri,
+        entries.push(
+            target(
+                message_id("Sign out of server…"),
+                Icon::ArrowEject,
+                WindowAction::SignOut,
+            )
+            .into(),
         );
-        entries.push(sign_out.into());
     }
     entries.push(MenuEntry::Divider);
     if editable && own {
+        entries.push(edit_pin_item(uri).into());
+    }
+    entries.extend([
+        target(
+            message_id("Unpin from Quick access"),
+            Icon::Unpin,
+            WindowAction::Unpin,
+        )
+        .into(),
+        target(
+            message_id("Restore previous versions"),
+            Icon::History,
+            WindowAction::PreviousVersionsOf,
+        )
+        .into(),
+        target(
+            message_id("Copy as path"),
+            Icon::CopyAsPath,
+            WindowAction::CopyPathOf,
+        )
+        .into(),
+        MenuEntry::Divider,
+    ]);
+    if !is_smb_share_root(uri) {
+        entries.push(target(message_id("Copy"), Icon::Copy, WindowAction::CopyFolder).into());
+    }
+    if facts.can_paste {
         entries.push(
-            MenuItem::with_text_target(
-                &ox_core::i18n::gettext("Edit…"),
-                Icon::Rename,
-                WindowAction::EditPin,
-                uri,
+            target(
+                message_id("Paste"),
+                Icon::ClipboardPaste,
+                WindowAction::PasteIntoFolder,
             )
             .into(),
         );
     }
     entries.extend([
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Unpin from Quick access"),
-            Icon::Unpin,
-            WindowAction::Unpin,
-            uri,
-        )
-        .into(),
+        new_in_item(uri, templates).into(),
         MenuEntry::Divider,
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Previous versions"),
-            Icon::History,
-            WindowAction::PreviousVersionsOf,
-            uri,
-        )
-        .into(),
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Properties"),
-            Icon::Wrench,
-            WindowAction::PropertiesOf,
-            uri,
-        )
-        .into(),
+        target(message_id("Properties"), Icon::Wrench, WindowAction::PropertiesOf).into(),
     ]);
     entries
+}
+
+/// The rows a pin's classic menu starts with: in the navigation pane
+/// Expand, greyed out as a pin's row has no expander, then Open with the
+/// app's own commands (`own`); on Home Open, Windows' default command
+/// there, in bold.
+fn pin_menu_start(uri: &str, at: PinMenuAt, own: bool) -> Vec<MenuEntry> {
+    let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
+        MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
+    };
+    let open = || target(message_id("Open"), Icon::Folder, WindowAction::GoTo);
+    match at {
+        PinMenuAt::NavigationPane => {
+            let expand =
+                target(message_id("Expand"), Icon::ChevronRight16, WindowAction::GoTo).disabled_when(true);
+            std::iter::once(expand)
+                .chain(own.then(open))
+                .map(MenuEntry::from)
+                .collect()
+        }
+        PinMenuAt::Home => vec![open().emphasised().into()],
+    }
+}
+
+/// New, the command bar's New menu with the Templates folder's
+/// `templates`, run in the folder at `uri`.
+pub(in crate::window) fn new_in_item(uri: &str, templates: Vec<MenuEntry>) -> MenuItem {
+    MenuItem::submenu(
+        ox_core::i18n::gettext_static("New"),
+        Icon::Add,
+        WindowAction::NewIn,
+        crate::window::place_commands::new_menu_in(uri, crate::window::command_bar::new_menu(templates)),
+    )
+}
+
+/// The Templates folder's entries for New as `window` last read them,
+/// reading the folder again for the next menu.
+pub(in crate::window) fn window_templates(window: Option<&BrowserWindow>) -> Vec<MenuEntry> {
+    window
+        .map(|window| {
+            window.refresh_template_menu();
+            window.template_menu_entries()
+        })
+        .unwrap_or_default()
+}
+
+/// The app's own "Edit…" of the pin of `uri` (SIDE-011): its label and
+/// location. Only a pin of the user's own has it, and only while the menus
+/// list the app's own commands (CMD-041), so Pure Windows mode hides it.
+pub(in crate::window) fn edit_pin_item(uri: &str) -> MenuItem {
+    MenuItem::with_text_target(
+        &ox_core::i18n::gettext("Edit…"),
+        Icon::Rename,
+        WindowAction::EditPin,
+        uri,
+    )
 }
 
 /// Compress to, for the folder at `uri`: ZIP File, 7z File, TAR File and
@@ -326,6 +411,9 @@ impl Sidebar {
         };
         let strip = match style {
             MenuStyle::Compact => strip,
+            // A pin's classic menu has its Copy and Paste in Windows'
+            // place among its rows ([`pin_menu`]).
+            MenuStyle::Classic if entry.pinned => Vec::new(),
             MenuStyle::Classic => {
                 if !strip.is_empty() && !menu.is_empty() {
                     menu.push(MenuEntry::Divider);
@@ -371,13 +459,12 @@ impl Sidebar {
     /// 11's navigation pane shows one: This PC, Network, Home, Recent
     /// files, Recent locations and the Recycle Bin have Rename and Delete,
     /// greyed out as Windows greys This PC's, since none can be renamed
-    /// or deleted; a folder or a network location has the file
-    /// list's Cut, Copy, Paste, Rename and Delete, acting on the row's
-    /// location, each only where it can run, as Windows 11 leaves out what
-    /// a folder does not allow (Paste only while there is something to
-    /// paste). Only a folder the user pinned
-    /// can be cut, renamed or deleted: a drive, a share and the standard
-    /// folders cannot.
+    /// or deleted; a folder, a pin among them, or a network location has
+    /// Copy, acting on the row's location (not on a share's root), and
+    /// Paste only while there is something to paste, as Windows 11's
+    /// pinned folders have (owner's check of a local and an SMB pin,
+    /// 2026-12-20). No row has Cut, Rename or Delete: a pin reads as the
+    /// pin, and its folder is cut, renamed or deleted in the file list.
     fn edit_strip(&self, entry: &SidebarEntry) -> Vec<MenuItem> {
         let RowTarget::Location(uri) = &entry.target else {
             return Vec::new();
@@ -396,24 +483,20 @@ impl Sidebar {
             ];
         }
         let window = self.root().and_downcast::<BrowserWindow>();
-        let own_pin = entry.pinned && window.as_ref().is_some_and(|window| is_own_pin(window, uri));
-        let share_root = is_smb_share_root(uri);
-        let changeable = own_pin && !share_root;
         let can_paste = window.as_ref().is_some_and(|window| window.can_paste_into(uri));
-        // Windows 11 shows only what the folder allows: a standard folder
-        // such as Downloads has Copy alone, and Paste shows only while
-        // there is something to paste.
         [
-            ("Cut", Icon::Cut, WindowAction::CutFolder, changeable),
-            ("Copy", Icon::Copy, WindowAction::CopyFolder, !share_root),
+            (
+                "Copy",
+                Icon::Copy,
+                WindowAction::CopyFolder,
+                !is_smb_share_root(uri),
+            ),
             (
                 "Paste",
                 Icon::ClipboardPaste,
                 WindowAction::PasteIntoFolder,
                 can_paste,
             ),
-            ("Rename", Icon::Rename, WindowAction::RenameFolder, changeable),
-            ("Delete", Icon::Delete, WindowAction::TrashFolder, changeable),
         ]
         .into_iter()
         .filter(|(_, _, _, allowed)| *allowed)
@@ -425,27 +508,21 @@ impl Sidebar {
     /// tab, Open in new window, Unpin from Quick access, Compress to (ZIP
     /// File, 7z File, TAR File, Additional options), Copy as path, New (the command bar's New
     /// menu, run in the folder), Properties, then Open in Terminal. Pin to
-    /// Start is Windows' own. "Show more options" follows
+    /// Start is Windows' own. A pin of the user's own has the app's own
+    /// Edit… after Unpin from Quick access, while the menus list the app's
+    /// own commands (CMD-041). "Show more options" follows
     /// ([`finish_menu`]).
     fn compact_pin_menu(&self, uri: &str) -> Vec<MenuEntry> {
         let window = self.root().and_downcast::<BrowserWindow>();
-        let templates = window
+        let edit = window
             .as_ref()
-            .map(|window| {
-                window.refresh_template_menu();
-                window.template_menu_entries()
-            })
-            .unwrap_or_default();
+            .filter(|window| window.own_menu_commands() && is_own_pin(window, uri))
+            .map(|_| edit_pin_item(uri));
         let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
             MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
         };
         let compress = compress_to_item(uri);
-        let new = MenuItem::submenu(
-            ox_core::i18n::gettext_static("New"),
-            Icon::Add,
-            WindowAction::NewIn,
-            crate::window::place_commands::new_menu_in(uri, crate::window::command_bar::new_menu(templates)),
-        );
+        let new = new_in_item(uri, window_templates(window.as_ref()));
         vec![
             target("Open in new tab", Icon::OpenInNewTab, WindowAction::OpenTab).into(),
             target(
@@ -455,6 +532,10 @@ impl Sidebar {
             )
             .into(),
             target("Unpin from Quick access", Icon::Unpin, WindowAction::Unpin).into(),
+        ]
+        .into_iter()
+        .chain(edit.map(MenuEntry::from))
+        .chain([
             compress.into(),
             target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf).into(),
             new.into(),
@@ -468,7 +549,8 @@ impl Sidebar {
                 WindowAction::OpenInTerminalOf,
             )
             .into(),
-        ]
+        ])
+        .collect()
     }
 
     /// The menu of `entry` itself: a saved search's, a pin's, or a drive's
@@ -488,9 +570,16 @@ impl Sidebar {
                 own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
                 disk_usage: false,
                 can_unmount: false,
+                can_paste: window.as_ref().is_some_and(|window| window.can_paste_into(uri)),
             };
-            let editable = window.is_some_and(|window| is_own_pin(&window, uri));
-            return Some(pin_menu(uri, facts, editable));
+            let editable = window.as_ref().is_some_and(|window| is_own_pin(window, uri));
+            return Some(pin_menu(
+                uri,
+                PinMenuAt::NavigationPane,
+                facts,
+                editable,
+                window_templates(window.as_ref()),
+            ));
         }
         if entry.level == RowLevel::Group {
             if let RowTarget::Location(uri) = &entry.target {
@@ -747,6 +836,7 @@ mod tests {
     use ox_core::search::Caching;
 
     use super::*;
+    use crate::window::menu_popover::ItemAvailability;
 
     /// A pin's facts with `caching`, with the app's own commands.
     fn cached(caching: Option<Caching>) -> PlaceFacts {
@@ -766,23 +856,34 @@ mod tests {
             .collect()
     }
 
+    /// A pin's classic menu is Windows 11's (owner's check, 2026-12-20):
+    /// a greyed Expand, then opening, Unpin, Restore previous versions,
+    /// Copy as path, Copy, New and Properties, without Cut, Rename or
+    /// Delete; the app's own items sit among the third parties' and Sign
+    /// out of server… only on SMB, whose share root has no Copy.
+    ///
     /// parity: SIDE-014, SIDE-015
     #[test]
     fn a_pin_menu_lists_the_python_items_and_sign_out_only_for_smb() {
         let local = labels(&pin_menu(
             "file:///home/user/Projects",
+            PinMenuAt::NavigationPane,
             cached(Some(Caching::Disabled)),
             false,
+            Vec::new(),
         ));
         let share = labels(&pin_menu(
             "smb://nas/share",
+            PinMenuAt::NavigationPane,
             cached(Some(Caching::Disabled)),
             false,
+            Vec::new(),
         ));
 
         assert_eq!(
             local,
             [
+                "Expand",
                 "Open",
                 "Open in new tab",
                 "Open in new window",
@@ -791,13 +892,97 @@ mod tests {
                 "Cache this folder for search",
                 "-",
                 "Unpin from Quick access",
+                "Restore previous versions",
+                "Copy as path",
                 "-",
-                "Previous versions",
+                "Copy",
+                "New",
+                "-",
                 "Properties",
             ]
         );
-        assert_eq!(share[6], "Sign out of server…");
-        assert_eq!(share.len(), local.len() + 1);
+        assert_eq!(share[7], "Sign out of server…");
+        assert!(!share.contains(&"Copy".to_owned()), "a share's root has no Copy");
+        assert_eq!(share.len(), local.len());
+        let entries = pin_menu(
+            "file:///home/user/Projects",
+            PinMenuAt::NavigationPane,
+            cached(None),
+            false,
+            Vec::new(),
+        );
+        let expand = entries.iter().find_map(|entry| match entry {
+            MenuEntry::Item(item) if item.label == "Expand" => Some(item),
+            _ => None,
+        });
+        assert!(
+            expand.is_some_and(|item| item.availability == ItemAvailability::Disabled),
+            "Expand is greyed out"
+        );
+    }
+
+    /// Paste shows only while there is something to paste; without the
+    /// app's own commands (Pure Windows mode) the menu is Windows' alone,
+    /// with no Open, Edit… or other item of the app's own.
+    ///
+    /// parity: SIDE-014, CMD-041, SIDE-011
+    #[test]
+    fn a_pin_menu_pastes_only_with_something_to_paste_and_windows_items_alone() {
+        let uri = "file:///home/user/Projects";
+        let pasting = PlaceFacts {
+            can_paste: true,
+            ..cached(Some(Caching::Disabled))
+        };
+        let with_paste = labels(&pin_menu(
+            uri,
+            PinMenuAt::NavigationPane,
+            pasting,
+            true,
+            Vec::new(),
+        ));
+        let copy = with_paste.iter().position(|label| label == "Copy");
+        assert_eq!(
+            copy.map(|copy| with_paste[copy + 1].as_str()),
+            Some("Paste"),
+            "{with_paste:?}"
+        );
+
+        let windows = PlaceFacts {
+            own_commands: false,
+            ..cached(Some(Caching::Disabled))
+        };
+        assert_eq!(
+            labels(&pin_menu(
+                uri,
+                PinMenuAt::NavigationPane,
+                windows,
+                true,
+                Vec::new()
+            )),
+            [
+                "Expand",
+                "Open in new tab",
+                "Open in new window",
+                "Open in Terminal",
+                "-",
+                "Unpin from Quick access",
+                "Restore previous versions",
+                "Copy as path",
+                "-",
+                "Copy",
+                "New",
+                "-",
+                "Properties",
+            ]
+        );
+        let own = labels(&pin_menu(
+            uri,
+            PinMenuAt::NavigationPane,
+            cached(None),
+            true,
+            Vec::new(),
+        ));
+        assert!(own.contains(&"Edit…".to_owned()), "{own:?}");
     }
 
     /// parity: SIDE-014
@@ -805,7 +990,13 @@ mod tests {
     fn every_pin_menu_item_acts_on_the_pin() {
         let uri = "smb://nas/share";
 
-        let entries = pin_menu(uri, cached(Some(Caching::Enabled)), true);
+        let entries = pin_menu(
+            uri,
+            PinMenuAt::NavigationPane,
+            cached(Some(Caching::Enabled)),
+            true,
+            Vec::new(),
+        );
 
         let items: Vec<&MenuItem> = entries
             .iter()
@@ -814,9 +1005,12 @@ mod tests {
                 MenuEntry::Divider => None,
             })
             .collect();
-        for item in &items {
+        for item in items.iter().filter(|item| item.submenu.is_empty()) {
             assert_eq!(item.target, Some(uri.to_variant()), "{}", item.label);
         }
+        // New's rows make their item in the pin's folder.
+        let new = items.iter().find(|item| item.label == "New").expect("New");
+        assert!(!new.submenu.is_empty(), "New is a submenu");
         let cache = items
             .iter()
             .find(|item| item.label == "Cache this folder for search")
@@ -898,7 +1092,13 @@ mod tests {
 
     #[test]
     fn a_pin_that_cannot_be_indexed_has_no_cache_entry() {
-        let entries = labels(&pin_menu("mtp://phone/", cached(None), false));
+        let entries = labels(&pin_menu(
+            "mtp://phone/",
+            PinMenuAt::NavigationPane,
+            cached(None),
+            false,
+            Vec::new(),
+        ));
 
         assert!(!entries.contains(&"Cache this folder for search".to_owned()));
     }

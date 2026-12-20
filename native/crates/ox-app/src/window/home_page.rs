@@ -1368,43 +1368,31 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
     ));
     let keys = || super::shortcut_registry::command_keys("win.copy-path", &["<Control><Shift>c"]);
     super::shortcut_registry::add_live_shortcuts(&shortcuts, keys, &copy_path);
-    // Ctrl+C copies a Quick access tile's folder, as its menu's Copy
-    // says, and a row's file; a share's root has no Copy, and is left to
-    // the window.
-    add_item_shortcut(
-        &shortcuts,
-        items,
-        ("win.copy", &["<Control>c", "<Control>Insert"]),
-        |item| {
-            if !item.is_file_row() && ox_core::location::is_smb_share_root(&item.properties) {
-                return false;
-            }
-            WindowAction::CopyFolder.activate_from(&item.child, Some(&item.properties.to_variant()));
-            true
-        },
-    );
-    // A Favorites row stands for its file, which Ctrl+X cuts, F2 renames
-    // and Delete moves to the Recycle Bin (Shift+Delete deletes for good,
-    // after its question), as in the file's folder (HOME-036). On a Recent
-    // row the keys do nothing, as in Windows 11's Home (checked on Windows
-    // 11, 2026-11-22), and go no further, where the window's own Cut,
-    // Rename and Delete would act. A tile's folder is left alone.
-    // Each with the command whose keys the user may have changed.
-    let file_keys: [(ItemKeys, WindowAction); 4] = [
-        (("win.cut", &["<Control>x"]), WindowAction::CutFolder),
-        (("win.rename", &["F2"]), WindowAction::RenameFolder),
-        (("win.trash", &["Delete", "KP_Delete"]), WindowAction::TrashFolder),
-        (
-            ("win.delete-permanently", &["<Shift>Delete", "<Shift>KP_Delete"]),
-            WindowAction::DeleteFolder,
-        ),
-    ];
-    for (keys, action) in file_keys {
+    // A Favorites row stands for its file, which Ctrl+C copies, Ctrl+X
+    // cuts, F2 renames and Delete moves to the Recycle Bin (Shift+Delete
+    // deletes for good, after its question), as in the file's folder
+    // (HOME-036). On a Recent row Ctrl+C copies its file and the other
+    // keys do nothing, as in Windows 11's Home (checked on Windows 11,
+    // 2026-11-22), and go no further, where the window's own Cut, Rename
+    // and Delete would act; a row leaves Ctrl+V to the window. A tile is a
+    // pin, whose keys do what the navigation pane's pins' do
+    // (`sidebar::pin_keys::PIN_KEYS`): Ctrl+C copies its folder, Ctrl+V
+    // pastes into it, the others do nothing. Each with the command whose
+    // keys the user may have changed.
+    for (keys, _) in super::sidebar::pin_keys::PIN_KEYS {
+        let (command, _) = keys;
         add_item_shortcut(&shortcuts, items, keys, move |item| {
-            if !item.is_file_row() {
-                return false;
-            }
-            if !item.is_recent_row() {
+            let action = if item.is_file_row() {
+                match super::sidebar::pin_keys::file_row_action(command) {
+                    None => return false,
+                    Some(WindowAction::CopyFolder) => Some(WindowAction::CopyFolder),
+                    Some(action) => (!item.is_recent_row()).then_some(action),
+                }
+            } else {
+                let window = item.child.root().and_downcast::<BrowserWindow>();
+                super::sidebar::pin_keys::pin_key_action(command, &item.properties, window.as_ref())
+            };
+            if let Some(action) = action {
                 action.activate_from(&item.child, Some(&item.properties.to_variant()));
             }
             true

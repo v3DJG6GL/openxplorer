@@ -1005,12 +1005,14 @@ fn shortcut_texts(menu: &crate::window::menu_popover::MenuPopover) -> Vec<String
 /// 2026-11-14): Copy alone in the strip, then Open (Enter), Open in new
 /// tab, Open in new window, Unpin from Quick access, Compress to, Copy as
 /// path (Ctrl+Shift+C), Properties (Alt+Enter), Open in Terminal and Show
-/// more options, which opens the classic menu with the app's own items
-/// (Open folder with…, Previous versions). Pin to Start is Windows' own.
+/// more options, with the app's own Edit… after Unpin for a pin of the
+/// user's own, which opens the classic menu with Windows' Restore previous
+/// versions and Copy and the app's own Open folder with…. Pin to Start is
+/// Windows' own.
 /// The Menu key and Shift+F10 open the same menu, and Escape gives the
 /// keyboard back to the tile.
 ///
-/// parity: HOME-013, SIDE-014
+/// parity: HOME-013, SIDE-014, SIDE-011
 #[gtk::test]
 fn a_quick_access_tiles_menu_is_windows_11s() {
     use crate::test_support::harness::descendants;
@@ -1050,6 +1052,7 @@ fn a_quick_access_tiles_menu_is_windows_11s() {
         "Open in new tab",
         "Open in new window",
         "Unpin from Quick access",
+        "Edit…",
         "Compress to…",
         "Copy as path",
         "Properties",
@@ -1078,12 +1081,17 @@ fn a_quick_access_tiles_menu_is_windows_11s() {
     let rows = classic.row_labels();
     for extra in [
         "Open folder with…",
-        "Previous versions",
+        "Restore previous versions",
         "Copy",
         "Unpin from Quick access",
     ] {
         assert!(rows.iter().any(|row| row == extra), "{extra} in {rows:?}");
     }
+    // Open first, in bold, as Windows' Home has it; Expand is the
+    // navigation pane's alone.
+    assert_eq!(rows.first().map(String::as_str), Some("Open"), "{rows:?}");
+    assert_eq!(classic.bold_row_labels(), ["Open"]);
+    assert!(!rows.iter().any(|row| row == "Expand"), "{rows:?}");
     assert!(classic.strip_labels().is_empty());
     classic.popdown();
 }

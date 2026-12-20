@@ -862,12 +862,10 @@ fn sidebar_menus_take_the_file_menus_style_strip_and_show_more_options() {
         strip,
         vec![("Copy".to_owned(), true), ("Rename".to_owned(), false)]
     );
+    // A pin's strip is Windows 11's, Copy alone with nothing to paste.
+    test.window.clipboard().set_text("Synthetic text");
     let (_, strip, _) = strip_of("Pinned strip");
-    let can = |name: &str| strip.iter().any(|(shown, on)| shown == name && *on);
-    assert!(
-        can("Cut") && can("Copy") && can("Rename") && can("Delete"),
-        "{strip:?}"
-    );
+    assert_eq!(strip, vec![("Copy".to_owned(), true)]);
 
     let menu = sidebar.right_click_row("This PC");
     menu.popup();

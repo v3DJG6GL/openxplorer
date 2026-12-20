@@ -101,6 +101,7 @@ mod opening;
 mod organizer;
 mod page_menus;
 mod panes_layout;
+mod pin_menus;
 mod pointer_feedback;
 mod preview_pane;
 mod preview_player;

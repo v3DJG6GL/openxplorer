@@ -671,3 +671,59 @@ fn fstab_network_mount_menu_offers_disconnect_when_unmountable() {
         "{without_disconnect:?}"
     );
 }
+
+/// A Home Quick access tile's compact menu has the app's own Edit… after
+/// Unpin from Quick access for a pin of the user's own while the menus
+/// list the app's own commands, and none for a standard folder or in
+/// Pure Windows mode; its classic menu is the navigation pane's, with
+/// Windows' Restore previous versions, Copy as path, Copy and New, and no
+/// Cut, Rename or Delete, but starts with Open, in bold, as Windows' Home
+/// does, and has no Expand, which is the navigation pane's alone.
+///
+/// parity: SIDE-011, CMD-041, HOME-013, SIDE-014
+#[test]
+fn a_tiles_compact_menu_has_edit_only_for_an_own_pin_with_the_apps_own_commands() {
+    let own_pin = PlaceMenu::QuickAccessPin {
+        uri: "file:///home/demo/Plans".into(),
+        editable: true,
+    };
+    let standard = PlaceMenu::QuickAccessPin {
+        uri: "file:///home/demo/Downloads".into(),
+        editable: false,
+    };
+    let windows = PlaceFacts {
+        own_commands: false,
+        ..PlaceFacts::default()
+    };
+    let compact = |menu: &PlaceMenu, facts: PlaceFacts| labels_of(&menu.styled(facts, MenuStyle::Compact).0);
+
+    let rows = compact(&own_pin, PlaceFacts::default());
+    let unpin = rows.iter().position(|row| row == "Unpin from Quick access");
+    assert_eq!(
+        unpin.and_then(|unpin| rows.get(unpin + 1)).map(String::as_str),
+        Some("Edit…"),
+        "{rows:?}"
+    );
+    assert!(!compact(&own_pin, windows).contains(&"Edit…".to_owned()));
+    assert!(!compact(&standard, PlaceFacts::default()).contains(&"Edit…".to_owned()));
+
+    let entries = own_pin.styled(PlaceFacts::default(), MenuStyle::Classic).0;
+    let classic = labels_of(&entries);
+    assert_eq!(classic.first().map(String::as_str), Some("Open"), "{classic:?}");
+    assert!(matches!(entries.first(), Some(MenuEntry::Item(open)) if open.emphasised));
+    assert!(!classic.contains(&"Expand".to_owned()), "{classic:?}");
+    for label in [
+        "Restore previous versions",
+        "Copy as path",
+        "Copy",
+        "New",
+        "Edit…",
+    ] {
+        assert!(classic.contains(&label.to_owned()), "{label}: {classic:?}");
+    }
+    let classic = labels_of(&own_pin.styled(windows, MenuStyle::Classic).0);
+    assert_eq!(classic.first().map(String::as_str), Some("Open"), "{classic:?}");
+    for label in ["Expand", "Edit…", "Cut", "Rename", "Delete", "Paste"] {
+        assert!(!classic.contains(&label.to_owned()), "{label}: {classic:?}");
+    }
+}

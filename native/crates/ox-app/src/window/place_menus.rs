@@ -35,7 +35,7 @@ use super::cache_folder::cache_item;
 use super::context_menu::{classic_look, more_options_item};
 use super::folder_pane::FolderPane;
 use super::menu_popover::{MenuEntry, MenuItem, MenuPopover, MenuStyle};
-use super::sidebar::menu::{compress_to_item, pin_menu};
+use super::sidebar::menu::{compress_to_item, edit_pin_item, pin_menu, window_templates, PinMenuAt};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
@@ -359,16 +359,21 @@ fn drive_menu(
 /// access, Compress to, Copy as path (Ctrl+Shift+C), Properties
 /// (Alt+Enter) and Open in Terminal, without Pin to Start, which is
 /// Windows' own. A share's root has no Copy, as in the navigation pane.
+/// An `editable` pin, one of the user's own, has the app's own Edit…
+/// after Unpin from Quick access, unless the menus list Windows' commands
+/// only (CMD-041), as in the navigation pane.
 ///
-/// The classic menu ("Show more options") is the pin's whole menu, with
-/// the app's own items Windows does not list (Open folder with…, "Cache
-/// this folder for search", Sign out of server…, Edit…), unless the menus
-/// list Windows' commands only, and Copy as a row.
+/// The classic menu ("Show more options") is the pin's whole menu
+/// ([`pin_menu`]), as the navigation pane's, its New with the Templates
+/// folder's `templates`, with the app's own items Windows does not list
+/// (Open, Open folder with…, "Cache this folder for search", Sign out of
+/// server…, Edit…), unless the menus list Windows' commands only.
 fn quick_access_pin_menu(
     uri: &str,
     editable: bool,
     facts: PlaceFacts,
     style: MenuStyle,
+    templates: Vec<MenuEntry>,
 ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
     let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
         MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
@@ -379,7 +384,8 @@ fn quick_access_pin_menu(
         .collect();
     match style {
         MenuStyle::Compact => {
-            let entries = vec![
+            let edit = (editable && facts.own_commands).then(|| edit_pin_item(uri));
+            let mut entries = vec![
                 target("Open", Icon::Folder, WindowAction::GoTo)
                     .with_shortcut("Enter")
                     .into(),
@@ -391,6 +397,9 @@ fn quick_access_pin_menu(
                 )
                 .into(),
                 target("Unpin from Quick access", Icon::Unpin, WindowAction::Unpin).into(),
+            ];
+            entries.extend(edit.map(MenuEntry::from));
+            entries.extend([
                 compress_to_item(uri).into(),
                 target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf)
                     .with_shortcut("Ctrl+Shift+C")
@@ -400,17 +409,13 @@ fn quick_access_pin_menu(
                     .into(),
                 MenuEntry::Divider,
                 terminal_item(uri),
-            ];
+            ]);
             (entries, copy)
         }
-        MenuStyle::Classic => {
-            let mut entries = pin_menu(uri, facts, editable);
-            if !copy.is_empty() {
-                entries.push(MenuEntry::Divider);
-                entries.extend(copy.into_iter().map(MenuEntry::from));
-            }
-            (entries, Vec::new())
-        }
+        MenuStyle::Classic => (
+            pin_menu(uri, PinMenuAt::Home, facts, editable, templates),
+            Vec::new(),
+        ),
     }
 }
 
@@ -619,6 +624,9 @@ pub(in crate::window) struct PlaceFacts {
     pub disk_usage: bool,
     /// 内核挂载的 fstab 网络共享是否允许卸载（卷监视器报告 `can_unmount`）。
     pub can_unmount: bool,
+    /// Something is on the clipboard to paste into the place: a pin's
+    /// classic menu then has Paste, as Windows 11's has.
+    pub can_paste: bool,
 }
 
 impl Default for PlaceFacts {
@@ -631,6 +639,7 @@ impl Default for PlaceFacts {
             own_commands: true,
             disk_usage: false,
             can_unmount: false,
+            can_paste: false,
         }
     }
 }
@@ -643,7 +652,7 @@ impl PlaceMenu {
         match self {
             PlaceMenu::Drive { uri, kind, controls } => drive_menu(uri, *kind, *controls, facts, style),
             PlaceMenu::QuickAccessPin { uri, editable } => {
-                quick_access_pin_menu(uri, *editable, facts, style)
+                quick_access_pin_menu(uri, *editable, facts, style, Vec::new())
             }
             PlaceMenu::HomeFile {
                 uri,
@@ -698,7 +707,9 @@ impl PlaceMenu {
             PlaceMenu::RecycleBin { has_items } => recycle_bin_entries(*has_items),
             PlaceMenu::RecentFiles => recent_files_entries(),
             PlaceMenu::RecentLocations => recent_locations_entries(),
-            PlaceMenu::QuickAccessPin { uri, editable } => pin_menu(uri, facts, *editable),
+            PlaceMenu::QuickAccessPin { uri, editable } => {
+                pin_menu(uri, PinMenuAt::Home, facts, *editable, Vec::new())
+            }
             PlaceMenu::HomeFile {
                 uri,
                 favorite,
@@ -829,6 +840,19 @@ pub(super) fn popup_place_menu_in(
             };
             share.styled(facts_in(menu, owner), style)
         }
+        // A tile's classic New lists the Templates folder's files; the
+        // compact menu, which has no New, leaves the folder unread.
+        (PlaceMenu::QuickAccessPin { uri, editable }, Some(window)) => quick_access_pin_menu(
+            uri,
+            *editable,
+            facts_in(menu, owner),
+            style,
+            if style == MenuStyle::Classic {
+                window_templates(Some(&window))
+            } else {
+                Vec::new()
+            },
+        ),
         _ => menu.styled(facts_in(menu, owner), style),
     };
     if entries.is_empty() {
@@ -1009,12 +1033,17 @@ pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Plac
         }
         _ => false,
     };
+    let can_paste = match (menu, window.as_ref()) {
+        (PlaceMenu::QuickAccessPin { uri, .. }, Some(window)) => window.can_paste_into(uri),
+        _ => false,
+    };
     PlaceFacts {
         caching: caching_in(menu, widget),
         pinned,
         own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
         disk_usage,
         can_unmount,
+        can_paste,
     }
 }
 

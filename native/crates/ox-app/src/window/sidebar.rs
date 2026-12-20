@@ -27,6 +27,7 @@ mod drop_spots;
 pub(super) mod entries;
 pub(super) mod menu;
 pub(super) mod network_tree;
+pub(super) mod pin_keys;
 pub(super) mod row;
 
 use std::cell::RefCell;
@@ -190,6 +191,7 @@ impl Sidebar {
         self.open_places_in_tabs_on_ctrl_click(&list);
         self.open_menus_on_right_click(&list);
         self.collapse_sections_with_arrow_keys(&list);
+        self.keep_folder_keys_off_pins(&list);
         self.track_the_pointer();
         self.toggle_sections_on_double_click(&list);
         let scroller = gtk::ScrolledWindow::builder()
