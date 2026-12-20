@@ -9,14 +9,16 @@
 use std::path::{Path, PathBuf};
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::ObjectSubclassIsExt;
 use ox_core::cloud_files::sync::{register_for_tests, CloudStatus};
-use ox_core::cloud_files::{self, PretendedMount};
+use ox_core::cloud_files::{self, Pin, PretendedMount};
 
 use super::context_menus::position_of;
 use crate::cloud_sync::fake_client::FakeClient;
 use crate::cloud_sync::use_runtime_dir_for_tests;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::details::shown_cloud_icons;
+use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{descendants, settle, wait_until, Fixture, TestWindow};
 
@@ -333,15 +335,46 @@ fn a_cloud_folders_client_reports_statuses_and_takes_commands() {
     test.window
         .navigate(&cloud.uri(Some("Kept")))
         .expect("the folder opens");
-    wait_until("the folder kept here", || test.names() == ["Inside.txt"]);
-    test.window.right_click(Some(position_of(&test, "Inside.txt")));
-    let menu = test.window.context_menu();
-    assert!(menu
-        .checked_labels()
-        .contains(&"Always keep on this device".to_owned()));
-    assert!(menu.disabled_reason_of("Always keep on this device").is_some());
-    menu.popdown();
-    settle();
+    wait_until("the folder kept here", || {
+        test.names() == ["Inside.txt"] && status_of(&test, "Inside.txt") == "Always available on this device"
+    });
+    let kept_checked_and_grayed = || {
+        test.window.right_click(Some(position_of(&test, "Inside.txt")));
+        let menu = test.window.context_menu();
+        assert!(menu
+            .checked_labels()
+            .contains(&"Always keep on this device".to_owned()));
+        assert!(menu.disabled_reason_of("Always keep on this device").is_some());
+        menu.popdown();
+        settle();
+    };
+    kept_checked_and_grayed();
+
+    // An item a reload or a listing brings in new has the folder's choice
+    // and what the client said at once, before the folder is read again.
+    let id = test.window.imp().session.borrow().active_id().expect("a tab");
+    let store = test.window.tab_store(id).expect("its items");
+    let listed = store.item(0).and_downcast::<FileItem>().expect("an item");
+    let fresh = FileItem::new(listed.entry().clone());
+    assert_ne!(fresh.cloud_pin(), Some(Pin::AlwaysLocal), "not yet");
+    test.window.give_cloud_state_to(id, std::slice::from_ref(&fresh));
+    assert_eq!(fresh.cloud_pin(), Some(Pin::AlwaysLocal));
+    let merged = FileItem::new(listed.entry().clone());
+    store.splice(0, 1, std::slice::from_ref(&merged));
+    test.window.keep_cloud_state_after_reload(id);
+    assert_eq!(merged.cloud_pin(), Some(Pin::AlwaysLocal));
+    assert_eq!(status_of(&test, "Inside.txt"), "Always available on this device");
+    kept_checked_and_grayed();
+
+    // So does a reload, which keeps the status shown.
+    std::fs::write(cloud.real_of("Kept/Inside.txt"), "Synthetic test data, longer\n").expect("a change");
+    test.activate("refresh", None);
+    wait_until("the reload", || {
+        let item = store.item(0).and_downcast::<FileItem>().expect("an item");
+        item != merged && item.cloud_pin() == Some(Pin::AlwaysLocal)
+    });
+    assert_eq!(status_of(&test, "Inside.txt"), "Always available on this device");
+    kept_checked_and_grayed();
 
     // Once the client is gone, the menus offer neither, and the states
     // the attributes give stay.
@@ -390,6 +423,41 @@ fn a_client_started_later_or_again_is_found() {
         status_of(&test, "Minutes.txt") == "Sync error"
     });
     again.quit();
+    settle();
+    use_runtime_dir_for_tests(None);
+}
+
+/// The statuses of a folder of more items than are asked for at once are
+/// asked for in parts, all of them, not only the first part.
+///
+/// parity: DEV-017
+#[gtk::test]
+fn a_large_cloud_folder_is_asked_for_in_parts() {
+    const COUNT: usize = 5_100;
+    let Some(cloud) = cloud_fixture() else {
+        return;
+    };
+    let many = cloud.real_of("Many");
+    std::fs::create_dir(&many).expect("a folder");
+    for index in 0..COUNT {
+        std::fs::write(many.join(format!("File {index}.txt")), "").expect("a file");
+    }
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    register_for_tests(&cloud.real(), OWNER).expect("registered");
+    let client = client_of(&cloud, runtime.path(), &[]);
+    let test = TestWindow::open(&cloud.uri(Some("Many")));
+    let asked = || {
+        client
+            .lines()
+            .iter()
+            .filter(|line| line.starts_with("RETRIEVE_FILE_STATUS:") && line.contains("/Many/File "))
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    };
+    wait_until("every item asked for", || asked() == COUNT);
+    drop(test);
+    client.quit();
     settle();
     use_runtime_dir_for_tests(None);
 }

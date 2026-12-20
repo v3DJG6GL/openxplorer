@@ -120,6 +120,59 @@ fn stored_old_default_columns_gain_the_status_column_unless_chosen() {
     );
 }
 
+/// A folder's own columns: stored as the old default without the mark,
+/// they gain Status once, and Status taken away there with Choose
+/// details stays away after a restart; with the mark, they are read as
+/// stored.
+/// parity: DEV-017
+#[test]
+fn a_folders_old_default_columns_gain_status_only_once() {
+    let projects = "file:///home/demo/Projects";
+    let old = ["modified", "type", "size"].map(str::to_owned);
+    let own_columns = |preferences: &Preferences| {
+        preferences
+            .folder_views
+            .iter()
+            .find(|view| view.uri == projects)
+            .and_then(|view| view.properties.details_columns.clone())
+    };
+    let root = temporary_folder();
+    let marked = json!({"version": 2, "preferences": {
+        "statusColumnOffered": true,
+        "folderViews": [{"uri": projects, "detailsColumns": ["modified", "type", "size"]}]
+    }});
+    std::fs::write(root.path().join("settings.json"), marked.to_string()).unwrap();
+    let preferences = Settings::open(root.path()).snapshot().preferences;
+    assert_eq!(
+        own_columns(&preferences).as_deref(),
+        Some(&old[..]),
+        "marked: as stored"
+    );
+
+    let root = temporary_folder();
+    let older = json!({"version": 2, "preferences": {
+        "folderViews": [{"uri": projects, "detailsColumns": ["modified", "type", "size"]}]
+    }});
+    std::fs::write(root.path().join("settings.json"), older.to_string()).unwrap();
+    let mut store = Settings::open(root.path());
+    let preferences = store.snapshot().preferences;
+    assert_eq!(
+        own_columns(&preferences).as_deref(),
+        Some(&["status", "modified", "type", "size"].map(str::to_owned)[..])
+    );
+    let mut chosen = preferences.view_in(projects, None);
+    chosen.details_columns = Some(old.to_vec());
+    store.remember_view(projects, chosen, ViewScope::Folder).unwrap();
+    let file = std::fs::read_to_string(root.path().join("settings.json")).unwrap();
+    assert!(file.contains("\"statusColumnOffered\": true"), "{file}");
+    let reread = Settings::open(root.path()).snapshot().preferences;
+    assert_eq!(
+        own_columns(&reread).as_deref(),
+        Some(&old[..]),
+        "Status taken away stays away"
+    );
+}
+
 /// Icons in network folders that 2.0.19 to 2.0.26 stored as their
 /// default, with another view option, give way to thumbnails there once;
 /// icons chosen in this app are marked and stay after a restart, and

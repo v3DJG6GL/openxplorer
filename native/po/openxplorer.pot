@@ -6852,8 +6852,24 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/cloud_status.rs
-msgid "Could not change {names}: the sync app cannot be given these names."
-msgstr ""
+msgid "Could not change {names}: the sync app cannot be given this name."
+msgid_plural "Could not change {names}: the sync app cannot be given these names."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/cloud_status.rs
+msgid "Could not change {names}: the sync app could not be reached."
+msgid_plural "Could not change {names}: the sync app could not be reached."
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/cloud_status.rs
+msgid "{names} and {count} more"
+msgid_plural "{names} and {count} more"
+msgstr[0] ""
+msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/colour_tags.rs

@@ -371,10 +371,11 @@ pub struct Preferences {
     /// set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub classic_menu_chosen: bool,
-    /// The details columns were changed in a release that offers the
-    /// Status column (DEV-017). Without this mark, a stored list equal to
-    /// the old default gives way to the new one, which adds Status, once
-    /// (`read.rs`). Stored only when set.
+    /// The settings were started, read or changed by a release that offers
+    /// the Status column (DEV-017). In a file without this mark, a stored
+    /// list equal to the old default gives way to the new one, which adds
+    /// Status, once (`read.rs`); reading sets it, so the next save stores
+    /// it and a list chosen since, in any folder, stays. Stored when set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub status_column_offered: bool,
     /// Seconds between network location refreshes: 30, 60 or 300.
@@ -1165,7 +1166,8 @@ impl Default for Preferences {
             shift_f10_classic: false,
             f6_like_windows: false,
             classic_menu_chosen: false,
-            status_column_offered: false,
+            // A first start has the new default columns: nothing to offer.
+            status_column_offered: true,
             item_counts_chosen: false,
             remote_previews_off_chosen: false,
             network_interval: DEFAULT_NETWORK_INTERVAL,
@@ -2904,14 +2906,17 @@ mod tests {
 
     /// The layout of `Settings.data['preferences']` in `v2.0.0:desktop/core.py`,
     /// with Windows 11's compact menu where the Python app stored "win10"
-    /// and its closed details pane where the Python app had it open.
+    /// and its closed details pane where the Python app had it open, plus
+    /// the mark that the Status column was offered.
     /// parity: SET-016
     #[test]
     fn default_preferences_are_stored_like_the_python_app() {
         let stored = serde_json::to_value(Preferences::default()).unwrap();
         let python = json!({
             "theme": "system", "view": "details", "details": false, "showHidden": false,
-            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100
+            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100,
+            // The mark that the old default columns gave way (DEV-017).
+            "statusColumnOffered": true
         });
         assert_eq!(stored, python);
     }

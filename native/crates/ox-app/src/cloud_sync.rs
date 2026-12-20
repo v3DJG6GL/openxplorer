@@ -26,9 +26,9 @@ use gtk::{gio, glib};
 use ox_core::cloud_files::socket::Connection;
 use ox_core::cloud_files::sync::{self, Message, Reported};
 
-/// How long a socket that could not be reached is left alone, and how
-/// often a window showing a cloud folder whose client is not there looks
-/// for it again; tests wait less.
+/// About how long a socket that could not be reached is left alone, and
+/// so how often a window showing a cloud folder whose client is not there
+/// tries it again (it looks every half of it); tests wait less.
 pub(crate) const RETRY: Duration = if cfg!(test) {
     Duration::from_millis(200)
 } else {
@@ -43,8 +43,10 @@ pub(crate) const MAX_REPORTED: usize = 20_000;
 pub(crate) const MAX_ROOTS: usize = 64;
 
 /// The most messages waiting between a client's reader thread and the
-/// GTK thread: past it, the reader waits, and so does the client.
-const MAX_WAITING: usize = 65_536;
+/// GTK thread: past it, the reader waits, and so does the client. A
+/// message keeps a path of at most 4 KiB (`sync::MAX_PATH_BYTES`), so a
+/// client that floods has at most about 32 MiB held here.
+const MAX_WAITING: usize = 8_192;
 
 /// How long the messages of a burst are let gather before they are
 /// shown, so a client that pushes thousands of statuses is shown once.
@@ -179,7 +181,10 @@ fn connect_to(mount: Option<&Path>, sockets: &[PathBuf]) {
                 if let Some(mount) = mount.filter(|mount| !client.mounts.iter().any(|kept| kept == mount)) {
                     client.mounts.push(mount.to_path_buf());
                 }
-                let wanted = matches!(client.link, Link::Gone(since) if since.elapsed() >= RETRY);
+                // A window looks every half `RETRY`; one that looks a little
+                // early still tries, so a client is found again within
+                // about `RETRY`, not twice that.
+                let wanted = matches!(client.link, Link::Gone(since) if since.elapsed() + RETRY / 4 >= RETRY);
                 if wanted {
                     client.link = Link::Connecting;
                 }
@@ -365,6 +370,9 @@ pub(crate) struct Sent {
     /// The paths it was not given: not its own, or not sendable
     /// ([`sync::sendable`]), or all of them when it is not connected.
     pub(crate) refused: Vec<PathBuf>,
+    /// The client could not be reached: those it would have been given
+    /// are among `refused`, through no fault of theirs.
+    pub(crate) unreachable: bool,
 }
 
 /// Sends `verb` for `paths` to the client at `socket` only, each path it
@@ -399,6 +407,7 @@ pub(crate) fn send_to(socket: &Path, verb: &str, paths: &[PathBuf]) -> Sent {
     if delivered {
         sent.sent = given.len();
     } else {
+        sent.unreachable = true;
         sent.refused.extend(given.into_iter().map(Path::to_path_buf));
     }
     sent
@@ -516,6 +525,19 @@ pub(crate) mod fake_client {
                 .is_some_and(|stream| writeln!(stream, "{line}").is_ok())
         }
 
+        /// Sends `text` as one line or more from a thread of its own, for
+        /// more than the app takes while the GTK thread waits: the app's
+        /// reader waits once its queue is full, and so does this.
+        pub(crate) fn push_in_background(&self, text: String) -> std::thread::JoinHandle<bool> {
+            let stream = self
+                .stream
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .and_then(|stream| stream.try_clone().ok());
+            std::thread::spawn(move || stream.is_some_and(|mut stream| writeln!(stream, "{text}").is_ok()))
+        }
+
         /// The lines the app sent so far.
         pub(crate) fn lines(&self) -> Vec<String> {
             self.received
@@ -629,7 +651,8 @@ mod tests {
         let pushed: Vec<String> = (0..MAX_REPORTED + 10)
             .map(|index| format!("STATUS:OK:/home/demo/Cloud/File {index}.txt"))
             .collect();
-        assert!(client.push(&pushed.join("\n")));
+        // More than the app's queue holds, so not from the GTK thread.
+        let pushing = client.push_in_background(pushed.join("\n"));
         wait_until("the statuses", || {
             reported_by(&client.socket, Path::new("/home/demo/Cloud/File 0.txt")).is_some()
                 || reported_by(
@@ -638,6 +661,8 @@ mod tests {
                 )
                 .is_some()
         });
+        wait_until("all pushed", || pushing.is_finished());
+        assert!(pushing.join().expect("pushed"));
         CLIENTS.with_borrow(|clients| {
             let client = clients.get(&client.socket).expect("the client");
             assert!(client.roots.len() <= MAX_ROOTS);

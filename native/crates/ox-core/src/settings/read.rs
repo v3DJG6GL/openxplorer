@@ -117,6 +117,9 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         forget_the_old_default_network_icons(preferences, &mut update);
         offer_the_status_column(preferences, &mut update);
         settings.preferences.apply(&update);
+        // The old default columns gave way once; the next save says so, so
+        // columns chosen from now on, in any folder, stay as chosen.
+        settings.preferences.status_column_offered = true;
         keep_shared_previews_off(preferences, &mut settings.preferences);
     }
     Ok(())

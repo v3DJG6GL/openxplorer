@@ -14,7 +14,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::sync::Message;
 
@@ -23,6 +23,12 @@ pub const MAX_LINE: usize = 64 * 1024;
 
 /// How long a write may wait for a client that reads nothing.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long connecting may wait for a client that accepts nothing.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The pause between tries while a client's queue of connections is full.
+const CONNECT_PAUSE: Duration = Duration::from_millis(50);
 
 /// A connection to a client's socket. Dropping it closes the connection.
 #[derive(Debug)]
@@ -35,11 +41,12 @@ impl Connection {
     /// Connects to the socket at `path`, if the user owns it, and hands
     /// every message the client sends to `on_message` on the reading
     /// thread, then `None` once the connection ended. Blocks while it
-    /// connects.
+    /// connects, at most [`CONNECT_TIMEOUT`].
     ///
     /// # Errors
     ///
-    /// When `path` is not a socket the user owns, or the connection fails.
+    /// When `path` is not a socket the user owns, or the connection fails
+    /// or times out.
     pub fn open(
         path: &Path,
         mut on_message: impl FnMut(Option<Message>) + Send + 'static,
@@ -48,7 +55,7 @@ impl Connection {
         if !metadata.file_type().is_socket() || metadata.uid() != rustix::process::getuid().as_raw() {
             return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
         }
-        let stream = UnixStream::connect(path)?;
+        let stream = connect(path, CONNECT_TIMEOUT)?;
         stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
         let reader = stream.try_clone()?;
         let mut writer = stream.try_clone()?;
@@ -83,6 +90,37 @@ impl Drop for Connection {
     fn drop(&mut self) {
         // Ends the reading thread; the writing one ends with its queue.
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// Connects to the socket at `path`, waiting at most `timeout` for a
+/// client whose queue of connections is full (a blocking connect would
+/// wait for as long as the client accepts nothing).
+///
+/// # Errors
+///
+/// When the connection fails, or `TimedOut` after `timeout`.
+fn connect(path: &Path, timeout: Duration) -> std::io::Result<UnixStream> {
+    use rustix::io::Errno;
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    let address = SocketAddrUnix::new(path)?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let socket = rustix::net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+            None,
+        )?;
+        match rustix::net::connect(&socket, &address) {
+            Ok(()) => {
+                rustix::io::ioctl_fionbio(&socket, false)?;
+                return Ok(UnixStream::from(socket));
+            }
+            Err(Errno::AGAIN | Errno::INTR) if Instant::now() < deadline => thread::sleep(CONNECT_PAUSE),
+            Err(Errno::AGAIN) => return Err(std::io::ErrorKind::TimedOut.into()),
+            Err(error) => return Err(error.into()),
+        }
     }
 }
 
@@ -132,6 +170,36 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    /// A client that accepts nothing, its queue of connections full, is
+    /// given up after the timeout rather than waited for; one that
+    /// accepts is connected to.
+    ///
+    /// parity: DEV-017
+    #[test]
+    fn connecting_to_a_client_that_accepts_nothing_times_out() {
+        use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("socket");
+        let listener = rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None).expect("a socket");
+        rustix::net::bind(&listener, &SocketAddrUnix::new(&path).expect("an address")).expect("bound");
+        rustix::net::listen(&listener, 0).expect("listening");
+        // The first connection fills a queue of none waiting.
+        let _first = connect(&path, Duration::from_secs(1)).expect("queued");
+        let started = Instant::now();
+        let error = connect(&path, Duration::from_millis(200)).expect_err("the queue is full");
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+
+        let accepting = UnixListener::bind(folder.path().join("other")).expect("bound");
+        let stream = connect(&folder.path().join("other"), Duration::from_secs(1)).expect("connected");
+        assert!(accepting.accept().is_ok());
+        drop(stream);
+    }
 
     /// Lines are read whole, a line too long or not UTF-8 is dropped,
     /// and an unfinished last line is not read.

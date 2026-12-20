@@ -10,7 +10,7 @@
 //! ([`ox_core::cloud_files::sync::cloud_root_of`]). In such a folder a
 //! chosen Status column shows, and every item shows the state its
 //! attribute gave the listing. The app then connects to the client's
-//! socket ([`crate::cloud_sync`]), and tries again every
+//! socket ([`crate::cloud_sync`]), and tries again about every
 //! [`cloud_sync::RETRY`] while the folder shows and the client is not
 //! there, so a client started or restarted later is found without moving
 //! to another folder. Once the client says it syncs the folder, the
@@ -47,12 +47,58 @@ use crate::cloud_sync::{self, Changes};
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
 
-/// The most items of a folder whose status is asked for at once.
-const MAX_ASKED: usize = 5_000;
+/// The most items of a folder whose status is asked for at once; the
+/// rest are asked for in turn, [`ASK_PAUSE`] apart, so a large folder
+/// neither floods the client nor holds up the window.
+const ASKED_AT_ONCE: usize = 5_000;
 
-/// The message for items whose names a client cannot be given.
-const NOT_CHANGED: &str =
-    crate::i18n::message_id("Could not change {names}: the sync app cannot be given these names.");
+/// The pause between the parts of a large folder asked for in turn.
+const ASK_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How many names a message about items not changed lists before it
+/// counts the rest.
+const NAMES_LISTED: usize = 3;
+
+/// The names `names` in quotes, the first [`NAMES_LISTED`] of them, and
+/// how many more there are.
+fn listed_names(names: &[String]) -> String {
+    let listed = names
+        .iter()
+        .take(NAMES_LISTED)
+        .map(|name| format!("\u{201c}{name}\u{201d}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = names.len().saturating_sub(NAMES_LISTED);
+    if more == 0 {
+        return listed;
+    }
+    let pattern = ox_core::i18n::ngettext(
+        "{names} and {count} more",
+        "{names} and {count} more",
+        more as u64,
+    );
+    ox_core::i18n::format_message(&pattern, &[("names", &listed), ("count", &more.to_string())])
+}
+
+/// The message for the items `names` that were not changed: their client
+/// could not be reached, or cannot be given their names.
+fn not_changed_message(names: &[String], unreachable: bool) -> String {
+    let count = names.len() as u64;
+    let pattern = if unreachable {
+        ox_core::i18n::ngettext(
+            "Could not change {names}: the sync app could not be reached.",
+            "Could not change {names}: the sync app could not be reached.",
+            count,
+        )
+    } else {
+        ox_core::i18n::ngettext(
+            "Could not change {names}: the sync app cannot be given this name.",
+            "Could not change {names}: the sync app cannot be given these names.",
+            count,
+        )
+    };
+    ox_core::i18n::format_message(&pattern, &[("names", &listed_names(names))])
+}
 
 /// What a tab knows of its folder's cloud client.
 #[derive(Debug, Default)]
@@ -61,6 +107,9 @@ pub(super) struct TabCloud {
     known: Option<(String, Rc<CloudFolder>)>,
     /// Numbers the reads, so the answer of an earlier one is dropped.
     run: u64,
+    /// Numbers the times the statuses were asked for, so an earlier
+    /// asking stops asking for its folder's later parts.
+    asked: u64,
 }
 
 impl TabCloud {
@@ -230,7 +279,9 @@ impl BrowserWindow {
             true
         });
         let window = self.downgrade();
-        glib::timeout_add_local(cloud_sync::RETRY, move || {
+        // Every half of it, so a client is tried again about every
+        // `RETRY` (`cloud_sync::connect_for`), not every second one.
+        glib::timeout_add_local(cloud_sync::RETRY / 2, move || {
             let Some(window) = window.upgrade() else {
                 return glib::ControlFlow::Break;
             };
@@ -355,14 +406,81 @@ impl BrowserWindow {
         let Some((store, _)) = self.cloud_tab_store(id) else {
             return;
         };
+        // No more than the client's statuses kept: past those, what it
+        // said is forgotten (`cloud_sync::MAX_REPORTED`).
         let mut paths = vec![folder.real.clone()];
         paths.extend(
             (0..store.n_items())
                 .filter_map(|position| store.item(position).and_downcast::<FileItem>())
                 .filter_map(|item| folder.item_real_path(&item))
-                .take(MAX_ASKED),
+                .take(cloud_sync::MAX_REPORTED - 1),
         );
-        cloud_sync::send_to(&socket, cloud_sync::RETRIEVE_FILE_STATUS, &paths);
+        let asked = {
+            let mut session = self.imp().session.borrow_mut();
+            let Some(tab) = session.tab_mut(id) else { return };
+            tab.cloud.asked = tab.cloud.asked.wrapping_add(1);
+            tab.cloud.asked
+        };
+        let mut parts = paths.chunks(ASKED_AT_ONCE).map(<[PathBuf]>::to_vec);
+        if let Some(first) = parts.next() {
+            cloud_sync::send_to(&socket, cloud_sync::RETRIEVE_FILE_STATUS, &first);
+        }
+        let rest: Vec<Vec<PathBuf>> = parts.collect();
+        if rest.is_empty() {
+            return;
+        }
+        let window = self.downgrade();
+        glib::spawn_future_local(async move {
+            for part in rest {
+                glib::timeout_future(ASK_PAUSE).await;
+                let Some(window) = window.upgrade() else { return };
+                if !window.still_asks_cloud_statuses(id, &folder, asked) {
+                    return;
+                }
+                cloud_sync::send_to(&socket, cloud_sync::RETRIEVE_FILE_STATUS, &part);
+            }
+        });
+    }
+
+    /// Whether the asking numbered `asked` for tab `id`'s `folder` is
+    /// still the tab's latest, for the same folder.
+    fn still_asks_cloud_statuses(&self, id: TabId, folder: &Rc<CloudFolder>, asked: u64) -> bool {
+        let session = self.imp().session.borrow();
+        session.tab(id).is_some_and(|tab| {
+            tab.cloud.asked == asked
+                && tab
+                    .cloud
+                    .folder_for(tab.uri())
+                    .is_some_and(|known| Rc::ptr_eq(known, folder))
+        })
+    }
+
+    /// Gives `items`, about to join tab `id`'s listing, the folder's pin
+    /// and what their client said, which the next read of the folder
+    /// would only give them later (memory only).
+    pub(super) fn give_cloud_state_to(&self, id: TabId, items: &[FileItem]) {
+        let Some(folder) = self.cloud_folder_of(id) else {
+            return;
+        };
+        let socket = folder.socket();
+        for item in items {
+            let Some(path) = folder.item_real_path(item) else {
+                continue;
+            };
+            item.set_cloud_folder_pin(Some(folder.pin));
+            item.set_cloud_reported(
+                socket
+                    .as_deref()
+                    .and_then(|socket| cloud_sync::reported_by(socket, &path)),
+            );
+        }
+    }
+
+    /// Gives the items a reload of tab `id` merged in the folder's pin and
+    /// what their client said, which the next read of the folder would
+    /// only give them later (memory only).
+    pub(super) fn keep_cloud_state_after_reload(&self, id: TabId) {
+        self.update_cloud_items(id, &ItemUpdate::default());
     }
 
     /// Gives tab `id`'s items what `update` holds and what their client
@@ -545,12 +663,7 @@ impl BrowserWindow {
         let sent = cloud_sync::send_to(&socket, verb, &paths);
         refused_names.extend(sent.refused.iter().filter_map(|path| names_of.get(path).cloned()));
         if !refused_names.is_empty() {
-            let names = refused_names
-                .iter()
-                .map(|name| format!("\u{201c}{name}\u{201d}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            self.show_message(&ox_core::i18n::format_message(NOT_CHANGED, &[("names", &names)]));
+            self.show_message(&not_changed_message(&refused_names, sent.unreachable));
         }
     }
 }
@@ -558,6 +671,27 @@ impl BrowserWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message about items not changed names one, or a few and counts
+    /// the rest, and blames the sync app when it could not be reached.
+    #[test]
+    fn items_not_changed_are_named_a_few_and_counted() {
+        let names = |count: usize| (1..=count).map(|n| format!("File {n}.txt")).collect::<Vec<_>>();
+        assert_eq!(
+            not_changed_message(&names(1), false),
+            "Could not change \u{201c}File 1.txt\u{201d}: the sync app cannot be given this name."
+        );
+        assert_eq!(
+            not_changed_message(&names(3), false),
+            "Could not change \u{201c}File 1.txt\u{201d}, \u{201c}File 2.txt\u{201d}, \u{201c}File 3.txt\u{201d}: \
+             the sync app cannot be given these names."
+        );
+        assert_eq!(
+            not_changed_message(&names(10_000), true),
+            "Could not change \u{201c}File 1.txt\u{201d}, \u{201c}File 2.txt\u{201d}, \u{201c}File 3.txt\u{201d} \
+             and 9997 more: the sync app could not be reached."
+        );
+    }
 
     /// Positions that follow each other change in one range.
     #[test]
