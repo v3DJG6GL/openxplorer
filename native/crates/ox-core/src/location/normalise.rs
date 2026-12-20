@@ -178,6 +178,21 @@ pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
     Ok(uri)
 }
 
+/// Whether the address `uri` names an item that may be renamed: one
+/// [`require_item_uri`] takes (not a whole SMB server or share, nor the
+/// root of a server, an online drive or a device), on this computer, a
+/// share, a server, a device or an online drive, not a page or a virtual
+/// folder. Properties' name field reads it (PROP-005), as the file list's
+/// Rename takes any listed item and the rename itself refuses what
+/// [`require_item_uri`] refuses; what the file system allows is decided
+/// apart, by the item's `access::can-rename`.
+pub fn is_renamable_item(uri: &str) -> bool {
+    require_item_uri(uri)
+        .ok()
+        .and_then(|uri| split_location(&uri).ok())
+        .is_some_and(|parts| parts.kind() != LocationKind::Other)
+}
+
 /// [`normalise`] for the URI of an item that exists or is about to, as a
 /// listing or a copy names it, not as the user typed it: a name with a
 /// control character or bytes that are not UTF-8 keeps them
@@ -861,5 +876,35 @@ mod tests {
         );
         assert!(canonical("smb://nas/a%00b").is_err(), "a typed address");
         assert!(canonical("file:///tmp/a%0Ab").is_err(), "a typed address");
+    }
+
+    /// One rule decides Rename everywhere: a folder on a share or on any
+    /// server, a phone's file and a local file are items; a whole share,
+    /// a server, a phone and a page are not.
+    /// parity: PROP-005
+    #[test]
+    fn renamable_items_are_those_require_item_uri_takes() {
+        for uri in [
+            "file:///home/ada/Plans",
+            "smb://nas.example/team/Plans",
+            "davs://cloud.example/remote.php/dav/files/ada/Scans",
+            "sftp://nas.example/srv/Plans",
+            "ftp://nas.example/pub/Plans",
+            "mtp://Phone_Example/Internal%20storage/DCIM",
+        ] {
+            assert!(is_renamable_item(uri), "{uri}");
+        }
+        for uri in [
+            "smb://nas.example/",
+            "smb://nas.example/team",
+            "davs://cloud.example/",
+            "sftp://nas.example/",
+            "mtp://Phone_Example/",
+            "ox:home",
+            "trash:///",
+            "recent:///",
+        ] {
+            assert!(!is_renamable_item(uri), "{uri}");
+        }
     }
 }

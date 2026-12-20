@@ -2342,8 +2342,10 @@ impl BrowserWindow {
     /// Follows the rename of the item at `from` to `to` (HOME-036): the
     /// desktop's recently used list and Favorites go on naming it, and the
     /// files inside a renamed folder, under its new name, as Windows' Home
-    /// follows a renamed file. Tests change only a private data folder's
-    /// recently used list (native/tools/check.py).
+    /// follows a renamed file; a Quick access pin of a renamed folder, or
+    /// of a folder inside it, keeps its place under the new name (SIDE-005).
+    /// Tests change only a private data folder's recently used list
+    /// (native/tools/check.py).
     pub(super) fn follow_renamed_item(&self, from: &str, to: &str) {
         if from == to {
             return;
@@ -2372,8 +2374,23 @@ impl BrowserWindow {
             }
         }
         let (from, to) = (from.to_owned(), to.to_owned());
+        let pinned = self.pins_within(&from);
+        let (pins_from, pins_to) = (from.clone(), to.clone());
         let change: Change = Box::new(move |settings| settings.move_favorites(&from, &to).map(|_| ()));
         self.context().remember_change(change);
+        if pinned {
+            // Every window's sidebar and Home show the pin anew.
+            let change: Change =
+                Box::new(move |settings| settings.move_pins(&pins_from, &pins_to).map(|_| ()));
+            self.context().change_settings(change, |_| {});
+        }
+    }
+
+    /// Whether the user pinned the folder at `uri`, or one inside it. The
+    /// standard folders Quick access shows on its own are no pins: a
+    /// rename leaves them, and their place in the order, alone.
+    fn pins_within(&self, uri: &str) -> bool {
+        ox_core::settings::pins_within(&self.context().settings_data().pins, uri)
     }
 
     /// The menu of the Recent row for the file at `uri`, in `style`, with

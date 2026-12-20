@@ -26,7 +26,9 @@ use gtk::prelude::*;
 use ox_core::entry::EntryError;
 use ox_core::folder_locations::FolderRelocation;
 use ox_core::integration::BraveIntegration;
-use ox_core::location::{is_smb_location, is_smb_server, is_smb_share_root, ItemKind, LocationContext};
+use ox_core::location::{
+    is_renamable_item, is_smb_location, is_smb_server, is_smb_share_root, ItemKind, LocationContext,
+};
 use ox_core::network::Usershares;
 use ox_core::ops::is_recycle_bin_item;
 use ox_core::places::KnownFolder;
@@ -521,8 +523,9 @@ impl ItemPages {
         }
     }
 
-    /// Whether the name can be edited: an item in a local or shared folder,
-    /// not a standard folder, a share or server, or inside a previous version.
+    /// Whether the name can be edited: an item the app renames anywhere,
+    /// not a standard folder, a share or server, or inside a previous
+    /// version.
     fn can_rename(&self, properties: &ItemProperties) -> bool {
         can_rename(properties, &self.context, self.target.known_folder.is_some())
     }
@@ -538,16 +541,29 @@ pub(super) fn can_rename(
     is_standard_folder: bool,
 ) -> bool {
     let uri = &properties.entry.uri;
-    let is_share = is_smb_server(uri) || is_smb_share_root(uri);
     let is_read_only = context.locations.is_snapshot_location(uri) || is_conventional_snapshot(uri);
-    let is_renamable_place = uri.starts_with("file:") || is_smb_location(uri);
-    let may_rename = properties.entry.can_rename != Some(false);
-    !is_standard_folder
-        && properties.parent_uri.is_some()
-        && !is_share
-        && !is_read_only
-        && is_renamable_place
-        && may_rename
+    may_rename(
+        uri,
+        properties.parent_uri.is_some(),
+        is_read_only,
+        properties.entry.can_rename,
+        is_standard_folder,
+    )
+}
+
+/// The rule of [`can_rename`] by its facts: an item the app renames
+/// wherever it offers Rename ([`is_renamable_item`]: on this computer, a
+/// share, any server, a phone or an online drive, but not a whole share,
+/// server or device), with a folder above it, outside previous versions,
+/// not a standard folder and not refused by `access::can-rename`.
+fn may_rename(
+    uri: &str,
+    has_parent: bool,
+    is_read_only: bool,
+    may_rename: Option<bool>,
+    is_standard_folder: bool,
+) -> bool {
+    !is_standard_folder && has_parent && !is_read_only && may_rename != Some(false) && is_renamable_item(uri)
 }
 
 /// Reads the file type's default application again each time the window
@@ -587,5 +603,49 @@ pub(super) fn can_edit_permissions(properties: &ItemProperties, context: &Proper
 fn clear(panel: &gtk::Box) {
     while let Some(child) = panel.first_child() {
         panel.remove(&child);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_rename;
+
+    /// Properties' name field takes the items the navigation pane and the
+    /// file list rename: a folder on a WebDAV, SFTP or FTP server too, not
+    /// only a local or SMB one; a whole share, a server's root, a
+    /// standard folder, an item in a previous version and one the file
+    /// system refuses stay read-only. Only addresses are read: no server
+    /// is contacted.
+    ///
+    /// parity: PROP-005
+    #[test]
+    fn the_name_field_takes_every_item_the_app_renames() {
+        for uri in [
+            "file:///home/ada/Plans",
+            "smb://nas.example/team/Plans",
+            "davs://cloud.example/remote.php/dav/files/ada/Scans",
+            "sftp://nas.example/srv/Plans",
+            "ftp://nas.example/pub/Plans",
+        ] {
+            assert!(may_rename(uri, true, false, None, false), "{uri}");
+            assert!(may_rename(uri, true, false, Some(true), false), "{uri}");
+            assert!(!may_rename(uri, true, false, Some(false), false), "{uri}");
+            assert!(!may_rename(uri, true, true, None, false), "{uri}");
+            assert!(!may_rename(uri, true, false, None, true), "{uri}");
+            assert!(!may_rename(uri, false, false, None, false), "{uri}");
+        }
+        for uri in [
+            "smb://nas.example/team",
+            "smb://nas.example/",
+            "davs://cloud.example/",
+            "sftp://nas.example/",
+        ] {
+            assert!(!may_rename(uri, true, false, None, false), "{uri}");
+        }
+        // A phone's storage has a parent, the phone, but the device says
+        // it cannot be renamed; a folder in it can.
+        let storage = "mtp://Phone/Internal%20storage";
+        assert!(!may_rename(storage, true, false, Some(false), false));
+        assert!(may_rename(&format!("{storage}/DCIM"), true, false, None, false));
     }
 }

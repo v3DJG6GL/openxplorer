@@ -373,6 +373,7 @@ impl BrowserWindow {
         match outcome {
             Ok(finished) => {
                 if let Some(record) = finished.undo {
+                    self.follow_renamed_record(&record);
                     self.context().record_operation(record);
                 }
                 if still_here {

@@ -103,6 +103,11 @@ impl BrowserWindow {
         self.end_operation();
         match outcome {
             Ok(reversal) => {
+                // What Undo or Redo renamed is followed as the rename was:
+                // the record that takes it back moves each item as it did.
+                if let Some(inverse) = &reversal.inverse {
+                    self.follow_renamed_record(inverse);
+                }
                 self.context()
                     .record_reversal(direction, step.operation, reversal.inverse);
                 // Each failure was asked about while the reversal ran:

@@ -41,6 +41,7 @@ mod pane_options;
 mod preferences;
 mod python_conversions;
 mod read;
+mod renamed_pins;
 mod save;
 mod shortcuts;
 mod stored_location;
@@ -72,6 +73,7 @@ pub use preferences::{
     PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,
     NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
 };
+pub use renamed_pins::{kept_location, pins_within};
 pub use shortcuts::{
     is_shortcut_command, is_shortcut_key, CustomShortcuts, MAX_CUSTOM_SHORTCUTS, MAX_KEYS_PER_COMMAND,
 };
@@ -352,6 +354,29 @@ impl Settings {
             data.preferences.apply(&update);
             Ok(data.preferences.clone())
         })
+    }
+
+    /// Follows a rename of the folder at `from` to `to` in Quick access
+    /// (SIDE-005): a pin of that folder, or of a folder inside it, keeps
+    /// its place under the new address, with its own label, or the new
+    /// name when its label was the folder's name, as Windows 11 keeps a
+    /// renamed pinned folder pinned. The file is written only when a pin
+    /// or the Quick access order changed; true then.
+    ///
+    /// # Errors
+    ///
+    /// Every error of [`update_preferences`](Self::update_preferences).
+    pub fn move_pins(&mut self, from: &str, to: &str) -> Result<bool, SettingsError> {
+        let lock = SettingsLock::acquire(&self.directory)?;
+        let mut updated = self.clone();
+        updated.reload();
+        // Another window may have pinned or reordered since our last read.
+        if !renamed_pins::follow_rename(&mut updated.data, from, to) {
+            return Ok(false);
+        }
+        updated.save_while_locked(&lock)?;
+        *self = updated;
+        Ok(true)
     }
 
     /// Adds the folder at `uri` to Gallery's collection, at the end, or

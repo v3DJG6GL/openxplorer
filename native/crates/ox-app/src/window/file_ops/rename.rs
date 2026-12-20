@@ -22,7 +22,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry, ATTRIBUTES};
 use ox_core::location::parent_location;
-use ox_core::ops::{rename_item, OperationContext, RenamedItem};
+use ox_core::ops::{rename_item, OperationContext, RenamedItem, UndoRecord};
 
 use super::name_dialog::{ask_for_name, stem_length, NameRequest, NameSelection};
 use super::FileCommand;
@@ -391,6 +391,19 @@ impl BrowserWindow {
             tab.renames_selection = true;
         }
         self.reload_selecting(vec![next]);
+    }
+
+    /// Has the recently used list, Favorites and Quick access pins follow
+    /// each item `record` renamed (HOME-036, SIDE-005): a batch rename
+    /// (Rename items…, several items renamed at once), or Undo or Redo of
+    /// a rename, given the record that takes it back. A move is not
+    /// followed.
+    pub(super) fn follow_renamed_record(&self, record: &UndoRecord) {
+        if matches!(record, UndoRecord::Rename { .. } | UndoRecord::BatchRename { .. }) {
+            for (from, to) in record.moved_items() {
+                self.follow_renamed_item(&from, &to);
+            }
+        }
     }
 
     /// Records the rename for Undo, and has the recently used list and
