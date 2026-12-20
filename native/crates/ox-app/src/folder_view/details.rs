@@ -1114,12 +1114,7 @@ impl DetailsView {
     /// so larger text scrolls the list sideways rather than squeezing the
     /// names to their first letters.
     fn keep_room_for_names(&self, scale: f64) {
-        let Some(header) = self.header() else { return };
-        let Some((_, title)) = self
-            .titles(&header)
-            .into_iter()
-            .find(|(column, _)| *column == SortColumn::Name)
-        else {
+        let Some(title) = self.titles_by_column().title(SortColumn::Name) else {
             return;
         };
         let narrowest = f64::from(*column_widths::width_limits(SortColumn::Name).start());

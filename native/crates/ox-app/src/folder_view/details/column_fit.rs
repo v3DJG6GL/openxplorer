@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Fitting and nudging the details columns: a double-click on a title's
-//! resize edge, or Home on a focused title, fits the column to the widest
-//! text among the first 2,000 shown items; Left and Right on a focused
+//! Fitting and nudging the details columns: a double-click on the divider
+//! at a title's end, or Home on a focused title, fits the column to the
+//! widest text among the first 2,000 shown items; Left and Right on a focused
 //! title make it 10 pixels narrower or wider. Dragged widths stay within
 //! the column's limits, and Name stops filling the spare width once it
 //! has a width of its own; wider columns then scroll sideways.
@@ -17,6 +17,15 @@
 //! so the title stands in for the web app's focusable separator. Every
 //! change goes through the column's fixed width, so it is saved like a
 //! drag once it settles.
+//!
+//! The divider is GTK's resize zone: 8 pixels centred on a title's end.
+//! GTK's header has its own capture-phase drag there, which takes a first
+//! press at once (so it never sorts), and its own double-click there,
+//! which hands the column back to its natural width: a date cell's
+//! natural width is three characters, so Date modified shrank to its
+//! title and cut its dates short. The view counts the presses itself,
+//! above the header, and takes a second press on a divider before GTK
+//! sees it: neither GTK's double-click nor a title's sort click gets it.
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -29,9 +38,40 @@ use crate::folder_view::sorting::SortColumn;
 /// The most items a fitted column is measured against (`fitColumn`).
 const FIT_ITEM_LIMIT: u32 = 2_000;
 
-/// How close to a title's end edge a double-click fits the column: the
-/// width of the web app's resize handle, and of GTK's resize edge.
-const RESIZE_EDGE: f64 = 8.0;
+/// How far either side of a title's end a press is on its divider: half
+/// of GTK's 8-pixel resize zone (`DRAG_WIDTH` in `gtkcolumnview.c`), so a
+/// first press there is GTK's resize, which never sorts.
+const RESIZE_EDGE: f64 = 4.0;
+
+/// The latest press of a series in the titles' row, as GTK's click gesture
+/// on the row counts a double-click (`gtk_gesture_click_begin`): when it
+/// came, from which device and whether that is a mouse, and where on the
+/// surface the series started.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TitlePress {
+    time: u32,
+    /// The device, by its address: a press from another one starts a new
+    /// series.
+    device: usize,
+    /// Only a mouse's presses must stay within the double-click distance.
+    mouse: bool,
+    x: f64,
+    y: f64,
+}
+
+impl TitlePress {
+    /// Whether `press` continues the series this press belongs to: from
+    /// the same device, within `interval` milliseconds of it and, for a
+    /// mouse, less than `distance` pixels from where the series started.
+    /// GTK checks the distance only for a mouse, so a finger or pen
+    /// double-tap may land further apart.
+    fn continued_by(&self, press: &Self, interval: u32, distance: f64) -> bool {
+        let near = || (press.x - self.x).abs() < distance && (press.y - self.y).abs() < distance;
+        self.device == press.device
+            && press.time.wrapping_sub(self.time) <= interval
+            && (!press.mouse || near())
+    }
+}
 
 /// How many pixels Left and Right change a focused title's column.
 const NUDGE_STEP: i32 = 10;
@@ -40,8 +80,7 @@ impl DetailsView {
     /// Lets the titles fit and nudge their columns, and keeps dragged
     /// widths within the columns' limits.
     pub(super) fn install_column_fit(&self) {
-        let Some(header) = self.header() else { return };
-        for (column, title) in self.titles(&header) {
+        for (column, title) in self.titles() {
             title.set_focusable(true);
             // Windows 11 File Explorer shows no tooltip on its column
             // titles (checked on Windows 11 on 2026-11-14), so neither do
@@ -57,30 +96,32 @@ impl DetailsView {
             ));
             title.add_controller(keys);
         }
-        let double_click = gtk::GestureClick::new();
-        double_click.set_propagation_phase(gtk::PropagationPhase::Capture);
-        double_click.connect_pressed(glib::clone!(
+        // GTK's resize drag and double-click are on the header, so the
+        // presses are counted on the view, which sees them first. A plain
+        // controller, not a click gesture: GTK's drag claims a first press
+        // on a divider, which would cancel a gesture's count.
+        let presses = gtk::EventControllerLegacy::new();
+        presses.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let last_press = std::cell::Cell::new(None);
+        presses.connect_event(glib::clone!(
             #[weak(rename_to = view)]
             self,
-            #[weak]
-            header,
-            move |gesture, presses, x, _| {
-                // Capture on the header runs before GTK's own drag of the
-                // edge, so claiming the second press keeps it from starting.
-                if presses == 2 && view.fit_column_at_edge(&header, x) {
-                    gesture.set_state(gtk::EventSequenceState::Claimed);
-                }
-            }
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, event| view.title_press(event, &last_press)
         ));
-        header.add_controller(double_click);
+        self.add_controller(presses);
         // The list's font is known once it is shown, and Size follows it.
         self.column_view().connect_map(glib::clone!(
             #[weak(rename_to = view)]
             self,
             move |_| view.fit_size_to_its_font()
         ));
-        let titles = self.titles(&header);
-        for ((column, view_column), (_, title)) in self.view_columns().zip(titles) {
+        let titles = self.titles_by_column();
+        let with_titles = self
+            .view_columns()
+            .filter_map(|(column, view_column)| Some((column, view_column, titles.title(column)?.clone())));
+        for (column, view_column, title) in with_titles {
             // The title holds its column, so the column holds it weakly.
             if let Some(start) = column_widths::saved_width(column, view_column.fixed_width()) {
                 title.update_property(&[gtk::accessible::Property::ValueNow(start)]);
@@ -124,32 +165,138 @@ impl DetailsView {
             .filter(|child| child.css_name() == "header")
     }
 
-    /// Each column with its title, in column order.
-    pub(super) fn titles(&self, header: &gtk::Widget) -> Vec<(SortColumn, gtk::Widget)> {
-        let titles = std::iter::successors(header.first_child(), WidgetExt::next_sibling);
-        self.column_order().into_iter().zip(titles).collect()
+    /// Each column with its title, in column order. A title is found by
+    /// its column, never by its place among the header's children, which
+    /// stop following the columns' order once a column moved
+    /// ([`super::column_titles::ColumnTitles`]).
+    pub(super) fn titles(&self) -> Vec<(SortColumn, gtk::Widget)> {
+        let titles = self.titles_by_column();
+        self.column_order()
+            .into_iter()
+            .filter_map(|column| Some((column, titles.title(column)?.clone())))
+            .collect()
     }
 
-    /// The shown column whose title ends within [`RESIZE_EDGE`] of `x`,
-    /// a position in `header`.
-    fn column_at_edge(&self, header: &gtk::Widget, x: f64) -> Option<SortColumn> {
-        let titles = self.titles(header);
-        let shown = titles.iter().filter(|(_, title)| title.is_visible());
-        shown
+    /// The shown column whose divider, at its title's end, is at (`x`,
+    /// `y`), a position in `header`: the column before the divider. The
+    /// divider is where GTK resizes a column (`gtk_column_view_in_resize_rect`):
+    /// [`RESIZE_EDGE`] either side of the title's end, over the title's
+    /// height, for every column but the column view's last; where two
+    /// overlap, the later column's, as GTK picks.
+    fn column_at_edge(&self, header: &gtk::Widget, x: f64, y: f64) -> Option<SortColumn> {
+        let mut titles = self.titles();
+        // GTK gives the column view's last column, shown or not, no
+        // divider of its own.
+        titles.pop();
+        let right_to_left = self.direction() == gtk::TextDirection::Rtl;
+        titles
+            .iter()
+            .rev()
+            .filter(|(column, title)| {
+                title.is_visible() && self.column(*column).is_some_and(|shown| shown.is_visible())
+            })
             .filter_map(|(column, title)| Some((*column, title.compute_bounds(header)?)))
-            .find(|(_, bounds)| (f64::from(bounds.x() + bounds.width()) - x).abs() <= RESIZE_EDGE)
+            .find(|(_, bounds)| {
+                let end = if right_to_left {
+                    bounds.x()
+                } else {
+                    bounds.x() + bounds.width()
+                };
+                let top = f64::from(bounds.y());
+                (f64::from(end) - x).abs() <= RESIZE_EDGE
+                    && (top..=top + f64::from(bounds.height())).contains(&y)
+            })
             .map(|(column, _)| column)
     }
 
-    /// Fits the column whose title ends at `x`, a position in `header`,
-    /// as a double-click on its resize edge does; `false` when no title
-    /// ends there.
-    fn fit_column_at_edge(&self, header: &gtk::Widget, x: f64) -> bool {
-        let Some(column) = self.column_at_edge(header, x) else {
+    /// Fits the column whose divider is at (`x`, `y`), a position in
+    /// `header`, as a double-click on it does; `false` when there is no
+    /// divider there.
+    fn fit_column_at_edge(&self, header: &gtk::Widget, x: f64, y: f64) -> bool {
+        let Some(column) = self.column_at_edge(header, x, y) else {
             return false;
         };
         self.fit_column(column);
         true
+    }
+
+    /// A press in the view, seen before the column view's own gestures.
+    /// Presses in the titles' row are counted as GTK's click gesture on
+    /// the row counts them; presses elsewhere, which that gesture never
+    /// sees, neither start nor continue a series. A second press of a
+    /// double-click on a divider fits the column before it and goes no
+    /// further: GTK's own double-click there would give the column its
+    /// natural width, and the title under it would sort. Any other press
+    /// goes on, so a first press on a divider starts GTK's resize, and
+    /// presses further into a title are its clicks.
+    fn title_press(
+        &self,
+        event: &gdk::Event,
+        last_press: &std::cell::Cell<Option<TitlePress>>,
+    ) -> glib::Propagation {
+        // GTK's gesture on the row takes the primary button and touches
+        // only, and lets other buttons pass without counting them.
+        let is_press = match event.event_type() {
+            gdk::EventType::ButtonPress => event
+                .downcast_ref::<gdk::ButtonEvent>()
+                .is_some_and(|press| press.button() == gdk::BUTTON_PRIMARY),
+            gdk::EventType::TouchBegin => true,
+            _ => false,
+        };
+        let Some(header) = self.header().filter(|_| is_press) else {
+            return glib::Propagation::Proceed;
+        };
+        let Some((x, y)) = self
+            .point_in(event, &header)
+            .filter(|(x, y)| header.contains(*x, *y))
+        else {
+            return glib::Propagation::Proceed;
+        };
+        let Some((surface_x, surface_y)) = event.position() else {
+            return glib::Propagation::Proceed;
+        };
+        let device = event.device();
+        let press = TitlePress {
+            time: event.time(),
+            device: device.as_ref().map_or(0, |device| device.as_ptr() as usize),
+            mouse: device.is_some_and(|device| device.source() == gdk::InputSource::Mouse),
+            x: surface_x,
+            y: surface_y,
+        };
+        let settings = self.settings();
+        let interval = u32::try_from(settings.gtk_double_click_time()).unwrap_or_default();
+        let distance = f64::from(settings.gtk_double_click_distance());
+        let earlier = last_press
+            .take()
+            .filter(|earlier| earlier.continued_by(&press, interval, distance));
+        // The series keeps the place it started at, as GTK's does.
+        last_press.set(Some(earlier.map_or(press, |earlier| TitlePress {
+            x: earlier.x,
+            y: earlier.y,
+            ..press
+        })));
+        if earlier.is_some() && self.fit_column_at_edge(&header, x, y) {
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    }
+
+    /// Where `event` happened, as a position in `widget`; `None` for an
+    /// event on another surface, such as a menu's popover parented to the
+    /// view, whose positions are not the window's.
+    fn point_in(&self, event: &gdk::Event, widget: &gtk::Widget) -> Option<(f64, f64)> {
+        let native = self.native()?;
+        if event.surface() != native.surface() {
+            return None;
+        }
+        let (x, y) = event.position()?;
+        // Events come in the surface's coordinates; the native widget
+        // starts inside the surface, past any shadow.
+        let (shadow_x, shadow_y) = native.surface_transform();
+        #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+        let in_native = gtk::graphene::Point::new((x - shadow_x) as f32, (y - shadow_y) as f32);
+        let point = native.compute_point(widget, &in_native)?;
+        Some((f64::from(point.x()), f64::from(point.y())))
     }
 
     /// Left, Right and Home on `column`'s focused title.
@@ -173,12 +320,9 @@ impl DetailsView {
         let current = if fixed > 0 {
             fixed
         } else {
-            self.header()
-                .and_then(|header| {
-                    let titles = self.titles(&header);
-                    let title = titles.into_iter().find(|(shown, _)| *shown == column)?.1;
-                    Some(title.width())
-                })
+            self.titles_by_column()
+                .title(column)
+                .map(WidgetExt::width)
                 .unwrap_or_default()
         };
         view_column.set_expand(false);
@@ -193,10 +337,8 @@ impl DetailsView {
             .column(column)
             .map_or(-1, |view_column| view_column.fixed_width());
         let on_screen = || {
-            let header = self.header()?;
-            let titles = self.titles(&header);
-            let title = titles.into_iter().find(|(shown, _)| *shown == column)?.1;
-            let bounds = title.compute_bounds(&title)?;
+            let title = self.titles_by_column().title(column)?;
+            let bounds = title.compute_bounds(title)?;
             #[expect(clippy::cast_possible_truncation, reason = "a title's width fits in i32")]
             let width = bounds.width().round() as i32;
             Some(width)
@@ -267,9 +409,7 @@ impl DetailsView {
     /// around them. The title itself cannot say: GTK gives a title its
     /// column's fixed width whatever it holds.
     pub(crate) fn title_width(&self, column: SortColumn) -> i32 {
-        let Some(header) = self.header() else { return 0 };
-        let titles = self.titles(&header);
-        let Some((_, title)) = titles.into_iter().find(|(shown, _)| *shown == column) else {
+        let Some(title) = self.titles_by_column().title(column) else {
             return 0;
         };
         let Some(content) = title.first_child() else {
@@ -278,7 +418,7 @@ impl DetailsView {
         let needed = content.measure(gtk::Orientation::Horizontal, -1).1;
         // `width()` leaves out the title's own padding and border; its
         // bounds, its border box, include them.
-        let outer = title.compute_bounds(&title).map_or(0.0, |bounds| bounds.width());
+        let outer = title.compute_bounds(title).map_or(0.0, |bounds| bounds.width());
         #[expect(clippy::cast_possible_truncation, reason = "a title's width fits in i32")]
         let padding = ((f64::from(outer) - f64::from(title.width())).ceil() as i32).max(0);
         needed + padding
@@ -288,10 +428,10 @@ impl DetailsView {
     /// row.
     pub(crate) fn title_middle(&self, column: SortColumn) -> Option<f64> {
         let header = self.header()?;
-        let titles = self.titles(&header);
-        let (_, title) = titles
-            .into_iter()
-            .find(|(shown, title)| *shown == column && title.is_visible())?;
+        let title = self.titles_by_column().title(column)?;
+        if !title.is_visible() {
+            return None;
+        }
         let bounds = title.compute_bounds(&header)?;
         Some(f64::from(bounds.x() + bounds.width() / 2.0))
     }
@@ -300,7 +440,7 @@ impl DetailsView {
     /// titles' row, as the titles' menu fits the column it was opened on.
     pub(crate) fn column_at(&self, x: f64) -> Option<SortColumn> {
         let header = self.header()?;
-        let titles = self.titles(&header);
+        let titles = self.titles();
         let shown = titles.iter().filter(|(_, title)| title.is_visible());
         shown
             .filter_map(|(column, title)| Some((*column, title.compute_bounds(&header)?)))
@@ -317,11 +457,16 @@ impl DetailsView {
         let view = self.column_view();
         let Some(model) = view.model() else { return 0.0 };
         let shown = model.n_items().min(FIT_ITEM_LIMIT);
+        // The cells draw equal-width figures (`"tnum" 1` in
+        // folder-views.css), which the column view's own font may not.
+        let figures = gtk::pango::AttrList::new();
+        figures.insert(gtk::pango::AttrFontFeatures::new("tnum 1"));
         let widths = (0..shown)
             .filter_map(|position| model.item(position).and_downcast::<FileItem>())
             .map(|item| {
                 let text = shown_cell_text(column, &item, self.date_style(), self.counts_items());
                 let layout = view.create_pango_layout(Some(&text));
+                layout.set_attributes(Some(&figures));
                 layout.pixel_size().0
             });
         f64::from(widths.max().unwrap_or_default())
@@ -404,8 +549,7 @@ mod tests {
     fn titles_fit_and_nudge_their_columns() {
         let long_name = "A rather long file name that needs a wide column.txt";
         let (view, _model) = view_of(&["a.txt", long_name]);
-        let header = view.header().expect("column titles");
-        let titles = view.titles(&header);
+        let titles = view.titles();
         assert!(titles.iter().all(|(_, title)| title.is_focusable()));
         let name = view.column(SortColumn::Name).expect("a Name column");
         assert_eq!(
@@ -445,8 +589,7 @@ mod tests {
     #[gtk::test]
     fn column_titles_show_no_tooltip() {
         let (view, _model) = view_of(&["a.txt"]);
-        let header = view.header().expect("column titles");
-        let titles = view.titles(&header);
+        let titles = view.titles();
         let mut widgets: Vec<gtk::Widget> = titles.iter().map(|(_, title)| title.clone()).collect();
         let mut tooltips = Vec::new();
         while let Some(widget) = widgets.pop() {
@@ -481,7 +624,7 @@ mod tests {
             .build();
         window.present();
         let header = view.header().expect("column titles");
-        let titles = view.titles(&header);
+        let titles = view.titles();
         let name_title = &titles[0].1;
         wait_until("the titles to be laid out", || name_title.width() > 0);
         let reported = Rc::new(RefCell::new(None));
@@ -491,9 +634,14 @@ mod tests {
         });
         let bounds = name_title.compute_bounds(&header).expect("a laid-out title");
         let edge = f64::from(bounds.x() + bounds.width()) - 2.0;
+        let middle = f64::from(bounds.y() + bounds.height() / 2.0);
 
-        assert!(!view.fit_column_at_edge(&header, f64::from(bounds.x()) + 20.0));
-        assert!(view.fit_column_at_edge(&header, edge));
+        assert!(!view.fit_column_at_edge(&header, f64::from(bounds.x()) + 20.0, middle));
+        assert!(
+            !view.fit_column_at_edge(&header, edge + 8.0, middle),
+            "6 pixels past the end is the next title, not the divider"
+        );
+        assert!(view.fit_column_at_edge(&header, edge, middle));
 
         let name = view.column(SortColumn::Name).expect("a Name column");
         let widest = view.widest_text(SortColumn::Name) + view.name_check_room();
@@ -507,6 +655,56 @@ mod tests {
         let saved = widths.iter().find(|width| width.column == Column::Name);
         assert_eq!(saved.map(|width| width.pixels), Some(f64::from(fitted)));
         window.destroy();
+    }
+
+    /// Presses continue a double-click as GTK's click gesture counts them:
+    /// from the same device, within the double-click time of the press
+    /// before, and for a mouse within the double-click distance of the
+    /// first press; a finger or pen double-tap may land further apart, as
+    /// GTK then still counts it as a double-click on the divider.
+    ///
+    /// parity: VIEW-029
+    #[test]
+    fn presses_continue_a_double_click_as_gtk_counts_them() {
+        let first = TitlePress {
+            time: 1_000,
+            device: 1,
+            mouse: true,
+            x: 100.0,
+            y: 10.0,
+        };
+        let at = |time, x: f64, device, mouse| TitlePress {
+            time,
+            device,
+            mouse,
+            x,
+            y: 10.0,
+        };
+        assert!(first.continued_by(&at(1_200, 103.0, 1, true), 400, 5.0));
+        assert!(
+            !first.continued_by(&at(1_200, 107.0, 1, true), 400, 5.0),
+            "a mouse 7 px away"
+        );
+        assert!(
+            !first.continued_by(&at(1_500, 100.0, 1, true), 400, 5.0),
+            "too late"
+        );
+        assert!(
+            !first.continued_by(&at(1_200, 100.0, 2, true), 400, 5.0),
+            "another device"
+        );
+        let tap = TitlePress {
+            mouse: false,
+            ..first
+        };
+        assert!(
+            tap.continued_by(&at(1_200, 107.0, 1, false), 400, 5.0),
+            "a finger 7 px away still double-taps, as GTK counts it"
+        );
+        assert!(
+            !tap.continued_by(&at(1_500, 107.0, 1, false), 400, 5.0),
+            "but not late"
+        );
     }
 
     /// "Size all columns to fit" fits every shown column to its widest
@@ -523,9 +721,8 @@ mod tests {
             .child(&view)
             .build();
         window.present();
-        let header = view.header().expect("column titles");
         wait_until("the titles to be laid out", || {
-            view.titles(&header)
+            view.titles()
                 .iter()
                 .all(|(_, title)| !title.is_visible() || title.width() > 0)
         });

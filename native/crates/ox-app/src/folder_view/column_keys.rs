@@ -14,7 +14,6 @@
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use crate::folder_view::column_titles::title_buttons;
 use crate::folder_view::column_widths::{self, settings_column};
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
@@ -90,9 +89,9 @@ fn order_after_sort_key(column: SortColumn, current: SortOrder) -> SortOrder {
 }
 
 /// Makes every column title of `view` focusable and gives it the keys.
-/// The titles are paired with their columns in the order the view lays
-/// them out now, not the order it built them in, so "Date modified" is
-/// never named or sorted as another column. The row of titles is named
+/// Each title is found by its column, not by its place in the header,
+/// whose children stop following the columns' order once a column moved,
+/// so "Date modified" is never named or sorted as another column. The row of titles is named
 /// and described once, where a screen reader would otherwise read it as
 /// every title's name and hint joined.
 pub(crate) fn make_titles_keyboard_operable(view: &DetailsView) {
@@ -103,8 +102,12 @@ pub(crate) fn make_titles_keyboard_operable(view: &DetailsView) {
             gtk::accessible::Property::Description(&hint),
         ]);
     }
-    let titles = title_buttons(view.column_view());
-    for (column, title) in view.column_order().into_iter().zip(titles) {
+    let titles = view.titles_by_column();
+    let with_titles = view
+        .column_order()
+        .into_iter()
+        .filter_map(|column| Some((column, titles.title(column)?.clone())));
+    for (column, title) in with_titles {
         // GTK gives a title the column-header role, which GTK's AT-SPI
         // bridge sends as a "filler" Orca does not read as a control
         // (through GTK 4.20). It is a button that sorts, as Narrator reads
