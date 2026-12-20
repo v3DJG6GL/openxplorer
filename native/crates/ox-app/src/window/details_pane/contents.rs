@@ -23,9 +23,17 @@
 //! document is converted to PDF by `LibreOffice` in the same sandbox
 //! ([`documents`]), whose PDF is kept, so it is drawn as a PDF; its first
 //! pages stay in memory for the last few documents ([`KEPT_DOCUMENTS`]),
-//! so selecting one again shows it at once. Without `LibreOffice` the pane
-//! says "No preview available." under the document's icon. With network
-//! previews off, a file on a network file system is not read.
+//! so selecting one again shows it at once. A document's pages are as wide
+//! as the pane and as tall as their shape needs at that width, so they
+//! follow the pane's edge as it moves, drawn from the pictures they have
+//! and kept where they were scrolled to; a pane wider by
+//! [`worth_reading_again`] has them drawn again, in place, from the page in
+//! view on, once its edge is let go or its width has rested for
+//! [`REDRAW_DELAY`], as a picture is read again then. A page that cannot be
+//! drawn again keeps its picture.
+//! Without `LibreOffice` the pane says "No preview available." under the
+//! document's icon. With network previews off, a file on a network file
+//! system is not read.
 //!
 //! The Details pane shows the same contents in its preview's room, above
 //! the name and the Details rows, while Settings' "Show a full preview in
@@ -66,6 +74,14 @@ const PDF_PAGE_LIMIT: u32 = 30;
 /// The most pixels of PDF pages kept: 24 megapixels, about 96 MB, which
 /// is about 40 pages at 2x and every one of [`PDF_PAGE_LIMIT`] at 1x.
 const PDF_PIXEL_BUDGET: u64 = 24 * 1024 * 1024;
+
+/// How long the pane's width rests before a page shown is drawn again
+/// for a wider pane: resizing the window draws it once, not at each step.
+const REDRAW_DELAY: Duration = Duration::from_millis(300);
+
+/// How many pixels wider at least the pane must be than a page shown was
+/// read for before it is read again ([`worth_reading_again`]).
+const REDRAW_STEP: i32 = 32;
 
 /// How many PDF pages each run of `pdftoppm` draws: the first show soon,
 /// and a long document goes on in the background.
@@ -198,9 +214,17 @@ impl Contents {
             .margin_bottom(MARGIN)
             .css_classes(["preview-pages"])
             .build();
+        // The pages are given their natural height for the width they
+        // have, which is the height their shape needs at it: they follow
+        // the pane's width as it changes, rather than keep a height fixed
+        // when they were drawn.
+        let pdf_view = gtk::Viewport::builder()
+            .vscroll_policy(gtk::ScrollablePolicy::Natural)
+            .child(&pdf_pages)
+            .build();
         let pdf_scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&pdf_pages)
+            .child(&pdf_view)
             .vexpand(true)
             .build();
         stack.add_named(&pdf_scroller, Some(PDF));
@@ -268,7 +292,70 @@ impl DetailsPane {
     pub(super) fn build_contents(&self) {
         let imp = self.imp();
         let contents = Contents::new(&imp.pages);
+        let mut handlers = Vec::new();
+        // A wider pane (the window resized, or Quick Preview's card) has a
+        // document's pages or a picture drawn again larger, once its width
+        // rests.
+        for scroller in [&contents.pdf_scroller, &contents.picture_room] {
+            let width = scroller.hadjustment();
+            let handler = width.connect_page_size_notify(glib::clone!(
+                #[weak(rename_to = pane)]
+                self,
+                move |_| pane.read_page_again_soon()
+            ));
+            handlers.push((width, handler));
+        }
+        // The pages stay where they were scrolled to, as a share of their
+        // height, as a new width makes them taller or shorter.
+        let scrolling = contents.pdf_scroller.vadjustment();
+        let scrolled = scrolling.connect_value_changed(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move |scrolling| pane.note_pages_scrolled(scrolling)
+        ));
+        let laid_out = scrolling.connect_changed(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move |scrolling| pane.keep_pages_scrolled(scrolling)
+        ));
+        handlers.extend([(scrolling.clone(), scrolled), (scrolling, laid_out)]);
+        imp.contents_handlers.replace(handlers);
         imp.contents.set(contents).expect("the contents are built once");
+    }
+
+    /// Lets go of the contents' scrolling, as the pane goes.
+    pub(super) fn stop_contents(&self) {
+        for (adjustment, handler) in self.imp().contents_handlers.take() {
+            adjustment.disconnect(handler);
+        }
+    }
+
+    /// Notes where the user scrolled the pages to ([`Self::keep_pages_scrolled`]);
+    /// a scrolling moved as the pages were laid out at a new height is
+    /// not the user's.
+    fn note_pages_scrolled(&self, scrolling: &gtk::Adjustment) {
+        let imp = self.imp();
+        let (_, upper, width) = imp.pages_scrolled.get();
+        if (scrolling.upper() - upper).abs() < 0.5 {
+            imp.pages_scrolled.set((scrolling.value(), upper, width));
+        }
+    }
+
+    /// Keeps the pages where they were scrolled to, as a share of their
+    /// height, once they are laid out at a new width; pages added under
+    /// them move nothing.
+    fn keep_pages_scrolled(&self, scrolling: &gtk::Adjustment) {
+        let imp = self.imp();
+        let width = self.contents().pdf_scroller.hadjustment().page_size();
+        let (value, upper, was) = imp.pages_scrolled.get();
+        let now = scrolling.upper();
+        if was > 0.0 && (width - was).abs() >= 0.5 && upper > 0.0 {
+            let wanted = value / upper * now;
+            imp.pages_scrolled.set((wanted, now, width));
+            scrolling.set_value(wanted);
+        } else {
+            imp.pages_scrolled.set((scrolling.value(), now, width));
+        }
     }
 
     fn contents(&self) -> &Contents {
@@ -448,7 +535,7 @@ impl DetailsPane {
                 return;
             };
             pane.imp().page_timer.replace(None);
-            pane.read_page(generation, &page, cancellation);
+            pane.read_page(generation, &page, cancellation, None);
         });
         imp.page_timer.replace(Some(timer));
     }
@@ -549,8 +636,17 @@ impl DetailsPane {
     }
 
     /// Reads `page`, the selection of `generation`, off the main thread
-    /// and shows it if the selection is still the same.
-    fn read_page(&self, generation: u64, page: &PreviewPage, cancellation: gio::Cancellable) {
+    /// and shows it if the selection is still the same. With `redraw`, a
+    /// document's pages shown are drawn again from that page on
+    /// ([`Self::draw_pages_again`]): a page that cannot be drawn again
+    /// keeps the one shown.
+    fn read_page(
+        &self,
+        generation: u64,
+        page: &PreviewPage,
+        cancellation: gio::Cancellable,
+        redraw: Option<u32>,
+    ) {
         let file = match page {
             PreviewPage::Text(file)
             | PreviewPage::RichText(file)
@@ -587,7 +683,8 @@ impl DetailsPane {
                 return;
             }
             let Some((_, path)) = found else {
-                if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
+                let current = pane.upgrade().filter(|pane| pane.is_current(generation));
+                if let Some(pane) = current.filter(|_| redraw.is_none()) {
                     match page {
                         PreviewPage::Document(_, art) => pane.show_no_preview(Some(art)),
                         _ => pane.show_no_preview(None),
@@ -637,42 +734,58 @@ impl DetailsPane {
                         local_only,
                         width: width * scale,
                         document: None,
+                        first: redraw.unwrap_or(1),
+                        redraw: redraw.is_some(),
                     };
                     pdf_pages(pane, generation, path, pages, cancellation).await;
                 }
                 PreviewPage::Document(_, art) => {
-                    document_pages(
-                        pane,
-                        generation,
-                        path,
+                    let pages = Pages {
                         local_only,
-                        width * scale,
-                        art,
-                        cancellation,
-                    )
-                    .await;
+                        width: width * scale,
+                        document: None,
+                        first: redraw.unwrap_or(1),
+                        redraw: redraw.is_some(),
+                    };
+                    document_pages(pane, generation, path, pages, art, cancellation).await;
                 }
                 PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => {}
             }
         });
     }
 
-    /// Reads the Preview pane's picture again when the pane has grown
-    /// wider than it was read for, so it is not drawn from a smaller one;
-    /// called once the pane's edge is let go or another window's width is
-    /// taken. A document is left as it is, at the page it was scrolled to.
+    /// Reads the page shown again when the pane has grown wider than it
+    /// was read for, so it is not drawn from a smaller picture; called
+    /// once the pane's edge is let go, another window's width is taken,
+    /// or the pane's width has rested ([`Self::read_page_again_soon`]).
+    /// A document's pages are drawn again in place, at the page it was
+    /// scrolled to, each keeping its picture, scaled to the pane, until
+    /// its larger one is drawn; a page still to be read is read for the
+    /// room there is then.
     pub(super) fn read_page_again_if_wider(&self) {
         let imp = self.imp();
         let Some(page) = imp.shown_page.borrow().clone() else {
             return;
         };
+        if imp.page_timer.borrow().is_some() {
+            return;
+        }
         let (width, height) = self.contents_size();
-        if page_read_size(&page, width, height) <= imp.page_read_size.get() {
+        if !worth_reading_again(page_read_size(&page, width, height), imp.page_read_size.get()) {
             return;
         }
         // The contents show this page, unless it is still being read with
         // the page before kept.
         let shows_this_page = !imp.page_outdated.get();
+        if matches!(page, PreviewPage::Pdf(_) | PreviewPage::Document(..)) {
+            // A document that showed no pages is not tried again, and one
+            // still read with the page before kept is drawn at the width
+            // it was asked for.
+            if shows_this_page && self.contents().stack.visible_child_name().as_deref() == Some(PDF) {
+                self.draw_pages_again(&page);
+            }
+            return;
+        }
         let wanted = imp.wanted_page.borrow().clone();
         self.forget_page();
         self.show_page(wanted.as_ref());
@@ -680,6 +793,63 @@ impl DetailsPane {
         // page of the item before stays outdated.
         imp.page_read_again
             .set(shows_this_page && imp.page_outdated.get());
+    }
+
+    /// Draws the pages of `page`, the document shown, again for the
+    /// pane's width now, over the ones shown ([`Self::show_pdf_page`]),
+    /// from the batch of [`PDF_BATCH`] pages that holds the first page in
+    /// view, so the pages read are the first drawn and within
+    /// [`PDF_PIXEL_BUDGET`]; the pages above it keep their pictures.
+    fn draw_pages_again(&self, page: &PreviewPage) {
+        let imp = self.imp();
+        self.stop_reading();
+        let generation = imp.page_generation.get().wrapping_add(1);
+        imp.page_generation.set(generation);
+        let cancellation = gio::Cancellable::new();
+        imp.page_cancellation.replace(Some(cancellation.clone()));
+        let in_view = u32::try_from(self.first_page_in_view()).unwrap_or(0);
+        let first = in_view - in_view % PDF_BATCH + 1;
+        self.read_page(generation, page, cancellation, Some(first));
+    }
+
+    /// The index (from 0) of the first PDF or document page in view.
+    fn first_page_in_view(&self) -> usize {
+        let contents = self.contents();
+        let top = contents.pdf_scroller.vadjustment().value();
+        let pages = std::iter::successors(contents.pdf_pages.first_child(), WidgetExt::next_sibling);
+        pages
+            .take_while(|page| {
+                // Where the page ends in the scrolled pages, whose own
+                // margin is above the first.
+                page.compute_bounds(&contents.pdf_pages)
+                    .is_some_and(|bounds| f64::from(bounds.y() + bounds.height()) + f64::from(MARGIN) <= top)
+            })
+            .count()
+    }
+
+    /// Reads the page shown again for a wider pane
+    /// ([`Self::read_page_again_if_wider`]) once the pane's width has not
+    /// changed for [`REDRAW_DELAY`], so resizing stays smooth; while the
+    /// pane's edge is dragged, it is read once the edge is let go.
+    fn read_page_again_soon(&self) {
+        let imp = self.imp();
+        if let Some(timer) = imp.page_redraw_timer.take() {
+            timer.remove();
+        }
+        if imp.width_drag.get().is_some() || imp.shown_page.borrow().is_none() {
+            return;
+        }
+        let pane = self.downgrade();
+        let timer = glib::timeout_add_local_once(REDRAW_DELAY, move || {
+            let Some(pane) = pane.upgrade() else {
+                return;
+            };
+            pane.imp().page_redraw_timer.replace(None);
+            if pane.imp().width_drag.get().is_none() {
+                pane.read_page_again_if_wider();
+            }
+        });
+        imp.page_redraw_timer.replace(Some(timer));
     }
 
     /// The room the contents have, in logical pixels, inside the margins.
@@ -747,22 +917,32 @@ impl DetailsPane {
         contents.stack.set_visible_child_name(PICTURE);
     }
 
-    /// Adds `page` under the PDF pages shown.
-    fn add_pdf_page(&self, page: &gdk::Texture) {
+    /// Shows `page` as the PDF page `index` (from 0): in place of the
+    /// picture of that page drawn for another width, or under the pages
+    /// shown.
+    fn show_pdf_page(&self, index: usize, page: &gdk::Texture) {
         let contents = self.fresh_contents();
+        let shown = std::iter::successors(contents.pdf_pages.first_child(), WidgetExt::next_sibling)
+            .nth(index)
+            .and_downcast::<gtk::Picture>();
+        if let Some(shown) = shown {
+            shown.set_paintable(Some(page));
+            return;
+        }
+        // Across the pages' width and as tall as its shape needs at it
+        // ([`Contents::new`]), whatever width it was drawn at: a page
+        // drawn for a narrower pane is scaled up until it is drawn again.
         let picture = gtk::Picture::builder()
             .paintable(page)
-            .content_fit(gtk::ContentFit::ScaleDown)
+            .content_fit(gtk::ContentFit::Contain)
             .can_shrink(true)
             .hexpand(true)
             .css_classes(["preview-page"])
             .build();
-        // As tall as its shape needs at the pane's width.
-        let (width, _) = self.contents_size();
-        let height = i64::from(width) * i64::from(page.height()) / i64::from(page.width().max(1));
-        picture.set_size_request(-1, i32::try_from(height).unwrap_or(i32::MAX).max(1));
         contents.pdf_pages.append(&picture);
         if contents.stack.visible_child_name().as_deref() != Some(PDF) {
+            // Another document's pages, from their top.
+            self.imp().pages_scrolled.set((0.0, 0.0, 0.0));
             contents.pdf_scroller.vadjustment().set_value(0.0);
             contents.stack.set_visible_child_name(PDF);
         }
@@ -823,6 +1003,27 @@ impl DetailsPane {
             page = child.next_sibling();
         }
         count
+    }
+
+    /// How wide and tall each PDF or document page shown is laid out,
+    /// inside its border, and how many pixels wide and tall its picture
+    /// was drawn, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn preview_page_sizes(&self) -> Vec<((i32, i32), (i32, i32))> {
+        let contents = self.contents();
+        if !self.shows_current(PDF) {
+            return Vec::new();
+        }
+        std::iter::successors(contents.pdf_pages.first_child(), WidgetExt::next_sibling)
+            .filter_map(|page| page.downcast::<gtk::Picture>().ok())
+            .filter_map(|picture| {
+                let drawn = picture.paintable().and_downcast::<gdk::Texture>()?;
+                Some((
+                    (picture.width(), picture.height()),
+                    (drawn.width(), drawn.height()),
+                ))
+            })
+            .collect()
     }
 
     /// The icon shown above the message in the middle of the pane, for
@@ -917,23 +1118,28 @@ struct Pages {
     /// ([`DOCUMENT_PAGES`]), and the pane says "No preview available."
     /// under the document's icon, its `Art`, when none is drawn.
     document: Option<(Art, std::sync::Arc<documents::Converter>)>,
+    /// The first page drawn (from 1).
+    first: u32,
+    /// The pages shown are drawn again, for a wider pane: one that
+    /// cannot be drawn keeps the picture it has, and nothing is said.
+    redraw: bool,
 }
 
 /// The office document at `path`, converted to PDF by `LibreOffice` in its
 /// sandbox (or found in the cache of PDFs made), drawn by [`pdf_pages`]
 /// for `pane`'s selection `generation`; "No preview available." under the
 /// document's icon `art` when nothing converts documents here, or it
-/// could not be converted. With `local_only`, not on a network file
-/// system.
+/// could not be converted, unless its pages shown are drawn again. As
+/// `how` says, but with its `document` the converter's.
 async fn document_pages(
     pane: glib::WeakRef<DetailsPane>,
     generation: u64,
     path: std::path::PathBuf,
-    local_only: bool,
-    width: i32,
+    how: Pages,
     art: Art,
     cancellation: gio::Cancellable,
 ) {
+    let local_only = how.local_only;
     let cancel = cancellation.clone();
     let converted = gio::spawn_blocking(move || {
         if !allowed(&path, local_only) {
@@ -952,22 +1158,23 @@ async fn document_pages(
         Ok((pdf, converter)) => {
             let pages = Pages {
                 local_only: false,
-                width,
                 document: Some((art, converter)),
+                ..how
             };
             pdf_pages(pane, generation, pdf, pages, cancellation).await;
         }
+        Err(_) if how.redraw => {}
         Err(_) => shown.show_no_preview(Some(art)),
     }
 }
 
-/// The kept first pages of the document PDF at `path` drawn `width`
-/// pixels wide, if any, marked as just used.
+/// The kept first pages of the document PDF at `path` drawn at least
+/// `width` pixels wide, if any, marked as just used.
 fn kept_document_pages(path: &Path, width: i32) -> Option<Vec<gdk::Texture>> {
     DOCUMENT_PAGES.with_borrow_mut(|kept| {
         let at = kept
             .iter()
-            .position(|((kept_path, kept_width), _)| kept_path == path && *kept_width == width)?;
+            .position(|((kept_path, kept_width), _)| kept_path == path && *kept_width >= width)?;
         let entry = kept.remove(at);
         let pages = entry.1.clone();
         kept.push(entry);
@@ -976,10 +1183,11 @@ fn kept_document_pages(path: &Path, width: i32) -> Option<Vec<gdk::Texture>> {
 }
 
 /// Keeps `pages`, the first ones of the document PDF at `path` drawn
-/// `width` pixels wide, dropping the ones used longest ago.
+/// `width` pixels wide, in place of any kept at another width, dropping
+/// the ones used longest ago.
 fn keep_document_pages(path: &Path, width: i32, pages: &[gdk::Texture]) {
     DOCUMENT_PAGES.with_borrow_mut(|kept| {
-        kept.retain(|((kept_path, kept_width), _)| !(kept_path == path && *kept_width == width));
+        kept.retain(|((kept_path, _), _)| kept_path != path);
         if kept.len() >= KEPT_DOCUMENTS {
             kept.remove(0);
         }
@@ -1003,8 +1211,10 @@ async fn pdf_pages(
         local_only,
         width,
         document,
+        first: start,
+        redraw,
     } = how;
-    let mut first = 1;
+    let mut first = start;
     let mut pixels = 0_u64;
     while first <= PDF_PAGE_LIMIT && pixels < PDF_PIXEL_BUDGET {
         let last = (first + PDF_BATCH - 1).min(PDF_PAGE_LIMIT);
@@ -1024,7 +1234,11 @@ async fn pdf_pages(
                 // Only a plain file reaches pdftoppm, which would wait on a
                 // pipe until its time limit ([`open_plain_file`]).
                 let plain = || fs::metadata(&path).is_ok_and(|metadata| metadata.is_file());
-                if first == 1 && !(plain() && allowed(&path, local_only)) {
+                if first == start && !(plain() && allowed(&path, local_only)) {
+                    return None;
+                }
+                #[cfg(test)]
+                if width > FAILS_WIDER_THAN.load(std::sync::atomic::Ordering::Relaxed) {
                     return None;
                 }
                 let drawn = match &converter {
@@ -1045,20 +1259,43 @@ async fn pdf_pages(
             return;
         };
         let Some(pages) = drawn else {
-            if first == 1 {
+            // Pages drawn again that cannot be keep the pictures they have.
+            if first == 1 && !redraw {
                 pane.show_no_preview(document.as_ref().map(|(art, _)| *art));
             }
             return;
         };
-        for page in &pages {
-            crate::crash_guard::guarded("the Preview pane", || pane.add_pdf_page(page));
+        let shown = usize::try_from(first - 1).unwrap_or(usize::MAX);
+        for (index, page) in pages.iter().enumerate() {
+            crate::crash_guard::guarded("the Preview pane", || {
+                pane.show_pdf_page(shown.saturating_add(index), page);
+            });
             let size = |side: i32| u64::try_from(side).unwrap_or_default();
             pixels += size(page.width()) * size(page.height());
+        }
+        // The pane may have grown wider while these were drawn.
+        if first == start {
+            pane.read_page_again_soon();
         }
         if u32::try_from(pages.len()).unwrap_or(0) < last - first + 1 {
             return;
         }
         first = last + 1;
+    }
+}
+
+/// Pages asked to be drawn wider than this many pixels are not, for tests
+/// ([`DetailsPane::fail_pages_wider_than`]).
+#[cfg(test)]
+static FAILS_WIDER_THAN: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(i32::MAX);
+
+#[cfg(test)]
+impl DetailsPane {
+    /// Has PDF and document pages asked to be drawn wider than `width`
+    /// pixels fail, as a page over the drawing limits does, or none with
+    /// `None`, for tests.
+    pub(in crate::window) fn fail_pages_wider_than(width: Option<i32>) {
+        FAILS_WIDER_THAN.store(width.unwrap_or(i32::MAX), std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -1148,12 +1385,24 @@ fn read_text(path: &Path, rich: bool, cancellation: &gio::Cancellable) -> Option
 
 /// The room `page` is read for in contents `width` by `height` logical
 /// pixels: a picture's longest side, as it is decoded to fit that square;
-/// nothing for a page that is not read again for a wider pane.
+/// a document's width, which its pages are drawn at; nothing for a page
+/// that is not read again for a wider pane.
 fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
     match page {
         PreviewPage::Picture(_) => width.max(height),
+        PreviewPage::Pdf(_) | PreviewPage::Document(..) => width,
         _ => 0,
     }
+}
+
+/// Whether a page read for `read` pixels of room is read again for
+/// `room`: once the room is at least [`REDRAW_STEP`] pixels and a tenth
+/// larger, so a pane widened by a key's few pixels is not read again
+/// each time.
+fn worth_reading_again(room: i32, read: i32) -> bool {
+    room >= read
+        .saturating_add(REDRAW_STEP)
+        .max(read.saturating_add(read / 10))
 }
 
 /// The picture at `path` decoded to fit `edge` pixels square, or at its
@@ -1233,6 +1482,21 @@ mod tests {
         });
         pane.set_content(&content);
         (window, pane)
+    }
+
+    /// A page is read again for a pane at least 32 pixels and a tenth
+    /// wider than it was read for, not for an arrow key's few pixels.
+    ///
+    /// parity: PROP-041
+    #[test]
+    fn a_page_is_read_again_for_a_clearly_wider_pane() {
+        use super::worth_reading_again;
+        assert!(!worth_reading_again(248, 238), "an arrow key's 10 pixels");
+        assert!(!worth_reading_again(269, 238));
+        assert!(worth_reading_again(270, 238));
+        assert!(!worth_reading_again(1050, 1000), "32 pixels, not a tenth");
+        assert!(worth_reading_again(1100, 1000));
+        assert!(worth_reading_again(700, 0), "a page not read yet");
     }
 
     /// A Preview pane given its content while hidden reads it once it is

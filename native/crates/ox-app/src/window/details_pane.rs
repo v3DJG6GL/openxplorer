@@ -140,6 +140,15 @@ mod imp {
         pub(super) page_cancellation: RefCell<Option<gtk::gio::Cancellable>>,
         /// The wait before the page shown is read.
         pub(super) page_timer: RefCell<Option<glib::SourceId>>,
+        /// The wait for the pane's width to rest before the page shown is
+        /// drawn again for a wider pane (`contents.rs`).
+        pub(super) page_redraw_timer: RefCell<Option<glib::SourceId>>,
+        /// Where the pages were scrolled to, how tall they were then, and
+        /// how wide, so a new width keeps their place (`contents.rs`).
+        pub(super) pages_scrolled: Cell<(f64, f64, f64)>,
+        /// The contents' handlers of their scrolling, let go as the pane
+        /// goes.
+        pub(super) contents_handlers: RefCell<Vec<(gtk::Adjustment, glib::SignalHandlerId)>>,
         /// The art or glyph at the top.
         #[template_child]
         pub(super) preview: TemplateChild<ArtImage>,
@@ -423,12 +432,17 @@ mod imp {
 
         fn dispose(&self) {
             self.obj().cancel_hover_switch();
-            for timer in [&self.page_outdated_timer, &self.picture_outdated_timer] {
+            for timer in [
+                &self.page_outdated_timer,
+                &self.picture_outdated_timer,
+                &self.page_redraw_timer,
+            ] {
                 if let Some(timer) = timer.take() {
                     timer.remove();
                 }
             }
             self.obj().stop_reading();
+            self.obj().stop_contents();
             self.obj().stop_media_reading();
             self.obj().stop_divider();
             self.obj().stop_width_edge();

@@ -1282,7 +1282,7 @@ pub(crate) fn drew_pdf(uri: &str) -> bool {
 
 /// The sandbox PDFs' thumbnails are drawn in: the Preview pane's.
 #[cfg(not(test))]
-fn pdf_thumbnail_sandbox() -> Option<Sandbox> {
+pub(super) fn pdf_thumbnail_sandbox() -> Option<Sandbox> {
     super::PDF_SANDBOX.get_or_init(super::pdf_sandbox).clone()
 }
 
@@ -1290,7 +1290,7 @@ fn pdf_thumbnail_sandbox() -> Option<Sandbox> {
 /// chose one, as a test never starts the programs of the computer it
 /// runs on by itself.
 #[cfg(test)]
-fn pdf_thumbnail_sandbox() -> Option<Sandbox> {
+pub(super) fn pdf_thumbnail_sandbox() -> Option<Sandbox> {
     TEST_PDF_SANDBOX
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

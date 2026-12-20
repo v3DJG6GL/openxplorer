@@ -10,7 +10,10 @@ use gtk::gdk;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pdfs;
+use crate::thumbnails::documents;
+use crate::window::details_pane::DetailsPane;
 use crate::window::details_pane::{LEAST_PANE_WIDTH, PANE_WIDTH};
 
 /// A window wide enough for a wide pane, showing the Details pane with a
@@ -187,6 +190,217 @@ fn a_wider_pane_shows_a_larger_picture() {
 
     // The tests share their settings: the next one starts without it.
     clear_width(&test);
+}
+
+/// A document's pages follow the pane's edge as it is dragged, without
+/// the document being selected again: each page is at once as tall as its
+/// shape needs at the new width, drawn from the picture it has meanwhile,
+/// and the pages keep their place as a share of their height. Once the
+/// edge is let go they are drawn again for the wider pane, in place, from
+/// the batch that holds the page in view, the pages above keeping their
+/// pictures; a narrower pane narrows them as well.
+///
+/// parity: PROP-041
+#[gtk::test]
+fn a_documents_pages_follow_the_panes_width() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::standard();
+    let colors: Vec<(u8, u8, u8)> = (0..10).map(|page| (0x33, 0x66, 0x10 * page)).collect();
+    pdfs::write(&fixture.path("Lease agreement.pdf"), &colors);
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Lease agreement.pdf");
+    wait_until("the PDF's pages", || pane.preview_page_count() == 10);
+    wait_for_frames(&test.window, 3);
+    let ((width, _), drawn) = first_page(pane);
+    assert_page_shape(first_page(pane));
+    let scale = pane.scale_factor();
+    assert!(
+        drawn.0 >= width * scale,
+        "drawn for the pane: {drawn:?} for {width}"
+    );
+    // Scrolled to the sixth page, in the second batch of four.
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    scrolling.set_value(scrolling.upper() * 0.55);
+    let share = scrolling.value() / scrolling.upper();
+
+    // Wider while the edge is held: the pages fit the new width at once,
+    // from the pictures they have, where they were scrolled to.
+    pane.drag_width_edge_to(700);
+    wait_until("the pane to widen", || drawn_width(pane) == 700);
+    wait_until("the pages as wide as the pane", || {
+        first_page(pane).0 .0 > width + 300
+    });
+    wait_for_frames(&test.window, 2);
+    let ((wide, _), shown) = first_page(pane);
+    assert_page_shape(first_page(pane));
+    assert_eq!(shown, drawn, "the picture it had, scaled, while the edge moves");
+    assert!(
+        (scrolling.value() / scrolling.upper() - share).abs() < 0.01,
+        "where it was scrolled to: {} of {}, not {share}",
+        scrolling.value(),
+        scrolling.upper()
+    );
+    // Not drawn again while the edge is held, however long it rests.
+    wait_for(std::time::Duration::from_millis(600));
+    assert_eq!(first_page(pane).1, drawn, "not drawn while the edge is held");
+    let scrolled = scrolling.value();
+
+    // Let go: drawn again for the wider pane, in place, from the batch in
+    // view on; the pages above it keep their pictures.
+    pane.let_go_of_width_edge();
+    let redrawn = |pane: &DetailsPane| {
+        pane.preview_page_sizes()
+            .iter()
+            .map(|(_, drawn)| drawn.0 >= wide * scale)
+            .collect::<Vec<_>>()
+    };
+    wait_until("the last page drawn for the wider pane", || {
+        redrawn(pane).last() == Some(&true)
+    });
+    let pages = redrawn(pane);
+    assert_eq!(pages.len(), 10, "drawn again in place");
+    let from = pages.iter().position(|&again| again).expect("drawn again");
+    assert!(
+        from > 0 && from % 4 == 0 && pages[from..].iter().all(|&again| again),
+        "from the batch in view on: {pages:?}"
+    );
+    assert_eq!(first_page(pane).1, drawn, "the first page keeps its picture");
+    wait_for_frames(&test.window, 2);
+    assert_page_shape(first_page(pane));
+    assert!(
+        (scrolling.value() - scrolled).abs() < 1.0,
+        "where it was scrolled to: {} for {scrolled}",
+        scrolling.value()
+    );
+
+    // Narrower: the pages narrow with the pane, from the pictures they have.
+    pane.drag_width_edge_to(300);
+    wait_until("the pane to narrow", || drawn_width(pane) == 300);
+    wait_until("the pages as narrow as the pane", || {
+        first_page(pane).0 .0 < width + 50
+    });
+    wait_for_frames(&test.window, 2);
+    assert_page_shape(first_page(pane));
+    assert_eq!(first_page(pane).1, drawn);
+    pane.let_go_of_width_edge();
+
+    // The tests share their settings: the next one starts without it.
+    clear_width(&test);
+}
+
+/// A pane whose width rests wider, as after the window was resized, has
+/// its document's pages drawn again 300 ms after, not before; a few
+/// pixels more, as an arrow key gives, draw nothing again.
+///
+/// parity: PROP-041
+#[gtk::test]
+fn a_wider_pane_at_rest_draws_its_pages_again() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::standard();
+    pdfs::write(
+        &fixture.path("Lease agreement.pdf"),
+        &[(0x33, 0x66, 0xcc), (0xcc, 0x33, 0x33)],
+    );
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Lease agreement.pdf");
+    wait_until("the PDF's pages", || pane.preview_page_count() == 2);
+    wait_for_frames(&test.window, 3);
+    let (_, drawn) = first_page(pane);
+
+    let widened = std::time::Instant::now();
+    pane.give_width(700);
+    wait_until("the pages drawn for the wider pane", || {
+        first_page(pane).1 != drawn
+    });
+    assert!(
+        widened.elapsed() >= std::time::Duration::from_millis(280),
+        "once the width rested: {:?}",
+        widened.elapsed()
+    );
+    let wider = first_page(pane).1;
+    assert!(wider.0 > drawn.0 * 2, "{wider:?} after {drawn:?}");
+
+    assert!(pane.press_on_width_edge(gdk::Key::Left, false));
+    wait_for(std::time::Duration::from_millis(900));
+    assert_eq!(first_page(pane).1, wider, "10 pixels more draw nothing again");
+
+    // The tests share their settings: the next one starts without it.
+    clear_width(&test);
+}
+
+/// A page that cannot be drawn again for a wider pane (over the drawing
+/// limits, or out of time) keeps the picture it has, scaled to the pane,
+/// rather than giving way to the item's art.
+///
+/// parity: PROP-041
+#[gtk::test]
+fn a_page_not_drawn_again_keeps_its_picture() {
+    /// Lets wide pages be drawn again once the test ends.
+    struct Failing;
+    impl Drop for Failing {
+        fn drop(&mut self) {
+            DetailsPane::fail_pages_wider_than(None);
+        }
+    }
+
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::standard();
+    pdfs::write(
+        &fixture.path("Lease agreement.pdf"),
+        &[(0x33, 0x66, 0xcc), (0xcc, 0x33, 0x33)],
+    );
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Lease agreement.pdf");
+    wait_until("the PDF's pages", || pane.preview_page_count() == 2);
+    wait_for_frames(&test.window, 3);
+    let (_, drawn) = first_page(pane);
+    let _failing = Failing;
+    DetailsPane::fail_pages_wider_than(Some(drawn.0));
+
+    pane.drag_width_edge_to(700);
+    wait_until("the pane to widen", || drawn_width(pane) == 700);
+    pane.let_go_of_width_edge();
+    wait_for(std::time::Duration::from_millis(1200));
+
+    assert!(pane.shows_full_preview_in_details(), "not the item's art");
+    assert_eq!(pane.preview_page_count(), 2);
+    assert_eq!(first_page(pane).1, drawn, "the picture it had");
+    assert_page_shape(first_page(pane));
+
+    // The tests share their settings: the next one starts without it.
+    clear_width(&test);
+}
+
+/// The first page shown of a document: how large it is laid out, and how
+/// many pixels its picture has.
+fn first_page(pane: &DetailsPane) -> ((i32, i32), (i32, i32)) {
+    pane.preview_page_sizes().first().copied().expect("a page shown")
+}
+
+/// Asserts that a page laid out as `page` (its size, and its picture's)
+/// is as tall as its picture's shape needs at its width, with no band
+/// beside the picture, and has the test PDF's shape, two wide by three
+/// tall.
+fn assert_page_shape(page: ((i32, i32), (i32, i32))) {
+    let ((width, height), (across, down)) = page;
+    let needed = f64::from(width) * f64::from(down) / f64::from(across);
+    assert!(
+        (f64::from(height) - needed).abs() <= 1.0,
+        "a page {width} by {height}, drawn {across} by {down}, as tall as its shape needs"
+    );
+    assert!(
+        (height * 2 - width * 3).abs() <= width / 50 + 3,
+        "a page {width} by {height}, two wide by three tall"
+    );
 }
 
 /// Returns the pane to the window's width and waits for that to be

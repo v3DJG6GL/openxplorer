@@ -212,21 +212,7 @@ impl DetailsPane {
                     #[upgrade_or]
                     None,
                     move |_| {
-                        let imp = pane.imp();
-                        imp.resetting_width.set(false);
-                        imp.width_handle.remove_css_class("dragging");
-                        // A click that moved nothing keeps the width the
-                        // window gives the pane, and saves nothing.
-                        if imp.width_drag.take().is_some() {
-                            if imp.chosen_width.get() != imp.saved_width.get() {
-                                pane.save_width();
-                            }
-                            // A picture of the content, or the Preview
-                            // pane's page, was not read again while the
-                            // edge moved.
-                            pane.read_picture_again();
-                            pane.read_page_again_if_wider();
-                        }
+                        pane.end_width_drag();
                         None
                     }
                 ),
@@ -234,6 +220,25 @@ impl DetailsPane {
         }
         handle.add_controller(drag.clone());
         drag
+    }
+
+    /// Ends a drag of the edge: the width it is let go at is saved, and
+    /// the preview read again for it.
+    fn end_width_drag(&self) {
+        let imp = self.imp();
+        imp.resetting_width.set(false);
+        imp.width_handle.remove_css_class("dragging");
+        // A click that moved nothing keeps the width the window gives the
+        // pane, and saves nothing.
+        if imp.width_drag.take().is_some() {
+            if imp.chosen_width.get() != imp.saved_width.get() {
+                self.save_width();
+            }
+            // A picture of the content, or the Preview pane's page, was
+            // not read again while the edge moved.
+            self.read_picture_again();
+            self.read_page_again_if_wider();
+        }
     }
 
     /// Where across the window the point `x`, `y` of the edge is.
@@ -431,6 +436,29 @@ impl DetailsPane {
     /// tests; false for a key it does not take.
     pub(in crate::window) fn press_on_width_edge(&self, key: gdk::Key, shift: bool) -> bool {
         self.move_edge_by_key(key, shift)
+    }
+
+    /// Drags the edge until the pane is `width` pixels wide, as the
+    /// pointer does, without letting go of it, for tests.
+    pub(in crate::window) fn drag_width_edge_to(&self, width: i32) {
+        let imp = self.imp();
+        if imp.width_drag.get().is_none() {
+            imp.width_drag.set(Some((0.0, self.shown_width())));
+        }
+        self.choose_width(width);
+    }
+
+    /// Gives the pane `width` pixels, as another window's saved width
+    /// or a narrower window would, without the edge being dragged or the
+    /// width saved, for tests.
+    pub(in crate::window) fn give_width(&self, width: i32) {
+        self.choose_width(width);
+    }
+
+    /// Lets go of the edge dragged by [`Self::drag_width_edge_to`], for
+    /// tests.
+    pub(in crate::window) fn let_go_of_width_edge(&self) {
+        self.end_width_drag();
     }
 
     /// Double-clicks the edge, as its click gesture sees a second press,

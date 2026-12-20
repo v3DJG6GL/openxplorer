@@ -601,7 +601,9 @@ const PDF_PAGE_ASPECT_LIMIT: i32 = 4;
 
 /// The sandbox the Preview pane draws PDF pages in, looked for once per
 /// run: `None` when bubblewrap or poppler's `pdftoppm` is missing, or
-/// cannot run here, so no page is drawn outside a sandbox.
+/// cannot run here, so no page is drawn outside a sandbox. A test never
+/// looks for it: it chooses one (`documents::UsedPdfSandbox`).
+#[cfg(not(test))]
 static PDF_SANDBOX: OnceLock<Option<Sandbox>> = OnceLock::new();
 
 /// The pages `first` to `last` of the local PDF at `path`, drawn
@@ -619,8 +621,9 @@ pub(crate) fn pdf_pages(
     width: i32,
     cancellation: &gio::Cancellable,
 ) -> Option<Vec<Pixbuf>> {
-    let sandbox = PDF_SANDBOX.get_or_init(pdf_sandbox).as_ref()?;
-    pdf_pages_in(sandbox, path, first, last, width, cancellation)
+    // The sandbox PDFs' thumbnails are drawn in, which a test chooses.
+    let sandbox = documents::pdf_thumbnail_sandbox()?;
+    pdf_pages_in(&sandbox, path, first, last, width, cancellation)
 }
 
 /// [`pdf_pages`] in `sandbox`.
@@ -688,13 +691,6 @@ fn pdf_pages_in(
 #[cfg(not(test))]
 fn pdf_sandbox() -> Option<Sandbox> {
     installed_program(PDF_PROGRAM).then(Sandbox::find).flatten()
-}
-
-/// None in a test, which never starts the programs of the computer it
-/// runs on.
-#[cfg(test)]
-fn pdf_sandbox() -> Option<Sandbox> {
-    None
 }
 
 /// How a desktop thumbnailer is run.
