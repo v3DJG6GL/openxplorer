@@ -33,6 +33,7 @@ use gtk::{gdk, glib};
 
 use super::DetailsView;
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
+use crate::window::is_past_drag_threshold;
 
 /// The name of the view's own click on a title, which tells it from
 /// GTK's.
@@ -67,18 +68,24 @@ fn is_title_click_event(event: &gdk::Event) -> bool {
     )
 }
 
-/// Turns off GTK's own click gestures on `title`: any click gesture that
-/// is not the view's.
-fn disarm_gtk_title_click(title: &gtk::Widget) -> bool {
+/// GTK's own click gestures on `title`: any click gesture that is not
+/// the view's.
+fn gtk_title_clicks(title: &gtk::Widget) -> impl Iterator<Item = gtk::GestureClick> {
     let controllers = title.observe_controllers();
-    let gtk_clicks: Vec<gtk::GestureClick> = (0..controllers.n_items())
-        .filter_map(|position| controllers.item(position).and_downcast::<gtk::GestureClick>())
+    (0..controllers.n_items())
+        .filter_map(move |position| controllers.item(position).and_downcast::<gtk::GestureClick>())
         .filter(|click| click.name().as_deref() != Some(SORT_CLICK))
-        .collect();
-    for click in &gtk_clicks {
+}
+
+/// Turns off GTK's own click gestures on `title`, telling whether it had
+/// any.
+fn disarm_gtk_title_click(title: &gtk::Widget) -> bool {
+    let mut disarmed = false;
+    for click in gtk_title_clicks(title) {
         click.set_propagation_phase(gtk::PropagationPhase::None);
+        disarmed = true;
     }
-    !gtk_clicks.is_empty()
+    disarmed
 }
 
 impl DetailsView {
@@ -123,11 +130,10 @@ impl DetailsView {
                 let (Some((x0, y0)), Some((x, y))) = (pressed.get(), click.point(sequence)) else {
                     return;
                 };
-                let threshold = click
+                if click
                     .widget()
-                    .map_or(8, |widget| widget.settings().gtk_dnd_drag_threshold());
-                let threshold = f64::from(threshold);
-                if (x - x0).abs() >= threshold || (y - y0).abs() >= threshold {
+                    .is_some_and(|title| is_past_drag_threshold(&title, (x0, y0), (x, y)))
+                {
                     pressed.set(None);
                 }
             }
@@ -174,13 +180,7 @@ impl DetailsView {
 /// Whether `title` still has a click gesture of GTK's that takes presses.
 #[cfg(test)]
 fn has_armed_gtk_click(title: &gtk::Widget) -> bool {
-    let controllers = title.observe_controllers();
-    (0..controllers.n_items())
-        .filter_map(|position| controllers.item(position).and_downcast::<gtk::GestureClick>())
-        .any(|click| {
-            click.name().as_deref() != Some(SORT_CLICK)
-                && click.propagation_phase() != gtk::PropagationPhase::None
-        })
+    gtk_title_clicks(title).any(|click| click.propagation_phase() != gtk::PropagationPhase::None)
 }
 
 #[cfg(test)]

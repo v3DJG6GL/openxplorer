@@ -33,7 +33,7 @@ use gtk::{gdk, glib};
 use ox_core::settings::Preferences;
 
 use super::folder_pane::FolderPane;
-use super::gestures::held_modifiers;
+use super::gestures::{held_modifiers, is_past_drag_threshold};
 use super::BrowserWindow;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::gallery_view::GalleryCanvas;
@@ -42,9 +42,6 @@ use crate::folder_view::gallery_view::GalleryCanvas;
 /// Windows' mouse hover time (`SPI_GETMOUSEHOVERTIME`, 400 ms unless the
 /// user changed it), which its list view waits for in point to select.
 pub(crate) const HOVER_SELECT_DELAY: Duration = Duration::from_millis(400);
-
-/// GTK's drag threshold when the settings do not say (`GtkSettings`).
-const DEFAULT_DRAG_THRESHOLD: i32 = 8;
 
 /// The class of a folder view while a single click opens its items.
 const SINGLE_CLICK_CLASS: &str = "single-click";
@@ -316,7 +313,7 @@ impl BrowserWindow {
         let mut pressed = self.imp().single_click.pressed.borrow_mut();
         if pressed
             .as_ref()
-            .is_some_and(|pressed| is_past_drag_threshold(pressed.point, point))
+            .is_some_and(|pressed| is_past_drag_threshold(self, pressed.point, point))
         {
             pressed.take();
         }
@@ -344,7 +341,7 @@ impl BrowserWindow {
             && !modifiers.intersects(selecting_modifiers())
             && !self.are_item_clicks_paused()
             && !self.band_is_shown()
-            && !is_past_drag_threshold(pressed.point, point)
+            && !is_past_drag_threshold(self, pressed.point, point)
             && self.click_item_at(view, point) == Some(position)
             && self.uri_in(view, position).as_ref() == Some(&pressed.uri);
         if !opens {
@@ -587,16 +584,6 @@ fn held_now(view: &gtk::Widget) -> Option<(gdk::ModifierType, Option<(f64, f64)>
         .compute_point(view, &in_native)
         .map(|point| (f64::from(point.x()), f64::from(point.y())));
     Some((pointer | keys, in_view))
-}
-
-/// Whether the pointer at `to` is past the desktop's drag threshold from
-/// `from`, as GTK measures it (`gtk_drag_check_threshold`).
-fn is_past_drag_threshold(from: (f64, f64), to: (f64, f64)) -> bool {
-    let threshold = gtk::Settings::default().map_or(DEFAULT_DRAG_THRESHOLD, |settings| {
-        settings.gtk_dnd_drag_threshold()
-    });
-    let threshold = f64::from(threshold);
-    (to.0 - from.0).abs() > threshold || (to.1 - from.1).abs() > threshold
 }
 
 /// The views of `pane` a click opens items in: Details, the icon grid

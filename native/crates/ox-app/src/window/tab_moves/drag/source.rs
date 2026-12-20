@@ -16,6 +16,7 @@ use super::{
 };
 use crate::folder_view::sorting::SortOrder;
 use crate::window::folder_pane::FolderView;
+use crate::window::gestures::is_past_drag_threshold;
 use crate::window::session::TabId;
 use crate::window::tab_moves::TabMoveRefusal;
 use crate::window::tab_strip::CARRIED_MARGIN;
@@ -744,13 +745,6 @@ fn escape_puts_tabs_back(window: &BrowserWindow, press: &Rc<Cell<Press>>) -> gtk
         }
     ));
     keys
-}
-
-/// Whether `point` is past the desktop's drag threshold from `start`, as
-/// GTK's own drag gestures judge it (`gtk_drag_check_threshold_double`).
-fn is_past_drag_threshold(widget: &impl IsA<gtk::Widget>, start: (f64, f64), point: (f64, f64)) -> bool {
-    let threshold = f64::from(widget.settings().gtk_dnd_drag_threshold());
-    (point.0 - start.0).abs() > threshold || (point.1 - start.1).abs() > threshold
 }
 
 /// The desktop moves `window` with the press of `button` on `device` at

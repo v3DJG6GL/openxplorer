@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Mouse gestures: middle-click to open in a tab or close a tab, and the
-//! mouse's Back and Forward buttons.
+//! Mouse gestures: middle-click to open in a tab or close a tab, the
+//! mouse's Back and Forward buttons, and the drag threshold.
 //!
 //! Ports `bindMiddleClick` and `bindMiddleOpen` in `v2.0.0:desktop/ui/app.js` and
 //! the mouse-button history keys in `v2.0.0:desktop/winspace.py`. A middle-click
@@ -36,6 +36,17 @@ pub(super) fn history_direction(button: u32) -> Option<Direction> {
         FORWARD_BUTTON => Some(Direction::Forward),
         _ => None,
     }
+}
+
+/// Whether `point` is past the desktop's drag threshold from `start`, as
+/// GTK's own drag gestures judge it (`gtk_drag_check_threshold_double`).
+pub(crate) fn is_past_drag_threshold(
+    widget: &impl IsA<gtk::Widget>,
+    start: (f64, f64),
+    point: (f64, f64),
+) -> bool {
+    let threshold = f64::from(widget.settings().gtk_dnd_drag_threshold());
+    (point.0 - start.0).abs() > threshold || (point.1 - start.1).abs() > threshold
 }
 
 /// The modifiers held during `controller`'s current event. GTK has no
