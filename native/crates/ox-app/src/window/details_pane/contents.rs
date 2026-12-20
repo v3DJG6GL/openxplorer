@@ -21,6 +21,7 @@
 //! says "No preview available." under the document's icon. With network
 //! previews off, a file on a network file system is not read.
 
+use std::cell::Cell;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
@@ -91,6 +92,9 @@ pub(super) struct Contents {
     /// Holds the picture shown, made for each picture so that no empty
     /// picture stays in the pane.
     picture_room: gtk::ScrolledWindow,
+    /// The own size, upright, of the picture shown: its shape, which the
+    /// picture decoded for the pane keeps only to the pixel.
+    picture_shape: Cell<Option<(i32, i32)>>,
     pdf_pages: gtk::Box,
     pdf_scroller: gtk::ScrolledWindow,
 }
@@ -188,6 +192,7 @@ impl Contents {
             picture_room,
             pdf_pages,
             pdf_scroller,
+            picture_shape: Cell::new(None),
         }
     }
 
@@ -222,6 +227,7 @@ impl Contents {
         self.stack.set_visible_child_name(MESSAGE);
         self.text.buffer().set_text("");
         self.picture_room.set_child(gtk::Widget::NONE);
+        self.picture_shape.set(None);
         while let Some(page) = self.pdf_pages.first_child() {
             self.pdf_pages.remove(&page);
         }
@@ -376,8 +382,10 @@ impl DetailsPane {
                         return;
                     };
                     match decoded {
-                        Ok(Some(texture)) => {
-                            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&texture));
+                        Ok(Some((texture, shape))) => {
+                            crate::crash_guard::guarded("the Preview pane", || {
+                                pane.show_picture(&texture, shape);
+                            });
                         }
                         _ => pane.contents().show_message(NO_PREVIEW),
                     }
@@ -445,19 +453,14 @@ impl DetailsPane {
         let contents = self.contents();
         let shown = self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
             && contents.stack.visible_child_name().as_deref() == Some(PICTURE);
-        let picture = contents.picture_room.child().filter(|_| shown)?;
-        let picture = picture
-            .downcast::<gtk::Viewport>()
-            .ok()?
-            .child()
-            .and_downcast::<gtk::Picture>()?;
-        let paintable = picture.paintable()?;
+        if !shown {
+            return None;
+        }
+        // The picture's own shape, not the one decoded for the pane,
+        // which is rounded to its pixels and read again for a wider pane.
+        let (width, height) = contents.picture_shape.get()?;
         let room = self.height() - 2 * MARGIN;
-        let across = super::width_fit::width_at_height(
-            paintable.intrinsic_width(),
-            paintable.intrinsic_height(),
-            room,
-        )?;
+        let across = super::width_fit::width_at_height(width, height, room)?;
         Some(across + 2 * MARGIN + super::PANE_BORDER)
     }
 
@@ -477,10 +480,11 @@ impl DetailsPane {
         contents.stack.set_visible_child_name(TEXT);
     }
 
-    /// Shows `texture`, as large as the pane allows and never larger than
-    /// it is.
-    fn show_picture(&self, texture: &gdk::Texture) {
+    /// Shows `texture`, a picture whose own size, upright, is `shape`, as
+    /// large as the pane allows and never larger than it is.
+    fn show_picture(&self, texture: &gdk::Texture, shape: (i32, i32)) {
         let contents = self.contents();
+        contents.picture_shape.set(Some(shape));
         let picture = gtk::Picture::builder()
             .paintable(texture)
             .content_fit(gtk::ContentFit::ScaleDown)
@@ -842,12 +846,16 @@ fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
 /// a picture shown ([`picture_guard`]: its pixels, a GIF's first frame
 /// only, a time limit, and `cancellation`); `None` when it is not a plain
 /// file ([`open_plain_file`]) or a picture gdk-pixbuf reads, or was
-/// refused. Blocks.
-fn decode_picture(path: &Path, edge: i32, cancellation: &gio::Cancellable) -> Option<gdk::Texture> {
+/// refused. With the picture's own size, upright. Blocks.
+fn decode_picture(
+    path: &Path,
+    edge: i32,
+    cancellation: &gio::Cancellable,
+) -> Option<(gdk::Texture, (i32, i32))> {
     let file = open_plain_file(path)?;
     let decoded =
         picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(cancellation)).ok()?;
-    Some(gdk::Texture::for_pixbuf(&decoded.pixbuf))
+    Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), decoded.upright_size()))
 }
 
 #[cfg(test)]

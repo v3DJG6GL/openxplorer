@@ -78,6 +78,34 @@ fn a_picture_is_decoded_in_the_child_and_handed_back() {
     assert_eq!(decoded.pixbuf.width(), 64);
 }
 
+/// A photo its EXIF orientation turns a quarter (6) comes back upright,
+/// and says so: its own size is its header's, its upright size turned.
+/// A photo upright (1) or turned a half (3) keeps its shape.
+#[test]
+fn a_photo_turned_a_quarter_comes_back_upright_with_its_size_turned() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let plain = crate::test_support::pictures::jpeg_sized(40, 20, 0x0033_6699);
+    for (quarters, orientation, upright) in [(0, 1, (40, 20)), (1, 6, (20, 40)), (2, 3, (40, 20))] {
+        let path = folder.path().join(format!("Harbor {orientation}.jpg"));
+        let turned = crate::photo_rotate::turn_jpeg(&plain, quarters).expect("turned");
+        std::fs::write(&path, turned).expect("saved");
+        let file = std::fs::File::open(&path).expect("opened");
+        let decoded = decode_file_to_fit(file, 256, 256, Limits::DISPLAY, None).expect("decoded");
+        assert_eq!(
+            (decoded.width, decoded.height),
+            (40, 20),
+            "orientation {orientation}"
+        );
+        assert_eq!(decoded.upright_size(), upright, "orientation {orientation}");
+        assert_eq!(
+            (decoded.pixbuf.width(), decoded.pixbuf.height()),
+            upright,
+            "orientation {orientation}"
+        );
+        assert!(!decoded.pixbuf.has_alpha(), "orientation {orientation}");
+    }
+}
+
 /// A cached thumbnail's keys come back with its pixels.
 #[test]
 fn a_thumbnails_keys_come_back_from_the_child() {
@@ -190,9 +218,29 @@ fn a_broken_answer_is_refused() {
         pixbuf,
         width: 40,
         height: 30,
+        turned: true,
     }));
     let decoded = parse_answer(&good).expect("a good answer");
     assert_eq!((decoded.width, decoded.height), (40, 30));
+    assert_eq!(decoded.upright_size(), (30, 40), "turned upright");
+    assert!(decoded.pixbuf.has_alpha());
+    // Opaque and turned (flags 2), and with alpha but not turned (1).
+    let opaque = Pixbuf::new(Colorspace::Rgb, false, 8, 3, 4).expect("a picture");
+    opaque.fill(0x1122_33ff);
+    let alpha = Pixbuf::new(Colorspace::Rgb, true, 8, 4, 3).expect("a picture");
+    alpha.fill(0x1122_33ff);
+    for (pixbuf, turned, upright) in [(opaque, true, (30, 40)), (alpha, false, (40, 30))] {
+        let has_alpha = pixbuf.has_alpha();
+        let decoded = parse_answer(&answer(&Ok(Decoded {
+            pixbuf,
+            width: 40,
+            height: 30,
+            turned,
+        })))
+        .expect("a good answer");
+        assert_eq!(decoded.pixbuf.has_alpha(), has_alpha, "turned {turned}");
+        assert_eq!(decoded.upright_size(), upright, "turned {turned}");
+    }
     assert_eq!((decoded.pixbuf.width(), decoded.pixbuf.height()), (4, 3));
     for cut in 0..good.len() {
         assert!(parse_answer(&good[..cut]).is_err(), "cut at {cut}");
@@ -207,6 +255,10 @@ fn a_broken_answer_is_refused() {
         lie[header + at..header + at + 4].copy_from_slice(&i32::to_le_bytes(value));
         assert!(parse_answer(&lie).is_err(), "{at} = {value}");
     }
+    // A flag the parent does not know.
+    let mut lie = good.clone();
+    lie[header + 12] |= 4;
+    assert!(parse_answer(&lie).is_err(), "an unknown flag");
     // Seeded noise, after the magic and as a whole.
     let mut seed = 0x2545_f491_u32;
     for round in 0..2000 {

@@ -38,14 +38,19 @@ use gtk::subclass::prelude::*;
 
 use super::{DetailsPane, NAME_COLUMN, PANE_BORDER, VALUE_COLUMN};
 
+/// The widest a picture's fit is reckoned: a header may give any size,
+/// and the room around the picture is added to the width.
+const WIDEST_FIT: i32 = i32::MAX / 2;
+
 /// How wide a picture `width` by `height` pixels is drawn `room` pixels
-/// tall, its shape kept, rounded up; `None` for a picture of no size.
+/// tall, its shape kept, rounded up; `None` for a picture of no size, or
+/// one wider than [`WIDEST_FIT`].
 pub(super) fn width_at_height(width: i32, height: i32, room: i32) -> Option<i32> {
     if width <= 0 || height <= 0 || room <= 0 {
         return None;
     }
     let scaled = (i64::from(room) * i64::from(width) + i64::from(height) - 1) / i64::from(height);
-    i32::try_from(scaled).ok()
+    i32::try_from(scaled).ok().filter(|scaled| *scaled <= WIDEST_FIT)
 }
 
 /// The narrowest width, from 1 to `widest`, at which `lines` of text
@@ -186,15 +191,14 @@ impl DetailsPane {
     /// needs has none: see the module's notes.
     fn width_for_media(&self) -> Option<i32> {
         let shown = self.imp().preview_area.center_widget()?;
-        if let Some(picture) = shown.downcast_ref::<gtk::Picture>() {
+        if shown.is::<gtk::Picture>() {
             // The automatic room grows with the pane's width.
             self.preview_height()?;
-            let paintable = picture.paintable()?;
-            let across = width_at_height(
-                paintable.intrinsic_width(),
-                paintable.intrinsic_height(),
-                self.picture_room(),
-            )?;
+            // The picture's own shape: the one decoded for the pane is
+            // rounded to its pixels, and read again at the fitted width,
+            // so its shape would move the next fit.
+            let (width, height) = self.imp().picture_shape.get()?;
+            let across = width_at_height(width, height, self.picture_room())?;
             // A picture is drawn one pixel narrower than the pane inside
             // its border ([`Self::picture_width`]).
             return Some(across + 1 + PANE_BORDER);
@@ -222,6 +226,9 @@ mod tests {
         assert_eq!(width_at_height(1000, 300, 100), Some(334), "rounded up");
         assert_eq!(width_at_height(0, 100, 180), None);
         assert_eq!(width_at_height(100, 100, 0), None);
+        assert_eq!(width_at_height(WIDEST_FIT, 1, 1), Some(WIDEST_FIT));
+        assert_eq!(width_at_height(WIDEST_FIT + 1, 1, 1), None, "too wide");
+        assert_eq!(width_at_height(i32::MAX, 1, 1000), None, "too wide");
     }
 
     /// parity: PROP-041

@@ -177,6 +177,10 @@ mod imp {
         pub(super) decoded_room: Cell<i32>,
         /// The most width the picture shown was decoded for.
         pub(super) decoded_width: Cell<i32>,
+        /// The own size, upright, of the picture of the content shown
+        /// under the preview: its shape, which a picture decoded at
+        /// another size keeps only to the pixel.
+        pub(super) picture_shape: Cell<Option<(i32, i32)>>,
         /// The width the user gave the pane, as it is drawn while there is
         /// room: its natural width, never its least, so a wide pane never
         /// keeps the window from narrowing.

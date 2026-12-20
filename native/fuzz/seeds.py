@@ -352,12 +352,16 @@ def picture_seeds():
         write('picture_headers', name, cuts + data)
         write('picture_decode', name, cuts + data)
         write('media_details', name, data)
-    # The decoder's answers: a 2x1 RGB picture, a refusal, and a framed answer.
+    # The decoder's answers: a 2x1 RGB picture, the same turned upright by its
+    # EXIF orientation (flags 2), a refusal, and a framed answer.
     magic = b'\0OXPIX1\0'
     pixels = bytes([255, 0, 0, 0, 255, 0])
     good = (magic + b'\0' + struct.pack('<5i', 2, 1, 2, 1, 6) + b'\0' + struct.pack('<I', 1)
             + struct.pack('<I', 17) + b'tEXt::Thumb::URI' [:17] + struct.pack('<I', 4) + b'file' + pixels)
     write('picture_headers', 'answer', good)
+    turned = (magic + b'\0' + struct.pack('<5i', 1, 2, 2, 1, 6) + b'\x02' + struct.pack('<I', 0)
+              + pixels)
+    write('picture_headers', 'answer-turned', turned)
     write('picture_headers', 'answer-large', magic + b'\x01' + struct.pack('<2i', 9000, 9000))
     write('picture_headers', 'answer-framed', b'noise\n\0OXFRM1\0' + struct.pack('<Q', len(good)) + good)
     write('picture_headers', 'request', b'\0OXREQ1\0' + struct.pack('<2i3Q', 256, 256, 1 << 26, 1 << 28, 10000))

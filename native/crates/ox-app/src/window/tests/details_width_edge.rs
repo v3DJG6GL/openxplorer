@@ -275,8 +275,10 @@ fn a_double_click_narrows_a_pane_wider_than_its_contents() {
 
 /// The fit to a picture keeps its width when double-clicked again: in a
 /// preview as tall as its content needs, which grows with the pane, a
-/// picture counts for nothing, and in a preview the user made taller,
-/// it fills the pane across at that height.
+/// picture counts for nothing, and in a preview the user gave a height,
+/// it fills the pane across at that height by its own shape, not the
+/// shape of the picture decoded for the pane, which is rounded to its
+/// pixels and read again at the fitted width.
 ///
 /// parity: PROP-041
 #[gtk::test]
@@ -307,20 +309,25 @@ fn a_second_double_click_keeps_the_fit_to_a_picture() {
     assert_eq!(automatic[0], automatic[1], "automatic height: {automatic:?}");
 
     assert!(pane.press_on_divider(gdk::Key::Down, true));
+    // Tall enough that the picture is wider than the Details rows, short
+    // enough that its fit stays under the widest pane, which would hide a
+    // fit that moves.
+    while pane.preview_height().is_some_and(|height| height > 420) {
+        assert!(pane.press_on_divider(gdk::Key::Up, false));
+    }
+    while pane.preview_height().is_some_and(|height| height < 410) {
+        assert!(pane.press_on_divider(gdk::Key::Down, false));
+    }
     let height = pane.preview_height().expect("a chosen height");
     wait_for_frames(&test.window, 3);
     let chosen = fit_twice();
     assert_eq!(chosen[0], chosen[1], "chosen height {height}: {chosen:?}");
-    // At least 1920 by 1080 across the pane at the chosen height, inside
-    // the picture's bands, one pixel short of the pane inside its border;
-    // a wider Details row may ask for more.
+    // 1920 by 1080 across the pane at the chosen height, inside the
+    // picture's bands, one pixel short of the pane inside its border.
     let across = ((height - 33) * 1920 + 1079) / 1080 + 2;
     let widest = test.window.widest_details_pane();
-    assert!(
-        chosen[0] >= across.min(widest),
-        "the picture across at {height}: {} for {across}",
-        chosen[0]
-    );
+    assert!(across < widest, "{across} under the widest pane, {widest}");
+    assert_eq!(chosen[0], across, "the picture across at {height}");
 }
 
 /// The Preview pane is fitted to its picture at the pane's height, and
@@ -331,7 +338,8 @@ fn a_second_double_click_keeps_the_fit_to_a_picture() {
 #[gtk::test]
 fn the_preview_pane_fits_its_picture_and_text_returns_the_windows_width() {
     let fixture = Fixture::standard();
-    let photo = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 1200, 1600)
+    // A shape no decoded size keeps to the pixel.
+    let photo = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 1001, 2000)
         .expect("a picture");
     photo.fill(0x3366_99ff);
     photo.savev(fixture.path("Tall.png"), "png", &[]).expect("png");
@@ -345,14 +353,19 @@ fn the_preview_pane_fits_its_picture_and_text_returns_the_windows_width() {
 
     pane.double_click_width_edge();
     let fitted = pane.chosen_width().expect("a fitted width");
-    // 3 by 4 at the pane's height inside its 12-pixel margins, with the
-    // margins and the border.
-    let across = ((pane.height() - 24) * 1200 + 1599) / 1600 + 24 + 1;
+    // The picture's own shape at the pane's height inside its 12-pixel
+    // margins, with the margins and the border.
+    let across = ((pane.height() - 24) * 1001 + 1999) / 2000 + 24 + 1;
     let widest = test.window.widest_details_pane();
     assert_eq!(fitted, across.clamp(LEAST_PANE_WIDTH, widest));
     wait_until("the fitted width to be saved", || {
         saved(&test) == u32::try_from(fitted).ok()
     });
+    // Read again for the fitted width, the picture keeps the fit.
+    wait_until("the pane to take the fit", || drawn_width(pane) == fitted);
+    wait_for_frames(&test.window, 3);
+    pane.double_click_width_edge();
+    assert_eq!(pane.chosen_width(), Some(fitted), "a second double-click");
 
     test.select_named("Notes 2.txt");
     wait_until("the text", || pane.preview_text().is_some());

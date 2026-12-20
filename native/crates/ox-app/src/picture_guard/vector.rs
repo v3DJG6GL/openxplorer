@@ -223,6 +223,7 @@ fn read_answer(answer: &[u8]) -> Result<Decoded, Refusal> {
                 pixbuf: drawn.pixbuf,
                 width,
                 height,
+                turned: false,
             })
         }
         STATUS_TOO_LARGE => Err(Refusal::TooLarge { width, height }),

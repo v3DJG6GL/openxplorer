@@ -201,6 +201,9 @@ impl DetailsPane {
         // art keeps the area's own height.
         let is_picture = widget.is::<gtk::Picture>();
         crate::window::widget_tree::toggle_class(&*imp.preview_area, "has-picture", is_picture);
+        if !is_picture {
+            imp.picture_shape.set(None);
+        }
     }
 
     /// Reads the picture of the folder at `uri` ([`folder_picture`]) and
@@ -296,11 +299,12 @@ impl DetailsPane {
                 };
                 let preview = (shown_width * scale, room * scale);
                 let file = gio::File::for_path(&path);
+                // The texture with the picture's own shape, upright.
+                let shown = |picture: &picture_guard::Decoded| {
+                    (gdk::Texture::for_pixbuf(&picture.pixbuf), picture.upright_size())
+                };
                 match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
-                    Ok(picture) => Some((
-                        Some(gdk::Texture::for_pixbuf(&picture.pixbuf)),
-                        (picture.width, picture.height),
-                    )),
+                    Ok(picture) => Some((Some(shown(&picture)), (picture.width, picture.height))),
                     // Too large to decode: the thumbnail a desktop
                     // thumbnailer made of it for the views, when there is
                     // one, else the type icon; the header's size is still
@@ -317,10 +321,7 @@ impl DetailsPane {
                             )
                             .ok()
                         });
-                        Some((
-                            thumbnail.map(|thumbnail| gdk::Texture::for_pixbuf(&thumbnail.pixbuf)),
-                            (width, height),
-                        ))
+                        Some((thumbnail.as_ref().map(shown), (width, height)))
                     }
                     Err(_) => None,
                 }
@@ -341,11 +342,12 @@ impl DetailsPane {
                     ),
                 );
             }
-            let Some(texture) = texture else {
+            let Some((texture, shape)) = texture else {
                 return;
             };
             pane.imp().decoded_room.set(room);
             pane.imp().decoded_width.set(shown_width);
+            pane.imp().picture_shape.set(Some(shape));
             let picture = gtk::Picture::for_paintable(&texture);
             picture.set_can_shrink(true);
             picture.set_hexpand(true);
@@ -364,20 +366,16 @@ impl DetailsPane {
     /// Sizes `picture`, a picture of the content, for the preview: edge to
     /// edge across the pane, as Windows 11 draws an image's preview, as
     /// tall as the pane's width (inside its border) needs for the
-    /// picture's shape, so filling it crops nothing but a rounding pixel;
-    /// at most [`Self::picture_room`] tall, inside Windows' bands.
+    /// picture's own shape, as the pane's edge fits it, so filling it
+    /// crops nothing but a rounding pixel; at most [`Self::picture_room`]
+    /// tall, inside Windows' bands.
     pub(super) fn fit_picture(&self, picture: &gtk::Picture) {
-        let Some(paintable) = picture.paintable() else {
+        let Some((own_width, own_height)) = self.imp().picture_shape.get() else {
             return;
         };
         let width = self.picture_width();
         let room = self.picture_room();
-        let height = preview_height_at(
-            width,
-            paintable.intrinsic_width(),
-            paintable.intrinsic_height(),
-            room,
-        );
+        let height = preview_height_at(width, own_width, own_height, room);
         // A picture taller than the preview's room is shown whole,
         // narrower, rather than cropped.
         let fits = height < room;

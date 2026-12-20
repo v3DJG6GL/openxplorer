@@ -72,6 +72,11 @@ const OPTIONS: [&str; 4] = [
     "tEXt::Thumb::Mimetype",
 ];
 
+/// The answer's flags after the row stride: the picture has alpha, and
+/// was turned a quarter upright.
+const ALPHA: u8 = 1;
+const TURNED: u8 = 2;
+
 /// The longest option value passed back.
 const OPTION_LIMIT: usize = 64 * 1024;
 
@@ -970,8 +975,8 @@ fn stop(child: &mut Child) {
 }
 
 /// Reads an answer in `bytes`: [`MAGIC`], then a status byte, then for a
-/// decoded picture its own size, the decoded size, row stride, alpha,
-/// options and pixels; for a refusal its size. Nothing the child wrote is
+/// decoded picture its own size, the decoded size, row stride, flags
+/// (alpha, turned), options and pixels; for a refusal its size. Nothing the child wrote is
 /// taken as it is: every length and size is checked before it is used.
 fn parse_answer(bytes: &[u8]) -> Result<Decoded, Refusal> {
     let start = find(bytes, MAGIC).ok_or(Refusal::Unreadable)?;
@@ -996,11 +1001,12 @@ fn parse_answer(bytes: &[u8]) -> Result<Decoded, Refusal> {
     let width = reader.int().ok_or(bad)?;
     let height = reader.int().ok_or(bad)?;
     let rowstride = reader.int().ok_or(bad)?;
-    let has_alpha = match reader.byte().ok_or(bad)? {
-        0 => false,
-        1 => true,
-        _ => return Err(bad),
-    };
+    // Alpha, and the quarter turn upright ([`Decoded::turned`]).
+    let flags = reader.byte().ok_or(bad)?;
+    if flags & !(ALPHA | TURNED) != 0 {
+        return Err(bad);
+    }
+    let has_alpha = flags & ALPHA != 0;
     let channels: usize = if has_alpha { 4 } else { 3 };
     let mut options = Vec::new();
     let count = reader.length().ok_or(bad)?;
@@ -1052,6 +1058,7 @@ fn parse_answer(bytes: &[u8]) -> Result<Decoded, Refusal> {
         pixbuf,
         width: own_width,
         height: own_height,
+        turned: flags & TURNED != 0,
     })
 }
 
@@ -1170,7 +1177,7 @@ fn answer(result: &Result<Decoded, Refusal>) -> Vec<u8> {
             ] {
                 int(&mut bytes, value);
             }
-            bytes.push(u8::from(pixbuf.has_alpha()));
+            bytes.push(if pixbuf.has_alpha() { ALPHA } else { 0 } | if decoded.turned { TURNED } else { 0 });
             let options: Vec<(&str, glib::GString)> = OPTIONS
                 .iter()
                 .filter_map(|key| Some((*key, pixbuf.option(key)?)))

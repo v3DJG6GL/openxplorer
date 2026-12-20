@@ -152,6 +152,22 @@ pub(crate) struct Decoded {
     pub width: i32,
     /// The picture's own height, from its header.
     pub height: i32,
+    /// The picture was turned a quarter upright by its EXIF orientation,
+    /// so it stands as tall as its own width and as wide as its height.
+    pub turned: bool,
+}
+
+impl Decoded {
+    /// The picture's own size, upright: its header's, turned as the
+    /// picture was ([`Self::turned`]). Its shape, unlike the decoded
+    /// picture's, does not change with the size it was decoded at.
+    pub(crate) fn upright_size(&self) -> (i32, i32) {
+        if self.turned {
+            (self.height, self.width)
+        } else {
+            (self.width, self.height)
+        }
+    }
 }
 
 /// What the loader reported while the picture was fed to it.
@@ -479,11 +495,17 @@ fn decode_loaded(
     }
     let pixbuf = loader.pixbuf().ok_or(Refusal::Unreadable)?;
     let (width, height) = header.size.get().ok_or(Refusal::Unreadable)?;
+    // EXIF orientations 5 to 8 turn the picture a quarter.
+    let turned = matches!(
+        pixbuf.option("orientation").as_deref(),
+        Some("5" | "6" | "7" | "8")
+    );
     let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
     Ok(Decoded {
         pixbuf,
         width,
         height,
+        turned,
     })
 }
 
