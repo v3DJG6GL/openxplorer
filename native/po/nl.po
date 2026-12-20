@@ -4522,8 +4522,8 @@ msgid "Also copy paths as text"
 msgstr "Ook paden als tekst kopiëren"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "Controleert elk gekopieerd bestand voordat het zijn naam krijgt. Snel vergelijkt de grootte en datum met die van het origineel; Volledig leest het bestand terug van het doel en vergelijkt elke byte. Een kopie die niet overeenkomt, wordt niet bewaard en je kunt het opnieuw proberen. Uit, net als in Windows."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "Controleert elk gekopieerd bestand voordat het zijn naam krijgt. Snel vergelijkt de grootte en datum met die van het origineel; Volledig leest het bestand terug van het doel en vergelijkt elke byte. Een kopie die niet overeenkomt, wordt niet bewaard en je kunt het opnieuw proberen. Uit is de standaardinstelling, net als in Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4607,8 +4607,8 @@ msgid "Folder views"
 msgstr "Mapweergaven"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "Volledig (teruglezen en inhoud controleren)"
+msgid "Full"
+msgstr "Volledig"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4651,8 +4651,8 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "Namen die je typt, mogen : * ? \" < > | bevatten zoals Linux toestaat, zowel bij het ter plekke wijzigen van namen als in het dialoogvenster Naam wijzigen en in Eigenschappen. Zo'n naam kan niet ongewijzigd naar een Windows-share of USB-station worden gekopieerd. Uit: deze tekens worden geweigerd, net als in Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "Uit (standaard)"
+msgid "Off"
+msgstr "Uit"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4711,8 +4711,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "Terugzetten in Vorige versies kopieert de versie terug over het item en vraagt het eerst voordat er iets wordt vervangen, zoals in Windows. Uit: Terugzetten vraagt waar een kopie moet komen en het item wordt nooit aangeraakt."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "Snel (grootte en datum)"
+msgid "Quick"
+msgstr "Snel"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -5552,12 +5552,12 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "Voegt opdrachten die Windows niet heeft toe aan de snelmenu's en Meer weergeven (…), zoals Dupliceren, Hier uitpakken, Mapgrootte berekenen, Deze map in de cache opslaan voor zoeken, Veilig verwijderen en Items selecteren die overeenkomen met…. Uit: de menu's tonen alleen de opdrachten van Windows 11. Hun sneltoetsen werken nog steeds."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "Altijd onderaan"
+msgid "Bottom"
+msgstr "Onderaan"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "Altijd bovenaan"
+msgid "Top"
+msgstr "Bovenaan"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5604,8 +5604,8 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "Toetsen die Windows niet heeft, zoals Ctrl+Q om af te sluiten, F9 voor het navigatiedeelvenster, Alt+1 tot en met Alt+9 voor tabbladen en Ctrl+Shift+T voor het laatst gesloten tabblad, en middelklikken op de adresbalk om naar de geselecteerde tekst te gaan. Uit: ze doen niets, zoals in Windows. Ctrl+, opent altijd Instellingen."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "Bij de aanwijzer (standaard)"
+msgid "Pointer"
+msgstr "Aanwijzer"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
@@ -5668,8 +5668,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "Indien ingeschakeld, opent Shift+F10 het menu van Windows 10. Indien uitgeschakeld, opent het hetzelfde menu als een klik met de rechtermuisknop en de Menu-toets, zoals in Windows 11."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "Waar de knoppen Knippen, Kopiëren, Naam wijzigen en Verwijderen in het snelmenu staan. Bij de aanwijzer plaatst ze bovenaan een menu dat naar beneden opent en onderaan een menu dat naar boven opent, zoals Windows doet."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Waar de knoppen Knippen, Kopiëren, Naam wijzigen en Verwijderen in het snelmenu staan. Aanwijzer, de standaardinstelling, plaatst ze bovenaan een menu dat naar beneden opent en onderaan een menu dat naar boven opent, zoals Windows doet."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

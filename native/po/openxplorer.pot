@@ -4735,7 +4735,7 @@ msgid "Also copy paths as text"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4828,7 +4828,7 @@ msgid "Folder views"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
+msgid "Full"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4880,7 +4880,7 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
+msgid "Off"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4940,7 +4940,7 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
+msgid "Quick"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5856,11 +5856,7 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
+msgid "Bottom"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -5908,11 +5904,11 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
+msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
+msgid "Pointer"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -5960,6 +5956,10 @@ msgid "Toolbar and other menus"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Top"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Use custom keyboard shortcuts"
 msgstr ""
 
@@ -5972,7 +5972,7 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs

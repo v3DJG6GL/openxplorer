@@ -4522,8 +4522,8 @@ msgid "Also copy paths as text"
 msgstr "Também copiar os caminhos como texto"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "Verifica cada arquivo copiado antes que ele receba seu nome. Rápida compara o tamanho e a data dele com os do original; Completa o lê de volta do destino e compara cada byte. Uma cópia que não corresponde não é mantida, e você pode tentar novamente. Desativado, como no Windows."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "Verifica cada arquivo copiado antes que ele receba seu nome. Rápida compara o tamanho e a data dele com os do original; Completa o lê de volta do destino e compara cada byte. Uma cópia que não corresponde não é mantida, e você pode tentar novamente. Desativado é o padrão, como no Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4607,8 +4607,8 @@ msgid "Folder views"
 msgstr "Modos de exibição de pasta"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "Completa (ler de volta e verificar o conteúdo)"
+msgid "Full"
+msgstr "Completa"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4651,8 +4651,8 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "Os nomes que você digita podem conter : * ? \" < > | como o Linux permite, ao renomear no local, na caixa de diálogo Renomear e também em Propriedades. Esse nome não pode ser copiado como está para um compartilhamento do Windows ou uma unidade USB. Desativado, esses caracteres são recusados como no Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "Desativado (padrão)"
+msgid "Off"
+msgstr "Desativado"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4711,8 +4711,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "Restaurar em Versões anteriores copia a versão de volta sobre o item, perguntando antes de substituir qualquer coisa, como no Windows. Desativado: Restaurar pergunta onde colocar uma cópia, e o item nunca é alterado."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "Rápida (tamanho e data)"
+msgid "Quick"
+msgstr "Rápida"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -5552,12 +5552,12 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "Adiciona comandos que o Windows não tem aos menus de contexto e a Ver mais (…), como Duplicar, Extrair aqui, Calcular tamanho da pasta, Armazenar esta pasta em cache para pesquisa, Remover com segurança e Selecionar itens correspondentes…. Desativado, os menus listam apenas os comandos do Windows 11. Os atalhos de teclado deles continuam funcionando."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "Sempre na parte inferior"
+msgid "Bottom"
+msgstr "Embaixo"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "Sempre na parte superior"
+msgid "Top"
+msgstr "Em cima"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5604,8 +5604,8 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "Teclas que o Windows não tem, como Ctrl+Q para sair, F9 para o painel de navegação, Alt+1 a Alt+9 para as guias e Ctrl+Shift+T para a última guia fechada, e um clique do meio na barra de endereços para ir ao texto selecionado. Desativado: elas não fazem nada, como no Windows. Ctrl+, sempre abre as Configurações."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "Perto do ponteiro (padrão)"
+msgid "Pointer"
+msgstr "Ponteiro"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
@@ -5668,8 +5668,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "Quando ativado, Shift+F10 abre o menu do Windows 10. Quando desativado, ele abre o mesmo menu do clique com o botão direito e da tecla Menu, como no Windows 11."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "Onde os botões Recortar, Copiar, Renomear e Excluir aparecem no menu de contexto. Perto do ponteiro os coloca no topo de um menu que abre para baixo e na parte inferior de um que abre para cima, como o Windows faz."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Onde os botões Recortar, Copiar, Renomear e Excluir aparecem no menu de contexto. Ponteiro, o padrão, os coloca no topo de um menu que abre para baixo e na parte inferior de um que abre para cima, como o Windows faz."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

@@ -4648,8 +4648,8 @@ msgid "Also copy paths as text"
 msgstr "Также копировать пути как текст"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "Проверяет каждый скопированный файл, прежде чем он получит свое имя. «Быстрая» сравнивает его размер и дату с оригиналом; «Полная» считывает его из места назначения и сравнивает каждый байт. Несовпадающая копия не сохраняется, и можно повторить попытку. Выкл., как в Windows."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "Проверяет каждый скопированный файл, прежде чем он получит свое имя. «Быстрая» сравнивает его размер и дату с оригиналом; «Полная» считывает его из места назначения и сравнивает каждый байт. Несовпадающая копия не сохраняется, и можно повторить попытку. По умолчанию выкл., как в Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4733,8 +4733,8 @@ msgid "Folder views"
 msgstr "Представления папок"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "Полная (повторное чтение и проверка содержимого)"
+msgid "Full"
+msgstr "Полная"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4777,8 +4777,8 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "Вводимые имена могут содержать : * ? \" < > |, как разрешает Linux, — при переименовании на месте, в окне «Переименовать» и в свойствах. Такое имя нельзя скопировать как есть на общий ресурс Windows или USB-накопитель. Выкл.: эти символы отклоняются, как в Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "Выкл. (по умолчанию)"
+msgid "Off"
+msgstr "Выкл."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4837,8 +4837,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "«Восстановить» в «Предыдущих версиях» копирует версию поверх элемента, спрашивая перед заменой, как в Windows. Выкл.: «Восстановить» спрашивает, куда поместить копию, а сам элемент не затрагивается."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "Быстрая (размер и дата)"
+msgid "Quick"
+msgstr "Быстрая"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -5689,12 +5689,12 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "Добавляет в контекстные меню и в «Подробнее» (…) команды, которых нет в Windows, например «Дублировать», «Извлечь здесь», «Вычислить размер папки», «Кэшировать эту папку для поиска», «Безопасно извлечь» и «Выделить элементы по шаблону…». Выкл.: меню содержат только команды Windows 11. Их сочетания клавиш по-прежнему работают."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "Всегда внизу"
+msgid "Bottom"
+msgstr "Внизу"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "Всегда вверху"
+msgid "Top"
+msgstr "Вверху"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5741,8 +5741,8 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "Клавиши, которых нет в Windows, например Ctrl+Q для выхода, F9 для области навигации, Alt+1–Alt+9 для вкладок и Ctrl+Shift+T для последней закрытой вкладки, а также щелчок средней кнопкой мыши по адресной строке для перехода к выделенному тексту. Выкл.: они ничего не делают, как в Windows. Ctrl+, всегда открывает «Настройки»."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "Рядом с указателем (по умолчанию)"
+msgid "Pointer"
+msgstr "Указатель"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
@@ -5805,8 +5805,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "Если включено, Shift+F10 открывает меню Windows 10. Если выключено, открывается то же меню, что и при щелчке правой кнопкой мыши и нажатии клавиши меню, как в Windows 11."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "Где в контекстном меню показываются кнопки «Вырезать», «Копировать», «Переименовать» и «Удалить». «Рядом с указателем» помещает их вверху меню, открывающегося вниз, и внизу меню, открывающегося вверх, как это делает Windows."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Где в контекстном меню показываются кнопки «Вырезать», «Копировать», «Переименовать» и «Удалить». «Указатель», вариант по умолчанию, помещает их вверху меню, открывающегося вниз, и внизу меню, открывающегося вверх, как это делает Windows."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

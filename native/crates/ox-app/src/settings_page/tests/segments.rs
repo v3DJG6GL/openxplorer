@@ -19,7 +19,7 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::text_size::TextSize;
 
 /// The rows that show segments, and their options.
-const SEGMENT_ROWS: [(&str, &[&str]); 4] = [
+const SEGMENT_ROWS: [(&str, &[&str]); 6] = [
     ("Double-clicking a ZIP", &["Like a folder", "In a pop-up window"]),
     ("Column header style", &["OpenXplorer", "Windows"]),
     (
@@ -30,6 +30,8 @@ const SEGMENT_ROWS: [(&str, &[&str]); 4] = [
         "Check network and unwatched folders every",
         &["30 seconds", "1 minute", "5 minutes"],
     ),
+    ("Verify copied files", &["Off", "Quick", "Full"]),
+    ("Buttons in the right-click menu", &["Pointer", "Top", "Bottom"]),
 ];
 
 const NETWORK_ROW: &str = "Check network and unwatched folders every";
@@ -427,7 +429,8 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
     std::fs::write(
         &file,
         r#"{"preferences": {"columnHeaderStyle": "windows", "openTabsAtEnd": true,
-            "networkInterval": 300, "zipOpening": "window"}}"#,
+            "networkInterval": 300, "zipOpening": "window", "copyVerify": "quick",
+            "menuStripPosition": "top"}}"#,
     )
     .expect("an earlier settings file");
     settings.test.activate("refresh", None);
@@ -445,7 +448,9 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
             "In a pop-up window",
             "Windows",
             "At the end of the tab bar",
-            "5 minutes"
+            "5 minutes",
+            "Quick",
+            "Top"
         ]
     );
 
@@ -458,6 +463,8 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
     let stored = std::fs::read_to_string(&file).expect("the settings file");
     assert!(stored.contains("\"zipOpening\": \"window\""), "{stored}");
     assert!(stored.contains("\"networkInterval\": 300"), "{stored}");
+    assert!(stored.contains("\"copyVerify\": \"quick\""), "{stored}");
+    assert!(stored.contains("\"menuStripPosition\": \"top\""), "{stored}");
     assert!(
         !stored.contains("columnHeaderStyle"),
         "the default is not stored: {stored}"
