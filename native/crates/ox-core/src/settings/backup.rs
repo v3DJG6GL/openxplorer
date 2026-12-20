@@ -481,6 +481,10 @@ mod tests {
             "fixedPropertiesSize": true, "extraKeyboardShortcuts": false, "commandPalette": false,
             "customShortcuts": {"win.refresh": ["<Control>F12"], "win.help": []},
             "useCustomShortcuts": false,
+            "allCommandsMenu": true, "menuSendTo": true, "menuCreateShortcut": true,
+            "menuCopyAsPath": false, "menuAppExtensionsSubmenu": false,
+            "menuMainMenuApps": ["terminal"], "menuPrimaryInline": true,
+            "menuShowMoreOptions": false, "menuPropertiesAtBottom": false,
             "behaveLikeWindows": {"pastePicturesAsFiles": true},
             "viewDefaults": {"mode": "icons", "iconSize": 96, "sort": "modified",
                              "descending": true, "groups": false, "foldersFirst": false},
@@ -496,14 +500,20 @@ mod tests {
         .expect("JSON")
     }
 
-    /// How many fields [`Preferences`] has, read from its source, so the
-    /// round trip below fails when a new preference is not in it.
-    fn preference_fields() -> usize {
-        let source = include_str!("preferences.rs");
-        let start = source.find("pub struct Preferences {").expect("the struct");
+    /// How many fields the struct `name` of `source` has.
+    fn fields_of(source: &str, name: &str) -> usize {
+        let start = source.find(&format!("pub struct {name} {{")).expect("the struct");
         let body = &source[start..];
         let body = &body[..body.find("\n}\n").expect("its end")];
         body.lines().filter(|line| line.starts_with("    pub ")).count()
+    }
+
+    /// How many keys [`Preferences`] writes, read from its source, so the
+    /// round trip below fails when a new preference is not in it: its
+    /// fields, the menu's flattened ones in place of `menu`.
+    fn preference_fields() -> usize {
+        fields_of(include_str!("preferences.rs"), "Preferences") - 1
+            + fields_of(include_str!("menu_layout.rs"), "MenuPreferences")
     }
 
     /// The round trip: settings with every preference changed, pins,

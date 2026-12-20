@@ -374,6 +374,17 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Dolphin's double-click on empty space, nothing in Pure Windows
         // mode, as in Windows.
         "Double-click on empty space",
+        // Windows 11's own switches of the right-click menu (CMD-046).
+        "Send to",
+        "Create shortcut",
+        "Copy as path",
+        "Show app extensions submenu",
+        "Open in Terminal",
+        "Text and code editors",
+        "Share with",
+        "Arrange primary actions inline",
+        "Show more options",
+        "Move Properties to the bottom of the context menu",
     ];
     for title in added_since {
         settings.row(title);

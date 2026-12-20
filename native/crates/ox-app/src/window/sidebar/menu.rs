@@ -362,7 +362,12 @@ impl Sidebar {
         }
         let menu = match style {
             MenuStyle::Compact if hidden != HiddenRow::Shown => menu,
-            _ => finish_menu(menu, style, WindowAction::SidebarMoreOptions),
+            _ => finish_menu(
+                menu,
+                style,
+                WindowAction::SidebarMoreOptions,
+                crate::window::context_menu::shows_more_options(self),
+            ),
         };
         Some((menu, strip))
     }

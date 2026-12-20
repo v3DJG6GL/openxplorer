@@ -207,7 +207,8 @@ fn the_classic_menu_shows_no_shortcut_text_bolds_open_and_lines_up_text_only_row
 }
 
 /// Windows 11's compact menu is the default: the edit commands in its
-/// strip and "Show more options" last, with nothing added after it.
+/// strip, then "Show more options" and, last, Windows 11's "Customize
+/// menu" (CMD-046).
 ///
 /// parity: CMD-010, SET-016
 #[gtk::test]
@@ -225,13 +226,127 @@ fn right_clicking_opens_the_compact_menu_with_show_more_options_last() {
     );
     let rows = menu.row_labels();
     assert_eq!(
-        rows.last().map(String::as_str),
-        Some("Show more options"),
+        rows[rows.len() - 2..],
+        ["Show more options", "Customize menu"],
         "{rows:?}"
     );
     assert!(
         !rows.iter().any(|row| row == "Configure service actions…"),
         "configuring is in the classic menu: {rows:?}"
+    );
+}
+
+/// Saves `update` to the settings file and waits for the window to read
+/// it, as `check` tells.
+pub(super) fn save_preferences(
+    test: &TestWindow,
+    update: &PreferencesUpdate,
+    check: impl Fn(&ox_core::settings::Preferences) -> bool,
+) {
+    Settings::open(test.settings_directory())
+        .update_preferences(update)
+        .expect("the settings file takes the change");
+    test.context.reload_settings();
+    wait_until("the window to read the change", || {
+        check(&test.context.settings_data().preferences)
+    });
+}
+
+/// Settings' Show more options switch, off as in Pure Windows mode, takes
+/// the row out of every Windows 11 menu, not only the folder view's: the
+/// navigation pane's rows, This PC's and a drive's, end with Customize
+/// menu alone. A ZIP's blank space is checked in `zip_folder.rs`.
+///
+/// parity: CMD-046
+#[gtk::test]
+fn show_more_options_off_leaves_it_out_of_every_menu() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    choose_menu_style(&test, ContextMenu::Win11);
+    let update = PreferencesUpdate {
+        menu: ox_core::settings::MenuUpdate {
+            show_more_options: Some(false),
+            ..ox_core::settings::MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
+    };
+    save_preferences(&test, &update, |preferences| !preferences.menu.show_more_options);
+    let ends_with_customize_alone = |rows: Vec<String>, at: &str| {
+        assert!(
+            !rows.iter().any(|row| row == "Show more options"),
+            "{at}: {rows:?}"
+        );
+        assert_eq!(
+            rows.last().map(String::as_str),
+            Some("Customize menu"),
+            "{at}: {rows:?}"
+        );
+    };
+    for row in ["This PC", "Local Disk"] {
+        let menu = test.window.sidebar().right_click_row(row);
+        ends_with_customize_alone(menu.row_labels(), row);
+        menu.popdown();
+    }
+}
+
+/// Windows 11 · All commands: a right-click opens Windows 11's look with
+/// the strip and every command, the app's own in the app's submenu, no
+/// Show more options, and Customize menu last, which opens Settings at
+/// Menus & shortcuts.
+///
+/// parity: CMD-046
+#[gtk::test]
+fn all_commands_opens_from_settings_and_customize_menu_opens_settings() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let update = PreferencesUpdate {
+        menu: ox_core::settings::MenuUpdate {
+            all_commands: Some(true),
+            ..ox_core::settings::MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
+    };
+    save_preferences(&test, &update, |preferences| preferences.menu.all_commands);
+
+    test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
+    let menu = test.window.context_menu();
+    assert_eq!(menu.style(), MenuStyle::Compact, "Windows 11's look");
+    assert!(menu.strip_labels().iter().any(|label| label == "Cut"));
+    let rows = menu.row_labels();
+    for row in [
+        "Open",
+        "Copy as path",
+        "Send to",
+        "Create shortcut",
+        "OpenXplorer",
+        "Properties",
+    ] {
+        assert!(rows.iter().any(|label| label == row), "{row} in {rows:?}");
+    }
+    assert!(
+        !rows.iter().any(|row| row == "Show more options" || row == "Cut"),
+        "{rows:?}"
+    );
+    assert_eq!(rows.last().map(String::as_str), Some("Customize menu"));
+    let own = menu.open_submenu_of("OpenXplorer");
+    assert!(
+        own.row_labels().iter().any(|row| row == "Duplicate"),
+        "{:?}",
+        own.row_labels()
+    );
+    menu.popdown();
+
+    test.window.right_click(None);
+    let menu = test.window.context_menu();
+    assert_eq!(
+        menu.row_labels().last().map(String::as_str),
+        Some("Customize menu")
+    );
+    menu.row("Customize menu").emit_activate();
+    wait_until("Settings to open", || test.window.shows_settings());
+    assert_eq!(
+        test.window.imp().settings_page.view(),
+        crate::settings_page::SettingsView::Category(crate::settings_page::Category::MenusAndShortcuts)
     );
 }
 
@@ -248,7 +363,7 @@ impl Drop for TestEntries {
 
 /// A text file whose default application is a word processor still
 /// offers "Edit in <text editor>" with the editor's icon, in its own group
-/// between Properties and Show more options, as Windows 11 offers "Edit in
+/// above Properties and Show more options, as Windows 11 offers "Edit in
 /// Notepad" for a .txt that opens in Word; choosing it opens the file in
 /// the editor. Before, the row named only Visual Studio Code and its kin.
 ///
@@ -303,18 +418,20 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
     test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
     let menu = test.window.context_menu();
     let rows = menu.row_labels();
-    let properties = rows
+    let edit = rows
         .iter()
-        .position(|row| row == "Properties")
-        .expect("Properties");
+        .position(|row| row == "Edit in Fictional Editor")
+        .expect("Edit in");
     assert_eq!(
-        rows[properties..],
+        rows[edit - 1..],
         [
-            "Properties",
             "-",
             "Edit in Fictional Editor",
             "-",
-            "Show more options"
+            "Properties",
+            "-",
+            "Show more options",
+            "Customize menu"
         ],
         "{rows:?}"
     );
@@ -751,10 +868,8 @@ fn the_compact_folder_menu_opens_its_submenus_beside_it() {
     let menu = test.window.context_menu();
     assert_eq!(menu.style(), MenuStyle::Compact);
     assert_eq!(menu.row_labels()[..3], ["View", "Sort by", "Group by"]);
-    assert_eq!(
-        menu.row_labels().last().map(String::as_str),
-        Some("Show more options")
-    );
+    let rows = menu.row_labels();
+    assert_eq!(rows[rows.len() - 2..], ["Show more options", "Customize menu"]);
     capture_popover(&test.window, menu.upcast_ref(), "native-menu-compact-folder.png");
 
     let sort = menu.open_submenu_of("Sort by");
@@ -793,10 +908,8 @@ fn shift_f10_and_the_menu_key_open_the_right_click_menu() {
         MenuStyle::Compact,
         "Shift+F10 opens the right-click menu, Windows 11's"
     );
-    assert_eq!(
-        menu.row_labels().last().map(String::as_str),
-        Some("Show more options")
-    );
+    let rows = menu.row_labels();
+    assert_eq!(rows[rows.len() - 2..], ["Show more options", "Customize menu"]);
     menu.popdown();
 
     let view = test.window.folder_pane().input_widget();
@@ -1320,6 +1433,7 @@ fn a_pinned_folder_menu_is_windows_11_and_keeps_its_strip_nearest_the_pointer() 
             "Open in Terminal",
             "-",
             "Show more options",
+            "Customize menu",
         ]
     );
     assert_eq!(menu.strip_labels(), ["Copy"]);

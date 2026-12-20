@@ -776,7 +776,11 @@ fn appearance_offers_the_python_choices() {
     );
     assert_eq!(
         choices_of(&settings.row("Right-click menu")).options(),
-        ["Windows 10 · Classic", "Windows 11 · Compact actions (default)"]
+        [
+            "Windows 10 · Classic",
+            "Windows 11 · Compact actions (default)",
+            "Windows 11 · All commands"
+        ]
     );
     let controls = settings.row("Sidebar and column widths").controls();
     let reset = controls
@@ -1586,8 +1590,8 @@ fn every_settings_page_is_captured_light_and_dark() {
     }
 }
 
-/// Common words find the settings they mean: "extensions" the file name
-/// extensions, "hidden files" the hidden items before anything that only
+/// Common words find the settings they mean: "file extensions" the file
+/// name extensions, "hidden files" the hidden items before anything that only
 /// mentions them, and "language" where the app's language comes from.
 ///
 /// parity: SET-004
@@ -1595,7 +1599,9 @@ fn every_settings_page_is_captured_light_and_dark() {
 fn the_search_finds_settings_by_common_words() {
     let settings = SettingsTest::open();
     for (typed, first) in [
-        ("extensions", "Hide extensions for known file types"),
+        // Menus & shortcuts comes first, with Windows' "Show app
+        // extensions submenu" (CMD-046).
+        ("extensions", "Show app extensions submenu"),
         ("file extensions", "Hide extensions for known file types"),
         ("hidden files", "Show hidden files, folders, and drives"),
         ("language", "Language"),

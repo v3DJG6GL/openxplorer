@@ -344,7 +344,16 @@ fn empty_recycle_bin_asks_then_deletes_everything_in_it() {
     let test = TestWindow::open(TRASH_URI);
     wait_until("the trashed files to be listed", || test.names().len() == count);
 
-    // The classic menu; the compact one is checked in page_menus.rs.
+    // Windows 11's menu ends as the folder view's does (CMD-046).
+    test.window.right_click(None);
+    let compact = test.window.context_menu().row_labels();
+    test.window.context_menu().popdown();
+    assert_eq!(
+        compact[compact.len() - 2..],
+        ["Show more options", "Customize menu"],
+        "{compact:?}"
+    );
+    // The classic menu.
     super::context_menus::choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
     test.window.right_click(None);
     let labels = test.window.context_menu().row_labels();

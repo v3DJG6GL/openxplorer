@@ -748,6 +748,7 @@ fn this_pc_and_network_menus_list_windows_items_in_its_order() {
             "Hide section \u{201c}This PC\u{201d}",
             "-",
             "Show more options",
+            "Customize menu",
         ]
     );
     // Network starts collapsed, as in Windows 11 (SIDE-035).
@@ -763,6 +764,7 @@ fn this_pc_and_network_menus_list_windows_items_in_its_order() {
             "Hide section \u{201c}Network\u{201d}",
             "-",
             "Show more options",
+            "Customize menu",
         ]
     );
     let menu = sidebar.right_click_row("This PC");
@@ -852,7 +854,7 @@ fn sidebar_menus_take_the_file_menus_style_strip_and_show_more_options() {
         let (style, strip, last) = strip_of(label);
         assert_eq!(style, file_style, "{label}");
         assert_eq!(strip, greyed, "{label}");
-        assert_eq!(last.as_deref(), Some("Show more options"), "{label}");
+        assert_eq!(last.as_deref(), Some("Customize menu"), "{label}");
     }
     // A drive's strip is Windows 11's, Copy and Rename; Copy copies the
     // drive for a paste to make a shortcut to it, and Rename is greyed out.

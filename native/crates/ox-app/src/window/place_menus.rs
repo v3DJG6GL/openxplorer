@@ -32,7 +32,7 @@ use crate::icons::Icon;
 use crate::volumes::{MountControls, VolumeKind};
 
 use super::cache_folder::cache_item;
-use super::context_menu::{classic_look, more_options_item};
+use super::context_menu::{classic_look, end_menu, more_options_item};
 use super::folder_pane::FolderPane;
 use super::menu_popover::{MenuEntry, MenuItem, MenuPopover, MenuStyle};
 use super::sidebar::menu::{compress_to_item, pin_menu};
@@ -840,7 +840,12 @@ pub(super) fn popup_place_menu_in(
     let entries = if windows_10 {
         super::context_menu::windows_10_look(entries)
     } else {
-        finish_menu(entries, style, WindowAction::PlaceMoreOptions)
+        finish_menu(
+            entries,
+            style,
+            WindowAction::PlaceMoreOptions,
+            super::context_menu::shows_more_options(owner),
+        )
     };
     if let Some(window) = owner.root().and_downcast::<BrowserWindow>() {
         window.remember_place_menu(menu.clone(), owner, point, opener);
@@ -873,18 +878,20 @@ pub(super) fn popup_place_menu_in(
 }
 
 /// `entries` finished as the file list finishes its menu in `style`: the
-/// compact menu ends with "Show more options", which runs `more`; the
-/// classic one is drawn as the classic file menu, its Windows commands as
-/// text alone.
+/// compact menu ends with "Show more options", which runs `more`, while
+/// `show_more_options` (Settings' switch), then Customize menu
+/// ([`end_menu`]); the classic one is drawn as the classic file menu, its
+/// Windows commands as text alone.
 pub(super) fn finish_menu(
     mut entries: Vec<MenuEntry>,
     style: MenuStyle,
     more: WindowAction,
+    show_more_options: bool,
 ) -> Vec<MenuEntry> {
     match style {
         MenuStyle::Compact => {
             entries.extend([MenuEntry::Divider, more_options_item(more)]);
-            entries
+            end_menu(entries, show_more_options)
         }
         MenuStyle::Classic => classic_look(entries),
     }

@@ -102,6 +102,9 @@ impl BrowserWindow {
             plain_action(WindowAction::DefaultFileExplorer, |window| {
                 window.open_settings(Some(SettingsView::Category(Category::DefaultApps)));
             }),
+            plain_action(WindowAction::CustomizeMenu, |window| {
+                window.open_settings(Some(SettingsView::Category(Category::MenusAndShortcuts)));
+            }),
             plain_action(WindowAction::ResetLayout, BrowserWindow::reset_layout),
         ]);
     }

@@ -621,6 +621,7 @@ fn a_drive_tile_menu_is_the_file_menu_with_windows_drive_items() {
             "Properties",
             "-",
             "Show more options",
+            "Customize menu",
         ]
     );
     menu.click_row("Show more options");

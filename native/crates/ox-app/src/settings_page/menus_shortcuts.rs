@@ -15,7 +15,7 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{ContextMenu, PreferencesUpdate, StripPosition};
+use ox_core::settings::{ContextMenu, MenuUpdate, Preferences, PreferencesUpdate, StripPosition};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
@@ -44,8 +44,85 @@ const USE_CUSTOM_KEYBOARD_SHORTCUTS: RowText = RowText {
 
 const RIGHT_CLICK_MENU: RowText = RowText {
     title: "Right-click menu",
-    description: "Windows 10 is compact and shows familiar text commands.",
-    keywords: "context menu style windows 10 11 classic compact",
+    description: "Windows 10 shows every command as familiar text. Windows 11 · Compact actions is \
+                  Windows 11's short menu, with the rest under Show more options. Windows 11 · All \
+                  commands has Windows 11's look with every command at once: Windows' own first, then \
+                  a submenu for OpenXplorer's own and one for the service actions.",
+    keywords: "context menu style windows 10 11 classic compact all commands every full layout \
+               submenu",
+};
+
+const MENU_SEND_TO: RowText = RowText {
+    title: "Send to",
+    description: "Adds Send to to the Windows 11 · Compact actions menu, as Windows 11's own switch \
+                  does. All commands and the classic menu always list it.",
+    keywords: "file actions send to context menu right-click windows 11 customize menu",
+};
+
+const MENU_CREATE_SHORTCUT: RowText = RowText {
+    title: "Create shortcut",
+    description: "Adds Create shortcut to the Windows 11 · Compact actions menu, as Windows 11's own \
+                  switch does. All commands and the classic menu always list it.",
+    keywords: "file actions create shortcut link context menu right-click windows 11 customize menu",
+};
+
+const MENU_COPY_AS_PATH: RowText = RowText {
+    title: "Copy as path",
+    description: "Lists Copy as path in the Windows 11 · Compact actions menu, as Windows 11's own \
+                  switch does. All commands and the classic menu always list it.",
+    keywords: "file actions copy as path context menu right-click windows 11 customize menu",
+};
+
+const MENU_APP_EXTENSIONS_SUBMENU: RowText = RowText {
+    title: "Show app extensions submenu",
+    description: "Commands that apps add and that aren't in the main menu go in App extensions. Off, \
+                  they are left out of the Windows 11 menus.",
+    keywords: "app extensions submenu terminal editors share with context menu right-click windows \
+               11 customize menu",
+};
+
+const MENU_APP_TERMINAL: RowText = RowText {
+    title: "Open in Terminal",
+    description: "On, in the main menu. Off, in App extensions.",
+    keywords: "app extensions terminal console main menu submenu context menu right-click",
+};
+
+const MENU_APP_EDITORS: RowText = RowText {
+    title: "Text and code editors",
+    description: "Edit in and Open in for your text and code editors. On, in the main menu. Off, in \
+                  App extensions.",
+    keywords: "app extensions editors edit in open in text code main menu submenu context menu \
+               right-click",
+};
+
+const MENU_APP_SHARE_WITH: RowText = RowText {
+    title: "Share with",
+    description: "Bluetooth device, Mail recipient and your phones. On, in the main menu. Off, in App \
+                  extensions.",
+    keywords: "app extensions share with bluetooth mail phone main menu submenu context menu \
+               right-click",
+};
+
+const MENU_PRIMARY_INLINE: RowText = RowText {
+    title: "Arrange primary actions inline",
+    description: "Cut, Copy, Paste, Rename, Share and Delete as rows of the Windows 11 menus instead \
+                  of a row of buttons.",
+    keywords: "primary actions inline strip buttons icons rows cut copy paste rename share delete \
+               context menu right-click windows 11",
+};
+
+const MENU_SHOW_MORE_OPTIONS: RowText = RowText {
+    title: "Show more options",
+    description: "Ends the Windows 11 · Compact actions menu with Show more options, which opens the \
+                  classic menu. Shift+right-click opens it either way.",
+    keywords: "show more options classic menu legacy context menu right-click windows 11 shift",
+};
+
+const MENU_PROPERTIES_AT_BOTTOM: RowText = RowText {
+    title: "Move Properties to the bottom of the context menu",
+    description: "Properties comes last in the Windows 11 menus, before Customize menu. All commands \
+                  always has it there.",
+    keywords: "properties bottom last context menu right-click windows 11 order",
 };
 
 const MENU_BUTTONS: RowText = RowText {
@@ -156,17 +233,94 @@ const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
     keywords: "select items matching pattern wildcard more options menu command bar windows",
 };
 
-/// The right-click menu styles, as `menuPreferenceControls` offers them.
-const MENU_STYLES: [Choice<ContextMenu>; 2] = [
+/// A style of the right-click menu, as Settings offers it: the stored
+/// `contextMenu`, and for Windows 11 whether it lists every command
+/// (`allCommandsMenu`, CMD-046), a key of its own as the 1.x app shares
+/// `contextMenu`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuStyleChoice {
+    /// Windows 10 · Classic.
+    Classic,
+    /// Windows 11 · Compact actions.
+    Compact,
+    /// Windows 11 · All commands.
+    AllCommands,
+}
+
+impl MenuStyleChoice {
+    /// The style `preferences` choose.
+    fn of(preferences: &Preferences) -> Self {
+        match (preferences.context_menu, preferences.menu.all_commands) {
+            (ContextMenu::Win10, _) => MenuStyleChoice::Classic,
+            (ContextMenu::Win11, false) => MenuStyleChoice::Compact,
+            (ContextMenu::Win11, true) => MenuStyleChoice::AllCommands,
+        }
+    }
+
+    /// The change that chooses it.
+    fn update(self) -> PreferencesUpdate {
+        PreferencesUpdate {
+            context_menu: Some(if self == MenuStyleChoice::Classic {
+                ContextMenu::Win10
+            } else {
+                ContextMenu::Win11
+            }),
+            menu: MenuUpdate {
+                all_commands: Some(self == MenuStyleChoice::AllCommands),
+                ..MenuUpdate::default()
+            },
+            ..PreferencesUpdate::default()
+        }
+    }
+}
+
+/// The right-click menu styles, as `menuPreferenceControls` offers them,
+/// then Windows 11's look with every command.
+const MENU_STYLES: [Choice<MenuStyleChoice>; 3] = [
     Choice {
-        value: ContextMenu::Win10,
+        value: MenuStyleChoice::Classic,
         label: crate::i18n::message_id("Windows 10 · Classic"),
     },
     Choice {
-        value: ContextMenu::Win11,
+        value: MenuStyleChoice::Compact,
         label: crate::i18n::message_id("Windows 11 · Compact actions (default)"),
     },
+    Choice {
+        value: MenuStyleChoice::AllCommands,
+        label: crate::i18n::message_id("Windows 11 · All commands"),
+    },
 ];
+
+/// The settings change that saves `menu`, a change to the menu's
+/// settings.
+fn menu_update(menu: MenuUpdate) -> PreferencesUpdate {
+    PreferencesUpdate {
+        menu,
+        ..PreferencesUpdate::default()
+    }
+}
+
+/// A row of Windows' per-app switch for the app extension `key`: on, its
+/// commands are in the main menu, off in App extensions ›.
+fn app_extension_row(page: &SettingsPage, text: RowText, key: &'static str) -> SettingRow {
+    let row = SettingRow::new(text);
+    let switch = page.bound_switch(
+        move |preferences| preferences.menu.app_in_main_menu(key),
+        move |preferences, on| {
+            let mut apps = preferences.menu.main_menu_apps.clone();
+            apps.retain(|app| app != key);
+            if on {
+                apps.push(key.to_owned());
+            }
+            menu_update(MenuUpdate {
+                main_menu_apps: Some(apps),
+                ..MenuUpdate::default()
+            })
+        },
+    );
+    row.add_control(&switch, ControlName::RowTitle);
+    row
+}
 
 /// Where the compact menu's buttons go, the pointer's side first, as
 /// Windows 11 draws them.
@@ -250,11 +404,8 @@ fn menu_items_rows(page: &SettingsPage) -> [SettingRow; 2] {
 fn right_click_menu_row(page: &SettingsPage) -> SettingRow {
     let menu = SettingRow::new(RIGHT_CLICK_MENU);
     let binding = PreferenceBinding {
-        read: |preferences| preferences.context_menu,
-        write: |style| PreferencesUpdate {
-            context_menu: Some(style),
-            ..PreferencesUpdate::default()
-        },
+        read: MenuStyleChoice::of,
+        write: MenuStyleChoice::update,
     };
     menu.add_control(
         &page.preference_choice(&MENU_STYLES, binding),
@@ -365,6 +516,9 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
     menus.append_group(&command_palette_group(page));
     menus.append_group(&keyboard_shortcuts_group(page));
     menus.append_group(&right_click_menu_group(page));
+    menus.append_group(&file_actions_group(page));
+    menus.append_group(&app_extensions_group(page));
+    menus.append_group(&additional_options_group(page));
     menus.append_group(&other_menus_group(page));
     menus
 }
@@ -431,6 +585,114 @@ fn right_click_menu_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
+/// Windows 11's File actions switches, with Windows' labels (Settings ›
+/// Personalization › Context menu): the commands the Windows 11 ·
+/// Compact actions menu adds (CMD-046).
+fn file_actions_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("File actions"));
+    group.add_row(&page.switch_row(
+        MENU_SEND_TO,
+        PreferenceBinding {
+            read: |preferences| preferences.menu.send_to,
+            write: |on| {
+                menu_update(MenuUpdate {
+                    send_to: Some(on),
+                    ..MenuUpdate::default()
+                })
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        MENU_CREATE_SHORTCUT,
+        PreferenceBinding {
+            read: |preferences| preferences.menu.create_shortcut,
+            write: |on| {
+                menu_update(MenuUpdate {
+                    create_shortcut: Some(on),
+                    ..MenuUpdate::default()
+                })
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        MENU_COPY_AS_PATH,
+        PreferenceBinding {
+            read: |preferences| preferences.menu.copy_as_path,
+            write: |on| {
+                menu_update(MenuUpdate {
+                    copy_as_path: Some(on),
+                    ..MenuUpdate::default()
+                })
+            },
+        },
+    ));
+    group
+}
+
+/// Windows 11's App extensions: its submenu, and one switch per app
+/// that puts the app's commands in the main menu (CMD-046).
+fn app_extensions_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("App extensions"));
+    group.add_row(&page.switch_row(
+        MENU_APP_EXTENSIONS_SUBMENU,
+        PreferenceBinding {
+            read: |preferences| preferences.menu.app_extensions_submenu,
+            write: |on| {
+                menu_update(MenuUpdate {
+                    app_extensions_submenu: Some(on),
+                    ..MenuUpdate::default()
+                })
+            },
+        },
+    ));
+    group.add_row(&app_extension_row(page, MENU_APP_TERMINAL, "terminal"));
+    group.add_row(&app_extension_row(page, MENU_APP_EDITORS, "editors"));
+    group.add_row(&app_extension_row(page, MENU_APP_SHARE_WITH, "shareWith"));
+    group
+}
+
+/// Windows 11's Additional options, with Windows' labels (CMD-046).
+fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
+    let group = SettingsGroup::new(&ox_core::i18n::gettext("Additional options"));
+    group.add_row(&page.switch_row(
+        MENU_PRIMARY_INLINE,
+        PreferenceBinding {
+            read: |preferences| preferences.menu.primary_inline,
+            write: |on| {
+                menu_update(MenuUpdate {
+                    primary_inline: Some(on),
+                    ..MenuUpdate::default()
+                })
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        MENU_SHOW_MORE_OPTIONS,
+        PreferenceBinding {
+            read: |preferences| preferences.menu.show_more_options,
+            write: |on| {
+                menu_update(MenuUpdate {
+                    show_more_options: Some(on),
+                    ..MenuUpdate::default()
+                })
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        MENU_PROPERTIES_AT_BOTTOM,
+        PreferenceBinding {
+            read: |preferences| preferences.menu.properties_at_bottom,
+            write: |on| {
+                menu_update(MenuUpdate {
+                    properties_at_bottom: Some(on),
+                    ..MenuUpdate::default()
+                })
+            },
+        },
+    ));
+    group
+}
+
 /// The app's own items in the tab, View, Sort, column and "…" menus.
 fn other_menus_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Toolbar and other menus"));
@@ -453,11 +715,22 @@ fn other_menus_group(page: &SettingsPage) -> SettingsGroup {
 mod tests {
     use super::*;
 
+    /// The Python app's two styles come first, classic first, then All
+    /// commands, stored as Windows 11 and a key of its own.
+    ///
+    /// parity: CMD-046
     #[test]
-    fn the_menu_styles_are_the_python_choices_classic_first() {
-        let values = MENU_STYLES.map(|choice| choice.value);
-        assert_eq!(values, ContextMenu::ALL);
+    fn the_menu_styles_are_the_python_choices_classic_first_then_all_commands() {
+        let stored = MENU_STYLES.map(|choice| choice.value.update().context_menu);
+        assert_eq!(stored[..2], ContextMenu::ALL.map(Some));
+        assert_eq!(stored[2], Some(ContextMenu::Win11));
         assert_eq!(MENU_STYLES[0].label, "Windows 10 · Classic");
+        assert_eq!(MENU_STYLES[2].label, "Windows 11 · All commands");
+        for choice in MENU_STYLES {
+            let mut preferences = Preferences::default();
+            preferences.apply(&choice.value.update());
+            assert_eq!(MenuStyleChoice::of(&preferences), choice.value);
+        }
     }
 
     /// parity: CMD-008

@@ -333,6 +333,7 @@ fn a_photos_menu_is_windows_galleries() {
         "Copy as path",
         "Properties",
         "Show more options",
+        "Customize menu",
     ];
     // Without applications for PNG files, Open with asks for one.
     let shown: Vec<&str> = labels

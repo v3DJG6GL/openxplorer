@@ -1055,6 +1055,7 @@ fn a_quick_access_tiles_menu_is_windows_11s() {
         "Properties",
         "Open in Terminal",
         "Show more options",
+        "Customize menu",
     ]
     .map(str::to_owned)
     .to_vec();

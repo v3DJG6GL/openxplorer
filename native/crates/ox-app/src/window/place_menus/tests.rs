@@ -529,8 +529,19 @@ fn a_drive_menu_follows_windows_11_in_the_compact_style() {
             "Properties"
         ]
     );
-    let finished = finish_menu(entries, MenuStyle::Compact, WindowAction::PlaceMoreOptions);
-    assert_eq!(names(&finished)[5..], ["-", "Show more options"]);
+    let finished = finish_menu(
+        entries.clone(),
+        MenuStyle::Compact,
+        WindowAction::PlaceMoreOptions,
+        true,
+    );
+    assert_eq!(
+        names(&finished)[5..],
+        ["-", "Show more options", "Customize menu"]
+    );
+    // Settings' switch off, as in Pure Windows mode (CMD-046).
+    let finished = finish_menu(entries, MenuStyle::Compact, WindowAction::PlaceMoreOptions, false);
+    assert_eq!(names(&finished)[5..], ["-", "Customize menu"]);
 }
 
 /// Rename on a removable drive changes its volume label, as Windows'

@@ -322,7 +322,8 @@ fn a_computer_lists_its_services_and_is_named_like_windows() {
             "Pin to Quick access",
             "Create shortcut",
             "-",
-            "Show more options"
+            "Show more options",
+            "Customize menu"
         ]
     );
     menu.popdown();

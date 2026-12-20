@@ -127,7 +127,7 @@ fn shift_f10_opens_the_right_click_menu_in_every_view() {
             assert_eq!(menu.style(), MenuStyle::Compact, "{case}: Windows 11's menu");
             assert_eq!(
                 menu.row_labels().last().map(String::as_str),
-                Some("Show more options"),
+                Some("Customize menu"),
                 "{case}"
             );
             if !selected.is_empty() {
@@ -221,7 +221,7 @@ fn shift_f10_opens_a_navigation_pane_rows_right_click_menu() {
         assert_eq!(menu.style(), MenuStyle::Compact, "{label}: Windows 11's menu");
         assert_eq!(
             menu.row_labels().last().map(String::as_str),
-            Some("Show more options"),
+            Some("Customize menu"),
             "{label}"
         );
         pointer.tap_key(gdk::Key::Escape);

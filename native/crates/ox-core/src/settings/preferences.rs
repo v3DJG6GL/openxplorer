@@ -16,6 +16,7 @@ use super::choices::{
     ZipOpening,
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
+use super::menu_layout::{MenuPreferences, MenuUpdate};
 use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
@@ -1045,6 +1046,11 @@ pub struct Preferences {
     /// `useCustomShortcuts`, only when off.
     #[serde(rename = "useCustomShortcuts", skip_serializing_if = "is_true")]
     pub use_custom_shortcuts: bool,
+    /// The right-click menu's settings beside its style: "Windows 11 ·
+    /// All commands" and Windows' own switches ([`super::menu_layout`]),
+    /// each stored under its own key of `preferences`.
+    #[serde(flatten)]
+    pub menu: MenuPreferences,
     /// Settings > General > "Pure Windows mode" is on
     /// ([`windows_mode`]): what each of its settings was before it was
     /// turned on, by key, which turning it off puts back. Off by default,
@@ -1276,6 +1282,7 @@ impl Default for Preferences {
             command_palette: true,
             custom_shortcuts: CustomShortcuts::new(),
             use_custom_shortcuts: true,
+            menu: MenuPreferences::default(),
             windows_mode_before: None,
             view_defaults: None,
             folder_views: Vec::new(),
@@ -1360,6 +1367,7 @@ impl Preferences {
             self.custom_shortcuts = canonical_custom_shortcuts(shortcuts);
         }
         replace_if_some(&mut self.use_custom_shortcuts, update.use_custom_shortcuts);
+        self.menu.apply(&update.menu);
         match &update.windows_mode {
             Some(windows_mode::WindowsModeChange::On(before)) => {
                 self.windows_mode_before = Some(before.clone());
@@ -2158,6 +2166,8 @@ pub struct PreferencesUpdate {
     pub custom_shortcuts: Option<CustomShortcuts>,
     /// See [`Preferences::use_custom_shortcuts`].
     pub use_custom_shortcuts: Option<bool>,
+    /// See [`Preferences::menu`].
+    pub menu: MenuUpdate,
     /// Turns "Pure Windows mode" on with the earlier values, or
     /// off; see [`Preferences::windows_mode_before`].
     pub windows_mode: Option<windows_mode::WindowsModeChange>,
@@ -2381,6 +2391,7 @@ impl PreferencesUpdate {
             command_palette: flag("commandPalette"),
             custom_shortcuts: values.get("customShortcuts").and_then(read_custom_shortcuts),
             use_custom_shortcuts: flag("useCustomShortcuts"),
+            menu: MenuUpdate::from_json(values),
             windows_mode: values.get(WINDOWS_MODE_KEY).and_then(read_windows_mode),
             view_defaults: values.get("viewDefaults").and_then(ViewProperties::from_json),
             folder_views: values.get("folderViews").and_then(read_folder_views),

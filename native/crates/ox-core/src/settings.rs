@@ -35,6 +35,7 @@ mod choices;
 mod error;
 mod file_icons;
 mod labels;
+mod menu_layout;
 mod model;
 mod mutate;
 mod pane_options;
@@ -64,6 +65,7 @@ pub use file_icons::{
     file_name_ending, is_file_icon, is_file_icon_kind, FileIcons, FILE_ICON_ARTS, FILE_ICON_KINDS,
     MAX_FILE_ICONS,
 };
+pub use menu_layout::{is_menu_key, MenuPreferences, MenuUpdate, Placement, SourcePlacement, APP_EXTENSIONS};
 pub use model::{Bookmark, RecentEntry, SettingsData};
 pub use mutate::{BookmarkAction, BookmarkKind, BookmarkRequest};
 pub use pane_options::DetailsPaneOptions;

@@ -492,7 +492,8 @@ fn a_recent_text_files_menu_is_windows_11s() {
             "-",
             edit_in.as_str(),
             "-",
-            "Show more options"
+            "Show more options",
+            "Customize menu"
         ]
     );
     assert_eq!(shortcut_of(&menu, "Open").as_deref(), Some("Enter"));
@@ -707,6 +708,7 @@ fn a_recent_rows_menu_draws_the_chosen_fonts_glyphs() {
         Icon::Cut,
         Icon::Rename,
         Icon::Delete,
+        Icon::Settings,
     ];
     let codepoints: Vec<u32> = icons
         .iter()

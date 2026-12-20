@@ -150,6 +150,10 @@ pub(in crate::window) struct MenuItem {
     /// A colour tag's dot, drawn by CSS in the glyph's place, as the item
     /// menu's Tags draws each colour.
     pub swatch: Option<ox_core::tags::TagColour>,
+    /// The command the right-click menu's customize list names it by
+    /// (`window::context_menu::layout`), where its action alone does not
+    /// tell, as Share with runs Send to's action.
+    pub command_key: Option<&'static str>,
 }
 
 /// How a menu item's glyph is drawn: as the bundled file draws it, or
@@ -184,6 +188,7 @@ impl MenuItem {
             legacy_glyph: false,
             action_picture: true,
             swatch: None,
+            command_key: None,
         }
     }
 
@@ -361,6 +366,14 @@ impl MenuItem {
         Self {
             disabled_reason: Some(reason),
             ..self.disabled_when(true)
+        }
+    }
+
+    /// The same item, named `key` in the right-click menu's customize list.
+    pub(in crate::window) fn for_command(self, key: &'static str) -> Self {
+        Self {
+            command_key: Some(key),
+            ..self
         }
     }
 

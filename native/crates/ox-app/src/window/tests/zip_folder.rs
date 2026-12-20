@@ -745,9 +745,24 @@ fn the_menus_inside_a_zip_are_short() {
             "-",
             "Extract all…",
             "-",
-            "Show more options"
+            "Show more options",
+            "Customize menu"
         ]
     );
+    test.window.context_menu().popdown();
+    // Settings' Show more options switch, off as in Pure Windows mode,
+    // takes it out here too (CMD-046).
+    let update = ox_core::settings::PreferencesUpdate {
+        menu: ox_core::settings::MenuUpdate {
+            show_more_options: Some(false),
+            ..ox_core::settings::MenuUpdate::default()
+        },
+        ..ox_core::settings::PreferencesUpdate::default()
+    };
+    super::context_menus::save_preferences(&test, &update, |preferences| !preferences.menu.show_more_options);
+    test.window.right_click(None);
+    let rows = test.window.context_menu().row_labels();
+    assert_eq!(rows[rows.len() - 3..], ["Extract all…", "-", "Customize menu"]);
 }
 
 /// A file inside a ZIP opened with a double-click goes to its application

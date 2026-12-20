@@ -21,6 +21,8 @@ use crate::window::cache_folder::cache_item;
 use crate::window::menu_popover::{ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
 use crate::window::window_action::WindowAction;
 
+use super::layout::{compact_candidates, Arrangement, MenuCommand};
+
 /// What the right-clicked item is, as far as its menu cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ItemShape {
@@ -598,6 +600,7 @@ pub(super) fn share_with_item(facts: &ItemFacts) -> Option<MenuEntry> {
             WindowAction::SendTo,
             entries,
         )
+        .for_command(MenuCommand::ShareWith.key())
         .into(),
     )
 }
@@ -812,6 +815,15 @@ fn tool_items(facts: &ItemFacts) -> Vec<MenuEntry> {
     let mut entries = vec![compress_to_dialog_item(ox_core::i18n::gettext_static(
         "Compress to…",
     ))];
+    entries.extend(folder_tool_items(facts));
+    entries
+}
+
+/// The app's own tools of [`tool_items`] beside Compress to…: Calculate
+/// folder size and Analyse disk usage for a folder, the folder's cache
+/// entry and an SMB item's Sign out.
+fn folder_tool_items(facts: &ItemFacts) -> Vec<MenuEntry> {
+    let mut entries = Vec::new();
     let is_measurable = facts.location != ItemLocation::SmbServer;
     if facts.shape == ItemShape::Folder && is_measurable {
         entries.push(
@@ -1225,21 +1237,11 @@ pub(crate) fn compact_background_menu(steps: &UndoRedo, submenus: BackgroundSubm
     };
     let mut second = undo.rows();
     second.extend([new, properties_item()]);
-    let terminal = item(
-        ox_core::i18n::gettext_static("Open in Terminal"),
-        Icon::WindowConsole,
-        WindowAction::OpenInTerminal,
-    )
-    .into();
-    let paste = item(
-        ox_core::i18n::gettext_static("Paste"),
-        Icon::ClipboardPaste,
-        WindowAction::Paste,
-    )
-    .with_shortcut("Ctrl+V")
-    // Windows 11 shows no strip on blank space while there is nothing to
-    // paste, rather than a grayed Paste.
-    .shown_while_enabled();
+    let terminal = background_terminal_item();
+    let paste = paste_item()
+        // Windows 11 shows no strip on blank space while there is nothing to
+        // paste, rather than a grayed Paste.
+        .shown_while_enabled();
     ContextMenu {
         entries: grouped(vec![
             vec![view, sort, group],
@@ -1248,6 +1250,24 @@ pub(crate) fn compact_background_menu(steps: &UndoRedo, submenus: BackgroundSubm
             vec![show_more_options_item()],
         ]),
         strip: vec![paste],
+    }
+}
+
+/// The menu of a file or folder in the Windows 11 style or the classic
+/// one, as `arrangement` lays it out, with the classic menu's rows the
+/// layout may add ([`compact_candidates`]).
+pub(crate) fn arranged_item_menu(
+    facts: &ItemFacts,
+    arrangement: Arrangement,
+) -> (ContextMenu, Vec<MenuEntry>) {
+    match arrangement {
+        Arrangement::AllCommands => (all_commands_item_menu(facts), Vec::new()),
+        Arrangement::Compact => {
+            let menu = item_menu(facts, MenuStyle::Compact);
+            let candidates = compact_candidates(&menu, &item_menu(facts, MenuStyle::Classic).entries);
+            (menu, candidates)
+        }
+        Arrangement::Classic => (item_menu(facts, MenuStyle::Classic), Vec::new()),
     }
 }
 
@@ -1490,6 +1510,89 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     }
 }
 
+/// Windows 11 · All commands for a file or folder (CMD-046): Windows 11's
+/// look and strip with every command at once, nothing behind Show more
+/// options. Windows' commands come first, flat: Open, Open file location,
+/// Extract all…, Mount, Open with ›, the editors, a folder's Open in new
+/// tab, Open in new window and Open in Terminal; then Pin to Quick access,
+/// Add to Favorites, Copy as path, Compress to ›, Send to ›, Share with ›,
+/// Restore previous versions and Create shortcut. the app's own
+/// commands follow in a group of their own, which
+/// [`arrange`](super::layout::arrange) moves into the app's submenu, and
+/// Properties ends it. The strip's commands are not repeated as rows.
+pub(crate) fn all_commands_item_menu(facts: &ItemFacts) -> ContextMenu {
+    // A network computer has only what Windows 11 offers it.
+    if facts.location == ItemLocation::SmbServer {
+        return compact_item_menu(facts);
+    }
+    let mut open = vec![open_item(facts)];
+    open.extend(file_location_items(facts));
+    open.extend(extraction_items(facts));
+    open.extend(mount_item(facts));
+    // Windows has no Open with on a folder; the app's own commands add it.
+    if facts.shape != ItemShape::Folder || facts.own_commands {
+        open.push(open_with_submenu(facts));
+    }
+    open.extend(editor_items(facts));
+    let mut folder = folder_open_items(facts);
+    let pin = (folder.len() == 3).then(|| folder.remove(2));
+    open.extend(folder);
+    if facts.shape == ItemShape::Folder {
+        open.push(terminal_item(facts));
+    }
+    open.extend(other_open_items(facts));
+    let mut actions: Vec<MenuEntry> = pin.into_iter().collect();
+    actions.extend(favorite_item(facts));
+    actions.extend([copy_path_item(), compress_submenu(), send_to_item(facts)]);
+    actions.extend(share_with_item(facts));
+    actions.extend([previous_versions_item(facts), create_shortcut_item()]);
+    let mut own = Vec::new();
+    if facts.own_commands {
+        own.push(duplicate_item());
+        if facts.linux_file_manager_commands {
+            own.push(new_folder_with_selection_item());
+        }
+        if facts.shape != ItemShape::Folder {
+            own.push(terminal_item(facts));
+        }
+        own.extend(folder_tool_items(facts));
+    }
+    own.extend(rename_items_item(facts));
+    own.extend(bulk_rename_item(facts));
+    own.extend(tags_submenu(facts));
+    ContextMenu {
+        entries: grouped(vec![open, actions, own, vec![properties_item()]]),
+        strip: strip_items(facts),
+    }
+}
+
+/// Windows 11 · All commands on blank space in a folder (CMD-046): Paste
+/// in the strip while there is something to paste, then the classic
+/// menu's groups without its Paste row: View, Sort by, Group by and
+/// Refresh; Undo and Redo while they can run; New; Open in Terminal and
+/// the folder's applications; the folder tools, the app's own of which
+/// [`arrange`](super::layout::arrange) moves into the app's submenu; and
+/// Properties.
+pub(crate) fn all_commands_background_menu(
+    steps: &UndoRedo,
+    applications: &[ApplicationChoice],
+    submenus: BackgroundSubmenus,
+    own_commands: bool,
+) -> ContextMenu {
+    let [view, sort, group, new] = background_submenu_items(submenus);
+    ContextMenu {
+        entries: grouped(vec![
+            vec![view, sort, group, refresh_item()],
+            steps.rows(),
+            vec![new],
+            background_open_items(applications, own_commands),
+            background_folder_tools(own_commands),
+            vec![properties_item()],
+        ]),
+        strip: vec![paste_item().shown_while_enabled()],
+    }
+}
+
 /// The menu of blank space in a folder, acting on the folder
 /// (`backgroundMenu`, CMD-011, CMD-012), in the groups of Windows'
 /// classic menu: View, Sort by, Group by and Refresh; Paste, Undo and
@@ -1514,68 +1617,10 @@ pub(crate) fn background_menu(
     // Windows' groups: View, Sort by, Group by and Refresh; Paste and the
     // steps to undo and redo; Open in Terminal and the folder's
     // applications; New; the app's own folder tools; Properties.
-    let mut open_group: Vec<MenuEntry> = vec![item(
-        ox_core::i18n::gettext_static("Open in Terminal"),
-        Icon::WindowConsole,
-        WindowAction::OpenInTerminal,
-    )
-    .into()];
-    // The folder's applications and Open folder with… (OPEN-013).
-    if own_commands {
-        open_group.extend(
-            applications
-                .iter()
-                .map(|application| open_with_application(application).into()),
-        );
-        open_group.push(
-            item(
-                ox_core::i18n::gettext_static("Open folder with…"),
-                Icon::OpenWith,
-                WindowAction::OpenWith,
-            )
-            .into(),
-        );
-    }
-    let folder_tools: Vec<MenuEntry> = if own_commands {
-        vec![
-            item(
-                ox_core::i18n::gettext_static("Pin this folder"),
-                Icon::Pin,
-                WindowAction::PinFolder,
-            )
-            .into(),
-            MenuItem::toggle(
-                &ox_core::i18n::gettext("Cache this folder for search"),
-                Icon::Search,
-                WindowAction::CacheFolder,
-            )
-            .into(),
-            item(
-                ox_core::i18n::gettext_static("Calculate folder sizes"),
-                Icon::HardDrive,
-                WindowAction::CalculateFolderSizes,
-            )
-            .into(),
-            item(
-                ox_core::i18n::gettext_static("Previous versions"),
-                Icon::History,
-                WindowAction::PreviousVersions,
-            )
-            .into(),
-        ]
-    } else {
-        Vec::new()
-    };
     grouped(vec![
         vec![view, sort, group, refresh_item()],
         vec![
-            item(
-                ox_core::i18n::gettext_static("Paste"),
-                Icon::ClipboardPaste,
-                WindowAction::Paste,
-            )
-            .with_shortcut("Ctrl+V")
-            .into(),
+            paste_item().into(),
             item(undo_label, Icon::ArrowUndo, WindowAction::Undo)
                 .with_shortcut("Ctrl+Z")
                 .into(),
@@ -1583,9 +1628,9 @@ pub(crate) fn background_menu(
                 .with_shortcut("Ctrl+Y")
                 .into(),
         ],
-        open_group,
+        background_open_items(applications, own_commands),
         vec![new],
-        folder_tools,
+        background_folder_tools(own_commands),
         vec![item(
             ox_core::i18n::gettext_static("Properties"),
             Icon::Wrench,
@@ -1594,6 +1639,83 @@ pub(crate) fn background_menu(
         .with_shortcut("Alt+Enter")
         .into()],
     ])
+}
+
+/// "Open in Terminal" on blank space, then, with the app's own commands,
+/// the folder's applications and Open folder with… (OPEN-013).
+fn background_open_items(applications: &[ApplicationChoice], own_commands: bool) -> Vec<MenuEntry> {
+    let mut open = vec![background_terminal_item()];
+    if own_commands {
+        open.extend(
+            applications
+                .iter()
+                .map(|application| open_with_application(application).into()),
+        );
+        open.push(
+            item(
+                ox_core::i18n::gettext_static("Open folder with…"),
+                Icon::OpenWith,
+                WindowAction::OpenWith,
+            )
+            .into(),
+        );
+    }
+    open
+}
+
+/// "Open in Terminal" on blank space: a terminal in the folder shown.
+fn background_terminal_item() -> MenuEntry {
+    item(
+        ox_core::i18n::gettext_static("Open in Terminal"),
+        Icon::WindowConsole,
+        WindowAction::OpenInTerminal,
+    )
+    .into()
+}
+
+/// The app's own folder tools on blank space, with its own commands:
+/// Pin this folder, Cache this folder for search, Calculate folder sizes
+/// and Previous versions.
+fn background_folder_tools(own_commands: bool) -> Vec<MenuEntry> {
+    if !own_commands {
+        return Vec::new();
+    }
+    vec![
+        item(
+            ox_core::i18n::gettext_static("Pin this folder"),
+            Icon::Pin,
+            WindowAction::PinFolder,
+        )
+        .into(),
+        MenuItem::toggle(
+            &ox_core::i18n::gettext("Cache this folder for search"),
+            Icon::Search,
+            WindowAction::CacheFolder,
+        )
+        .into(),
+        item(
+            ox_core::i18n::gettext_static("Calculate folder sizes"),
+            Icon::HardDrive,
+            WindowAction::CalculateFolderSizes,
+        )
+        .into(),
+        item(
+            ox_core::i18n::gettext_static("Previous versions"),
+            Icon::History,
+            WindowAction::PreviousVersions,
+        )
+        .into(),
+    ]
+}
+
+/// Paste, with its key.
+fn paste_item() -> MenuItem {
+    item(
+        ox_core::i18n::gettext_static("Paste"),
+        Icon::ClipboardPaste,
+        WindowAction::Paste,
+    )
+    .with_shortcut("Ctrl+V")
 }
 
 /// An app of the "Open with" submenu, named as Windows names it, which
@@ -3367,5 +3489,340 @@ mod tests {
                 "Properties"
             ]
         );
+    }
+
+    // Windows 11 · All commands and Windows 11's own switches (CMD-046).
+
+    use super::super::layout::{arrange, MenuLayout};
+    use ox_core::settings::{MenuPreferences, Preferences};
+
+    /// `menu` laid out as `arrangement` with the menu's settings `menu`.
+    fn laid_out(
+        menu: ContextMenu,
+        candidates: Vec<MenuEntry>,
+        arrangement: Arrangement,
+        settings: MenuPreferences,
+    ) -> ContextMenu {
+        let layout = MenuLayout {
+            menu: settings,
+            ..MenuLayout::new(arrangement)
+        };
+        arrange(menu, candidates, &layout)
+    }
+
+    /// `facts`' menu in `arrangement`, built and laid out as the window
+    /// does, with the menu's settings `settings`.
+    fn item_menu_in(facts: &ItemFacts, arrangement: Arrangement, settings: MenuPreferences) -> ContextMenu {
+        let (menu, candidates) = arranged_item_menu(facts, arrangement);
+        laid_out(menu, candidates, arrangement, settings)
+    }
+
+    /// The labels of the submenu `label` of `entries`.
+    fn submenu_of(entries: &[MenuEntry], label: &str) -> Vec<String> {
+        let item = entries
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == label => Some(item),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label} in {:?}", labels(entries)));
+        labels(&item.submenu)
+    }
+
+    /// The labels of a strip.
+    fn strip_of(menu: &ContextMenu) -> Vec<String> {
+        menu.strip.iter().map(|item| item.label.clone()).collect()
+    }
+
+    /// The menu's settings as Pure Windows mode sets them: Windows 11's
+    /// own after KB5127936.
+    fn windows_switches() -> MenuPreferences {
+        let mut preferences = Preferences::default();
+        preferences.apply(&ox_core::settings::turn_on(&preferences));
+        preferences.menu
+    }
+
+    /// A file's menu with every command: the strip, Windows' commands flat,
+    /// the app's own in the app's submenu, then Properties and Customize
+    /// menu, with no Show more options and no strip command as a row.
+    ///
+    /// parity: CMD-046
+    #[test]
+    fn all_commands_lists_a_files_windows_commands_flat_and_the_apps_own_in_a_submenu() {
+        let menu = item_menu_in(&file(), Arrangement::AllCommands, MenuPreferences::default());
+        assert_eq!(strip_of(&menu), ["Cut", "Copy", "Rename", "Delete"]);
+        assert_eq!(
+            labels(&menu.entries),
+            [
+                "Open",
+                "Open with…",
+                "-",
+                "Copy as path",
+                "Compress to…",
+                "Send to",
+                "Restore previous versions",
+                "Create shortcut",
+                "-",
+                "Open containing folder in Terminal",
+                "-",
+                "OpenXplorer",
+                "-",
+                "Properties",
+                "-",
+                "Customize menu"
+            ]
+        );
+        assert_eq!(
+            submenu_of(&menu.entries, "OpenXplorer"),
+            ["Duplicate", "New folder with selection"]
+        );
+    }
+
+    /// A folder's menu with every command: Open in new tab and window and
+    /// Open in Terminal with Open, Pin to Quick access with Windows'
+    /// actions, its folder tools in the app's submenu.
+    ///
+    /// parity: CMD-046
+    #[test]
+    fn all_commands_lists_a_folders_tools_in_the_apps_submenu() {
+        let menu = item_menu_in(&folder(), Arrangement::AllCommands, MenuPreferences::default());
+        assert_eq!(strip_of(&menu), ["Cut", "Copy", "Paste", "Rename", "Delete"]);
+        assert_eq!(
+            labels(&menu.entries),
+            [
+                "Open",
+                "Open folder with…",
+                "Open in new tab",
+                "Open in new window",
+                "Open in Terminal",
+                "-",
+                "Pin to Quick access",
+                "Copy as path",
+                "Compress to…",
+                "Send to",
+                "Restore previous versions",
+                "Create shortcut",
+                "-",
+                "OpenXplorer",
+                "-",
+                "Properties",
+                "-",
+                "Customize menu"
+            ]
+        );
+        assert_eq!(
+            submenu_of(&menu.entries, "OpenXplorer"),
+            [
+                "Duplicate",
+                "New folder with selection",
+                "Calculate folder size",
+                "Cache this folder for search"
+            ]
+        );
+        let without_own = ItemFacts {
+            own_commands: false,
+            ..folder()
+        };
+        let menu = item_menu_in(&without_own, Arrangement::AllCommands, MenuPreferences::default());
+        assert!(
+            !labels(&menu.entries)
+                .iter()
+                .any(|row| row == "OpenXplorer" || row == "Open folder with…"),
+            "{:?}",
+            labels(&menu.entries)
+        );
+    }
+
+    /// Several items: the commands for one item stay, grayed, and Rename
+    /// items… and Bulk rename… join the app's submenu.
+    ///
+    /// parity: CMD-046
+    #[test]
+    fn all_commands_for_several_items_keeps_the_rename_tools_in_the_apps_submenu() {
+        let several = ItemFacts {
+            is_single: false,
+            ..file()
+        };
+        let menu = item_menu_in(&several, Arrangement::AllCommands, MenuPreferences::default());
+        assert_eq!(
+            submenu_of(&menu.entries, "OpenXplorer"),
+            [
+                "Duplicate",
+                "New folder with selection",
+                "Rename items…",
+                "Bulk rename…"
+            ]
+        );
+        assert!(disabled(&menu.entries).contains(&"Open with…".to_owned()));
+        assert_eq!(
+            labels(&menu.entries).last().map(String::as_str),
+            Some("Customize menu")
+        );
+    }
+
+    /// Blank space with every command: Paste in the strip, View, Sort by,
+    /// Group by and Refresh, Undo, New, Open in Terminal and Open folder
+    /// with…, Previous versions, the app's own folder tools in
+    /// the app's submenu, Properties and Customize menu.
+    ///
+    /// parity: CMD-046
+    #[test]
+    fn all_commands_on_blank_space_lists_every_folder_command() {
+        let steps = UndoRedo {
+            undo: Some("Undo Rename".to_owned()),
+            redo: None,
+        };
+        let menu = all_commands_background_menu(&steps, &[], submenus(), true);
+        let menu = laid_out(
+            menu,
+            Vec::new(),
+            Arrangement::AllCommands,
+            MenuPreferences::default(),
+        );
+        assert_eq!(strip_of(&menu), ["Paste"]);
+        assert_eq!(
+            labels(&menu.entries),
+            [
+                "View",
+                "Sort by",
+                "Group by",
+                "Refresh",
+                "-",
+                "Undo Rename",
+                "-",
+                "New",
+                "-",
+                "Open in Terminal",
+                "Open folder with…",
+                "-",
+                "Previous versions",
+                "-",
+                "OpenXplorer",
+                "-",
+                "Properties",
+                "-",
+                "Customize menu"
+            ]
+        );
+        assert_eq!(
+            submenu_of(&menu.entries, "OpenXplorer"),
+            [
+                "Pin this folder",
+                "Cache this folder for search",
+                "Calculate folder sizes"
+            ]
+        );
+    }
+
+    /// Windows 11 · Compact actions with the app's defaults: the menu as it
+    /// was, Properties moved to the bottom, then Show more options and
+    /// Customize menu. Windows' File actions switches add Send to and
+    /// Create shortcut after Copy as path; Arrange primary actions inline
+    /// turns the strip into rows.
+    ///
+    /// parity: CMD-046
+    #[test]
+    fn compact_actions_follows_windows_own_switches() {
+        let menu = item_menu_in(&file(), Arrangement::Compact, MenuPreferences::default());
+        assert_eq!(
+            labels(&menu.entries),
+            [
+                "Open",
+                "Open with…",
+                "Compress to…",
+                "Copy as path",
+                "-",
+                "Properties",
+                "-",
+                "Show more options",
+                "Customize menu"
+            ]
+        );
+        let switched = MenuPreferences {
+            send_to: true,
+            create_shortcut: true,
+            primary_inline: true,
+            properties_at_bottom: false,
+            ..MenuPreferences::default()
+        };
+        let menu = item_menu_in(&file(), Arrangement::Compact, switched);
+        assert!(menu.strip.is_empty(), "the strip's commands are rows");
+        assert_eq!(
+            labels(&menu.entries),
+            [
+                "Open",
+                "Open with…",
+                "Compress to…",
+                "Copy as path",
+                "Send to",
+                "Create shortcut",
+                "Properties",
+                "-",
+                "Cut",
+                "Copy",
+                "Rename",
+                "Delete",
+                "-",
+                "Show more options",
+                "Customize menu"
+            ]
+        );
+    }
+
+    /// Pure Windows mode's switches give Windows 11's menu after
+    /// KB5127936: no Copy as path, the apps' commands in App extensions ›,
+    /// Properties where Windows lists it, no Show more options, Customize
+    /// menu last.
+    ///
+    /// parity: CMD-046, SET-020
+    #[test]
+    fn pure_windows_mode_gives_windows_11s_own_menu() {
+        let editor = EditorShortcut {
+            id: "org.example.Editor.desktop".to_owned(),
+            name: "Fictional Editor".to_owned(),
+            icon: None,
+        };
+        let facts = ItemFacts {
+            text_editor: Some(editor),
+            own_commands: false,
+            ..file()
+        };
+        let menu = item_menu_in(&facts, Arrangement::Compact, windows_switches());
+        assert_eq!(strip_of(&menu), ["Cut", "Copy", "Rename", "Delete"]);
+        assert_eq!(
+            labels(&menu.entries),
+            [
+                "Open",
+                "Open with…",
+                "Compress to…",
+                "Properties",
+                "-",
+                "App extensions",
+                "-",
+                "Customize menu"
+            ]
+        );
+        assert_eq!(
+            submenu_of(&menu.entries, "App extensions"),
+            ["Edit in Fictional Editor"]
+        );
+        let folder = ItemFacts {
+            own_commands: false,
+            ..folder()
+        };
+        let menu = item_menu_in(&folder, Arrangement::Compact, windows_switches());
+        assert_eq!(submenu_of(&menu.entries, "App extensions"), ["Open in Terminal"]);
+    }
+
+    /// The classic menu stays as Windows lists it, whatever the switches.
+    ///
+    /// parity: CMD-046
+    #[test]
+    fn the_classic_menu_keeps_its_rows() {
+        for facts in [file(), folder()] {
+            let classic = item_menu(&facts, MenuStyle::Classic);
+            let laid = item_menu_in(&facts, Arrangement::Classic, windows_switches());
+            assert_eq!(laid, classic);
+        }
     }
 }

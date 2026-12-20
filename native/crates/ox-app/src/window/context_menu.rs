@@ -18,6 +18,7 @@
 //! is in [`entries`].
 
 mod entries;
+mod layout;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -43,13 +44,15 @@ use crate::folder_view::grid::GroupSlot;
 
 use entries::{
     background_menu, compact_background_menu, compact_recycle_bin_background_menu,
-    compact_recycle_bin_item_menu, compact_zip_background_menu, item_menu, page_background_menu,
+    compact_recycle_bin_item_menu, compact_zip_background_menu, page_background_menu,
     recycle_bin_background_menu, recycle_bin_item_menu, zip_background_menu, zip_item_menu,
     BackgroundSubmenus, Comparison, ContextMenu, ItemFacts, ItemLocation, ItemShape, UndoRedo,
 };
 pub(super) use entries::{
     classic_look, more_options_item, windows_10_look, SendToDrive, SendToPhone, SendToTargets,
 };
+pub(super) use layout::end_menu;
+use layout::{arrange, Arrangement, MenuLayout};
 
 /// How far into a row, and from the view's corner without one, a menu
 /// opened from the keyboard points.
@@ -165,6 +168,19 @@ impl BrowserWindow {
         }
     }
 
+    /// How a menu in `style` is laid out: the classic menu as Windows
+    /// lists it, or the Windows 11 style as Settings › Right-click menu
+    /// chose it, Compact actions or All commands (CMD-046).
+    fn menu_arrangement(&self, style: MenuStyle) -> Arrangement {
+        match style {
+            MenuStyle::Classic => Arrangement::Classic,
+            MenuStyle::Compact if self.context().settings_data().preferences.menu.all_commands => {
+                Arrangement::AllCommands
+            }
+            MenuStyle::Compact => Arrangement::Compact,
+        }
+    }
+
     /// Whether the classic right-click menus take Windows 10's look: the
     /// Settings choice "Right-click menu" is Windows 10. Under Windows 11,
     /// "Show more options" and Shift+right-click keep Windows 11's classic
@@ -217,7 +233,8 @@ impl BrowserWindow {
         } else {
             style
         };
-        let mut menu = self.menu_for_selection(style);
+        let arrangement = self.menu_arrangement(style);
+        let (mut menu, candidates) = self.menu_for_selection(style, arrangement);
         if let Some(heading) = heading {
             let mut entries = self.heading_menu_for(heading);
             entries.append(&mut menu.entries);
@@ -229,8 +246,9 @@ impl BrowserWindow {
         let folder = self.command_facts().folder;
         if !folder.is_recycle_bin && !folder.is_zip && self.page_shown().is_none() {
             // "Configure service actions…" is the app's own (CMD-041); the
-            // actions themselves are the installed programs' commands.
-            let configure = style == MenuStyle::Classic && self.own_menu_commands();
+            // actions themselves are the installed programs' commands. All
+            // commands lists it last in Service actions ›.
+            let configure = arrangement != Arrangement::Compact && self.own_menu_commands();
             self.append_service_actions(&mut extras, configure);
         }
         // Windows 11 has no "Open as administrator" on a folder: it goes
@@ -246,6 +264,24 @@ impl BrowserWindow {
             );
         }
         add_extras(&mut menu.entries, extras);
+        // The folder views' own menus follow the layout Settings chose;
+        // the pages' and the Recycle Bin's stay Windows 11's.
+        let preferences = self.context().settings_data().preferences;
+        match candidates {
+            Some(candidates) if arrangement != Arrangement::Classic => {
+                menu = arrange(
+                    menu,
+                    candidates,
+                    &MenuLayout::from_preferences(&preferences, arrangement),
+                );
+            }
+            // The pages', the Recycle Bin's, a ZIP's and Gallery's Windows
+            // 11 menus end as the folder view's do.
+            None if style == MenuStyle::Compact => {
+                menu.entries = end_menu(menu.entries, preferences.menu.show_more_options);
+            }
+            _ => {}
+        }
         let windows_10 = style == MenuStyle::Classic && self.menus_look_like_windows_10();
         if windows_10 {
             menu.entries = windows_10_look(menu.entries);
@@ -260,11 +296,20 @@ impl BrowserWindow {
         popover.popup();
     }
 
-    /// What the menu lists for the selection now.
-    fn menu_for_selection(&self, style: MenuStyle) -> ContextMenu {
+    /// What the menu lists for the selection now, in `style` laid out as
+    /// `arrangement`, and, for a menu of the folder's own items or blank
+    /// space, the rows only the classic menu has that the layout may add
+    /// ([`compact_candidates`]); `None` for a menu that stays as Windows
+    /// 11 lists it, such as a page's or the Recycle Bin's.
+    fn menu_for_selection(
+        &self,
+        style: MenuStyle,
+        arrangement: Arrangement,
+    ) -> (ContextMenu, Option<Vec<MenuEntry>>) {
         let items = self.folder_pane().model().selected_items();
         let facts = self.command_facts();
         let compact = style == MenuStyle::Compact;
+        let all_commands = arrangement == Arrangement::AllCommands;
         let entries = if facts.folder.is_zip {
             let editable = facts.folder.is_editable_archive;
             match (items.is_empty(), compact) {
@@ -287,10 +332,11 @@ impl BrowserWindow {
             Vec::new()
         };
         if !entries.is_empty() {
-            return ContextMenu {
+            let menu = ContextMenu {
                 entries,
                 strip: Vec::new(),
             };
+            return (menu, None);
         }
         let in_recycle_bin = facts.folder.is_recycle_bin;
         let mut strip = Vec::new();
@@ -299,6 +345,16 @@ impl BrowserWindow {
                 compact_recycle_bin_background_menu(&self.undo_redo(), self.background_submenus())
             }
             (None, true) => recycle_bin_background_menu(&self.undo_redo(), self.background_submenus()),
+            (None, false) if all_commands => {
+                let menu = entries::all_commands_background_menu(
+                    &self.undo_redo(),
+                    &self.folder_applications(),
+                    self.background_submenus(),
+                    self.own_menu_commands(),
+                );
+                strip = menu.strip;
+                menu.entries
+            }
             (None, false) if style == MenuStyle::Compact => {
                 let menu = compact_background_menu(&self.undo_redo(), self.background_submenus());
                 strip = menu.strip;
@@ -321,12 +377,12 @@ impl BrowserWindow {
             }
             (Some(first), true) if compact => {
                 let facts = self.item_facts(first.entry(), items.len() == 1);
-                return compact_recycle_bin_item_menu(&facts);
+                return (compact_recycle_bin_item_menu(&facts), None);
             }
             (Some(_), true) => recycle_bin_item_menu(items.len() == 1),
             (Some(first), false) if style == MenuStyle::Compact && self.shows_gallery() => {
                 let facts = self.item_facts(first.entry(), items.len() == 1);
-                return entries::gallery_photo_menu(&facts);
+                return (entries::gallery_photo_menu(&facts), None);
             }
             (Some(first), false) => {
                 let mut facts = self.item_facts(first.entry(), items.len() == 1);
@@ -334,7 +390,8 @@ impl BrowserWindow {
                 if two_files && Tool::Diff.installed().is_some() {
                     facts.comparison = Comparison::TwoFiles;
                 }
-                return item_menu(&facts, style);
+                let (menu, candidates) = entries::arranged_item_menu(&facts, arrangement);
+                return (menu, Some(candidates));
             }
         };
         // No terminal opens on a page such as Network or Gallery, as the
@@ -345,7 +402,10 @@ impl BrowserWindow {
         } else {
             entries
         };
-        ContextMenu { entries, strip }
+        // Only the folder's own blank space takes the layout: the Recycle
+        // Bin's stays Windows 11's.
+        let candidates = (!in_recycle_bin).then(Vec::new);
+        (ContextMenu { entries, strip }, candidates)
     }
 
     /// The widget whose context menu shows for the page shown: the
@@ -850,6 +910,22 @@ fn gray_terminal(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
             other => other,
         })
         .collect()
+}
+
+/// Whether the Windows 11 menus of `widget`'s window keep Show more
+/// options: Settings' switch of that name, on by default (CMD-046).
+pub(super) fn shows_more_options(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget
+        .root()
+        .and_downcast::<BrowserWindow>()
+        .is_none_or(|window| {
+            window
+                .context()
+                .settings_data()
+                .preferences
+                .menu
+                .show_more_options
+        })
 }
 
 /// Whether the classic menus of `widget`'s window take Windows 10's look

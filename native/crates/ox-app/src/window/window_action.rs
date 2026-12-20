@@ -535,6 +535,9 @@ pub(crate) enum WindowAction {
     /// Opens Settings at Default apps, where this app becomes the
     /// desktop's default file manager.
     DefaultFileExplorer,
+    /// "Customize menu", the right-click menu's last row as in Windows 11:
+    /// opens Settings at Menus & shortcuts (CMD-046).
+    CustomizeMenu,
     /// Looks for a newer release.
     CheckUpdates,
     /// Properties of the first selected item, or of the folder
@@ -858,6 +861,7 @@ impl WindowAction {
             WindowAction::Settings => "settings",
             WindowAction::License => "license",
             WindowAction::DefaultFileExplorer => "default-file-explorer",
+            WindowAction::CustomizeMenu => "customize-menu",
             WindowAction::CheckUpdates => "check-updates",
             WindowAction::Properties => "properties",
             WindowAction::PreviousVersions => "previous-versions",
