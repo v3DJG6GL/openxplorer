@@ -639,6 +639,15 @@ pub struct Preferences {
     /// and the options at their defaults, as Windows' pane has none.
     #[serde(skip_serializing_if = "is_true")]
     pub details_pane_options_menu: bool,
+    /// The Details pane shows the selection's full preview above its
+    /// name and rows, as the Preview pane shows it: a text file's text, a
+    /// PDF's or an office document's pages, the "Download and preview"
+    /// page of a file kept online only (PROP-011). Off, it shows the
+    /// file's thumbnail or icon, as Windows 11's Details pane does, the
+    /// thumbnail made when none is cached. On by default, the owner's
+    /// choice; stored as `detailsFullPreview`, only when off.
+    #[serde(skip_serializing_if = "is_true")]
+    pub details_full_preview: bool,
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
@@ -1220,6 +1229,7 @@ impl Default for Preferences {
             more_navigation_pane_menu_items: true,
             confirm_finished_actions: true,
             details_pane_options_menu: true,
+            details_full_preview: true,
             pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
@@ -1602,6 +1612,7 @@ impl Preferences {
             &mut self.details_pane_options_menu,
             update.details_pane_options_menu,
         );
+        replace_if_some(&mut self.details_full_preview, update.details_full_preview);
         replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
@@ -2027,6 +2038,8 @@ pub struct PreferencesUpdate {
     pub confirm_finished_actions: Option<bool>,
     /// Offer the details pane's options menu, or not, as Windows.
     pub details_pane_options_menu: Option<bool>,
+    /// See [`Preferences::details_full_preview`].
+    pub details_full_preview: Option<bool>,
     /// See [`Preferences::pane_hover_delay`].
     pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
@@ -2334,6 +2347,7 @@ impl PreferencesUpdate {
             more_navigation_pane_menu_items: flag("moreNavigationPaneMenuItems"),
             confirm_finished_actions: flag("confirmFinishedActions"),
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),
+            details_full_preview: flag("detailsFullPreview"),
             pane_hover_delay: PaneHoverDelay::from_preferences(values),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
@@ -3444,6 +3458,36 @@ mod tests {
 
         preferences.apply(&PreferencesUpdate {
             text_previews_follow_theme: Some(true),
+            ..PreferencesUpdate::default()
+        });
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// The Details pane shows a full preview by default, and the choice is
+    /// not stored then; the thumbnail or icon alone, as in Windows, is
+    /// saved as `detailsFullPreview` off, read back, and on again unstored.
+    ///
+    /// parity: PROP-011
+    #[test]
+    fn the_details_full_preview_is_on_by_default_and_stored_only_when_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.details_full_preview);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("detailsFullPreview").is_none(), "not stored while on");
+
+        let off = PreferencesUpdate::from_json(&json!({ "detailsFullPreview": false }))
+            .expect("a valid preference");
+        assert_eq!(off.details_full_preview, Some(false));
+        preferences.apply(&off);
+        assert!(!preferences.details_full_preview);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["detailsFullPreview"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert_eq!(read, preferences, "round trip");
+
+        preferences.apply(&PreferencesUpdate {
+            details_full_preview: Some(true),
             ..PreferencesUpdate::default()
         });
         assert_eq!(preferences, Preferences::default());

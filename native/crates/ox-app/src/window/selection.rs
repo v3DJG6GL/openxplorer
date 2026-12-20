@@ -301,6 +301,9 @@ impl BrowserWindow {
             known_folders: &known_folders,
             condensed_dates: pane.options().condensed_dates,
             preview_rules: self.preview_rules(&folder_uri, selection),
+            // The folder's own, as its views show previews (Windows'
+            // Details pane asks the same thumbnail handlers).
+            previews: self.folder_pane().owners().previews(),
         });
         // One item is named as the file list names it (VIEW-069).
         if let [item] = selection {

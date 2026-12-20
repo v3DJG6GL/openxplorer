@@ -320,6 +320,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show more items in the navigation pane menus",
         "Confirm finished actions with a short message",
         "Details pane options menu",
+        // The Details pane's full preview and small items' thumbnails,
+        // Windows' thumbnail or icon off (PROP-011, VIEW-058).
+        "Show a full preview in the Details pane",
+        "Show thumbnails in Details, List and Small icons",
         "Search options write into the search box",
         "Show a search field in Open with",
         // The app's own extras, each off in Pure Windows mode (SET-020).

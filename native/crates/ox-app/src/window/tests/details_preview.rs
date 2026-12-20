@@ -169,7 +169,9 @@ fn a_picture_kept_through_fast_changes_gives_way_in_time() {
     });
 }
 
-/// Another document shows its valid cached freedesktop thumbnail.
+/// Another document shows its valid cached freedesktop thumbnail: with
+/// the pane's full preview on, behind the page, when the page cannot be
+/// drawn; off, as Windows' Details pane shows it.
 ///
 /// parity: PROP-011
 #[gtk::test]
@@ -188,8 +190,29 @@ fn a_document_shows_its_cached_thumbnail() {
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
 
+    // With the full preview on, as by default, the thumbnail waits behind
+    // the page, and shows when the page cannot be drawn, as this one,
+    // which is no PDF, cannot.
+    assert!(pane.shows_full_preview());
     test.select_named("Report.pdf");
+    wait_until("the thumbnail behind the page", || {
+        !descendants::<gtk::Picture>(pane).is_empty() && !pane.shows_full_preview_in_details()
+    });
+    assert!(pane.shows_preview());
 
+    test.select_named("Documents");
+    wait_until("the folder's art", || {
+        descendants::<gtk::Picture>(pane).is_empty()
+    });
+    test.context.update_preferences(
+        ox_core::settings::PreferencesUpdate {
+            details_full_preview: Some(false),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+        |result| result.expect("saved"),
+    );
+    wait_until("the full preview off", || !pane.shows_full_preview());
+    test.select_named("Report.pdf");
     wait_until("the thumbnail", || !descendants::<gtk::Picture>(pane).is_empty());
 }
 

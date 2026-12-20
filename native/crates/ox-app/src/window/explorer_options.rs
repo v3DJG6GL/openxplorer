@@ -23,11 +23,16 @@ impl BrowserWindow {
             pane.owners().set_hides_infotips(preferences.hide_infotips);
         }
         self.fit_status_bar();
-        if self
-            .details_pane()
-            .set_hides_media(preferences.hide_preview_handlers)
-            && self.details_pane().mode() == PaneMode::Preview
+        // The Details pane's full preview follows "Show preview handlers in
+        // preview pane" too.
+        let pane = self.details_pane();
+        let full_preview_in_details = pane.mode() == PaneMode::Details && pane.shows_full_preview();
+        if pane.set_hides_media(preferences.hide_preview_handlers)
+            && (pane.mode() == PaneMode::Preview || full_preview_in_details)
         {
+            self.update_details_pane();
+        }
+        if pane.set_full_preview(preferences.details_full_preview) && pane.mode() == PaneMode::Details {
             self.update_details_pane();
         }
         if self

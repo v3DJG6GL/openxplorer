@@ -26,6 +26,14 @@
 //! so selecting one again shows it at once. Without `LibreOffice` the pane
 //! says "No preview available." under the document's icon. With network
 //! previews off, a file on a network file system is not read.
+//!
+//! The Details pane shows the same contents in its preview's room, above
+//! the name and the Details rows, while Settings' "Show a full preview in
+//! the Details pane" is on: the contents' widgets move there
+//! ([`DetailsPane::place_contents`]), as tall as the divider under the
+//! preview says, and the same reading, keeping and dimming of the page
+//! before hold. A file with nothing to show gives way to the item's art
+//! there, not to "No preview available.".
 
 use std::fs;
 use std::io::Read;
@@ -93,6 +101,9 @@ const PREVIEW: &str = "preview";
 #[derive(Debug)]
 pub(super) struct Contents {
     stack: gtk::Stack,
+    /// The Preview pane's page [`PREVIEW`], which holds [`Self::stack`]
+    /// unless the Details pane shows it.
+    holder: gtk::Box,
     message: gtk::Label,
     /// Holds the document's icon above [`Self::message`] when nothing
     /// converts it, made for each message so that no hidden icon stays in
@@ -198,9 +209,13 @@ impl Contents {
         for widget in [text.upcast_ref::<gtk::Widget>(), pdf_pages.upcast_ref()] {
             widget.update_property(&[gtk::accessible::Property::Label(&label)]);
         }
-        pages.add_named(&stack, Some(PREVIEW));
+        stack.set_vexpand(true);
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        holder.append(&stack);
+        pages.add_named(&holder, Some(PREVIEW));
         Self {
             stack,
+            holder,
             message,
             message_icon_room,
             text,
@@ -260,18 +275,144 @@ impl DetailsPane {
         self.imp().contents.get().expect("built in constructed")
     }
 
+    /// Puts the contents where the pane shows them: in the Details pane's
+    /// preview room while it shows a full preview, else in the Preview
+    /// pane's own page. A page that serves both panes
+    /// ([`Self::page_serves_both`]) shows in its new place at once; the
+    /// widget of it that had the keyboard focus, which GTK hands to
+    /// another as it is moved, is returned to take it back.
+    #[must_use]
+    pub(super) fn place_contents(&self) -> Option<gtk::Widget> {
+        let imp = self.imp();
+        let contents = self.contents();
+        let in_details = imp.mode.get() == super::PaneMode::Details && self.shows_full_preview();
+        let room: &gtk::Box = if in_details {
+            &imp.contents_room
+        } else {
+            &contents.holder
+        };
+        if contents.stack.parent().as_ref() == Some(room.upcast_ref()) {
+            return None;
+        }
+        let stack = contents.stack.upcast_ref::<gtk::Widget>();
+        let focused = self
+            .root()
+            .and_then(|root| root.focus())
+            .filter(|focused| focused == stack || focused.is_ancestor(stack));
+        if let Some(before) = contents.stack.parent().and_downcast::<gtk::Box>() {
+            before.remove(&contents.stack);
+        }
+        room.append(&contents.stack);
+        let shown = self.page_serves_both() && self.shows_a_page();
+        if in_details {
+            imp.pages.set_visible_child_name(DETAILS);
+            self.show_contents_in_column(shown);
+        } else {
+            self.show_contents_in_column(false);
+            if shown {
+                imp.pages.set_visible_child_name(PREVIEW);
+            }
+        }
+        focused.filter(|_| shown)
+    }
+
+    /// Whether the page shown is one both panes show alike, which moves
+    /// from one to the other as it is: a full preview's page, read or
+    /// being read, not one that had nothing to show.
+    pub(super) fn page_serves_both(&self) -> bool {
+        let imp = self.imp();
+        let fits_both = self.shows_full_preview()
+            && !imp.hides_media.get()
+            && imp
+                .shown_page
+                .borrow()
+                .as_ref()
+                .is_some_and(PreviewPage::fills_details_preview);
+        fits_both && (imp.page_outdated.get() || self.shows_a_page())
+    }
+
+    /// Whether the contents show a page of the item, not a message or
+    /// nothing.
+    fn shows_a_page(&self) -> bool {
+        self.contents().stack.visible_child_name().as_deref() != Some(MESSAGE)
+    }
+
+    /// Whether the contents are in the Details pane's preview room.
+    fn contents_in_column(&self) -> bool {
+        let imp = self.imp();
+        self.contents().stack.parent().as_ref() == Some(imp.contents_room.upcast_ref())
+    }
+
+    /// Shows the full preview in the Details pane's preview room in place
+    /// of the art, or the art again.
+    fn show_contents_in_column(&self, shown: bool) {
+        let imp = self.imp();
+        imp.contents_room.set_visible(shown);
+        imp.preview_area.set_visible(!shown);
+    }
+
+    /// Whether the contents are on the screen: the Preview pane's page,
+    /// or the Details pane's full preview; for tests.
+    #[cfg(test)]
+    fn contents_on_screen(&self) -> bool {
+        let imp = self.imp();
+        if self.contents_in_column() {
+            imp.contents_room.is_visible()
+        } else {
+            imp.pages.visible_child_name().as_deref() == Some(PREVIEW)
+        }
+    }
+
+    /// Whether the pane shows `page` with its contents: the Preview pane
+    /// every page but a recording's, whose player the column holds; the
+    /// Details pane those it shows in place of its art
+    /// ([`PreviewPage::fills_details_preview`]).
+    fn takes_page(&self, page: &PreviewPage) -> bool {
+        if self.contents_in_column() {
+            page.fills_details_preview()
+        } else {
+            *page != PreviewPage::Media
+        }
+    }
+
+    /// Says the file has no preview: "No preview available." in the
+    /// Preview pane, under the item's icon `art` for a document; the
+    /// item's art in the Details pane, in place of its full preview.
+    fn show_no_preview(&self, art: Option<Art>) {
+        if self.contents_in_column() {
+            self.clear_contents();
+            return;
+        }
+        match art {
+            Some(art) => self.fresh_contents().show_message_with_icon(NO_PREVIEW, art),
+            None => self.fresh_contents().show_message(NO_PREVIEW),
+        }
+    }
+
     /// Shows `page` in the Preview pane, or the Details column for `None`
-    /// and for [`PreviewPage::Media`], whose player the column holds. The
-    /// same page as before stays as it is; another one cancels whatever
-    /// is being read for the one before. Nothing is read while the pane
-    /// is hidden; it is read as soon as the pane is shown again.
+    /// and for [`PreviewPage::Media`], whose player the column holds; in
+    /// the Details pane with a full preview, in its preview room in place
+    /// of the art ([`Self::takes_page`]). The same page as before stays as
+    /// it is; another one cancels whatever is being read for the one
+    /// before. Nothing is read while the pane is hidden; it is read as
+    /// soon as the pane is shown again.
     pub(super) fn show_page(&self, page: Option<&PreviewPage>) {
         let imp = self.imp();
         imp.wanted_page.replace(page.cloned());
         let page = page.filter(|_| self.is_visible());
-        let uses_contents = page.is_some_and(|page| *page != PreviewPage::Media);
-        imp.pages
-            .set_visible_child_name(if uses_contents { PREVIEW } else { DETAILS });
+        let uses_contents = page.is_some_and(|page| self.takes_page(page));
+        let in_column = self.contents_in_column();
+        imp.pages.set_visible_child_name(if uses_contents && !in_column {
+            PREVIEW
+        } else {
+            DETAILS
+        });
+        // The Details pane's art gives way to a full preview once there is
+        // something of it to show ([`Self::fresh_contents`]); one shown
+        // stays while the next is read.
+        if in_column && !uses_contents {
+            self.show_contents_in_column(false);
+        }
         if imp.shown_page.borrow().as_ref() == page {
             return;
         }
@@ -343,13 +484,20 @@ impl DetailsPane {
         if self.imp().page_outdated.get() {
             self.clear_contents();
         }
+        if self.contents_in_column() {
+            self.show_contents_in_column(true);
+        }
         self.contents()
     }
 
     /// Empties the contents, so nothing of the item before shows, and
-    /// takes away the outdated mark.
+    /// takes away the outdated mark; the Details pane shows its art again
+    /// until there is something new to show.
     pub(super) fn clear_contents(&self) {
         let imp = self.imp();
+        if self.contents_in_column() {
+            self.show_contents_in_column(false);
+        }
         imp.page_outdated.set(false);
         imp.page_read_again.set(false);
         if let Some(timer) = imp.page_outdated_timer.take() {
@@ -441,10 +589,8 @@ impl DetailsPane {
             let Some((_, path)) = found else {
                 if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
                     match page {
-                        PreviewPage::Document(_, art) => {
-                            pane.fresh_contents().show_message_with_icon(NO_PREVIEW, art);
-                        }
-                        _ => pane.fresh_contents().show_message(NO_PREVIEW),
+                        PreviewPage::Document(_, art) => pane.show_no_preview(Some(art)),
+                        _ => pane.show_no_preview(None),
                     }
                 }
                 return;
@@ -465,7 +611,7 @@ impl DetailsPane {
                         Ok(Some(text)) => {
                             crate::crash_guard::guarded("the Preview pane", || pane.show_text(&text));
                         }
-                        _ => pane.fresh_contents().show_message(NO_PREVIEW),
+                        _ => pane.show_no_preview(None),
                     }
                 }
                 PreviewPage::Picture(_) => {
@@ -483,7 +629,7 @@ impl DetailsPane {
                         Ok(Some(texture)) => {
                             crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&texture));
                         }
-                        _ => pane.fresh_contents().show_message(NO_PREVIEW),
+                        _ => pane.show_no_preview(None),
                     }
                 }
                 PreviewPage::Pdf(_) => {
@@ -562,10 +708,9 @@ impl DetailsPane {
     #[cfg(test)]
     pub(super) fn shown_online_page(&self) -> Option<gtk::Widget> {
         let contents = self.contents();
-        (self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
-            && contents.stack.visible_child_name().as_deref() == Some(ONLINE))
-        .then(|| contents.stack.child_by_name(ONLINE))
-        .flatten()
+        (self.contents_on_screen() && contents.stack.visible_child_name().as_deref() == Some(ONLINE))
+            .then(|| contents.stack.child_by_name(ONLINE))
+            .flatten()
     }
 
     /// Shows `text` from its top, wrapped without inserted hyphens.
@@ -627,7 +772,7 @@ impl DetailsPane {
     /// for, not the page before kept while it is read, for tests.
     #[cfg(test)]
     fn shows_current(&self, name: &str) -> bool {
-        self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
+        self.contents_on_screen()
             && self.contents().stack.visible_child_name().as_deref() == Some(name)
             && !self.imp().page_outdated.get()
     }
@@ -637,14 +782,14 @@ impl DetailsPane {
     #[cfg(test)]
     pub(in crate::window) fn visible_preview_text(&self) -> Option<String> {
         let contents = self.contents();
-        (self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
-            && contents.stack.visible_child_name().as_deref() == Some(TEXT))
-        .then(|| {
-            let buffer = contents.text.buffer();
-            buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                .to_string()
-        })
+        (self.contents_on_screen() && contents.stack.visible_child_name().as_deref() == Some(TEXT)).then(
+            || {
+                let buffer = contents.text.buffer();
+                buffer
+                    .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                    .to_string()
+            },
+        )
     }
 
     /// The text page's text, for tests; none while the page before is
@@ -706,6 +851,36 @@ impl DetailsPane {
             .and_downcast::<gtk::Picture>()?;
         let paintable = picture.paintable()?;
         Some((paintable.intrinsic_width(), paintable.intrinsic_height()))
+    }
+
+    /// Whether the Details pane shows a full preview in place of its art,
+    /// for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn shows_full_preview_in_details(&self) -> bool {
+        self.contents_in_column() && self.imp().contents_room.is_visible()
+    }
+
+    /// How tall the Details pane's full preview is laid out, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn full_preview_height(&self) -> i32 {
+        self.imp().contents_room.height()
+    }
+
+    /// The scrolling of the text or the pages shown, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn preview_scrolling(&self) -> Option<gtk::Adjustment> {
+        let contents = self.contents();
+        match contents.stack.visible_child_name().as_deref() {
+            Some(TEXT) => Some(contents.text_scroller.vadjustment()),
+            Some(PDF) => Some(contents.pdf_scroller.vadjustment()),
+            _ => None,
+        }
+    }
+
+    /// The text page's view, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn preview_text_view(&self) -> gtk::TextView {
+        self.contents().text.clone()
     }
 
     /// Whether the Preview pane shows the Details column (the player of
@@ -782,7 +957,7 @@ async fn document_pages(
             };
             pdf_pages(pane, generation, pdf, pages, cancellation).await;
         }
-        Err(_) => shown.fresh_contents().show_message_with_icon(NO_PREVIEW, art),
+        Err(_) => shown.show_no_preview(Some(art)),
     }
 }
 
@@ -871,10 +1046,7 @@ async fn pdf_pages(
         };
         let Some(pages) = drawn else {
             if first == 1 {
-                match &document {
-                    Some((art, _)) => pane.fresh_contents().show_message_with_icon(NO_PREVIEW, *art),
-                    None => pane.fresh_contents().show_message(NO_PREVIEW),
-                }
+                pane.show_no_preview(document.as_ref().map(|(art, _)| *art));
             }
             return;
         };
@@ -1057,6 +1229,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
             },
+            previews: crate::thumbnails::PreviewPolicy::default(),
         });
         pane.set_content(&content);
         (window, pane)
@@ -1091,6 +1264,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
             },
+            previews: crate::thumbnails::PreviewPolicy::default(),
         });
         pane.set_content(&content);
 

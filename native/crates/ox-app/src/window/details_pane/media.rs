@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The content preview of the details pane (PROP-011), as Dolphin's
 //! Information panel and Explorer's Preview pane show it: a scaled picture
-//! of an image, the cached thumbnail of another document, and an inline
-//! player for audio and video, which never starts on its own. An image's
+//! of an image, the thumbnail of another document, and an inline player
+//! for audio and video, which never starts on its own. A document's
+//! thumbnail is the cached one, or else made as the views make theirs, as
+//! Windows' Details pane asks the type's thumbnail handler, where the
+//! views' preview settings allow it: never for a file a cloud client keeps
+//! online only. An image's
 //! dimensions and a recording's length join the Properties rows
 //! (PROP-013).
 //!
@@ -52,6 +56,10 @@ struct PictureRequest {
     names_dimensions: bool,
     cancellation: gio::Cancellable,
 }
+
+/// The edge of the thumbnail the pane has made of a document, in logical
+/// pixels: the shared cache's large thumbnails.
+const LARGE_THUMBNAIL: i32 = 256;
 
 /// Images larger than this are not decoded for the pane.
 const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
@@ -140,9 +148,17 @@ impl DetailsPane {
                 let uri = gio::File::for_path(path).uri().to_string();
                 self.load_picture(generation, picture(None, Some(uri), None, false));
             }
-            MediaPreview::Document { uri, chosen } => {
+            MediaPreview::Document {
+                uri,
+                chosen,
+                thumbnail,
+            } => {
                 let chosen = chosen.as_deref().and_then(local_picture_path);
-                self.load_picture(generation, picture(None, Some(uri.clone()), chosen, false));
+                let request = picture(None, Some(uri.clone()), chosen, false);
+                match thumbnail {
+                    Some(thumbnail) => self.load_or_make_thumbnail(generation, request, thumbnail.clone()),
+                    None => self.load_picture(generation, request),
+                }
             }
             MediaPreview::Folder { uri, chosen } => {
                 self.load_folder_picture(generation, uri.clone(), chosen.clone(), cancellation.clone());
@@ -162,6 +178,10 @@ impl DetailsPane {
         let imp = self.imp();
         if let Some(timer) = imp.media_timer.take() {
             timer.remove();
+        }
+        // A thumbnail being made for it stops waiting for its turn.
+        if let Some(making) = imp.thumbnail_making.take() {
+            making.abort();
         }
         if let Some(cancellation) = imp.media_cancellation.take() {
             cancellation.cancel();
@@ -334,7 +354,7 @@ impl DetailsPane {
     /// again.
     pub(super) fn show_new_thumbnail_of(&self, uri: &str) {
         let by_thumbnail = match &*self.imp().shown_media.borrow() {
-            Some(MediaPreview::Document { uri: shown, .. }) => shown == uri,
+            Some(MediaPreview::Document { uri: shown, .. }) => shown == uri && !self.makes_thumbnail(),
             Some(media @ MediaPreview::Image { size, .. }) => *size > MAX_IMAGE_BYTES && media.is_of(uri),
             _ => false,
         };
@@ -445,21 +465,82 @@ impl DetailsPane {
                 pane.drop_outdated_picture();
                 return;
             };
-            pane.imp().decoded_room.set(room);
-            pane.imp().decoded_width.set(shown_width);
-            let picture = gtk::Picture::for_paintable(&texture);
-            picture.set_can_shrink(true);
-            picture.set_hexpand(true);
-            pane.fit_picture(&picture);
-            picture.add_css_class("detail-picture");
-            picture.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
-                "Preview",
-            ))]);
-            pane.set_preview_widget(Some(picture.upcast_ref()));
-            // The divider or the pane's edge moved while it was decoded:
-            // read it again for the room it has now.
-            pane.read_picture_again();
+            pane.show_content_picture(&texture, room, shown_width);
         });
+    }
+
+    /// Shows `texture`, a picture of the content decoded for a preview
+    /// `room` pixels tall and `shown_width` wide, in the preview area.
+    fn show_content_picture(&self, texture: &gdk::Texture, room: i32, shown_width: i32) {
+        self.imp().decoded_room.set(room);
+        self.imp().decoded_width.set(shown_width);
+        let picture = gtk::Picture::for_paintable(texture);
+        picture.set_can_shrink(true);
+        picture.set_hexpand(true);
+        self.fit_picture(&picture);
+        picture.add_css_class("detail-picture");
+        picture.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
+            "Preview",
+        ))]);
+        self.set_preview_widget(Some(picture.upcast_ref()));
+        // The divider or the pane's edge moved while it was decoded:
+        // read it again for the room it has now.
+        self.read_picture_again();
+    }
+
+    /// Shows the document of `request` by its cached thumbnail, as
+    /// [`Self::load_picture`] does, or, when the cache has none, by the
+    /// thumbnail `thumbnail` asks to be made at the preview's size, as
+    /// the views make theirs ([`crate::thumbnails::preview`]), if the
+    /// selection is still `generation`'s; else by the picture chosen for
+    /// its kind, or its art.
+    fn load_or_make_thumbnail(
+        &self,
+        generation: u64,
+        request: PictureRequest,
+        thumbnail: crate::thumbnails::PreviewRequest,
+    ) {
+        let pane = self.downgrade();
+        let scale = self.scale_factor().max(1);
+        let room = self.picture_room();
+        let shown_width = self.picture_width();
+        let uri = request.uri.clone().unwrap_or_default();
+        let making = glib::spawn_future_local(async move {
+            let cached = gio::spawn_blocking(move || cached_thumbnail(&uri).is_some())
+                .await
+                .unwrap_or(false);
+            let current = |pane: &DetailsPane| pane.imp().media_generation.get() == generation;
+            if cached {
+                if let Some(pane) = pane.upgrade().filter(current) {
+                    pane.imp().thumbnail_making.take();
+                    pane.load_picture(generation, request);
+                }
+                return;
+            }
+            // A large thumbnail fills the usual pane; a wider one draws it
+            // a little larger rather than make one four times its size.
+            let pixels = shown_width.max(room).min(LARGE_THUMBNAIL) * scale;
+            let made =
+                crate::thumbnails::preview(crate::thumbnails::PreviewRequest { pixels, ..thumbnail }).await;
+            let Some(pane) = pane.upgrade().filter(current) else {
+                return;
+            };
+            pane.imp().thumbnail_making.take();
+            match made {
+                Some(texture) => pane.show_content_picture(&texture, room, shown_width),
+                // None made: the picture chosen for its kind, if any.
+                None if request.fallback.is_some() => {
+                    pane.load_picture(generation, PictureRequest { uri: None, ..request });
+                }
+                None => pane.drop_outdated_picture(),
+            }
+        });
+        self.imp().thumbnail_making.replace(Some(making));
+    }
+
+    /// Whether a thumbnail is being made for the document shown.
+    fn makes_thumbnail(&self) -> bool {
+        self.imp().thumbnail_making.borrow().is_some()
     }
 
     /// Sizes `picture`, a picture of the content, for the preview: edge to

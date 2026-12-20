@@ -47,7 +47,7 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use super::window_action::WindowAction;
 
 pub(super) use content::{describe_tiles, pane_content, PaneFacts};
-use content::{PaneContent, Preview};
+use content::{MediaPreview, PaneContent, Preview};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
 pub(super) use preview_page::PreviewRules;
@@ -150,6 +150,14 @@ mod imp {
         /// The preview with the divider over its bottom edge.
         #[template_child]
         pub(super) preview_room: TemplateChild<gtk::Overlay>,
+        /// Holds the Preview pane's contents in place of the art while the
+        /// Details pane shows a full preview (`contents.rs`).
+        #[template_child]
+        pub(super) contents_room: TemplateChild<gtk::Box>,
+        /// The Details pane shows the thumbnail or icon alone, as Windows'
+        /// does, not the full preview (Settings' "Show a full preview in
+        /// the Details pane" off).
+        pub(super) without_full_preview: Cell<bool>,
         /// The divider under the preview (`preview_divider.rs`).
         #[template_child]
         pub(super) preview_handle: TemplateChild<ResizerControl>,
@@ -266,6 +274,9 @@ mod imp {
         pub(super) media_timer: RefCell<Option<glib::SourceId>>,
         /// Cancels the read of the content preview shown.
         pub(super) media_cancellation: RefCell<Option<gtk::gio::Cancellable>>,
+        /// Makes the thumbnail of the document shown, which the cache did
+        /// not have (`media.rs`).
+        pub(super) thumbnail_making: RefCell<Option<glib::JoinHandle<()>>>,
         /// How many content previews were read, for tests.
         #[cfg(test)]
         pub(super) media_reads: Cell<u32>,
@@ -588,7 +599,13 @@ impl DetailsPane {
     /// accessible name says which pane it is.
     pub(super) fn set_mode(&self, mode: PaneMode) {
         let imp = self.imp();
-        imp.mode.set(mode);
+        // A full preview's page moves to the other pane as it is; any other
+        // is read again for it, which may show it, or say it has none,
+        // otherwise.
+        let moves_as_it_is = self.page_serves_both();
+        if imp.mode.replace(mode) != mode && !moves_as_it_is {
+            self.forget_page();
+        }
         let title = match mode {
             PaneMode::Details => ox_core::i18n::gettext("Details pane"),
             PaneMode::Preview => ox_core::i18n::gettext("Preview pane"),
@@ -599,10 +616,38 @@ impl DetailsPane {
         imp.scroller
             .update_property(&[gtk::accessible::Property::Label(&title)]);
         imp.title.replace(title);
-        if mode == PaneMode::Details {
+        if mode == PaneMode::Details && !moves_as_it_is {
             self.show_page(None);
         }
+        let focused = self.place_contents();
         self.show_mode();
+        // The text or page that had the keyboard keeps it in its new
+        // place, rather than leaving it to whatever GTK finds next.
+        if let Some(focused) = focused {
+            focused.grab_focus();
+        }
+    }
+
+    /// Makes the Details pane show the selection's full preview, as the
+    /// Preview pane shows it, or its thumbnail or icon alone, as Windows'
+    /// Details pane does; true when that changed, so the content is shown
+    /// again.
+    pub(super) fn set_full_preview(&self, full: bool) -> bool {
+        let changed = self.imp().without_full_preview.replace(!full) == full;
+        if changed {
+            if self.mode() == PaneMode::Details {
+                self.show_page(None);
+            }
+            // The Details pane's page is cleared first: nothing that had
+            // the keyboard moves.
+            let _ = self.place_contents();
+        }
+        changed
+    }
+
+    /// Whether the Details pane shows the selection's full preview.
+    pub(super) fn shows_full_preview(&self) -> bool {
+        !self.imp().without_full_preview.get()
     }
 
     /// Whether the pane shows the Details or only the preview.
@@ -612,7 +657,8 @@ impl DetailsPane {
 
     /// Makes the Preview pane show the item's icon in place of its
     /// contents with `hide`, as Windows does with "Show preview handlers
-    /// in preview pane" off; true when that changed, so the content is
+    /// in preview pane" off, and the Details pane its thumbnail or icon in
+    /// place of a full preview; true when that changed, so the content is
     /// shown again.
     pub(super) fn set_hides_media(&self, hide: bool) -> bool {
         self.imp().hides_media.replace(hide) != hide
@@ -647,10 +693,12 @@ impl DetailsPane {
         self.imp().properties.is_visible()
     }
 
-    /// Whether the pane shows the preview, for tests.
+    /// Whether the pane shows the preview, for tests: the art or picture,
+    /// or the full preview in its place.
     #[cfg(test)]
     pub(super) fn shows_preview(&self) -> bool {
-        self.imp().preview_area.is_visible()
+        let imp = self.imp();
+        imp.preview_area.is_visible() || imp.contents_room.is_visible()
     }
 
     /// The scroller that holds the pane's contents, for tests.
@@ -687,14 +735,32 @@ impl DetailsPane {
         let preview_only = imp.mode.get() == PaneMode::Preview;
         // The Preview pane shows the file's contents, as Windows' does,
         // unless "Show preview handlers in preview pane" is off; a
-        // recording keeps the player of the column.
-        let page = (preview_only && !imp.hides_media.get()).then_some(&content.page);
+        // recording keeps the player of the column. The Details pane shows
+        // the contents the Preview pane draws in its own place, above the
+        // name, with a full preview on (a picture and a recording keep the
+        // column's own); else its thumbnail or icon, as Windows' does.
+        let page = if preview_only {
+            (!imp.hides_media.get()).then_some(&content.page)
+        } else {
+            (self.shows_full_preview() && !imp.hides_media.get() && content.page.fills_details_preview())
+                .then_some(&content.page)
+        };
         let in_column = page.is_none_or(|page| *page == preview_page::PreviewPage::Media);
         self.show_page(page);
-        let media = content
-            .media
-            .as_ref()
-            .filter(|_| !(preview_only && imp.hides_media.get()) && in_column);
+        // Behind a full preview the Details pane holds the document's
+        // cached thumbnail, which shows while the page is read and when it
+        // cannot be, never one made for it.
+        let behind = (!preview_only && !in_column)
+            .then(|| content.media.as_ref().and_then(MediaPreview::cached_only))
+            .flatten();
+        let media = if in_column {
+            content
+                .media
+                .as_ref()
+                .filter(|_| !(preview_only && imp.hides_media.get()))
+        } else {
+            behind.as_ref()
+        };
         self.show_media(media);
         // After the media, which puts the art back when it has none.
         match &content.preview {

@@ -209,13 +209,15 @@ impl FileCell {
             .then(|| Badged::of(entry, item.art(), imp.icon_size.get()))
             .flatten();
         let pixels = self.imp().icon_size.get() * self.scale_factor().max(1);
-        let preview = previews.request(entry, pixels).map(|request| {
-            let cell = self.downgrade();
-            PreviewRequest {
-                on_screen: OnScreen::new(move || cell.upgrade().is_some_and(|cell| cell.is_on_screen())),
-                ..request
-            }
-        });
+        let preview = previews
+            .request_in(entry, pixels, imp.in_rows.get())
+            .map(|request| {
+                let cell = self.downgrade();
+                PreviewRequest {
+                    on_screen: OnScreen::new(move || cell.upgrade().is_some_and(|cell| cell.is_on_screen())),
+                    ..request
+                }
+            });
         if preview.is_some() {
             thumbnails::trace::event("bind", &uri);
         }

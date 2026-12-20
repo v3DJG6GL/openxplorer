@@ -153,6 +153,9 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("animateMenus", animate_menus, false, "Animate menus when they open"),
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
+    // Windows 11's Details pane shows the file's thumbnail or icon; its
+    // contents are the Preview pane's (PROP-011).
+    like_windows!("detailsFullPreview", details_full_preview, false, "Show a full preview in the Details pane"),
     like_windows!("paneHoverDelay", pane_hover_delay, PaneHoverDelay::Off, "Show the item under the pointer in the Details and Preview panes"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
@@ -178,6 +181,9 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("commandPalette", command_palette, false, "Command palette"),
     like_windows!("useCustomShortcuts", use_custom_shortcuts, false, "Use custom keyboard shortcuts"),
     like_windows!("viewOptions.countFolderItems", view_options.count_folder_items, false, "Show the number of items in folders"),
+    // Windows 11 draws type icons in Details, List and Small icons, and
+    // thumbnails from Medium icons up (VIEW-058).
+    like_windows!("viewOptions.rowThumbnails", view_options.row_thumbnails, false, "Show thumbnails in Details, List and Small icons"),
     like_windows!("browseArchives", browse_archives, true, "Open archives as folders"),
     like_windows!("zipOpening", zip_opening, ZipOpening::Folder, "Double-clicking a ZIP"),
     like_windows!("confirmTrash", confirm_trash, false, "Moving items to the Recycle Bin"),
@@ -507,6 +513,40 @@ mod tests {
         );
         let off = after(&chosen_off, &turn_off(&chosen_off));
         assert!(!off.space_quick_preview, "the user's own choice stays");
+    }
+
+    /// The Details pane shows a full preview and small items their
+    /// thumbnails by default; Pure Windows mode shows the thumbnail or icon
+    /// in the pane and type icons in Details, List and Small icons, as
+    /// Windows 11 does, and off again both come back, the other view
+    /// options as they were.
+    ///
+    /// parity: PROP-011, VIEW-058
+    #[test]
+    fn pure_windows_mode_shows_thumbnails_only_where_windows_does() {
+        let mine = with(
+            &Preferences::default(),
+            "viewOptions",
+            &json!({ "skipLargePreviews": false }),
+        );
+        assert!(
+            mine.details_full_preview && mine.view_options.row_thumbnails,
+            "on by default"
+        );
+        let on = after(&mine, &turn_on(&mine));
+        assert!(
+            !on.details_full_preview,
+            "the thumbnail or icon, as Windows' Details pane"
+        );
+        assert!(!on.view_options.row_thumbnails, "type icons in rows, as Windows");
+        assert!(
+            !on.view_options.skip_large_previews,
+            "the other view options stay"
+        );
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+        let off = after(&on, &turn_off(&on));
+        assert!(off.details_full_preview && off.view_options.row_thumbnails);
+        assert_eq!(off, mine);
     }
 
     /// Text previews follow the theme by default; Pure Windows mode makes

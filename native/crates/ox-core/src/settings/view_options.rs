@@ -49,6 +49,12 @@ pub struct ViewOptions {
     pub preview_videos: bool,
     /// Documents and every other type a thumbnailer supports get previews.
     pub preview_documents: bool,
+    /// The items of Details, List and Small icons show their previews
+    /// too. On by default, the owner's choice; off, they keep their type
+    /// icons there, at any screen scale, as Windows 11 File Explorer draws
+    /// them, while the other views (Medium icons and larger, Tiles and
+    /// Content) still show previews. Stored as `rowThumbnails`.
+    pub row_thumbnails: bool,
     /// A folder's Size in the Details view says how many items it holds,
     /// counted for folders on this computer only (Dolphin's). Off by
     /// default: Windows Explorer leaves a folder's Size empty.
@@ -66,6 +72,7 @@ impl Default for ViewOptions {
             preview_pictures: true,
             preview_videos: true,
             preview_documents: true,
+            row_thumbnails: true,
             count_folder_items: false,
             details_columns: DEFAULT_DETAILS_COLUMNS.map(str::to_owned).to_vec(),
         }
@@ -96,6 +103,7 @@ impl ViewOptions {
             preview_pictures: flag("previewPictures", defaults.preview_pictures),
             preview_videos: flag("previewVideos", defaults.preview_videos),
             preview_documents: flag("previewDocuments", defaults.preview_documents),
+            row_thumbnails: flag("rowThumbnails", defaults.row_thumbnails),
             count_folder_items: flag("countFolderItems", defaults.count_folder_items),
             details_columns,
         })
@@ -137,6 +145,7 @@ mod tests {
             preview_pictures: true,
             preview_videos: false,
             preview_documents: true,
+            row_thumbnails: false,
             count_folder_items: false,
             details_columns: vec!["size".to_owned(), "created".to_owned()],
         };
@@ -161,5 +170,19 @@ mod tests {
         assert!(unchosen.remote_previews);
         let icons = ViewOptions::from_json(&json!({"remotePreviews": false})).expect("an object");
         assert!(!icons.remote_previews, "a choice of icons stays");
+    }
+
+    /// Small items show their previews by default, and a file that stored
+    /// no choice reads the same; a choice of type icons, Windows' way,
+    /// stays.
+    ///
+    /// parity: VIEW-058
+    #[test]
+    fn row_thumbnails_are_on_by_default_and_a_choice_of_icons_stays() {
+        assert!(ViewOptions::default().row_thumbnails);
+        let unchosen = ViewOptions::from_json(&json!({"showPreviews": true})).expect("an object");
+        assert!(unchosen.row_thumbnails);
+        let icons = ViewOptions::from_json(&json!({"rowThumbnails": false})).expect("an object");
+        assert!(!icons.row_thumbnails, "a choice of icons stays");
     }
 }

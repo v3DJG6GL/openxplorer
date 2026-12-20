@@ -98,6 +98,20 @@ pub(in crate::window) enum PreviewPage {
     OnlineOnly(OnlineOnly),
 }
 
+impl PreviewPage {
+    /// Whether the Details pane shows this page in place of its art with
+    /// a full preview on: a text, a PDF's or an office document's pages,
+    /// and the page of a file kept online only, with its "Download and
+    /// preview". A picture and a recording keep the pane's own preview,
+    /// and a message its art.
+    pub(in crate::window) fn fills_details_preview(&self) -> bool {
+        matches!(
+            self,
+            Self::Text(_) | Self::RichText(_) | Self::Pdf(_) | Self::Document(..) | Self::OnlineOnly(_)
+        )
+    }
+}
+
 /// A file kept online only, as the Preview pane shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::window) struct OnlineOnly {

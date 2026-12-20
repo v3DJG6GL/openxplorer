@@ -54,17 +54,40 @@
                           <class name="detail-preview-room"/>
                         </style>
                         <property name="child">
-                          <object class="GtkCenterBox" id="preview_area">
-                            <style>
-                              <class name="detail-preview"/>
-                            </style>
-                            <property name="center-widget">
-                              <!-- The item's large art (an ArtImage,
-                                   src/icons/art_image.rs); a picture of the file's
-                                   content, or several items' art stacked, takes its
-                                   place. -->
-                              <object class="OxArtImage" id="preview"/>
-                            </property>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkCenterBox" id="preview_area">
+                                <style>
+                                  <class name="detail-preview"/>
+                                </style>
+                                <property name="center-widget">
+                                  <!-- The item's large art (an ArtImage,
+                                       src/icons/art_image.rs); a picture of the file's
+                                       content, or several items' art stacked, takes its
+                                       place. -->
+                                  <object class="OxArtImage" id="preview"/>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- The file's full preview in place of the art, as
+                                   the Preview pane shows it (a text, a PDF's or an
+                                   office document's pages, the page of a file kept
+                                   online only), with "Show a full preview in the
+                                   Details pane" on: the Preview pane's contents
+                                   move here (src/window/details_pane/contents.rs).
+                                   It never grows the column: the divider sets its
+                                   height. -->
+                              <object class="GtkBox" id="contents_room">
+                                <property name="orientation">vertical</property>
+                                <property name="visible">false</property>
+                                <property name="vexpand">false</property>
+                                <style>
+                                  <class name="detail-contents"/>
+                                </style>
+                              </object>
+                            </child>
                           </object>
                         </property>
                         <child type="overlay">

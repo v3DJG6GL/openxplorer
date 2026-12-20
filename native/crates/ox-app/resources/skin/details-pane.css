@@ -16,6 +16,11 @@
   min-height: 220px;
   background-color: alpha(@ox_text, 0.04);
 }
+/* The full preview in the Details pane ("Show a full preview in the
+   Details pane"; details_pane/contents.rs): the Preview pane's contents in
+   the preview's room, on the same lighter shade, as tall as the divider
+   under it says. */
+.details .detail-contents { background-color: alpha(@ox_text, 0.04); }
 /* Around a picture the box keeps Windows' bands: 17px above, 16px below. */
 .details .detail-preview.has-picture { min-height: 0; padding: 17px 0 16px 0; }
 .details .detail-picture { border-radius: 0; }

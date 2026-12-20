@@ -20,6 +20,10 @@
 //! and its limits as its value, a Tab stop of the pane, and the
 //! `ns-resize` pointer. Only the Details pane shows it; the Preview pane
 //! keeps the height its content needs.
+//!
+//! A full preview in the Details pane (a text, a PDF's pages) needs no
+//! height of its own: until the user moves the divider it is
+//! [`CONTENTS_HEIGHT`] tall, within the same limits, and scrolls inside.
 
 use std::time::Duration;
 
@@ -38,6 +42,11 @@ pub(super) const LEAST_HEIGHT: i32 = 96;
 
 /// The most height the divider gives the preview, in the tallest pane.
 const MOST_HEIGHT: i32 = 640;
+
+/// The height of a full preview in the Details pane until the user moves
+/// the divider: room for most of a page, and the name and Details under
+/// it in a window of usual height.
+const CONTENTS_HEIGHT: i32 = 320;
 
 /// The room the name and Details under the preview keep of the pane's
 /// height, whatever height the preview was given.
@@ -428,10 +437,22 @@ impl DetailsPane {
             .map_or(PREVIEW_HEIGHT, |height| (height - 2 * VIDEO_BAND).max(1))
     }
 
+    /// The height of a full preview in the Details pane: the one the user
+    /// chose, else [`CONTENTS_HEIGHT`] within what the pane allows.
+    pub(super) fn contents_height(&self) -> i32 {
+        self.preview_height()
+            .unwrap_or_else(|| CONTENTS_HEIGHT.clamp(LEAST_HEIGHT, self.tallest_preview()))
+    }
+
     /// Sizes the preview for its height now: the chosen height, or the
-    /// stylesheet's and its content's as before.
+    /// stylesheet's and its content's as before; a full preview, the
+    /// height [`Self::contents_height`] gives it.
     pub(super) fn fit_preview(&self) {
         let imp = self.imp();
+        let contents_height = self.contents_height();
+        if imp.contents_room.height_request() != contents_height {
+            imp.contents_room.set_size_request(-1, contents_height);
+        }
         let height = self.preview_height();
         let area = &*imp.preview_area;
         crate::window::widget_tree::toggle_class(area, "chosen-height", height.is_some());

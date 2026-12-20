@@ -275,6 +275,21 @@ const DETAILS_PANE_OPTIONS_MENU: RowText = RowText {
                dates auto play audio video windows",
 };
 
+const DETAILS_FULL_PREVIEW: RowText = RowText {
+    title: "Show a full preview in the Details pane",
+    description: "Above the file's details, the Details pane shows what the Preview pane shows: a \
+                  text file's text and a PDF's or an office document's pages, which scroll. Off, it \
+                  shows the file's thumbnail or icon, as in Windows.",
+    keywords: "details pane preview pane full preview contents text pdf office document pages \
+               thumbnail icon scroll windows",
+};
+
+/// What the full-preview row says while Folder Options' "Show preview
+/// handlers in preview pane" is off, which turns the full preview off too.
+const FULL_PREVIEW_WITHOUT_HANDLERS: &str = crate::i18n::message_id(
+    "Off while Folder Options → View → Show preview handlers in preview pane is off.",
+);
+
 const PANE_HOVER_DELAY: RowText = RowText {
     title: "Show the item under the pointer in the Details and Preview panes",
     description: "Once the pointer rests on a file or folder this long, the panes describe it, and \
@@ -325,6 +340,13 @@ const REMOTE_PREVIEWS: RowText = RowText {
                   servers, phones and cameras, which is faster on slow connections.",
     keywords: "show previews in network folders thumbnails remote network smb nas sftp phone camera \
                also icons slow connection",
+};
+
+const ROW_THUMBNAILS: RowText = RowText {
+    title: "Show thumbnails in Details, List and Small icons",
+    description: "Small items show their previews too. Off, they show type icons there, as in \
+                  Windows; Medium icons and larger still show thumbnails.",
+    keywords: "show previews thumbnails small icons details list rows type icons windows",
 };
 
 const LARGE_PREVIEWS: RowText = RowText {
@@ -547,6 +569,38 @@ fn empty_space_double_click_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// The row of "Show a full preview in the Details pane".
+fn full_preview_row(page: &SettingsPage) -> SettingRow {
+    // Folder Options' "Show preview handlers in preview pane" off turns
+    // it off too: the switch waits, and says why.
+    let full_preview = SettingRow::new(DETAILS_FULL_PREVIEW);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.details_full_preview,
+        write: |on| PreferencesUpdate {
+            details_full_preview: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    full_preview.add_control(&switch, ControlName::RowTitle);
+    page.follow_preferences(glib::clone!(
+        #[weak]
+        switch,
+        #[weak]
+        full_preview,
+        move |preferences| {
+            let handlers = !preferences.hide_preview_handlers;
+            switch.set_sensitive(handlers);
+            let note = if handlers {
+                ""
+            } else {
+                ox_core::i18n::gettext_static(FULL_PREVIEW_WITHOUT_HANDLERS)
+            };
+            full_preview.set_description(note);
+        }
+    ));
+    full_preview
+}
+
 /// What the views show of each item, and folder sizes.
 fn details_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::pgettext("settings group", "Details"));
@@ -615,6 +669,9 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     pane_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&pane_menu);
+    // On by default, the owner's choice; off, the thumbnail or icon, as
+    // Windows' Details pane shows it.
+    group.add_row(&full_preview_row(page));
     // After 250 ms by default, the owner's choice; Off, as Windows, whose
     // panes follow only the selection.
     let pane_hover = SettingRow::new(PANE_HOVER_DELAY);
@@ -857,6 +914,13 @@ fn add_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
             ViewOptionBinding {
                 read: |options| options.remote_previews,
                 write: |options, on| options.remote_previews = on,
+            },
+        ),
+        (
+            ROW_THUMBNAILS,
+            ViewOptionBinding {
+                read: |options| options.row_thumbnails,
+                write: |options, on| options.row_thumbnails = on,
             },
         ),
         (

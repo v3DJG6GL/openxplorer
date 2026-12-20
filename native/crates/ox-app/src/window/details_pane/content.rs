@@ -27,6 +27,7 @@ use crate::i18n::message_id;
 use crate::icons::{Art, Tint};
 use crate::locations::Page;
 use crate::media_details::MediaKind;
+use crate::thumbnails::PreviewPolicy;
 use crate::window::landing::TileFacts;
 use crate::window::location_view::tab_icon;
 
@@ -89,9 +90,15 @@ pub(in crate::window) enum MediaPreview {
         art: Art,
     },
     /// Another local document, shown by its cached thumbnail if it has
-    /// one, else by the picture `chosen` for its kind in File icons
-    /// (LOOK-029), if any.
-    Document { uri: String, chosen: Option<String> },
+    /// one, else by the thumbnail made by `thumbnail`'s request where the
+    /// views' previews allow one (Windows' Details pane asks the type's
+    /// thumbnail handler), else by the picture `chosen` for its kind in
+    /// File icons (LOOK-029), if any.
+    Document {
+        uri: String,
+        chosen: Option<String>,
+        thumbnail: Option<crate::thumbnails::PreviewRequest>,
+    },
     /// A local folder, shown by its own picture if it has one
     /// ([`super::media`]'s `folder_picture`), else by the picture `chosen`
     /// for folders in File icons, else by its art.
@@ -124,6 +131,7 @@ impl MediaPreview {
             return Some(Self::Document {
                 uri: entry.uri.clone(),
                 chosen: crate::icons::file_icons::picture_for(entry),
+                thumbnail: None,
             });
         }
         let content_type = entry.content_type.as_deref().unwrap_or_default();
@@ -149,8 +157,38 @@ impl MediaPreview {
             _ => Self::Document {
                 uri: entry.uri.clone(),
                 chosen: crate::icons::file_icons::picture_for(entry),
+                thumbnail: None,
             },
         })
+    }
+
+    /// A document's thumbnail as the cache has it, never made: what the
+    /// Details pane holds behind its full preview, shown while the page
+    /// is read and if it cannot be; None for any other preview.
+    pub(super) fn cached_only(&self) -> Option<Self> {
+        match self {
+            Self::Document { uri, chosen, .. } => Some(Self::Document {
+                uri: uri.clone(),
+                chosen: chosen.clone(),
+                thumbnail: None,
+            }),
+            _ => None,
+        }
+    }
+
+    /// This preview, a document's made where `previews` allow its
+    /// thumbnail at the preview's size: never for a file a cloud client
+    /// keeps online only, nor with previews off, nor for a network file
+    /// with network previews off ([`crate::thumbnails::PreviewPolicy`]).
+    fn with_thumbnail(self, item: &FileItem, previews: PreviewPolicy) -> Self {
+        match self {
+            Self::Document { uri, chosen, .. } => Self::Document {
+                thumbnail: previews.request(item.entry(), super::media::PREVIEW_WIDTH),
+                uri,
+                chosen,
+            },
+            other => other,
+        }
     }
 }
 
@@ -304,6 +342,9 @@ pub(in crate::window) struct PaneFacts<'a> {
     pub condensed_dates: bool,
     /// Whether the Preview pane may read the folder's files.
     pub preview_rules: PreviewRules,
+    /// Which items of the folder show previews in its views, which the
+    /// pane's thumbnail of a document follows.
+    pub previews: PreviewPolicy,
 }
 
 /// What the pane shows for the selection in a folder.
@@ -365,7 +406,8 @@ fn item_content(item: &FileItem, facts: &PaneFacts<'_>) -> PaneContent {
         properties_of: None,
         measures_drive: None,
         properties,
-        media: MediaPreview::of(item, facts.preview_rules),
+        media: MediaPreview::of(item, facts.preview_rules)
+            .map(|media| media.with_thumbnail(item, facts.previews)),
         metadata: MetadataRequest::of(item),
         page: PreviewPage::Message(NO_PREVIEW),
     }
@@ -584,6 +626,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
             },
+            previews: PreviewPolicy::default(),
         })
     }
 
@@ -604,6 +647,7 @@ mod tests {
             known_folders: &[],
             condensed_dates: false,
             preview_rules: rules,
+            previews: PreviewPolicy::default(),
         })
     }
 

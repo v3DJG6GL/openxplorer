@@ -128,6 +128,12 @@ pub(crate) struct PreviewPolicy {
     /// Documents' thumbnails carry the badge of their type's app
     /// (VIEW-075; Folder Options' "Display file icon on thumbnails").
     pub type_overlays: bool,
+    /// Every item of a row of Details, List or Small icons keeps its type
+    /// icon, as Windows 11 draws it there, whatever the screen's scale
+    /// (Settings' "Show thumbnails in Details, List and Small icons"
+    /// off); the icon views, Tiles and Content keep their thumbnails at
+    /// any size ([`Self::request_in`]).
+    pub row_icons: bool,
 }
 
 impl PreviewPolicy {
@@ -143,6 +149,7 @@ impl PreviewPolicy {
             documents: options.preview_documents,
             folder_on_network: is_remote,
             type_overlays: true,
+            row_icons: !options.row_thumbnails,
         }
     }
 
@@ -165,6 +172,17 @@ impl PreviewPolicy {
             on_network: self.folder_on_network || is_remote_item(entry),
             ..request
         })
+    }
+
+    /// The preview request for `entry` drawn at `pixels` device pixels in
+    /// a view's cell, as [`Self::request`] makes it; None for an item of a
+    /// row of Details, List or Small icons (`in_rows`) while such items
+    /// keep their type icons ([`Self::row_icons`]).
+    pub(crate) fn request_in(self, entry: &Entry, pixels: i32, in_rows: bool) -> Option<PreviewRequest> {
+        if in_rows && self.row_icons {
+            return None;
+        }
+        self.request(entry, pixels)
     }
 
     /// Whether `entry` may show a preview: a file of a known type within
@@ -221,7 +239,7 @@ fn stands_for(entry: &Entry) -> Option<&str> {
 type PreviewKey = (String, Option<u64>, i32);
 
 /// What a preview is wanted of.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PreviewRequest {
     /// The item's URI.
     pub uri: String,
@@ -267,6 +285,19 @@ impl OnScreen {
         self.0.as_ref().is_none_or(|on_screen| on_screen())
     }
 }
+
+/// Two are the same when both always say yes, or ask the same tile.
+impl PartialEq for OnScreen {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(one), Some(other)) => Rc::ptr_eq(one, other),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for OnScreen {}
 
 impl std::fmt::Debug for OnScreen {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1434,6 +1465,54 @@ mod tests {
         // A loader's own declaration counts too, whatever its kind.
         let font = HashSet::from(["application/x-font-ttf".to_owned()]);
         assert!(pixbuf_may_read("application/x-font-ttf", &font));
+    }
+
+    /// With "Show thumbnails in Details, List and Small icons" off, a
+    /// picture or a PDF in a row of Details, List or Small icons asks for
+    /// no preview and keeps its type icon, as Windows 11 draws it, at any
+    /// scale of the screen (16 logical pixels are 48 at 300 %); the icon
+    /// views, Tiles and Content still ask at every size, the 32 pixels of
+    /// a small icon tile included. On, as by default, rows ask too.
+    ///
+    /// parity: VIEW-058
+    #[test]
+    fn rows_keep_their_type_icons_with_row_thumbnails_off() {
+        let mut picture = crate::test_support::file_entry("photo.jpg");
+        picture.content_type = Some("image/jpeg".to_owned());
+        picture.size = Some(4096);
+        let mut pdf = crate::test_support::file_entry("Report.pdf");
+        pdf.content_type = Some("application/pdf".to_owned());
+        pdf.size = Some(4096);
+        let rows_too = PreviewPolicy::for_folder(&ViewOptions::default(), false);
+        let icons_in_rows = PreviewPolicy::for_folder(
+            &ViewOptions {
+                row_thumbnails: false,
+                ..ViewOptions::default()
+            },
+            false,
+        );
+        for entry in [&picture, &pdf] {
+            for scale in [1, 2, 3] {
+                let row = 16 * scale;
+                assert!(
+                    rows_too.request_in(entry, row, true).is_some(),
+                    "{} at {scale}x: a row, by default",
+                    entry.name
+                );
+                assert!(
+                    icons_in_rows.request_in(entry, row, true).is_none(),
+                    "{} at {scale}x: a row",
+                    entry.name
+                );
+                for tile in [22, 28, 32, 48, 256] {
+                    assert!(
+                        icons_in_rows.request_in(entry, tile * scale, false).is_some(),
+                        "{} at {scale}x: a {tile}-pixel tile or Content row",
+                        entry.name
+                    );
+                }
+            }
+        }
     }
 
     /// Previews follow Settings: in network folders too unless network

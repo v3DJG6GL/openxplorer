@@ -287,6 +287,18 @@ fn a_pdfs_first_page_is_its_thumbnail_without_a_pdf_thumbnailer() {
     let test = TestWindow::open(&fixture.uri());
     test.activate("view", Some("details"));
     test.wait_for_listing("the PDFs");
+    // Windows' Details pane, which shows the PDF's thumbnail, not its
+    // pages.
+    test.context.update_preferences(
+        ox_core::settings::PreferencesUpdate {
+            details_full_preview: Some(false),
+            ..ox_core::settings::PreferencesUpdate::default()
+        },
+        |result| result.expect("saved"),
+    );
+    wait_until("the full preview off", || {
+        !test.context.settings_data().preferences.details_full_preview
+    });
     let pane = test.window.details_pane();
     if !pane.is_visible() {
         test.activate("details-pane", None);

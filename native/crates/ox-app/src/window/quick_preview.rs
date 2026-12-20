@@ -948,6 +948,8 @@ impl BrowserWindow {
             known_folders: &[],
             condensed_dates: false,
             preview_rules: rules,
+            // The card shows the Preview pane's page, never a thumbnail.
+            previews: crate::thumbnails::PreviewPolicy::default(),
         });
         preview.pane.set_visible(true);
         preview.body.set_visible_child_name(PANE);

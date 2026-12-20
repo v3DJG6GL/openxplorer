@@ -2070,6 +2070,18 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
             key: "fileOrganizer",
             default: true,
         },
+        NewSwitch {
+            category: Category::FilesAndFolders,
+            title: "Show a full preview in the Details pane",
+            key: "detailsFullPreview",
+            default: true,
+        },
+        NewSwitch {
+            category: Category::FilesAndFolders,
+            title: "Show thumbnails in Details, List and Small icons",
+            key: "rowThumbnails",
+            default: true,
+        },
     ];
     let settings = SettingsTest::open();
     let stored = || {
@@ -2083,4 +2095,40 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
         switch.set_active(new.default);
         wait_until("the default to be saved", || !stored().contains(new.key));
     }
+}
+
+/// "Show a full preview in the Details pane" waits, and says why, while
+/// Folder Options' "Show preview handlers in preview pane" is off, which
+/// turns the full preview off too.
+///
+/// parity: PROP-011
+#[gtk::test]
+fn the_full_preview_switch_waits_for_preview_handlers() {
+    let settings = SettingsTest::open();
+    let row = settings.row("Show a full preview in the Details pane");
+    let switch = switch_of(&row);
+    assert!(switch.is_sensitive());
+    assert_eq!(row.shown_description(), "");
+
+    let handlers = |hide| {
+        settings.test.context.update_preferences(
+            ox_core::settings::PreferencesUpdate {
+                hide_preview_handlers: Some(hide),
+                ..ox_core::settings::PreferencesUpdate::default()
+            },
+            |result| result.expect("saved"),
+        );
+    };
+    handlers(true);
+    wait_until("the switch to wait", || !switch.is_sensitive());
+    assert!(
+        row.shown_description()
+            .contains("Show preview handlers in preview pane"),
+        "{}",
+        row.shown_description()
+    );
+    assert!(switch.is_active(), "the choice itself stays");
+    handlers(false);
+    wait_until("the switch back", || switch.is_sensitive());
+    assert_eq!(row.shown_description(), "");
 }

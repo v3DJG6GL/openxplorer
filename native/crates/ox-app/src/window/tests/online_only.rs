@@ -108,6 +108,60 @@ fn the_preview_pane_reads_a_file_kept_online_only_only_when_asked() {
     assert!(watch.opened(), "the download read the file");
 }
 
+/// The Details pane's full preview reads no file kept online only either:
+/// it shows "Download and preview" above the file's name and Details,
+/// for a text and a picture alike, the pane following the pointer too;
+/// pressing it reads the file and shows its text there.
+///
+/// parity: DEV-016, PROP-011
+#[gtk::test]
+fn the_details_pane_offers_download_and_preview_and_reads_nothing_before() {
+    let Some((fixture, _mount)) = cloud_fixture() else {
+        return;
+    };
+    let watch = watch_online_only(&fixture);
+    let test = laid_out_with_details_pane(&fixture.uri());
+    let pane = test.window.imp().details_pane.get();
+    assert!(pane.shows_full_preview(), "on by default");
+
+    test.select_named("Agenda.txt");
+    wait_until("the text of a file that is here", || {
+        pane.preview_text().as_deref() == Some(TEXT)
+    });
+    test.select_named("Minutes.txt");
+    wait_until("the online-only page in the Details pane", || {
+        pane.online_only_message().as_deref() == Some("Available when online")
+    });
+    assert!(pane.shows_full_preview_in_details() && pane.shows_properties());
+    assert_eq!(pane.shown_name(), "Minutes");
+    test.select_named("Harbor.png");
+    wait_until("the online-only page of the picture", || {
+        pane.online_only_button().is_some()
+    });
+    let position = test.position_of("Minutes.txt");
+    let item = test.window.folder_pane().model().item(position).expect("listed");
+    pane.set_hovered(Some(item));
+    test.window.update_details_pane();
+    wait_for(Duration::from_millis(400));
+    assert!(pane.online_only_button().is_some(), "the hovered file waits too");
+    pane.set_hovered(None);
+    test.window.update_details_pane();
+    assert!(!watch.opened(), "the Details pane read a file kept online only");
+
+    test.select_named("Minutes.txt");
+    wait_until("the online-only page again", || {
+        pane.online_only_button().is_some()
+    });
+    let button = pane.online_only_button().expect("Download and preview");
+    let _client = crate::online_only::tests_client::marks_downloads();
+    button.emit_clicked();
+    wait_until("the downloaded text in the Details pane", || {
+        pane.preview_text().as_deref() == Some(TEXT)
+    });
+    assert!(pane.shows_full_preview_in_details());
+    assert!(watch.opened(), "the download read the file");
+}
+
 /// Quick preview reads no file kept online only: a picture says
 /// "Available when online" with "Download and preview", which reads it
 /// and shows it; a text file goes to the Preview pane's page, which says

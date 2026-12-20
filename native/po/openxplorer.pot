@@ -4755,6 +4755,10 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Above the file's details, the Details pane shows what the Preview pane shows: a text file's text and a PDF's or an office document's pages, which scroll. Off, it shows the file's thumbnail or icon, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Add “ - Shortcut” to new shortcuts"
 msgstr ""
 
@@ -4932,6 +4936,10 @@ msgid "Off (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off while Folder Options → View → Show preview handlers in preview pane is off."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
 msgstr ""
 
@@ -5044,6 +5052,10 @@ msgid "Show Git status and branch in repositories"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a full preview in the Details pane"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
 msgstr ""
 
@@ -5064,6 +5076,10 @@ msgid "Show the number of items in folders"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show thumbnails in Details, List and Small icons"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show thumbnails in network folders"
 msgstr ""
 
@@ -5073,6 +5089,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Skip very large files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Small items show their previews too. Off, they show type icons there, as in Windows; Medium icons and larger still show thumbnails."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5153,6 +5173,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "details folder size count items contents"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane full preview contents text pdf office document pages thumbnail icon scroll windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5245,6 +5269,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "show previews in network folders thumbnails remote network smb nas sftp phone camera also icons slow connection"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "show previews thumbnails small icons details list rows type icons windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
