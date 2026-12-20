@@ -53,17 +53,23 @@ fn fixture() -> Fixture {
 }
 
 /// The width `column` takes when fitted: its widest text, or its title
-/// when that is wider, within its limits.
+/// when that is wider, within its limits, and Size never narrower than a
+/// 9.5 GB size.
 fn fitted(details: &DetailsView, column: SortColumn) -> i32 {
     let mut widest = details.widest_text(column);
     if column == SortColumn::Name {
         widest += details.name_check_room();
     }
-    let text = column_widths::fixed_width(column, Some(column_widths::fitted_width(column, widest)));
-    text.max(column_widths::clamped_fixed_width(
+    let text = column_widths::fitted_fixed_width(column, widest);
+    let fitted = text.max(column_widths::clamped_fixed_width(
         column,
         details.title_width(column),
-    ))
+    ));
+    if column == SortColumn::Size {
+        fitted.max(details.size_narrowest())
+    } else {
+        fitted
+    }
 }
 
 /// The title of `column`.

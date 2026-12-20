@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The widths the details columns get in a folder nobody resized,
-//! worked out apart from GTK (VIEW-076): how wide most of a column's
-//! texts are, how the columns share a pane in Fit window, and whether a
-//! folder's saved widths are ones the user gave it.
+//! worked out apart from GTK (VIEW-076): how wide a column's texts
+//! typically are and how wide most of them are, how the columns share a
+//! pane in Fit window, and whether a folder's saved widths are ones the
+//! user gave it.
 //!
-//! A column is measured by the width most of its texts fit in, the 95th
-//! percentile, so one very long name does not widen it. In Fit window,
-//! the columns after Name get those widths and Name takes the room left;
-//! when the pane is too narrow, Name gives up its room first, down to its
-//! narrowest, then the other columns shrink by shares of what they have
-//! above their own narrowest, the widest the most, so the list scrolls
-//! sideways only when every column is at its narrowest.
+//! A column is measured at two widths: the one that shows most of its
+//! rows whole, the median of its texts ([`typical_width`]), and the one
+//! most of its texts fit in, the 95th percentile ([`most_widths`]), so
+//! one very long name does not widen it. In Fit window Name comes first:
+//! the columns after Name get their typical widths, Name grows to its
+//! own 95th percentile, then the others grow to theirs, then to their
+//! widest texts, and Name takes the room left. When the pane is too
+//! narrow for the typical widths, Name gives up its room first, down to
+//! its narrowest, then the other columns shrink by shares of what they
+//! have above their own narrowest, the widest the most, so the list
+//! scrolls sideways only when every column is at its narrowest.
 //!
 //! [`super::details::DetailsView`] measures the columns and applies the
 //! widths (`details/unresized.rs`); every width here is a GTK fixed
@@ -27,6 +32,10 @@ use crate::folder_view::sorting::SortColumn;
 pub(crate) struct ColumnNeed {
     /// The column.
     pub column: SortColumn,
+    /// The width that shows most of its rows whole, the median of its
+    /// texts, never narrower than [`Self::narrowest`] nor wider than
+    /// [`Self::wanted`].
+    pub typical: i32,
     /// The width most of its texts fit in, never narrower than its title,
     /// within its limits.
     pub wanted: i32,
@@ -42,87 +51,132 @@ pub(crate) struct ColumnNeed {
 /// the lower of the two widths it falls between (numpy's "lower"
 /// method), so the widest of two or more never decides it alone. 0 for
 /// none.
-pub(crate) fn most_widths(mut widths: Vec<i32>) -> i32 {
+pub(crate) fn most_widths(widths: Vec<i32>) -> i32 {
+    percentile(widths, 95)
+}
+
+/// The width that shows most rows whole: the median of `widths`, the
+/// lower of the two middle ones for an even count. 0 for none.
+pub(crate) fn typical_width(widths: Vec<i32>) -> i32 {
+    percentile(widths, 50)
+}
+
+/// The `percent`th percentile of `widths`, the lower of the two widths
+/// it falls between. 0 for none.
+fn percentile(mut widths: Vec<i32>, percent: usize) -> i32 {
     if widths.is_empty() {
         return 0;
     }
     widths.sort_unstable();
-    let rank = (widths.len() - 1) * 95 / 100;
+    let rank = (widths.len() - 1) * percent / 100;
     widths[rank]
 }
 
 /// `amount` pixels shared out among columns in proportion to `shares`,
-/// each getting at most its share: the pixels the proportions round away
-/// go one each to the columns with the largest shares, the first first.
-/// `amount` must be below the sum of `shares`.
+/// each getting at most its share, one pixel at a time to the column
+/// whose share is largest against the pixels it would then have, the
+/// first of equals first (Jefferson's divisor method). So a pixel more
+/// to share never takes one from a column: a pane one pixel wider never
+/// narrows a column. `amount` must be below the sum of `shares`.
 fn shares_of(amount: i64, shares: &[i64]) -> Vec<i64> {
-    let total: i64 = shares.iter().sum();
-    let mut parts: Vec<i64> = shares.iter().map(|share| amount * share / total).collect();
-    let left = amount - parts.iter().sum::<i64>();
-    let mut largest: Vec<usize> = (0..shares.len()).collect();
-    largest.sort_by_key(|&index| (std::cmp::Reverse(shares[index]), index));
-    for index in largest.into_iter().take(usize::try_from(left).unwrap_or(0)) {
+    let mut parts = vec![0_i64; shares.len()];
+    for _ in 0..amount {
+        let mut next: Option<usize> = None;
+        for (index, share) in shares.iter().enumerate() {
+            if *share <= parts[index] {
+                continue;
+            }
+            let better =
+                next.is_none_or(|best| share * (parts[best] + 1) > shares[best] * (parts[index] + 1));
+            if better {
+                next = Some(index);
+            }
+        }
+        let Some(index) = next else { break };
         parts[index] += 1;
     }
     parts
 }
 
-/// Fit window: the widths of the columns `others`, those after Name,
-/// in a pane `room` pixels wide, where Name, measured as `name`, takes
-/// the room they leave.
-///
-/// They get their wanted widths while that leaves Name its narrowest;
-/// past that they give up shares of what they have above their own
-/// narrowest, each in proportion to it, so the widest give the most.
-/// When even their narrowest widths leave Name too little, they keep
-/// those and the list scrolls sideways.
-///
-/// With room to spare once Name has its own wanted width too, they grow
-/// towards their widest texts first, by shares of what each lacks, so a
-/// small folder shows its one long type whole; Name gets what is left
-/// after that. Each comes back in `others`' order.
-pub(crate) fn fit_window(others: &[ColumnNeed], name: &ColumnNeed, room: i32) -> Vec<(SortColumn, i32)> {
-    let wanted: i64 = others.iter().map(|need| i64::from(need.wanted)).sum();
-    let room = i64::from(room);
-    let deficit = wanted - (room - i64::from(name.narrowest));
-    let width =
-        |need: &ColumnNeed, change: i64| (need.column, need.wanted + i32::try_from(change).unwrap_or(0));
-    if deficit > 0 {
-        let slack: Vec<i64> = others
-            .iter()
-            .map(|need| i64::from((need.wanted - need.narrowest).max(0)))
-            .collect();
-        if slack.iter().sum::<i64>() <= deficit {
-            return others
-                .iter()
-                .map(|need| (need.column, need.narrowest.min(need.wanted)))
-                .collect();
-        }
-        let shrink = shares_of(deficit, &slack);
-        return others
-            .iter()
-            .zip(shrink)
-            .map(|(need, shrink)| width(need, -shrink))
-            .collect();
-    }
-    let spare = room - wanted - i64::from(name.wanted.max(name.narrowest));
-    let lack: Vec<i64> = others
+/// Grows `widths` towards `targets` by up to `spare` pixels in all, by
+/// shares of what each lacks, and gives back the pixels left.
+fn grow_towards(widths: &mut [i64], targets: &[i64], spare: i64) -> i64 {
+    let lack: Vec<i64> = widths
         .iter()
-        .map(|need| i64::from((need.widest - need.wanted).max(0)))
+        .zip(targets)
+        .map(|(width, target)| (target - width).max(0))
         .collect();
-    if spare <= 0 || lack.iter().all(|lack| *lack == 0) {
-        return others.iter().map(|need| width(need, 0)).collect();
+    let lacking: i64 = lack.iter().sum();
+    if lacking == 0 || spare <= 0 {
+        return spare.max(0);
     }
-    let growth = if lack.iter().sum::<i64>() <= spare {
+    let growth = if lacking <= spare {
         lack
     } else {
         shares_of(spare, &lack)
     };
-    others
-        .iter()
-        .zip(growth)
-        .map(|(need, growth)| width(need, growth))
-        .collect()
+    for (width, growth) in widths.iter_mut().zip(growth) {
+        *width += growth;
+    }
+    (spare - lacking).max(0)
+}
+
+/// Fit window: the widths of the columns `others`, those after Name,
+/// in a pane `room` pixels wide, where Name, measured as `name`, takes
+/// the room they leave. Name comes first, then most rows of the others:
+///
+/// 1. the others get their typical widths and Name its narrowest;
+/// 2. Name grows to its own wanted width, the 95th percentile;
+/// 3. the others grow towards their wanted widths;
+/// 4. then towards their widest texts, so a small folder's one long type
+///    shows whole;
+/// 5. Name takes the rest.
+///
+/// Each step shares out what is left by shares of what each column
+/// lacks. When the pane is too narrow for step 1, the others give up
+/// shares of what they have above their own narrowest, each in
+/// proportion to it, so the widest give the most; when even their
+/// narrowest widths leave Name too little, they keep those and the list
+/// scrolls sideways. Each comes back in `others`' order.
+pub(crate) fn fit_window(others: &[ColumnNeed], name: &ColumnNeed, room: i32) -> Vec<(SortColumn, i32)> {
+    let typical: i64 = others.iter().map(|need| i64::from(need.typical)).sum();
+    let for_others = i64::from(room) - i64::from(name.narrowest);
+    let deficit = typical - for_others;
+    let back = |widths: Vec<i64>| -> Vec<(SortColumn, i32)> {
+        others
+            .iter()
+            .zip(widths)
+            .map(|(need, width)| (need.column, i32::try_from(width).unwrap_or(need.typical)))
+            .collect()
+    };
+    if deficit > 0 {
+        let slack: Vec<i64> = others
+            .iter()
+            .map(|need| i64::from((need.typical - need.narrowest).max(0)))
+            .collect();
+        if slack.iter().sum::<i64>() <= deficit {
+            return others
+                .iter()
+                .map(|need| (need.column, need.narrowest.min(need.typical)))
+                .collect();
+        }
+        let shrink = shares_of(deficit, &slack);
+        return back(
+            others
+                .iter()
+                .zip(shrink)
+                .map(|(need, shrink)| i64::from(need.typical) - shrink)
+                .collect(),
+        );
+    }
+    let name_growth = i64::from((name.wanted - name.narrowest).max(0));
+    let mut spare = -deficit - name_growth;
+    let mut widths: Vec<i64> = others.iter().map(|need| i64::from(need.typical)).collect();
+    let wanted: Vec<i64> = others.iter().map(|need| i64::from(need.wanted)).collect();
+    spare = grow_towards(&mut widths, &wanted, spare);
+    let widest: Vec<i64> = others.iter().map(|need| i64::from(need.widest)).collect();
+    grow_towards(&mut widths, &widest, spare);
+    back(widths)
 }
 
 /// The column of the view that stands for each saved column.
@@ -243,8 +297,21 @@ mod tests {
     fn need(column: SortColumn, wanted: i32, narrowest: i32) -> ColumnNeed {
         ColumnNeed {
             column,
+            typical: wanted,
             wanted,
             widest: wanted,
+            narrowest,
+        }
+    }
+
+    /// A column most of whose rows show whole at `typical`, most of whose
+    /// texts fit `wanted` and whose widest fits `widest`.
+    fn need_at(column: SortColumn, typical: i32, wanted: i32, widest: i32, narrowest: i32) -> ColumnNeed {
+        ColumnNeed {
+            column,
+            typical,
+            wanted,
+            widest,
             narrowest,
         }
     }
@@ -282,6 +349,83 @@ mod tests {
         assert_eq!(most_widths(Vec::new()), 0);
         let shuffled = vec![30, 10, 20, 50, 40];
         assert_eq!(most_widths(shuffled), 40, "the order does not matter");
+    }
+
+    /// A column's typical width is the median of its texts, the lower of
+    /// the two middle ones: forty folders' "File folder" decide it, not
+    /// the files' long types.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn a_columns_typical_width_shows_most_rows_whole() {
+        let mut types = vec![80; 40];
+        types.extend([200; 25]);
+        assert_eq!(typical_width(types.clone()), 80);
+        assert_eq!(most_widths(types), 200);
+        assert_eq!(typical_width(vec![10, 30, 20, 40]), 20);
+        assert_eq!(typical_width(vec![70]), 70);
+        assert_eq!(typical_width(Vec::new()), 0);
+    }
+
+    /// The owner's Documents folder (2026-12-20): forty folders and
+    /// twenty-five files with long types. Name gets room for most of its
+    /// names before Type grows past the width that shows its folders'
+    /// "File folder"; with more room Type grows towards most of its
+    /// types, then its widest, and Name takes the rest.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn name_shows_most_names_before_the_others_grow_past_their_typical_widths() {
+        let others = [
+            need_at(SortColumn::Modified, 128, 128, 128, 124),
+            need_at(SortColumn::Type, 95, 194, 199, 70),
+            need_at(SortColumn::Size, 91, 91, 91, 91),
+        ];
+        let name = need_at(SortColumn::Name, 293, 293, 405, 142);
+        let name_width = |widths: &[(SortColumn, i32)], room: i32| {
+            room - widths.iter().map(|(_, width)| width).sum::<i32>()
+        };
+        // Room for the typical widths and less than Name's own: Type
+        // keeps "File folder"'s width, Name has the rest.
+        let widths = fit_window(&others, &name, 560);
+        assert_eq!(
+            widths,
+            [
+                (SortColumn::Modified, 128),
+                (SortColumn::Type, 95),
+                (SortColumn::Size, 91)
+            ]
+        );
+        assert_eq!(name_width(&widths, 560), 246);
+        // Exactly Name's own width: still nothing for Type.
+        let widths = fit_window(&others, &name, 607);
+        assert_eq!(widths[1], (SortColumn::Type, 95));
+        assert_eq!(name_width(&widths, 607), 293);
+        // 65 more: Type grows towards most of its types, Name stays.
+        let widths = fit_window(&others, &name, 672);
+        assert_eq!(widths[1], (SortColumn::Type, 160));
+        assert_eq!(name_width(&widths, 672), 293);
+        // Room for every type: Type shows its widest, Name the rest.
+        let widths = fit_window(&others, &name, 1_000);
+        assert_eq!(widths[1], (SortColumn::Type, 199));
+        assert_eq!(name_width(&widths, 1_000), 582);
+    }
+
+    /// Too narrow for the typical widths, Name gives way first, down to
+    /// its narrowest, then the others shrink from their typical widths.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn too_narrow_the_others_shrink_from_their_typical_widths() {
+        let others = [
+            need_at(SortColumn::Modified, 128, 128, 128, 108),
+            need_at(SortColumn::Type, 120, 194, 199, 80),
+        ];
+        // 20 pixels short of 248 beside Name's 142: shares of 20 and 40
+        // above the narrowest; the equal claim on the last pixel goes to
+        // the first.
+        let widths = fit_window(&others, &name(293, 142), 370);
+        assert_eq!(widths, [(SortColumn::Modified, 121), (SortColumn::Type, 107)]);
     }
 
     /// With room to spare, every column gets the width it wants, and Name
@@ -391,6 +535,41 @@ mod tests {
                 (SortColumn::Size, 150)
             ]
         );
+    }
+
+    /// A pane one pixel wider never makes a column narrower, whether the
+    /// columns shrink, Name grows or the others grow towards their
+    /// widest; the pixels always add up to the room.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn a_wider_pane_never_narrows_a_column() {
+        let others = [
+            need_at(SortColumn::Modified, 128, 140, 151, 101),
+            need_at(SortColumn::Type, 95, 194, 233, 70),
+            need_at(SortColumn::Size, 97, 103, 117, 91),
+            need_at(SortColumn::Extension, 90, 97, 131, 83),
+        ];
+        let name = need_at(SortColumn::Name, 210, 293, 405, 142);
+        let mut before = fit_window(&others, &name, 300);
+        for room in 301..1_400 {
+            let widths = fit_window(&others, &name, room);
+            for ((column, width), (_, was)) in widths.iter().zip(&before) {
+                assert!(
+                    width >= was,
+                    "{column:?} narrowed from {was} to {width} at {room}"
+                );
+            }
+            let taken: i32 = widths.iter().map(|(_, width)| width).sum();
+            let floor: i32 = others.iter().map(|need| need.narrowest).sum();
+            if taken > floor {
+                assert!(
+                    room - taken >= name.narrowest,
+                    "Name keeps its narrowest at {room}"
+                );
+            }
+            before = widths;
+        }
     }
 
     /// Widths an earlier version saved with a folder's view, the

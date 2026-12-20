@@ -76,15 +76,15 @@ fn others(details: &DetailsView) -> Vec<(SortColumn, i32)> {
 }
 
 /// Whether the shown columns of `details` have the Fit-window layout of
-/// a pane with room for them all: each but Name its measured width, and
-/// Name filling the room.
+/// a pane with room for them all: each but Name between its typical and
+/// its widest width, and Name filling the room.
 fn is_fitted_to_window(details: &DetailsView) -> bool {
     let name = details.column(SortColumn::Name).expect("a Name column");
     name.expands()
         && others(details).iter().all(|(column, width)| {
             details
                 .measured_need(*column)
-                .is_some_and(|need| (need.wanted..=need.widest).contains(width))
+                .is_some_and(|need| (need.typical..=need.widest).contains(width))
         })
 }
 
@@ -447,7 +447,7 @@ fn ctrl_shift_keypad_plus_fits_the_columns_to_the_window_and_saves_them() {
     let need = details
         .measured_need(SortColumn::Modified)
         .expect("Date modified measured");
-    assert!((need.wanted..=need.widest).contains(&modified.fixed_width()));
+    assert!((need.typical..=need.widest).contains(&modified.fixed_width()));
     assert!(saved.modified.is_some());
 }
 
@@ -782,4 +782,217 @@ fn fit_window_in_a_narrow_pane_leaves_name_filling_once_wider() {
         "the titles end at {end} in a pane of {room}: Name fills it"
     );
     assert!(name.expands());
+}
+
+/// A folder shaped like the owner's Documents (2026-12-20), with
+/// fictional names: forty folders, whose type is "File folder", and
+/// twenty-five files, many of them with long types (OpenDocument
+/// Spreadsheet, Tar Archive (gzip-compressed), AppImage Application
+/// Bundle, Compressed (zipped) Folder, Windows Installer Package) and
+/// sizes up to 8 GB, sparse, so they take no room on the disk.
+fn documents_fixture() -> Fixture {
+    let fixture = Fixture::empty();
+    let folders = [
+        "Accounts",
+        "Art projects",
+        "Backups old",
+        "Band rehearsals",
+        "Bike tours",
+        "Board games",
+        "Car",
+        "Club newsletter",
+        "Cookbook drafts",
+        "Courses",
+        "Drawings",
+        "Example garden",
+        "Family tree",
+        "Field notes",
+        "Garden plans",
+        "Holiday 2025",
+        "Home network",
+        "House",
+        "Insurance",
+        "Invoices",
+        "Letters",
+        "Maps",
+        "Meeting minutes",
+        "Music sheets",
+        "Old phone",
+        "Photo albums",
+        "Plans",
+        "Recipes",
+        "Scans",
+        "School",
+        "Space Colony",
+        "Strata",
+        "test",
+        "TESTFOLDER_DESELECTED",
+        "tmp",
+        "tts-bakeoff-20260920-0355",
+        "tts-browser-addon",
+        "urban-and-wild.example",
+        "VectorCraft Templates",
+        "Virtual Machines",
+    ];
+    for folder in folders {
+        std::fs::create_dir(fixture.path(folder)).expect("fixture folder");
+    }
+    let files: [(&str, u64); 25] = [
+        ("sync-client.log", 0),
+        ("iframe-panel-config-2026-11-17.json", 0),
+        ("windows-runner-setup.md", 0),
+        ("desktop-entry.txt", 1_000),
+        ("Untitled.odt", 2_000),
+        ("Untitled 2.ods", 3_000),
+        ("site-config.php", 4_000),
+        ("2026.11.08_Router-addressbook.cdb", 5_000),
+        ("notes.tar.gz", 7_000),
+        ("cloud-old-x86_64.AppImage", 9_000),
+        ("2025.12.27-29_migration_example_cluster_storage_plan.ods", 32_000),
+        ("sync_0a1b2c3d4e5f.db-shm", 32_000),
+        ("server_overview.ods", 35_000),
+        ("speech-frontend-overview.pdf", 62_000),
+        ("sync_0a1b2c3d4e5f.db-wal", 93_000),
+        ("speech-frontend_0.1.130_x64_en-US.msi", 10_256_000),
+        ("speech-frontend_0.1.131_x64_en-US.msi", 10_352_000),
+        ("photo_archive_example_user__2026-11-18_export.zip", 26_320_000),
+        ("share-tutorial-de.mp4", 37_711_000),
+        ("theme_example_site.zip", 41_385_000),
+        ("GIT.tar.gz", 59_384_000),
+        ("cloud-master-9fe6cbb30c4146d5a1b2-x86_64.AppImage", 61_771_000),
+        ("sync_0a1b2c3d4e5f.db", 63_668_000),
+        ("old_BAK.zip", 5_564_019_000),
+        ("2026.11.13_mail_profile_backup.zip", 8_490_653_000),
+    ];
+    for (name, size) in files {
+        let file = std::fs::File::create(fixture.path(name)).expect("fixture file");
+        file.set_len(size).expect("a sparse fixture file");
+    }
+    fixture
+}
+
+/// Makes the column view about `room` pixels wide by resizing the
+/// window, and gives back how wide it got: the panes beside it share
+/// the window's width too.
+fn give_room(test: &TestWindow, details: &DetailsView, room: i32) -> i32 {
+    for _ in 0..4 {
+        if details.column_view().width() == room {
+            break;
+        }
+        let width = test.window.width() + room - details.column_view().width();
+        test.window.set_default_size(width, 800);
+        wait_for(Duration::from_millis(600));
+        wait_for_frames(&test.window, 3);
+    }
+    details.column_view().width()
+}
+
+/// In a folder shaped like the owner's Documents, sorted by size, Name
+/// gets room for most of its names before Type grows past the width
+/// that shows its folders' "File folder"; Type grows towards its long
+/// types only with room left after that, and never past its widest
+/// type and padding; Size is as wide as its widest size or its title
+/// needs, without room to spare before its figures, so no wide gap
+/// stands between Type's texts and the sizes.
+///
+/// parity: VIEW-076
+#[gtk::test]
+fn name_gets_most_of_its_names_before_type_grows_in_a_documents_folder() {
+    let fixture = documents_fixture();
+    let (test, details) = open(&fixture);
+    details.sort_by(crate::folder_view::sorting::SortOrder {
+        column: SortColumn::Size,
+        direction: crate::folder_view::sorting::SortDirection::Ascending,
+    });
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let need = |column| details.measured_need(column).expect("measured");
+    let (name, modified, kind, size) = (
+        need(SortColumn::Name),
+        need(SortColumn::Modified),
+        need(SortColumn::Type),
+        need(SortColumn::Size),
+    );
+    let folder_type = column_widths::fixed_width(
+        SortColumn::Type,
+        Some(column_widths::fitted_width(
+            SortColumn::Type,
+            f64::from(
+                details
+                    .column_view()
+                    .create_pango_layout(Some("File folder"))
+                    .pixel_size()
+                    .0,
+            ),
+        )),
+    );
+    assert!(
+        kind.typical <= folder_type.max(kind.narrowest),
+        "Type's typical width shows \"File folder\": {kind:?}, {folder_type}"
+    );
+    assert!(
+        kind.typical < kind.wanted,
+        "the long types are a minority: {kind:?}"
+    );
+    let typical = modified.typical + kind.typical + size.typical;
+    let width_of = |column| details.column(column).expect("a column").fixed_width();
+    let name_width = |room: i32| {
+        room - width_of(SortColumn::Modified) - width_of(SortColumn::Type) - width_of(SortColumn::Size)
+    };
+
+    // Room for the typical widths and Name's own, and about half of
+    // what Type lacks for most of its types.
+    let room = give_room(
+        &test,
+        &details,
+        typical + name.wanted + (kind.wanted - kind.typical) / 2,
+    );
+    assert!(
+        (typical + name.wanted + 10..typical + name.wanted + kind.wanted - kind.typical).contains(&room),
+        "a pane of {room}"
+    );
+    wait_until("the columns to share the pane out again", || {
+        width_of(SortColumn::Type) > kind.typical
+    });
+    assert!(!scrolls_sideways(&details));
+    assert_eq!(name_width(room), name.wanted, "Name shows most names");
+    assert!(
+        width_of(SortColumn::Type) < kind.wanted,
+        "Type grows only with the room left"
+    );
+
+    // Less room than Name wants: Type keeps its typical width.
+    let room = give_room(&test, &details, typical + name.wanted - 40);
+    assert!(
+        (typical + name.narrowest..typical + name.wanted).contains(&room),
+        "a pane of {room}"
+    );
+    wait_until("Type at its typical width", || {
+        width_of(SortColumn::Type) == kind.typical
+    });
+    assert_eq!(name_width(room), room - typical);
+
+    // Room for everything: Type stops at its widest type and padding,
+    // Size at its widest size or its title.
+    let lacking =
+        (modified.widest - modified.typical) + (kind.widest - kind.typical) + (size.widest - size.typical);
+    let room = give_room(&test, &details, typical + name.wanted + lacking + 50);
+    assert!(room >= typical + name.wanted + lacking, "a pane of {room}");
+    wait_until("Type at its widest", || width_of(SortColumn::Type) == kind.widest);
+    let widest_type = details.widest_text(SortColumn::Type);
+    assert!(
+        f64::from(width_of(SortColumn::Type)) <= widest_type + 30.0,
+        "no room after Type's widest text and its padding: {} for {widest_type}",
+        width_of(SortColumn::Type)
+    );
+    #[expect(clippy::cast_possible_truncation, reason = "a text's width")]
+    let widest_size = details.widest_text(SortColumn::Size) as i32;
+    let size_needs = column_widths::measured_size_width(widest_size)
+        .max(details.title_width(SortColumn::Size))
+        .max(details.size_narrowest());
+    assert_eq!(
+        width_of(SortColumn::Size),
+        size_needs,
+        "Size holds its widest size or its title"
+    );
+    assert!(width_of(SortColumn::Size) <= widest_size + column_widths::SIZE_CELL_ROOM);
 }

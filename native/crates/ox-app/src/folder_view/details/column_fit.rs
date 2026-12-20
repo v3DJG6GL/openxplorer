@@ -160,8 +160,7 @@ impl DetailsView {
                     // font, whatever drags or keys ask.
                     if column == SortColumn::Size {
                         if let Some(view) = view.upgrade() {
-                            let narrowest = column_widths::fixed_width(column, Some(view.size_minimum()));
-                            clamped = clamped.max(narrowest);
+                            clamped = clamped.max(view.size_narrowest());
                         }
                     }
                     if clamped != width {
@@ -415,8 +414,10 @@ impl DetailsView {
     }
 
     /// Fits `column` to the widest text among the first
-    /// [`FIT_ITEM_LIMIT`] shown items (`fitColumn`), and never narrower
-    /// than its title, as Windows File Explorer fits a column.
+    /// [`FIT_ITEM_LIMIT`] shown items (`fitColumn`), Size with only its
+    /// cell's padding beside it ([`column_widths::fitted_fixed_width`]),
+    /// and never narrower than its title, as Windows File Explorer fits a
+    /// column.
     pub(crate) fn fit_column(&self, column: SortColumn) {
         let Some(view_column) = self.column(column) else {
             return;
@@ -425,8 +426,7 @@ impl DetailsView {
         if column == SortColumn::Name {
             widest += self.name_check_room();
         }
-        let width = column_widths::fitted_width(column, widest);
-        let fitted = column_widths::fixed_width(column, Some(width));
+        let fitted = column_widths::fitted_fixed_width(column, widest);
         let title = self.title_width(column);
         let fixed = if title > fitted {
             column_widths::clamped_fixed_width(column, title)
@@ -505,16 +505,18 @@ impl DetailsView {
         let view = self.column_view();
         let Some(model) = view.model() else { return 0.0 };
         let shown = model.n_items().min(FIT_ITEM_LIMIT);
-        // The cells draw equal-width figures (`"tnum" 1` in
-        // folder-views.css), which the column view's own font may not.
-        let figures = gtk::pango::AttrList::new();
-        figures.insert(gtk::pango::AttrFontFeatures::new("tnum 1"));
+        // The cells draw equal-width figures, which the column view's own
+        // font may not.
+        let layout = self.cell_text_layout(None);
         let widths = (0..shown)
             .filter_map(|position| model.item(position).and_downcast::<FileItem>())
             .map(|item| {
-                let text = shown_cell_text(column, &item, self.date_style(), self.counts_items());
-                let layout = view.create_pango_layout(Some(&text));
-                layout.set_attributes(Some(&figures));
+                layout.set_text(&shown_cell_text(
+                    column,
+                    &item,
+                    self.date_style(),
+                    self.counts_items(),
+                ));
                 layout.pixel_size().0
             });
         f64::from(widths.max().unwrap_or_default())
@@ -621,7 +623,7 @@ mod tests {
         for _ in 0..20 {
             view.title_key(SortColumn::Size, gdk::Key::Left);
         }
-        let narrowest = column_widths::fixed_width(SortColumn::Size, Some(view.size_minimum()));
+        let narrowest = view.size_narrowest();
         assert_eq!(
             size.fixed_width(),
             narrowest,
@@ -794,13 +796,13 @@ mod tests {
             if column == SortColumn::Name {
                 widest += view.name_check_room();
             }
-            let text = column_widths::fixed_width(column, Some(column_widths::fitted_width(column, widest)));
+            let text = column_widths::fitted_fixed_width(column, widest);
             let title = view.title_width(column);
             assert!(title > 0, "{column:?} has a title");
             let mut expected = text.max(column_widths::clamped_fixed_width(column, title));
             if column == SortColumn::Size {
                 // Never narrower than its text in the list's font.
-                expected = expected.max(column_widths::fixed_width(column, Some(view.size_minimum())));
+                expected = expected.max(view.size_narrowest());
             }
             assert_eq!(view_column.fixed_width(), expected, "{column:?}");
             assert!(!view_column.expands(), "{column:?}");
@@ -869,18 +871,25 @@ mod tests {
         );
     }
 
-    /// The pixels "9,999,999 KB", a Size of 9.5 GB, takes in the list's
-    /// own font, which a larger desktop font or text size widens.
+    /// The pixels "9,999,999 KB", a Size of 9.5 GB, takes as the cells
+    /// draw it: in the list's own font, which a larger desktop font or
+    /// text size widens, with equal-width figures (`"tnum" 1` in
+    /// folder-views.css).
     fn size_text_width(view: &DetailsView) -> i32 {
         let text = ox_core::format::column_size_text(Some(9_999_999 * 1024));
-        view.column_view().create_pango_layout(Some(&text)).pixel_size().0
+        let figures = gtk::pango::AttrList::new();
+        figures.insert(gtk::pango::AttrFontFeatures::new("tnum 1"));
+        let layout = view.column_view().create_pango_layout(Some(&text));
+        layout.set_attributes(Some(&figures));
+        layout.pixel_size().0
     }
 
     /// The room a Size cell's text has in a Size column `fixed` pixels
     /// wide: its padding (folder-views.css) is 12 pixels at the start and
-    /// 26 at the end, the list's own 14 among them.
+    /// 12 at the end, only 4 as the last column, the list's own 14 drawn
+    /// within it.
     fn size_text_room(fixed: i32) -> i32 {
-        fixed - 12 - 26
+        fixed - 12 - 12
     }
 
     /// Size's default and narrowest width follow the list's font: with a
@@ -926,6 +935,61 @@ mod tests {
         assert_eq!(size.fixed_width(), wide, "a wider width the user chose is kept");
 
         gtk::style_context_remove_provider_for_display(&display, &large);
+        window.destroy();
+    }
+
+    /// In Adwaita Sans, GNOME's font, the cells' equal-width figures are
+    /// wider than the font's own: Size's narrowest still holds a 9.5 GB
+    /// size drawn with them and a cell's padding at both ends, as Size
+    /// pads where it is not the last column.
+    ///
+    /// parity: VIEW-028, VIEW-076
+    #[gtk::test]
+    fn size_holds_a_large_size_in_equal_width_figures_when_not_last() {
+        let (view, _model) = view_of(&["a.txt"]);
+        let has_adwaita = view
+            .column_view()
+            .pango_context()
+            .list_families()
+            .iter()
+            .any(|family| family.name() == "Adwaita Sans");
+        if !has_adwaita {
+            eprintln!("skipped: the font Adwaita Sans is not installed");
+            return;
+        }
+        let adwaita = gtk::CssProvider::new();
+        adwaita.load_from_string("columnview { font-family: \"Adwaita Sans\"; font-size: 18.3px; }");
+        let display = gdk::Display::default().expect("a display");
+        gtk::style_context_add_provider_for_display(&display, &adwaita, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        view.show_chosen_columns(vec![SortColumn::Modified, SortColumn::Size, SortColumn::Type]);
+        let window = gtk::Window::new();
+        window.set_child(Some(&view));
+        window.present();
+        wait_until("the list to be shown", || view.column_view().is_mapped());
+        let order = view.column_order();
+        let shown: Vec<_> = order
+            .iter()
+            .filter(|column| view.column(**column).is_some_and(|column| column.is_visible()))
+            .collect();
+        assert_ne!(
+            shown.last(),
+            Some(&&SortColumn::Size),
+            "Size is not the last column: {shown:?}"
+        );
+        let text = ox_core::format::column_size_text(Some(9_999_999 * 1024));
+        let plain = view.column_view().create_pango_layout(Some(&text)).pixel_size().0;
+        let figures = size_text_width(&view);
+        eprintln!("Adwaita Sans: {plain} pixels in its own figures, {figures} in equal-width ones");
+
+        let size = view.column(SortColumn::Size).expect("a Size column");
+        size.set_fixed_width(0);
+        assert!(
+            figures <= size_text_room(size.fixed_width()),
+            "{figures} pixels of text in a {}-pixel column at its narrowest",
+            size.fixed_width()
+        );
+
+        gtk::style_context_remove_provider_for_display(&display, &adwaita);
         window.destroy();
     }
 

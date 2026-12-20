@@ -51,13 +51,13 @@ fn fitted(details: &DetailsView, column: SortColumn) -> i32 {
     if column == SortColumn::Name {
         widest += details.name_check_room();
     }
-    let text = column_widths::fixed_width(column, Some(column_widths::fitted_width(column, widest)));
+    let text = column_widths::fitted_fixed_width(column, widest);
     let fitted = text.max(column_widths::clamped_fixed_width(
         column,
         details.title_width(column),
     ));
     if column == SortColumn::Size {
-        fitted.max(column_widths::fixed_width(column, Some(details.size_minimum())))
+        fitted.max(details.size_narrowest())
     } else {
         fitted
     }

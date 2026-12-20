@@ -555,9 +555,7 @@ fn a_larger_text_size_widens_size_to_its_text() {
         test.activate("text-larger", None);
     }
     crate::test_support::harness::wait_until("Size to follow the larger text", || {
-        details.size_minimum() > before
-            && size.fixed_width()
-                >= column_widths::fixed_width(SortColumn::Size, Some(details.size_minimum()))
+        details.size_minimum() > before && size.fixed_width() >= details.size_narrowest()
     });
     // The text size belongs to the whole app: the next test starts at 100%.
     test.activate("text-reset", None);

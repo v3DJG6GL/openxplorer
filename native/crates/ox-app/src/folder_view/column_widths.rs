@@ -146,6 +146,31 @@ pub(crate) const SIZE_THAT_FITS: u64 = 9_999_999 * 1024;
 /// ring, as in Windows; the column keeps the width it had.
 const SIZE_TEXT_PADDING: i32 = 12 + 26 - 14 + 2;
 
+/// The room a measured Size cell keeps beside its text, as a GTK fixed
+/// width: the cell's 12 pixels at both ends (folder-views.css), its end
+/// gutter drawn within them, and 2 so rounding never cuts the last
+/// digit. As the last column the cell pads only 4 at its end, which
+/// leaves 8 to spare. A fit's `fit_padding` and the end gutter kept 44,
+/// which left Size 28 pixels of nothing before its figures.
+pub(crate) const SIZE_CELL_ROOM: i32 = 12 + 12 + 2;
+
+/// The width, in the pixels settings save, that shows a Size text
+/// `text_width` pixels wide whole: the text and [`SIZE_CELL_ROOM`],
+/// within the column's limits.
+pub(crate) fn size_room(text_width: i32) -> u32 {
+    let limits = width_limits(SortColumn::Size);
+    let gutter = i32::try_from(EDGE_GUTTER).unwrap_or_default();
+    let wanted = u32::try_from(text_width + SIZE_CELL_ROOM - gutter).unwrap_or(0);
+    wanted.clamp(*limits.start(), *limits.end())
+}
+
+/// [`size_room`] as a GTK fixed width: what a folder nobody resized
+/// measures Size by, and with [`SIZE_THAT_FITS`]'s text the narrowest
+/// Size may get.
+pub(crate) fn measured_size_width(text_width: i32) -> i32 {
+    fixed_width(SortColumn::Size, Some(size_room(text_width)))
+}
+
 /// The narrowest width Size may have, in the pixels settings save, when
 /// [`SIZE_THAT_FITS`] is `text_width` pixels wide in the list's font:
 /// the text and its padding, within the column's limits. A larger desktop
@@ -197,6 +222,22 @@ pub(crate) fn clamped_fixed_width(column: SortColumn, fixed_width: i32) -> i32 {
     let low = i32::try_from(*limits.start()).unwrap_or(i32::MAX);
     let high = i32::try_from(*limits.end()).unwrap_or(i32::MAX);
     (fixed_width - gutter).clamp(low, high) + gutter
+}
+
+/// The GTK fixed width that fits `column` to a text `text` pixels wide,
+/// as every fit measures it: [`fitted_width`] and the end gutter, and
+/// for Size [`measured_size_width`], its cell's own padding, since the
+/// end gutter is part of that padding.
+pub(crate) fn fitted_fixed_width(column: SortColumn, text: f64) -> i32 {
+    if column == SortColumn::Size {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a text's width in pixels, far within i32"
+        )]
+        let text = text.ceil() as i32;
+        return measured_size_width(text);
+    }
+    fixed_width(column, Some(fitted_width(column, text)))
 }
 
 /// The width that fits `column` to its widest text, `widest_text` pixels,
@@ -327,6 +368,25 @@ mod tests {
             Some(300),
             "a saved width is one at 100% and grows with the text"
         );
+    }
+
+    /// A Size column measured for a folder nobody resized holds its text
+    /// and its cell's padding, without the 28 pixels of nothing a fit
+    /// keeps, within its limits.
+    ///
+    /// parity: VIEW-076
+    #[test]
+    fn a_measured_size_holds_its_text_and_its_cells_padding() {
+        // 12 at both ends and 2 for rounding, as a GTK fixed width.
+        assert_eq!(measured_size_width(100), 126);
+        assert_eq!(size_room(100), 112, "saved without the end gutter");
+        // A fit gives Size the same, other columns 30 pixels and the gutter.
+        assert_eq!(fitted_fixed_width(SortColumn::Size, 99.5), 126);
+        assert_eq!(fitted_fixed_width(SortColumn::Type, 100.0), 130);
+        // Never below the column's 70 pixels and its 14-pixel end gutter.
+        assert_eq!(measured_size_width(10), 84);
+        let most = i32::try_from(*width_limits(SortColumn::Size).end()).expect("a small width");
+        assert_eq!(measured_size_width(2_000), most + 14);
     }
 
     /// Size's narrowest width is its measured text and padding, never

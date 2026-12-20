@@ -103,11 +103,12 @@ const EMPTY_SPACE_DOUBLE_CLICKS: [Choice<EmptySpaceDoubleClick>; 3] = [
 
 const UNRESIZED_COLUMN_WIDTHS: RowText = RowText {
     title: "Column widths in folders you haven't resized",
-    description: "The widths of the Details columns until you change one in a folder. Fit window makes \
-                  each column as wide as most of its contents and gives Name the room left, so the \
-                  list fits the window without scrolling sideways; Fit contents makes each column as \
-                  wide as most of its contents; Fixed gives every column a fixed width, as Windows \
-                  does. A folder keeps the widths you give it until Reset Folders.",
+    description: "The widths of the Details columns until you change one in a folder. Fit window gives \
+                  Name room for most of its names first, then makes the other columns as wide as most \
+                  of their contents, so the list fits the window without scrolling sideways; Fit \
+                  contents makes each column as wide as most of its contents; Fixed gives every column \
+                  a fixed width, as Windows does. A folder keeps the widths you give it until Reset \
+                  Folders.",
     keywords: "column widths details view size columns to fit window contents auto fit automatic \
                resize name wide fixed default 256 horizontal scrolling windows",
 };

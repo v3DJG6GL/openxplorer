@@ -3,8 +3,8 @@
 //! Files & folders › Folder views › "Column widths in folders you
 //! haven't resized" gives its columns Windows' fixed defaults (Fixed, as
 //! Windows 11 File Explorer does), the width most of their texts fit in
-//! (Fit contents), or those widths made to fit the pane, Name taking the
-//! room left (Fit window, the default).
+//! (Fit contents), or widths made to fit the pane, room for Name's names
+//! first and Name taking the room left (Fit window, the default).
 //!
 //! A folder follows the setting until the user changes a width: a drag
 //! on a divider, a double-click on one, Home or the arrows on a title, a
@@ -13,14 +13,14 @@
 //! widths from then on; sorting, moving, showing and hiding columns are
 //! no width changes. Reset Folders makes every folder follow again.
 //!
-//! The columns are measured ([`unresized_widths::most_widths`] of the
-//! texts of the first [`FIT_ITEM_LIMIT`] shown items, in the cells'
-//! tabular figures, never narrower than the title and room for its sort
-//! arrow) when the folder's listing completes after it was opened or
-//! refreshed, not when a change on disk lists it again. A pane that gets
-//! wider or narrower shares the measured widths out again without
-//! measuring. Widths laid out here are never saved, so the folder stays
-//! one nobody resized.
+//! The columns are measured ([`unresized_widths::typical_width`] and
+//! [`unresized_widths::most_widths`] of the texts of the first
+//! [`FIT_ITEM_LIMIT`] shown items, in the cells' tabular figures, never
+//! narrower than the title and room for its sort arrow) when the
+//! folder's listing completes after it was opened or refreshed, not when
+//! a change on disk lists it again. A pane that gets wider or narrower
+//! shares the measured widths out again without measuring. Widths laid
+//! out here are never saved, so the folder stays one nobody resized.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -183,8 +183,8 @@ impl DetailsView {
         self.cancel_resize_report();
     }
 
-    /// Fit window with `needs` in `room`: Name fills the room the others
-    /// leave.
+    /// Fit window with `needs` in `room` ([`unresized_widths::fit_window`]):
+    /// Name fills the room the others leave.
     fn share_out(&self, needs: &ColumnNeeds, room: i32) {
         let shown = self.shown_view_columns();
         let others: Vec<ColumnNeed> = shown
@@ -194,6 +194,7 @@ impl DetailsView {
             .collect();
         let name = need_of(needs, SortColumn::Name).unwrap_or(ColumnNeed {
             column: SortColumn::Name,
+            typical: 0,
             wanted: 0,
             widest: 0,
             narrowest: 0,
@@ -282,11 +283,12 @@ impl DetailsView {
     }
 
     /// How wide `column` wants to be and may get, as GTK fixed widths:
-    /// the width most of its texts take among the first
-    /// [`FIT_ITEM_LIMIT`] shown items, and the width its widest takes,
-    /// with the room a fit keeps beside them, never narrower than its
-    /// title with room for the sort arrow, its lower limit, and for Size
-    /// its text in the list's font.
+    /// the width that shows most of its rows whole and the width most of
+    /// its texts take among the first [`FIT_ITEM_LIMIT`] shown items, and
+    /// the width its widest takes, with the room a fit keeps beside them
+    /// (Size its cell's padding alone), never narrower than its title
+    /// with room for the sort arrow, its lower limit, and for Size its
+    /// text in the list's font.
     fn measure(&self, column: SortColumn) -> ColumnNeed {
         let texts = self.text_widths(column);
         let check_room = if column == SortColumn::Name {
@@ -294,14 +296,10 @@ impl DetailsView {
         } else {
             0.0
         };
-        let fitted = |text: i32| {
-            column_widths::fixed_width(
-                column,
-                Some(column_widths::fitted_width(column, f64::from(text) + check_room)),
-            )
-        };
+        let fitted = |text: i32| column_widths::fitted_fixed_width(column, f64::from(text) + check_room);
         let widest = fitted(texts.iter().copied().max().unwrap_or(0));
-        let fitted = fitted(unresized_widths::most_widths(texts));
+        let typical = fitted(unresized_widths::typical_width(texts.clone()));
+        let most = fitted(unresized_widths::most_widths(texts));
         let title = column_widths::clamped_fixed_width(
             column,
             self.title_width(column) + self.sort_arrow_room(column),
@@ -314,11 +312,12 @@ impl DetailsView {
         };
         let mut narrowest = column_widths::fixed_width(column, Some(lowest)).max(title);
         if column == SortColumn::Size {
-            narrowest = narrowest.max(column_widths::fixed_width(column, Some(self.size_minimum())));
+            narrowest = narrowest.max(column_widths::measured_size_width(self.size_that_fits_width()));
         }
-        let wanted = fitted.max(narrowest);
+        let wanted = most.max(narrowest);
         ColumnNeed {
             column,
+            typical: typical.clamp(narrowest, wanted),
             wanted,
             widest: widest.max(wanted),
             narrowest,
@@ -348,10 +347,7 @@ impl DetailsView {
             return Vec::new();
         };
         let shown = model.n_items().min(FIT_ITEM_LIMIT);
-        let figures = gtk::pango::AttrList::new();
-        figures.insert(gtk::pango::AttrFontFeatures::new("tnum 1"));
-        let layout = view.create_pango_layout(None);
-        layout.set_attributes(Some(&figures));
+        let layout = self.cell_text_layout(None);
         let (date_style, counts_items) = (self.date_style(), self.counts_items());
         (0..shown)
             .filter_map(|position| model.item(position).and_downcast::<FileItem>())

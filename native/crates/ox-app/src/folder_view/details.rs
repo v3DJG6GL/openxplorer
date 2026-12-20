@@ -50,7 +50,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::format::DateStyle;
 use ox_core::git::GitStatus;
-use ox_core::settings::{ColumnWidth, ColumnWidths, UnresizedColumnWidths};
+use ox_core::settings::{Column, ColumnWidth, ColumnWidths, UnresizedColumnWidths};
 
 pub(crate) use column_choice::{chosen_from_keys, without_leading_name, FOLLOWING_NAME};
 pub(crate) use column_text::shown_cell_text;
@@ -1040,6 +1040,7 @@ impl DetailsView {
     /// fills the room. Not a resize by the user.
     fn set_widths(&self, saved: Option<&ColumnWidths>, windows_name: bool) {
         let size_minimum = self.size_minimum();
+        let size_narrowest = column_widths::size_room(self.size_that_fits_width());
         let scale = self.text_scale();
         for (column, view_column) in self.view_columns() {
             let mut width = column_widths::start_width_at(column, saved, scale);
@@ -1049,10 +1050,12 @@ impl DetailsView {
                     scale,
                 ));
             }
-            // Size starts wide enough for its text in the list's font, also
-            // from a saved width narrower than that.
+            // Size starts at its default for the list's font, and a saved
+            // width wide enough for its text in that font.
             if column == SortColumn::Size {
-                width = width.map(|width| width.max(size_minimum));
+                let has_saved = saved.is_some_and(|saved| saved.get(Column::Size).is_some());
+                let least = if has_saved { size_narrowest } else { size_minimum };
+                width = width.map(|width| width.max(least));
             }
             view_column.set_expand(width.is_none());
             view_column.set_fixed_width(column_widths::fixed_width(column, width));
@@ -1180,18 +1183,51 @@ impl DetailsView {
         title.set_width_request(room);
     }
 
-    /// The narrowest width Size may have, in the pixels settings save:
-    /// room for [`column_widths::SIZE_THAT_FITS`] as the Size column writes
-    /// it, measured in the list's own font, which follows the desktop's
-    /// font and the text size ([`column_widths::size_minimum`]).
+    /// Size's default width, in the pixels settings save: room for
+    /// [`column_widths::SIZE_THAT_FITS`] as the Size column writes it,
+    /// measured in the list's own font, which follows the desktop's font
+    /// and the text size, with the room the cell kept before it padded
+    /// only 4 pixels at its end ([`column_widths::size_minimum`]).
     pub(crate) fn size_minimum(&self) -> u32 {
+        // Measured in the font's own figures, as it always was: earlier
+        // versions saved this width with a folder's untouched view, which
+        // [`unresized_widths::has_widths_of_the_users`] must recognise.
+        // It keeps 14 pixels more than [`Self::size_narrowest`], more
+        // than equal-width figures add.
         let text = ox_core::format::column_size_text(Some(column_widths::SIZE_THAT_FITS));
         let width = self.column_view().create_pango_layout(Some(&text)).pixel_size().0;
-        column_widths::size_minimum(width)
+        column_widths::size_minimum(width).max(column_widths::size_room(self.size_that_fits_width()))
     }
 
-    /// Widens Size to [`Self::size_minimum`] when the list's font has grown
-    /// past it; a wider width stays as it is.
+    /// The narrowest Size may get, as a GTK fixed width, whatever drags,
+    /// keys, fits or a folder nobody resized ask: where
+    /// [`column_widths::SIZE_THAT_FITS`] still shows whole in the list's
+    /// font ([`column_widths::measured_size_width`]).
+    pub(crate) fn size_narrowest(&self) -> i32 {
+        column_widths::measured_size_width(self.size_that_fits_width())
+    }
+
+    /// How wide [`column_widths::SIZE_THAT_FITS`] is as the Size cells
+    /// draw it, in the list's own font with equal-width figures.
+    pub(crate) fn size_that_fits_width(&self) -> i32 {
+        let text = ox_core::format::column_size_text(Some(column_widths::SIZE_THAT_FITS));
+        self.cell_text_layout(Some(&text)).pixel_size().0
+    }
+
+    /// A layout that measures text as the cells draw it: in the list's own
+    /// font, with the cells' equal-width figures (`"tnum" 1` in
+    /// folder-views.css), which can be several pixels wider than the
+    /// font's own figures, as in Adwaita Sans.
+    pub(crate) fn cell_text_layout(&self, text: Option<&str>) -> gtk::pango::Layout {
+        let figures = gtk::pango::AttrList::new();
+        figures.insert(gtk::pango::AttrFontFeatures::new("tnum 1"));
+        let layout = self.column_view().create_pango_layout(text);
+        layout.set_attributes(Some(&figures));
+        layout
+    }
+
+    /// Widens Size to [`Self::size_narrowest`] when the list's font has
+    /// grown past it; a wider width stays as it is.
     pub(crate) fn fit_size_to_its_font(&self) {
         // A folder nobody resized lays Size out with the others, at least
         // as wide as its text.
@@ -1201,7 +1237,7 @@ impl DetailsView {
         let Some(size) = self.column(SortColumn::Size) else {
             return;
         };
-        let narrowest = column_widths::fixed_width(SortColumn::Size, Some(self.size_minimum()));
+        let narrowest = self.size_narrowest();
         if size.fixed_width() >= 0 && size.fixed_width() < narrowest {
             size.set_fixed_width(narrowest);
         }
