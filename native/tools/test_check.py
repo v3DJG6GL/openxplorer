@@ -531,6 +531,23 @@ class DrawnIconTests(unittest.TestCase):
         self.assertRegex(report, r'ox-app/src/glyphs\.rs:1: ')
         self.assertRegex(report, r'ox-app/resources/art/folder\.svg: an image outside')
 
+    def test_the_last_matching_copyright_stanza_names_the_licence(self) -> None:
+        """DEP-5: a later, narrower Files stanza overrides an earlier glob."""
+        text = ('Files: *\nLicense: AGPL-3.0-only\n\n'
+                'Files: icons/*\nLicense: MIT\n\n'
+                'Files:\n icons/own-*-color.svg\n icons/b.svg\nLicense: AGPL-3.0-only\n\n'
+                'Files: icons/built-*.svg\nLicense: AGPL-3.0-only and MIT\n')
+        self.assertEqual(check.debian_licence_of(text, 'icons/a.svg'), 'MIT')
+        self.assertEqual(check.debian_licence_of(text, 'icons/own-20-color.svg'), 'AGPL-3.0-only')
+        self.assertEqual(check.debian_licence_of(text, 'icons/b.svg'), 'AGPL-3.0-only')
+        self.assertEqual(check.debian_licence_of(text, 'src/main.rs'), 'AGPL-3.0-only')
+        self.assertEqual(check.debian_licence_of(text, 'icons/built-20.svg'), 'AGPL-3.0-only and MIT')
+
+    def test_the_copyright_file_licenses_every_bundled_icon_rightly(self) -> None:
+        """The project's own drawings are AGPL-3.0-only, the pictures built from
+        Fluent's files AGPL-3.0-only and MIT, Fluent's files MIT."""
+        self.assertEqual(check.mislicensed_icons(check.NATIVE), [])
+
     def test_the_native_crates_draw_no_icons(self) -> None:
         """The real sources pass the guard."""
         crates = check.NATIVE / 'crates'

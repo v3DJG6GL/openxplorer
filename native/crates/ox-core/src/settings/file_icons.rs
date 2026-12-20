@@ -17,36 +17,125 @@ use serde_json::Value;
 pub type FileIcons = BTreeMap<String, String>;
 
 /// The kinds of item the File icons list offers, in its order: folders,
-/// ZIP archives, then the file types the colour icons show.
-pub const FILE_ICON_KINDS: [&str; 9] = [
+/// ZIP archives, then the file types the colour icons show, each with a
+/// picture of its own.
+pub const FILE_ICON_KINDS: [&str; 29] = [
     "folder",
     "zip",
     "document",
     "text",
+    "word-processing",
     "spreadsheet",
+    "presentation",
+    "pdf",
     "image",
+    "design",
     "video",
     "audio",
     "code",
+    "script",
+    "web",
+    "program",
+    "package",
+    "archive",
+    "disc-image",
+    "font",
+    "ebook",
+    "mail",
+    "calendar",
+    "contact",
+    "certificate",
+    "database",
+    "3d-model",
+    "config",
+    "shortcut",
 ];
 
 /// The app's own pictures an item may show, by the names `fileIcons`
 /// stores them under.
-pub const FILE_ICON_ARTS: [&str; 10] = [
+pub const FILE_ICON_ARTS: [&str; 30] = [
     "folder",
     "zip-folder",
     "zip-document",
     "document",
     "text",
+    "word-processing",
     "spreadsheet",
+    "presentation",
+    "pdf",
     "image",
+    "design",
     "video",
     "audio",
     "code",
+    "script",
+    "web",
+    "program",
+    "package",
+    "archive",
+    "disc-image",
+    "font",
+    "ebook",
+    "mail",
+    "calendar",
+    "contact",
+    "certificate",
+    "database",
+    "3d-model",
+    "config",
+    "shortcut",
 ];
 
-/// The most kinds `fileIcons` keeps.
-pub const MAX_FILE_ICONS: usize = 64;
+/// The kinds of file that older releases showed as another kind, which
+/// each became a kind of their own in 2026-12: an icon chosen for the
+/// older kind is the one each of them showed, so a file read from before
+/// the split keeps it there (`read::split_the_old_file_icon_kinds`).
+pub(super) const SPLIT_FILE_ICON_KINDS: [(&str, &[&str]); 4] = [
+    (
+        "document",
+        &[
+            "word-processing",
+            "presentation",
+            "pdf",
+            "program",
+            "package",
+            "archive",
+            "disc-image",
+            "font",
+            "ebook",
+            "mail",
+            "certificate",
+            "database",
+            "3d-model",
+            "config",
+            "shortcut",
+        ],
+    ),
+    ("code", &["script", "web"]),
+    ("text", &["calendar", "contact"]),
+    ("image", &["design"]),
+];
+
+/// `icons` as read from a file written before the kinds of file were
+/// split: each split-out kind without an icon of its own takes the one
+/// chosen for the kind it belonged to. A kind with one keeps it, so
+/// splitting twice changes nothing.
+pub(super) fn split_old_file_icon_kinds(icons: &mut FileIcons) {
+    for (old, new_kinds) in SPLIT_FILE_ICON_KINDS {
+        let Some(icon) = icons.get(old).cloned() else {
+            continue;
+        };
+        for kind in new_kinds {
+            icons.entry((*kind).to_owned()).or_insert_with(|| icon.clone());
+        }
+    }
+}
+
+/// The most kinds `fileIcons` keeps: 64, as before the kinds of file were
+/// split, and the 20 kinds the split added, so a choice made before it,
+/// copied into those kinds once, pushes out none of the user's own
+/// (`split_old_file_icon_kinds`).
+pub const MAX_FILE_ICONS: usize = 64 + 20;
 /// The longest file name ending kept, dot included.
 const MAX_ENDING: usize = 24;
 /// The longest picture location kept.
@@ -85,12 +174,18 @@ pub fn is_file_icon(icon: &str) -> bool {
             && !icon.contains(char::is_control))
 }
 
-/// The entries of `icons` the app can show, at most [`MAX_FILE_ICONS`].
-/// The file may have been edited by hand.
+/// The entries of `icons` the app can show, at most [`MAX_FILE_ICONS`]:
+/// the kinds of [`FILE_ICON_KINDS`] first, then the file name endings in
+/// their order, so a long list of endings never pushes out a kind. The
+/// file may have been edited by hand.
 pub(super) fn canonical_file_icons(icons: &FileIcons) -> FileIcons {
-    icons
+    let (kinds, endings): (Vec<_>, Vec<_>) = icons
         .iter()
         .filter(|(kind, icon)| is_file_icon_kind(kind) && is_file_icon(icon))
+        .partition(|(kind, _)| FILE_ICON_KINDS.contains(&kind.as_str()));
+    kinds
+        .into_iter()
+        .chain(endings)
         .take(MAX_FILE_ICONS)
         .map(|(kind, icon)| (kind.clone(), icon.clone()))
         .collect()

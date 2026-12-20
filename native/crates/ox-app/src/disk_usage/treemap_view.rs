@@ -70,16 +70,30 @@ impl Category {
             DiskUsageKind::OtherFiles => Category::Other,
             DiskUsageKind::File if is_archive_like(&node.name) => Category::Archive,
             DiskUsageKind::File => match FileType::of(&node.name, None) {
-                FileType::Image => Category::Image,
+                FileType::Image | FileType::Design(_) => Category::Image,
                 FileType::Video => Category::Video,
                 FileType::Audio => Category::Audio,
-                FileType::Archive => Category::Archive,
-                FileType::Code | FileType::Script | FileType::Executable => Category::Code,
+                FileType::Archive(_) | FileType::DiscImage(_) | FileType::Package => Category::Archive,
+                FileType::Code
+                | FileType::Script
+                | FileType::Executable
+                | FileType::Web
+                | FileType::Config
+                | FileType::Database => Category::Code,
                 FileType::Document
                 | FileType::Text
-                | FileType::Spreadsheet
+                | FileType::Spreadsheet(_)
                 | FileType::Pdf
-                | FileType::Shortcut => Category::Document,
+                | FileType::Shortcut
+                | FileType::WordProcessing(_)
+                | FileType::Presentation(_)
+                | FileType::Font
+                | FileType::Ebook
+                | FileType::Calendar
+                | FileType::Contact
+                | FileType::Mail
+                | FileType::Certificate
+                | FileType::Model3D => Category::Document,
             },
         }
     }

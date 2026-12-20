@@ -76,8 +76,8 @@ never takes over the Python app's name. Every package build sets it.
   index (`rust-crates/INDEX.txt`). The Debian package adds a machine-readable
   `copyright`.
 - **Launcher icon.** The Fluent Emoji file folder the app shows for folders,
-  byte for byte, following the rule that every icon is an unmodified Fluent
-  file. It is an SVG, which GNOME, KDE, GNOME Software and Flatpak all accept.
+  byte for byte, as every Fluent icon the app bundles is an unmodified
+  Fluent file. It is an SVG, which GNOME, KDE, GNOME Software and Flatpak all accept.
 - **Mount helper.** `openxplorer-mount-share`, the port of
   `v2.0.0:desktop/mount_share.py`, is a second Rust program
   (`crates/ox-core/src/bin/openxplorer-mount-share.rs`) with the same command

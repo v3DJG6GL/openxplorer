@@ -2,8 +2,10 @@
 # Icon sources
 
 Every icon the native app shows is one of these files, copied byte for byte
-from its upstream set; none is drawn by the app or edited here. The product
-owner approved the set and its mapping on 2026-09-27.
+from its upstream set or, for the project's own drawings and the file-type
+pictures below, from `native/icon-sources/`; none is drawn by the app or
+edited here. The product owner approved the set and its mapping on
+2026-09-27.
 
 Added on 2026-11-03 and 2026-11-04 to match Windows 11 File Explorer's
 "…" and View menus (CMD-006, CMD-007), from the same pinned package and
@@ -51,6 +53,41 @@ no third-party drawing as their source, and are under the project's licence
 (AGPL-3.0-only). Each file here is its drawing in `native/icon-sources/`,
 byte for byte. They too await the owner's acceptance.
 
+**Built from Fluent, the file types:** the 158 `mimetypes/ox-type-*` files
+that the table below lists as "OpenXplorer, from Fluent UI System Icons
+1.1.348" (programs, scripts, shortcuts, PDFs, word-processing documents,
+spreadsheets, presentations, design files, web pages, fonts, disc images,
+settings and system files, installer packages, archives other than ZIP,
+e-books, calendars, contacts, e-mail, certificates and keys, databases and
+3D models, with a picture for each common format of a family) give every
+common file type a picture of its own, as in Windows 11 File Explorer
+(owner, 2026-12-20). The build writes their rows below. They are not upstream files but are
+built from them by `native/tools/build_file_type_icons.py`: Fluent's colour
+document page (`document_20_color`, `document_32_color` and
+`document_48_color` of `@fluentui/svg-icons` 1.1.348, each size its own
+design) with its colours changed to the type's, and a white Fluent
+`_filled` glyph on it, scaled, as Fluent's own `document_text` icons carry
+their lines (the archives' zipper is drawn there, as Fluent has no zipper
+glyph). A picture that names one format, such as "PDF", "DOC", "ODS",
+"PSD", "7Z" or "ISO", carries the name in capitals at 32 and 48 pixels, set in Selawik
+Semibold 1.01 (Microsoft's open font metric-compatible with Segoe UI, SIL
+Open Font License 1.1) and written as outlines, so no font is needed to
+show it; the SIL Open Font License does not cover artwork made with a font
+(OFL FAQ 1.1, 1.1.1 and 1.13). The font is not compiled into the app:
+an unmodified copy is a build input in
+`native/icon-sources/file-types/fonts/selawksb.ttf`, so the pictures can be
+rebuilt offline (owner, 2026-12-20). The
+build's inputs are in `native/icon-sources/file-types/fluent/`, copied
+unedited from the npm package with their SHA-256 in `SHA256SUMS` there, and
+the font's source and checksum are in `native/icon-sources/README.md`. No
+picture uses or imitates a company's logo, a lone application letter on
+that application's colour, a vendor's tile or two-letter mark, or any trade
+dress; the design formats only take the colour families of the programs
+that make them (owner, 2026-12-20). Each file here is its copy in
+`native/icon-sources/file-types/`, byte for byte. They are under the
+project's licence (AGPL-3.0-only) with Microsoft's MIT notice for the
+Fluent parts (`licenses/Fluent-UI-System-Icons-MIT.txt`).
+
 The files use the `hicolor/scalable/<context>/` layout of a GTK icon theme and
 are compiled into the application as a GResource (`icons.gresource.xml`, built
 by `build.rs`). Every name starts with `ox-`, so no desktop icon theme can
@@ -62,6 +99,8 @@ in the CSS `color` of their widget; colour art keeps its own colours.
 |---|---|---|---|
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | npm `@fluentui/svg-icons` 1.1.343 (tarball SHA-1 `2b74740b18af25923a00061d80a00245a207f5f9`) | MIT, © 2020 Microsoft Corporation | `licenses/Fluent-UI-System-Icons-MIT.txt` |
 | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) | commit `1ffb34c752ecf5d402f04cfb4b392c77f57c54bc` | MIT, © Microsoft Corporation | `licenses/Fluent-Emoji-MIT.txt` |
+| [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons), the file-type pictures' inputs only | npm `@fluentui/svg-icons` 1.1.348 (tarball SHA-1 `53ed8e5d553e0488b5efc483cc73f892e931e633`, SHA-256 `480f00b88a01e901091be5fe3dfa2aeece46d3ad31da68414327a7e6161b0183`) | MIT, © 2020 Microsoft Corporation | `licenses/Fluent-UI-System-Icons-MIT.txt` |
+| [Selawik](https://github.com/microsoft/Selawik), the file-type labels' letter outlines (the font is a build input in `native/icon-sources/file-types/fonts/`, not part of the app) | release 1.01, `selawksb.ttf` (SHA-256 `0a9e9d0549a10f24bef9b3a29e06fe6e0b5c21e7a784c503b048a307841a7783`) | SIL OFL 1.1, © 2015 Microsoft Corporation, Reserved Font Name Selawik | `licenses/Selawik-OFL-1.1.txt` |
 
 The npm package ships no licence file, so the Fluent UI System Icons licence
 text is the repository's
@@ -73,8 +112,9 @@ underscores, with the style in GTK's convention: `_regular` becomes
 `-symbolic`, `_filled` becomes `-filled-symbolic`, and `_color` and `_flat`
 stay. Upstream paths are relative to the npm package for Fluent UI System
 Icons and to the repository root for Fluent Emoji. The SHA-256 is of the file
-here, which equals the upstream file's; a test in `src/icons/icon.rs` checks
-it.
+here, which equals the upstream file's (for a file-type picture, its copy in
+`native/icon-sources/file-types/`, the build's output); a test in
+`src/icons/icon.rs` checks it.
 
 | File (under `hicolor/scalable/`) | Set | Upstream file | SHA-256 |
 |---|---|---|---|
@@ -177,6 +217,164 @@ it.
 | `emblems/ox-folder-zip-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/folder_zip_20_regular.svg` | 7fa45a1da754ab612939a3806d6a5079642c0a2d897db59da2f9be5034e8870c |
 | `emblems/ox-pin-16-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/pin_16_filled.svg` | 1e9fc8cf55a9d40372e95d7a2bab6299606163497649eae2c337820504173ec7 |
 | `emblems/ox-pin-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/pin_16_regular.svg` | 4294f30fef80b1ad90e746cb161321be97ff3ea40b4316812619624aab6a12a2 |
+| `mimetypes/ox-type-3d-model-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-3d-model-20-color.svg` | 6f2880e2f40415101a9c997f2116f7d7cf85ea58e191f602e7ee034a50cc3de0 |
+| `mimetypes/ox-type-3d-model-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-3d-model-32-color.svg` | 32513599f5ab2d12ba8e736399b1f01b11e1937749ae76625d5b18fb1b49aad0 |
+| `mimetypes/ox-type-3d-model-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-3d-model-48-color.svg` | a2cc0fceb312158eafe1b8f7d8e46553f5f19ce5c7a3259e194ad549c1f8b302 |
+| `mimetypes/ox-type-archive-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-20-color.svg` | b04a980ddf2f5012e9965d82e03fc83aafd8f3c8efb5d0ea0d0621abcd220378 |
+| `mimetypes/ox-type-archive-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-32-color.svg` | 25f315fdd5d24a86d0cef1de29904ab14b6f8e31ea0d71401c03fe072cfec863 |
+| `mimetypes/ox-type-archive-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-48-color.svg` | de6ea74b282d4796d92b2e5017f34420c8f6fc6a200fd010e116dd277f82f6a9 |
+| `mimetypes/ox-type-archive-7z-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-7z-32-color.svg` | a5e2b79336ec78d706c2e1bdef49b42a65b56dee3198124dcae96d71d12cb88e |
+| `mimetypes/ox-type-archive-7z-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-7z-48-color.svg` | a93882826e419327609d020dc689dd15b868679fd06dbb01ae3e816f946aff94 |
+| `mimetypes/ox-type-archive-bz2-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-bz2-32-color.svg` | a9b589639136a982ba4a01c4d6d6452bd1edffcdc0085fc3b0db109a3fe584aa |
+| `mimetypes/ox-type-archive-bz2-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-bz2-48-color.svg` | 49a3ea22bb35cf788c584236d4000d9a9003772e7f77181a2a26b7dc430ddd99 |
+| `mimetypes/ox-type-archive-cab-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-cab-32-color.svg` | a455315e3fc124734aae19bb22d40217ad94d92b6610fd567836a61562c4bb32 |
+| `mimetypes/ox-type-archive-cab-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-cab-48-color.svg` | 9c67b60cc7e1e270d75a2fbc85fb16746922d7c79c570d5cc619f3944ed157a4 |
+| `mimetypes/ox-type-archive-gz-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-gz-32-color.svg` | ea5bcde2e541f746e1ce5ff1bb58c738a553bd9ab7ec7032471e2b46e2e32fd7 |
+| `mimetypes/ox-type-archive-gz-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-gz-48-color.svg` | 996ca7bffbfae95db399b5f20b9ac52a6e90f649570505c13ae46ebaae2e0557 |
+| `mimetypes/ox-type-archive-lz-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-lz-32-color.svg` | 02b9ea2502ce710d2481a5e5dbc4455b66dde209ebd6930bcb3713e19730acdc |
+| `mimetypes/ox-type-archive-lz-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-lz-48-color.svg` | 78ff9a8782efbf8589dd6f4654b9154fdaeb623faafbe40ff27df535e9db1ffd |
+| `mimetypes/ox-type-archive-lz4-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-lz4-32-color.svg` | f4bcd2cddeca54ef2dc2770a998bafd660bef75c5b0c81b371a4f7f8053c8384 |
+| `mimetypes/ox-type-archive-lz4-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-lz4-48-color.svg` | 66abccbe5d4e1ef686edb20c72fb34fafef7cf27f925f12deb1c166c1365ee73 |
+| `mimetypes/ox-type-archive-lzma-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-lzma-48-color.svg` | 5aae694ba8a3ff398f8fc4e0da0880f7505e00d72a6fd565fdaa053e60c334ae |
+| `mimetypes/ox-type-archive-rar-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-rar-32-color.svg` | 274856bbd7cbd26d797aafe69acb58b30b063d31d7b892f7d23e550c86465e7d |
+| `mimetypes/ox-type-archive-rar-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-rar-48-color.svg` | 623fce870bfd5936256e1fdfb123b849b2ffa0d8e10f3861886960e6cce306be |
+| `mimetypes/ox-type-archive-tar-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tar-32-color.svg` | 18bbc06543f281dc7f93c592db9f0da4491771743f7e5588fede97c1300de4f7 |
+| `mimetypes/ox-type-archive-tar-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tar-48-color.svg` | bc25d5da7b49f72b903cd41b69b1c2064b9af03b1e10aec338f5cd805bc303ad |
+| `mimetypes/ox-type-archive-tbz2-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tbz2-32-color.svg` | 445ce9c529ad8f4913f5adc69cca030981fc66e5362e7d59a38298cb90513b42 |
+| `mimetypes/ox-type-archive-tbz2-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tbz2-48-color.svg` | c5d4647e9987a338839acb0c29410bb13e39540e92da54456e3216ede24a085c |
+| `mimetypes/ox-type-archive-tgz-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tgz-32-color.svg` | 1a297ba7b04d2599b2a44b4a318f6f835d16189f0cbc4ebc30a05e2a7cb85e9b |
+| `mimetypes/ox-type-archive-tgz-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tgz-48-color.svg` | db3014b8d9f8a7f7bf3a900f34650e35b63fce37c135114b494c35fac5d5db84 |
+| `mimetypes/ox-type-archive-txz-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-txz-32-color.svg` | ee8b160536e02f56586cac46918ace67fe4351e038b2d4e8d628a44b69375e6b |
+| `mimetypes/ox-type-archive-txz-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-txz-48-color.svg` | fe3489b74af15f19be1e43cdc2291535a2361e5c8aef59b0977a64c83d8b186b |
+| `mimetypes/ox-type-archive-tzst-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tzst-32-color.svg` | 848e7a7c398559527f78589c6f1ff4bafe58c20dd1b1acaade3c9ee47a661cd5 |
+| `mimetypes/ox-type-archive-tzst-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-tzst-48-color.svg` | 4fa5b60a08061cf9df3a66caab0cd5283525e756a17b815e1d618d61b5b42559 |
+| `mimetypes/ox-type-archive-xz-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-xz-32-color.svg` | 2ca833b8ae66eb062fa6fef70356695190379daecffe51b3befed1d88486d020 |
+| `mimetypes/ox-type-archive-xz-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-xz-48-color.svg` | def5ab2875276ae035dd1c4cb3a28c32e8ae28cb946dcb86fefaad1e57f55534 |
+| `mimetypes/ox-type-archive-zst-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-zst-32-color.svg` | 3a4d8faa0e5cc989eb771b9d3596a7a5c1b43525bedffd3ce749645896098d98 |
+| `mimetypes/ox-type-archive-zst-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-archive-zst-48-color.svg` | 62e8949eb1e2fa0a8d43583efc1a11501d297040987040253f8dcc690805dcb2 |
+| `mimetypes/ox-type-calendar-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-calendar-20-color.svg` | 3c5b7c3147c438f0aa70a8d79df3760fd08c04ee8d75095e1ec59069f9c59d37 |
+| `mimetypes/ox-type-calendar-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-calendar-32-color.svg` | 3b429db47dd8119c6261dbf71f263f871f1a6368b228cad964143d2cdc911d9e |
+| `mimetypes/ox-type-calendar-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-calendar-48-color.svg` | 0b60ffd79c6d411d7a1fbb5f448191eb39b425187fe2a6513b86c19944a400cc |
+| `mimetypes/ox-type-certificate-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-certificate-20-color.svg` | d9df06265800a4a3dfe3cd2ae13d735c42c1233410a7a66f182ad1945516abf3 |
+| `mimetypes/ox-type-certificate-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-certificate-32-color.svg` | 72f1a478575bf538a2fa5df1560c867f2bf29d44cc94c307e26ac796c6a300e2 |
+| `mimetypes/ox-type-certificate-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-certificate-48-color.svg` | b68c880b0a876c0d901c1c294e6fa98541f606d579d5abd3c132e5210b1d6a80 |
+| `mimetypes/ox-type-config-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-config-20-color.svg` | 4578189acc6a7e838956cc6894ac0e97081ef014c6815a41fca3545781e4698e |
+| `mimetypes/ox-type-config-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-config-32-color.svg` | f7431061751ff2e6657363f79e2d3a9a2a87429b3fe5912f5e6abeb6b55e057d |
+| `mimetypes/ox-type-config-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-config-48-color.svg` | ef9b1c1c71fefb6f3cb5c9763c2709610d2083169b48314c1990b75a4807649a |
+| `mimetypes/ox-type-contact-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-contact-20-color.svg` | 705da60298e57001f48d9310b3b70a5fce4e6f971d31d04b4abb6a2de16c09a2 |
+| `mimetypes/ox-type-contact-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-contact-32-color.svg` | 46f25caceb3aca6b9e08d7c09f54a7948145ee59f0367d7f40d4393e50336b17 |
+| `mimetypes/ox-type-contact-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-contact-48-color.svg` | 49280616d0eb32e750faad4d4438c69bb06425dd794f5c93ebda036c413e1791 |
+| `mimetypes/ox-type-database-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-database-20-color.svg` | 0920a62a56205e5d029bbcf1c0c4125eea64bf2ef820a6f3bc3c250f9fd26f53 |
+| `mimetypes/ox-type-database-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-database-32-color.svg` | ec96c029c3cd241d321dae6463d382220cfa611f753ae7761219c5544bc898b1 |
+| `mimetypes/ox-type-database-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-database-48-color.svg` | 78fa67ede1cf0c6c49a55445c0e427ffe5974933942d1260c22fb0cc9ffe9eed |
+| `mimetypes/ox-type-design-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-20-color.svg` | cabc7c9fe4360de17b9c1ff343dbbd8cd553642593b6fbbb2062ddc9cc93d6d4 |
+| `mimetypes/ox-type-design-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-32-color.svg` | 8f2061d6b67df37dcf015c9464c6e653b3242f2bcc0642a642e25bc9553fe060 |
+| `mimetypes/ox-type-design-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-48-color.svg` | 2a51efe1d9a809e8ddf5646343d34277ca60ff865cd5ba4d843ed35aa2d604d2 |
+| `mimetypes/ox-type-design-ai-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ai-20-color.svg` | fac6a7de2d29ea66ebc0e77a21d946a8c06cd1ccefd42e5a5d7f24e232e6d20a |
+| `mimetypes/ox-type-design-ai-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ai-32-color.svg` | 9d27111620e62b78fbe4a87d9a132be40b004d1dd1582b16e848549a6fe9f9e5 |
+| `mimetypes/ox-type-design-ai-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ai-48-color.svg` | 4bd2e2e57e8fb400248a547de68871cfd762487248d6d0fe257d8736ef9fd0e4 |
+| `mimetypes/ox-type-design-ai-plain-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ai-plain-32-color.svg` | 7f06629e3adbf5d8b11a1a17938863b53aec403ce66cbfc59d48c35bffdba1c7 |
+| `mimetypes/ox-type-design-ai-plain-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ai-plain-48-color.svg` | e6340e13bf49e036c2c4cadb681f6b8353fae0ee2cb9df60518f3b4b12b4e371 |
+| `mimetypes/ox-type-design-eps-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-eps-20-color.svg` | 9b9fc8f409bca55d5ae44f42559b38eb3012713d0de7913c16fb60faea1aa6a6 |
+| `mimetypes/ox-type-design-eps-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-eps-32-color.svg` | 84b985f1c46aef9618af240cd1616dcbd68327a7cbe804c8bcb47e30f598ba5b |
+| `mimetypes/ox-type-design-eps-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-eps-48-color.svg` | 83340dbb6c816636ed1a16463e5920f556712e7929fc5e901840a5326147e303 |
+| `mimetypes/ox-type-design-eps-plain-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-eps-plain-32-color.svg` | 9f3929dc2e85341050c5490f499dd835a69416d7a005881c840f857445e80dd0 |
+| `mimetypes/ox-type-design-eps-plain-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-eps-plain-48-color.svg` | 38fc4d8459aaaf70cffe329d38cf6793ebcccedfafca47fc21bc90c6c7948b90 |
+| `mimetypes/ox-type-design-indd-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-indd-20-color.svg` | 86842216eae16c739b594ba329ea0e8658ff00ec7178d2efe833a15049420ea5 |
+| `mimetypes/ox-type-design-indd-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-indd-32-color.svg` | d25bd5a366f34834fb42e3d4973e8d6abe6b143479f932fc1d7bc0d760b22066 |
+| `mimetypes/ox-type-design-indd-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-indd-48-color.svg` | 7689c445066ce857907d965cbc9571b085d751cdef8d89703eed9875b59dfa96 |
+| `mimetypes/ox-type-design-indd-plain-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-indd-plain-32-color.svg` | fe19df934c5582280ec20b4616abe5cd0fb76f869e43ab6b7fd1a357199fe908 |
+| `mimetypes/ox-type-design-indd-plain-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-indd-plain-48-color.svg` | d4343bf10fa3e68b046a6624d15d9a200c011ab7aadbfa5ffcec31cab240554f |
+| `mimetypes/ox-type-design-kra-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-kra-20-color.svg` | d7724fef87a13d36ac737e13050ff3fb776794b95c68e70f9529ac194a7b1ff4 |
+| `mimetypes/ox-type-design-kra-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-kra-32-color.svg` | 32d0326a10de8789ad4e5fe744a7806fc69eec7b6e2682843af3a3f9dc8ca943 |
+| `mimetypes/ox-type-design-kra-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-kra-48-color.svg` | d00253b929b253023e08d2267177274c24038b752c6b348d1a18b65b7062be78 |
+| `mimetypes/ox-type-design-kra-plain-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-kra-plain-32-color.svg` | 9ea7008e4572b0fa4f6efec6246f191746814c6afaaf3be1ec13261113f2dd82 |
+| `mimetypes/ox-type-design-kra-plain-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-kra-plain-48-color.svg` | c6bd61f27a3511a700a02ab6177bd12999d439d1fde2f2f5bf0a93a8e65f1754 |
+| `mimetypes/ox-type-design-ora-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ora-20-color.svg` | 7d384b5ba0f4d81a73cc3a526e951b47507721557b7506e84b3bbe407b95bfd3 |
+| `mimetypes/ox-type-design-ora-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ora-32-color.svg` | d860b11ab0e4a2a5adc56a0027c2d81958969ca200d2e84d30f935af50fec297 |
+| `mimetypes/ox-type-design-ora-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ora-48-color.svg` | cd71b7eeb6e7dd3a240d1b1932724b73b97078020287da1837372342bef52236 |
+| `mimetypes/ox-type-design-ora-plain-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ora-plain-32-color.svg` | a3e4ff73f7c10c59a875950ca3243aad60d5c6abcd448a759a91cf9affbc2a6b |
+| `mimetypes/ox-type-design-ora-plain-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-ora-plain-48-color.svg` | 9230450595ecf8281c0df47becc6205c343169ba2975b461d67443b3ef54cd68 |
+| `mimetypes/ox-type-design-psd-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-psd-20-color.svg` | 5bfb56abb44c0584293b0b8a06c292202b30a13cc14b52e16849cf4f31508231 |
+| `mimetypes/ox-type-design-psd-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-psd-32-color.svg` | 3f9481038d15e72629b436939583039bbb3e97121eb4bd91a28e021bc1acff79 |
+| `mimetypes/ox-type-design-psd-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-psd-48-color.svg` | 6e288d73f16cbc03e0717a67d9aaa7ddcc073aee0a73f054cb3ed92a93749aad |
+| `mimetypes/ox-type-design-psd-plain-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-psd-plain-32-color.svg` | e5db4f928d7a9e00edabe2d490aafea14f4cf8c833c365f6089e42656c66364c |
+| `mimetypes/ox-type-design-psd-plain-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-psd-plain-48-color.svg` | fefe4fa2c31eb5ac20755be3731d117ab10e5245927171bc686ad074fcfdffcc |
+| `mimetypes/ox-type-design-xcf-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-xcf-20-color.svg` | 161e8fb9ba1b271dadd400cd6c8df7bdc4b5a723166b02e6c4401bcec09628c4 |
+| `mimetypes/ox-type-design-xcf-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-xcf-32-color.svg` | 5cd85cd97b82de378b68bbda4aace364d086d27614b4ec59028bcffad5469cd4 |
+| `mimetypes/ox-type-design-xcf-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-xcf-48-color.svg` | e504dfa6a9c43ca642339103e2078637cf0a425a568293a9cebde7efb64acc1a |
+| `mimetypes/ox-type-design-xcf-plain-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-xcf-plain-32-color.svg` | bf3f7a2ba01be2b510dc91f346a85b259aaf2757da4cec22bb5b7a3249301c36 |
+| `mimetypes/ox-type-design-xcf-plain-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-design-xcf-plain-48-color.svg` | 25ffdb19ab8ab295ce4722a0ae46cdb496eabe568dc14b7ab52882b865603957 |
+| `mimetypes/ox-type-disc-image-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-20-color.svg` | 9fdda1d923031a2a1f3405c985b388e985b90804f6779633191d28055909e735 |
+| `mimetypes/ox-type-disc-image-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-32-color.svg` | cef68af428416b6c3819a73232b0707667e8ab38af52921dc0268ca29dd71831 |
+| `mimetypes/ox-type-disc-image-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-48-color.svg` | 9a7487bd192b3f347cb2514c3eb0babe33e4bd7afa74f2b0394065c370527358 |
+| `mimetypes/ox-type-disc-image-dmg-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-dmg-32-color.svg` | 474dcf83a8cd96aac0c3594deca0934ef36439a3a0372feb2144baa2406c4969 |
+| `mimetypes/ox-type-disc-image-dmg-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-dmg-48-color.svg` | 0858e80a67ca1ac7affdd3c5951e6d238420c1c03e13cc1ff0433a05ebfda157 |
+| `mimetypes/ox-type-disc-image-img-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-img-32-color.svg` | 209d61e06894a6f751ca6df02da3183198f1ef92455b7b62734645c9b895c88c |
+| `mimetypes/ox-type-disc-image-img-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-img-48-color.svg` | 32839cb8d810ddb6feb53a7831f63183849114175cc8cfeb6948684a0659b511 |
+| `mimetypes/ox-type-disc-image-iso-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-iso-32-color.svg` | 80e62b425999e4fc405bfd88fed3e9766f2ff8efcd06b76b48c5067d17e8e723 |
+| `mimetypes/ox-type-disc-image-iso-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-iso-48-color.svg` | a7cc97b22ff0e4b33580f3b7e984d172f2cfdd7bea94b095acf7899738848051 |
+| `mimetypes/ox-type-disc-image-qcow-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-qcow-48-color.svg` | 36207e33bbdd8ac51af59113fcf29ece1e8dd38ee1d57d99d6fa6ce020bdf3c5 |
+| `mimetypes/ox-type-disc-image-vdi-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-vdi-32-color.svg` | fbe9b34348752b5d7057959f366bb0781e4fdf1ab925b6f27f96261ce8606f9f |
+| `mimetypes/ox-type-disc-image-vdi-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-vdi-48-color.svg` | 0321c1dfcf4069ab642c31318cf0d2bd97055d9e2c89c224943497c40e90b920 |
+| `mimetypes/ox-type-disc-image-vhd-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-vhd-32-color.svg` | 435c6b1aa69912052da25ce41196eddfdcfdf13eeaf518906a11c68712c1c05c |
+| `mimetypes/ox-type-disc-image-vhd-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-vhd-48-color.svg` | e054ae7cc46ea0c37daf1b167d36677f5eacafd30718d412420ad21e05ad3a5e |
+| `mimetypes/ox-type-disc-image-vhdx-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-vhdx-48-color.svg` | 696155e3be07f343d99553b0e8d06d966d976c68e59bf983c6a808d61d5a669b |
+| `mimetypes/ox-type-disc-image-vmdk-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-disc-image-vmdk-48-color.svg` | 61776166221388681f1d41af42a125bd6005538c1b53f553ad94c176011f45fc |
+| `mimetypes/ox-type-ebook-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-ebook-20-color.svg` | 01eed1c8f13263db56ece0c53aac882aad00da4cf4827eb8857952ff21d6c3dc |
+| `mimetypes/ox-type-ebook-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-ebook-32-color.svg` | cde00d32b2afb46eee4cdf79f3a91e10ca08e6bef2e7780f9651aba05a8a8670 |
+| `mimetypes/ox-type-ebook-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-ebook-48-color.svg` | 13fc767060442ba65c8228dcfd55aee52d317090619f049f155ae291eeb46de1 |
+| `mimetypes/ox-type-font-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-font-20-color.svg` | 1c0938ec3d822389789f3da8e20ae7f39af0427338e4c197f4292e74c529fd6a |
+| `mimetypes/ox-type-font-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-font-32-color.svg` | e6477d7c71b311487f29e6f2aa07a8d85cb5e49a8d4e6e0dd4fee43c1f8fe8e9 |
+| `mimetypes/ox-type-font-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-font-48-color.svg` | 511163c179cd6b80ae574f0fb704eff5478dc96d28c17f3704289769e7ea1f6c |
+| `mimetypes/ox-type-mail-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-mail-20-color.svg` | c21e4c34c56e1bdedd818c1b6a63873381747d99b67d8d9a19ad25f494f604c4 |
+| `mimetypes/ox-type-mail-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-mail-32-color.svg` | 9def2885671d27225325d16a03d32a4fd8cc1f2b4dec0592af190e4bdfd5a0b8 |
+| `mimetypes/ox-type-mail-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-mail-48-color.svg` | 1221ad93a715473728f41aac31941b070f2150d5cb950f291e1c7cd4986a45b5 |
+| `mimetypes/ox-type-package-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-package-20-color.svg` | 94ead3b60d10d87f29eb2717337b81a4a7fe1e36341e3a8db17a872c03ffe153 |
+| `mimetypes/ox-type-package-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-package-32-color.svg` | 8391b9a751a2e80caa1cd11f417e332af2ce2911339a985201b506ab47d0ccd9 |
+| `mimetypes/ox-type-package-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-package-48-color.svg` | a2b82f971a756a39e6c33abb094555ce5337cd72ecd0a66aede13c892bd1bd3a |
+| `mimetypes/ox-type-pdf-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-pdf-20-color.svg` | df9fbab937f7a9bf834288ca5e84bbd306448857afd2e2f557651d0b91b014ab |
+| `mimetypes/ox-type-pdf-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-pdf-32-color.svg` | 6028978a005394a668a9b20fabd4841d2b8203ad2b939547ebb0d4635eb0626f |
+| `mimetypes/ox-type-pdf-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-pdf-48-color.svg` | 07687b0d8de2180a30d59620e95e19d475210daf502d2bc42bd993fccd8b6cee |
+| `mimetypes/ox-type-pdf-pdf-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-pdf-pdf-32-color.svg` | 43c770ca81ea352a7bceca833240e4feb0e7d61a8c50151aa054f77979b3953c |
+| `mimetypes/ox-type-pdf-pdf-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-pdf-pdf-48-color.svg` | 70376c937370a9a5604abe8392ff8be9aff1080f702b179fc62c6a474af507c3 |
+| `mimetypes/ox-type-presentation-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-presentation-20-color.svg` | d8c5ac9873c9b7bff8e77a9c0bb309329fff6f28b35999f983980e8d455e9e22 |
+| `mimetypes/ox-type-presentation-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-presentation-32-color.svg` | 8c266371aea8653f32047f6bd80fbc21b4f0a00a327f137c77e967163567c851 |
+| `mimetypes/ox-type-presentation-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-presentation-48-color.svg` | 57d879c1a53f5f6c1ef268af8ac6b6c0461e91529a1d24e2ad87a47e720f04cc |
+| `mimetypes/ox-type-presentation-odp-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-presentation-odp-32-color.svg` | f8e7ba936f1d5f6188367d12aed60c0848437f1bfb0912f71fb24fdc6518f948 |
+| `mimetypes/ox-type-presentation-odp-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-presentation-odp-48-color.svg` | d4f76ac5f88f578682872a9152d73a5b3c990e7edabeb51f04722624d9c48e4f |
+| `mimetypes/ox-type-presentation-ppt-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-presentation-ppt-32-color.svg` | 548239a23988a88923918264f6a0660513db54914e3e51e92e5132550e7179a5 |
+| `mimetypes/ox-type-presentation-ppt-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-presentation-ppt-48-color.svg` | 72e9f6e33714988cb832a010882b56728ef76f52088c5f75a4db72c5ce6d8c2e |
+| `mimetypes/ox-type-program-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-program-20-color.svg` | d00f941083c0ede41c801c108f56d5422934388fde0259a035f89e90f655714d |
+| `mimetypes/ox-type-program-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-program-32-color.svg` | 1abbee10ba5972c38af19b01812cfbaaa95e5897861f143f9d92d8e1d301e868 |
+| `mimetypes/ox-type-program-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-program-48-color.svg` | e489a34920fa71c1555ce83235836c49ac82cc2af94cdbf1c38ddc65988a8364 |
+| `mimetypes/ox-type-script-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-script-20-color.svg` | 0b4142de9cda8525333c0cbe4f726985a1d859cca730d6a2a52b2c323b590c3e |
+| `mimetypes/ox-type-script-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-script-32-color.svg` | 367ab00a82c9d56c2adbeb2eb29b494a1270f0e6b282dd436d6d5bee5bf40c50 |
+| `mimetypes/ox-type-script-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-script-48-color.svg` | 9f78bdf3c4e43218148145c68c59b7046b4359ed5b0f97bc3c9ad64cbdb41f77 |
+| `mimetypes/ox-type-shortcut-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-shortcut-20-color.svg` | 551a6e7ac8ea18012464d3ded65b6d161f4a357fbe2738723e88f36776c96770 |
+| `mimetypes/ox-type-shortcut-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-shortcut-32-color.svg` | bd50adf1a4fe00f433ef89306bad869f240c49d2b5323225fb713fd9cd8cb01f |
+| `mimetypes/ox-type-shortcut-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-shortcut-48-color.svg` | a6dacc068583dd3c41420a080f3c96bc5747c934815440fed197e6b4a8063dac |
+| `mimetypes/ox-type-spreadsheet-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-20-color.svg` | 03e5db44d764295127724dc849eb75febc46ff493374cec38f551f7c00b3938b |
+| `mimetypes/ox-type-spreadsheet-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-32-color.svg` | 7b44e80b0c3b95230b0cc742c48b0c493d46766f50d7430a2e47a760abb536fe |
+| `mimetypes/ox-type-spreadsheet-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-48-color.svg` | 73ccf396391e83abb4b1b1ab24c929aa0eb56bcf2769630c138a6dfd937cbf6d |
+| `mimetypes/ox-type-spreadsheet-csv-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-csv-32-color.svg` | 455ea024d85a3b57be564e3792bb25507001c7d2080cbf6fcc81f9a37fe8a7c4 |
+| `mimetypes/ox-type-spreadsheet-csv-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-csv-48-color.svg` | 6bb4a2fba6465bd731eab8d7e90b3bdffcbc63c768172ba8ce5875175536e9da |
+| `mimetypes/ox-type-spreadsheet-ods-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-ods-32-color.svg` | bf168d45caafb44fc1928f74695008b3d9fa5a0a879be6a274a456d19ec67d08 |
+| `mimetypes/ox-type-spreadsheet-ods-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-ods-48-color.svg` | cd0793f421be11c2aa8217d416ba86acb06bca3b0338a881984ef0834a22c16c |
+| `mimetypes/ox-type-spreadsheet-xls-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-xls-32-color.svg` | b2322a138a0683d7b8a6fa57a65047919122eae61e6d8bebc8e5ea7901216643 |
+| `mimetypes/ox-type-spreadsheet-xls-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-spreadsheet-xls-48-color.svg` | ce3da16d0e557acefdecb4d5383b1f1baefd02049a94c49109372f03fd2dcfa6 |
+| `mimetypes/ox-type-web-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-web-20-color.svg` | 80c830fd75dc4df6692a8d616e06b82f2f9d066273362b7cc5f0ae0d366de207 |
+| `mimetypes/ox-type-web-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-web-32-color.svg` | 04cc653e0df17d1e19cd2ed6afabab61e7c6110fa3941c656d6bb3322ecb21da |
+| `mimetypes/ox-type-web-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-web-48-color.svg` | 2cc667648021921d4f952cb5f572361ac87815eec1eae00d6cb5dfc70d1ade16 |
+| `mimetypes/ox-type-word-processing-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-20-color.svg` | 2b7a11b30c62f6313d5c7598c58fb677284bfc814424b598168d386e09579f5d |
+| `mimetypes/ox-type-word-processing-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-32-color.svg` | d6539682d0dc698dcca1ce1413e46e337d87caa72359cf6b6971668839136e95 |
+| `mimetypes/ox-type-word-processing-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-48-color.svg` | dc99cc5036fa4ad09cfd618b18246e5aa615f5c4f567cc5eb01b1cd3dcdbc285 |
+| `mimetypes/ox-type-word-processing-doc-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-doc-32-color.svg` | 601792b5ae855a592e0553b9535ba2e2185d97fe6dd0fdd36dc80ddd5c55578a |
+| `mimetypes/ox-type-word-processing-doc-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-doc-48-color.svg` | fb45210ad6dabadfc9ba0cba868d9e7e94e2e013c990e0bdbcddfdc2d8ba3a5a |
+| `mimetypes/ox-type-word-processing-odt-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-odt-32-color.svg` | 718809c74ad10db1e36549a9a0ca21e418e32f142604b96f99fc6a8dc68744b2 |
+| `mimetypes/ox-type-word-processing-odt-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-odt-48-color.svg` | 65d816dd22f60b7e3957854ce5f698862bf8f3ad1e641261b698d6da5e2dcb24 |
+| `mimetypes/ox-type-word-processing-rtf-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-rtf-32-color.svg` | 2bb5df2a6e2766a1a7244d38cba53256c731dfb0b12d3c975b7566bcd8a75be2 |
+| `mimetypes/ox-type-word-processing-rtf-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-rtf-48-color.svg` | cca1ab6c9f4408731c40f1f38d067b71a2e68edb2fbb8781505e3063b6c4c3ef |
 | `mimetypes/ox-code-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/code_20_color.svg` | 67ccde98fd9e13659526f6a1bc34b9da75aeec62f383c245982fec2485a2f354 |
 | `mimetypes/ox-code-24-color.svg` | Fluent UI System Icons 1.1.343 | `icons/code_24_color.svg` | b3b2f8ab097efd98de249f1a3878fb71d4b76b5fc8005823c62733d8ac80c7e1 |
 | `mimetypes/ox-document-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/document_20_color.svg` | 0cb9dc43eb3d8035cfae7cc231846a1d534fbe3b205218514551b3e307339bb7 |
@@ -191,9 +389,6 @@ it.
 | `mimetypes/ox-image-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/image_20_color.svg` | 90f913d66f42c521156d20605239ef17eb928917745eff1543fcc5086a06189f |
 | `mimetypes/ox-image-32-color.svg` | Fluent UI System Icons 1.1.343 | `icons/image_32_color.svg` | 0f90593b22e8abfe427f7f60a797c9dfc038fa272898238b2fef0b85bd944988 |
 | `mimetypes/ox-image-48-color.svg` | Fluent UI System Icons 1.1.343 | `icons/image_48_color.svg` | 094d17f2c293ab9fdc104f57d258c4500366659012c1fa977dfb69be9779ef0e |
-| `mimetypes/ox-table-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/table_20_color.svg` | 4ac5d73babe5565e7c684244e7cc808fdc2754ef5730e761df505a543b09eb67 |
-| `mimetypes/ox-table-32-color.svg` | Fluent UI System Icons 1.1.343 | `icons/table_32_color.svg` | 951b7fd400e8c77dba19bfecd9f0bc186db5c93f6ec9ef207daba3eb7b54bca4 |
-| `mimetypes/ox-table-48-color.svg` | Fluent UI System Icons 1.1.343 | `icons/table_48_color.svg` | 88d5dc3d99d6ed460da082af03f8681b1267b615d36d63635babb1b36f48db21 |
 | `mimetypes/ox-video-20-color.svg` | Fluent UI System Icons 1.1.343 | `icons/video_20_color.svg` | 35229cc6d92621f9d26137be6af04e88430ac1207f1f18ea6361f7374a8ab630 |
 | `mimetypes/ox-video-32-color.svg` | Fluent UI System Icons 1.1.343 | `icons/video_32_color.svg` | 912cc61ef867de0a02b09a1342e55249db7d29b3287af0700619b3917bcd9873 |
 | `mimetypes/ox-video-48-color.svg` | Fluent UI System Icons 1.1.343 | `icons/video_48_color.svg` | bb04990432790ab4281e5e423ddf2f69df3b7a752a50459fc1291e5664e81f90 |

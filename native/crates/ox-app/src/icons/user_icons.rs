@@ -113,7 +113,7 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
     let role = match art {
         Art::Folder => IconRole::Folder,
         Art::StandardFolder(folder) => known_folder_role(folder).unwrap_or(IconRole::Folder),
-        Art::ZipFolder | Art::File(FileType::Archive) => IconRole::ZipFolder,
+        Art::ZipFolder | Art::File(FileType::Archive(_)) => IconRole::ZipFolder,
         Art::File(file_type) => file_role(file_type),
         // Every fixed drive, Local Disk too, is the plain drive: no Windows
         // logo on a disk that is not Windows'.
@@ -138,19 +138,42 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
 }
 
 /// The role of a file of `file_type`: its own for text, pictures, audio,
-/// video, programs, scripts and shortcuts; the blank page Windows shows
-/// for a file no installed app claims for every other kind.
+/// video, programs, scripts and shortcuts, and the program's for an
+/// installer package, as an `.msi` file had before packages had a picture
+/// of their own. Every other type, the ones given pictures of their own in
+/// 2026-12 included (PDFs, spreadsheets, word-processing documents,
+/// presentations, web pages, fonts, disc images and the rest), takes the
+/// blank page Windows shows for a file no installed app claims, as they
+/// all had before: whoever draws with Windows' icon files sees no app art
+/// mixed in among them (LOOK-030).
 const fn file_role(file_type: FileType) -> IconRole {
     match file_type {
         FileType::Text => IconRole::TextFile,
         FileType::Image => IconRole::ImageFile,
         FileType::Audio => IconRole::AudioFile,
         FileType::Video => IconRole::VideoFile,
-        FileType::Executable => IconRole::Executable,
+        FileType::Executable | FileType::Package => IconRole::Executable,
         FileType::Script => IconRole::Script,
         FileType::Shortcut => IconRole::Shortcut,
-        FileType::Archive => IconRole::ZipFolder,
-        FileType::Document | FileType::Pdf | FileType::Spreadsheet | FileType::Code => IconRole::GenericFile,
+        FileType::Archive(_) => IconRole::ZipFolder,
+        FileType::Document
+        | FileType::Pdf
+        | FileType::Spreadsheet(_)
+        | FileType::Code
+        | FileType::WordProcessing(_)
+        | FileType::Presentation(_)
+        | FileType::Web
+        | FileType::Font
+        | FileType::DiscImage(_)
+        | FileType::Config
+        | FileType::Ebook
+        | FileType::Calendar
+        | FileType::Contact
+        | FileType::Mail
+        | FileType::Certificate
+        | FileType::Database
+        | FileType::Model3D
+        | FileType::Design(_) => IconRole::GenericFile,
     }
 }
 

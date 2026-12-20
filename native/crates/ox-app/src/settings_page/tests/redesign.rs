@@ -374,6 +374,31 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Dolphin's double-click on empty space, nothing in Pure Windows
         // mode, as in Windows.
         "Double-click on empty space",
+        // File icons for the file types with a picture of their own
+        // (owner, 2026-12-20).
+        "Word-processing document icon",
+        "Presentation icon",
+        "PDF icon",
+        "Script icon",
+        "Web page icon",
+        "Program icon",
+        "Installer package icon",
+        "Archive icon",
+        "Disc image icon",
+        "Font icon",
+        "E-book icon",
+        "E-mail icon",
+        "Calendar icon",
+        "Contact icon",
+        "Certificate and key icon",
+        "Database icon",
+        "3D model icon",
+        "Settings file icon",
+        "Shortcut icon",
+        "Design file icon",
+        // Format names on file-type pictures, off in Pure Windows mode
+        // (LOOK-015).
+        "Show format names on file icons",
     ];
     for title in added_since {
         settings.row(title);

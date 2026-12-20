@@ -580,11 +580,32 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "ZIP archive icon",
             "Document icon",
             "Text file icon",
+            "Word-processing document icon",
             "Spreadsheet icon",
+            "Presentation icon",
+            "PDF icon",
             "Picture icon",
+            "Design file icon",
             "Video icon",
             "Music icon",
             "Code icon",
+            "Script icon",
+            "Web page icon",
+            "Program icon",
+            "Installer package icon",
+            "Archive icon",
+            "Disc image icon",
+            "Font icon",
+            "E-book icon",
+            "E-mail icon",
+            "Calendar icon",
+            "Contact icon",
+            "Certificate and key icon",
+            "Database icon",
+            "3D model icon",
+            "Settings file icon",
+            "Shortcut icon",
+            "Show format names on file icons",
             "File name endings",
             "Icons from Windows icon files",
             "Windows icon files",
@@ -881,6 +902,70 @@ fn the_f6_like_windows_switch_is_off_and_saves_the_choice() {
     wait_until("the choice to be saved off", || {
         !settings.saved_preferences().f6_like_windows
     });
+}
+
+/// "Show format names on file icons" sits among the File icons' rows, is
+/// on by default and saves the choice, which the file-type pictures then
+/// follow at once: off, a PDF shows its page without "PDF", in the PDF
+/// row's icon and in its Change… chooser too.
+///
+/// parity: LOOK-015
+#[gtk::test]
+fn the_format_names_switch_is_on_and_saves_the_choice() {
+    use crate::icons::{Art, ArtImage, FileType, Icon};
+
+    let settings = SettingsTest::open();
+    let switch = switch_of(&settings.row("Show format names on file icons"));
+    assert!(switch.is_active(), "on by default");
+    assert_eq!(FileType::Pdf.icon(48), Icon::TypePdfPdfColor48);
+    let pdf_row = settings.row("PDF icon");
+    // The row's own icon, and the PDF tile of its chooser, whose popover
+    // is the Change… button's child.
+    let pdf_pictures = || {
+        descendants::<ArtImage>(&pdf_row)
+            .into_iter()
+            .filter(|image| image.art() == Some(Art::File(FileType::Pdf)))
+            .map(|image| image.picture().icon_name().map(String::from).unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    let chooser = descendants::<gtk::MenuButton>(&pdf_row)
+        .into_iter()
+        .next()
+        .expect("the PDF row has Change…");
+    assert!(pdf_pictures()
+        .iter()
+        .all(|name| name == "ox-type-pdf-pdf-32-color"));
+
+    switch.set_active(false);
+    wait_until("the choice to be saved off", || {
+        !settings.saved_preferences().format_names_on_icons
+    });
+    wait_until("the pictures to follow", || {
+        FileType::Pdf.icon(48) == Icon::TypePdfColor48
+    });
+    chooser.popup();
+    wait_until(
+        "the row and its chooser to show the PDF page without its name",
+        || {
+            let names = pdf_pictures();
+            names.len() == 2 && names.iter().all(|name| name == "ox-type-pdf-32-color")
+        },
+    );
+    chooser.popdown();
+
+    switch.set_active(true);
+    wait_until("the choice to be saved on", || {
+        settings.saved_preferences().format_names_on_icons
+    });
+    wait_until("the names to come back", || {
+        FileType::Pdf.icon(48) == Icon::TypePdfPdfColor48
+    });
+    chooser.popup();
+    wait_until("the row and its chooser to name the PDF again", || {
+        let names = pdf_pictures();
+        names.len() == 2 && names.iter().all(|name| name == "ox-type-pdf-pdf-32-color")
+    });
+    chooser.popdown();
 }
 
 /// The Compact view switch is off by default and saves the choice

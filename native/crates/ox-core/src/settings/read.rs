@@ -16,6 +16,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use super::choices::ContextMenu;
+use super::file_icons::split_old_file_icon_kinds;
 use super::labels::bookmark_fallback_label;
 use super::model::{Bookmark, RecentEntry, SettingsData, MAX_BOOKMARKS, MAX_HIDDEN, MAX_ORDER, MAX_RECENT};
 use super::preferences::{Preferences, PreferencesUpdate};
@@ -115,6 +116,7 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         forget_the_old_default_menu(preferences, &mut update);
         forget_the_old_default_item_counts(preferences, &mut update);
         forget_the_old_default_network_icons(preferences, &mut update);
+        split_the_old_file_icon_kinds(preferences, &mut update);
         settings.preferences.apply(&update);
         keep_shared_previews_off(preferences, &mut settings.preferences);
     }
@@ -161,6 +163,19 @@ fn forget_the_old_default_network_icons(values: &Value, update: &mut Preferences
     };
     if !chosen && *options != icons_alone {
         options.remote_previews = true;
+    }
+}
+
+/// File icons chosen before PDFs, scripts, web pages and the other kinds
+/// of file each became a kind of their own (LOOK-029) keep showing on
+/// them: the icon of the kind each belonged to is copied to it, once.
+/// A file written since carries `fileIconKindsSplit`, so an icon reset
+/// there stays reset; a backup from before the split is read the same way
+/// when imported.
+fn split_the_old_file_icon_kinds(values: &Value, update: &mut PreferencesUpdate) {
+    let split = values.get("fileIconKindsSplit").and_then(Value::as_bool) == Some(true);
+    if let (false, Some(icons)) = (split, update.file_icons.as_mut()) {
+        split_old_file_icon_kinds(icons);
     }
 }
 

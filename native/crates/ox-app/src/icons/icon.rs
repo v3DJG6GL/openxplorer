@@ -3,13 +3,19 @@
 //!
 //! Replaces the `paths` table and the art functions of `v2.0.0:desktop/ui/app.js`
 //! (`icon()`, `folderIcon`, `fileIcon`), which drew their own SVG, with the
-//! Fluent icons the product owner approved. They are vendored unmodified in
+//! Fluent icons the product owner approved, vendored unmodified, the
+//! project's own drawings in their style, and the file-type pictures built
+//! from Fluent's colour page and glyphs, in
 //! `resources/icons/hicolor/scalable/<context>/`; `resources/icons/SOURCES.md`
 //! records where each comes from.
 
 use ox_core::places::KnownFolder;
 
-/// An icon bundled with the app, named after its upstream Fluent file.
+/// An icon bundled with the app, named after its upstream Fluent file, or
+/// for the file-type pictures, `Type<Kind>[<Format>]` after their files
+/// `ox-type-<kind>[-<format>]`, `<kind>` being the key Settings > File
+/// icons saves for the type (so [`Icon::TypeScriptColor20`] is the script
+/// picture, not a `TypeScript` file's).
 ///
 /// Monochrome glyphs (Fluent's regular and filled styles) are symbolic
 /// icons: GTK paints them in the CSS `color` of their image, so they follow
@@ -173,9 +179,9 @@ pub(crate) enum Icon {
     /// `cloud_20_regular`: Google Drive and `OneDrive` (DEV-013), as Windows
     /// 11 draws `OneDrive` in the navigation pane.
     Cloud,
-    /// `code_20_color`: code, HTML and JSON files at small sizes.
+    /// `code_20_color`: code and JSON files at small sizes.
     CodeColor20,
-    /// `code_24_color`: code, HTML and JSON files at larger sizes, the
+    /// `code_24_color`: code and JSON files at larger sizes, the
     /// largest design of this picture.
     CodeColor24,
     /// `content_view_20_regular`: View > Content.
@@ -218,8 +224,8 @@ pub(crate) enum Icon {
     Document,
     /// `document_add_20_regular`: the panel of a file being created.
     DocumentAdd,
-    /// `document_20_color`: documents, PDFs, slides and unknown files at
-    /// small sizes, and Send to ▸ Documents.
+    /// `document_20_color`: files of no other type at small sizes, and
+    /// Send to ▸ Documents.
     DocumentColor20,
     /// `document_32_color`: the same at medium sizes.
     DocumentColor32,
@@ -236,6 +242,495 @@ pub(crate) enum Icon {
     DocumentTextColor32,
     /// `document_text_48_color`: the same at large sizes.
     DocumentTextColor48,
+    /// The colour icon of PDFs without their format name: at small sizes, and at every size with
+    /// format names off at small sizes: Fluent's colour page in the type's colours with text lines,
+    /// written by `native/tools/build_file_type_icons.py`. Their family's picture, which Settings >
+    /// File icons offers for the kind and every format of the family shows where its name is not
+    /// drawn.
+    TypePdfColor20,
+    /// The same at medium sizes.
+    TypePdfColor32,
+    /// The same at large sizes.
+    TypePdfColor48,
+    /// The colour icon of PDFs at medium sizes: Fluent's colour page in the type's colours with
+    /// text lines and the label "PDF", written by `native/tools/build_file_type_icons.py`. At small
+    /// sizes, where the label is not drawn, and with format names off, they show their family's
+    /// picture, [`Icon::TypePdfColor20`].
+    TypePdfPdfColor32,
+    /// The same at large sizes.
+    TypePdfPdfColor48,
+    /// The colour icon of word-processing documents without a picture of their own (`.pages`,
+    /// `.abw`, `.wpd`) at small sizes: Fluent's colour page in the type's colours with a paragraph
+    /// mark, written by `native/tools/build_file_type_icons.py`. Their family's picture, which
+    /// Settings > File icons offers for the kind and every format of the family shows where its
+    /// name is not drawn.
+    TypeWordProcessingColor20,
+    /// The same at medium sizes.
+    TypeWordProcessingColor32,
+    /// The same at large sizes.
+    TypeWordProcessingColor48,
+    /// The colour icon of Word's documents at medium sizes: Fluent's colour page in the type's
+    /// colours with a paragraph mark and the label "DOC", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture,
+    /// [`Icon::TypeWordProcessingColor20`].
+    TypeWordProcessingDocColor32,
+    /// The same at large sizes.
+    TypeWordProcessingDocColor48,
+    /// The colour icon of `OpenDocument` text at medium sizes: Fluent's colour page in the type's
+    /// colours with a paragraph mark and the label "ODT", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture,
+    /// [`Icon::TypeWordProcessingColor20`].
+    TypeWordProcessingOdtColor32,
+    /// The same at large sizes.
+    TypeWordProcessingOdtColor48,
+    /// The colour icon of Rich Text Format documents at medium sizes: Fluent's colour page in the
+    /// type's colours with a paragraph mark and the label "RTF", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture,
+    /// [`Icon::TypeWordProcessingColor20`].
+    TypeWordProcessingRtfColor32,
+    /// The same at large sizes.
+    TypeWordProcessingRtfColor48,
+    /// The colour icon of spreadsheets without a picture of their own (`.numbers`, `.tsv`) at small
+    /// sizes: Fluent's colour page in the type's colours with a table, written by
+    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
+    /// offers for the kind and every format of the family shows where its name is not drawn.
+    TypeSpreadsheetColor20,
+    /// The same at medium sizes.
+    TypeSpreadsheetColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetColor48,
+    /// The colour icon of Excel's spreadsheets at medium sizes: Fluent's colour page in the type's
+    /// colours with a table and the label "XLS", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeSpreadsheetColor20`].
+    TypeSpreadsheetXlsColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetXlsColor48,
+    /// The colour icon of `OpenDocument` spreadsheets at medium sizes: Fluent's colour page in the
+    /// type's colours with a table and the label "ODS", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeSpreadsheetColor20`].
+    TypeSpreadsheetOdsColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetOdsColor48,
+    /// The colour icon of comma-separated values at medium sizes: Fluent's colour page in the
+    /// type's colours with a table and the label "CSV", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeSpreadsheetColor20`].
+    TypeSpreadsheetCsvColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetCsvColor48,
+    /// The colour icon of presentations without a picture of their own (Keynote) at small sizes:
+    /// Fluent's colour page in the type's colours with a bar chart, written by
+    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
+    /// offers for the kind and every format of the family shows where its name is not drawn.
+    TypePresentationColor20,
+    /// The same at medium sizes.
+    TypePresentationColor32,
+    /// The same at large sizes.
+    TypePresentationColor48,
+    /// The colour icon of `PowerPoint`'s presentations at medium sizes: Fluent's colour page in the
+    /// type's colours with a bar chart and the label "PPT", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypePresentationColor20`].
+    TypePresentationPptColor32,
+    /// The same at large sizes.
+    TypePresentationPptColor48,
+    /// The colour icon of `OpenDocument` presentations at medium sizes: Fluent's colour page in the
+    /// type's colours with a bar chart and the label "ODP", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypePresentationColor20`].
+    TypePresentationOdpColor32,
+    /// The same at large sizes.
+    TypePresentationOdpColor48,
+    /// The colour icon of design files as a family at small sizes: Fluent's colour page in the
+    /// type's colours with a drawn shape, written by `native/tools/build_file_type_icons.py`. The
+    /// picture Settings > File icons offers for the kind.
+    TypeDesignColor20,
+    /// The same at medium sizes.
+    TypeDesignColor32,
+    /// The same at large sizes.
+    TypeDesignColor48,
+    /// The colour icon of Photoshop documents at small sizes: Fluent's colour page in the type's
+    /// colours with a picture (and the label "PSD" at medium and large sizes), written by
+    /// `native/tools/build_file_type_icons.py`.
+    TypeDesignPsdColor20,
+    /// The same at medium sizes.
+    TypeDesignPsdColor32,
+    /// The same at large sizes.
+    TypeDesignPsdColor48,
+    /// The colour icon of Photoshop documents at medium sizes with Settings' "Show format names on
+    /// file icons" off: [`Icon::TypeDesignPsdColor32`] without its label, written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
+    /// [`Icon::TypeDesignPsdColor20`] serves, which has none.
+    TypeDesignPsdPlainColor32,
+    /// The same at large sizes.
+    TypeDesignPsdPlainColor48,
+    /// The colour icon of Illustrator drawings at small sizes: Fluent's colour page in the type's
+    /// colours with a pen (and the label "AI" at medium and large sizes), written by
+    /// `native/tools/build_file_type_icons.py`.
+    TypeDesignAiColor20,
+    /// The same at medium sizes.
+    TypeDesignAiColor32,
+    /// The same at large sizes.
+    TypeDesignAiColor48,
+    /// The colour icon of Illustrator drawings at medium sizes with Settings' "Show format names on
+    /// file icons" off: [`Icon::TypeDesignAiColor32`] without its label, written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
+    /// [`Icon::TypeDesignAiColor20`] serves, which has none.
+    TypeDesignAiPlainColor32,
+    /// The same at large sizes.
+    TypeDesignAiPlainColor48,
+    /// The colour icon of Encapsulated `PostScript` files at small sizes: Fluent's colour page in
+    /// the type's colours with shapes (and the label "EPS" at medium and large sizes), written by
+    /// `native/tools/build_file_type_icons.py`.
+    TypeDesignEpsColor20,
+    /// The same at medium sizes.
+    TypeDesignEpsColor32,
+    /// The same at large sizes.
+    TypeDesignEpsColor48,
+    /// The colour icon of Encapsulated `PostScript` files at medium sizes with Settings' "Show
+    /// format names on file icons" off: [`Icon::TypeDesignEpsColor32`] without its label, written
+    /// by `native/tools/build_file_type_icons.py`. At small sizes the format's own
+    /// [`Icon::TypeDesignEpsColor20`] serves, which has none.
+    TypeDesignEpsPlainColor32,
+    /// The same at large sizes.
+    TypeDesignEpsPlainColor48,
+    /// The colour icon of `InDesign` layouts at small sizes: Fluent's colour page in the type's
+    /// colours with two text columns (and the label "INDD" at medium and large sizes), written by
+    /// `native/tools/build_file_type_icons.py`.
+    TypeDesignInddColor20,
+    /// The same at medium sizes.
+    TypeDesignInddColor32,
+    /// The same at large sizes.
+    TypeDesignInddColor48,
+    /// The colour icon of `InDesign` layouts at medium sizes with Settings' "Show format names on
+    /// file icons" off: [`Icon::TypeDesignInddColor32`] without its label, written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
+    /// [`Icon::TypeDesignInddColor20`] serves, which has none.
+    TypeDesignInddPlainColor32,
+    /// The same at large sizes.
+    TypeDesignInddPlainColor48,
+    /// The colour icon of GIMP images at small sizes: Fluent's colour page in the type's colours
+    /// with a paint brush (and the label "XCF" at medium and large sizes), written by
+    /// `native/tools/build_file_type_icons.py`.
+    TypeDesignXcfColor20,
+    /// The same at medium sizes.
+    TypeDesignXcfColor32,
+    /// The same at large sizes.
+    TypeDesignXcfColor48,
+    /// The colour icon of GIMP images at medium sizes with Settings' "Show format names on file
+    /// icons" off: [`Icon::TypeDesignXcfColor32`] without its label, written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
+    /// [`Icon::TypeDesignXcfColor20`] serves, which has none.
+    TypeDesignXcfPlainColor32,
+    /// The same at large sizes.
+    TypeDesignXcfPlainColor48,
+    /// The colour icon of Krita images at small sizes: Fluent's colour page in the type's colours
+    /// with a palette (and the label "KRA" at medium and large sizes), written by
+    /// `native/tools/build_file_type_icons.py`.
+    TypeDesignKraColor20,
+    /// The same at medium sizes.
+    TypeDesignKraColor32,
+    /// The same at large sizes.
+    TypeDesignKraColor48,
+    /// The colour icon of Krita images at medium sizes with Settings' "Show format names on file
+    /// icons" off: [`Icon::TypeDesignKraColor32`] without its label, written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
+    /// [`Icon::TypeDesignKraColor20`] serves, which has none.
+    TypeDesignKraPlainColor32,
+    /// The same at large sizes.
+    TypeDesignKraPlainColor48,
+    /// The colour icon of `OpenRaster` images at small sizes: Fluent's colour page in the type's
+    /// colours with layers (and the label "ORA" at medium and large sizes), written by
+    /// `native/tools/build_file_type_icons.py`.
+    TypeDesignOraColor20,
+    /// The same at medium sizes.
+    TypeDesignOraColor32,
+    /// The same at large sizes.
+    TypeDesignOraColor48,
+    /// The colour icon of `OpenRaster` images at medium sizes with Settings' "Show format names on
+    /// file icons" off: [`Icon::TypeDesignOraColor32`] without its label, written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes the format's own
+    /// [`Icon::TypeDesignOraColor20`] serves, which has none.
+    TypeDesignOraPlainColor32,
+    /// The same at large sizes.
+    TypeDesignOraPlainColor48,
+    /// The colour icon of archives without a picture of their own (`.Z`, `.taz`) at small sizes:
+    /// Fluent's colour page in the type's colours with a zipper, written by
+    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
+    /// offers for the kind and every format of the family shows where its name is not drawn.
+    TypeArchiveColor20,
+    /// The same at medium sizes.
+    TypeArchiveColor32,
+    /// The same at large sizes.
+    TypeArchiveColor48,
+    /// The colour icon of 7z archives at medium sizes: Fluent's colour page in the type's colours
+    /// with a zipper and the label "7Z", written by `native/tools/build_file_type_icons.py`. At
+    /// small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchive7zColor32,
+    /// The same at large sizes.
+    TypeArchive7zColor48,
+    /// The colour icon of RAR archives at medium sizes: Fluent's colour page in the type's colours
+    /// with a zipper and the label "RAR", written by `native/tools/build_file_type_icons.py`. At
+    /// small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveRarColor32,
+    /// The same at large sizes.
+    TypeArchiveRarColor48,
+    /// The colour icon of TAR archives at medium sizes: Fluent's colour page in the type's colours
+    /// with a zipper and the label "TAR", written by `native/tools/build_file_type_icons.py`. At
+    /// small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveTarColor32,
+    /// The same at large sizes.
+    TypeArchiveTarColor48,
+    /// The colour icon of gzip files, `.tar.gz` ones too at medium sizes: Fluent's colour page in
+    /// the type's colours with a zipper and the label "GZ", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveGzColor32,
+    /// The same at large sizes.
+    TypeArchiveGzColor48,
+    /// The colour icon of `.tgz` archives at medium sizes: Fluent's colour page in the type's
+    /// colours with a zipper and the label "TGZ", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveTgzColor32,
+    /// The same at large sizes.
+    TypeArchiveTgzColor48,
+    /// The colour icon of bzip2 files, `.tar.bz2` ones too at medium sizes: Fluent's colour page in
+    /// the type's colours with a zipper and the label "BZ2", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveBz2Color32,
+    /// The same at large sizes.
+    TypeArchiveBz2Color48,
+    /// The colour icon of `.tbz2` archives at medium sizes: Fluent's colour page in the type's
+    /// colours with a zipper and the label "TBZ2", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveTbz2Color32,
+    /// The same at large sizes.
+    TypeArchiveTbz2Color48,
+    /// The colour icon of xz files, `.tar.xz` ones too at medium sizes: Fluent's colour page in the
+    /// type's colours with a zipper and the label "XZ", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveXzColor32,
+    /// The same at large sizes.
+    TypeArchiveXzColor48,
+    /// The colour icon of `.txz` archives at medium sizes: Fluent's colour page in the type's
+    /// colours with a zipper and the label "TXZ", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveTxzColor32,
+    /// The same at large sizes.
+    TypeArchiveTxzColor48,
+    /// The colour icon of Zstandard files, `.tar.zst` ones too at medium sizes: Fluent's colour
+    /// page in the type's colours with a zipper and the label "ZST", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveZstColor32,
+    /// The same at large sizes.
+    TypeArchiveZstColor48,
+    /// The colour icon of `.tzst` archives at medium sizes: Fluent's colour page in the type's
+    /// colours with a zipper and the label "TZST", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveTzstColor32,
+    /// The same at large sizes.
+    TypeArchiveTzstColor48,
+    /// The colour icon of lzip files at medium sizes: Fluent's colour page in the type's colours
+    /// with a zipper and the label "LZ", written by `native/tools/build_file_type_icons.py`. At
+    /// small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveLzColor32,
+    /// The same at large sizes.
+    TypeArchiveLzColor48,
+    /// The colour icon of LZ4 files at medium sizes: Fluent's colour page in the type's colours
+    /// with a zipper and the label "LZ4", written by `native/tools/build_file_type_icons.py`. At
+    /// small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveLz4Color32,
+    /// The same at large sizes.
+    TypeArchiveLz4Color48,
+    /// The colour icon of Cabinet files at medium sizes: Fluent's colour page in the type's colours
+    /// with a zipper and the label "CAB", written by `native/tools/build_file_type_icons.py`. At
+    /// small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveCabColor32,
+    /// The same at large sizes.
+    TypeArchiveCabColor48,
+    /// The colour icon of LZMA files at large sizes: Fluent's colour page in the type's colours
+    /// with a zipper and the label "LZMA", written by `native/tools/build_file_type_icons.py`. At
+    /// small and medium sizes, where the label is not drawn, and with format names off, they show
+    /// their family's picture, [`Icon::TypeArchiveColor20`].
+    TypeArchiveLzmaColor48,
+    /// The colour icon of disc and disk images without a picture of their own (`.qcow2`) at small
+    /// sizes: Fluent's colour page in the type's colours with a disc, written by
+    /// `native/tools/build_file_type_icons.py`. Their family's picture, which Settings > File icons
+    /// offers for the kind and every format of the family shows where its name is not drawn.
+    TypeDiscImageColor20,
+    /// The same at medium sizes.
+    TypeDiscImageColor32,
+    /// The same at large sizes.
+    TypeDiscImageColor48,
+    /// The colour icon of ISO disc images at medium sizes: Fluent's colour page in the type's
+    /// colours with a disc and the label "ISO", written by `native/tools/build_file_type_icons.py`.
+    /// At small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageIsoColor32,
+    /// The same at large sizes.
+    TypeDiscImageIsoColor48,
+    /// The colour icon of raw disk images at medium sizes: Fluent's colour page in the type's
+    /// colours with a disc and the label "IMG", written by `native/tools/build_file_type_icons.py`.
+    /// At small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageImgColor32,
+    /// The same at large sizes.
+    TypeDiscImageImgColor48,
+    /// The colour icon of virtual hard disks at medium sizes: Fluent's colour page in the type's
+    /// colours with a disc and the label "VHD", written by `native/tools/build_file_type_icons.py`.
+    /// At small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageVhdColor32,
+    /// The same at large sizes.
+    TypeDiscImageVhdColor48,
+    /// The colour icon of `VirtualBox` disk images at medium sizes: Fluent's colour page in the
+    /// type's colours with a disc and the label "VDI", written by
+    /// `native/tools/build_file_type_icons.py`. At small sizes, where the label is not drawn, and
+    /// with format names off, they show their family's picture, [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageVdiColor32,
+    /// The same at large sizes.
+    TypeDiscImageVdiColor48,
+    /// The colour icon of Apple disk images at medium sizes: Fluent's colour page in the type's
+    /// colours with a disc and the label "DMG", written by `native/tools/build_file_type_icons.py`.
+    /// At small sizes, where the label is not drawn, and with format names off, they show their
+    /// family's picture, [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageDmgColor32,
+    /// The same at large sizes.
+    TypeDiscImageDmgColor48,
+    /// The colour icon of Hyper-V virtual hard disks (VHDX) at large sizes: Fluent's colour page in
+    /// the type's colours with a disc and the label "VHDX", written by
+    /// `native/tools/build_file_type_icons.py`. At small and medium sizes, where the label is not
+    /// drawn, and with format names off, they show their family's picture,
+    /// [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageVhdxColor48,
+    /// The colour icon of `VMware` virtual disks at large sizes: Fluent's colour page in the type's
+    /// colours with a disc and the label "VMDK", written by
+    /// `native/tools/build_file_type_icons.py`. At small and medium sizes, where the label is not
+    /// drawn, and with format names off, they show their family's picture,
+    /// [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageVmdkColor48,
+    /// The colour icon of QEMU disk images (`.qcow`) at large sizes: Fluent's colour page in the
+    /// type's colours with a disc and the label "QCOW", written by
+    /// `native/tools/build_file_type_icons.py`. At small and medium sizes, where the label is not
+    /// drawn, and with format names off, they show their family's picture,
+    /// [`Icon::TypeDiscImageColor20`].
+    TypeDiscImageQcowColor48,
+    /// The colour icon of fonts at small sizes: Fluent's colour page in the type's colours with
+    /// "Aa", written by `native/tools/build_file_type_icons.py`.
+    TypeFontColor20,
+    /// The same at medium sizes.
+    TypeFontColor32,
+    /// The same at large sizes.
+    TypeFontColor48,
+    /// The colour icon of settings and system files at small sizes: Fluent's colour page in the
+    /// type's colours with a gear, written by `native/tools/build_file_type_icons.py`.
+    TypeConfigColor20,
+    /// The same at medium sizes.
+    TypeConfigColor32,
+    /// The same at large sizes.
+    TypeConfigColor48,
+    /// The colour icon of certificates and keys at small sizes: Fluent's colour page in the type's
+    /// colours with a certificate, written by `native/tools/build_file_type_icons.py`.
+    TypeCertificateColor20,
+    /// The same at medium sizes.
+    TypeCertificateColor32,
+    /// The same at large sizes.
+    TypeCertificateColor48,
+    /// The colour icon of shortcuts at small sizes: Fluent's colour page in the type's colours with
+    /// a link, written by `native/tools/build_file_type_icons.py`.
+    TypeShortcutColor20,
+    /// The same at medium sizes.
+    TypeShortcutColor32,
+    /// The same at large sizes.
+    TypeShortcutColor48,
+    /// The colour icon of programs at small sizes: Fluent's colour page in the type's colours with
+    /// an application window, written by `native/tools/build_file_type_icons.py`.
+    TypeProgramColor20,
+    /// The same at medium sizes.
+    TypeProgramColor32,
+    /// The same at large sizes.
+    TypeProgramColor48,
+    /// The colour icon of scripts at small sizes: Fluent's colour page in the type's colours with a
+    /// console window, written by `native/tools/build_file_type_icons.py`.
+    TypeScriptColor20,
+    /// The same at medium sizes.
+    TypeScriptColor32,
+    /// The same at large sizes.
+    TypeScriptColor48,
+    /// The colour icon of web pages and Internet shortcuts at small sizes: Fluent's colour page in
+    /// the type's colours with a globe, written by `native/tools/build_file_type_icons.py`.
+    TypeWebColor20,
+    /// The same at medium sizes.
+    TypeWebColor32,
+    /// The same at large sizes.
+    TypeWebColor48,
+    /// The colour icon of installer packages at small sizes: Fluent's colour page in the type's
+    /// colours with a box, written by `native/tools/build_file_type_icons.py`.
+    TypePackageColor20,
+    /// The same at medium sizes.
+    TypePackageColor32,
+    /// The same at large sizes.
+    TypePackageColor48,
+    /// The colour icon of e-books at small sizes: Fluent's colour page in the type's colours with a
+    /// book, written by `native/tools/build_file_type_icons.py`.
+    TypeEbookColor20,
+    /// The same at medium sizes.
+    TypeEbookColor32,
+    /// The same at large sizes.
+    TypeEbookColor48,
+    /// The colour icon of calendars at small sizes: Fluent's colour page in the type's colours with
+    /// a calendar, written by `native/tools/build_file_type_icons.py`.
+    TypeCalendarColor20,
+    /// The same at medium sizes.
+    TypeCalendarColor32,
+    /// The same at large sizes.
+    TypeCalendarColor48,
+    /// The colour icon of contacts at small sizes: Fluent's colour page in the type's colours with
+    /// a contact card, written by `native/tools/build_file_type_icons.py`.
+    TypeContactColor20,
+    /// The same at medium sizes.
+    TypeContactColor32,
+    /// The same at large sizes.
+    TypeContactColor48,
+    /// The colour icon of e-mail messages and mailboxes at small sizes: Fluent's colour page in the
+    /// type's colours with an envelope, written by `native/tools/build_file_type_icons.py`.
+    TypeMailColor20,
+    /// The same at medium sizes.
+    TypeMailColor32,
+    /// The same at large sizes.
+    TypeMailColor48,
+    /// The colour icon of databases at small sizes: Fluent's colour page in the type's colours with
+    /// a database, written by `native/tools/build_file_type_icons.py`.
+    TypeDatabaseColor20,
+    /// The same at medium sizes.
+    TypeDatabaseColor32,
+    /// The same at large sizes.
+    TypeDatabaseColor48,
+    /// The colour icon of 3D models at small sizes: Fluent's colour page in the type's colours with
+    /// a cube, written by `native/tools/build_file_type_icons.py`.
+    Type3dModelColor20,
+    /// The same at medium sizes.
+    Type3dModelColor32,
+    /// The same at large sizes.
+    Type3dModelColor48,
     /// `eye_20_regular`: Show hidden files.
     Eye,
     /// Fluent Emoji `file_folder_flat`: the yellow folder of folders, tabs,
@@ -395,12 +890,6 @@ pub(crate) enum Icon {
     /// `table_20_regular`: New CSV file until New took Windows 11's list (2026-11-06);
     /// still bundled with the approved set, for the owner to keep or remove.
     Table,
-    /// `table_20_color`: spreadsheets and CSV files at small sizes.
-    TableColor20,
-    /// `table_32_color`: the same at medium sizes.
-    TableColor32,
-    /// `table_48_color`: the same at large sizes.
-    TableColor48,
     /// `text_bullet_list_ltr_20_regular`: the details view.
     TextBulletList,
     /// `text_description_ltr_20_regular`: the View button in Details, four
@@ -510,6 +999,164 @@ impl Icon {
             Icon::DocumentTextColor20 => "ox-document-text-20-color",
             Icon::DocumentTextColor32 => "ox-document-text-32-color",
             Icon::DocumentTextColor48 => "ox-document-text-48-color",
+            Icon::TypePdfColor20 => "ox-type-pdf-20-color",
+            Icon::TypePdfColor32 => "ox-type-pdf-32-color",
+            Icon::TypePdfColor48 => "ox-type-pdf-48-color",
+            Icon::TypePdfPdfColor32 => "ox-type-pdf-pdf-32-color",
+            Icon::TypePdfPdfColor48 => "ox-type-pdf-pdf-48-color",
+            Icon::TypeWordProcessingColor20 => "ox-type-word-processing-20-color",
+            Icon::TypeWordProcessingColor32 => "ox-type-word-processing-32-color",
+            Icon::TypeWordProcessingColor48 => "ox-type-word-processing-48-color",
+            Icon::TypeWordProcessingDocColor32 => "ox-type-word-processing-doc-32-color",
+            Icon::TypeWordProcessingDocColor48 => "ox-type-word-processing-doc-48-color",
+            Icon::TypeWordProcessingOdtColor32 => "ox-type-word-processing-odt-32-color",
+            Icon::TypeWordProcessingOdtColor48 => "ox-type-word-processing-odt-48-color",
+            Icon::TypeWordProcessingRtfColor32 => "ox-type-word-processing-rtf-32-color",
+            Icon::TypeWordProcessingRtfColor48 => "ox-type-word-processing-rtf-48-color",
+            Icon::TypeSpreadsheetColor20 => "ox-type-spreadsheet-20-color",
+            Icon::TypeSpreadsheetColor32 => "ox-type-spreadsheet-32-color",
+            Icon::TypeSpreadsheetColor48 => "ox-type-spreadsheet-48-color",
+            Icon::TypeSpreadsheetXlsColor32 => "ox-type-spreadsheet-xls-32-color",
+            Icon::TypeSpreadsheetXlsColor48 => "ox-type-spreadsheet-xls-48-color",
+            Icon::TypeSpreadsheetOdsColor32 => "ox-type-spreadsheet-ods-32-color",
+            Icon::TypeSpreadsheetOdsColor48 => "ox-type-spreadsheet-ods-48-color",
+            Icon::TypeSpreadsheetCsvColor32 => "ox-type-spreadsheet-csv-32-color",
+            Icon::TypeSpreadsheetCsvColor48 => "ox-type-spreadsheet-csv-48-color",
+            Icon::TypePresentationColor20 => "ox-type-presentation-20-color",
+            Icon::TypePresentationColor32 => "ox-type-presentation-32-color",
+            Icon::TypePresentationColor48 => "ox-type-presentation-48-color",
+            Icon::TypePresentationPptColor32 => "ox-type-presentation-ppt-32-color",
+            Icon::TypePresentationPptColor48 => "ox-type-presentation-ppt-48-color",
+            Icon::TypePresentationOdpColor32 => "ox-type-presentation-odp-32-color",
+            Icon::TypePresentationOdpColor48 => "ox-type-presentation-odp-48-color",
+            Icon::TypeDesignColor20 => "ox-type-design-20-color",
+            Icon::TypeDesignColor32 => "ox-type-design-32-color",
+            Icon::TypeDesignColor48 => "ox-type-design-48-color",
+            Icon::TypeDesignPsdColor20 => "ox-type-design-psd-20-color",
+            Icon::TypeDesignPsdColor32 => "ox-type-design-psd-32-color",
+            Icon::TypeDesignPsdColor48 => "ox-type-design-psd-48-color",
+            Icon::TypeDesignPsdPlainColor32 => "ox-type-design-psd-plain-32-color",
+            Icon::TypeDesignPsdPlainColor48 => "ox-type-design-psd-plain-48-color",
+            Icon::TypeDesignAiColor20 => "ox-type-design-ai-20-color",
+            Icon::TypeDesignAiColor32 => "ox-type-design-ai-32-color",
+            Icon::TypeDesignAiColor48 => "ox-type-design-ai-48-color",
+            Icon::TypeDesignAiPlainColor32 => "ox-type-design-ai-plain-32-color",
+            Icon::TypeDesignAiPlainColor48 => "ox-type-design-ai-plain-48-color",
+            Icon::TypeDesignEpsColor20 => "ox-type-design-eps-20-color",
+            Icon::TypeDesignEpsColor32 => "ox-type-design-eps-32-color",
+            Icon::TypeDesignEpsColor48 => "ox-type-design-eps-48-color",
+            Icon::TypeDesignEpsPlainColor32 => "ox-type-design-eps-plain-32-color",
+            Icon::TypeDesignEpsPlainColor48 => "ox-type-design-eps-plain-48-color",
+            Icon::TypeDesignInddColor20 => "ox-type-design-indd-20-color",
+            Icon::TypeDesignInddColor32 => "ox-type-design-indd-32-color",
+            Icon::TypeDesignInddColor48 => "ox-type-design-indd-48-color",
+            Icon::TypeDesignInddPlainColor32 => "ox-type-design-indd-plain-32-color",
+            Icon::TypeDesignInddPlainColor48 => "ox-type-design-indd-plain-48-color",
+            Icon::TypeDesignXcfColor20 => "ox-type-design-xcf-20-color",
+            Icon::TypeDesignXcfColor32 => "ox-type-design-xcf-32-color",
+            Icon::TypeDesignXcfColor48 => "ox-type-design-xcf-48-color",
+            Icon::TypeDesignXcfPlainColor32 => "ox-type-design-xcf-plain-32-color",
+            Icon::TypeDesignXcfPlainColor48 => "ox-type-design-xcf-plain-48-color",
+            Icon::TypeDesignKraColor20 => "ox-type-design-kra-20-color",
+            Icon::TypeDesignKraColor32 => "ox-type-design-kra-32-color",
+            Icon::TypeDesignKraColor48 => "ox-type-design-kra-48-color",
+            Icon::TypeDesignKraPlainColor32 => "ox-type-design-kra-plain-32-color",
+            Icon::TypeDesignKraPlainColor48 => "ox-type-design-kra-plain-48-color",
+            Icon::TypeDesignOraColor20 => "ox-type-design-ora-20-color",
+            Icon::TypeDesignOraColor32 => "ox-type-design-ora-32-color",
+            Icon::TypeDesignOraColor48 => "ox-type-design-ora-48-color",
+            Icon::TypeDesignOraPlainColor32 => "ox-type-design-ora-plain-32-color",
+            Icon::TypeDesignOraPlainColor48 => "ox-type-design-ora-plain-48-color",
+            Icon::TypeArchiveColor20 => "ox-type-archive-20-color",
+            Icon::TypeArchiveColor32 => "ox-type-archive-32-color",
+            Icon::TypeArchiveColor48 => "ox-type-archive-48-color",
+            Icon::TypeArchive7zColor32 => "ox-type-archive-7z-32-color",
+            Icon::TypeArchive7zColor48 => "ox-type-archive-7z-48-color",
+            Icon::TypeArchiveRarColor32 => "ox-type-archive-rar-32-color",
+            Icon::TypeArchiveRarColor48 => "ox-type-archive-rar-48-color",
+            Icon::TypeArchiveTarColor32 => "ox-type-archive-tar-32-color",
+            Icon::TypeArchiveTarColor48 => "ox-type-archive-tar-48-color",
+            Icon::TypeArchiveGzColor32 => "ox-type-archive-gz-32-color",
+            Icon::TypeArchiveGzColor48 => "ox-type-archive-gz-48-color",
+            Icon::TypeArchiveTgzColor32 => "ox-type-archive-tgz-32-color",
+            Icon::TypeArchiveTgzColor48 => "ox-type-archive-tgz-48-color",
+            Icon::TypeArchiveBz2Color32 => "ox-type-archive-bz2-32-color",
+            Icon::TypeArchiveBz2Color48 => "ox-type-archive-bz2-48-color",
+            Icon::TypeArchiveTbz2Color32 => "ox-type-archive-tbz2-32-color",
+            Icon::TypeArchiveTbz2Color48 => "ox-type-archive-tbz2-48-color",
+            Icon::TypeArchiveXzColor32 => "ox-type-archive-xz-32-color",
+            Icon::TypeArchiveXzColor48 => "ox-type-archive-xz-48-color",
+            Icon::TypeArchiveTxzColor32 => "ox-type-archive-txz-32-color",
+            Icon::TypeArchiveTxzColor48 => "ox-type-archive-txz-48-color",
+            Icon::TypeArchiveZstColor32 => "ox-type-archive-zst-32-color",
+            Icon::TypeArchiveZstColor48 => "ox-type-archive-zst-48-color",
+            Icon::TypeArchiveTzstColor32 => "ox-type-archive-tzst-32-color",
+            Icon::TypeArchiveTzstColor48 => "ox-type-archive-tzst-48-color",
+            Icon::TypeArchiveLzColor32 => "ox-type-archive-lz-32-color",
+            Icon::TypeArchiveLzColor48 => "ox-type-archive-lz-48-color",
+            Icon::TypeArchiveLz4Color32 => "ox-type-archive-lz4-32-color",
+            Icon::TypeArchiveLz4Color48 => "ox-type-archive-lz4-48-color",
+            Icon::TypeArchiveCabColor32 => "ox-type-archive-cab-32-color",
+            Icon::TypeArchiveCabColor48 => "ox-type-archive-cab-48-color",
+            Icon::TypeArchiveLzmaColor48 => "ox-type-archive-lzma-48-color",
+            Icon::TypeDiscImageColor20 => "ox-type-disc-image-20-color",
+            Icon::TypeDiscImageColor32 => "ox-type-disc-image-32-color",
+            Icon::TypeDiscImageColor48 => "ox-type-disc-image-48-color",
+            Icon::TypeDiscImageIsoColor32 => "ox-type-disc-image-iso-32-color",
+            Icon::TypeDiscImageIsoColor48 => "ox-type-disc-image-iso-48-color",
+            Icon::TypeDiscImageImgColor32 => "ox-type-disc-image-img-32-color",
+            Icon::TypeDiscImageImgColor48 => "ox-type-disc-image-img-48-color",
+            Icon::TypeDiscImageVhdColor32 => "ox-type-disc-image-vhd-32-color",
+            Icon::TypeDiscImageVhdColor48 => "ox-type-disc-image-vhd-48-color",
+            Icon::TypeDiscImageVdiColor32 => "ox-type-disc-image-vdi-32-color",
+            Icon::TypeDiscImageVdiColor48 => "ox-type-disc-image-vdi-48-color",
+            Icon::TypeDiscImageDmgColor32 => "ox-type-disc-image-dmg-32-color",
+            Icon::TypeDiscImageDmgColor48 => "ox-type-disc-image-dmg-48-color",
+            Icon::TypeDiscImageVhdxColor48 => "ox-type-disc-image-vhdx-48-color",
+            Icon::TypeDiscImageVmdkColor48 => "ox-type-disc-image-vmdk-48-color",
+            Icon::TypeDiscImageQcowColor48 => "ox-type-disc-image-qcow-48-color",
+            Icon::TypeFontColor20 => "ox-type-font-20-color",
+            Icon::TypeFontColor32 => "ox-type-font-32-color",
+            Icon::TypeFontColor48 => "ox-type-font-48-color",
+            Icon::TypeConfigColor20 => "ox-type-config-20-color",
+            Icon::TypeConfigColor32 => "ox-type-config-32-color",
+            Icon::TypeConfigColor48 => "ox-type-config-48-color",
+            Icon::TypeCertificateColor20 => "ox-type-certificate-20-color",
+            Icon::TypeCertificateColor32 => "ox-type-certificate-32-color",
+            Icon::TypeCertificateColor48 => "ox-type-certificate-48-color",
+            Icon::TypeShortcutColor20 => "ox-type-shortcut-20-color",
+            Icon::TypeShortcutColor32 => "ox-type-shortcut-32-color",
+            Icon::TypeShortcutColor48 => "ox-type-shortcut-48-color",
+            Icon::TypeProgramColor20 => "ox-type-program-20-color",
+            Icon::TypeProgramColor32 => "ox-type-program-32-color",
+            Icon::TypeProgramColor48 => "ox-type-program-48-color",
+            Icon::TypeScriptColor20 => "ox-type-script-20-color",
+            Icon::TypeScriptColor32 => "ox-type-script-32-color",
+            Icon::TypeScriptColor48 => "ox-type-script-48-color",
+            Icon::TypeWebColor20 => "ox-type-web-20-color",
+            Icon::TypeWebColor32 => "ox-type-web-32-color",
+            Icon::TypeWebColor48 => "ox-type-web-48-color",
+            Icon::TypePackageColor20 => "ox-type-package-20-color",
+            Icon::TypePackageColor32 => "ox-type-package-32-color",
+            Icon::TypePackageColor48 => "ox-type-package-48-color",
+            Icon::TypeEbookColor20 => "ox-type-ebook-20-color",
+            Icon::TypeEbookColor32 => "ox-type-ebook-32-color",
+            Icon::TypeEbookColor48 => "ox-type-ebook-48-color",
+            Icon::TypeCalendarColor20 => "ox-type-calendar-20-color",
+            Icon::TypeCalendarColor32 => "ox-type-calendar-32-color",
+            Icon::TypeCalendarColor48 => "ox-type-calendar-48-color",
+            Icon::TypeContactColor20 => "ox-type-contact-20-color",
+            Icon::TypeContactColor32 => "ox-type-contact-32-color",
+            Icon::TypeContactColor48 => "ox-type-contact-48-color",
+            Icon::TypeMailColor20 => "ox-type-mail-20-color",
+            Icon::TypeMailColor32 => "ox-type-mail-32-color",
+            Icon::TypeMailColor48 => "ox-type-mail-48-color",
+            Icon::TypeDatabaseColor20 => "ox-type-database-20-color",
+            Icon::TypeDatabaseColor32 => "ox-type-database-32-color",
+            Icon::TypeDatabaseColor48 => "ox-type-database-48-color",
+            Icon::Type3dModelColor20 => "ox-type-3d-model-20-color",
+            Icon::Type3dModelColor32 => "ox-type-3d-model-32-color",
+            Icon::Type3dModelColor48 => "ox-type-3d-model-48-color",
             Icon::Eye => "ox-eye-20-symbolic",
             Icon::FileFolder => "ox-file-folder-flat",
             Icon::Folder => "ox-folder-20-symbolic",
@@ -576,9 +1223,6 @@ impl Icon {
             Icon::Subtract => "ox-subtract-20-symbolic",
             Icon::Tag => "ox-tag-20-symbolic",
             Icon::Table => "ox-table-20-symbolic",
-            Icon::TableColor20 => "ox-table-20-color",
-            Icon::TableColor32 => "ox-table-32-color",
-            Icon::TableColor48 => "ox-table-48-color",
             Icon::TextBulletList => "ox-text-bullet-list-ltr-20-symbolic",
             Icon::TextColumnTwo => "ox-text-column-two-20-symbolic",
             Icon::Video => "ox-video-20-symbolic",
@@ -652,7 +1296,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 299] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -714,6 +1358,164 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::DocumentTextColor20,
     Icon::DocumentTextColor32,
     Icon::DocumentTextColor48,
+    Icon::TypePdfColor20,
+    Icon::TypePdfColor32,
+    Icon::TypePdfColor48,
+    Icon::TypePdfPdfColor32,
+    Icon::TypePdfPdfColor48,
+    Icon::TypeWordProcessingColor20,
+    Icon::TypeWordProcessingColor32,
+    Icon::TypeWordProcessingColor48,
+    Icon::TypeWordProcessingDocColor32,
+    Icon::TypeWordProcessingDocColor48,
+    Icon::TypeWordProcessingOdtColor32,
+    Icon::TypeWordProcessingOdtColor48,
+    Icon::TypeWordProcessingRtfColor32,
+    Icon::TypeWordProcessingRtfColor48,
+    Icon::TypeSpreadsheetColor20,
+    Icon::TypeSpreadsheetColor32,
+    Icon::TypeSpreadsheetColor48,
+    Icon::TypeSpreadsheetXlsColor32,
+    Icon::TypeSpreadsheetXlsColor48,
+    Icon::TypeSpreadsheetOdsColor32,
+    Icon::TypeSpreadsheetOdsColor48,
+    Icon::TypeSpreadsheetCsvColor32,
+    Icon::TypeSpreadsheetCsvColor48,
+    Icon::TypePresentationColor20,
+    Icon::TypePresentationColor32,
+    Icon::TypePresentationColor48,
+    Icon::TypePresentationPptColor32,
+    Icon::TypePresentationPptColor48,
+    Icon::TypePresentationOdpColor32,
+    Icon::TypePresentationOdpColor48,
+    Icon::TypeDesignColor20,
+    Icon::TypeDesignColor32,
+    Icon::TypeDesignColor48,
+    Icon::TypeDesignPsdColor20,
+    Icon::TypeDesignPsdColor32,
+    Icon::TypeDesignPsdColor48,
+    Icon::TypeDesignPsdPlainColor32,
+    Icon::TypeDesignPsdPlainColor48,
+    Icon::TypeDesignAiColor20,
+    Icon::TypeDesignAiColor32,
+    Icon::TypeDesignAiColor48,
+    Icon::TypeDesignAiPlainColor32,
+    Icon::TypeDesignAiPlainColor48,
+    Icon::TypeDesignEpsColor20,
+    Icon::TypeDesignEpsColor32,
+    Icon::TypeDesignEpsColor48,
+    Icon::TypeDesignEpsPlainColor32,
+    Icon::TypeDesignEpsPlainColor48,
+    Icon::TypeDesignInddColor20,
+    Icon::TypeDesignInddColor32,
+    Icon::TypeDesignInddColor48,
+    Icon::TypeDesignInddPlainColor32,
+    Icon::TypeDesignInddPlainColor48,
+    Icon::TypeDesignXcfColor20,
+    Icon::TypeDesignXcfColor32,
+    Icon::TypeDesignXcfColor48,
+    Icon::TypeDesignXcfPlainColor32,
+    Icon::TypeDesignXcfPlainColor48,
+    Icon::TypeDesignKraColor20,
+    Icon::TypeDesignKraColor32,
+    Icon::TypeDesignKraColor48,
+    Icon::TypeDesignKraPlainColor32,
+    Icon::TypeDesignKraPlainColor48,
+    Icon::TypeDesignOraColor20,
+    Icon::TypeDesignOraColor32,
+    Icon::TypeDesignOraColor48,
+    Icon::TypeDesignOraPlainColor32,
+    Icon::TypeDesignOraPlainColor48,
+    Icon::TypeArchiveColor20,
+    Icon::TypeArchiveColor32,
+    Icon::TypeArchiveColor48,
+    Icon::TypeArchive7zColor32,
+    Icon::TypeArchive7zColor48,
+    Icon::TypeArchiveRarColor32,
+    Icon::TypeArchiveRarColor48,
+    Icon::TypeArchiveTarColor32,
+    Icon::TypeArchiveTarColor48,
+    Icon::TypeArchiveGzColor32,
+    Icon::TypeArchiveGzColor48,
+    Icon::TypeArchiveTgzColor32,
+    Icon::TypeArchiveTgzColor48,
+    Icon::TypeArchiveBz2Color32,
+    Icon::TypeArchiveBz2Color48,
+    Icon::TypeArchiveTbz2Color32,
+    Icon::TypeArchiveTbz2Color48,
+    Icon::TypeArchiveXzColor32,
+    Icon::TypeArchiveXzColor48,
+    Icon::TypeArchiveTxzColor32,
+    Icon::TypeArchiveTxzColor48,
+    Icon::TypeArchiveZstColor32,
+    Icon::TypeArchiveZstColor48,
+    Icon::TypeArchiveTzstColor32,
+    Icon::TypeArchiveTzstColor48,
+    Icon::TypeArchiveLzColor32,
+    Icon::TypeArchiveLzColor48,
+    Icon::TypeArchiveLz4Color32,
+    Icon::TypeArchiveLz4Color48,
+    Icon::TypeArchiveCabColor32,
+    Icon::TypeArchiveCabColor48,
+    Icon::TypeArchiveLzmaColor48,
+    Icon::TypeDiscImageColor20,
+    Icon::TypeDiscImageColor32,
+    Icon::TypeDiscImageColor48,
+    Icon::TypeDiscImageIsoColor32,
+    Icon::TypeDiscImageIsoColor48,
+    Icon::TypeDiscImageImgColor32,
+    Icon::TypeDiscImageImgColor48,
+    Icon::TypeDiscImageVhdColor32,
+    Icon::TypeDiscImageVhdColor48,
+    Icon::TypeDiscImageVdiColor32,
+    Icon::TypeDiscImageVdiColor48,
+    Icon::TypeDiscImageDmgColor32,
+    Icon::TypeDiscImageDmgColor48,
+    Icon::TypeDiscImageVhdxColor48,
+    Icon::TypeDiscImageVmdkColor48,
+    Icon::TypeDiscImageQcowColor48,
+    Icon::TypeFontColor20,
+    Icon::TypeFontColor32,
+    Icon::TypeFontColor48,
+    Icon::TypeConfigColor20,
+    Icon::TypeConfigColor32,
+    Icon::TypeConfigColor48,
+    Icon::TypeCertificateColor20,
+    Icon::TypeCertificateColor32,
+    Icon::TypeCertificateColor48,
+    Icon::TypeShortcutColor20,
+    Icon::TypeShortcutColor32,
+    Icon::TypeShortcutColor48,
+    Icon::TypeProgramColor20,
+    Icon::TypeProgramColor32,
+    Icon::TypeProgramColor48,
+    Icon::TypeScriptColor20,
+    Icon::TypeScriptColor32,
+    Icon::TypeScriptColor48,
+    Icon::TypeWebColor20,
+    Icon::TypeWebColor32,
+    Icon::TypeWebColor48,
+    Icon::TypePackageColor20,
+    Icon::TypePackageColor32,
+    Icon::TypePackageColor48,
+    Icon::TypeEbookColor20,
+    Icon::TypeEbookColor32,
+    Icon::TypeEbookColor48,
+    Icon::TypeCalendarColor20,
+    Icon::TypeCalendarColor32,
+    Icon::TypeCalendarColor48,
+    Icon::TypeContactColor20,
+    Icon::TypeContactColor32,
+    Icon::TypeContactColor48,
+    Icon::TypeMailColor20,
+    Icon::TypeMailColor32,
+    Icon::TypeMailColor48,
+    Icon::TypeDatabaseColor20,
+    Icon::TypeDatabaseColor32,
+    Icon::TypeDatabaseColor48,
+    Icon::Type3dModelColor20,
+    Icon::Type3dModelColor32,
+    Icon::Type3dModelColor48,
     Icon::Eye,
     Icon::FileFolder,
     Icon::Folder,
@@ -777,9 +1579,6 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::Subtract,
     Icon::Tag,
     Icon::Table,
-    Icon::TableColor20,
-    Icon::TableColor32,
-    Icon::TableColor48,
     Icon::TextBulletList,
     Icon::TextDescription,
     Icon::Desktop16,

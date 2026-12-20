@@ -310,10 +310,14 @@ mod tests {
     fn names_without_a_known_type_share_the_document() {
         assert_eq!(Art::for_entry(&file("ls")), Art::for_entry(&file("cargo")));
         assert_eq!(Art::for_entry(&file("ls")), Art::File(FileType::Document));
-        // A PDF is a kind of its own for Windows icon files, drawn as the
-        // document (LOOK-030).
+        // A PDF is a type of its own, with its own picture (LOOK-015) and
+        // its own kind for Windows icon files (LOOK-030).
         assert_eq!(Art::for_entry(&file("Report.PDF")), Art::File(FileType::Pdf));
-        assert_eq!(FileType::Pdf.icon(20), FileType::Document.icon(20));
+        assert_ne!(
+            FileType::Pdf.icon(20),
+            FileType::Document.icon(20),
+            "a PDF has its own picture"
+        );
         assert_eq!(Art::for_entry(&file("Notes.txt")), Art::File(FileType::Text));
     }
 

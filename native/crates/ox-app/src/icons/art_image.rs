@@ -41,6 +41,9 @@ struct ShownArt {
     art: Art,
     /// The icon's edge in logical pixels.
     size: i32,
+    /// Whether file-type pictures named their format when it was drawn
+    /// (Settings' "Show format names on file icons").
+    format_names: bool,
 }
 
 /// A function [`ArtImage::connect_drawn`] calls after each drawing.
@@ -294,7 +297,11 @@ impl ArtImage {
     /// Shows `art` at `size` logical pixels, replacing what was shown.
     pub(crate) fn set_art(&self, art: Art, size: i32) {
         let imp = self.imp();
-        let wanted = ShownArt { art, size };
+        let wanted = ShownArt {
+            art,
+            size,
+            format_names: super::file_type::format_names_shown(),
+        };
         if imp.shown.get() == Some(wanted) {
             return;
         }
@@ -437,7 +444,7 @@ mod tests {
 
     use super::*;
     use crate::icons::art::Connection;
-    use crate::icons::{FileType, Icon, Tint};
+    use crate::icons::{FileType, Icon, SheetFormat, Tint};
 
     /// What an [`ArtImage`] shows now: its picture, and whether the network
     /// bar and a badge show.
@@ -482,8 +489,8 @@ mod tests {
     /// parity: LOOK-015
     #[gtk::test]
     fn a_file_shows_the_colour_icon_of_its_type_alone() {
-        let image = ArtImage::new(Art::File(FileType::Spreadsheet), 21);
-        assert_eq!(Shown::of(&image), Shown::alone(Icon::TableColor20, 21));
+        let image = ArtImage::new(Art::File(FileType::Spreadsheet(SheetFormat::Xls)), 21);
+        assert_eq!(Shown::of(&image), Shown::alone(Icon::TypeSpreadsheetColor20, 21));
     }
 
     #[gtk::test]

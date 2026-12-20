@@ -150,6 +150,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("nameColumnWindowsWidth", name_column_windows_width, true, "Name column starts at Windows' width (256 px)"),
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
+    like_windows!("formatNamesOnIcons", format_names_on_icons, false, "Show format names on file icons"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),
     like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceDoubleClick::Nothing, "Double-click on empty space"),
@@ -455,6 +456,27 @@ mod tests {
         let off = after(&on, &turn_off(&on));
         assert_eq!(off, mine, "off restores everything as it was");
         assert_eq!(windows_mode(&off), WindowsMode::Off);
+    }
+
+    /// File-type pictures name their format by default; Pure Windows mode
+    /// turns the names off, as Windows adds none to its type icons, stores
+    /// the setting only while off, and off brings the names back.
+    ///
+    /// parity: LOOK-015
+    #[test]
+    fn pure_windows_mode_turns_format_names_on_icons_off() {
+        let mine = Preferences::default();
+        assert!(mine.format_names_on_icons, "on by default");
+        let stored = serde_json::to_value(&mine).unwrap();
+        assert!(stored.get("formatNamesOnIcons").is_none(), "{stored}");
+
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.format_names_on_icons, "Windows' value is off");
+        let stored = serde_json::to_value(&on).unwrap();
+        assert_eq!(stored["formatNamesOnIcons"], json!(false), "{stored}");
+
+        let off = after(&on, &turn_off(&on));
+        assert!(off.format_names_on_icons, "off brings the names back");
     }
 
     /// On stops checking copies and lifts the copy speed limit, as

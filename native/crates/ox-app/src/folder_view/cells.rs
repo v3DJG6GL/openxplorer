@@ -1457,6 +1457,12 @@ impl FileCell {
         self.imp().image.art()
     }
 
+    /// The name of the picture the icon shows, for tests.
+    #[cfg(test)]
+    pub(crate) fn picture_name(&self) -> Option<String> {
+        self.imp().image.picture().icon_name().map(String::from)
+    }
+
     /// The emblems the icon shows, for tests.
     #[cfg(test)]
     pub(crate) fn emblems(&self) -> crate::icons::Emblems {

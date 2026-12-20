@@ -20,12 +20,13 @@ Next.js and React/React DOM are MIT-licensed upstream projects; TypeScript is Ap
 
 ## Icons of the native app
 
-The native preview (`native/crates/ox-app`) bundles unmodified SVG icons from two Microsoft sets, both under the MIT licence. Their copyright and permission notices are preserved without editing in `licenses/`:
+The native preview (`native/crates/ox-app`) bundles unmodified SVG icons from two Microsoft sets, both under the MIT licence, pictures built from one of them, and icons of the project's own. Their copyright and permission notices are preserved without editing in `licenses/`:
 
-- Fluent UI System Icons, npm package `@fluentui/svg-icons` 1.1.343 (https://github.com/microsoft/fluentui-system-icons): `licenses/Fluent-UI-System-Icons-MIT.txt`.
+- Fluent UI System Icons, npm package `@fluentui/svg-icons` 1.1.343, and 1.1.348 for the file-type pictures' inputs (https://github.com/microsoft/fluentui-system-icons): `licenses/Fluent-UI-System-Icons-MIT.txt`.
 - Fluent Emoji, commit 1ffb34c752ecf5d402f04cfb4b392c77f57c54bc (https://github.com/microsoft/fluentui-emoji): `licenses/Fluent-Emoji-MIT.txt`.
+- Selawik 1.01, Microsoft's open font (https://github.com/microsoft/Selawik), SIL Open Font License 1.1: `licenses/Selawik-OFL-1.1.txt`. The outlines of the capitals that name formats on the file-type pictures ("PDF", "DOC", "PSD" and the like) come from it. An unmodified copy of Selawik Semibold (`native/icon-sources/file-types/fonts/selawksb.ttf`, Reserved Font Name Selawik) is in the source tree as an input of the pictures' build, so they can be rebuilt offline; the app neither ships nor loads the font. The OFL does not apply to artwork made with a font and asks for no attribution there (OFL FAQ 1.1, 1.1.1, 1.1.2 and 1.13); the pictures name it as an acknowledgement.
 
-`native/crates/ox-app/resources/icons/SOURCES.md` lists every bundled file with its upstream name and SHA-256. The files are renamed with an `ox-` prefix but their contents are byte-identical to upstream. No Office, Windows or other product logos are included.
+`native/crates/ox-app/resources/icons/SOURCES.md` lists every bundled file with its upstream name and SHA-256. The Fluent files are renamed with an `ox-` prefix but their contents are byte-identical to upstream. The file-type pictures, which SOURCES.md lists as "OpenXplorer, from Fluent UI System Icons 1.1.348", are not byte-identical to any upstream file: `native/tools/build_file_type_icons.py` builds each from Fluent's colour document page, recoloured, with a Fluent glyph on it and, at 32 and 48 pixels, a format's name in Selawik's letters as outlines; its Fluent inputs are vendored unmodified in `native/icon-sources/file-types/fluent/`. They keep Microsoft's MIT notice for the Fluent parts and are otherwise AGPL-3.0-only like the rest of the project. The files SOURCES.md lists as "OpenXplorer, original" (a few command glyphs and the Desktop, Downloads, Music and Network pictures) are not Microsoft's: they were drawn for this project in Fluent's colour style, have no third-party drawing as their source, and are AGPL-3.0-only like the rest of the project; their sources are in `native/icon-sources/`. No Office, Adobe, Windows or other product logos are included.
 
 ## Art and documentation
 

@@ -138,3 +138,48 @@ fn a_choice_in_file_icons_comes_before_the_windows_files() {
     follow_preferences(&Preferences::default());
     assert_ne!(file_icons::generation(), read, "turning off counts a generation");
 }
+
+/// Windows' icon files draw the kinds of file they hold a picture for,
+/// and the blank page for every other type, those the app gave pictures
+/// of their own in 2026-12 included, as all of them had before: no app
+/// art is mixed in among Windows' pictures.
+///
+/// parity: LOOK-030
+#[test]
+fn every_type_without_a_windows_picture_takes_the_blank_page() {
+    use crate::icons::{ArchiveFormat, DesignFormat, DiscFormat, SheetFormat, SlideFormat, TextFormat};
+    let role = |file_type| role_of(Art::File(file_type));
+    assert_eq!(role(FileType::Text), Some(IconRole::TextFile));
+    assert_eq!(role(FileType::Package), Some(IconRole::Executable));
+    assert_eq!(
+        role(FileType::Archive(ArchiveFormat::SevenZ)),
+        Some(IconRole::ZipFolder)
+    );
+    assert_eq!(
+        role(FileType::Archive(ArchiveFormat::Other)),
+        Some(IconRole::ZipFolder)
+    );
+    for blank in [
+        FileType::Document,
+        FileType::Pdf,
+        FileType::Code,
+        FileType::Spreadsheet(SheetFormat::Xls),
+        FileType::Spreadsheet(SheetFormat::Csv),
+        FileType::WordProcessing(TextFormat::Doc),
+        FileType::Presentation(SlideFormat::Odp),
+        FileType::Web,
+        FileType::Font,
+        FileType::DiscImage(DiscFormat::Iso),
+        FileType::Config,
+        FileType::Ebook,
+        FileType::Calendar,
+        FileType::Contact,
+        FileType::Mail,
+        FileType::Certificate,
+        FileType::Database,
+        FileType::Model3D,
+        FileType::Design(DesignFormat::Psd),
+    ] {
+        assert_eq!(role(blank), Some(IconRole::GenericFile), "{blank:?}");
+    }
+}
