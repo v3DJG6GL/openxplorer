@@ -348,15 +348,10 @@ impl FileItem {
     }
 
     /// The item's attributes, with its folder's choice where it inherits
-    /// that: in a folder kept here always, it is always available too.
+    /// that.
     fn cloud_state_with_folder_pin(&self) -> Option<ox_core::cloud_files::CloudState> {
-        let mut state = self.cloud_state()?;
-        if let (ox_core::cloud_files::Pin::Inherited, Some(folder)) =
-            (state.pin, self.imp().cloud_folder_pin.get())
-        {
-            state.pin = folder;
-        }
-        Some(state)
+        let folder = self.imp().cloud_folder_pin.get();
+        self.cloud_state().map(|state| state.with_folder_pin(folder))
     }
 
     /// Records what the item's cloud client said of it; true when that

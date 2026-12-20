@@ -16,6 +16,7 @@ use ox_core::cloud_files::sync::{register_for_tests, CloudStatus};
 use ox_core::cloud_files::{self, Pin, PretendedMount};
 
 use super::context_menus::position_of;
+use super::details_pane::{names, value};
 use crate::cloud_sync::fake_client::FakeClient;
 use crate::cloud_sync::use_runtime_dir_for_tests;
 use crate::folder_view::cells::FileCell;
@@ -592,30 +593,13 @@ fn a_plain_folder_a_client_syncs_shows_its_status() {
 
 /// The Details pane's row called `name`, if it shows one.
 fn pane_value(test: &TestWindow, name: &str) -> Option<String> {
-    test.window
-        .details_pane()
-        .shown_properties()
-        .into_iter()
-        .find(|row| row.name == name)
-        .map(|row| row.value)
+    value(&test.window.details_pane().shown_properties(), name).map(str::to_owned)
 }
 
 /// The names of the Details pane's rows, top to bottom.
 fn pane_names(test: &TestWindow) -> Vec<String> {
-    test.window
-        .details_pane()
-        .shown_properties()
-        .into_iter()
-        .map(|row| row.name)
-        .collect()
-}
-
-/// Shows the Details pane.
-fn open_details_pane(test: &TestWindow) {
-    if !test.window.details_pane().is_visible() {
-        test.activate("details-pane", None);
-    }
-    wait_until("the Details pane", || test.window.details_pane().is_visible());
+    let rows = test.window.details_pane().shown_properties();
+    names(&rows).into_iter().map(str::to_owned).collect()
 }
 
 /// Selects `name` alone and waits until the Details pane's "Availability
@@ -704,7 +688,8 @@ fn the_details_pane_names_each_items_availability_status() {
     use_runtime_dir_for_tests(Some(runtime.path()));
     let test = TestWindow::open(&cloud.uri(None));
     super::support::show_file_name_extensions(&test);
-    open_details_pane(&test);
+    test.open_details_pane();
+    wait_until("the Details pane", || test.window.details_pane().is_visible());
     wait_until("the Status column", || {
         test.window.folder_pane().details().shows_cloud_status_column()
     });
@@ -789,7 +774,8 @@ fn the_details_pane_follows_what_the_client_says() {
     );
     let test = TestWindow::open(&cloud.uri(None));
     super::support::show_file_name_extensions(&test);
-    open_details_pane(&test);
+    test.open_details_pane();
+    wait_until("the Details pane", || test.window.details_pane().is_visible());
     wait_until("the reported statuses", || {
         status_of(&test, "Minutes.txt") == "Syncing"
     });
@@ -886,7 +872,8 @@ fn a_plain_folders_sync_state_shows_in_the_details_pane_while_its_setting_is_on(
     });
     let test = TestWindow::open(&ox_core::location::file_uri(&real));
     super::support::show_file_name_extensions(&test);
-    open_details_pane(&test);
+    test.open_details_pane();
+    wait_until("the Details pane", || test.window.details_pane().is_visible());
     let details = test.window.folder_pane().details();
     wait_until("the Status column", || details.shows_cloud_status_column());
     wait_until("the reported statuses", || {
@@ -945,7 +932,8 @@ fn a_virtual_files_folder_names_its_states_in_pure_windows_mode() {
     use_runtime_dir_for_tests(Some(runtime.path()));
     let test = TestWindow::open(&cloud.uri(None));
     super::support::show_file_name_extensions(&test);
-    open_details_pane(&test);
+    test.open_details_pane();
+    wait_until("the Details pane", || test.window.details_pane().is_visible());
     wait_until("the Status column", || {
         test.window.folder_pane().details().shows_cloud_status_column()
     });

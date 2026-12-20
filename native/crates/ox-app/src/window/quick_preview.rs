@@ -869,7 +869,7 @@ impl BrowserWindow {
             known_folders: &[],
             condensed_dates: false,
             preview_rules: rules,
-            classic_sync_status: self.shows_classic_sync_status(),
+            classic_sync_status: crate::cloud_sync::classic_sync_status(self.context()),
         });
         preview.pane.set_visible(true);
         preview.body.set_visible_child_name(PANE);

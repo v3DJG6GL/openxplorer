@@ -161,7 +161,7 @@ impl DetailsPanel {
             app,
             move || {
                 let Some(inner) = panel.upgrade() else { return };
-                inner.classic.set(classic_sync_status(&app));
+                inner.classic.set(cloud_sync::classic_sync_status(&app));
                 DetailsPanel { inner }.show_sync_again();
             }
         ));
@@ -430,13 +430,6 @@ impl DetailsPanel {
     }
 }
 
-/// Whether `app`'s Settings name the sync state of items a client syncs
-/// without virtual files (`classicSyncStatusColumn`, off in Pure Windows
-/// mode).
-pub(super) fn classic_sync_status(app: &AppContext) -> bool {
-    app.settings_data().preferences.classic_sync_status_column
-}
-
 /// What the Status column would show of the item `properties` describe
 /// (DEV-017): its attribute's state, with its folder's choice where it
 /// inherits that, and what its client last said; `None` when that is
@@ -444,12 +437,11 @@ pub(super) fn classic_sync_status(app: &AppContext) -> bool {
 /// without virtual files, unless `classic` (`classicSyncStatusColumn`).
 fn sync_of(properties: &ItemProperties, classic: bool) -> Option<Shown> {
     let cloud = properties.cloud.as_ref()?;
-    let mut state = properties.entry.meta.cloud;
-    if let (Some(state), Some(folder)) = (state.as_mut(), cloud.folder_pin) {
-        if state.pin == Pin::Inherited {
-            state.pin = folder;
-        }
-    }
+    let state = properties
+        .entry
+        .meta
+        .cloud
+        .map(|state| state.with_folder_pin(cloud.folder_pin));
     if state.is_none() && !classic {
         return None;
     }

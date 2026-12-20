@@ -633,7 +633,7 @@ impl BrowserWindow {
     /// only while Settings asks for it (`classicSyncStatusColumn`); off,
     /// as in Windows, its items show their status by their emblems only.
     pub(super) fn show_cloud_state(&self) {
-        let classic_column = self.shows_classic_sync_status();
+        let classic_column = cloud_sync::classic_sync_status(self.context());
         let shown: Vec<_> = {
             let session = self.imp().session.borrow();
             let Some(active) = session.active() else { return };
@@ -653,17 +653,6 @@ impl BrowserWindow {
         for (side, in_cloud) in shown {
             self.pane_on(side).details().show_cloud_status_column(in_cloud);
         }
-    }
-
-    /// Whether a folder a client syncs without virtual files shows its
-    /// items' sync state: its Status column and the Details pane's
-    /// "Availability status" (Settings' `classicSyncStatusColumn`, off in
-    /// Pure Windows mode).
-    pub(super) fn shows_classic_sync_status(&self) -> bool {
-        self.context()
-            .settings_data()
-            .preferences
-            .classic_sync_status_column
     }
 
     /// Makes each tab's plain folder a classic cloud folder while a

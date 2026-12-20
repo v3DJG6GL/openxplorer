@@ -302,7 +302,7 @@ fn add_details_tab(
     }
     let details = DetailsPanel::new(
         context.locations.clone(),
-        super::details_tab::classic_sync_status(&context.app),
+        crate::cloud_sync::classic_sync_status(&context.app),
     );
     window.add_tab(
         PropertiesTab::Details.page_name(),

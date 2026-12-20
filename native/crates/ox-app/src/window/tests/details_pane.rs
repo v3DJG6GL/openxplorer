@@ -24,13 +24,13 @@ fn window_with_pane(fixture: &Fixture) -> TestWindow {
 }
 
 /// The value of the row called `name` among `rows`.
-fn value<'a>(rows: &'a [ShownProperty], name: &str) -> Option<&'a str> {
+pub(super) fn value<'a>(rows: &'a [ShownProperty], name: &str) -> Option<&'a str> {
     let row = rows.iter().find(|row| row.name == name)?;
     Some(row.value.as_str())
 }
 
 /// The names of `rows`, top to bottom.
-fn names(rows: &[ShownProperty]) -> Vec<&str> {
+pub(super) fn names(rows: &[ShownProperty]) -> Vec<&str> {
     rows.iter().map(|row| row.name.as_str()).collect()
 }
 

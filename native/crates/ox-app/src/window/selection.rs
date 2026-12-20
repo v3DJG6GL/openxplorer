@@ -280,7 +280,7 @@ impl BrowserWindow {
             known_folders: &known_folders,
             condensed_dates: pane.options().condensed_dates,
             preview_rules: self.preview_rules(&folder_uri, selection),
-            classic_sync_status: self.shows_classic_sync_status(),
+            classic_sync_status: crate::cloud_sync::classic_sync_status(self.context()),
         });
         // One item is named as the file list names it (VIEW-069).
         if let [item] = selection {

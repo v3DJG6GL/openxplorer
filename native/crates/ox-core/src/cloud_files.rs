@@ -99,6 +99,16 @@ impl CloudState {
         self.availability == Availability::Local
     }
 
+    /// The state with its folder's choice `folder` where it inherits that:
+    /// in a folder kept here always, it is always available too.
+    #[must_use]
+    pub fn with_folder_pin(mut self, folder: Option<Pin>) -> Self {
+        if let (Pin::Inherited, Some(folder)) = (self.pin, folder) {
+            self.pin = folder;
+        }
+        self
+    }
+
     /// The state the attribute `bytes` hold ([`DATA_ATTRIBUTE`]).
     pub fn decode(bytes: &[u8]) -> Self {
         let Some(map) = msgpack::decode(bytes).filter(|value| matches!(value, Value::Map(_))) else {

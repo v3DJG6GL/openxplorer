@@ -35,6 +35,8 @@ use gtk::{gio, glib};
 use ox_core::cloud_files::socket::Connection;
 use ox_core::cloud_files::sync::{self, Message, Reported};
 
+use crate::app_context::AppContext;
+
 /// About how long a socket that could not be reached is left alone, and
 /// so how often a window showing a cloud folder whose client is not there
 /// tries it again (it looks every half of it); tests wait less.
@@ -475,6 +477,14 @@ pub(crate) fn reported(path: &Path) -> Option<Reported> {
 /// asking which client syncs it.
 pub(crate) fn reported_by(socket: &Path, path: &Path) -> Option<Reported> {
     CLIENTS.with_borrow(|clients| clients.get(socket)?.reported.get(path).copied())
+}
+
+/// Whether a folder a client syncs without virtual files shows its
+/// items' sync state, in its Status column, the Details pane and
+/// Properties (Settings' `classicSyncStatusColumn`, off in Pure Windows
+/// mode).
+pub(crate) fn classic_sync_status(app: &AppContext) -> bool {
+    app.settings_data().preferences.classic_sync_status_column
 }
 
 /// What became of a command sent with [`send_to`].
