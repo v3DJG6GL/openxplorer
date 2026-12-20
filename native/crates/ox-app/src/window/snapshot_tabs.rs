@@ -14,7 +14,7 @@
 //! say it may not be ready yet, rather than that it is empty (PROP-042).
 
 use gtk::subclass::prelude::*;
-use ox_core::location::is_server_location;
+use ox_core::location::{is_server_location, same_location};
 use ox_core::versions::{snapshot_location, SnapshotLocation};
 
 use crate::properties::SnapshotTarget;
@@ -155,8 +155,8 @@ fn empty_snapshot_page(
     let Some(SnapshotLocation::Snapshot { root, .. }) = snapshot else {
         return None;
     };
-    let is_own_folder = root.trim_end_matches('/') == uri.trim_end_matches('/');
-    (is_server_location(uri) && is_own_folder).then_some(EmptyState::EmptySnapshot { checks_every })
+    (is_server_location(uri) && same_location(root, uri))
+        .then_some(EmptyState::EmptySnapshot { checks_every })
 }
 
 /// True when `uri` is `root` or lies below it (`within` in

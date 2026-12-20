@@ -508,7 +508,7 @@ impl Drop for Unreadable {
 }
 
 /// Goes to `uri`, which cannot be listed, and waits for its page.
-fn go_to_unavailable(test: &TestWindow, uri: &str) {
+pub(super) fn go_to_unavailable(test: &TestWindow, uri: &str) {
     test.activate("go-to", Some(uri));
     wait_for_the_unavailable_page(test);
 }

@@ -191,10 +191,7 @@ fn assert_full_size_bordered(test: &TestWindow, button: &gtk::Button, page: &str
 fn try_again_is_a_full_size_bordered_button() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    test.activate("go-to", Some(&fixture.uri_of("Gone")));
-    wait_until("the unavailable page", || {
-        !test.window.is_loading() && test.window.folder_pane().page() == Some(PanePage::Empty)
-    });
+    super::empty_folder::go_to_unavailable(&test, &fixture.uri_of("Gone"));
     assert_full_size_bordered(&test, &shown_try_again(&test), "an unavailable location");
     capture_in_both_themes(&test.window, "native-empty-unavailable");
 
