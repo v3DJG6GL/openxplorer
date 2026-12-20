@@ -10,9 +10,9 @@
 
 mod archive_support;
 
-use ox_core::archive::{ArchiveError, ExtractionLimits, LeftOutMember, LeftOutMemberReason};
+use ox_core::archive::{ArchiveError, ExtractionLimits, LeftOutMemberReason};
 
-use archive_support::{file_type, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
+use archive_support::{file_type, left_out, Compression, ExtractionFixture, TestMember, ENCRYPTED_FLAG};
 
 /// Member paths that all meet the same refusal.
 struct UnsafePaths {
@@ -234,10 +234,7 @@ fn a_symbolic_link_leading_out_is_left_out_and_named() {
     assert!(std::fs::symlink_metadata(root.join("link")).is_err(), "no link");
     assert_eq!(
         extracted.left_out,
-        [LeftOutMember {
-            name: "link".to_owned(),
-            reason: LeftOutMemberReason::UnsafeLink,
-        }]
+        [left_out("link", LeftOutMemberReason::UnsafeLink)]
     );
     assert_eq!(
         (
@@ -281,10 +278,7 @@ fn fifos_devices_and_sockets_are_left_out_and_named() {
         );
         assert_eq!(
             extracted.left_out,
-            [LeftOutMember {
-                name: "tools/special".to_owned(),
-                reason: LeftOutMemberReason::SpecialFile,
-            }],
+            [left_out("tools/special", LeftOutMemberReason::SpecialFile)],
             "{special_type:o}"
         );
     }

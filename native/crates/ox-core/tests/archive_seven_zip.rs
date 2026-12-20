@@ -20,7 +20,7 @@ use ox_core::archive::{
 use ox_core::transfer::Cancellation;
 
 use archive_support::{
-    coded_seven_zip, encoded_header_seven_zip, gio_factory, lzma_seven_zip_bytes, memory_opener,
+    coded_seven_zip, encoded_header_seven_zip, gio_factory, left_out, lzma_seven_zip_bytes, memory_opener,
     one_file_seven_zip, raw_seven_zip, seven_zip_bytes, seven_zip_claiming_files, seven_zip_with_anti_item,
     seven_zip_with_empty_file_between, seven_zip_without_sub_streams, ExtractionFixture, LocalFileOutput,
     SevenEntry, TestCoder, AES, BCJ2, BZIP2, COPY, DEFLATE, LZMA2, PPMD, SEVEN_ZIP_MODIFIED,
@@ -255,10 +255,7 @@ fn a_7z_symbolic_link_extracts_when_it_stays_inside() {
         );
         assert_eq!(
             extracted.left_out,
-            [LeftOutMember {
-                name: "escape".to_owned(),
-                reason: LeftOutMemberReason::UnsafeLink,
-            }],
+            [left_out("escape", LeftOutMemberReason::UnsafeLink)],
             "solid: {solid}"
         );
         assert_eq!(
@@ -339,10 +336,7 @@ fn a_windows_folder_link_in_a_7z_is_left_out_and_named() {
 
     assert_eq!(
         extracted.left_out,
-        [LeftOutMember {
-            name: "Project/Shared".to_owned(),
-            reason: LeftOutMemberReason::UnreadableLink,
-        }]
+        [left_out("Project/Shared", LeftOutMemberReason::UnreadableLink)]
     );
     let project = fixture.destination.join("Unpacked/Project");
     assert_eq!(fs::read(project.join("plan.txt")).expect("the file"), b"plan");

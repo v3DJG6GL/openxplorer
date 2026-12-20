@@ -448,7 +448,7 @@ msgid "{error}\n\nNo existing file was replaced."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/archive_view/extraction.rs
+#: crates/ox-app/src/archive_view/compress.rs
 msgid "{name} ({reason})"
 msgstr ""
 
@@ -458,7 +458,7 @@ msgid "{name} was created without these items:\n\n{items}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/archive_view/extraction.rs crates/ox-app/src/window/organizer_dialog.rs
+#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/window/organizer_dialog.rs
 msgid "…and {count} more."
 msgstr ""
 

@@ -19,11 +19,12 @@ use ox_core::archive::{
 };
 use ox_core::transfer::Cancellation;
 
-use archive_support::{file_uri, opener, ExtractionFixture};
+use archive_support::{file_uri, left_out, opener, ExtractionFixture};
 
 /// Writes a `.tar.gz` at `path` from `entries`, each `kind:name[:value]`:
 /// `f` a file holding `value`, `d` a folder, `l` a symbolic link to
-/// `value`, `h` a hard link to `value`, `p` a FIFO.
+/// `value`, `h` a hard link to `value`, `p` a FIFO. Any other kind is the
+/// raw typeflag (`S`, `V`, `3`, …) of a member holding `value`.
 fn write_tar(path: &Path, entries: &[&str]) {
     let script = "import io, sys, tarfile\n\
                   kinds = {'f': tarfile.REGTYPE, 'd': tarfile.DIRTYPE, 'l': tarfile.SYMTYPE,\n\
@@ -31,12 +32,12 @@ fn write_tar(path: &Path, entries: &[&str]) {
                   with tarfile.open(sys.argv[1], 'w:gz', format=tarfile.PAX_FORMAT) as archive:\n\
                   \x20   for entry in sys.argv[2:]:\n\
                   \x20       kind, name, value = (entry.split(':', 2) + [''])[:3]\n\
-                  \x20       member = tarfile.TarInfo(name); member.type = kinds[kind]\n\
-                  \x20       if kind == 'f':\n\
-                  \x20           data = value.encode(); member.size = len(data)\n\
-                  \x20           archive.addfile(member, io.BytesIO(data))\n\
+                  \x20       member = tarfile.TarInfo(name); member.type = kinds.get(kind, kind.encode())\n\
+                  \x20       if kind in 'lh':\n\
+                  \x20           member.linkname = value; archive.addfile(member)\n\
                   \x20       else:\n\
-                  \x20           member.linkname = value; archive.addfile(member)\n";
+                  \x20           data = value.encode(); member.size = len(data)\n\
+                  \x20           archive.addfile(member, io.BytesIO(data))\n";
     let output = Command::new("python3")
         .args(["-c", script])
         .arg(path)
@@ -145,10 +146,7 @@ fn links_that_leave_the_folder_are_left_out_by_name() {
         assert!(fs::symlink_metadata(root.join(name)).is_err(), "{entries:?}");
         assert_eq!(
             extracted.left_out,
-            [LeftOutMember {
-                name: name.to_owned(),
-                reason: LeftOutMemberReason::UnsafeLink,
-            }],
+            [left_out(name, LeftOutMemberReason::UnsafeLink)],
             "{entries:?}"
         );
     }
@@ -170,17 +168,11 @@ fn special_files_are_left_out_and_paths_through_a_link_still_refused() {
 
     assert_eq!(
         fifo_left_out,
-        [LeftOutMember {
-            name: "pipe".to_owned(),
-            reason: LeftOutMemberReason::SpecialFile,
-        }]
+        [left_out("pipe", LeftOutMemberReason::SpecialFile)]
     );
     assert_eq!(
         hard_left_out,
-        [LeftOutMember {
-            name: "b.txt".to_owned(),
-            reason: LeftOutMemberReason::UnreadableLink,
-        }]
+        [left_out("b.txt", LeftOutMemberReason::UnreadableLink)]
     );
     for fixture in [&fifo, &hard] {
         let root = fixture.destination.join("Unpacked");
@@ -257,44 +249,13 @@ fn a_link_named_like_a_folder_is_hidden_and_left_out() {
         let extracted = fixture.extract("Unpacked").expect("the rest extracts");
         assert_eq!(
             extracted.left_out,
-            [LeftOutMember {
-                name: "bundle/lib/folder".to_owned(),
-                reason: LeftOutMemberReason::UnreadableLink,
-            }],
+            [left_out("bundle/lib/folder", LeftOutMemberReason::UnreadableLink)],
             "{name}"
         );
         let lib = fixture.destination.join("Unpacked/bundle/lib");
         assert!(lib.join("libx.so.1").is_file(), "{name}");
         assert!(fs::symlink_metadata(lib.join("folder")).is_err(), "{name}");
     }
-}
-
-/// Writes a `.tar.gz` at `path` with Python's `tarfile` in GNU format,
-/// one member per `(name, typeflag)`, each holding `hello world` unless it
-/// is a device or FIFO.
-fn write_typed_tar(path: &Path, members: &[(&str, char)]) {
-    let script = "import io, sys, tarfile\n\
-                  with tarfile.open(sys.argv[1], 'w:gz', format=tarfile.GNU_FORMAT) as archive:\n\
-                  \x20   for entry in sys.argv[2:]:\n\
-                  \x20       kind, name = entry[0], entry[2:]\n\
-                  \x20       data = b'' if kind in '346' else b'hello world'\n\
-                  \x20       member = tarfile.TarInfo(name); member.type = kind.encode(); member.size = len(data)\n\
-                  \x20       archive.addfile(member, io.BytesIO(data))\n";
-    let entries: Vec<String> = members
-        .iter()
-        .map(|(name, kind)| format!("{kind}:{name}"))
-        .collect();
-    let output = Command::new("python3")
-        .args(["-I", "-c", script])
-        .arg(path)
-        .args(&entries)
-        .output()
-        .expect("Python 3 is required to write reference archives");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 /// A GNU sparse file (`S`), the continuation of a multi-volume file (`M`),
@@ -308,7 +269,8 @@ fn write_typed_tar(path: &Path, members: &[(&str, char)]) {
 fn tar_types_the_reader_cannot_rebuild_refuse_the_archive() {
     for kind in ['S', 'M', 'D', 'A'] {
         let fixture = ExtractionFixture::new();
-        write_typed_tar(&fixture.archive, &[("ok.txt", '0'), ("disk.img", kind)]);
+        let member = format!("{kind}:disk.img:hello world");
+        write_tar(&fixture.archive, &["f:ok.txt:hello world", &member]);
 
         let refused = fixture.extract("Unpacked").unwrap_err();
 
@@ -325,23 +287,20 @@ fn tar_types_the_reader_cannot_rebuild_refuse_the_archive() {
 #[test]
 fn devices_and_fifos_are_left_out_and_a_volume_label_skipped() {
     let fixture = ExtractionFixture::new();
-    write_typed_tar(
+    write_tar(
         &fixture.archive,
         &[
-            ("Backup 2026", 'V'),
-            ("ok.txt", '0'),
-            ("tty", '3'),
-            ("disk", '4'),
-            ("pipe", '6'),
+            "V:Backup 2026:hello world",
+            "f:ok.txt:hello world",
+            "3:tty",
+            "4:disk",
+            "p:pipe",
         ],
     );
 
     let extracted = fixture.extract("Unpacked").expect("the rest extracts");
 
-    let special = |name: &str| LeftOutMember {
-        name: name.to_owned(),
-        reason: LeftOutMemberReason::SpecialFile,
-    };
+    let special = |name: &str| left_out(name, LeftOutMemberReason::SpecialFile);
     assert_eq!(
         extracted.left_out,
         [special("tty"), special("disk"), special("pipe")]
@@ -521,10 +480,7 @@ fn a_link_is_left_out_when_extracting_into_an_existing_folder() {
 
     assert_eq!(
         extracted.left_out,
-        [LeftOutMember {
-            name: "leak".to_owned(),
-            reason: LeftOutMemberReason::LinkIntoExistingFolder,
-        }]
+        [left_out("leak", LeftOutMemberReason::LinkIntoExistingFolder)]
     );
     let unpacked = fixture.destination.join(&private);
     assert_eq!(fs::read(unpacked.join("a.txt")).expect("extracted"), b"a");

@@ -65,21 +65,36 @@ const MAX_NAMED_LEFT_OUT: usize = 20;
 /// Folder names a file it could not add, rather than leaving an
 /// incomplete archive without a word. `None` when nothing was left out.
 pub(crate) fn left_out_text(archive: &CreatedArchive) -> Option<String> {
-    if archive.left_out.is_empty() {
+    left_out_list(
+        crate::i18n::message_id("{name} was created without these items:\n\n{items}"),
+        &archive.name,
+        &archive.left_out,
+        |item| (item.name.clone(), left_out_reason(item.reason)),
+    )
+}
+
+/// The message naming what a compression or extraction left out: each
+/// item's name and reason from `name_and_reason`, then a count of any past
+/// the first [`MAX_NAMED_LEFT_OUT`], under `pattern` with `{name}` (the
+/// archive or folder) and `{items}`. `None` when `items` is empty.
+pub(crate) fn left_out_list<T>(
+    pattern: &str,
+    name: &str,
+    items: &[T],
+    name_and_reason: impl Fn(&T) -> (String, String),
+) -> Option<String> {
+    if items.is_empty() {
         return None;
     }
-    let mut lines: Vec<String> = archive
-        .left_out
+    let mut lines: Vec<String> = items
         .iter()
         .take(MAX_NAMED_LEFT_OUT)
         .map(|item| {
-            ox_core::i18n::format_message(
-                "{name} ({reason})",
-                &[("name", &item.name), ("reason", &left_out_reason(item.reason))],
-            )
+            let (name, reason) = name_and_reason(item);
+            ox_core::i18n::format_message("{name} ({reason})", &[("name", &name), ("reason", &reason)])
         })
         .collect();
-    let more = archive.left_out.len().saturating_sub(MAX_NAMED_LEFT_OUT);
+    let more = items.len().saturating_sub(MAX_NAMED_LEFT_OUT);
     if more > 0 {
         lines.push(ox_core::i18n::format_message(
             "…and {count} more.",
@@ -87,8 +102,8 @@ pub(crate) fn left_out_text(archive: &CreatedArchive) -> Option<String> {
         ));
     }
     Some(ox_core::i18n::format_message(
-        "{name} was created without these items:\n\n{items}",
-        &[("name", &archive.name), ("items", &lines.join("\n"))],
+        pattern,
+        &[("name", name), ("items", &lines.join("\n"))],
     ))
 }
 

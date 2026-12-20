@@ -22,7 +22,8 @@ use ox_core::archive::{
 use ox_core::transfer::{Cancellation, Node, TransferError};
 
 use archive_support::{
-    file_type, file_uri, gio_factory, opener, Compression, ExtractionFixture, LocalFileOutput, TestMember,
+    file_type, file_uri, gio_factory, left_out, opener, Compression, ExtractionFixture, LocalFileOutput,
+    TestMember,
 };
 
 /// A link member `name` to `target`, stored as `git archive` and Info-ZIP
@@ -36,14 +37,6 @@ fn fixture_with(members: &[TestMember]) -> ExtractionFixture {
     let fixture = ExtractionFixture::new();
     fixture.write_zip(members);
     fixture
-}
-
-/// `name` left out for `reason`.
-fn left_out(name: &str, reason: LeftOutMemberReason) -> LeftOutMember {
-    LeftOutMember {
-        name: name.to_owned(),
-        reason,
-    }
 }
 
 /// True when `path` is a symbolic link.

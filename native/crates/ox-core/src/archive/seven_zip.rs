@@ -29,7 +29,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use super::source::{ArchiveOpener, ArchiveStream};
-use super::zip::{CompressionMethod, DosDateTime, SevenZipCoding, ZipMember};
+use super::zip::{CompressionMethod, DosDateTime, MemberFileType, SevenZipCoding, ZipMember};
 use super::{ArchiveError, ExtractionLimits};
 use crate::transfer::Cancellation;
 use decode::{BlockStream, MemberChunks};
@@ -156,8 +156,7 @@ impl SevenZipArchive {
         else {
             return false;
         };
-        let attributes = file.attributes.unwrap_or(0);
-        attributes & UNIX_EXTENSION != 0 && (attributes >> 16) & 0o170_000 == SYMBOLIC_LINK & 0o170_000
+        unix_mode(file).is_some() && self.members[index].file_type() == MemberFileType::Symlink
     }
 
     /// Starts reading the data of the member at `index`, decoding its
@@ -376,17 +375,23 @@ fn members(headers: &Headers) -> (Vec<ZipMember>, Vec<usize>) {
 /// The Unix type and mode of `file`, as a ZIP records them: the mode 7-Zip
 /// and p7zip store beside the attributes, or one from the attributes.
 fn file_type(file: &header::FileRecord) -> u32 {
-    let attributes = file.attributes.unwrap_or(0);
-    if attributes & UNIX_EXTENSION != 0 && attributes >> 16 != 0 {
-        return attributes >> 16;
+    if let Some(mode) = unix_mode(file) {
+        return mode;
     }
-    if attributes & REPARSE_POINT != 0 {
+    if file.attributes.unwrap_or(0) & REPARSE_POINT != 0 {
         SYMBOLIC_LINK
     } else if file.is_directory {
         DIRECTORY
     } else {
         REGULAR_FILE
     }
+}
+
+/// The Unix type and mode 7-Zip and p7zip store beside `file`'s
+/// attributes, if they stored one.
+fn unix_mode(file: &header::FileRecord) -> Option<u32> {
+    let attributes = file.attributes.unwrap_or(0);
+    (attributes & UNIX_EXTENSION != 0 && attributes >> 16 != 0).then_some(attributes >> 16)
 }
 
 /// A read that ran out of bytes means the archive was cut short.

@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use gio::prelude::*;
 use ox_core::archive::{
     ArchiveError, ArchiveOpener, ArchiveStream, ExtractedFolder, ExtractionOutput, ExtractionRequest,
-    GioArchiveOpener, OutputFile, ZipExtractor,
+    GioArchiveOpener, LeftOutMember, LeftOutMemberReason, OutputFile, ZipExtractor,
 };
 use ox_core::gio_node::GioNode;
 use ox_core::transfer::{Cancellation, Node, NodeFactory, Progress, TransferError};
@@ -67,6 +67,14 @@ pub fn write_zip_with_python(path: &Path, zipfile_method: &str, name: &str, data
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// `name` left out for `reason`.
+pub fn left_out(name: &str, reason: LeftOutMemberReason) -> LeftOutMember {
+    LeftOutMember {
+        name: name.to_owned(),
+        reason,
+    }
 }
 
 /// `length` bytes that do not compress, from a fixed seed.

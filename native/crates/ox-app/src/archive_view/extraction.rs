@@ -24,9 +24,6 @@ const MAX_NAME_TRIES: u32 = 100;
 /// The title of the message after an extraction that left items out.
 pub(crate) const ITEMS_NOT_EXTRACTED: &str = crate::i18n::message_id("Some items were not extracted");
 
-/// How many left-out items the message names before it counts the rest.
-const MAX_NAMED_LEFT_OUT: usize = 20;
-
 /// The text of "Extraction stopped": the reason, then that the archive
 /// and existing files were not touched.
 pub(crate) fn extraction_failure_text(error: &ArchiveError) -> String {
@@ -63,37 +60,12 @@ pub(crate) fn extraction_success_text(folder: &ExtractedFolder) -> String {
 /// one shortened in the middle, so no name breaks or reorders the list
 /// or pushes it off the screen.
 pub(crate) fn extraction_left_out_text(folder: &ExtractedFolder) -> Option<String> {
-    if folder.left_out.is_empty() {
-        return None;
-    }
-    let mut lines: Vec<String> = folder
-        .left_out
-        .iter()
-        .take(MAX_NAMED_LEFT_OUT)
-        .map(|item| {
-            ox_core::i18n::format_message(
-                "{name} ({reason})",
-                &[
-                    ("name", &shown_member_name(&item.name)),
-                    ("reason", &left_out_reason(item.reason)),
-                ],
-            )
-        })
-        .collect();
-    let more = folder.left_out.len().saturating_sub(MAX_NAMED_LEFT_OUT);
-    if more > 0 {
-        lines.push(ox_core::i18n::format_message(
-            "…and {count} more.",
-            &[("count", &more.to_string())],
-        ));
-    }
-    Some(ox_core::i18n::format_message(
-        "{name} was extracted without these items:\n\n{items}",
-        &[
-            ("name", &shown_member_name(&folder.name)),
-            ("items", &lines.join("\n")),
-        ],
-    ))
+    super::compress::left_out_list(
+        crate::i18n::message_id("{name} was extracted without these items:\n\n{items}"),
+        &shown_member_name(&folder.name),
+        &folder.left_out,
+        |item| (shown_member_name(&item.name), left_out_reason(item.reason)),
+    )
 }
 
 /// Why an item was not extracted, in a few words.
