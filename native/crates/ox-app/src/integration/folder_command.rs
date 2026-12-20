@@ -28,7 +28,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use gtk::glib;
-use ox_core::integration::{spawn_program_with, Sandbox, SYSTEM_PATH};
+use ox_core::integration::{absolute_search_folders, absolute_search_path, spawn_program_with, Sandbox};
 
 /// What stands for the folder shown in an empty-space click's command.
 pub(crate) const FOLDER_PLACEHOLDER: &str = "{path}";
@@ -393,28 +393,10 @@ fn find_program(
     })
 }
 
-/// The absolute folders of `path`, a `PATH` value, in order; the system
-/// folders without any. Its empty and relative folders, which mean a
-/// working folder, are left out.
-fn search_folders(path: Option<&OsStr>) -> Vec<PathBuf> {
-    let folders: Vec<PathBuf> = path
-        .map(|path| {
-            std::env::split_paths(path)
-                .filter(|folder| folder.is_absolute())
-                .collect()
-        })
-        .unwrap_or_default();
-    if folders.is_empty() {
-        SYSTEM_PATH.iter().map(PathBuf::from).collect()
-    } else {
-        folders
-    }
-}
-
-/// The first executable file called `name` in [`search_folders`] of
-/// `path`.
+/// The first executable file called `name` in [`absolute_search_folders`]
+/// of `path`.
 fn on_search_path(name: &OsStr, path: Option<&OsStr>) -> Option<PathBuf> {
-    search_folders(path)
+    absolute_search_folders(path)
         .into_iter()
         .map(|folder| folder.join(name))
         .find(|candidate| {
@@ -438,8 +420,7 @@ fn folder_command_environment(
         ("PWD", folder.as_os_str().to_owned()),
     ];
     if sandbox == Sandbox::Host {
-        let cleaned = std::env::join_paths(search_folders(path)).unwrap_or_default();
-        environment.push(("PATH", cleaned));
+        environment.push(("PATH", absolute_search_path(path)));
     }
     environment
 }

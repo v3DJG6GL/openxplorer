@@ -161,11 +161,11 @@ pub use reveal::{
 pub(crate) use sandbox::host_data_home;
 pub use sandbox::{running_from_appimage, Sandbox};
 pub use terminal::{
-    checked_directory, command_in_terminal, desktop_entries_of, desktop_terminals, find_command_terminal,
-    find_terminal, launch_terminal, open_terminal_in_background, prepare_directory, session_command_terminal,
-    session_terminal, terminal_arguments, DesktopTerminalConfig, DirectoryChecks, ExecutableSearch,
-    LaunchedTerminal, PreferredTerminal, PreparedDirectory, Terminal, TerminalError, TerminalKind,
-    HOLD_SCRIPT, SYSTEM_PATH,
+    absolute_search_folders, absolute_search_path, checked_directory, command_in_terminal,
+    desktop_entries_of, desktop_terminals, find_command_terminal, find_terminal, launch_terminal,
+    open_terminal_in_background, prepare_directory, session_command_terminal, session_terminal,
+    terminal_arguments, DesktopTerminalConfig, DirectoryChecks, ExecutableSearch, LaunchedTerminal,
+    PreferredTerminal, PreparedDirectory, Terminal, TerminalError, TerminalKind, HOLD_SCRIPT, SYSTEM_PATH,
 };
 pub use wallpaper_portal::{
     open_picture, set_wallpaper_file, wallpaper_portal_version, WallpaperError, WALLPAPER_INTERFACE,

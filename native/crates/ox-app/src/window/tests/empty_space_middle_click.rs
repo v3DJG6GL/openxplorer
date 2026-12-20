@@ -9,26 +9,19 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::time::Duration;
 
 use gtk::gdk;
 use gtk::prelude::*;
 use ox_core::location::{file_uri, same_location};
 use ox_core::settings::{EmptySpaceAction, PreferencesUpdate};
 
+use super::empty_space_double_click::{settle, shows, APART, VIEWS};
 use super::file_ops_support::{is_renaming_in_place, name_editor};
 use super::right_drag::{blank_on_screen, item_on_screen, PROBE};
 use super::selection::show_view;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::folder_pane::PanePage;
-
-/// Longer than the double-click time, so a click never joins the last.
-const APART: Duration = Duration::from_millis(700);
-
-/// The views tried: Details and an icon size that leaves blank space
-/// below the standard folder's items.
-const VIEWS: [&str; 2] = ["details", "medium"];
 
 /// Saves `choice` for a middle-click on empty space.
 fn choose(test: &TestWindow, choice: EmptySpaceAction) {
@@ -43,18 +36,6 @@ fn middle_click(pointer: &mut Pointer, at: (i32, i32)) {
     wait_for(APART);
     pointer.move_to(at.0, at.1);
     pointer.tap(Button::Middle);
-}
-
-/// Gives the window time to run whatever the click started.
-fn settle() {
-    wait_for(Duration::from_millis(300));
-}
-
-/// Whether the window shows the folder `uri`.
-fn shows(test: &TestWindow, uri: &str) -> bool {
-    test.window
-        .current_uri()
-        .is_some_and(|current| same_location(&current, uri))
 }
 
 /// With the default choice a middle-click on empty space does nothing:

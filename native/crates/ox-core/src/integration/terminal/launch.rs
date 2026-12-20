@@ -144,11 +144,11 @@ fn terminal_command(
     Ok(command)
 }
 
-/// `path`, a `PATH` value, with only its absolute folders; the
+/// The absolute folders of `path`, a `PATH` value, in order; the
 /// [`SYSTEM_PATH`] folders when it has none or is unset, since an empty
 /// `PATH` means the working directory and an unset one lets the shell
 /// choose a default that may hold it too.
-fn absolute_search_path(path: Option<&OsStr>) -> OsString {
+pub fn absolute_search_folders(path: Option<&OsStr>) -> Vec<PathBuf> {
     let folders: Vec<PathBuf> = path
         .map(|path| {
             env::split_paths(path)
@@ -157,10 +157,16 @@ fn absolute_search_path(path: Option<&OsStr>) -> OsString {
         })
         .unwrap_or_default();
     if folders.is_empty() {
-        return OsString::from(SYSTEM_PATH.join(":"));
+        SYSTEM_PATH.iter().map(PathBuf::from).collect()
+    } else {
+        folders
     }
+}
+
+/// [`absolute_search_folders`] of `path`, joined into a `PATH` value.
+pub fn absolute_search_path(path: Option<&OsStr>) -> OsString {
     // The folders came out of a `PATH`, so none holds a `:`.
-    env::join_paths(folders).unwrap_or_else(|_| OsString::from(SYSTEM_PATH.join(":")))
+    env::join_paths(absolute_search_folders(path)).unwrap_or_else(|_| OsString::from(SYSTEM_PATH.join(":")))
 }
 
 /// Reports a terminal that failed at once, and otherwise leaves it

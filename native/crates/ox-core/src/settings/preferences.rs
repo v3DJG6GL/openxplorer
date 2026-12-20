@@ -1754,20 +1754,20 @@ impl Preferences {
             &mut self.empty_space_middle_click,
             update.empty_space_middle_click,
         );
-        if let Some(command) = update
-            .empty_space_double_click_command
-            .as_deref()
-            .and_then(click_command)
-        {
-            self.empty_space_double_click_command = command;
-        }
-        if let Some(command) = update
-            .empty_space_middle_click_command
-            .as_deref()
-            .and_then(click_command)
-        {
-            self.empty_space_middle_click_command = command;
-        }
+        replace_if_some(
+            &mut self.empty_space_double_click_command,
+            update
+                .empty_space_double_click_command
+                .as_deref()
+                .and_then(click_command),
+        );
+        replace_if_some(
+            &mut self.empty_space_middle_click_command,
+            update
+                .empty_space_middle_click_command
+                .as_deref()
+                .and_then(click_command),
+        );
         replace_if_some(&mut self.show_git_status, update.show_git_status);
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }

@@ -23,11 +23,11 @@ use crate::window::widget_tree::children;
 
 /// Longer than the double-click time, so the next press starts a new
 /// click.
-const APART: Duration = Duration::from_millis(700);
+pub(super) const APART: Duration = Duration::from_millis(700);
 
 /// The views tried: Details and an icon size that leaves blank space
 /// below the standard folder's items.
-const VIEWS: [&str; 2] = ["details", "medium"];
+pub(super) const VIEWS: [&str; 2] = ["details", "medium"];
 
 /// Saves `choice` for a double-click on empty space.
 fn choose(test: &TestWindow, choice: EmptySpaceAction) {
@@ -45,13 +45,13 @@ fn double_click_at(pointer: &mut Pointer, at: (i32, i32)) {
     pointer.double_tap(Button::Primary);
 }
 
-/// Gives the window time to run whatever the double-click started.
-fn settle() {
+/// Gives the window time to run whatever the click started.
+pub(super) fn settle() {
     wait_for(Duration::from_millis(300));
 }
 
 /// Whether the window shows the folder `uri`.
-fn shows(test: &TestWindow, uri: &str) -> bool {
+pub(super) fn shows(test: &TestWindow, uri: &str) -> bool {
     test.window
         .current_uri()
         .is_some_and(|current| same_location(&current, uri))
