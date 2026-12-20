@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use gtk::prelude::*;
 
-use crate::folder_view::column_widths;
+use super::column_fitting::fitted;
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
@@ -50,20 +50,6 @@ fn fixture() -> Fixture {
         file.set_modified(time).expect("set its modified time");
     }
     fixture
-}
-
-/// The width `column` takes when fitted: its widest text, or its title
-/// when that is wider, within its limits.
-fn fitted(details: &DetailsView, column: SortColumn) -> i32 {
-    let mut widest = details.widest_text(column);
-    if column == SortColumn::Name {
-        widest += details.name_check_room();
-    }
-    let text = column_widths::fixed_width(column, Some(column_widths::fitted_width(column, widest)));
-    text.max(column_widths::clamped_fixed_width(
-        column,
-        details.title_width(column),
-    ))
 }
 
 /// The title of `column`.
