@@ -3480,6 +3480,20 @@ mod tests {
         assert_eq!(read.hide_expand_arrows, Some(true));
     }
 
+    /// Checks that the preference `key`, which `read` reads, starts on and
+    /// is not stored then, and that turned off it is saved and read back.
+    fn assert_on_by_default_and_stored_when_off(key: &str, read: fn(&Preferences) -> bool) {
+        let mut preferences = Preferences::default();
+        assert!(read(&preferences), "{key} starts on");
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get(key).is_none(), "{key} is not stored while on");
+        let off = PreferencesUpdate::from_json(&json!({ key: false })).expect("valid preferences");
+        preferences.apply(&off);
+        assert!(!read(&preferences), "{key} turned off");
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored.get(key), Some(&json!(false)), "{key} is stored while off");
+    }
+
     /// "Select items matching…" in the command bar's "…" menu, the
     /// owner's addition, starts on and is not stored then; turned off, as
     /// Pure Windows mode does, it is saved and read back.
@@ -3487,16 +3501,9 @@ mod tests {
     /// parity: CMD-007
     #[test]
     fn select_matching_in_the_more_menu_starts_on_and_is_stored_when_off() {
-        let mut preferences = Preferences::default();
-        assert!(preferences.select_matching_in_more_menu);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert!(stored.get("selectMatchingInMoreMenu").is_none());
-        let off = PreferencesUpdate::from_json(&json!({"selectMatchingInMoreMenu": false}))
-            .expect("valid preferences");
-        preferences.apply(&off);
-        assert!(!preferences.select_matching_in_more_menu);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert_eq!(stored.get("selectMatchingInMoreMenu"), Some(&json!(false)));
+        assert_on_by_default_and_stored_when_off("selectMatchingInMoreMenu", |preferences| {
+            preferences.select_matching_in_more_menu
+        });
     }
 
     /// The sync client's submenu in the Windows 11 right-click menu
@@ -3520,16 +3527,9 @@ mod tests {
     /// Pure Windows mode does, it is saved and read back.
     #[test]
     fn the_classic_sync_status_column_starts_on_and_is_stored_when_off() {
-        let mut preferences = Preferences::default();
-        assert!(preferences.classic_sync_status_column);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert!(stored.get("classicSyncStatusColumn").is_none());
-        let off = PreferencesUpdate::from_json(&json!({"classicSyncStatusColumn": false}))
-            .expect("valid preferences");
-        preferences.apply(&off);
-        assert!(!preferences.classic_sync_status_column);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert_eq!(stored.get("classicSyncStatusColumn"), Some(&json!(false)));
+        assert_on_by_default_and_stored_when_off("classicSyncStatusColumn", |preferences| {
+            preferences.classic_sync_status_column
+        });
     }
 
     /// Analyze disk usage… in menus, the owner's addition, starts on and is
@@ -3537,16 +3537,9 @@ mod tests {
     /// and read back.
     #[test]
     fn the_disk_usage_analyzer_starts_on_and_is_stored_when_off() {
-        let mut preferences = Preferences::default();
-        assert!(preferences.disk_usage_analyzer);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert!(stored.get("diskUsageAnalyzer").is_none());
-        let off =
-            PreferencesUpdate::from_json(&json!({"diskUsageAnalyzer": false})).expect("valid preferences");
-        preferences.apply(&off);
-        assert!(!preferences.disk_usage_analyzer);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert_eq!(stored.get("diskUsageAnalyzer"), Some(&json!(false)));
+        assert_on_by_default_and_stored_when_off("diskUsageAnalyzer", |preferences| {
+            preferences.disk_usage_analyzer
+        });
     }
 
     /// The app's extras beyond Windows 11's tab menu and navigation pane

@@ -339,17 +339,24 @@ impl FileItem {
     /// What the user chose for the item, its folder's choice where it
     /// inherits that, as its client said or else as its attribute says.
     pub(crate) fn cloud_pin(&self) -> Option<ox_core::cloud_files::Pin> {
-        use ox_core::cloud_files::Pin;
-        let pin = self
-            .imp()
+        // A client never says an item inherits its folder's choice.
+        self.imp()
             .cloud_reported
             .get()
             .and_then(|reported| reported.pin)
-            .or_else(|| self.cloud_state().map(|state| state.pin))?;
-        match (pin, self.imp().cloud_folder_pin.get()) {
-            (Pin::Inherited, Some(folder)) => Some(folder),
-            _ => Some(pin),
+            .or_else(|| self.cloud_state_with_folder_pin().map(|state| state.pin))
+    }
+
+    /// The item's attributes, with its folder's choice where it inherits
+    /// that: in a folder kept here always, it is always available too.
+    fn cloud_state_with_folder_pin(&self) -> Option<ox_core::cloud_files::CloudState> {
+        let mut state = self.cloud_state()?;
+        if let (ox_core::cloud_files::Pin::Inherited, Some(folder)) =
+            (state.pin, self.imp().cloud_folder_pin.get())
+        {
+            state.pin = folder;
         }
+        Some(state)
     }
 
     /// Records what the item's cloud client said of it; true when that
@@ -373,18 +380,10 @@ impl FileItem {
     /// What the Status column and the icon views show of the item's sync,
     /// which is nothing outside a folder a cloud client keeps.
     pub(crate) fn cloud_shown(&self) -> ox_core::cloud_files::sync::Shown {
-        use ox_core::cloud_files::Pin;
         let reported = self.imp().cloud_reported.get();
-        let mut state = self.cloud_state();
+        let state = self.cloud_state_with_folder_pin();
         if state.is_none() && reported.is_none() {
             return ox_core::cloud_files::sync::Shown::default();
-        }
-        // An item that inherits its folder's choice shows that choice: in
-        // a folder kept here always, it is always available too.
-        if let (Some(state), Some(folder)) = (state.as_mut(), self.imp().cloud_folder_pin.get()) {
-            if state.pin == Pin::Inherited {
-                state.pin = folder;
-            }
         }
         ox_core::cloud_files::sync::Shown::of(state, self.entry().is_dir, reported)
     }

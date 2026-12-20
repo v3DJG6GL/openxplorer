@@ -72,6 +72,14 @@ fn is_fixed(column: SortColumn) -> bool {
     FOLLOWING_NAME.contains(&column)
 }
 
+/// The place in `columns` right after Name; the first without it.
+fn after_name(columns: &[SortColumn]) -> usize {
+    columns
+        .iter()
+        .position(|column| *column == SortColumn::Name)
+        .map_or(0, |name| name + 1)
+}
+
 /// The window's list of columns and what the user changed in it, before
 /// OK applies it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,13 +127,8 @@ impl DetailsChoice {
             lists_column(listing, *column) && (in_cloud || *column != SortColumn::Status)
         };
         let status_at = chosen.iter().position(|column| *column == SortColumn::Status);
-        let status_follows_name = !listed(&SortColumn::Status)
-            && status_at.is_some()
-            && status_at
-                == chosen
-                    .iter()
-                    .position(|column| *column == SortColumn::Name)
-                    .map_or(Some(0), |name| Some(name + 1));
+        let status_follows_name =
+            !listed(&SortColumn::Status) && status_at.is_some() && status_at == Some(after_name(chosen));
         let unlisted = chosen
             .iter()
             .copied()
@@ -307,11 +310,7 @@ impl DetailsChoice {
             chosen.insert((*place).min(chosen.len()), *column);
         }
         if self.status_follows_name {
-            let after_name = chosen
-                .iter()
-                .position(|column| *column == SortColumn::Name)
-                .map_or(0, |name| name + 1);
-            chosen.insert(after_name, SortColumn::Status);
+            chosen.insert(after_name(&chosen), SortColumn::Status);
         }
         crate::folder_view::details::without_leading_name(chosen)
     }

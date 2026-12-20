@@ -64,7 +64,7 @@ impl CloudFixture {
 /// the temporary folder keeps no user attributes.
 pub(super) fn cloud_fixture() -> Option<CloudFixture> {
     let fixture = Fixture::empty();
-    if !cloud_files::keeps_user_attributes_for_tests(fixture.root()) {
+    if !ox_core::tags::keeps_user_attributes(fixture.root()) {
         return None;
     }
     let real = fixture.path("Real cloud");

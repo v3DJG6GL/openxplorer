@@ -50,9 +50,9 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::cloud_files::{CloudState, Pin};
-use ox_core::location::{is_archive_location, location_kind, LocationKind};
 
 use super::actions::plain_action;
+use super::git_status::local_folder;
 use super::session::TabId;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -208,12 +208,7 @@ impl CloudFolder {
     /// The real path of the item at `shown`, a path in the folder as the
     /// tab shows it; `None` for a path outside it.
     pub(crate) fn real_path(&self, shown: &Path) -> Option<PathBuf> {
-        let relative = shown.strip_prefix(&self.path).ok()?;
-        Some(if relative.as_os_str().is_empty() {
-            self.real.clone()
-        } else {
-            self.real.join(relative)
-        })
+        cloud_sync::moved(shown, &self.path, &self.real)
     }
 
     /// The socket of the connected client that syncs the folder, of those
@@ -232,17 +227,6 @@ impl CloudFolder {
     pub(super) fn item_real_path(&self, item: &FileItem) -> Option<PathBuf> {
         self.real_path(&item_path(item)?)
     }
-}
-
-/// The local folder of the location `uri` whose mount may be asked about:
-/// a folder on this computer, never a share, an archive, the Recycle Bin
-/// or a page.
-fn local_folder(uri: &str) -> Option<PathBuf> {
-    if location_kind(uri) != LocationKind::Local || is_archive_location(uri) {
-        return None;
-    }
-    let (path, _) = glib::filename_from_uri(uri).ok()?;
-    path.is_absolute().then_some(path)
 }
 
 /// The local path of `item`.
@@ -298,17 +282,12 @@ pub(crate) fn update_items(
     socket: Option<&Path>,
     update: &ItemUpdate<'_>,
 ) -> (Vec<FileItem>, Vec<(u32, u32)>) {
-    let mut changed = Vec::new();
-    let mut positions = Vec::new();
-    for position in 0..store.n_items() {
-        let Some(item) = store.item(position).and_downcast::<FileItem>() else {
-            continue;
-        };
-        let Some(path) = folder.item_real_path(&item) else {
-            continue;
+    change_items(store, |item| {
+        let Some(path) = folder.item_real_path(item) else {
+            return false;
         };
         if update.only.is_some_and(|only| !only.contains(&path)) {
-            continue;
+            return false;
         }
         let mut is_changed = item.set_cloud_folder_pin(folder.pin);
         let reported = socket.and_then(|socket| cloud_sync::reported_by(socket, &path));
@@ -316,7 +295,23 @@ pub(crate) fn update_items(
         if let Some(state) = update.states.and_then(|states| states.get(&path)) {
             is_changed |= item.set_cloud_state(Some(*state));
         }
-        if is_changed {
+        is_changed
+    })
+}
+
+/// Runs `change` on each item of `store`. Returns the items it changed,
+/// as it says, and the ranges of their positions.
+fn change_items(
+    store: &gio::ListStore,
+    change: impl Fn(&FileItem) -> bool,
+) -> (Vec<FileItem>, Vec<(u32, u32)>) {
+    let mut changed = Vec::new();
+    let mut positions = Vec::new();
+    for position in 0..store.n_items() {
+        let Some(item) = store.item(position).and_downcast::<FileItem>() else {
+            continue;
+        };
+        if change(&item) {
             positions.push(position);
             changed.push(item);
         }
@@ -579,11 +574,8 @@ impl BrowserWindow {
             return;
         };
         let socket = folder.socket();
-        let (changed, ranges) = update_items(&store, &folder, socket.as_deref(), update);
-        for (start, length) in ranges {
-            store.items_changed(start, length, length);
-        }
-        self.redraw_cloud_items(shown_on, &changed);
+        let changes = update_items(&store, &folder, socket.as_deref(), update);
+        self.show_changed_items(&store, shown_on, changes);
     }
 
     /// The store of tab `id`, and the pane showing it, if one does.
@@ -594,15 +586,24 @@ impl BrowserWindow {
         Some((tab.store.clone(), is_shown.then_some(tab.side)))
     }
 
-    /// Draws the Status column and the icons of `items` again in the pane
-    /// on `side`.
-    fn redraw_cloud_items(&self, side: Option<super::session::PaneSide>, items: &[FileItem]) {
-        let Some(side) = side.filter(|_| !items.is_empty()) else {
+    /// Has the views of `store` show the items `changed` at the position
+    /// ranges `ranges`, and draws their Status column and icons again in
+    /// the pane on `side`, if one shows them.
+    fn show_changed_items(
+        &self,
+        store: &gio::ListStore,
+        side: Option<super::session::PaneSide>,
+        (changed, ranges): (Vec<FileItem>, Vec<(u32, u32)>),
+    ) {
+        for (start, length) in ranges {
+            store.items_changed(start, length, length);
+        }
+        let Some(side) = side.filter(|_| !changed.is_empty()) else {
             return;
         };
         let pane = self.pane_on(side);
         pane.details().redraw_column(SortColumn::Status);
-        let items: HashSet<&FileItem> = items.iter().collect();
+        let items: HashSet<&FileItem> = changed.iter().collect();
         pane.owners().show_art_again(|item| items.contains(item));
     }
 
@@ -679,22 +680,10 @@ impl BrowserWindow {
         let Some((store, shown_on)) = self.cloud_tab_store(id) else {
             return;
         };
-        let mut changed = Vec::new();
-        let mut positions = Vec::new();
-        for position in 0..store.n_items() {
-            let Some(item) = store.item(position).and_downcast::<FileItem>() else {
-                continue;
-            };
-            let is_changed = item.set_cloud_reported(None) | item.set_cloud_folder_pin(None);
-            if is_changed {
-                positions.push(position);
-                changed.push(item);
-            }
-        }
-        for (start, length) in runs(positions) {
-            store.items_changed(start, length, length);
-        }
-        self.redraw_cloud_items(shown_on, &changed);
+        let changes = change_items(&store, |item| {
+            item.set_cloud_reported(None) | item.set_cloud_folder_pin(None)
+        });
+        self.show_changed_items(&store, shown_on, changes);
     }
 
     /// Follows what the clients said: makes a plain folder a cloud folder

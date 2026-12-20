@@ -362,7 +362,7 @@ mod tests {
     use crate::folder_view::cells::CellOwners;
     use crate::folder_view::model::FolderModel;
     use crate::test_support::file_entry;
-    use crate::test_support::harness::wait_until;
+    use crate::test_support::harness::{press_on, wait_until};
     use crate::test_support::{window_font, WINDOW_FONT_STACK};
 
     /// A details view showing files named `names`.
@@ -574,7 +574,6 @@ mod tests {
     /// parity: DEV-017, VIEW-072
     #[gtk::test]
     fn a_fitted_status_column_is_as_wide_as_its_icons_or_title() {
-        use gtk::glib::translate::IntoGlib;
         use ox_core::cloud_files::sync::Reported;
         use ox_core::cloud_files::{Availability, CloudState, Pin};
         let (view, model) = view_of(&["Plans.odt", "Budget.ods"]);
@@ -644,21 +643,7 @@ mod tests {
         let at = order.iter().position(|column| *column == SortColumn::Status);
         let buttons = crate::folder_view::column_titles::title_buttons(view.column_view());
         let button = &buttons[at.expect("a Status title")];
-        let controller = button
-            .observe_controllers()
-            .iter::<glib::Object>()
-            .filter_map(Result::ok)
-            .find_map(|controller| controller.downcast::<gtk::EventControllerKey>().ok())
-            .expect("the title has a key controller");
-        let no_keycode = 0_u32;
-        let handled = controller.emit_by_name::<bool>(
-            "key-pressed",
-            &[
-                &gdk::Key::Home.into_glib(),
-                &no_keycode,
-                &gdk::ModifierType::empty(),
-            ],
-        );
+        let handled = press_on(button, gdk::Key::Home, gdk::ModifierType::empty());
         assert!(handled, "Home on the Status title");
         assert!(
             status.fixed_width() <= icons.max(title),
