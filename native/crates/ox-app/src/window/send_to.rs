@@ -43,6 +43,25 @@ use super::{BrowserWindow, ButtonStyle};
 use crate::dialog::Dialog;
 use crate::volumes::{VolumeKind, VolumeState};
 
+#[cfg(test)]
+thread_local! {
+    /// How many phone sends the window has handled the answer to (shown
+    /// its message, or none), for tests.
+    static PHONE_ANSWERS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts a phone send whose answer the window handled, for tests.
+#[cfg(test)]
+fn note_phone_answer() {
+    PHONE_ANSWERS.with(|answers| answers.set(answers.get() + 1));
+}
+
+/// How many phone sends the window has handled the answer to, for tests.
+#[cfg(test)]
+pub(super) fn phone_answers() -> u32 {
+    PHONE_ANSWERS.with(std::cell::Cell::get)
+}
+
 /// Why Bluetooth device sent nothing: the sender needs files on this
 /// computer or a mounted share.
 const NOT_SENDABLE: &str =
@@ -392,11 +411,23 @@ impl BrowserWindow {
 
     /// Send to ▸ a phone: hands the selected files to KDE Connect or
     /// GSConnect, which sends them to the phone that `target` names
-    /// ([`Phone::target`]) and shows the transfer.
+    /// ([`Phone::target`]) and shows the transfer. Once the service took
+    /// the request, the toast says "Sending to <phone>…", as Email says
+    /// "Opening your email app…", unless finished actions are not
+    /// confirmed ([`BrowserWindow::show_info`]). Nothing says the files
+    /// were sent: KDE Connect's shareUrl and GSConnect's shareFile action
+    /// return as soon as the request is queued and signal nothing about
+    /// the transfer, which each shows in its own notification.
     fn send_to_phone(&self, target: &str) {
         let Some((service, path)) = Phone::from_target(target) else {
             return;
         };
+        let name = self
+            .context()
+            .phones()
+            .into_iter()
+            .find(|phone| phone.target() == target)
+            .map(|phone| phone.name);
         // A row selected on Home stands for its file (HOME-036).
         if self.selected_home_file().is_none() {
             let items = self.folder_pane().model().selected_items();
@@ -427,7 +458,17 @@ impl BrowserWindow {
                         Err(error) => Err(PhoneError::Unavailable(error)),
                     };
                     match sent {
-                        Ok(()) => return,
+                        Ok(()) => {
+                            if let (Some(window), Some(name)) = (window.upgrade(), name.as_deref()) {
+                                window.show_info(&ox_core::i18n::format_message(
+                                    "Sending to {phone}…",
+                                    &[("phone", name)],
+                                ));
+                            }
+                            #[cfg(test)]
+                            note_phone_answer();
+                            return;
+                        }
                         Err(error) => error.to_string(),
                     }
                 }
@@ -436,11 +477,16 @@ impl BrowserWindow {
             if let Some(window) = window.upgrade() {
                 window.show_message(&refusal);
             }
+            #[cfg(test)]
+            note_phone_answer();
         });
     }
 
     /// Send to ▸ Bluetooth device: starts the desktop's Bluetooth sender
     /// with the selected files, which asks for the device and sends them.
+    /// Once it started, the toast says "Opening Bluetooth…", as Email
+    /// says "Opening your email app…", unless finished actions are not
+    /// confirmed ([`BrowserWindow::show_info`]).
     fn send_to_bluetooth(&self) {
         // A row selected on Home stands for its file (HOME-036).
         if self.selected_home_file().is_none() {
@@ -468,7 +514,12 @@ impl BrowserWindow {
             })
             .await;
             let refusal = match started {
-                Ok(Ok(())) => return,
+                Ok(Ok(())) => {
+                    if let Some(window) = window.upgrade() {
+                        window.show_info(&ox_core::i18n::gettext("Opening Bluetooth…"));
+                    }
+                    return;
+                }
                 Ok(Err(reason)) => reason,
                 Err(_) => SENDER_FAILED,
             };

@@ -267,6 +267,11 @@ mod imp {
         /// How many content previews were read, for tests.
         #[cfg(test)]
         pub(super) media_reads: Cell<u32>,
+        /// How many pictures of the content are being read or decoded
+        /// (a folder's picture looked up, a picture decoded and shown),
+        /// for tests.
+        #[cfg(test)]
+        pub(super) pictures_in_flight: Cell<u32>,
         /// The player of the recording shown, in its own process.
         pub(super) player: RefCell<Option<crate::media_player::PlayerStream>>,
         /// The app stopped the last player before changing its file: the
@@ -587,6 +592,17 @@ impl DetailsPane {
         self.show_share();
         imp.properties_button
             .set_visible(details && imp.has_properties.get());
+    }
+
+    /// Whether the pane has loaded what it shows for a document or an
+    /// image: its properties read, its content preview no longer waiting
+    /// for the selection to rest, and no picture of it still being read,
+    /// decoded or put in place, for tests. A recording's player, which
+    /// starts in its own process, is not waited for.
+    #[cfg(test)]
+    pub(super) fn has_loaded(&self) -> bool {
+        let imp = self.imp();
+        !self.reading_metadata() && imp.media_timer.borrow().is_none() && imp.pictures_in_flight.get() == 0
     }
 
     /// Whether the pane shows the Details rows, for tests.

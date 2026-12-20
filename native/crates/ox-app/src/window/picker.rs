@@ -61,7 +61,7 @@ mod probe;
 /// format or the rename in, Full
 /// screen, as a Windows Open or Save dialog keeps its size, and Share,
 /// which Windows' file dialogs do not have.
-const DISABLED_ACTIONS: [WindowAction; 19] = [
+const DISABLED_ACTIONS: [WindowAction; 20] = [
     WindowAction::NewTab,
     WindowAction::OpenTab,
     WindowAction::OpenTabBackground,
@@ -81,6 +81,7 @@ const DISABLED_ACTIONS: [WindowAction; 19] = [
     WindowAction::FullScreen,
     WindowAction::Share,
     WindowAction::ShareByEmail,
+    WindowAction::CopyPathFromShare,
 ];
 
 /// The width, in characters, of an Open dialog's type list, about the

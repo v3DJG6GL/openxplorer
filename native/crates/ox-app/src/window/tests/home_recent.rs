@@ -908,3 +908,25 @@ fn homes_more_menu_is_windows_11s() {
         ]
     );
 }
+
+/// The share window's Copy as path on a Recent row of Home copies the
+/// file the row stands for and says so, as it shares that file.
+///
+/// parity: CMD-037, HOME-036
+#[gtk::test]
+fn the_share_windows_copy_as_path_copies_a_recent_rows_file() {
+    let (fixture, test) = recent_home(&["plan.txt"]);
+    let mut pointer = Pointer::connect();
+    click_row(&mut pointer, &test, "plan");
+    test.activate("share", None);
+    let menu = super::share::open_share_window(&test);
+    super::share::choose(&test, &menu, "Copy as path");
+    wait_until("Path copied.", || test.window.shown_message() == "Path copied.");
+    let copied = gtk::glib::MainContext::default()
+        .block_on(test.window.clipboard().read_text_future())
+        .ok()
+        .flatten()
+        .map(|text| text.to_string());
+    let plan = format!("\"{}\"", fixture.path("Documents/plan.txt").display());
+    assert_eq!(copied.as_deref(), Some(plan.as_str()));
+}

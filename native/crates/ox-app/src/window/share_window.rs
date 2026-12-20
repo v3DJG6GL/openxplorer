@@ -294,7 +294,7 @@ pub(crate) fn share_window_entries(facts: &ShareFacts) -> Vec<MenuEntry> {
             MenuItem::new(
                 ox_core::i18n::gettext_static("Copy as path"),
                 Icon::CopyAsPath,
-                WindowAction::CopyPath,
+                WindowAction::CopyPathFromShare,
             )
             .with_shortcut("Ctrl+Shift+C")
             .into(),

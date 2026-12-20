@@ -7446,6 +7446,12 @@ msgstr ""
 msgid "Open a folder first."
 msgstr ""
 
+#: crates/ox-app/src/window/copy_path.rs
+msgid "Path copied."
+msgid_plural "Paths copied."
+msgstr[0] ""
+msgstr[1] ""
+
 #: crates/ox-app/src/window/crumb_menus.rs crates/ox-app/src/window/root_places.rs crates/ox-app/src/window/sidebar/entries.rs crates/ox-core/src/location/virtual_place.rs
 msgid "Network"
 msgstr ""
@@ -9746,6 +9752,15 @@ msgstr ""
 
 #: crates/ox-app/src/window/send_to.rs
 msgid "OpenXplorer can’t create a shortcut here.\n\nDo you want the shortcut to be placed on the desktop instead?"
+msgstr ""
+
+#: crates/ox-app/src/window/send_to.rs
+msgid "Opening Bluetooth…"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/send_to.rs
+msgid "Sending to {phone}…"
 msgstr ""
 
 #: crates/ox-app/src/window/send_to.rs

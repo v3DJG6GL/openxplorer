@@ -301,6 +301,10 @@ impl BrowserWindow {
                 BrowserWindow::show_place_more_options,
             ),
             plain_action(WindowAction::CopyPath, BrowserWindow::copy_path),
+            plain_action(
+                WindowAction::CopyPathFromShare,
+                BrowserWindow::copy_path_from_share,
+            ),
             plain_action(WindowAction::Share, BrowserWindow::share),
             plain_action(WindowAction::ShareByEmail, BrowserWindow::email_selection),
             plain_action(WindowAction::About, BrowserWindow::show_about),

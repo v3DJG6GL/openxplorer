@@ -47,20 +47,28 @@ pub(super) fn copied_path(
     folder_uri: Option<&str>,
     locations: &LocationContext,
 ) -> CopiedPath {
+    let addresses = copied_addresses(selected, folder_uri, locations);
+    if addresses.is_empty() {
+        return CopiedPath::NoFolder;
+    }
+    CopiedPath::Address(addresses.join("\n"))
+}
+
+/// The quoted addresses Copy path copies, one per item ([`copied_path`]).
+fn copied_addresses(
+    selected: &[String],
+    folder_uri: Option<&str>,
+    locations: &LocationContext,
+) -> Vec<String> {
     let uris: Vec<&str> = if selected.is_empty() {
         folder_uri.into_iter().collect()
     } else {
         selected.iter().map(String::as_str).collect()
     };
-    let addresses: Vec<String> = uris
-        .into_iter()
+    uris.into_iter()
         .filter(|uri| Page::from_uri(uri).is_none())
         .map(|uri| format!("\"{}\"", quotable_address(uri, locations)))
-        .collect();
-    if addresses.is_empty() {
-        return CopiedPath::NoFolder;
-    }
-    CopiedPath::Address(addresses.join("\n"))
+        .collect()
 }
 
 /// The address of `uri` to put between quotes. An SMB server or share root
@@ -98,13 +106,42 @@ impl BrowserWindow {
     pub(super) fn copy_path(&self) {
         match self.path_to_copy() {
             CopiedPath::NoFolder => self.show_message(&ox_core::i18n::gettext("Open a folder first.")),
-            CopiedPath::Address(address) => {
-                self.clipboard().set_text(&address);
-                // The path outlives the last window, as copied files do
-                // (CLIP-010).
-                self.serve_clipboard();
-            }
+            CopiedPath::Address(address) => self.put_path_on_clipboard(&address),
         }
+    }
+
+    /// Puts `address`, what Copy path copies, on the clipboard.
+    fn put_path_on_clipboard(&self, address: &str) {
+        self.clipboard().set_text(address);
+        // The path outlives the last window, as copied files do
+        // (CLIP-010).
+        self.serve_clipboard();
+    }
+
+    /// The share window's Copy as path (CMD-037): copies the path of each
+    /// file the window shares ([`Self::selected_sources`]), so a row of
+    /// Home or Recent files copies the file it stands for, then says
+    /// "Path copied." or "Paths copied." for the paths copied, unless
+    /// finished actions are not confirmed ([`BrowserWindow::show_info`]).
+    /// The row is one of the app's own commands, which Pure Windows mode
+    /// leaves out.
+    pub(super) fn copy_path_from_share(&self) {
+        let Some(sources) = self.selected_sources() else {
+            return;
+        };
+        let addresses = {
+            let locations = self.imp().locations.borrow();
+            copied_addresses(&sources, None, &locations)
+        };
+        if addresses.is_empty() {
+            return;
+        }
+        self.put_path_on_clipboard(&addresses.join("\n"));
+        self.show_info(&ox_core::i18n::ngettext(
+            "Path copied.",
+            "Paths copied.",
+            u64::try_from(addresses.len()).unwrap_or(u64::MAX),
+        ));
     }
 }
 

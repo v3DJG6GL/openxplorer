@@ -9,12 +9,12 @@
 //! bus stands in for a paired phone, and a script in a temporary folder
 //! for the Bluetooth sender.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, gio};
+use gtk::{gdk, gio, glib};
 use ox_core::integration::BluetoothSender;
 use ox_core::settings::ContextMenu;
 
@@ -42,7 +42,7 @@ fn share_button(test: &TestWindow) -> gtk::Button {
 }
 
 /// The share window of `test`, once it is open and laid out.
-fn open_share_window(test: &TestWindow) -> MenuPopover {
+pub(super) fn open_share_window(test: &TestWindow) -> MenuPopover {
     wait_until("the share window to open", || {
         test.window.share_window().is_some_and(|menu| menu.is_mapped())
     });
@@ -59,7 +59,7 @@ fn share_from_the_command_bar(test: &TestWindow) -> MenuPopover {
 }
 
 /// Chooses `label` in the open share window `menu`, which closes it.
-fn choose(test: &TestWindow, menu: &MenuPopover, label: &str) {
+pub(super) fn choose(test: &TestWindow, menu: &MenuPopover, label: &str) {
     let row = menu.row(label);
     assert!(row.is_sensitive(), "{label} can be chosen");
     row.emit_activate();
@@ -334,6 +334,7 @@ fn a_long_name_wraps_to_two_lines_then_ellipsizes_in_the_middle() {
 fn the_details_panes_share_opens_the_window_from_its_button() {
     let fixture = Fixture::standard();
     let test = laid_out_with_details_pane(&fixture.uri());
+    let reads = test.window.details_pane().media_reads();
     select_names(&test, &["Résumé.txt"]);
     wait_until("the pane to offer Share", || {
         test.window.details_pane().shows_share()
@@ -343,22 +344,14 @@ fn the_details_panes_share_opens_the_window_from_its_button() {
         .into_iter()
         .find(|button| button.action_name().as_deref() == Some("win.share"))
         .expect("the pane's Share");
-    // The pane lays out again as the file's thumbnail and properties come
-    // in, which moves Share; the window opens where Share is once it stays.
-    let place = || {
-        button
-            .compute_point(&test.window, &gtk::graphene::Point::zero())
-            .map(|point| (point.x().round(), point.y().round()))
-    };
-    let last = std::cell::Cell::new(place());
-    let steady = std::cell::Cell::new(0);
-    wait_until("Share to stay where it is", || {
-        wait_for_frames(&test.window, 1);
-        let now = place();
-        steady.set(if now == last.get() { steady.get() + 1 } else { 0 });
-        last.set(now);
-        steady.get() >= 5
+    // The pane lays out again as the file's properties and preview come
+    // in, which moves Share: the window opens where Share is once the
+    // pane has read the file's preview and loaded and drawn them.
+    wait_until("the pane to load the file", || {
+        let pane = test.window.details_pane();
+        pane.media_reads() > reads && pane.has_loaded()
     });
+    wait_for_frames(&test.window, 3);
     button.emit_clicked();
     let menu = open_share_window(&test);
     assert_eq!(menu.heading_title(), None, "no heading under the pane's name");
@@ -735,14 +728,27 @@ const KDE_CONNECT_XML: &str = r#"<node>
   </interface>
 </node>"#;
 
+/// How the fake KDE Connect answers `shareUrl`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PhoneAnswer {
+    /// It takes the file at once.
+    Take,
+    /// It answers only once the test releases the call.
+    Hold,
+    /// It refuses the file with a D-Bus error.
+    Refuse,
+}
+
 /// A KDE Connect daemon on the test's private session bus, under its
 /// well-known name, with one paired, reachable phone, "Test phone", that
-/// takes files; it records the addresses shared with it. Dropping it
-/// leaves the bus, which gives the name back.
+/// takes files ([`PhoneAnswer`]); it records the addresses shared with
+/// it. Dropping it leaves the bus, which gives the name back.
 struct FakeKdeConnect {
     connection: gio::DBusConnection,
     registrations: Vec<gio::RegistrationId>,
     shared: Rc<RefCell<Vec<String>>>,
+    answer: Rc<Cell<PhoneAnswer>>,
+    held: Rc<RefCell<Vec<gio::DBusMethodInvocation>>>,
 }
 
 impl FakeKdeConnect {
@@ -776,6 +782,9 @@ impl FakeKdeConnect {
                 .expect("the device is exported"),
         );
         let recorded = Rc::clone(&shared);
+        let answer = Rc::new(Cell::new(PhoneAnswer::Take));
+        let held = Rc::new(RefCell::new(Vec::new()));
+        let (answering, holding) = (Rc::clone(&answer), Rc::clone(&held));
         registrations.push(
             connection
                 .register_object(
@@ -786,7 +795,12 @@ impl FakeKdeConnect {
                     if let Some(url) = parameters.child_value(0).get::<String>() {
                         recorded.borrow_mut().push(url);
                     }
-                    invocation.return_value(None);
+                    match answering.get() {
+                        PhoneAnswer::Take => invocation.return_value(None),
+                        PhoneAnswer::Hold => holding.borrow_mut().push(invocation),
+                        PhoneAnswer::Refuse => invocation
+                            .return_dbus_error("org.kde.kdeconnect.Error", "The phone refused the file"),
+                    }
                 })
                 .build()
                 .expect("the share plugin is exported"),
@@ -809,11 +823,30 @@ impl FakeKdeConnect {
             connection,
             registrations,
             shared,
+            answer,
+            held,
         }
     }
 
     fn shared(&self) -> Vec<String> {
         self.shared.borrow().clone()
+    }
+
+    /// Answers the next calls with `answer`.
+    fn answer(&self, answer: PhoneAnswer) {
+        self.answer.set(answer);
+    }
+
+    /// Whether a call waits for its answer.
+    fn holds_a_call(&self) -> bool {
+        !self.held.borrow().is_empty()
+    }
+
+    /// Answers the calls held, the files taken.
+    fn release(&self) {
+        for invocation in self.held.borrow_mut().drain(..) {
+            invocation.return_value(None);
+        }
     }
 }
 
@@ -967,4 +1000,157 @@ fn escape_closes_the_share_window_and_the_keyboard_goes_back() {
     pointer.tap_key(gdk::Key::Escape);
     wait_until("Escape to close it", || !menu.is_visible());
     wait_until("the keyboard back on Share", || button.has_focus());
+}
+
+/// Starts the fake KDE Connect for `test` and waits until the app follows
+/// its phone.
+fn paired_phone(test: &TestWindow) -> FakeKdeConnect {
+    let phone = FakeKdeConnect::start();
+    wait_until("the app to find the phone", || {
+        test.context
+            .phones()
+            .iter()
+            .any(|found| found.name == "Test phone")
+    });
+    phone
+}
+
+/// Waits until the window's toast says `message`.
+fn wait_for_message(test: &TestWindow, message: &str) {
+    wait_until(message, || test.window.shown_message() == message);
+}
+
+/// A phone says "Sending to <phone>…" once KDE Connect took the request,
+/// not before, as Email says "Opening your email app…": nothing reports
+/// that the files were sent, as KDE Connect's shareUrl returns once the
+/// request is queued. Pure Windows mode, which turns off the app's
+/// confirmations of finished actions, says nothing.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn a_phone_says_sending_once_kde_connect_took_the_request() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let phone = paired_phone(&test);
+    phone.answer(PhoneAnswer::Hold);
+    select_names(&test, &["Notes 2.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Test phone");
+    wait_until("KDE Connect to be asked", || phone.holds_a_call());
+    wait_for_frames(&test.window, 3);
+    assert_eq!(
+        test.window.shown_message().as_str(),
+        "",
+        "nothing until the request is taken"
+    );
+    phone.release();
+    wait_for_message(&test, "Sending to Test phone…");
+
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+    assert!(!test.context.settings_data().preferences.confirm_finished_actions);
+    test.window.hide_message();
+    phone.answer(PhoneAnswer::Take);
+    let answers = crate::window::send_to::phone_answers();
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Test phone");
+    wait_until("the window to handle KDE Connect's answer", || {
+        crate::window::send_to::phone_answers() > answers
+    });
+    assert_eq!(phone.shared().len(), 2, "the phone got the file again");
+    wait_for_frames(&test.window, 3);
+    assert_eq!(
+        test.window.shown_message().as_str(),
+        "",
+        "Pure Windows mode says nothing"
+    );
+}
+
+/// A phone that does not take the files says why, never "Sending".
+///
+/// parity: CMD-037, CMD-038
+#[gtk::test]
+fn a_phone_that_refuses_the_files_says_why() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let phone = paired_phone(&test);
+    phone.answer(PhoneAnswer::Refuse);
+    select_names(&test, &["Notes 2.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Test phone");
+    wait_for_message(
+        &test,
+        "The files could not be sent to the phone. Check that it is connected, then send them again.",
+    );
+    wait_for_frames(&test.window, 3);
+    assert_ne!(test.window.shown_message().as_str(), "Sending to Test phone…");
+}
+
+/// "Bluetooth device…" says "Opening Bluetooth…" once the sender started,
+/// as Email says "Opening your email app…"; a sender that cannot start
+/// says so.
+///
+/// parity: CMD-037, CMD-038
+#[gtk::test]
+fn bluetooth_says_it_is_opening_or_why_it_cannot() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let bin = tempfile::tempdir().expect("a folder for the fake sender");
+    let sender = bin.path().join("bluetooth-sendto");
+    std::fs::write(&sender, "#!/bin/sh\nexit 0\n").expect("the fake sender");
+    std::fs::set_permissions(&sender, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    test.context
+        .use_bluetooth_sender(Some((BluetoothSender::Gnome, sender.clone())));
+    select_names(&test, &["Notes 2.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Bluetooth device…");
+    wait_for_message(&test, "Opening Bluetooth…");
+
+    // A sender that is gone cannot start.
+    std::fs::remove_file(&sender).expect("the sender removed");
+    test.window.hide_message();
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Bluetooth device…");
+    wait_for_message(&test, "The Bluetooth sender could not be started.");
+}
+
+/// The share window's Copy as path says "Path copied." for one item and
+/// "Paths copied." for several, where the command bar's and the menus'
+/// Copy as path say nothing, as Windows Explorer's.
+///
+/// parity: CMD-037, CLIP-012
+#[gtk::test]
+fn the_share_windows_copy_as_path_says_path_or_paths_copied() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    select_names(&test, &["Notes 2.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Copy as path");
+    wait_for_message(&test, "Path copied.");
+    let copied = |test: &TestWindow| {
+        glib::MainContext::default()
+            .block_on(test.window.clipboard().read_text_future())
+            .ok()
+            .flatten()
+            .map(|text| text.to_string())
+    };
+    let one = format!("\"{}\"", fixture.path("Notes 2.txt").display());
+    assert_eq!(copied(&test).as_deref(), Some(one.as_str()));
+
+    select_names(&test, &["Notes 2.txt", "Résumé.txt"]);
+    let menu = share_from_the_command_bar(&test);
+    choose(&test, &menu, "Copy as path");
+    wait_for_message(&test, "Paths copied.");
+    assert_eq!(copied(&test).map(|text| text.lines().count()), Some(2));
+
+    test.window.hide_message();
+    test.activate("copy-path", None);
+    wait_for_frames(&test.window, 3);
+    assert_eq!(
+        test.window.shown_message().as_str(),
+        "",
+        "the command's own Copy as path says nothing"
+    );
 }

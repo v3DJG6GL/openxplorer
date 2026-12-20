@@ -215,7 +215,11 @@ impl DetailsPane {
         cancellation: gio::Cancellable,
     ) {
         let pane = self.downgrade();
+        #[cfg(test)]
+        let in_flight = PictureInFlight::start(self);
         glib::spawn_future_local(async move {
+            #[cfg(test)]
+            let _in_flight = in_flight;
             let picture = folder_picture(&uri).await;
             let Some(pane) = pane.upgrade() else {
                 return;
@@ -282,7 +286,11 @@ impl DetailsPane {
         // And as wide as the pane now, so a wider pane is not drawn from
         // a smaller picture.
         let shown_width = self.picture_width();
+        #[cfg(test)]
+        let in_flight = PictureInFlight::start(self);
         glib::spawn_future_local(async move {
+            #[cfg(test)]
+            let _in_flight = in_flight;
             let decoded = gio::spawn_blocking(move || {
                 // A file of the item's own (an image, a folder's picture)
                 // may be as large as a picture shown in the app; one from
@@ -567,6 +575,31 @@ pub(super) fn length_text(micros: i64) -> String {
         format!("{hours}:{minutes:02}:{seconds:02}")
     } else {
         format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// Counts a picture of the content as being read until it is dropped, at
+/// the end of the task that reads, decodes and shows it, for tests
+/// ([`DetailsPane::has_loaded`]).
+#[cfg(test)]
+struct PictureInFlight(glib::WeakRef<DetailsPane>);
+
+#[cfg(test)]
+impl PictureInFlight {
+    fn start(pane: &DetailsPane) -> Self {
+        let count = &pane.imp().pictures_in_flight;
+        count.set(count.get() + 1);
+        Self(pane.downgrade())
+    }
+}
+
+#[cfg(test)]
+impl Drop for PictureInFlight {
+    fn drop(&mut self) {
+        if let Some(pane) = self.0.upgrade() {
+            let count = &pane.imp().pictures_in_flight;
+            count.set(count.get().saturating_sub(1));
+        }
     }
 }
 

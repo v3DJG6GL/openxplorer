@@ -159,6 +159,9 @@ pub(crate) enum WindowAction {
     PinLocation,
     /// Copies the path of the selection, or of the folder.
     CopyPath,
+    /// The share window's Copy as path: copies the path of the selection
+    /// and says so (CMD-037).
+    CopyPathFromShare,
     /// Opens the share window for the selected files (CMD-037): the ways
     /// this computer has to share them.
     Share,
@@ -716,6 +719,7 @@ impl WindowAction {
             WindowAction::PinFolder => "pin-folder",
             WindowAction::PinLocation => "pin-location",
             WindowAction::CopyPath => "copy-path",
+            WindowAction::CopyPathFromShare => "copy-path-from-share",
             WindowAction::Share => "share",
             WindowAction::ShareByEmail => "share-by-email",
             WindowAction::About => "about",
