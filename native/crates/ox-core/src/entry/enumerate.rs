@@ -486,12 +486,7 @@ mod tests {
         set(&photo, 1);
         let pinned = folder.path().join("Pinned");
         fs::create_dir(&pinned).expect("fixture folder");
-        xattr::set(
-            &pinned,
-            DATA_ATTRIBUTE,
-            &cloud_files::encode_data_for_tests(0, 2, 0),
-        )
-        .expect("attribute");
+        cloud_files::mark_for_tests(&pinned, 0, 2).expect("attribute");
         let list = || {
             let rows = std::cell::RefCell::new(Vec::new());
             glib::MainContext::new()

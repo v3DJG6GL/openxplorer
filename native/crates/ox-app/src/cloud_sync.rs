@@ -82,7 +82,7 @@ struct Root {
 
 /// The path `path` takes in place of the folder `from` holding it, under
 /// the folder `to`; `None` when `from` does not hold it.
-fn moved(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+pub(crate) fn moved(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     let relative = path.strip_prefix(from).ok()?;
     Some(if relative.as_os_str().is_empty() {
         to.to_path_buf()

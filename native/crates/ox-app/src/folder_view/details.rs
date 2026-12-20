@@ -62,7 +62,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::model::{self, FolderModel};
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
 use crate::folder_view::tree::FolderTree;
-use crate::window::widget_tree::toggle_class;
+use crate::window::widget_tree::{children, toggle_class};
 
 /// Icon edge in details rows: 16 pixels, as Windows 11 File Explorer's
 /// (owner decision 2026-11-06; the web's `.name-cell svg` was 21).
@@ -98,6 +98,40 @@ fn name_factory(
 /// carries the heading's line on across the column.
 const HEADING_RULE_CLASS: &str = "group-rule";
 
+/// Puts `cell` in `list_item` as a cell of `column`: registered in
+/// `owners`, which styles it for its item, with the column's tooltip.
+fn adopt_column_cell(
+    cell: &impl IsA<gtk::Widget>,
+    list_item: &gtk::ListItem,
+    owners: &Rc<CellOwners>,
+    positions: &PositionMap,
+    column: SortColumn,
+) {
+    list_item.set_child(Some(cell));
+    owners.register_mapped(cell, list_item, Some(Rc::clone(positions)));
+    cells::show_row_tooltip(
+        cell,
+        owners,
+        column_text::cell_tooltip(column),
+        cells::TooltipCell::Column,
+    );
+}
+
+/// Readies the cell `cell` of `list_item` for a group's heading row, or
+/// for an item's: a heading's row cannot be selected or opened, and its
+/// cell carries the heading's line on across the column, without an
+/// item's styles. Returns whether the row is a heading's.
+fn bind_heading(list_item: &gtk::ListItem, cell: &impl IsA<gtk::Widget>) -> bool {
+    let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
+    if is_heading {
+        CellOwners::unstyle_cell(cell);
+    }
+    list_item.set_selectable(!is_heading);
+    list_item.set_activatable(!is_heading);
+    toggle_class(cell, HEADING_RULE_CLASS, is_heading);
+    is_heading
+}
+
 /// The cells of the Date modified, Folder path, Type or Size column: one
 /// dim label, registered in `owners`, which dims the cells of cut items.
 /// Dates are written in the style `dates` holds when a cell is bound.
@@ -116,14 +150,12 @@ fn text_factory(
             // `.file-row .size-cell{text-align:right}`
             label.set_xalign(1.0);
         }
-        let list_item = cells::as_list_item(object);
-        list_item.set_child(Some(&label));
-        setup_owners.register_mapped(&label, list_item, Some(Rc::clone(&positions)));
-        cells::show_row_tooltip(
+        adopt_column_cell(
             &label,
+            cells::as_list_item(object),
             &setup_owners,
-            column_text::cell_tooltip(column),
-            cells::TooltipCell::Column,
+            &positions,
+            column,
         );
     });
     let bind_owners = Rc::clone(owners);
@@ -131,20 +163,11 @@ fn text_factory(
     factory.connect_bind(move |_, object| {
         let list_item = cells::as_list_item(object);
         let label = list_item.child().and_downcast::<gtk::Inscription>();
-        let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
         if let Some(label) = label.as_ref() {
             label.set_visible(true);
-            if is_heading {
-                // A heading's row: the line goes on across the column.
+            if bind_heading(list_item, label) {
                 label.set_text(None);
-                CellOwners::unstyle_cell(label);
-                list_item.set_selectable(false);
-                list_item.set_activatable(false);
-            } else {
-                list_item.set_selectable(true);
-                list_item.set_activatable(true);
             }
-            toggle_class(label, HEADING_RULE_CLASS, is_heading);
             if column == SortColumn::GitStatus {
                 show_git_status_class(label, None);
             }
@@ -195,14 +218,12 @@ fn status_factory(owners: &Rc<CellOwners>, positions: &PositionMap) -> gtk::Sign
             image.set_visible(false);
             icons.append(&image);
         }
-        let list_item = cells::as_list_item(object);
-        list_item.set_child(Some(&icons));
-        setup_owners.register_mapped(&icons, list_item, Some(Rc::clone(&positions)));
-        cells::show_row_tooltip(
+        adopt_column_cell(
             &icons,
+            cells::as_list_item(object),
             &setup_owners,
-            column_text::cell_tooltip(SortColumn::Status),
-            cells::TooltipCell::Column,
+            &positions,
+            SortColumn::Status,
         );
     });
     let bind_owners = Rc::clone(owners);
@@ -211,10 +232,7 @@ fn status_factory(owners: &Rc<CellOwners>, positions: &PositionMap) -> gtk::Sign
         let Some(icons) = list_item.child().and_downcast::<gtk::Box>() else {
             return;
         };
-        let is_heading = list_item.item().is_some_and(|item| item.is::<GroupSlot>());
-        list_item.set_selectable(!is_heading);
-        list_item.set_activatable(!is_heading);
-        toggle_class(&icons, HEADING_RULE_CLASS, is_heading);
+        bind_heading(list_item, &icons);
         let shown = cells::bound_item(list_item)
             .map(|item| {
                 bind_owners.style_cell(&icons, &item);
@@ -246,19 +264,13 @@ const CLOUD_STATUS_CLASS: &str = "cloud-status";
 /// Shows `shown` in the Status cell `icons`: its two images and its
 /// accessible name.
 fn show_cloud_status(icons: &gtk::Box, shown: ox_core::cloud_files::sync::Shown) {
-    let images: Vec<gtk::Image> = std::iter::successors(icons.first_child(), WidgetExt::next_sibling)
-        .filter_map(|child| child.downcast::<gtk::Image>().ok())
+    let images: Vec<gtk::Image> = children(icons)
+        .filter_map(|child| child.downcast().ok())
         .collect();
     let [status, shared] = images.as_slice() else {
         return;
     };
-    for other in ox_core::cloud_files::sync::CloudStatus::ALL {
-        toggle_class(
-            status,
-            &format!("cloud-{}", other.key()),
-            shown.status == Some(other),
-        );
-    }
+    crate::icons::show_cloud_status_class(status, shown.status);
     status.set_icon_name(
         shown
             .status
@@ -274,7 +286,7 @@ fn show_cloud_status(icons: &gtk::Box, shown: ox_core::cloud_files::sync::Shown)
 /// The icon names the Status cell `icons` shows, for tests.
 #[cfg(test)]
 pub(crate) fn shown_cloud_icons(icons: &gtk::Widget) -> Vec<String> {
-    std::iter::successors(icons.first_child(), WidgetExt::next_sibling)
+    children(icons)
         .filter_map(|child| child.downcast::<gtk::Image>().ok())
         .filter(WidgetExt::is_visible)
         .filter_map(|image| image.icon_name().map(Into::into))
@@ -1073,8 +1085,7 @@ impl DetailsView {
         self.imp().in_cloud.get()
     }
 
-    /// Whether the Status column shows, for tests.
-    #[cfg(test)]
+    /// Whether the Status column shows.
     pub(crate) fn shows_cloud_status_column(&self) -> bool {
         self.column(SortColumn::Status)
             .is_some_and(|column| column.is_visible())
@@ -1134,10 +1145,9 @@ impl DetailsView {
         for (view_column, shown) in changes {
             view_column.set_visible(shown);
         }
-        let status_shown = self
-            .column(SortColumn::Status)
-            .is_some_and(|column| column.is_visible());
-        self.cells().owners.set_cloud_column_shown(status_shown);
+        self.cells()
+            .owners
+            .set_cloud_column_shown(self.shows_cloud_status_column());
     }
 
     /// Applies saved column widths. Name keeps expanding until the user

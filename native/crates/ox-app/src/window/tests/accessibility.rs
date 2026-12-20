@@ -10,7 +10,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
@@ -20,26 +19,13 @@ use crate::folder_view::column_widths;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::resizer_control::ResizerControl;
 use crate::test_support::harness::{
-    application, descendants, skin, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
+    application, descendants, press_on, skin, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
 };
 use crate::text_size::TextSize;
 use crate::theme::desktop_text::{DesktopText, DesktopTextWatch};
 use crate::window::focus_regions::Region;
 use crate::window::window_action::WindowAction;
 use crate::window::ButtonStyle;
-
-/// Emits `key` with `modifiers` on the key controller of `widget`;
-/// returns true when the widget handled it.
-fn press_on(widget: &impl IsA<gtk::Widget>, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
-    let controller = widget
-        .observe_controllers()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-        .find_map(|controller| controller.downcast::<gtk::EventControllerKey>().ok())
-        .expect("the widget has a key controller");
-    let no_keycode = 0_u32;
-    controller.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &no_keycode, &modifiers])
-}
 
 /// Whether `widget` shows no text of its own, only a picture.
 fn shows_no_text(widget: &gtk::Widget) -> bool {
