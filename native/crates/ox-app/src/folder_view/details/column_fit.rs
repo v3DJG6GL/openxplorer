@@ -46,7 +46,13 @@ const RESIZE_EDGE: f64 = 4.0;
 /// The latest press of a series in the titles' row, as GTK's click gesture
 /// on the row counts a double-click (`gtk_gesture_click_begin`): when it
 /// came, from which device and whether that is a mouse, and where on the
-/// surface the series started.
+/// surface the series started. A button held down and moved past the
+/// drag threshold ends the series (`gtk_gesture_click_update`).
+///
+/// The same as `HandlePress` of the navigation pane's edge
+/// (`window/sidebar_resizer.rs` on the pane-edge branch), kept apart only
+/// while the two changes land separately: once both have, they should
+/// become one shared helper.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct TitlePress {
     time: u32,
@@ -70,6 +76,14 @@ impl TitlePress {
         self.device == press.device
             && press.time.wrapping_sub(self.time) <= interval
             && (!press.mouse || near())
+    }
+
+    /// Whether the pointer or finger at (`x`, `y`) on the surface, held
+    /// down since a press of this series, has moved `threshold` pixels or
+    /// more from where the series started: GTK then stops counting, for
+    /// any device (`gtk-dnd-drag-threshold`).
+    fn moved_past(&self, x: f64, y: f64, threshold: f64) -> bool {
+        (x - self.x).abs() >= threshold || (y - self.y).abs() >= threshold
     }
 }
 
@@ -222,18 +236,29 @@ impl DetailsView {
 
     /// A press in the view, seen before the column view's own gestures.
     /// Presses in the titles' row are counted as GTK's click gesture on
-    /// the row counts them; presses elsewhere, which that gesture never
-    /// sees, neither start nor continue a series. A second press of a
-    /// double-click on a divider fits the column before it and goes no
-    /// further: GTK's own double-click there would give the column its
-    /// natural width, and the title under it would sort. Any other press
-    /// goes on, so a first press on a divider starts GTK's resize, and
-    /// presses further into a title are its clicks.
+    /// the row counts them; a press anywhere else in the view ends the
+    /// series, and a press held and moved past the drag threshold ends
+    /// it, as it ends GTK's. A second press of a double-click on a divider
+    /// fits the column before it and goes no further: GTK's own
+    /// double-click there would give the column its natural width, and
+    /// the title under it would sort; a press right after it starts a new
+    /// series. Any other press goes on, so a first press on a divider
+    /// starts GTK's resize, and presses further into a title are its
+    /// clicks.
     fn title_press(
         &self,
         event: &gdk::Event,
         last_press: &std::cell::Cell<Option<TitlePress>>,
     ) -> glib::Propagation {
+        let held_and_moved = match event.event_type() {
+            gdk::EventType::MotionNotify => event.modifier_state().contains(gdk::ModifierType::BUTTON1_MASK),
+            gdk::EventType::TouchUpdate => true,
+            _ => false,
+        };
+        if held_and_moved {
+            self.forget_dragged_series(event, last_press);
+            return glib::Propagation::Proceed;
+        }
         // GTK's gesture on the row takes the primary button and touches
         // only, and lets other buttons pass without counting them.
         let is_press = match event.event_type() {
@@ -250,6 +275,7 @@ impl DetailsView {
             .point_in(event, &header)
             .filter(|(x, y)| header.contains(*x, *y))
         else {
+            last_press.set(None);
             return glib::Propagation::Proceed;
         };
         let Some((surface_x, surface_y)) = event.position() else {
@@ -276,9 +302,29 @@ impl DetailsView {
             ..press
         })));
         if earlier.is_some() && self.fit_column_at_edge(&header, x, y) {
+            last_press.set(None);
             return glib::Propagation::Stop;
         }
         glib::Propagation::Proceed
+    }
+
+    /// Ends the series of presses in `last_press` once `event`, a move of
+    /// a button or finger held down, is on the view's own surface past
+    /// the drag threshold from where the series started.
+    fn forget_dragged_series(&self, event: &gdk::Event, last_press: &std::cell::Cell<Option<TitlePress>>) {
+        let Some(series) = last_press.get() else {
+            return;
+        };
+        let on_window = self
+            .native()
+            .is_some_and(|native| event.surface() == native.surface());
+        let Some((x, y)) = event.position().filter(|_| on_window) else {
+            return;
+        };
+        let threshold = f64::from(self.settings().gtk_dnd_drag_threshold());
+        if series.moved_past(x, y, threshold) {
+            last_press.set(None);
+        }
     }
 
     /// Where `event` happened, as a position in `widget`; `None` for an
@@ -661,7 +707,8 @@ mod tests {
     /// from the same device, within the double-click time of the press
     /// before, and for a mouse within the double-click distance of the
     /// first press; a finger or pen double-tap may land further apart, as
-    /// GTK then still counts it as a double-click on the divider.
+    /// GTK then still counts it as a double-click on the divider. A press
+    /// held and moved past the drag threshold ends the series.
     ///
     /// parity: VIEW-029
     #[test]
@@ -705,6 +752,11 @@ mod tests {
             !tap.continued_by(&at(1_500, 107.0, 1, false), 400, 5.0),
             "but not late"
         );
+        // Held and moved: within the drag threshold the series goes on,
+        // past it in either direction it ends.
+        assert!(!first.moved_past(107.0, 16.0, 8.0));
+        assert!(first.moved_past(108.0, 10.0, 8.0));
+        assert!(first.moved_past(100.0, 2.0, 8.0));
     }
 
     /// "Size all columns to fit" fits every shown column to its widest

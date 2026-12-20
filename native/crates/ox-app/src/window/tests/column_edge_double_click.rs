@@ -322,3 +322,48 @@ fn a_click_on_a_row_then_a_press_on_a_divider_is_no_double_click() {
     assert_eq!(details.sort_order(), BY_SIZE);
     pointer.move_to(720, 500);
 }
+
+/// A drag of a divider out and back to where it began, let go, and a
+/// click on it at once are no double-click: a press held and moved past
+/// the drag threshold ends the series, as it ends GTK's. The column keeps
+/// the width the drag left, and nothing sorts.
+///
+/// parity: VIEW-029, VIEW-028
+#[gtk::test]
+fn a_click_right_after_a_drag_out_and_back_is_no_double_click() {
+    let (_fixture, mut pointer, test, details) = open_wide(WIDE);
+    let modified = details
+        .column(SortColumn::Modified)
+        .expect("a Date modified column");
+    let header = details.header().expect("column titles");
+    let bounds = title(&details, SortColumn::Modified)
+        .compute_bounds(&header)
+        .expect("a laid-out title");
+    let at = (
+        f64::from(bounds.x() + bounds.width()),
+        f64::from(bounds.y() + bounds.height() / 2.0),
+    );
+    let edge = screen_point(&mut pointer, &header, at, PROBE);
+    assert_ne!(fitted(&details, SortColumn::Modified), WIDE, "a fit would show");
+
+    wait_for(APART);
+    pointer.move_to(edge.0, edge.1);
+    // Step by step, as a hand drags: a flick's moves reach the window
+    // together, and GDK keeps only the last, back where the drag began.
+    pointer.press(Button::Primary);
+    for x in [edge.0 + 30, edge.0 + 60, edge.0 + 30, edge.0] {
+        pointer.move_to(x, edge.1);
+    }
+    pointer.release(Button::Primary);
+    pointer.tap(Button::Primary);
+    wait_for(Duration::from_millis(300));
+    wait_for_frames(&test.window, 3);
+
+    assert!(
+        (modified.fixed_width() - WIDE).abs() <= 1,
+        "back where the drag began, not fitted: {}",
+        modified.fixed_width()
+    );
+    assert_eq!(details.sort_order(), BY_SIZE, "nothing sorted");
+    pointer.move_to(720, 500);
+}
