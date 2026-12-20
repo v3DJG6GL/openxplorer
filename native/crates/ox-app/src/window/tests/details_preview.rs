@@ -198,13 +198,10 @@ fn a_document_shows_its_cached_thumbnail() {
     wait_until("the folder's art", || {
         descendants::<gtk::Picture>(pane).is_empty()
     });
-    test.context.update_preferences(
-        ox_core::settings::PreferencesUpdate {
-            details_full_preview: Some(false),
-            ..ox_core::settings::PreferencesUpdate::default()
-        },
-        |result| result.expect("saved"),
-    );
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        details_full_preview: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
     wait_until("the full preview off", || !pane.shows_full_preview());
     test.select_named("Report.pdf");
     wait_until("the thumbnail", || !descendants::<gtk::Picture>(pane).is_empty());
@@ -236,7 +233,7 @@ fn write_thumbnail(uri: &str, path: &std::path::Path) {
 }
 
 /// Writes a `width` by `height` PNG called `name` into `fixture`.
-fn write_png(fixture: &Fixture, name: &str, width: i32, height: i32) {
+pub(super) fn write_png(fixture: &Fixture, name: &str, width: i32, height: i32) {
     let picture =
         gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, width, height).expect("a picture");
     picture.fill(0x3366_99ff);

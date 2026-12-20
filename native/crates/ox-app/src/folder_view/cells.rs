@@ -456,12 +456,10 @@ mod imp {
         pub(super) type_badge: super::type_badge::TypeBadge,
         /// Whether a document's preview carries its badge: in the icon
         /// views, Tiles and Content, not the rows of Details, List and
-        /// Small icons, where Windows shows the type's icon.
+        /// Small icons, where Windows shows the type's icon. Off, the cell
+        /// is in those rows, which keep their type icons with Settings'
+        /// "Show thumbnails in Details, List and Small icons" off.
         pub(super) badges_previews: Cell<bool>,
-        /// Whether the cell is an item of a row of Details, List or Small
-        /// icons, which keeps its type icon with Settings' "Show
-        /// thumbnails in Details, List and Small icons" off.
-        pub(super) in_rows: Cell<bool>,
         /// The folder's picture on its icon (PROP-037), on a tile of
         /// Medium icons or larger.
         pub(super) folder_picture: super::FolderPicture,
@@ -621,10 +619,6 @@ impl FileCell {
         imp.badges_previews.set(matches!(
             layout,
             CellLayout::IconTile | CellLayout::Tile | CellLayout::ContentRow
-        ));
-        imp.in_rows.set(matches!(
-            layout,
-            CellLayout::DetailsRow | CellLayout::CompactItem | CellLayout::SmallIconItem
         ));
         match layout {
             CellLayout::DetailsRow => cell.lay_out_as_row(),

@@ -1343,6 +1343,26 @@ pub(crate) fn use_converter(converter: Option<Arc<Converter>>) {
     *TEST_CONVERTER.lock().unwrap_or_else(PoisonError::into_inner) = converter;
 }
 
+/// The converter the tests use ([`use_converter`]) until it is dropped,
+/// when none is used again.
+#[cfg(test)]
+pub(crate) struct UsedConverter;
+
+#[cfg(test)]
+impl UsedConverter {
+    pub(crate) fn new(converter: Option<Arc<Converter>>) -> Self {
+        use_converter(converter);
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for UsedConverter {
+    fn drop(&mut self) {
+        use_converter(None);
+    }
+}
+
 /// The `LibreOffice` of the computer the tests run on, in its sandbox,
 /// keeping its PDFs in `cache`; `None` (with a note) where it, a
 /// working bubblewrap or `pdftoppm` is missing.

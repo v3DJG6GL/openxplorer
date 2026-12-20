@@ -32,7 +32,7 @@ use std::path::PathBuf;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
-use ox_core::entry::{thumbnail_path, THUMBNAIL_ATTRIBUTES};
+use ox_core::entry::{thumbnail_path, ThumbnailFlavor, THUMBNAIL_ATTRIBUTES};
 
 use super::content::MediaPreview;
 use super::DetailsPane;
@@ -56,10 +56,6 @@ struct PictureRequest {
     names_dimensions: bool,
     cancellation: gio::Cancellable,
 }
-
-/// The edge of the thumbnail the pane has made of a document, in logical
-/// pixels: the shared cache's large thumbnails.
-const LARGE_THUMBNAIL: i32 = 256;
 
 /// Images larger than this are not decoded for the pane.
 const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
@@ -517,9 +513,10 @@ impl DetailsPane {
                 }
                 return;
             }
-            // A large thumbnail fills the usual pane; a wider one draws it
-            // a little larger rather than make one four times its size.
-            let pixels = shown_width.max(room).min(LARGE_THUMBNAIL) * scale;
+            // A large thumbnail of the shared cache fills the usual pane; a
+            // wider one draws it a little larger rather than make one four
+            // times its size.
+            let pixels = shown_width.max(room).min(ThumbnailFlavor::Large.pixels()) * scale;
             let made =
                 crate::thumbnails::preview(crate::thumbnails::PreviewRequest { pixels, ..thumbnail }).await;
             let Some(pane) = pane.upgrade().filter(current) else {

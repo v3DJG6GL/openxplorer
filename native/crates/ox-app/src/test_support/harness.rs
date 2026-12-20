@@ -486,16 +486,19 @@ impl TestWindow {
     }
 
     /// Saves `update` to the settings file, as another process would, and
-    /// waits until the window follows it.
+    /// waits until the window follows it. Only the preferences `update`
+    /// sets are waited for: a save still under way, such as a folder's
+    /// view remembered as it changed, may change others meanwhile.
     pub(crate) fn change_preferences(&self, update: &ox_core::settings::PreferencesUpdate) {
-        let mut wanted = self.context.settings_data().preferences;
-        wanted.apply(update);
         Settings::open(self.settings_directory())
             .update_preferences(update)
             .expect("the settings file takes the change");
         self.context.reload_settings();
         wait_until("the window to follow the settings", || {
-            self.context.settings_data().preferences == wanted
+            let preferences = self.context.settings_data().preferences;
+            let mut followed = preferences.clone();
+            followed.apply(update);
+            followed == preferences
         });
         settle();
     }

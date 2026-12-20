@@ -16,45 +16,18 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use ox_core::entry::{thumbnail_file, ThumbnailFlavor};
-use ox_core::settings::{Preferences, PreferencesUpdate};
+use ox_core::settings::PreferencesUpdate;
 
+use super::details_preview::write_png;
 use super::geometry::laid_out_with_details_pane;
 use crate::folder_view::cells::FileCell;
 use crate::test_support::harness::{descendants, settle, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::office_documents::{self, Kind};
 use crate::test_support::pdfs;
-use crate::thumbnails::documents;
+use crate::thumbnails::documents::{self, UsedConverter};
 
 /// The text of the fixture's text files.
 const TEXT: &str = "Synthetic test data\n";
-
-/// The converter the tests use until it is dropped, when none is used
-/// again.
-struct UsedConverter;
-
-impl UsedConverter {
-    fn new(converter: Option<std::sync::Arc<documents::Converter>>) -> Self {
-        documents::use_converter(converter);
-        Self
-    }
-}
-
-impl Drop for UsedConverter {
-    fn drop(&mut self) {
-        documents::use_converter(None);
-    }
-}
-
-/// Saves `update` as Settings does and waits until `followed` says the
-/// window has it.
-fn change(test: &TestWindow, update: PreferencesUpdate, followed: impl Fn(&Preferences) -> bool) {
-    test.context
-        .update_preferences(update, |result| result.expect("saved"));
-    wait_until("the window to follow the settings", || {
-        followed(&test.context.settings_data().preferences)
-    });
-    settle();
-}
 
 /// The Details pane shows a text file's text in place of its art, above
 /// its name and Details rows, as tall as the divider says (320 pixels
@@ -145,14 +118,10 @@ fn the_details_pane_shows_an_office_documents_pages() {
     // Only the pane converts documents.
     let mut options = test.context.settings_data().preferences.view_options;
     options.show_previews = false;
-    change(
-        &test,
-        PreferencesUpdate {
-            view_options: Some(options),
-            ..PreferencesUpdate::default()
-        },
-        |preferences| !preferences.view_options.show_previews,
-    );
+    test.change_preferences(&PreferencesUpdate {
+        view_options: Some(options),
+        ..PreferencesUpdate::default()
+    });
     let pane = test.window.details_pane();
 
     test.select_named("Annual report.docx");
@@ -165,14 +134,10 @@ fn the_details_pane_shows_an_office_documents_pages() {
         scrolling.upper() > scrolling.page_size() + 1.0
     });
 
-    change(
-        &test,
-        PreferencesUpdate {
-            details_full_preview: Some(false),
-            ..PreferencesUpdate::default()
-        },
-        |preferences| !preferences.details_full_preview,
-    );
+    test.change_preferences(&PreferencesUpdate {
+        details_full_preview: Some(false),
+        ..PreferencesUpdate::default()
+    });
     wait_until("the thumbnail or icon again", || {
         !pane.shows_full_preview_in_details()
     });
@@ -201,10 +166,7 @@ fn without_the_full_preview_the_details_pane_makes_a_missing_thumbnail() {
         &fixture.path("Lease agreement.pdf"),
         &[(0x33, 0x66, 0xcc), (0xcc, 0x33, 0x33)],
     );
-    let png = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 300, 200)
-        .expect("a picture");
-    png.fill(0x3366_99ff);
-    png.savev(fixture.path("Harbor.png"), "png", &[]).expect("png");
+    write_png(&fixture, "Harbor.png", 300, 200);
     if converter.is_some() {
         office_documents::write(&fixture.path("Budget.ods"), Kind::Ods, "Budget");
     }
@@ -213,15 +175,11 @@ fn without_the_full_preview_the_details_pane_makes_a_missing_thumbnail() {
     test.wait_for_listing("the files");
     let mut options = test.context.settings_data().preferences.view_options;
     options.row_thumbnails = false;
-    change(
-        &test,
-        PreferencesUpdate {
-            details_full_preview: Some(false),
-            view_options: Some(options),
-            ..PreferencesUpdate::default()
-        },
-        |preferences| !preferences.details_full_preview && !preferences.view_options.row_thumbnails,
-    );
+    test.change_preferences(&PreferencesUpdate {
+        details_full_preview: Some(false),
+        view_options: Some(options),
+        ..PreferencesUpdate::default()
+    });
     test.open_details_pane();
     let pane = test.window.details_pane();
     let cell = |name: &str| {
@@ -267,10 +225,7 @@ fn without_the_full_preview_the_details_pane_makes_a_missing_thumbnail() {
 #[gtk::test]
 fn row_thumbnails_off_shows_type_icons_in_details() {
     let fixture = Fixture::empty();
-    let png = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 300, 200)
-        .expect("a picture");
-    png.fill(0x3366_99ff);
-    png.savev(fixture.path("Harbor.png"), "png", &[]).expect("png");
+    write_png(&fixture, "Harbor.png", 300, 200);
     let test = TestWindow::open(&fixture.uri());
     test.activate("view", Some("details"));
     test.wait_for_listing("the picture");
@@ -285,14 +240,10 @@ fn row_thumbnails_off_shows_type_icons_in_details() {
 
     let mut options = test.context.settings_data().preferences.view_options;
     options.row_thumbnails = false;
-    change(
-        &test,
-        PreferencesUpdate {
-            view_options: Some(options),
-            ..PreferencesUpdate::default()
-        },
-        |preferences| !preferences.view_options.row_thumbnails,
-    );
+    test.change_preferences(&PreferencesUpdate {
+        view_options: Some(options),
+        ..PreferencesUpdate::default()
+    });
     wait_until("the type icon in its row", || {
         row().is_some_and(|row| row.shown_preview().is_none())
     });

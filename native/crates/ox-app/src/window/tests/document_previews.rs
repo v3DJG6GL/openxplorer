@@ -10,7 +10,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
@@ -20,24 +19,7 @@ use gtk::{gdk, glib};
 use super::geometry::laid_out_with_details_pane;
 use crate::test_support::harness::{settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::office_documents::{self, Kind};
-use crate::thumbnails::documents::{self, Converter};
-
-/// The converter the tests use until it is dropped, when none is used
-/// again.
-struct UsedConverter;
-
-impl UsedConverter {
-    fn new(converter: Option<Arc<Converter>>) -> Self {
-        documents::use_converter(converter);
-        Self
-    }
-}
-
-impl Drop for UsedConverter {
-    fn drop(&mut self) {
-        documents::use_converter(None);
-    }
-}
+use crate::thumbnails::documents::{self, UsedConverter};
 
 /// A window on `fixture` with the Preview pane open.
 fn preview_window(fixture: &Fixture) -> TestWindow {
@@ -289,15 +271,9 @@ fn a_pdfs_first_page_is_its_thumbnail_without_a_pdf_thumbnailer() {
     test.wait_for_listing("the PDFs");
     // Windows' Details pane, which shows the PDF's thumbnail, not its
     // pages.
-    test.context.update_preferences(
-        ox_core::settings::PreferencesUpdate {
-            details_full_preview: Some(false),
-            ..ox_core::settings::PreferencesUpdate::default()
-        },
-        |result| result.expect("saved"),
-    );
-    wait_until("the full preview off", || {
-        !test.context.settings_data().preferences.details_full_preview
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        details_full_preview: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
     });
     let pane = test.window.details_pane();
     if !pane.is_visible() {

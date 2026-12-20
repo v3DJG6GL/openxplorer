@@ -2111,13 +2111,12 @@ fn the_full_preview_switch_waits_for_preview_handlers() {
     assert_eq!(row.shown_description(), "");
 
     let handlers = |hide| {
-        settings.test.context.update_preferences(
-            ox_core::settings::PreferencesUpdate {
+        settings
+            .test
+            .change_preferences(&ox_core::settings::PreferencesUpdate {
                 hide_preview_handlers: Some(hide),
                 ..ox_core::settings::PreferencesUpdate::default()
-            },
-            |result| result.expect("saved"),
-        );
+            });
     };
     handlers(true);
     wait_until("the switch to wait", || !switch.is_sensitive());

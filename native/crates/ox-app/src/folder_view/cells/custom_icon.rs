@@ -210,7 +210,7 @@ impl FileCell {
             .flatten();
         let pixels = self.imp().icon_size.get() * self.scale_factor().max(1);
         let preview = previews
-            .request_in(entry, pixels, imp.in_rows.get())
+            .request_in(entry, pixels, !imp.badges_previews.get())
             .map(|request| {
                 let cell = self.downgrade();
                 PreviewRequest {

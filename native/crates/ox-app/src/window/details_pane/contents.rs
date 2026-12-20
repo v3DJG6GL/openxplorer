@@ -679,7 +679,9 @@ impl DetailsPane {
                                 pane.show_online_only(generation, &online_only_page(uri, page));
                             }
                             (Unread::Refused, _) if redraw.is_some() => {}
-                            (Unread::Refused, PreviewPage::Document(_, art)) => pane.show_no_preview(Some(art)),
+                            (Unread::Refused, PreviewPage::Document(_, art)) => {
+                                pane.show_no_preview(Some(art));
+                            }
                             (Unread::Refused, _) => pane.show_no_preview(None),
                         }
                     }
