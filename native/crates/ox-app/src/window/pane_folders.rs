@@ -382,6 +382,7 @@ fn more_folders_entry(
         menu: None,
         eject: None,
         expander: None,
+        known_folder: None,
     }
 }
 

@@ -456,6 +456,7 @@ mod tests {
             menu: None,
             eject: None,
             expander: None,
+            known_folder: None,
         }
     }
 

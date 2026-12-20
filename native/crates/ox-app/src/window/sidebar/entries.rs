@@ -22,7 +22,7 @@ use ox_core::location::{
     is_server_location, LocationContext, GALLERY_URI, HOME_URI, NETWORK_URI, PC_URI, RECENT_LOCATIONS_URI,
     RECENT_URI, TRASH_URI,
 };
-use ox_core::places::{NetworkLocation, Place};
+use ox_core::places::{KnownFolder, NetworkLocation, Place};
 use ox_core::search::SavedSearch;
 use ox_core::tags::TagColour;
 
@@ -199,6 +199,7 @@ pub(in crate::window) fn folder_entry(
             expanded,
             kind: ExpanderKind::Folder,
         }),
+        known_folder: None,
     }
 }
 
@@ -245,6 +246,10 @@ pub(in crate::window) struct SidebarEntry {
     pub eject: Option<EjectButton>,
     /// The chevron of a row that expands on its own.
     pub expander: Option<RowExpander>,
+    /// The standard folder a Quick access row is, whose own Properties
+    /// its menu and Alt+Enter open wherever it points: several may share
+    /// a location, the home folder above all.
+    pub known_folder: Option<KnownFolder>,
 }
 
 /// The eject button at the end of a removable drive's row, as GNOME's
@@ -290,6 +295,7 @@ pub(in crate::window) fn place_entry(place: &Place, locations: &LocationContext)
         menu: None,
         eject: None,
         expander: None,
+        known_folder: place.known_folder,
     }
 }
 
@@ -309,6 +315,7 @@ pub(in crate::window) fn tag_entries() -> Vec<SidebarEntry> {
         menu: None,
         eject: None,
         expander: None,
+        known_folder: None,
     };
     let colours = TagColour::ALL.into_iter().map(|colour| SidebarEntry {
         section: Section::Tags,
@@ -321,6 +328,7 @@ pub(in crate::window) fn tag_entries() -> Vec<SidebarEntry> {
         menu: None,
         eject: None,
         expander: None,
+        known_folder: None,
     });
     std::iter::once(head).chain(colours).collect()
 }
@@ -339,6 +347,7 @@ fn saved_search_entry(search: &SavedSearch, section: Section, locations: &Locati
         menu: None,
         eject: None,
         expander: None,
+        known_folder: None,
     }
 }
 
@@ -360,6 +369,7 @@ fn drive_entry(row: &VolumeRow, locations: &LocationContext) -> SidebarEntry {
         menu: Some(drive_menu(row)),
         eject: drive_eject_button(row),
         expander: None,
+        known_folder: None,
     }
 }
 
@@ -418,6 +428,7 @@ fn network_entry(
         menu: Some(PlaceMenu::Network(location.clone())),
         eject,
         expander: None,
+        known_folder: None,
     }
 }
 
@@ -446,6 +457,7 @@ fn computer_entry(node: &ComputerNode, locations: &LocationContext) -> SidebarEn
             expanded: node.expanded,
             kind: ExpanderKind::Computer,
         }),
+        known_folder: None,
     }
 }
 
@@ -478,6 +490,7 @@ fn computer_child_entry(
         menu: child.location.clone().map(PlaceMenu::Network),
         eject,
         expander: None,
+        known_folder: None,
     }
 }
 
@@ -502,6 +515,7 @@ fn fixed_entry(section: Section, label: &'static str, icon: Art, uri: &str) -> S
         menu: None,
         eject: None,
         expander: None,
+        known_folder: None,
     }
 }
 
@@ -518,6 +532,7 @@ fn local_disk_entry(locations: &LocationContext) -> SidebarEntry {
         menu: Some(local_disk_menu()),
         eject: None,
         expander: None,
+        known_folder: None,
     }
 }
 
@@ -545,6 +560,7 @@ fn pin_drop_tail() -> SidebarEntry {
         menu: None,
         eject: None,
         expander: None,
+        known_folder: None,
     }
 }
 

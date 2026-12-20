@@ -24,7 +24,7 @@ use ox_core::location::{
     is_device_location, is_remote_location, is_smb_location, is_smb_server, is_smb_share_root,
     RECENT_LOCATIONS_URI, RECENT_URI, TRASH_URI,
 };
-use ox_core::places::{NetworkKind, NetworkLocation};
+use ox_core::places::{KnownFolder, NetworkKind, NetworkLocation};
 use ox_core::search::Caching;
 
 use crate::devices::Removal;
@@ -35,7 +35,7 @@ use super::cache_folder::cache_item;
 use super::context_menu::{classic_look, more_options_item};
 use super::folder_pane::FolderPane;
 use super::menu_popover::{MenuEntry, MenuItem, MenuPopover, MenuStyle};
-use super::sidebar::menu::{compress_to_item, pin_menu};
+use super::sidebar::menu::{compress_to_item, pin_menu, pin_properties_item};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
@@ -84,6 +84,9 @@ pub(super) enum PlaceMenu {
         uri: String,
         /// Whether Edit… can change it.
         editable: bool,
+        /// The standard folder it is, whose Properties it opens wherever
+        /// the folder points.
+        standard: Option<KnownFolder>,
     },
     /// A row of Home's Recent or Favorites list: the file at `uri`
     /// (HOME-036).
@@ -367,6 +370,7 @@ fn drive_menu(
 fn quick_access_pin_menu(
     uri: &str,
     editable: bool,
+    standard: Option<KnownFolder>,
     facts: PlaceFacts,
     style: MenuStyle,
 ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
@@ -395,7 +399,7 @@ fn quick_access_pin_menu(
                 target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf)
                     .with_shortcut("Ctrl+Shift+C")
                     .into(),
-                target("Properties", Icon::Wrench, WindowAction::PropertiesOf)
+                pin_properties_item(uri, standard)
                     .with_shortcut("Alt+Enter")
                     .into(),
                 MenuEntry::Divider,
@@ -404,7 +408,7 @@ fn quick_access_pin_menu(
             (entries, copy)
         }
         MenuStyle::Classic => {
-            let mut entries = pin_menu(uri, facts, editable);
+            let mut entries = pin_menu(uri, facts, editable, standard);
             if !copy.is_empty() {
                 entries.push(MenuEntry::Divider);
                 entries.extend(copy.into_iter().map(MenuEntry::from));
@@ -642,9 +646,11 @@ impl PlaceMenu {
     pub(super) fn styled(&self, facts: PlaceFacts, style: MenuStyle) -> (Vec<MenuEntry>, Vec<MenuItem>) {
         match self {
             PlaceMenu::Drive { uri, kind, controls } => drive_menu(uri, *kind, *controls, facts, style),
-            PlaceMenu::QuickAccessPin { uri, editable } => {
-                quick_access_pin_menu(uri, *editable, facts, style)
-            }
+            PlaceMenu::QuickAccessPin {
+                uri,
+                editable,
+                standard,
+            } => quick_access_pin_menu(uri, *editable, *standard, facts, style),
             PlaceMenu::HomeFile {
                 uri,
                 favorite,
@@ -698,7 +704,11 @@ impl PlaceMenu {
             PlaceMenu::RecycleBin { has_items } => recycle_bin_entries(*has_items),
             PlaceMenu::RecentFiles => recent_files_entries(),
             PlaceMenu::RecentLocations => recent_locations_entries(),
-            PlaceMenu::QuickAccessPin { uri, editable } => pin_menu(uri, facts, *editable),
+            PlaceMenu::QuickAccessPin {
+                uri,
+                editable,
+                standard,
+            } => pin_menu(uri, facts, *editable, *standard),
             PlaceMenu::HomeFile {
                 uri,
                 favorite,

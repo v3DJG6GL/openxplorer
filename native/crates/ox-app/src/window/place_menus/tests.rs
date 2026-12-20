@@ -343,6 +343,7 @@ fn without_the_apps_own_commands_place_menus_list_windows_commands_only() {
     let pin = PlaceMenu::QuickAccessPin {
         uri: "smb://nas/media".into(),
         editable: true,
+        standard: None,
     };
     let windows = PlaceFacts {
         caching: Some(Caching::Disabled),

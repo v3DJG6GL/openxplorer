@@ -38,6 +38,7 @@ mod updater;
 #[cfg(test)]
 mod tests;
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -98,6 +99,10 @@ pub enum RelocationError {
     /// The path could not be resolved for another reason.
     #[error("{}", crate::i18n::format_message("The new location could not be read: {error}.", &[("error", &.0.to_string())]))]
     Unreadable(io::Error),
+    /// The new folder Check location offered to create could not be
+    /// made on Apply, such as because something is there by now.
+    #[error("{}", crate::i18n::format_message("The folder could not be created: {error}.", &[("error", &.0.to_string())]))]
+    NotCreated(io::Error),
     /// `/proc/self/mountinfo` could not be read.
     #[error("{}", crate::i18n::format_message("The mount table could not be read: {error}.", &[("error", &.0.to_string())]))]
     MountTable(io::Error),
@@ -149,6 +154,23 @@ pub struct StandardFolderLocation {
     pub default_path: PathBuf,
     /// Where it was before the last change made here, for "Use previous".
     pub previous_path: Option<PathBuf>,
+    /// Whether `path` is a folder of its own, the home folder itself or
+    /// missing, which the Location tab says.
+    pub condition: FolderCondition,
+}
+
+/// What a standard folder's configured path is on disk. `xdg-user-dirs-update`
+/// points a folder that is missing at login to the home folder, so a
+/// standard folder may be the home folder itself; it stays that standard
+/// folder, as a Windows known folder does wherever it points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderCondition {
+    /// A folder of its own.
+    Folder,
+    /// The home folder itself.
+    HomeFolder,
+    /// Nothing, or no folder, is there.
+    Missing,
 }
 
 /// What [`FolderRelocation::apply`] did.
@@ -234,17 +256,91 @@ impl FolderRelocation {
         }
     }
 
+    /// The home folder the standard folders are set in, by default.
+    pub fn home(&self) -> &Path {
+        self.locations.home()
+    }
+
     /// Where `folder` is now, its default and its previous path. Reads
     /// `user-dirs.dirs` and the history.
     pub fn location_of(&self, folder: KnownFolder) -> StandardFolderLocation {
         let paths = self.locations.read_paths();
         let previous_path = history::previous_path(&self.state_directory, folder);
+        let path = paths.path(folder).to_owned();
+        let condition = self.condition_of(&path);
         StandardFolderLocation {
             folder,
-            path: paths.path(folder).to_owned(),
-            default_path: self.locations.home().join(folder.label()),
+            path,
+            // The English name, as Windows' `%USERPROFILE%\Documents` and
+            // the fallback of `paths_with`: the translated label never
+            // names a folder Restore default may create.
+            default_path: self.locations.home().join(folder.english_name()),
             previous_path,
+            condition,
         }
+    }
+
+    /// Whether `path` is a folder of its own, the home folder or missing.
+    fn condition_of(&self, path: &Path) -> FolderCondition {
+        let home = self.locations.home();
+        let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        if path == home || real(path) == real(home) {
+            FolderCondition::HomeFolder
+        } else if path.is_dir() {
+            FolderCondition::Folder
+        } else {
+            FolderCondition::Missing
+        }
+    }
+
+    /// The folder `value` names when nothing is there yet but its parent
+    /// is a folder that is neither temporary nor a `GVfs` session and the
+    /// user can write to: the folder Check location offers to create.
+    /// `None` for anything else, which [`Self::check`] explains.
+    pub fn missing_folder(&self, value: &str) -> Option<PathBuf> {
+        let mounts = (self.read_mounts)().ok()?;
+        let surroundings = check::Surroundings {
+            home: self.locations.home(),
+            mounts: &mounts,
+            temporary_roots: &self.temporary_roots,
+        };
+        check::creatable(value, surroundings)
+    }
+
+    /// Where [`Self::apply_creating`] creates the folder `value` names: in
+    /// its parent, every symlink resolved, while that parent may hold it,
+    /// whatever is at the name itself.
+    fn new_folder_path(&self, value: &str) -> Option<PathBuf> {
+        let mounts = (self.read_mounts)().ok()?;
+        let surroundings = check::Surroundings {
+            home: self.locations.home(),
+            mounts: &mounts,
+            temporary_roots: &self.temporary_roots,
+        };
+        check::new_folder_path(value, surroundings)
+    }
+
+    /// Checks the missing folder `value` names ([`Self::missing_folder`])
+    /// as `folder`'s new location, to be created when the change applies
+    /// ([`Self::apply_creating`]), as Windows creates a Location tab's
+    /// missing target only on OK or Apply. Nothing is created here.
+    ///
+    /// # Errors
+    ///
+    /// [`RelocationError::NotAFolder`] when `value` names no folder that
+    /// may be created, or [`RelocationError::MountTable`].
+    pub fn check_new_folder(
+        &self,
+        folder: KnownFolder,
+        value: &str,
+    ) -> Result<CheckedLocation, RelocationError> {
+        let mounts = (self.read_mounts)().map_err(RelocationError::MountTable)?;
+        let path = self.missing_folder(value).ok_or(RelocationError::NotAFolder)?;
+        let previous = self.locations.read_paths().path(folder).to_owned();
+        Ok(CheckedLocation {
+            is_new: true,
+            ..CheckedLocation::new(folder, path, &mounts, previous)
+        })
     }
 
     /// Checks that `value` (a path, `~/…`, a `file:` URI or an `smb://`
@@ -289,6 +385,49 @@ impl FolderRelocation {
             .applying
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.change_to(folder, value)
+    }
+
+    /// [`Self::apply`] to a folder [`Self::check_new_folder`] passed: first
+    /// creates that one folder, as Windows creates a Location tab's missing
+    /// target on OK or Apply. Never through a symlink: only a name nothing
+    /// is at, in a real parent folder; anything there by now is refused,
+    /// to be checked again as an existing folder. When
+    /// the change then fails and the configuration does not name it, the
+    /// folder is removed again, only while it is still empty.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::apply`], and [`RelocationError::NotCreated`] when the
+    /// folder could not be created, such as because something is there.
+    pub fn apply_creating(
+        &self,
+        folder: KnownFolder,
+        value: &str,
+        consent: Consent,
+    ) -> Result<AppliedLocation, RelocationError> {
+        if consent != Consent::Given {
+            return Err(RelocationError::NotConfirmed);
+        }
+        let _one_change_at_a_time = self
+            .applying
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // The user agreed to a new folder: anything there by now, a
+        // folder or a symlink, was never checked, and is refused.
+        let path = self.new_folder_path(value).ok_or(RelocationError::NotAFolder)?;
+        fs::create_dir(&path).map_err(RelocationError::NotCreated)?;
+        let applied = self.change_to(folder, value);
+        if applied.is_err() && self.locations.read_paths().path(folder) != path.as_path() {
+            // `remove_dir` removes nothing but an empty folder.
+            let _ = fs::remove_dir(&path);
+        }
+        applied
+    }
+
+    /// Checks `value` again and makes it `folder`'s location, holding the
+    /// lock of one change at a time.
+    fn change_to(&self, folder: KnownFolder, value: &str) -> Result<AppliedLocation, RelocationError> {
         let location = self.check(folder, value)?;
         if location.path == location.previous {
             return Ok(AppliedLocation {

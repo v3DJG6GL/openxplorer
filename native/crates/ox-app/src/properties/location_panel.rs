@@ -25,7 +25,7 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
-use ox_core::folder_locations::{FolderRelocation, StandardFolderLocation};
+use ox_core::folder_locations::{FolderCondition, FolderRelocation, StandardFolderLocation};
 use ox_core::integration::BraveIntegration;
 use ox_core::network::{read_mount_table, MountEntry};
 use ox_core::places::KnownFolder;
@@ -287,8 +287,12 @@ impl LocationPanel {
         if location.previous_path.is_some() {
             self.add_use_previous();
         }
+        let condition = condition_text(&location);
         self.imp().location.replace(Some(location));
         self.set_field_text(&path);
+        if let Some(condition) = condition {
+            self.set_status(&condition, Tone::Plain);
+        }
         self.add_mount_picker(mounts);
     }
 
@@ -488,6 +492,26 @@ impl super::window::Pending for CheckedLocationChange {
                 None => Ok(()),
             }
         })
+    }
+}
+
+/// What the status line says first about a folder that is not one of its
+/// own: set to the home folder, which `xdg-user-dirs-update` does to a
+/// folder missing at login, or to a folder that is not there. Restore
+/// default gives it its own folder again. `None` for a folder of its own.
+fn condition_text(location: &StandardFolderLocation) -> Option<String> {
+    let label = location.folder.label();
+    let default = location.default_path.to_string_lossy();
+    match location.condition {
+        FolderCondition::Folder => None,
+        FolderCondition::HomeFolder => Some(ox_core::i18n::format_message(
+            "{label} is set to your home folder. Restore default sets it back to {default}.",
+            &[("label", label), ("default", &default)],
+        )),
+        FolderCondition::Missing => Some(ox_core::i18n::format_message(
+            "{label} is set to a folder that does not exist. Restore default sets it back to {default}.",
+            &[("label", label), ("default", &default)],
+        )),
     }
 }
 

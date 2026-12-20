@@ -23,6 +23,7 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::location::{is_smb_location, is_smb_share_root, is_virtual_location, same_location};
+use ox_core::places::KnownFolder;
 use ox_core::settings::FolderTreeOptions;
 
 use crate::icons::{Art, Icon};
@@ -41,8 +42,14 @@ use super::{HiddenRow, Sidebar};
 /// The menu of the pin that opens `uri`; `facts.caching` says whether it
 /// is cached for search, `None` where it cannot be, and
 /// `facts.own_commands` whether the app's own commands are listed. A pin
-/// of the user's own is `editable` (SIDE-011); a standard folder is not.
-pub(in crate::window) fn pin_menu(uri: &str, facts: PlaceFacts, editable: bool) -> Vec<MenuEntry> {
+/// of the user's own is `editable` (SIDE-011); a standard folder is not,
+/// and its Properties are `standard`'s ([`pin_properties_item`]).
+pub(in crate::window) fn pin_menu(
+    uri: &str,
+    facts: PlaceFacts,
+    editable: bool,
+    standard: Option<KnownFolder>,
+) -> Vec<MenuEntry> {
     let own = facts.own_commands;
     let mut entries: Vec<MenuEntry> = vec![
         MenuItem::with_text_target(
@@ -118,22 +125,54 @@ pub(in crate::window) fn pin_menu(uri: &str, facts: PlaceFacts, editable: bool) 
         )
         .into(),
         MenuEntry::Divider,
-        MenuItem::with_text_target(
+        properties_window_item(
             &ox_core::i18n::gettext("Previous versions"),
             Icon::History,
-            WindowAction::PreviousVersionsOf,
+            [
+                WindowAction::PreviousVersionsOf,
+                WindowAction::StandardFolderPreviousVersionsOf,
+            ],
             uri,
+            standard,
         )
         .into(),
-        MenuItem::with_text_target(
-            &ox_core::i18n::gettext("Properties"),
-            Icon::Wrench,
-            WindowAction::PropertiesOf,
-            uri,
-        )
-        .into(),
+        pin_properties_item(uri, standard).into(),
     ]);
     entries
+}
+
+/// Properties of the pin that opens `uri`: of the standard folder
+/// `standard` when the pin is one, which then opens as that folder, with
+/// its Location tab, wherever it points, the home folder or a path another
+/// standard folder shares included, as a known folder's in Windows.
+pub(in crate::window) fn pin_properties_item(uri: &str, standard: Option<KnownFolder>) -> MenuItem {
+    properties_window_item(
+        &ox_core::i18n::gettext("Properties"),
+        Icon::Wrench,
+        [
+            WindowAction::PropertiesOf,
+            WindowAction::StandardFolderPropertiesOf,
+        ],
+        uri,
+        standard,
+    )
+}
+
+/// An item `label` that opens a tab of the Properties of the pin that
+/// opens `uri`: `actions[0]`, by its location, or `actions[1]`, by the
+/// standard folder `standard` the pin is, so that every item of one pin
+/// opens the same window.
+fn properties_window_item(
+    label: &str,
+    icon: Icon,
+    [of_location, of_standard_folder]: [WindowAction; 2],
+    uri: &str,
+    standard: Option<KnownFolder>,
+) -> MenuItem {
+    match standard {
+        Some(folder) => MenuItem::with_text_target(label, icon, of_standard_folder, folder.xdg_key()),
+        None => MenuItem::with_text_target(label, icon, of_location, uri),
+    }
 }
 
 /// Compress to, for the folder at `uri`: ZIP File, 7z File, TAR File and
@@ -317,7 +356,10 @@ impl Sidebar {
                     Some(place @ PlaceMenu::Drive { .. }) => place.styled(facts_in(place, self), style),
                     // A pinned folder's compact menu is Windows 11's own.
                     _ if entry.pinned && style == MenuStyle::Compact => match &entry.target {
-                        RowTarget::Location(uri) => (self.compact_pin_menu(uri), self.edit_strip(entry)),
+                        RowTarget::Location(uri) => (
+                            self.compact_pin_menu(uri, entry.known_folder),
+                            self.edit_strip(entry),
+                        ),
                         _ => (self.row_menu(entry).unwrap_or_default(), self.edit_strip(entry)),
                     },
                     _ => (self.row_menu(entry).unwrap_or_default(), self.edit_strip(entry)),
@@ -427,7 +469,7 @@ impl Sidebar {
     /// menu, run in the folder), Properties, then Open in Terminal. Pin to
     /// Start is Windows' own. "Show more options" follows
     /// ([`finish_menu`]).
-    fn compact_pin_menu(&self, uri: &str) -> Vec<MenuEntry> {
+    fn compact_pin_menu(&self, uri: &str, standard: Option<KnownFolder>) -> Vec<MenuEntry> {
         let window = self.root().and_downcast::<BrowserWindow>();
         let templates = window
             .as_ref()
@@ -458,7 +500,7 @@ impl Sidebar {
             compress.into(),
             target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf).into(),
             new.into(),
-            target("Properties", Icon::Wrench, WindowAction::PropertiesOf)
+            pin_properties_item(uri, standard)
                 .with_shortcut("Alt+Enter")
                 .into(),
             MenuEntry::Divider,
@@ -490,7 +532,7 @@ impl Sidebar {
                 can_unmount: false,
             };
             let editable = window.is_some_and(|window| is_own_pin(&window, uri));
-            return Some(pin_menu(uri, facts, editable));
+            return Some(pin_menu(uri, facts, editable, entry.known_folder));
         }
         if entry.level == RowLevel::Group {
             if let RowTarget::Location(uri) = &entry.target {
@@ -773,11 +815,13 @@ mod tests {
             "file:///home/user/Projects",
             cached(Some(Caching::Disabled)),
             false,
+            None,
         ));
         let share = labels(&pin_menu(
             "smb://nas/share",
             cached(Some(Caching::Disabled)),
             false,
+            None,
         ));
 
         assert_eq!(
@@ -805,7 +849,7 @@ mod tests {
     fn every_pin_menu_item_acts_on_the_pin() {
         let uri = "smb://nas/share";
 
-        let entries = pin_menu(uri, cached(Some(Caching::Enabled)), true);
+        let entries = pin_menu(uri, cached(Some(Caching::Enabled)), true, None);
 
         let items: Vec<&MenuItem> = entries
             .iter()
@@ -822,6 +866,72 @@ mod tests {
             .find(|item| item.label == "Cache this folder for search")
             .expect("a share can be cached");
         assert_eq!(cache.check, ItemCheck::Fixed(true), "the cached pin is checked");
+    }
+
+    /// A standard folder's pin, in the navigation pane and as Home's tile,
+    /// in either menu style, opens the Properties, and Previous versions,
+    /// of that standard folder,
+    /// named by its `XDG_<NAME>_DIR` name, not of its location, which it
+    /// may share with the home folder or another standard folder; its other
+    /// items act on the location. A pin of the user's own keeps Properties
+    /// of its location.
+    ///
+    /// parity: PROP-017, SIDE-014
+    #[test]
+    fn a_standard_folders_pin_opens_its_own_properties() {
+        use crate::window::menu_popover::MenuAction;
+        use crate::window::place_menus::PlaceMenu;
+
+        let home = "file:///home/demo";
+        let item_of = |entries: &[MenuEntry], label: &str| {
+            entries.iter().find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == label => Some(item.clone()),
+                _ => None,
+            })
+        };
+        let properties =
+            |entries: &[MenuEntry]| item_of(entries, "Properties").expect("the menu has Properties");
+        let tile = PlaceMenu::QuickAccessPin {
+            uri: home.into(),
+            editable: false,
+            standard: Some(KnownFolder::Documents),
+        };
+        let menus = [
+            pin_menu(home, cached(None), false, Some(KnownFolder::Documents)),
+            tile.styled(cached(None), MenuStyle::Compact).0,
+            tile.styled(cached(None), MenuStyle::Classic).0,
+        ];
+        for menu in &menus {
+            let item = properties(menu);
+            assert_eq!(
+                item.action,
+                MenuAction::Window(WindowAction::StandardFolderPropertiesOf)
+            );
+            assert_eq!(item.target, Some("DOCUMENTS".to_variant()));
+            // The classic menu's Previous versions opens the same window.
+            if let Some(versions) = item_of(menu, "Previous versions") {
+                assert_eq!(
+                    versions.action,
+                    MenuAction::Window(WindowAction::StandardFolderPreviousVersionsOf)
+                );
+                assert_eq!(versions.target, Some("DOCUMENTS".to_variant()));
+            }
+            let open = menu.iter().find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == "Open in new tab" => Some(item),
+                _ => None,
+            });
+            assert_eq!(open.and_then(|item| item.target.clone()), Some(home.to_variant()));
+        }
+        assert!(item_of(&menus[0], "Previous versions").is_some());
+        let own_menu = pin_menu("file:///home/demo/Projects", cached(None), true, None);
+        let own = properties(&own_menu);
+        assert_eq!(own.action, MenuAction::Window(WindowAction::PropertiesOf));
+        assert_eq!(own.target, Some("file:///home/demo/Projects".to_variant()));
+        let own_versions = item_of(&own_menu, "Previous versions").expect("Previous versions");
+        assert_eq!(
+            own_versions.action,
+            MenuAction::Window(WindowAction::PreviousVersionsOf)
+        );
     }
 
     /// This PC's menu follows Windows 11's order; Properties opens the
@@ -898,7 +1008,7 @@ mod tests {
 
     #[test]
     fn a_pin_that_cannot_be_indexed_has_no_cache_entry() {
-        let entries = labels(&pin_menu("mtp://phone/", cached(None), false));
+        let entries = labels(&pin_menu("mtp://phone/", cached(None), false, None));
 
         assert!(!entries.contains(&"Cache this folder for search".to_owned()));
     }

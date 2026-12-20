@@ -420,6 +420,13 @@ impl Sidebar {
                 let Some(entry) = sidebar.focused_entry() else {
                     return glib::Propagation::Proceed;
                 };
+                // A standard folder's pin opens that folder's own Properties
+                // wherever it points, as its menu does.
+                if let (RowTarget::Location(_), Some(folder)) = (&entry.target, entry.known_folder) {
+                    WindowAction::StandardFolderPropertiesOf
+                        .activate_from(&sidebar, Some(&folder.xdg_key().to_variant()));
+                    return glib::Propagation::Stop;
+                }
                 match &entry.target {
                     RowTarget::Location(uri) if !ox_core::location::is_virtual_location(uri) => {
                         WindowAction::PropertiesOf.activate_from(&sidebar, Some(&uri.to_variant()));
@@ -875,6 +882,7 @@ mod tests {
             menu: None,
             eject: None,
             expander: None,
+            known_folder: None,
         }
     }
 

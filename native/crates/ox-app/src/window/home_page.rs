@@ -42,7 +42,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{self, Entry};
 use ox_core::location::{LocationContext, RECENT_URI};
-use ox_core::places::Place;
+use ox_core::places::{KnownFolder, Place};
 use ox_core::settings::{Preferences, SettingsError};
 
 use crate::folder_view::shown_name::{shown_name, Extensions};
@@ -221,12 +221,27 @@ struct Item {
     /// What Alt+Enter shows the Properties of, and Ctrl+Shift+C copies
     /// the path of.
     properties: String,
+    /// The standard folder a tile is, whose own Properties Alt+Enter
+    /// shows wherever it points.
+    standard_folder: Option<KnownFolder>,
 }
 
 impl Item {
     fn open(&self) {
         let (action, target) = &self.open;
         action.activate_from(&self.child, Some(&target.to_variant()));
+    }
+
+    /// Alt+Enter: the Properties of the item, or of the standard folder a
+    /// tile is, wherever it points.
+    fn show_properties(&self) {
+        match self.standard_folder {
+            Some(folder) => WindowAction::StandardFolderPropertiesOf
+                .activate_from(&self.child, Some(&folder.xdg_key().to_variant())),
+            None => {
+                WindowAction::PropertiesOf.activate_from(&self.child, Some(&self.properties.to_variant()));
+            }
+        }
     }
 
     /// Opens the menu at `x`, `y` in the item, hung from the folder pane,
@@ -689,8 +704,10 @@ fn folder_tile(place: &Place, locations: &LocationContext, compact: bool) -> Ite
         menu: PlaceMenu::QuickAccessPin {
             uri: place.uri.clone(),
             editable: place.known_folder.is_none(),
+            standard: place.known_folder,
         },
         properties: place.uri.clone(),
+        standard_folder: place.known_folder,
     }
 }
 
@@ -985,6 +1002,7 @@ fn file_row(
             recent,
         },
         properties: uri.to_owned(),
+        standard_folder: None,
     }
 }
 
@@ -1339,7 +1357,7 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
             else {
                 return glib::Propagation::Proceed;
             };
-            WindowAction::PropertiesOf.activate_from(&item.child, Some(&item.properties.to_variant()));
+            item.show_properties();
             glib::Propagation::Stop
         }
     ));

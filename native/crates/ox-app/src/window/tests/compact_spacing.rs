@@ -396,6 +396,7 @@ fn a_drive_with_an_eject_button_compacts_as_the_other_rows() {
             label: "Eject",
         }),
         expander: None,
+        known_folder: None,
     };
     let sidebar = test.window.sidebar();
     sidebar.set_entries(vec![

@@ -359,3 +359,175 @@ fn a_missing_xdg_user_dirs_asks_for_it_to_be_installed() {
         "Install xdg-user-dirs before changing a standard folder."
     );
 }
+
+/// `xdg-user-dirs-update` points a folder missing at login to the home
+/// folder, written `$HOME/` or `$HOME`: the folder stays that standard
+/// folder, said to be the home folder, its default still `~/<English
+/// name>`, as Windows' `%USERPROFILE%\Documents`, never the translated
+/// label. A configured folder that is not there is missing; any other is
+/// a folder.
+///
+/// parity: PROP-017
+#[test]
+fn a_standard_folder_at_home_or_missing_says_so() {
+    let fixture = Fixture::new();
+    let videos = fixture.home.join("Videos");
+    fs::create_dir(&videos).expect("the Videos folder is created");
+    fs::write(
+        fixture.user_dirs_file(),
+        "XDG_DOCUMENTS_DIR=\"$HOME/\"\nXDG_PICTURES_DIR=\"$HOME\"\nXDG_MUSIC_DIR=\"$HOME/Gone\"\n\
+         XDG_VIDEOS_DIR=\"$HOME/Videos\"\n",
+    )
+    .expect("the file is written");
+    let relocation = fixture.relocation(fixture.updater(UpdaterBehaviour::Writes), Vec::new());
+
+    for folder in [KnownFolder::Documents, KnownFolder::Pictures] {
+        let location = relocation.location_of(folder);
+        assert_eq!(location.path, fixture.home, "{folder:?}");
+        assert_eq!(location.condition, FolderCondition::HomeFolder, "{folder:?}");
+        assert_eq!(location.default_path, fixture.home.join(folder.english_name()));
+    }
+    let documents = relocation.location_of(KnownFolder::Documents);
+    assert_eq!(documents.default_path, fixture.home.join("Documents"));
+    let music = relocation.location_of(KnownFolder::Music);
+    assert_eq!(music.path, fixture.home.join("Gone"));
+    assert_eq!(music.condition, FolderCondition::Missing);
+    let videos_location = relocation.location_of(KnownFolder::Videos);
+    assert_eq!(videos_location.path, videos);
+    assert_eq!(videos_location.condition, FolderCondition::Folder);
+}
+
+/// Restore default may name a folder that is not there: it is offered for
+/// creation only where its parent is a lasting folder the user can write
+/// to. Checking it creates nothing, as Windows creates a Location tab's
+/// missing target only on OK or Apply; applying creates that one folder
+/// and changes the location. An existing path, a missing parent and a
+/// temporary root are not offered.
+///
+/// parity: PROP-031
+#[test]
+fn a_missing_default_folder_is_created_when_the_change_applies() {
+    let fixture = Fixture::new();
+    fs::write(fixture.user_dirs_file(), "XDG_DOCUMENTS_DIR=\"$HOME/\"\n").expect("the file is written");
+    let relocation = fixture.relocation(fixture.updater(UpdaterBehaviour::Writes), Vec::new());
+    let default = relocation.location_of(KnownFolder::Documents).default_path;
+    assert!(!default.exists());
+    assert!(
+        matches!(
+            relocation.check(KnownFolder::Documents, &text(&default)),
+            Err(RelocationError::NotAFolder)
+        ),
+        "a missing folder fails the check"
+    );
+    assert_eq!(relocation.missing_folder(&text(&default)), Some(default.clone()));
+    assert_eq!(relocation.missing_folder("~/Documents"), Some(default.clone()));
+    assert_eq!(
+        relocation.missing_folder(&text(&fixture.data)),
+        None,
+        "already there"
+    );
+    let orphan = fixture.data.join("no parent").join("Documents");
+    assert_eq!(relocation.missing_folder(&text(&orphan)), None, "no parent");
+    let temporary = fixture.volatile.join("Documents");
+    assert_eq!(relocation.missing_folder(&text(&temporary)), None, "temporary");
+    let link = fixture.data.join("Linked");
+    symlink(fixture.data.join("nowhere"), &link).expect("the dangling symlink is created");
+    assert_eq!(
+        relocation.missing_folder(&text(&link)),
+        None,
+        "never through a symlink"
+    );
+    assert!(matches!(
+        relocation.check_new_folder(KnownFolder::Documents, &text(&temporary)),
+        Err(RelocationError::NotAFolder)
+    ));
+
+    let checked = relocation
+        .check_new_folder(KnownFolder::Documents, &text(&default))
+        .expect("the missing folder may be created");
+    assert_eq!(checked.path, default);
+    assert!(checked.is_new);
+    assert!(!default.exists(), "checking creates nothing");
+    assert!(matches!(
+        relocation.apply_creating(KnownFolder::Documents, &text(&default), Consent::Missing),
+        Err(RelocationError::NotConfirmed)
+    ));
+    assert!(!default.exists(), "nothing without consent");
+
+    relocation
+        .apply_creating(KnownFolder::Documents, &text(&default), Consent::Given)
+        .expect("the default is created and applied");
+    assert!(default.is_dir());
+    assert_eq!(
+        fs::read_dir(&fixture.home).expect("home").count(),
+        1,
+        "only that folder"
+    );
+    let location = relocation.location_of(KnownFolder::Documents);
+    assert_eq!(location.path, default);
+    assert_eq!(location.condition, FolderCondition::Folder);
+    assert_eq!(location.previous_path, Some(fixture.home.clone()));
+}
+
+/// A change to a folder made for it that then fails leaves no trace: the
+/// empty folder is removed again and the configuration is unchanged.
+///
+/// parity: PROP-031
+#[test]
+fn a_failed_change_removes_the_folder_it_created() {
+    let fixture = Fixture::new();
+    let lines = "XDG_DOCUMENTS_DIR=\"$HOME/\"\n";
+    fs::write(fixture.user_dirs_file(), lines).expect("the file is written");
+    let relocation = fixture.relocation(fixture.updater(UpdaterBehaviour::IgnoresTheRequest), Vec::new());
+    let default = fixture.home.join("Documents");
+
+    let result = relocation.apply_creating(KnownFolder::Documents, &text(&default), Consent::Given);
+
+    assert!(matches!(result, Err(RelocationError::NotRetained)), "{result:?}");
+    assert!(!default.exists(), "the folder made for the change is gone");
+    assert_eq!(
+        fs::read_to_string(fixture.user_dirs_file()).expect("the file"),
+        lines
+    );
+}
+
+/// A folder that appears between Check location and Apply was never
+/// checked: Apply refuses it with its own message, never "could not be
+/// read", leaves it and its contents alone and changes nothing. Checked
+/// again, it is an existing folder like any other.
+///
+/// parity: PROP-031
+#[test]
+fn a_folder_that_appears_before_apply_is_not_created_over() {
+    let fixture = Fixture::new();
+    let lines = "XDG_DOCUMENTS_DIR=\"$HOME/\"\n";
+    fs::write(fixture.user_dirs_file(), lines).expect("the file is written");
+    let relocation = fixture.relocation(fixture.updater(UpdaterBehaviour::Writes), Vec::new());
+    let default = fixture.home.join("Documents");
+    relocation
+        .check_new_folder(KnownFolder::Documents, &text(&default))
+        .expect("the missing folder may be created");
+    fs::create_dir(&default).expect("something else makes the folder");
+    fs::write(default.join("kept.txt"), "kept").expect("with a file in it");
+
+    let result = relocation.apply_creating(KnownFolder::Documents, &text(&default), Consent::Given);
+
+    let Err(RelocationError::NotCreated(error)) = &result else {
+        panic!("not created: {result:?}");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    let message = result.expect_err("refused").to_string();
+    assert!(
+        message.starts_with("The folder could not be created: "),
+        "{message}"
+    );
+    assert!(default.join("kept.txt").is_file(), "the folder stays as it was");
+    assert_eq!(
+        fs::read_to_string(fixture.user_dirs_file()).expect("the file"),
+        lines
+    );
+    assert!(
+        relocation.check(KnownFolder::Documents, &text(&default)).is_ok(),
+        "checked again, it is an existing folder"
+    );
+}

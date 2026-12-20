@@ -131,6 +131,7 @@ pub(crate) fn open_item_properties(
     window.hold_sheet_size();
     window.set_widget_name(&target.uri);
     window.set_shows_drive(target.as_drive);
+    window.set_standard_folder(target.known_folder);
     let general = page();
     general.append(&quiet_text(ox_core::i18n::gettext_static(READING)));
     window.add_tab(

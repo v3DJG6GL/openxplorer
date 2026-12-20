@@ -387,6 +387,7 @@ fn a_volume_to_mount_is_not_dragged_and_a_drop_mounts_it() {
         menu: None,
         eject: None,
         expander: None,
+        known_folder: None,
     };
     sidebar.set_entries(vec![volume]);
     wait_for_frames(&test.window, 3);
@@ -1175,6 +1176,7 @@ fn connected_network_row_shows_capacity_bar_when_enabled_and_disconnected_does_n
         })),
         eject: None,
         expander: None,
+        known_folder: None,
     };
     let disconnected_entry = SidebarEntry {
         section: Section::ThisPc,
@@ -1193,6 +1195,7 @@ fn connected_network_row_shows_capacity_bar_when_enabled_and_disconnected_does_n
         })),
         eject: None,
         expander: None,
+        known_folder: None,
     };
     sidebar.set_entries(vec![mount_entry, disconnected_entry]);
 

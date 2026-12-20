@@ -2598,6 +2598,16 @@ msgstr ""
 msgid "Use previous"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties/location_panel.rs
+msgid "{label} is set to a folder that does not exist. Restore default sets it back to {default}."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties/location_panel.rs
+msgid "{label} is set to your home folder. Restore default sets it back to {default}."
+msgstr ""
+
 #: crates/ox-app/src/properties/location_panel/applying.rs
 msgid "Check the destination first."
 msgstr ""
@@ -2608,6 +2618,10 @@ msgstr ""
 
 #: crates/ox-app/src/properties/location_panel/applying.rs
 msgid "Confirm the change using the checkbox first."
+msgstr ""
+
+#: crates/ox-app/src/properties/location_panel/applying.rs
+msgid "Create Folder"
 msgstr ""
 
 #: crates/ox-app/src/properties/location_panel/applying.rs
@@ -2631,12 +2645,29 @@ msgstr ""
 msgid "Mounted network folder"
 msgstr ""
 
+#: crates/ox-app/src/properties/location_panel/applying.rs
+msgid "New folder, created when you apply"
+msgstr ""
+
+#: crates/ox-app/src/properties/location_panel/applying.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "No"
+msgstr ""
+
 #: crates/ox-app/src/properties/location_panel/applying.rs crates/ox-app/src/properties/sharing_panel.rs
 msgid "The change stopped."
 msgstr ""
 
 #: crates/ox-app/src/properties/location_panel/applying.rs
 msgid "The destination changed. Check it again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties/location_panel/applying.rs
+msgid "The folder {path} does not exist. Would you like to create it?"
+msgstr ""
+
+#: crates/ox-app/src/properties/location_panel/applying.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "Yes"
 msgstr ""
 
 #: crates/ox-app/src/properties/mount_assistant.rs
@@ -6495,10 +6526,6 @@ msgstr ""
 msgid "This item is not a regular file or a readable folder."
 msgstr ""
 
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "No"
-msgstr ""
-
 #: crates/ox-app/src/window/activation/broken_shortcut.rs
 msgid "Problem with Shortcut"
 msgstr ""
@@ -6511,10 +6538,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/activation/broken_shortcut.rs
 msgid "The item ‘{name}’ that this shortcut refers to has been changed or moved, so this shortcut will no longer work properly.\n\nDo you want to delete this shortcut?"
-msgstr ""
-
-#: crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "Yes"
 msgstr ""
 
 #: crates/ox-app/src/window/activation/outcome.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
@@ -11605,6 +11628,11 @@ msgstr ""
 
 #: crates/ox-core/src/folder_locations.rs
 msgid "The folder configuration did not retain the requested path. A backup was saved; no user files were moved."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/folder_locations.rs
+msgid "The folder could not be created: {error}."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

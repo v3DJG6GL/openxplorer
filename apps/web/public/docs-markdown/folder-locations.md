@@ -4,7 +4,11 @@ A familiar Location tab, with Linux filesystem semantics.
 
 ## Set a standard folder location
 
-Right-click Downloads or Documents → Properties → Location. Choose an existing writable directory, check the destination, and confirm before applying. The previous user-directory setting is backed up. No existing files are moved, merged or deleted.
+Right-click Downloads or Documents → Properties → Location. Choose a folder you can write to, check the destination, and confirm before applying. A folder that does not exist yet can be created: Check location asks, and the folder is made when you apply. The previous user-directory setting is backed up. Existing files are not moved unless you choose to move them afterwards, and nothing is merged or deleted.
+
+## Give a standard folder its own folder back
+
+When a standard folder such as Documents is missing at login, xdg-user-dirs points it to your home folder. Its Quick access pin still shows Documents and opens your home folder, and Properties → Location still says where it points. Choose Restore default, then Check location: if the folder, such as ~/Documents, does not exist, OpenXplorer asks whether to create it; Windows asks the same question when you apply. Answer Yes, tick the confirmation box and apply: as in Windows, the folder is created only when you apply, so closing Properties without applying leaves nothing behind. Files already in your home folder stay where they are.
 
 ## Use a stable mount for a network destination
 

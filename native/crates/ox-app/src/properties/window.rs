@@ -142,6 +142,9 @@ mod imp {
         /// True when it shows a mount point as a drive, which has its own
         /// window beside the folder's (PROP-004).
         pub(super) shows_drive: Cell<bool>,
+        /// The standard folder it shows, which has its own window even
+        /// where another, or the home folder, has the same path.
+        pub(super) standard_folder: Cell<Option<ox_core::places::KnownFolder>>,
     }
 
     impl std::fmt::Debug for PropertiesWindow {
@@ -504,6 +507,18 @@ impl PropertiesWindow {
     /// Whether the window shows a mount point as a drive.
     pub(crate) fn shows_drive(&self) -> bool {
         self.imp().shows_drive.get()
+    }
+
+    /// Marks the window as showing the standard folder `folder`: Documents
+    /// and Pictures both set to the home folder each have their own window,
+    /// and neither is the home folder's.
+    pub(crate) fn set_standard_folder(&self, folder: Option<ox_core::places::KnownFolder>) {
+        self.imp().standard_folder.set(folder);
+    }
+
+    /// The standard folder the window shows, if any.
+    pub(crate) fn standard_folder(&self) -> Option<ox_core::places::KnownFolder> {
+        self.imp().standard_folder.get()
     }
 
     /// The Properties window `widget` is in.

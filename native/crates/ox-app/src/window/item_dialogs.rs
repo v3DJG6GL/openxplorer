@@ -22,6 +22,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::location::{same_location, ItemKind};
+use ox_core::places::KnownFolder;
 use ox_core::settings::{template_for, FolderTemplate, SettingsError};
 use ox_core::versions::SnapshotLocation;
 
@@ -106,8 +107,18 @@ impl BrowserWindow {
             text_action(WindowAction::PropertiesOf, |window, uri| {
                 window.open_properties_of(uri, PropertiesTab::General);
             }),
+            text_action(WindowAction::StandardFolderPropertiesOf, |window, key| {
+                if let Some(folder) = KnownFolder::from_xdg_key(key) {
+                    window.open_standard_folder_properties(folder, PropertiesTab::General);
+                }
+            }),
             text_action(WindowAction::PreviousVersionsOf, |window, uri| {
                 window.open_properties_of(uri, PropertiesTab::PreviousVersions);
+            }),
+            text_action(WindowAction::StandardFolderPreviousVersionsOf, |window, key| {
+                if let Some(folder) = KnownFolder::from_xdg_key(key) {
+                    window.open_standard_folder_properties(folder, PropertiesTab::PreviousVersions);
+                }
             }),
             tuple_action(WindowAction::BrowseSnapshot, |window, target| {
                 if let Some(target) = SnapshotTarget::from_variant(target) {
@@ -155,7 +166,7 @@ impl BrowserWindow {
         let as_drive = self.lists_as_drive(&uri);
         Some(PropertiesTarget {
             as_drive,
-            ..self.named_target(uri, title, ItemKind::Folder)
+            ..self.named_target(uri, title, ItemKind::Folder, None)
         })
     }
 
@@ -183,7 +194,7 @@ impl BrowserWindow {
         // Named as the view names it: without a known type's extension
         // while extensions are hidden, as Windows 11 titles Properties.
         let name = shown_name(&entry.name, shows_whole(entry), self.file_name_extensions());
-        self.named_target(entry.opened_uri().to_owned(), name.to_owned(), kind)
+        self.named_target(entry.opened_uri().to_owned(), name.to_owned(), kind, None)
     }
 
     /// Whether `uri` is a standard folder (Documents, Downloads and the
@@ -196,15 +207,36 @@ impl BrowserWindow {
     }
 
     /// A target titled with the standard folder's label when `uri` is one
-    /// (`findKnownFolder`).
-    fn named_target(&self, uri: String, name: String, kind: ItemKind) -> PropertiesTarget {
+    /// (`findKnownFolder`), or when `standard` says which it is. Found by
+    /// its path, the home folder is the home folder, even where a standard
+    /// folder is set to it: only that folder's own row, pin or tile, which
+    /// pass `standard`, open it as the standard folder.
+    fn named_target(
+        &self,
+        uri: String,
+        name: String,
+        kind: ItemKind,
+        standard: Option<KnownFolder>,
+    ) -> PropertiesTarget {
+        let home = ox_core::location::file_uri(self.context().folder_relocation().home());
         let known = self
             .context()
             .known_folders()
             .into_iter()
-            .find(|place| place.known_folder.is_some() && same_location(&place.uri, &uri));
-        let known_folder = known.as_ref().and_then(|place| place.known_folder);
-        let title = known.map_or(name, |place| place.label);
+            .find(|place| match standard {
+                Some(folder) => place.known_folder == Some(folder),
+                None => {
+                    place.known_folder.is_some()
+                        && same_location(&place.uri, &uri)
+                        && !same_location(&place.uri, &home)
+                }
+            });
+        let known_folder = known.as_ref().and_then(|place| place.known_folder).or(standard);
+        let title = match (known, standard) {
+            (Some(place), _) => place.label,
+            (None, Some(folder)) => folder.label().to_owned(),
+            (None, None) => name,
+        };
         // An item of a folder's listing shows as the item it is; the
         // callers that open a drive say so.
         PropertiesTarget {
@@ -248,6 +280,27 @@ impl BrowserWindow {
     /// not be listed: it is queried first, off the main thread, to learn
     /// whether it is a folder.
     pub(super) fn open_properties_of(&self, uri: &str, tab: PropertiesTab) {
+        self.open_location_properties(uri, tab, None);
+    }
+
+    /// Opens Properties of the standard folder `folder` on `tab`, wherever
+    /// it points: its own window, titled with its name and with its
+    /// Location tab, also when it is the home folder, another standard
+    /// folder's path or missing, as Windows opens a known folder's.
+    pub(super) fn open_standard_folder_properties(&self, folder: KnownFolder, tab: PropertiesTab) {
+        let place = self
+            .context()
+            .known_folders()
+            .into_iter()
+            .find(|place| place.known_folder == Some(folder));
+        if let Some(place) = place {
+            self.open_location_properties(&place.uri, tab, Some(folder));
+        }
+    }
+
+    /// Opens Properties of `uri` on `tab`, as the standard folder
+    /// `standard` when one is given.
+    fn open_location_properties(&self, uri: &str, tab: PropertiesTab, standard: Option<KnownFolder>) {
         let file = gio::File::for_uri(uri);
         let uri = uri.to_owned();
         glib::spawn_future_local(glib::clone!(
@@ -293,9 +346,15 @@ impl BrowserWindow {
                 // From This PC, the navigation pane or another app: a
                 // drive This PC lists shows as a drive.
                 let as_drive = window.lists_as_drive(&uri);
+                // A missing standard folder is still a folder.
+                let kind = if standard.is_some() {
+                    ItemKind::Folder
+                } else {
+                    kind
+                };
                 let target = PropertiesTarget {
                     as_drive,
-                    ..window.named_target(uri, name, kind)
+                    ..window.named_target(uri, name, kind, standard)
                 };
                 window.show_properties(target, tab);
             }
@@ -341,7 +400,9 @@ impl BrowserWindow {
     /// Mounted Volume and its drive each have their own.
     fn show_mounted_properties(&self, target: PropertiesTarget, tab: PropertiesTab) {
         let open = self.properties_windows().into_iter().find(|window| {
-            window.widget_name() == target.uri.as_str() && window.shows_drive() == target.as_drive
+            window.widget_name() == target.uri.as_str()
+                && window.shows_drive() == target.as_drive
+                && window.standard_folder() == target.known_folder
         });
         if let Some(window) = open {
             window.select_tab(tab.page_name());

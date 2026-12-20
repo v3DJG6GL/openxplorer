@@ -10,10 +10,15 @@ use ox_core::folder_locations::{AppliedLocation, CheckedLocation, Consent, Locat
 use ox_core::transfer::TransferResult;
 
 use super::{LocationPanel, Tone};
+use crate::dialog::Dialog;
 use crate::integration::BraveDialog;
 use crate::properties::PropertiesWindow;
-use crate::window::BrowserWindow;
+use crate::window::{BrowserWindow, ButtonStyle};
 
+/// The title of the question whether to create a missing folder.
+const CREATE_TITLE: &str = crate::i18n::message_id("Create Folder");
+/// What Check location says of a missing folder to be created on Apply.
+const NEW_FOLDER: &str = crate::i18n::message_id("New folder, created when you apply");
 /// The status after a change, before any file moves.
 const UPDATED: &str = crate::i18n::message_id("Location updated. Configuration backed up. No files moved.");
 /// The status after every offered item moved.
@@ -42,13 +47,56 @@ impl LocationPanel {
             async move {
                 let value = requested.clone();
                 let checked = gio::spawn_blocking(move || relocation.check(folder, &value)).await;
-                check_button.set_sensitive(true);
-                let Ok(checked) = checked else {
+                let Ok(mut checked) = checked else {
+                    check_button.set_sensitive(true);
                     return;
                 };
+                if matches!(checked, Err(RelocationError::NotAFolder)) {
+                    if let Some(created) = panel.offer_to_create(&requested).await {
+                        checked = created;
+                    }
+                }
+                check_button.set_sensitive(true);
                 panel.show_check(&requested, checked);
             }
         ));
+    }
+
+    /// When the folder `requested` names is not there but may be made
+    /// (Restore default of a folder `xdg-user-dirs-update` set to the home
+    /// folder, say), asks to create it, as Windows asks for a Location
+    /// tab's missing target. Yes marks it to be created when the change
+    /// applies, as Windows creates it only on OK or Apply: nothing is made
+    /// here. `None` when it may not be made, or the user said No.
+    async fn offer_to_create(&self, requested: &str) -> Option<Result<CheckedLocation, RelocationError>> {
+        let relocation = self.relocation();
+        let value = requested.to_owned();
+        let missing = gio::spawn_blocking(move || relocation.missing_folder(&value))
+            .await
+            .ok()??;
+        let parent = PropertiesWindow::of(self)?;
+        let dialog = Dialog::new(
+            &parent,
+            ox_core::i18n::gettext_static(CREATE_TITLE),
+            &ox_core::i18n::format_message(
+                "The folder {path} does not exist. Would you like to create it?",
+                &[("path", &missing.to_string_lossy())],
+            ),
+        );
+        let yes = dialog.add_button(&ox_core::i18n::gettext("Yes"), ButtonStyle::Accent);
+        dialog.add_button(&ox_core::i18n::gettext("No"), ButtonStyle::Bordered);
+        dialog.open();
+        let answer = dialog.next_response().await;
+        dialog.finish();
+        if answer != Some(yes) || self.field().text() != requested {
+            return None;
+        }
+        let relocation = self.relocation();
+        let folder = self.folder();
+        let value = requested.to_owned();
+        gio::spawn_blocking(move || relocation.check_new_folder(folder, &value))
+            .await
+            .ok()
     }
 
     fn show_check(&self, requested: &str, checked: Result<CheckedLocation, RelocationError>) {
@@ -61,7 +109,9 @@ impl LocationPanel {
         }
         match checked {
             Ok(checked) => {
-                let kind = if checked.is_network {
+                let kind = if checked.is_new {
+                    ox_core::i18n::gettext_static(NEW_FOLDER)
+                } else if checked.is_network {
                     ox_core::i18n::gettext_static("Mounted network folder")
                 } else {
                     ox_core::i18n::gettext_static("Local folder")
@@ -110,7 +160,22 @@ impl LocationPanel {
         let value = self.field().text().to_string();
         let folder = self.folder();
         let relocation = self.relocation();
-        let applied = gio::spawn_blocking(move || relocation.apply(folder, &value, Consent::Given)).await;
+        // A folder Check location found missing, and the user agreed to
+        // create, is made now, as Windows makes it on OK or Apply.
+        let is_new = self
+            .imp()
+            .checked
+            .borrow()
+            .as_ref()
+            .is_some_and(|checked| checked.is_new);
+        let applied = gio::spawn_blocking(move || {
+            if is_new {
+                relocation.apply_creating(folder, &value, Consent::Given)
+            } else {
+                relocation.apply(folder, &value, Consent::Given)
+            }
+        })
+        .await;
         self.imp().is_applying.set(false);
         self.update_apply();
         match applied {

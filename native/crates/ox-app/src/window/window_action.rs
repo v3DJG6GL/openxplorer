@@ -548,9 +548,15 @@ pub(crate) enum WindowAction {
     /// Properties of the location in the string target, for the menus of
     /// the sidebar, drives and network places, and `ShowItemProperties`.
     PropertiesOf,
+    /// Properties of the standard folder whose `XDG_<NAME>_DIR` name is the
+    /// string target, wherever it points (its pin's and tile's menus).
+    StandardFolderPropertiesOf,
     /// Properties of the location in the string target, on its Previous
     /// versions tab (a Quick access pin's menu).
     PreviousVersionsOf,
+    /// Properties of the standard folder whose `XDG_<NAME>_DIR` name is the
+    /// string target, on its Previous versions tab (its pin's menu).
+    StandardFolderPreviousVersionsOf,
     /// Measures the selected folders.
     CalculateFolderSize,
     /// Measures every folder shown.
@@ -862,8 +868,10 @@ impl WindowAction {
             WindowAction::Properties => "properties",
             WindowAction::PreviousVersions => "previous-versions",
             WindowAction::PropertiesOf => "properties-of",
+            WindowAction::StandardFolderPropertiesOf => "standard-folder-properties-of",
             WindowAction::SystemProperties => "system-properties",
             WindowAction::PreviousVersionsOf => "previous-versions-of",
+            WindowAction::StandardFolderPreviousVersionsOf => "standard-folder-previous-versions-of",
             WindowAction::CalculateFolderSize => "calculate-folder-size",
             WindowAction::CalculateFolderSizes => "calculate-folder-sizes",
             WindowAction::CalculateFolderSizeOf => "calculate-folder-size-of",

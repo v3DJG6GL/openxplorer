@@ -48,6 +48,9 @@ pub struct CheckedLocation {
     pub source: Option<String>,
     /// Where the folder is now.
     pub previous: PathBuf,
+    /// Whether nothing is there yet: the folder is created when the
+    /// change applies ([`super::FolderRelocation::apply_creating`]).
+    pub is_new: bool,
 }
 
 impl CheckedLocation {
@@ -61,6 +64,7 @@ impl CheckedLocation {
             source: mount.map(|mount| mount.source.clone()),
             path,
             previous,
+            is_new: false,
         }
     }
 }
@@ -99,6 +103,40 @@ pub(super) fn destination(value: &str, surroundings: Surroundings<'_>) -> Result
         return Err(RelocationError::NotWritable);
     }
     Ok(real)
+}
+
+/// The local folder `value` names when nothing is there yet and it may be
+/// created: its parent, every symlink resolved, is an existing folder,
+/// outside the temporary roots and `GVfs` sessions, that the user can
+/// write to. `None` otherwise, and for anything already there, a symlink
+/// included.
+pub(super) fn creatable(value: &str, surroundings: Surroundings<'_>) -> Option<PathBuf> {
+    let path = new_folder_path(value, surroundings)?;
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(path),
+        _ => None,
+    }
+}
+
+/// Where a new folder `value` names would be made: its name in its
+/// parent, every symlink resolved, while that parent is an existing
+/// folder, outside the temporary roots and `GVfs` sessions, that the user
+/// can write to; whatever is at the name itself. `None` otherwise.
+pub(super) fn new_folder_path(value: &str, surroundings: Surroundings<'_>) -> Option<PathBuf> {
+    let Surroundings {
+        home,
+        mounts,
+        temporary_roots,
+    } = surroundings;
+    let uri = normalise_location(value, None, home).ok()?;
+    let requested = local_path(&uri, mounts).ok()?;
+    let name = requested.file_name()?;
+    let parent = fs::canonicalize(requested.parent()?).ok()?;
+    let is_temporary = temporary_roots.iter().any(|root| parent.starts_with(root));
+    let mount = mount_for_path(&parent.to_string_lossy(), mounts);
+    let is_gvfs = mount.is_some_and(|mount| mount.filesystem.contains("gvfs"));
+    let is_writable = rustix::fs::access(&parent, Access::WRITE_OK | Access::EXEC_OK).is_ok();
+    (parent.is_dir() && !is_temporary && !is_gvfs && is_writable).then(|| parent.join(name))
 }
 
 /// The local path `uri` names: a `file:` path, or the path of an `smb://`

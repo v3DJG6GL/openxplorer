@@ -175,7 +175,7 @@ fn dialog_over_properties(window: &PropertiesWindow) -> Option<Dialog> {
 }
 
 /// Waits for the message box over `window` and returns it.
-fn message_over(window: &PropertiesWindow) -> Dialog {
+pub(super) fn message_over(window: &PropertiesWindow) -> Dialog {
     wait_until("a message over Properties", || {
         dialog_over_properties(window).is_some()
     });
