@@ -1079,6 +1079,8 @@ fn a_new_archive_is_renamed_in_place_and_undo_takes_it_away() {
     ] {
         test.wait_for_listing("the folder");
         test.select_named("Notes 2.txt");
+        // A disabled action ignores its activation without a word.
+        assert!(super::file_ops_support::is_enabled(&test, action), "{action}");
         test.activate(action, None);
 
         wait_until("the new archive renamed in place", || {
@@ -1099,6 +1101,10 @@ fn a_new_archive_is_renamed_in_place_and_undo_takes_it_away() {
         test.activate("undo", None);
 
         wait_until("the archive to go", || !fixture.path(archive).exists());
+        // The archive leaves the disk on the Undo's worker thread, before
+        // the main loop hears that the Undo ended; until then every writer,
+        // Compress to included, is disabled.
+        super::file_ops_support::assert_ended_without_a_message(&test);
     }
     assert_eq!(fs::read(fixture.path("Notes 2.tar")).expect("kept"), b"taken");
 }
