@@ -253,7 +253,7 @@ impl SystemError {
         if let Some(found) = errno_in_message(error.message()) {
             return found;
         }
-        if let Some(found) = http_reason(error.message()).and_then(Self::from_http_reason) {
+        if let Some(found) = http_reason(error.message()) {
             return found;
         }
         if let Some(code) = error.kind::<gio::IOErrorEnum>() {
@@ -371,31 +371,6 @@ impl SystemError {
             Errno::UCLEAN => FILE_CORRUPT,
             Errno::CANCELED => CANCELLED,
             Errno::REMOTEIO => UNEXPECTED_NETWORK_ERROR,
-            _ => return None,
-        };
-        Some(found)
-    }
-
-    /// The Win32 error for the HTTP reason phrase `phrase` a server
-    /// answered with, as `GVfs`'s WebDAV and HTTP backends pass it on, or
-    /// `None` for one left to the GIO code: 409 Conflict and any reason
-    /// not listed stay "Unspecified error". A WebDAV lock held elsewhere
-    /// (423 Locked) is the sharing violation Windows reports for a file in
-    /// use, and a server or gateway that cannot answer now (502, 503, 504,
-    /// 429) an unexpected network error; neither was checked against
-    /// Windows' WebDAV client. Reasons `GVfs` gives a GIO code of their own
-    /// (Forbidden, Not Found, Insufficient Storage) are sorted as that code
-    /// sorts them, in case a request reports them as a plain failure.
-    fn from_http_reason(phrase: &str) -> Option<Self> {
-        let found = match phrase.to_ascii_lowercase().as_str() {
-            "locked" => SHARING_VIOLATION,
-            "bad gateway" | "service unavailable" | "gateway timeout" | "too many requests" => {
-                UNEXPECTED_NETWORK_ERROR
-            }
-            "forbidden" | "unauthorized" => ACCESS_DENIED,
-            "not found" | "gone" => FILE_NOT_FOUND,
-            "insufficient storage" => DISK_FULL,
-            "method not allowed" | "not implemented" => NOT_SUPPORTED,
             _ => return None,
         };
         Some(found)
@@ -575,44 +550,51 @@ fn quoted_location(message: &str) -> Option<String> {
         |path| path.display().to_string(),
     ))
 }
-/// The HTTP reason phrases [`SystemError::from_http_reason`] reads, as
-/// libsoup gives them: `GVfs` translates its own words around them, never
-/// the phrase.
-const HTTP_REASONS: [&str; 13] = [
-    "Locked",
-    "Forbidden",
-    "Unauthorized",
-    "Not Found",
-    "Gone",
-    "Insufficient Storage",
-    "Method Not Allowed",
-    "Not Implemented",
-    "Bad Gateway",
-    "Service Unavailable",
-    "Gateway Timeout",
-    "Too Many Requests",
-    "Conflict",
+/// The HTTP reason phrases a server answers with, as libsoup gives them
+/// (`GVfs` translates its own words around them, never the phrase), and
+/// the Win32 error each is. Any reason not listed, 409 Conflict among
+/// them, is left to the GIO code and so stays "Unspecified error". A
+/// WebDAV lock held elsewhere (423 Locked) is the sharing violation
+/// Windows reports for a file in use, and a server or gateway that cannot
+/// answer now (502, 503, 504, 429) an unexpected network error; neither
+/// was checked against Windows' WebDAV client. Reasons `GVfs` gives a GIO
+/// code of their own (Forbidden, Not Found, Insufficient Storage) are
+/// sorted as that code sorts them, in case a request reports them as a
+/// plain failure.
+const HTTP_REASONS: [(&str, SystemError); 12] = [
+    ("Locked", SHARING_VIOLATION),
+    ("Forbidden", ACCESS_DENIED),
+    ("Unauthorized", ACCESS_DENIED),
+    ("Not Found", FILE_NOT_FOUND),
+    ("Gone", FILE_NOT_FOUND),
+    ("Insufficient Storage", DISK_FULL),
+    ("Method Not Allowed", NOT_SUPPORTED),
+    ("Not Implemented", NOT_SUPPORTED),
+    ("Bad Gateway", UNEXPECTED_NETWORK_ERROR),
+    ("Service Unavailable", UNEXPECTED_NETWORK_ERROR),
+    ("Gateway Timeout", UNEXPECTED_NETWORK_ERROR),
+    ("Too Many Requests", UNEXPECTED_NETWORK_ERROR),
 ];
 
-/// The HTTP reason phrase a `GVfs` web backend's message ends with:
-/// "Locked" in "HTTP Error: Locked", "Forbidden" in "HTTP Client Error:
-/// Forbidden". `GVfs` translates the words before the phrase, in some
-/// languages without "HTTP", with a full-width colon (Chinese "：") or
-/// with direction marks around the phrase (Arabic, Hebrew), so the
-/// message is read from its end: one of [`HTTP_REASONS`], after spaces
-/// and direction marks, right after its last ':' or '：'. Only the text
-/// after the location a message quotes is read, so a path holding
-/// "HTTP: Locked" is never taken for a reason.
-fn http_reason(message: &str) -> Option<&'static str> {
+/// The error of the HTTP reason phrase a `GVfs` web backend's message
+/// ends with: "Locked" in "HTTP Error: Locked", "Forbidden" in "HTTP
+/// Client Error: Forbidden". `GVfs` translates the words before the
+/// phrase, in some languages without "HTTP", with a full-width colon
+/// (Chinese "：") or with direction marks around the phrase (Arabic,
+/// Hebrew), so the message is read from its end: one of
+/// [`HTTP_REASONS`], after spaces and direction marks, right after its
+/// last ':' or '：'. Only the text after the location a message quotes
+/// is read, so a path holding "HTTP: Locked" is never taken for a
+/// reason.
+fn http_reason(message: &str) -> Option<SystemError> {
     let said = message.rsplit_once('”').map_or(message, |(_, said)| said);
     let said = said.trim_end_matches(is_spacing);
-    HTTP_REASONS.into_iter().find(|reason| {
-        let Some(start) = said.len().checked_sub(reason.len()) else {
-            return false;
-        };
-        said.is_char_boundary(start)
+    HTTP_REASONS.into_iter().find_map(|(reason, error)| {
+        let start = said.len().checked_sub(reason.len())?;
+        (said.is_char_boundary(start)
             && said[start..].eq_ignore_ascii_case(reason)
-            && said[..start].trim_end_matches(is_spacing).ends_with([':', '：'])
+            && said[..start].trim_end_matches(is_spacing).ends_with([':', '：']))
+        .then_some(error)
     })
 }
 
