@@ -12,8 +12,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, View,
-    ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, EnlargedPreviewSpace, IconSpacing, StripPosition,
+    Theme, View, ZipOpening,
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::{DetailsPaneOptions, PaneHoverDelay};
@@ -658,6 +658,15 @@ pub struct Preferences {
     /// as `previewZoom`, only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_zoom: bool,
+    /// A click on the Preview or Details pane's preview opens it enlarged
+    /// in Quick preview, and the preview has an Expand button (Settings >
+    /// Files & folders > "Click the pane's preview to enlarge it"): a
+    /// picture's or a page's single click, a recording's double-click.
+    /// Windows 11's panes cannot enlarge. On by default, the owner's
+    /// choice; stored as `previewPaneEnlarge`, only when off, its value in
+    /// Pure Windows mode.
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview_pane_enlarge: bool,
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
@@ -993,6 +1002,16 @@ pub struct Preferences {
     /// of `WINDOWS_SETTINGS` (`native/docs/ui-spec.md` §1.2, rule 2).
     #[serde(skip_serializing_if = "is_true")]
     pub space_quick_preview: bool,
+    /// What Space does inside Quick preview (Settings > Files & folders >
+    /// "Space in the enlarged preview"): closes it, by default, or plays
+    /// and pauses a recording and closes any other file. Stored as
+    /// `enlargedPreviewSpace`, only when not closing. Part of the owner's
+    /// exception for Quick preview, so no line of `WINDOWS_SETTINGS`.
+    #[serde(
+        rename = "enlargedPreviewSpace",
+        skip_serializing_if = "EnlargedPreviewSpace::is_closes"
+    )]
+    pub enlarged_preview_space: EnlargedPreviewSpace,
     /// Text typed in the file list goes to the search box rather than
     /// selecting the item it names (Folder Options' "When typing into
     /// list view").
@@ -1241,6 +1260,7 @@ impl Default for Preferences {
             details_pane_options_menu: true,
             details_full_preview: true,
             preview_zoom: true,
+            preview_pane_enlarge: true,
             pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
@@ -1302,6 +1322,7 @@ impl Default for Preferences {
             hide_type_overlay: false,
             hide_preview_handlers: false,
             space_quick_preview: true,
+            enlarged_preview_space: EnlargedPreviewSpace::Closes,
             type_into_search_box: false,
             show_search_filter_bar: false,
             search_contents: false,
@@ -1368,6 +1389,7 @@ impl Preferences {
         replace_if_some(&mut self.hide_type_overlay, update.hide_type_overlay);
         replace_if_some(&mut self.hide_preview_handlers, update.hide_preview_handlers);
         replace_if_some(&mut self.space_quick_preview, update.space_quick_preview);
+        replace_if_some(&mut self.enlarged_preview_space, update.enlarged_preview_space);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
         replace_if_some(
@@ -1625,6 +1647,7 @@ impl Preferences {
         );
         replace_if_some(&mut self.details_full_preview, update.details_full_preview);
         replace_if_some(&mut self.preview_zoom, update.preview_zoom);
+        replace_if_some(&mut self.preview_pane_enlarge, update.preview_pane_enlarge);
         replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
@@ -2054,6 +2077,8 @@ pub struct PreferencesUpdate {
     pub details_full_preview: Option<bool>,
     /// See [`Preferences::preview_zoom`].
     pub preview_zoom: Option<bool>,
+    /// See [`Preferences::preview_pane_enlarge`].
+    pub preview_pane_enlarge: Option<bool>,
     /// See [`Preferences::pane_hover_delay`].
     pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
@@ -2184,6 +2209,8 @@ pub struct PreferencesUpdate {
     pub hide_preview_handlers: Option<bool>,
     /// See [`Preferences::space_quick_preview`].
     pub space_quick_preview: Option<bool>,
+    /// See [`Preferences::enlarged_preview_space`].
+    pub enlarged_preview_space: Option<EnlargedPreviewSpace>,
     /// See [`Preferences::type_into_search_box`].
     pub type_into_search_box: Option<bool>,
     /// See [`Preferences::search_contents`].
@@ -2363,6 +2390,7 @@ impl PreferencesUpdate {
             details_pane_options_menu: flag("detailsPaneOptionsMenu"),
             details_full_preview: flag("detailsFullPreview"),
             preview_zoom: flag("previewZoom"),
+            preview_pane_enlarge: flag("previewPaneEnlarge"),
             pane_hover_delay: text("paneHoverDelay").and_then(PaneHoverDelay::from_key),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
@@ -2426,6 +2454,7 @@ impl PreferencesUpdate {
             hide_type_overlay: flag("hideTypeOverlay"),
             hide_preview_handlers: flag("hidePreviewHandlers"),
             space_quick_preview: flag("spaceQuickPreview"),
+            enlarged_preview_space: text("enlargedPreviewSpace").and_then(EnlargedPreviewSpace::from_key),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
             search_contents: flag("searchContents"),
@@ -3680,6 +3709,50 @@ mod tests {
         assert!(!read.space_quick_preview, "read back as saved");
 
         preferences.apply(&PreferencesUpdate::from_json(&json!({"spaceQuickPreview": true})).unwrap());
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// "Click the pane's preview to enlarge it" is on by default and not
+    /// stored; off, it is saved as `previewPaneEnlarge` and read back.
+    /// "Space in the enlarged preview" closes by default, unstored; playing
+    /// recordings is saved as `enlargedPreviewSpace` and read back, and an
+    /// unknown choice is ignored.
+    #[test]
+    fn the_enlarged_preview_settings_are_stored_only_when_changed() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.preview_pane_enlarge);
+        assert_eq!(preferences.enlarged_preview_space, EnlargedPreviewSpace::Closes);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("previewPaneEnlarge").is_none(), "{stored}");
+        assert!(stored.get("enlargedPreviewSpace").is_none(), "{stored}");
+
+        preferences.apply(
+            &PreferencesUpdate::from_json(
+                &json!({"previewPaneEnlarge": false, "enlargedPreviewSpace": "plays-media"}),
+            )
+            .unwrap(),
+        );
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["previewPaneEnlarge"], json!(false));
+        assert_eq!(stored["enlargedPreviewSpace"], json!("plays-media"));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert!(!read.preview_pane_enlarge, "read back as saved");
+        assert_eq!(read.enlarged_preview_space, EnlargedPreviewSpace::PlaysMedia);
+
+        preferences
+            .apply(&PreferencesUpdate::from_json(&json!({"enlargedPreviewSpace": "toggles"})).unwrap());
+        assert_eq!(
+            preferences.enlarged_preview_space,
+            EnlargedPreviewSpace::PlaysMedia,
+            "an unknown choice is ignored"
+        );
+        preferences.apply(
+            &PreferencesUpdate::from_json(
+                &json!({"previewPaneEnlarge": true, "enlargedPreviewSpace": "closes"}),
+            )
+            .unwrap(),
+        );
         assert_eq!(preferences, Preferences::default());
     }
 

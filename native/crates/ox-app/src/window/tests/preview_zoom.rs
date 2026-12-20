@@ -27,7 +27,7 @@ const CTRL: gdk::ModifierType = gdk::ModifierType::CONTROL_MASK;
 const SETTLED: std::time::Duration = std::time::Duration::from_millis(450);
 
 /// A window on `fixture` with the Preview pane open.
-fn preview_window(fixture: &Fixture) -> TestWindow {
+pub(super) fn preview_window(fixture: &Fixture) -> TestWindow {
     let test = laid_out_with_details_pane(&fixture.uri());
     test.activate("preview-pane", None);
     wait_for_frames(&test.window, 2);
@@ -35,7 +35,7 @@ fn preview_window(fixture: &Fixture) -> TestWindow {
 }
 
 /// Writes a picture `width` by `height` pixels as `name` in `fixture`.
-fn write_picture(fixture: &Fixture, name: &str, (width, height): (i32, i32)) {
+pub(super) fn write_picture(fixture: &Fixture, name: &str, (width, height): (i32, i32)) {
     let png = crate::test_support::pictures::png_sized(width, height, 0x33_6699);
     std::fs::write(fixture.path(name), png).expect("png");
 }

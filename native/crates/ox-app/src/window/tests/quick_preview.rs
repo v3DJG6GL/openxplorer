@@ -318,7 +318,7 @@ fn enter_on_a_focused_close_closes_without_opening() {
     wait_for_frames(&test.window, 3);
     let focus = || gtk::prelude::GtkWindowExt::focus(&test.window);
     let mut visited = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..8 {
         if focus().as_ref() == Some(close.upcast_ref()) {
             break;
         }

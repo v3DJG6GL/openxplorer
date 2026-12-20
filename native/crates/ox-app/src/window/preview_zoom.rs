@@ -480,10 +480,6 @@ impl Zoom {
     /// ([`Self::level`]), names it ([`Self::kind`]) and hides while
     /// [`Self::applies`] is false; also for a change the buttons'
     /// methods make.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn connect_changed(&self, changed: impl Fn(&Zoom) + 'static) {
         self.0.changed.borrow_mut().push(Rc::new(changed));
     }
@@ -498,48 +494,28 @@ impl Zoom {
 
     /// Whether zooming is on and something on the screen is zoomable,
     /// so the buttons work.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn applies(&self) -> bool {
         self.has_target()
     }
 
     /// What is zoomed now, while anything is.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn kind(&self) -> Option<ZoomKind> {
         self.0.target.borrow().as_ref()?;
         self.0.range.get().map(|range| range.kind)
     }
 
     /// Zooms in a step, as Ctrl+plus; false when nothing is zoomable.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn zoom_in(&self) -> bool {
         self.key(KeyStep::In)
     }
 
     /// Zooms out a step, as Ctrl+minus.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn zoom_out(&self) -> bool {
         self.key(KeyStep::Out)
     }
 
     /// Back to the fitted size (a text's letters to their own), as
     /// Ctrl+0: Fit for a picture, Fit width for pages.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn fit(&self) -> bool {
         self.key(KeyStep::Reset)
     }
@@ -548,10 +524,6 @@ impl Zoom {
     /// its width in pixels as the file has it (the decoded preview may be
     /// smaller), within the zoom's range; a text's letters at their own
     /// size. None for pages, or with nothing zoomable.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn actual_size_level(&self, natural_width: f64) -> Option<f64> {
         if !self.has_target() {
             return None;
@@ -570,10 +542,6 @@ impl Zoom {
 
     /// Zooms to [`Self::actual_size_level`], the 1:1 button; false when
     /// there is none.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the enlarged preview's buttons (#40) call it")
-    )]
     pub(super) fn actual_size(&self, natural_width: f64) -> bool {
         let Some(level) = self.actual_size_level(natural_width) else {
             return false;
@@ -854,6 +822,19 @@ impl Zoom {
     /// Whether a drag or a plain scroll pans: a picture is zoomed.
     fn pans(&self) -> bool {
         matches!(*self.0.target.borrow(), Some(Target::Picture(_))) && self.level() > 1.0 + SAME
+    }
+
+    /// Pans a picture zoomed past Fit `across` and `down` notches, as an
+    /// arrow key does in Quick preview (#40): a positive one shows more
+    /// of its right or bottom. False while nothing pans, so the key does
+    /// its own job.
+    pub(super) fn pan_notches(&self, across: f64, down: f64) -> bool {
+        if !self.pans() {
+            return false;
+        }
+        let start = self.0.offset.get();
+        self.pan_from(start, -across * PAN_PER_NOTCH, -down * PAN_PER_NOTCH);
+        true
     }
 
     /// Pans the picture zoomed from the pan `start` by `dx` and `dy`

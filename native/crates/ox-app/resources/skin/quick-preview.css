@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* The quick preview Space opens (src/window/quick_preview.rs): the dimmed
+/* The quick preview Space opens, also the panes' enlarged preview (#40;
+   src/window/quick_preview.rs): the dimmed
    layer of the in-window dialogs (§4.11), with one card centred on it on
    the flyout surface: radius 8, a 1 px stroke and shadow E02. */
 
-ox-quick-preview { background-color: @ox_smoke; }
+ox-quick-preview { background-color: @ox_smoke_preview; }
 ox-quick-preview .quick-preview-card {
   background-color: @ox_flyout;
   color: @ox_text;
@@ -44,3 +45,72 @@ window.text-preview-paper ox-quick-preview columnview.quick-preview-table > head
 window.text-preview-paper ox-quick-preview textview.quick-preview-code text selection { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
 /* Open: a bordered button 30 px tall, as the details pane's Share. */
 ox-quick-preview .quick-preview-header button.bordered { min-height: 30px; padding: 0 14px; }
+/* The enlarged preview (#40, the "Peek sheet"): the card 32 px from the
+   sides and 24 px from the top and bottom (quick_preview/layer.rs), on a
+   40% smoke; Fill window (F) takes the whole layer, with square corners,
+   on an 88% smoke. */
+ox-quick-preview.fills { background-color: @ox_smoke_fill; }
+ox-quick-preview.fills .quick-preview-card { border-radius: 0; border: none; box-shadow: none; }
+/* Its header's icon buttons: Details, Fill window and Close, targets of
+   36 px; a toggled one shows as pressed. */
+ox-quick-preview .quick-preview-icon-button { min-width: 36px; min-height: 36px; padding: 0; }
+ox-quick-preview .quick-preview-body:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
+/* The Details strip at the body's right: the Details pane's rows. */
+ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; }
+ox-quick-preview .quick-preview-strip .details { background-color: transparent; border-left: none; }
+/* The controls under the preview (window/preview_controls.rs): plain, over
+   a 1 px line; #43 gives them their look. */
+ox-quick-preview .preview-controls {
+  padding: 8px 12px;
+  min-height: 36px;
+  border-top: 1px solid @ox_border;
+}
+.preview-controls .preview-level,
+.preview-controls .preview-position { color: @ox_muted; font-feature-settings: "tnum"; margin: 0 6px; }
+.preview-controls button.preview-tool { min-width: 32px; min-height: 32px; padding: 0 8px; }
+/* It comes in over 167 ms on Fluent's decelerate curve and goes in 83 ms;
+   with reduced motion, layer.rs adds neither class. Two names, as the
+   menus have, so each opening runs the animation afresh. */
+@keyframes ox-peek-in-a { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ox-peek-in-b { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ox-peek-card-in-a { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes ox-peek-card-in-b { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes ox-peek-out { from { opacity: 1; } to { opacity: 0; } }
+ox-quick-preview.entering-a,
+ox-quick-preview.entering-b,
+ox-quick-preview.entering-a .quick-preview-card,
+ox-quick-preview.entering-b .quick-preview-card {
+  animation-duration: 167ms;
+  animation-timing-function: cubic-bezier(0, 0, 0, 1);
+  animation-iteration-count: 1;
+}
+ox-quick-preview.entering-a { animation-name: ox-peek-in-a; }
+ox-quick-preview.entering-b { animation-name: ox-peek-in-b; }
+ox-quick-preview.entering-a .quick-preview-card { animation-name: ox-peek-card-in-a; }
+ox-quick-preview.entering-b .quick-preview-card { animation-name: ox-peek-card-in-b; }
+ox-quick-preview.leaving {
+  animation: ox-peek-out 83ms cubic-bezier(0.7, 0, 1, 0.5) 1 forwards;
+}
+/* In Fill window the controls float over the preview, at its bottom, and
+   rest out of sight after 3 s over a playing video or a picture
+   (quick_preview.rs, wake_quick_controls): never while they have the
+   keyboard, the pointer or an open popover. Fade in 200 ms, out 300 ms;
+   none with motion reduced (below). */
+ox-quick-preview .preview-controls.floating {
+  margin: 12px;
+  background-color: @ox_flyout;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 8px;
+  box-shadow: 0 0 8px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+  transition: opacity 200ms cubic-bezier(0, 0, 0, 1);
+}
+ox-quick-preview .preview-controls.floating.idle {
+  opacity: 0;
+  transition: opacity 300ms cubic-bezier(0.7, 0, 1, 0.5);
+}
+/* Instant with motion reduced, also by gtk-interface-reduced-motion,
+   which GTK's own skip of transitions does not read (layer.rs, still). */
+ox-quick-preview.still .preview-controls.floating,
+ox-quick-preview.still .preview-controls.floating.idle {
+  transition: none;
+}

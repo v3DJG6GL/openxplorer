@@ -109,3 +109,17 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
   padding: 4px 10px;
   font-feature-settings: "tnum";
 }
+/* The Expand button in the preview's top-right corner (#40,
+   details_pane/enlarge.rs): shown while the pointer is over the preview or
+   it has the keyboard; always in the Tab order. */
+.details button.preview-expand {
+  opacity: 0;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  background-color: alpha(@ox_flyout, 0.9);
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 4px;
+}
+.details:hover button.preview-expand,
+.details button.preview-expand:focus-visible { opacity: 1; }

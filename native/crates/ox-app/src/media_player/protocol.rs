@@ -25,6 +25,13 @@ pub(crate) enum Command {
         volume: f64,
         muted: bool,
     },
+    /// Scale the video's frames to fit `width` by `height` pixels from
+    /// now on, as when the pane's player is shown enlarged: the same
+    /// playback goes on, only its frames change size.
+    Scale {
+        width: u32,
+        height: u32,
+    },
     /// Pause, stop the pipeline and exit.
     Quit,
 }
@@ -36,6 +43,7 @@ impl Command {
             Self::Pause => "pause\n".to_owned(),
             Self::Seek(micros) => format!("seek {micros}\n"),
             Self::Volume { volume, muted } => format!("volume {volume} {}\n", u8::from(muted)),
+            Self::Scale { width, height } => format!("scale {width} {height}\n"),
             Self::Quit => "quit\n".to_owned(),
         }
     }
@@ -54,6 +62,17 @@ impl Command {
                     .filter(|volume| (0.0..=1.0).contains(volume))?,
                 muted: flag(words.next()?)?,
             },
+            "scale" => {
+                let side = |word: &str| {
+                    word.parse::<u32>()
+                        .ok()
+                        .filter(|side| (1..=MAX_FRAME_SIDE).contains(side))
+                };
+                Self::Scale {
+                    width: side(words.next()?)?,
+                    height: side(words.next()?)?,
+                }
+            }
             "quit" => Self::Quit,
             _ => return None,
         };
@@ -178,6 +197,10 @@ mod tests {
                 volume: 0.25,
                 muted: true,
             },
+            Command::Scale {
+                width: 1280,
+                height: 720,
+            },
             Command::Quit,
         ] {
             assert_eq!(Command::parse(&command.line()), Some(command));
@@ -214,6 +237,9 @@ mod tests {
             "seek 5 6",
             "volume 2 0",
             "volume 0.5 yes",
+            "scale 0 10",
+            "scale 10",
+            "scale 5000 10",
         ] {
             assert_eq!(Command::parse(line), None, "{line:?}");
         }

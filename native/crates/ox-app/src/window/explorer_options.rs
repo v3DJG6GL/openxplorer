@@ -42,6 +42,9 @@ impl BrowserWindow {
         {
             self.update_details_pane();
         }
+        // A click on the pane's preview enlarges it (#40), unless Settings
+        // or Pure Windows mode turned that off.
+        self.details_pane().set_enlarges(preferences.preview_pane_enlarge);
         if self.details_pane().set_hover_delay(preferences.pane_hover_delay) {
             self.update_details_pane();
         }

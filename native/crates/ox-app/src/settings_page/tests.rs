@@ -307,7 +307,13 @@ fn the_search_filters_rows_across_every_category() {
         SearchCase {
             typed: "zoom",
             categories: &[Category::Appearance, Category::FilesAndFolders],
-            shown: &["Text size", "Zoom previews with Ctrl+scroll or pinch"],
+            shown: &[
+                "Text size",
+                // The panes' preview opens enlarged in Quick preview (#40).
+                "Click the pane's preview to enlarge it",
+                "Zoom previews with Ctrl+scroll or pinch",
+                "Space in the enlarged preview",
+            ],
         },
         SearchCase {
             typed: "watch live",

@@ -79,7 +79,8 @@ impl DetailsPane {
         // never for the item whose player the app just stopped, nor for
         // the item under the pointer (PROP-010).
         let held = imp.holds_auto_play.replace(false);
-        if self.options().auto_play && !held && stream.error().is_none() {
+        let viewer_open = imp.viewer_holds_auto_play.get();
+        if self.options().auto_play && !held && !viewer_open && stream.error().is_none() {
             if imp.shows_hovered.get() {
                 imp.auto_play_withheld.set(true);
             } else {
@@ -129,6 +130,13 @@ impl DetailsPane {
             }
             None
         });
+    }
+
+    /// Keeps the pane's auto-play from starting a player while `held`: the
+    /// enlarged preview in front plays the recording itself, so stepping
+    /// onto one there never plays it twice (#40).
+    pub(in crate::window) fn hold_auto_play_for_viewer(&self, held: bool) {
+        self.imp().viewer_holds_auto_play.set(held);
     }
 
     /// Stops the player shown, if any: paused, its pipeline set to NULL,

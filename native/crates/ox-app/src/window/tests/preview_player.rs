@@ -30,7 +30,7 @@ use crate::window::details_pane::DetailsPane;
 /// A video of `seconds` seconds, 160 by 120 pixels at 10 frames a second,
 /// with a mono Vorbis track: long enough to be still playing while a test
 /// renames it.
-fn write_clip(path: &Path, seconds: u32) {
+pub(super) fn write_clip(path: &Path, seconds: u32) {
     let _gstreamer = gstreamer_lock();
     gst::init().expect("GStreamer");
     let description = format!(

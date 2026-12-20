@@ -358,6 +358,51 @@ impl EmptySpaceDoubleClick {
     }
 }
 
+/// What Space does inside the enlarged preview, Quick preview
+/// (`preferences.enlargedPreviewSpace`). Windows 11 File Explorer has no
+/// Quick preview: Space there is the owner's exception of 2026-12-08
+/// (`native/docs/ui-spec.md` §1.2, rule 2), so this is no line of
+/// `WINDOWS_SETTINGS`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EnlargedPreviewSpace {
+    /// Space closes it, as Space closes Peek, Quick Look and GNOME's
+    /// previewer (default).
+    #[default]
+    Closes,
+    /// Space plays and pauses a video or audio file, as in a player, and
+    /// closes any other file.
+    PlaysMedia,
+}
+
+impl EnlargedPreviewSpace {
+    /// Every choice, in display order.
+    pub const ALL: [EnlargedPreviewSpace; 2] =
+        [EnlargedPreviewSpace::Closes, EnlargedPreviewSpace::PlaysMedia];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            EnlargedPreviewSpace::Closes => "closes",
+            EnlargedPreviewSpace::PlaysMedia => "plays-media",
+        }
+    }
+
+    /// The choice stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == key)
+    }
+
+    /// True for the default, closing, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_closes(&self) -> bool {
+        *self == EnlargedPreviewSpace::Closes
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
@@ -386,6 +431,10 @@ mod tests {
         for choice in EmptySpaceDoubleClick::ALL {
             assert_eq!(stored(choice), json!(choice.as_str()));
             assert_eq!(EmptySpaceDoubleClick::from_key(choice.as_str()), Some(choice));
+        }
+        for choice in EnlargedPreviewSpace::ALL {
+            assert_eq!(stored(choice), json!(choice.as_str()));
+            assert_eq!(EnlargedPreviewSpace::from_key(choice.as_str()), Some(choice));
         }
     }
 

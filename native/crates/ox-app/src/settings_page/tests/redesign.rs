@@ -387,6 +387,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Dolphin's "Show item on hover" with its wait, off in Pure
         // Windows mode (PROP-010).
         "Show the item under the pointer in the Details and Preview panes",
+        // The panes' enlarged preview, off in Pure Windows mode, and what
+        // Space does in it (#40).
+        "Click the pane's preview to enlarge it",
+        "Space in the enlarged preview",
     ];
     for title in added_since {
         settings.row(title);
@@ -778,7 +782,13 @@ fn the_search_finds_settings_by_the_words_people_use() {
         ("light mode", &["Theme"]),
         (
             "magnify",
-            &["Text size", "Zoom previews with Ctrl+scroll or pinch"],
+            &[
+                "Text size",
+                // The panes' preview opens enlarged in Quick preview (#40).
+                "Click the pane's preview to enlarge it",
+                "Zoom previews with Ctrl+scroll or pinch",
+                "Space in the enlarged preview",
+            ],
         ),
         (
             "wastebasket",

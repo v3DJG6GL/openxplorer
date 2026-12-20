@@ -465,6 +465,53 @@ impl BrowserWindow {
         let Some(subject) = self.command_subject() else {
             return;
         };
+        self.open_subject_with_app(subject, app_id);
+    }
+
+    /// The file `item` stands for, as a command's subject: a Recent files
+    /// row's file.
+    fn item_subject(item: &crate::folder_view::item::FileItem) -> CommandSubject {
+        let entry = item.entry();
+        CommandSubject {
+            uri: entry.opened_uri().to_owned(),
+            name: entry.name.clone(),
+            is_folder: entry.is_dir,
+            is_recent_file: entry.meta.recent_target.is_some(),
+        }
+    }
+
+    /// Opens `item` in the application whose desktop ID is `app_id`, as
+    /// Open with <app> does: the enlarged preview's "Open with" (#40).
+    pub(super) fn open_item_with_app(&self, item: &crate::folder_view::item::FileItem, app_id: &str) {
+        self.open_subject_with_app(Self::item_subject(item), app_id);
+    }
+
+    /// Opens the Open with dialog for `item`, as Open with… does.
+    pub(super) fn open_item_with_chooser(&self, item: &crate::folder_view::item::FileItem) {
+        let subject = Self::item_subject(item);
+        let is_recent_file = subject.is_recent_file;
+        let subject = OpenWithSubject {
+            uri: subject.uri,
+            name: subject.name,
+            is_folder: subject.is_folder,
+        };
+        if !is_recent_file {
+            self.present_open_with(subject);
+            return;
+        }
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                if window.recent_file_is_there(&subject.uri).await {
+                    window.present_open_with(subject);
+                }
+            }
+        ));
+    }
+
+    /// Opens `subject` in the application whose desktop ID is `app_id`.
+    fn open_subject_with_app(&self, subject: CommandSubject, app_id: &str) {
         let launcher = self.application_launcher();
         let app_id = app_id.to_owned();
         glib::spawn_future_local(glib::clone!(

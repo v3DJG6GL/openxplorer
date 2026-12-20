@@ -56,6 +56,9 @@ mod imp {
         pub(super) frame: RefCell<Option<gdk::Texture>>,
         /// Stopped on purpose: whatever the player does next is no error.
         pub(super) stopped: Cell<bool>,
+        /// The size the frames were first asked to fit, in device pixels,
+        /// and the size they are asked to fit now ([`super::PlayerStream::scale_to`]).
+        pub(super) sizes: Cell<((u32, u32), (u32, u32))>,
     }
 
     #[glib::object_subclass]
@@ -69,8 +72,15 @@ mod imp {
     impl ObjectImpl for PlayerStream {
         fn signals() -> &'static [glib::subclass::Signal] {
             static SIGNALS: std::sync::OnceLock<Vec<glib::subclass::Signal>> = std::sync::OnceLock::new();
-            // Stopped because the app is about to change its file.
-            SIGNALS.get_or_init(|| vec![glib::subclass::Signal::builder("released").build()])
+            SIGNALS.get_or_init(|| {
+                vec![
+                    // Stopped because the app is about to change its file.
+                    glib::subclass::Signal::builder("released").build(),
+                    // Stopped, for whatever reason, by its owner or the
+                    // app: the enlarged preview showing it (#40) lets go.
+                    glib::subclass::Signal::builder("stopped").build(),
+                ]
+            })
         }
 
         fn dispose(&self) {
@@ -197,6 +207,10 @@ impl PlayerStream {
         let stream: Self = glib::Object::new();
         let uri = gio::File::for_path(path).uri().to_string();
         stream.imp().uri.replace(uri.clone());
+        stream
+            .imp()
+            .sizes
+            .set(((max_width, max_height), (max_width, max_height)));
         stream.imp().source.replace(source.to_owned());
         if is_held(&uri, source) {
             stream.imp().stopped.set(true);
@@ -345,7 +359,9 @@ impl PlayerStream {
         imp.stopped.set(true);
         imp.send(Command::Quit);
         imp.commands.take();
-        imp.process.take()
+        let process = imp.process.take();
+        self.emit_by_name::<()>("stopped", &[]);
+        process
     }
 
     /// Stops the stream as [`Self::stop`] does, and kills its player
@@ -354,6 +370,51 @@ impl PlayerStream {
         if let Some(process) = self.stop() {
             kill_after_grace(process);
         }
+    }
+
+    /// The file played, as the app's file operations know it: a share's own
+    /// URI when it plays through a local path.
+    pub(crate) fn source(&self) -> String {
+        self.imp().source.borrow().clone()
+    }
+
+    /// Has the player scale its video's frames to fit `width` by `height`
+    /// device pixels from now on, as when the pane's player is shown
+    /// enlarged: playback goes on as it is, at the same moment, and only
+    /// the frames change size. Nothing for a stopped player, or for a size
+    /// it has already.
+    pub(crate) fn scale_to(&self, width: u32, height: u32) {
+        let side = |side: u32| side.clamp(1, super::protocol::MAX_FRAME_SIDE);
+        let wanted = (side(width), side(height));
+        let (first, now) = self.imp().sizes.get();
+        if now == wanted {
+            return;
+        }
+        if self.imp().send(Command::Scale {
+            width: wanted.0,
+            height: wanted.1,
+        }) {
+            self.imp().sizes.set((first, wanted));
+        }
+    }
+
+    /// Has the player scale its frames to the size it was started with
+    /// again ([`Self::scale_to`]).
+    pub(crate) fn scale_back(&self) {
+        let (first, _) = self.imp().sizes.get();
+        self.scale_to(first.0, first.1);
+    }
+
+    /// Whether the stream was stopped ([`Self::stop`]): it plays no more.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.imp().stopped.get()
+    }
+
+    /// The size the frames are asked to fit now, in device pixels, for
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn frame_room(&self) -> (u32, u32) {
+        self.imp().sizes.get().1
     }
 
     /// The player process, while it runs, for tests.

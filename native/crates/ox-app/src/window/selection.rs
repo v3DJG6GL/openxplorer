@@ -316,6 +316,12 @@ impl BrowserWindow {
         if let Some(tiles) = self.this_pc_tiles().filter(|_| hovered.is_none()) {
             details_pane::describe_tiles(&mut content, &tiles.selected);
         }
+        // The one file described is what the preview enlarges to (#40).
+        let enlargeable = match selection {
+            [item] if !item.entry().is_dir && !item.entry().is_virtual => Some(item.clone()),
+            _ => None,
+        };
+        pane.set_enlargeable(enlargeable);
         pane.set_content(&content);
         pane.play_withheld_recording();
     }

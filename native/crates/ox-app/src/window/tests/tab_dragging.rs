@@ -159,10 +159,10 @@ fn drags_and_drops(window: &BrowserWindow) -> bool {
 
 /// Turns the desktop's animations off until dropped, as reduced motion
 /// does.
-struct AnimationsOff(bool);
+pub(super) struct AnimationsOff(bool);
 
 impl AnimationsOff {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let settings = gtk::Settings::default().expect("GTK tests run on a private display");
         let before = settings.is_gtk_enable_animations();
         settings.set_gtk_enable_animations(false);

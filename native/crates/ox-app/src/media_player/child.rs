@@ -59,7 +59,7 @@ pub(super) fn run(kind: Kind, max_width: u32, max_height: u32, uri: &str) -> gli
         return glib::ExitCode::FAILURE;
     }
     let mailbox = Arc::new(Mailbox::default());
-    let Some(playbin) = build(kind, max_width, max_height, uri, &mailbox) else {
+    let Some((playbin, size)) = build(kind, max_width, max_height, uri, &mailbox) else {
         send(&events, &Event::Failed("GStreamer has no playbin".to_owned()));
         return glib::ExitCode::FAILURE;
     };
@@ -69,7 +69,7 @@ pub(super) fn run(kind: Kind, max_width: u32, max_height: u32, uri: &str) -> gli
         thread::spawn(move || write_frames(&events, &mailbox))
     };
     let commands = read_commands();
-    let status = play(&playbin, kind, &commands, &events);
+    let status = play(&playbin, size.as_ref(), kind, &commands, &events);
     // Stopped as the pane stops a stream: paused, then to NULL, then let go.
     let _ = playbin.set_state(gst::State::Paused);
     let _ = playbin.set_state(gst::State::Null);
@@ -79,16 +79,23 @@ pub(super) fn run(kind: Kind, max_width: u32, max_height: u32, uri: &str) -> gli
     status
 }
 
+/// The caps of the frames the app takes: RGBA, square pixels, scaled to
+/// fit `max_width` by `max_height`.
+fn frame_caps(max_width: u32, max_height: u32) -> String {
+    format!("video/x-raw,format=RGBA,pixel-aspect-ratio=1/1,width=[1,{max_width}],height=[1,{max_height}]")
+}
+
 /// The playbin for `uri`: for a video, with an `appsink` that takes RGBA
-/// frames scaled to fit `max_width` by `max_height`; for audio, with no
-/// video at all, so a cover picture in the file is not decoded.
+/// frames scaled to fit `max_width` by `max_height`, and the caps filter
+/// that sets that size, which [`Command::Scale`] changes; for audio, with
+/// no video at all, so a cover picture in the file is not decoded.
 fn build(
     kind: Kind,
     max_width: u32,
     max_height: u32,
     uri: &str,
     mailbox: &Arc<Mailbox>,
-) -> Option<gst::Element> {
+) -> Option<(gst::Element, Option<gst::Element>)> {
     // The classic playbin, whatever the GStreamer default: its decodebin
     // has none of decodebin3's stream-collection assertions.
     let playbin = gst::ElementFactory::make("playbin")
@@ -96,16 +103,18 @@ fn build(
         .build()
         .ok()?;
     playbin.set_property("audio-sink", audio_sink()?);
+    let mut size = None;
     match kind {
         Kind::Audio => playbin.set_property_from_str("flags", "audio+soft-volume"),
         Kind::Video => {
             playbin.set_property_from_str("flags", "video+audio+soft-volume");
             let description = format!(
-                "videoconvert ! videoscale ! \
-                 video/x-raw,format=RGBA,pixel-aspect-ratio=1/1,width=[1,{max_width}],height=[1,{max_height}] ! \
-                 appsink name=frames max-buffers=1 drop=true emit-signals=true"
+                "videoconvert ! videoscale ! capsfilter name=size caps=\"{}\" ! \
+                 appsink name=frames max-buffers=1 drop=true emit-signals=true",
+                frame_caps(max_width, max_height)
             );
             let sink = gst::parse::bin_from_description(&description, true).ok()?;
+            size = sink.by_name("size");
             let appsink = sink.by_name("frames")?;
             for (signal, pull) in [("new-sample", "pull-sample"), ("new-preroll", "pull-preroll")] {
                 let mailbox = Arc::clone(mailbox);
@@ -125,7 +134,24 @@ fn build(
             playbin.set_property("video-sink", &sink);
         }
     }
-    Some(playbin)
+    Some((playbin, size))
+}
+
+/// Has the frames scaled to fit `width` by `height` from now on: the caps
+/// filter `size`, if the recording has pictures, takes the new size, and
+/// a paused recording is sought to where it is, so its frame is drawn
+/// again at once at that size. Playback goes on as it was, sound included.
+fn scale(playbin: &gst::Element, size: Option<&gst::Element>, width: u32, height: u32, playing: bool) {
+    let (Some(size), Ok(caps)) = (size, frame_caps(width, height).parse::<gst::Caps>()) else {
+        return;
+    };
+    size.set_property("caps", &caps);
+    if playing {
+        return;
+    }
+    if let Some(position) = playbin.query_position::<gst::ClockTime>() {
+        let _ = playbin.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, position);
+    }
 }
 
 /// The sound output: the first of the usual outputs that opens, or, on a
@@ -152,6 +178,7 @@ fn audio_sink() -> Option<gst::Element> {
 /// Runs the player until the app says quit or goes away; the exit status.
 fn play(
     playbin: &gst::Element,
+    size: Option<&gst::Element>,
     kind: Kind,
     commands: &mpsc::Receiver<Command>,
     events: &Events,
@@ -198,6 +225,7 @@ fn play(
                 playbin.set_property("volume", volume);
                 playbin.set_property("mute", muted);
             }
+            Ok(Command::Scale { width, height }) => scale(playbin, size, width, height, playing),
             Ok(Command::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                 #[cfg(test)]
                 if std::env::var_os(super::TEST_STUBBORN_VARIABLE).is_some() {

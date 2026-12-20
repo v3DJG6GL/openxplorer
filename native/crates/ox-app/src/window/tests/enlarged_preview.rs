@@ -1,0 +1,1169 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The enlarged preview (#40): the Preview and Details panes' preview
+//! opens in Quick preview, by its Expand button, a click on a picture or a
+//! double-click on a recording, as Settings' "Click the pane's preview to
+//! enlarge it" allows; the card's header, Fill window, Details strip,
+//! controls and keys; and Pure Windows mode, which turns the pane's way in
+//! off. Every file is a fictional one the test writes.
+
+use gtk::glib::translate::IntoGlib;
+use gtk::prelude::*;
+use gtk::{gdk, glib};
+
+use super::geometry::laid_out_with_details_pane;
+use super::preview_zoom::{preview_window, write_picture};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::window::details_pane::{DetailsPane, EXPAND_LABEL};
+use crate::window::preview_controls::PreviewControls;
+use crate::window::quick_preview::Shows;
+
+/// Presses `key` with `modifiers` on the quick preview, as its own key
+/// handling takes it; whether it took it.
+fn press_with(test: &TestWindow, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    let layer = test.window.quick_preview_layer().expect("installed");
+    let controller = layer
+        .observe_controllers()
+        .iter::<glib::Object>()
+        .filter_map(Result::ok)
+        .find_map(|controller| controller.downcast::<gtk::EventControllerKey>().ok())
+        .expect("the quick preview takes keys");
+    let no_keycode = 0_u32;
+    controller.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &no_keycode, &modifiers])
+}
+
+fn press(test: &TestWindow, key: gdk::Key) -> bool {
+    press_with(test, key, gdk::ModifierType::empty())
+}
+
+/// The pane's picture of the file selected, once it shows.
+fn pane_picture(pane: &DetailsPane) -> gtk::Picture {
+    wait_until("the pane's picture", || pane.preview_picture_size().is_some());
+    descendants::<gtk::Picture>(pane)
+        .into_iter()
+        .find(|picture| picture.has_css_class("preview-picture") && picture.is_mapped())
+        .expect("the Preview pane's picture")
+}
+
+/// The screen point at `fraction` of `widget`'s width and height.
+fn on_screen(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>, fraction: (f64, f64)) -> (i32, i32) {
+    let widget = widget.upcast_ref::<gtk::Widget>();
+    let point = (
+        f64::from(widget.width()) * fraction.0,
+        f64::from(widget.height()) * fraction.1,
+    );
+    screen_point(pointer, widget, point, (720, 500))
+}
+
+/// Taps the primary button at `point` on the screen.
+fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
+    pointer.move_to(point.0, point.1);
+    wait_for(std::time::Duration::from_millis(50));
+    pointer.tap(Button::Primary);
+}
+
+/// Opens the enlarged preview of the file the pane shows, by its Expand
+/// button, as a click on it does; the button.
+fn expand(test: &TestWindow) -> gtk::Button {
+    let button = test
+        .window
+        .details_pane()
+        .expand_button()
+        .expect("the Expand button");
+    button.grab_focus();
+    button.emit_clicked();
+    assert!(
+        test.window.shows_quick_preview(),
+        "the button enlarges the preview"
+    );
+    button
+}
+
+/// The Preview pane's preview has an Expand button in its corner, named
+/// and with a tooltip, in the Tab order: it opens Quick preview on the file
+/// the pane shows, with the keyboard on the preview, and Esc closes it and
+/// gives the keyboard back to the button.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_expand_button_enlarges_the_preview_and_has_the_keyboard_again_after() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    let test = preview_window(&fixture);
+    test.select_named("Harbor.png");
+    let pane = test.window.details_pane();
+    pane_picture(pane);
+    let button = pane.expand_button().expect("the Expand button");
+    assert_eq!(button.tooltip_text().as_deref(), Some(EXPAND_LABEL));
+    assert!(button.is_focusable() && button.can_focus(), "in the Tab order");
+    assert!(
+        button.width() >= 32 && button.height() >= 32,
+        "a target of 32 pixels"
+    );
+
+    let button = expand(&test);
+
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
+    let body = test.window.quick_preview_body().expect("the body");
+    assert!(body.has_focus(), "the preview has the keyboard");
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    assert_eq!(
+        layer.accessible_role(),
+        gtk::AccessibleRole::Dialog,
+        "a dialog, named by the file"
+    );
+
+    assert!(press(&test, gdk::Key::Escape));
+
+    assert!(!test.window.shows_quick_preview(), "Esc closes it");
+    wait_until("the keyboard back on the button", || button.has_focus());
+    assert_eq!(test.selected_names(), ["Harbor.png"]);
+}
+
+/// A click on the pane's picture enlarges it, at once with the pane's own
+/// picture and then sharper; a press that drags past the drag threshold
+/// before it is let go enlarges nothing, as a click in text does.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_click_on_the_panes_picture_enlarges_it_and_a_drag_or_text_does_not() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    std::fs::write(fixture.path("Notes 3.txt"), "Synthetic test data, line one\n").unwrap();
+    let test = preview_window(&fixture);
+    let mut pointer = Pointer::connect();
+    test.select_named("Harbor.png");
+    let pane = test.window.details_pane();
+    let picture = pane_picture(pane);
+    let seen = picture.paintable().and_downcast::<gdk::Texture>();
+
+    let middle = on_screen(&mut pointer, &picture, (0.5, 0.5));
+    pointer.move_to(middle.0, middle.1);
+    pointer.press(Button::Primary);
+    pointer.glide(middle, (middle.0 + 40, middle.1 + 30), 6);
+    pointer.release(Button::Primary);
+    wait_for_frames(&test.window, 2);
+    assert!(!test.window.shows_quick_preview(), "a drag enlarges nothing");
+
+    click_at(&mut pointer, middle);
+    wait_until("the enlarged preview", || test.window.shows_quick_preview());
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
+    if let Some(seen) = seen {
+        assert!(
+            test.window
+                .quick_preview_texture()
+                .is_some_and(|shown| shown == seen)
+                || test.window.quick_preview_subtitle().contains("1200 × 800"),
+            "the pane's picture shows at once, until the larger one"
+        );
+    }
+    wait_until("the larger picture", || {
+        test.window.quick_preview_subtitle().contains("1200 × 800")
+    });
+    assert!(press(&test, gdk::Key::Escape));
+
+    test.select_named("Notes 3.txt");
+    wait_until("the text", || pane.preview_text().is_some());
+    wait_for_frames(&test.window, 2);
+    let text = pane.preview_text_view();
+    let in_text = on_screen(&mut pointer, &text, (0.3, 0.1));
+    click_at(&mut pointer, in_text);
+    wait_for_frames(&test.window, 2);
+    assert!(
+        !test.window.shows_quick_preview(),
+        "a click in text places the caret"
+    );
+    assert!(
+        pane.expand_button().is_some(),
+        "text enlarges by the button alone"
+    );
+}
+
+/// The window's Details pane with a recording that plays by itself.
+fn playing_window(fixture: &Fixture) -> TestWindow {
+    let test = laid_out_with_details_pane(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let pane = test.window.details_pane();
+    let mut options = pane.options();
+    options.auto_play = true;
+    pane.set_options(options);
+    test
+}
+
+/// The pane's player of the recording selected, once it plays.
+fn pane_player(test: &TestWindow) -> (gtk::Video, gtk::MediaStream) {
+    let pane = test.window.details_pane();
+    wait_until("the pane's player", || {
+        descendants::<gtk::Video>(pane)
+            .iter()
+            .any(|video| video.is_mapped() && video.media_stream().is_some())
+    });
+    let video = descendants::<gtk::Video>(pane)
+        .into_iter()
+        .find(WidgetExt::is_mapped)
+        .expect("the player");
+    let stream = video.media_stream().expect("its stream");
+    wait_until("the recording to play", || {
+        stream.error().is_none() && stream.is_playing() && stream.timestamp() > 0
+    });
+    (video, stream)
+}
+
+/// A click on the pane's video pauses it and plays it again; a
+/// double-click enlarges it, where the same playback goes on, at the same
+/// moment, its frames as large as the card's room. Closed, it goes on in
+/// the pane, at the pane's size.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_click_on_the_panes_video_plays_or_pauses_and_a_double_click_enlarges_it_playing_on() {
+    let fixture = Fixture::empty();
+    super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    let test = playing_window(&fixture);
+    let mut pointer = Pointer::connect();
+    test.select_named("Harbor.ogv");
+    let (video, stream) = pane_player(&test);
+    let player = stream
+        .clone()
+        .downcast::<crate::media_player::PlayerStream>()
+        .expect("the app's player");
+    let pane_room = player.frame_room();
+    // Off the middle, where GTK's own Play button shows while paused.
+    let spot = on_screen(&mut pointer, &video, (0.25, 0.3));
+
+    click_at(&mut pointer, spot);
+    wait_until("paused", || !stream.is_playing());
+    assert!(!test.window.shows_quick_preview(), "a click does not enlarge it");
+    wait_for(std::time::Duration::from_millis(600));
+    click_at(&mut pointer, spot);
+    wait_until("playing again", || stream.is_playing());
+    wait_until("on from where it was", || stream.timestamp() > 0);
+    wait_for(std::time::Duration::from_millis(600));
+    let before = stream.timestamp();
+
+    pointer.move_to(spot.0, spot.1);
+    pointer.double_tap(Button::Primary);
+
+    wait_until("the enlarged preview", || test.window.shows_quick_preview());
+    let (shown, borrowed) = test
+        .window
+        .quick_preview_player_of_test()
+        .expect("the card plays it");
+    assert!(borrowed, "the pane's own playback");
+    assert_eq!(shown, player, "the same stream, not a new one");
+    assert!(stream.is_playing(), "it goes on playing");
+    assert!(stream.timestamp() >= before, "from where it was, not the start");
+    wait_until("frames as large as the card's room", || {
+        let room = player.frame_room();
+        room.0 > pane_room.0 && room.1 > pane_room.1
+    });
+
+    assert!(press(&test, gdk::Key::Escape));
+    assert!(stream.is_playing(), "it goes on in the pane");
+    assert_eq!(player.frame_room(), pane_room, "at the pane's size");
+    assert!(
+        test.window
+            .details_pane()
+            .player_of(&player.source())
+            .is_some_and(|kept| kept == player),
+        "the pane keeps it"
+    );
+}
+
+/// F and Fill window make the card fill the window, edge to edge, and
+/// back inside its margins; I and Details show and hide the Details strip
+/// with the file's rows.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_window_and_the_details_strip_toggle() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (640, 480));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let card = descendants::<gtk::Box>(&layer)
+        .into_iter()
+        .find(|widget| widget.has_css_class("quick-preview-card"))
+        .expect("the card");
+    let (_, _, details, fill) = test.window.quick_preview_header().expect("the header");
+    wait_for_frames(&test.window, 3);
+    let bounds = |card: &gtk::Box| {
+        let bounds = card.compute_bounds(&layer).expect("laid out");
+        #[expect(clippy::cast_possible_truncation, reason = "whole pixels")]
+        (bounds.width().round() as i32, bounds.height().round() as i32)
+    };
+    assert_eq!(
+        bounds(&card),
+        (layer.width() - 64, layer.height() - 48),
+        "32 pixels at each side, 24 above and below"
+    );
+
+    assert!(press(&test, gdk::Key::f));
+    wait_for_frames(&test.window, 3);
+    assert!(fill.is_active() && layer.has_css_class("fills"));
+    assert_eq!(bounds(&card), (layer.width(), layer.height()));
+    fill.set_active(false);
+    wait_for_frames(&test.window, 3);
+    assert_eq!(bounds(&card).0, layer.width() - 64, "back inside its margins");
+    assert!(press(&test, gdk::Key::F11));
+    assert!(fill.is_active(), "F11 too");
+
+    let (shown, strip) = test.window.quick_preview_strip().expect("the strip");
+    assert!(!shown, "the strip starts hidden");
+    assert!(press(&test, gdk::Key::i));
+    let (shown, _) = test.window.quick_preview_strip().expect("the strip");
+    assert!(shown && details.is_active());
+    wait_until("the file's rows", || strip.shows_properties());
+    assert!(!strip.shows_properties_button(), "rows only");
+    details.set_active(false);
+    assert!(!test.window.quick_preview_strip().expect("the strip").0);
+
+    let neighbours = test.window.quick_preview_neighbours().expect("the slot");
+    assert!(
+        !neighbours.is_visible() && neighbours.first_child().is_none(),
+        "#42's slot waits"
+    );
+}
+
+/// A click on the smoke around the card closes it only when both its
+/// press and its release are there and the pointer did not move: a drag
+/// from the card that ends on the smoke, or a drag across it, does not.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_click_on_the_smoke_closes_it_but_a_drag_does_not() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let mut pointer = Pointer::connect();
+    assert!(test.window.open_quick_preview(test.position_of("Notes 2.txt")));
+    wait_for_frames(&test.window, 3);
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let smoke = screen_point(
+        &mut pointer,
+        &layer,
+        (10.0, f64::from(layer.height()) / 2.0),
+        (720, 500),
+    );
+    let in_card = screen_point(
+        &mut pointer,
+        &layer,
+        (200.0, f64::from(layer.height()) / 2.0),
+        smoke,
+    );
+
+    pointer.move_to(in_card.0, in_card.1);
+    pointer.press(Button::Primary);
+    pointer.glide(in_card, smoke, 8);
+    pointer.release(Button::Primary);
+    wait_for_frames(&test.window, 2);
+    assert!(test.window.shows_quick_preview(), "pressed on the card");
+
+    pointer.move_to(smoke.0, smoke.1);
+    pointer.press(Button::Primary);
+    pointer.glide(smoke, (smoke.0 + 4, smoke.1 + 60), 8);
+    pointer.release(Button::Primary);
+    wait_for_frames(&test.window, 2);
+    assert!(test.window.shows_quick_preview(), "the pointer moved");
+
+    click_at(&mut pointer, smoke);
+    wait_until("the card to close", || !test.window.shows_quick_preview());
+}
+
+/// Space inside the card closes it by default; with "Space in the
+/// enlarged preview" on playing, it plays and pauses a recording and
+/// still closes any other file. K plays and pauses either way, and Esc
+/// and Ctrl+W always close.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn space_in_the_card_follows_its_setting() {
+    let fixture = Fixture::standard();
+    super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let clip = test.position_of("Harbor.ogv");
+    let playing = |test: &TestWindow| {
+        test.window
+            .quick_preview_player_of_test()
+            .is_some_and(|(player, _)| player.is_playing())
+    };
+
+    assert!(test.window.open_quick_preview(clip));
+    wait_until("the card's player", || playing(&test));
+    assert!(press(&test, gdk::Key::k));
+    wait_until("K pauses", || !playing(&test));
+    assert!(press(&test, gdk::Key::space));
+    assert!(!test.window.shows_quick_preview(), "Space closes it by default");
+
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        enlarged_preview_space: Some(ox_core::settings::EnlargedPreviewSpace::PlaysMedia),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    assert!(test.window.open_quick_preview(clip));
+    wait_until("the card's player", || playing(&test));
+    assert!(press(&test, gdk::Key::space));
+    assert!(test.window.shows_quick_preview(), "Space pauses instead");
+    wait_until("paused", || !playing(&test));
+    assert!(press(&test, gdk::Key::space));
+    wait_until("playing again", || playing(&test));
+    assert!(press(&test, gdk::Key::Escape));
+    assert!(!test.window.shows_quick_preview(), "Esc closes it");
+
+    assert!(test.window.open_quick_preview(test.position_of("Notes 2.txt")));
+    assert!(press(&test, gdk::Key::space));
+    assert!(!test.window.shows_quick_preview(), "Space closes any other file");
+    assert!(test.window.open_quick_preview(test.position_of("Notes 2.txt")));
+    assert!(press_with(&test, gdk::Key::w, gdk::ModifierType::CONTROL_MASK));
+    assert!(!test.window.shows_quick_preview(), "Ctrl+W closes it");
+}
+
+/// Opened on one of several selected items, ← and → and the controls' ‹
+/// and › go through those alone, "n of m" of them, read to screen readers
+/// at each step, and the selection stays as it is.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn stepping_in_a_selection_goes_through_it_alone_and_keeps_it() {
+    let fixture = Fixture::with_files(8);
+    let test = TestWindow::open(&fixture.uri());
+    let names = ["file 0001.txt", "file 0003.txt", "file 0006.txt"];
+    super::file_ops_support::select_names(&test, &names);
+    let model = test.window.folder_pane().model();
+    let selected = model.selected_positions();
+    let item = model.item(test.position_of("file 0003.txt")).expect("the item");
+
+    assert!(test.window.open_quick_preview_of(&item, None));
+    let position = || {
+        test.window
+            .with_quick_preview_controls(PreviewControls::position_text)
+            .unwrap_or_default()
+    };
+    assert_eq!(position(), "2 of 3");
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("file 0006.txt"));
+    assert_eq!(position(), "3 of 3");
+    assert!(test.window.quick_preview_announced().ends_with("3 of 3"));
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(
+        test.window.quick_preview_name().as_deref(),
+        Some("file 0006.txt"),
+        "the last of them stays"
+    );
+    let (previous, next) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    assert!(!next.is_sensitive() && previous.is_sensitive());
+    previous.emit_clicked();
+    assert!(press(&test, gdk::Key::Left));
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("file 0001.txt"));
+    assert_eq!(position(), "1 of 3");
+    assert!(test
+        .window
+        .quick_preview_announced()
+        .starts_with("file 0001.txt, "));
+    assert_eq!(model.selected_positions(), selected, "the selection stays");
+
+    assert!(press(&test, gdk::Key::Escape));
+    assert_eq!(model.selected_positions(), selected, "and stays once it closes");
+}
+
+/// The controls under a picture zoom it through the zoom of VIEW-078: +
+/// zooms in, Fit fits it again, and the level shows.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_controls_zoom_a_picture() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (640, 480));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    wait_until("the picture", || {
+        test.window.quick_preview_subtitle().contains("640 × 480")
+    });
+    wait_for_frames(&test.window, 3);
+    let (buttons, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::picture_zoom)
+        .flatten()
+        .expect("a picture's zoom controls");
+    let [zoom_out, zoom_in, fit, actual] = buttons.as_slice() else {
+        panic!("−, +, Fit and 1:1: {}", buttons.len());
+    };
+    let zoom = test.window.quick_preview_zoom().expect("the zoom");
+    assert!(actual.is_sensitive(), "1:1 for a picture of known size");
+
+    zoom_in.emit_clicked();
+    assert!(zoom.level() > 1.0, "+ zooms in");
+    fit.emit_clicked();
+    assert!((zoom.level() - 1.0).abs() < 0.01, "Fit fits it again");
+    zoom_out.emit_clicked();
+    assert!(zoom.level() < 1.0 + 0.01);
+
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        preview_zoom: Some(false),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    assert!(press(&test, gdk::Key::Right));
+    assert!(press(&test, gdk::Key::Left));
+    wait_until("the picture", || {
+        test.window.quick_preview_subtitle().contains("640 × 480")
+    });
+    assert!(
+        !test
+            .window
+            .with_quick_preview_controls(PreviewControls::shows_zoom)
+            .unwrap_or(true),
+        "no zoom controls with zooming off"
+    );
+}
+
+/// Pure Windows mode turns "Click the pane's preview to enlarge it" off:
+/// no Expand button and no click into the card, as Windows' panes have
+/// none; Space in the list still opens Quick preview, which the owner keeps
+/// (ui-spec §1.2, rule 2).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn pure_windows_mode_takes_the_panes_way_in_but_keeps_space() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    let test = preview_window(&fixture);
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_on(&preferences));
+    let mut pointer = Pointer::connect();
+    test.select_named("Harbor.png");
+    let pane = test.window.details_pane();
+    let picture = pane_picture(pane);
+    assert!(!pane.enlarges());
+    assert!(pane.expand_button().is_none(), "no Expand button");
+
+    let middle = on_screen(&mut pointer, &picture, (0.5, 0.5));
+    click_at(&mut pointer, middle);
+    wait_for_frames(&test.window, 3);
+    assert!(!test.window.shows_quick_preview(), "a click enlarges nothing");
+
+    test.window.folder_pane().focus_view();
+    test.window
+        .folder_pane()
+        .select_and_reveal(test.position_of("Harbor.png"));
+    super::selection::press_key(&test, gdk::Key::space, gdk::ModifierType::empty());
+    assert!(
+        test.window.shows_quick_preview(),
+        "Space still opens Quick preview"
+    );
+}
+
+/// A text's controls wrap its lines, as it starts, or let them run on,
+/// and the choice holds for the next text; code starts unwrapped. A
+/// document's say which of its pages is in view: "Page n of m".
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_controls_wrap_a_text_and_count_a_documents_pages() {
+    use crate::window::preview_controls::Tools;
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::standard();
+    std::fs::write(fixture.path("A notes.txt"), "Synthetic test data\n").unwrap();
+    std::fs::write(fixture.path("B main.rs"), "fn main() {}\n").unwrap();
+    crate::test_support::pdfs::write(
+        &fixture.path("C Report.pdf"),
+        &[(200, 40, 40), (40, 200, 40), (40, 40, 200)],
+    );
+    let test = TestWindow::open(&fixture.uri());
+    let tools = |test: &TestWindow| {
+        test.window
+            .with_quick_preview_controls(PreviewControls::shown_tools)
+            .expect("the controls")
+    };
+    assert!(test.window.open_quick_preview(test.position_of("A notes.txt")));
+    let pane = test.window.quick_preview_pane().expect("the Preview pane's page");
+    wait_until("the text", || pane.preview_text().is_some());
+    assert_eq!(tools(&test), Tools::Text);
+    let wrap = test
+        .window
+        .with_quick_preview_controls(|controls| controls.wrap().clone())
+        .expect("Wrap lines");
+    assert!(wrap.is_active(), "a text wraps");
+    assert_ne!(pane.preview_text_view().wrap_mode(), gtk::WrapMode::None);
+    wrap.set_active(false);
+    assert_eq!(pane.preview_text_view().wrap_mode(), gtk::WrapMode::None);
+
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("the code", || {
+        test.window.quick_preview_shows() == Some(Shows::Code)
+    });
+    assert_eq!(tools(&test), Tools::Text);
+    assert!(!wrap.is_active(), "the choice holds, as code starts");
+    wrap.set_active(true);
+    let code = descendants::<gtk::TextView>(&test.window.quick_preview_layer().expect("the layer"))
+        .into_iter()
+        .find(|view| view.has_css_class("quick-preview-code"))
+        .expect("the code");
+    assert_ne!(code.wrap_mode(), gtk::WrapMode::None, "Wrap lines wraps code");
+
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("C Report.pdf"));
+    assert_eq!(tools(&test), Tools::Document);
+    let card_pane = test.window.quick_preview_pane().expect("the Preview pane's page");
+    wait_until("the PDF's pages", || card_pane.preview_page_count() == 3);
+    wait_until("Page 1 of 3", || {
+        test.window
+            .with_quick_preview_controls(PreviewControls::page_text)
+            .is_some_and(|page| page == "Page 1 of 3")
+    });
+}
+
+/// In Fill window, which holds for the next opening, the controls float
+/// over a picture and rest out of sight after a while, but never while
+/// they have the keyboard; under a text they stay. Out of Fill window
+/// they sit under the preview again.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_controls_float_and_rest_only_in_fill_window() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (640, 480));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+    assert_eq!(
+        test.window.rest_quick_controls_now(),
+        (false, false),
+        "docked in the card"
+    );
+
+    assert!(press(&test, gdk::Key::f));
+    assert_eq!(
+        test.window.rest_quick_controls_now(),
+        (true, true),
+        "floating, at rest"
+    );
+    assert!(press(&test, gdk::Key::Escape) && !test.window.shows_quick_preview());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+    let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+    assert!(fill.is_active(), "Fill window holds until it is turned off");
+    let (previous, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    previous.grab_focus();
+    assert_eq!(
+        test.window.rest_quick_controls_now(),
+        (true, false),
+        "never while they have the keyboard"
+    );
+
+    // Alt+→ steps even from a focused control.
+    assert!(press_with(&test, gdk::Key::Right, gdk::ModifierType::ALT_MASK));
+    assert_ne!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
+    wait_until("the next item", || test.window.quick_preview_shows().is_some());
+    if test.window.quick_preview_shows() != Some(Shows::Picture) {
+        test.window.quick_preview_body().expect("the body").grab_focus();
+        assert_eq!(
+            test.window.rest_quick_controls_now(),
+            (true, false),
+            "not over that"
+        );
+    }
+    assert!(press(&test, gdk::Key::F11));
+    assert_eq!(
+        test.window.rest_quick_controls_now(),
+        (false, false),
+        "docked again"
+    );
+}
+
+/// The arrows pan a picture zoomed past Fit instead of stepping; fitted,
+/// they step again.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_arrows_pan_a_zoomed_picture() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (1600, 1200));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    wait_until("the picture", || {
+        test.window.quick_preview_subtitle().contains("1600 × 1200")
+    });
+    wait_for_frames(&test.window, 3);
+    let zoom = test.window.quick_preview_zoom().expect("the zoom");
+    assert!(zoom.zoom_in() && zoom.zoom_in());
+    let before = zoom.offset();
+
+    assert!(press(&test, gdk::Key::Right));
+
+    assert_eq!(
+        test.window.quick_preview_name().as_deref(),
+        Some("Harbor.png"),
+        "it pans"
+    );
+    assert_ne!(zoom.offset(), before, "across");
+    assert!(zoom.fit());
+    assert!(press(&test, gdk::Key::Right));
+    assert_ne!(
+        test.window.quick_preview_name().as_deref(),
+        Some("Harbor.png"),
+        "it steps"
+    );
+}
+
+/// The address of `name` in `fixture`.
+fn uri_of(fixture: &Fixture, name: &str) -> String {
+    gtk::gio::File::for_path(fixture.path(name)).uri().to_string()
+}
+
+/// The controls' "n of m".
+fn position_text(test: &TestWindow) -> String {
+    test.window
+        .with_quick_preview_controls(PreviewControls::position_text)
+        .unwrap_or_default()
+}
+
+/// Files added to or removed from the folder while the card is open move
+/// the item it shows: "n of m" follows, and a step goes on from where the
+/// item is now, not from where it was.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn stepping_after_the_folder_changed_goes_on_from_the_item_shown() {
+    let fixture = Fixture::with_files(8);
+    let test = TestWindow::open(&fixture.uri());
+    let model = test.window.folder_pane().model();
+    assert!(test.window.open_quick_preview(test.position_of("file 0003.txt")));
+    assert_eq!(position_text(&test), "4 of 8");
+
+    fixture.write("file 0002a.txt");
+    wait_until("the new file listed", || {
+        model
+            .position_of_uri(&uri_of(&fixture, "file 0002a.txt"))
+            .is_some()
+    });
+    wait_for_frames(&test.window, 2);
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(
+        test.window.quick_preview_name().as_deref(),
+        Some("file 0004.txt"),
+        "the next file, not the same one again"
+    );
+    assert_eq!(position_text(&test), "6 of 9");
+
+    std::fs::remove_file(fixture.path("file 0000.txt")).expect("removed");
+    wait_until("the file gone", || {
+        model
+            .position_of_uri(&uri_of(&fixture, "file 0000.txt"))
+            .is_none()
+    });
+    wait_for_frames(&test.window, 2);
+    assert!(press(&test, gdk::Key::Left));
+    assert_eq!(
+        test.window.quick_preview_name().as_deref(),
+        Some("file 0003.txt"),
+        "the file before, none skipped"
+    );
+    assert_eq!(position_text(&test), "4 of 8");
+}
+
+/// A selected file deleted while the card steps through the selection is
+/// left out: a step goes past it to the next one, and "n of m" counts
+/// those left.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_selected_file_deleted_meanwhile_is_stepped_past() {
+    let fixture = Fixture::with_files(8);
+    let test = TestWindow::open(&fixture.uri());
+    let names = ["file 0001.txt", "file 0003.txt", "file 0006.txt"];
+    super::file_ops_support::select_names(&test, &names);
+    let model = test.window.folder_pane().model();
+    let item = model.item(test.position_of("file 0001.txt")).expect("the item");
+    assert!(test.window.open_quick_preview_of(&item, None));
+    assert_eq!(position_text(&test), "1 of 3");
+
+    std::fs::remove_file(fixture.path("file 0003.txt")).expect("removed");
+    wait_until("the file gone", || {
+        model
+            .position_of_uri(&uri_of(&fixture, "file 0003.txt"))
+            .is_none()
+    });
+    wait_for_frames(&test.window, 2);
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(
+        test.window.quick_preview_name().as_deref(),
+        Some("file 0006.txt"),
+        "past the deleted file"
+    );
+    assert_eq!(position_text(&test), "2 of 2", "of those left");
+}
+
+/// The pane's recording, paused (auto-play is off), plays once the card
+/// opens on it, also by Space in the list, as Quick preview always played
+/// a recording: the same playback, borrowed from the pane. Closed, it
+/// pauses again in the pane, as the card alone played it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_card_plays_the_panes_paused_recording() {
+    let fixture = Fixture::empty();
+    super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    let test = laid_out_with_details_pane(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    test.select_named("Harbor.ogv");
+    let pane = test.window.details_pane();
+    wait_until("the pane's paused player", || {
+        descendants::<gtk::Video>(pane)
+            .iter()
+            .any(|video| video.is_mapped() && video.media_stream().is_some())
+    });
+    let stream = descendants::<gtk::Video>(pane)
+        .into_iter()
+        .find_map(|video| video.media_stream())
+        .expect("its stream");
+    wait_for(std::time::Duration::from_millis(400));
+    assert!(!stream.is_playing(), "auto-play is off");
+
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.ogv")));
+    let (shown, borrowed) = test
+        .window
+        .quick_preview_player_of_test()
+        .expect("the card's player");
+    assert!(borrowed, "the pane's own playback");
+    assert_eq!(shown.upcast_ref::<gtk::MediaStream>(), &stream);
+    wait_until("it plays", || stream.is_playing());
+
+    assert!(press(&test, gdk::Key::Escape));
+    wait_until("paused again in the pane", || !stream.is_playing());
+    wait_for(std::time::Duration::from_millis(400));
+    assert!(!stream.is_playing(), "it stays paused");
+}
+
+/// Stepping onto a recording while the pane would play it by itself plays
+/// it once: in the card, never also in the pane behind it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_recording_stepped_onto_plays_in_the_card_alone() {
+    let fixture = Fixture::empty();
+    fixture.write("Alpha.txt");
+    super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    let test = playing_window(&fixture);
+    test.select_named("Alpha.txt");
+    assert!(test.window.open_quick_preview(test.position_of("Alpha.txt")));
+
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.ogv"));
+    wait_until("the card plays it", || {
+        test.window
+            .quick_preview_player_of_test()
+            .is_some_and(|(player, _)| player.is_playing())
+    });
+    // Past the pane's own wait before its player starts.
+    wait_for(std::time::Duration::from_millis(1500));
+    let pane = test.window.details_pane();
+    let (card, _) = test
+        .window
+        .quick_preview_player_of_test()
+        .expect("the card's player");
+    let pane_plays = descendants::<gtk::Video>(pane)
+        .into_iter()
+        .filter_map(|video| video.media_stream())
+        .any(|stream| stream.is_playing() && stream != *card.upcast_ref::<gtk::MediaStream>());
+    assert!(!pane_plays, "the pane does not play it too");
+}
+
+/// ‹ and › keep the keyboard as they step, so Enter steps again rather
+/// than opening the file; at the end, the one still enabled takes it. The
+/// bar is a toolbar named for its controls, and with a single file it has
+/// no ‹, › or "n of m".
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_step_buttons_keep_the_keyboard() {
+    let fixture = Fixture::with_files(3);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("file 0001.txt")));
+    let (previous, next) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    let role = test
+        .window
+        .with_quick_preview_controls(|controls| controls.widget().accessible_role())
+        .expect("the controls");
+    assert_eq!(role, gtk::AccessibleRole::Toolbar);
+    let focus = |test: &TestWindow| GtkWindowExt::focus(&test.window);
+
+    assert!(next.grab_focus());
+    next.emit_clicked();
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("file 0002.txt"));
+    assert_eq!(
+        focus(&test),
+        Some(previous.clone().upcast()),
+        "at the end, ‹ has it"
+    );
+    assert!(!press(&test, gdk::Key::Return), "Enter is the button's");
+    assert!(test.window.shows_quick_preview());
+
+    previous.emit_clicked();
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("file 0001.txt"));
+    assert_eq!(focus(&test), Some(previous.clone().upcast()), "‹ keeps it");
+    assert!(press(&test, gdk::Key::Escape));
+
+    let single = Fixture::empty();
+    single.write("Alpha.txt");
+    let test = TestWindow::open(&single.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Alpha.txt")));
+    let (previous, next) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    assert!(!previous.is_visible() && !next.is_visible(), "nothing to step to");
+    assert_eq!(position_text(&test), "", "no counter");
+}
+
+/// A click on › or on a header toggle leaves the keyboard where it was,
+/// so Space goes on closing the card rather than pressing the button
+/// again.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_click_on_a_button_leaves_space_to_the_card() {
+    let fixture = Fixture::with_files(3);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("file 0000.txt")));
+    wait_for_frames(&test.window, 2);
+    let (_, next) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    let (_, _, details, _) = test.window.quick_preview_header().expect("the header");
+    let mut pointer = Pointer::connect();
+
+    let spot = on_screen(&mut pointer, &next, (0.5, 0.5));
+    click_at(&mut pointer, spot);
+    wait_until("the next file", || {
+        test.window.quick_preview_name().as_deref() == Some("file 0001.txt")
+    });
+    assert!(!next.has_focus(), "› does not take the keyboard");
+    let spot = on_screen(&mut pointer, &details, (0.5, 0.5));
+    click_at(&mut pointer, spot);
+    wait_until("the Details strip", || details.is_active());
+    assert!(!details.has_focus(), "Details does not take the keyboard");
+
+    assert!(press(&test, gdk::Key::space));
+    assert!(!test.window.shows_quick_preview(), "Space closes the card");
+}
+
+/// A file deleted while the card shows it leaves ← and → their
+/// neighbours: the files before and after the place it had.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_file_shown_deleted_meanwhile_still_steps_to_its_neighbours() {
+    let fixture = Fixture::with_files(8);
+    let test = TestWindow::open(&fixture.uri());
+    let model = test.window.folder_pane().model();
+    let delete_shown = |test: &TestWindow, name: &str| {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        std::fs::remove_file(fixture.path(name)).expect("removed");
+        wait_until("the file gone", || {
+            model.position_of_uri(&uri_of(&fixture, name)).is_none()
+        });
+        wait_for_frames(&test.window, 2);
+    };
+
+    delete_shown(&test, "file 0003.txt");
+    assert_eq!(position_text(&test), "4 of 8", "counted where it was");
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("file 0004.txt"));
+    assert!(press(&test, gdk::Key::Escape));
+
+    delete_shown(&test, "file 0005.txt");
+    let (previous, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    previous.emit_clicked();
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("file 0004.txt"));
+}
+
+/// In Pure Windows mode a click on the pane's video does what it does in
+/// Windows' pane: nothing of the app's own, so it plays on.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn pure_windows_mode_leaves_the_panes_video_alone_on_a_click() {
+    let fixture = Fixture::empty();
+    super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    let test = preview_window(&fixture);
+    let preferences = test.context.settings_data().preferences;
+    test.change_preferences(&ox_core::settings::turn_on(&preferences));
+    let pane = test.window.details_pane();
+    let mut pointer = Pointer::connect();
+    test.select_named("Harbor.ogv");
+    wait_until("the pane's player", || {
+        descendants::<gtk::Video>(pane)
+            .iter()
+            .any(|video| video.is_mapped() && video.media_stream().is_some())
+    });
+    let video = descendants::<gtk::Video>(pane)
+        .into_iter()
+        .find(WidgetExt::is_mapped)
+        .expect("the player");
+    let stream = video.media_stream().expect("its stream");
+    stream.play();
+    wait_until("the recording to play", || {
+        stream.is_playing() && stream.timestamp() > 0
+    });
+    let spot = on_screen(&mut pointer, &video, (0.25, 0.3));
+
+    click_at(&mut pointer, spot);
+    wait_for(std::time::Duration::from_millis(600));
+    assert!(stream.is_playing(), "a click does not pause it");
+    assert!(!test.window.shows_quick_preview());
+}
+
+/// When the pane ends its player the card shows, as when it reads the
+/// file again, the card plays the recording with a player of its own
+/// rather than keep a still frame.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_card_plays_on_when_the_pane_ends_its_player() {
+    let fixture = Fixture::empty();
+    super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    let test = playing_window(&fixture);
+    test.select_named("Harbor.ogv");
+    let (_, stream) = pane_player(&test);
+    let pane_player = stream
+        .downcast::<crate::media_player::PlayerStream>()
+        .expect("the app's player");
+    expand(&test);
+    let (shown, borrowed) = test
+        .window
+        .quick_preview_player_of_test()
+        .expect("the card's player");
+    assert!(borrowed && shown == pane_player);
+
+    pane_player.end();
+
+    wait_until("a player of the card's own", || {
+        test.window
+            .quick_preview_player_of_test()
+            .is_some_and(|(player, borrowed)| !borrowed && player != pane_player && player.is_playing())
+    });
+}
+
+/// "Open with" is one of the app's small menus: its frame and rows, as
+/// wide as its longest row, with the applications and then "Choose another
+/// app".
+///
+/// parity: PROP-012
+#[gtk::test]
+fn open_with_is_drawn_as_the_apps_small_menus() {
+    let fixture = Fixture::empty();
+    fixture.write("Alpha.txt");
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Alpha.txt")));
+    let (_, open_with, _, _) = test.window.quick_preview_header().expect("the header");
+    let popover = open_with.popover().expect("its menu");
+    for class in ["ox-menu", "compact", "submenu"] {
+        assert!(popover.has_css_class(class), "{class}");
+    }
+    open_with.popup();
+    wait_until("the menu", || popover.is_mapped());
+    let rows = descendants::<gtk::ListBoxRow>(&popover);
+    let last = rows.last().expect("rows");
+    let label = descendants::<gtk::Label>(last)
+        .first()
+        .map(|label| label.text().to_string());
+    assert_eq!(label.as_deref(), Some("Choose another app"));
+    assert!(rows[0].grab_focus());
+    assert!(
+        !press(&test, gdk::Key::Down),
+        "the menu keeps its keys, not a step"
+    );
+    popover.popdown();
+
+    let volume = test
+        .window
+        .with_quick_preview_controls(|controls| descendants::<gtk::Popover>(controls.widget()))
+        .expect("the controls");
+    assert!(!volume.is_empty(), "the volume flyout");
+    for popover in volume {
+        for class in ["ox-menu", "compact", "submenu"] {
+            assert!(popover.has_css_class(class), "the volume flyout is {class}");
+        }
+    }
+}
+
+/// With "Open with" open, Esc closes the menu alone, as a menu's Esc
+/// does; the next Esc closes the card.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn esc_closes_an_open_popup_before_the_card() {
+    let fixture = Fixture::empty();
+    fixture.write("Alpha.txt");
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Alpha.txt")));
+    let (_, open_with, _, _) = test.window.quick_preview_header().expect("the header");
+    let popover = open_with.popover().expect("its menu");
+    open_with.popup();
+    wait_until("the menu", || popover.is_mapped());
+    let rows = descendants::<gtk::ListBoxRow>(&popover);
+    assert!(rows[0].grab_focus());
+
+    assert!(!press(&test, gdk::Key::Escape), "Esc is the menu's");
+    assert!(test.window.shows_quick_preview(), "the card stays");
+    // What the menu does with it.
+    popover.popdown();
+    wait_until("the menu closed", || !popover.is_visible());
+
+    assert!(press(&test, gdk::Key::Escape));
+    assert!(!test.window.shows_quick_preview(), "the next Esc closes the card");
+}
+
+/// With reduced motion (GTK's animations off) the card comes and goes at
+/// once, and the Details strip slides in no time.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn reduced_motion_shows_the_card_and_its_strip_at_once() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let fixture = Fixture::empty();
+    fixture.write("Alpha.txt");
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Alpha.txt")));
+    let layer = test.window.quick_preview_layer().expect("installed");
+    assert!(layer.has_css_class("still"));
+    assert!(!layer.has_css_class("entering-a") && !layer.has_css_class("entering-b"));
+
+    assert!(press(&test, gdk::Key::i));
+    let strip = descendants::<gtk::Revealer>(&layer)
+        .into_iter()
+        .find(|revealer| {
+            revealer
+                .child()
+                .is_some_and(|child| child.has_css_class("quick-preview-strip"))
+        })
+        .expect("the Details strip");
+    assert!(strip.reveals_child());
+    assert_eq!(strip.transition_duration(), 0, "no slide");
+
+    assert!(press(&test, gdk::Key::Escape));
+    assert!(!layer.is_visible(), "gone at once");
+    assert!(!layer.has_css_class("leaving"));
+}

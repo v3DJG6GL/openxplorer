@@ -114,6 +114,8 @@ const ONLINE: &str = "online-only";
 /// The pages of [`DetailsPane`]'s own stack.
 const DETAILS: &str = "details";
 const PREVIEW: &str = "preview";
+/// [`PREVIEW`], for the Expand button over it (`enlarge.rs`).
+pub(super) const PREVIEW_PAGE: &str = PREVIEW;
 
 /// The widgets of the Preview pane's contents.
 #[derive(Debug)]
@@ -957,6 +959,74 @@ impl DetailsPane {
         contents.picture_room.set_child(Some(&picture));
         contents.stack.set_visible_child_name(PICTURE);
         self.zoom_picture(&picture);
+    }
+
+    /// The picture of the image at `uri` the Preview pane shows now, as
+    /// decoded for it; none while the page before is kept.
+    pub(super) fn page_picture_of(&self, uri: &str) -> Option<gdk::Texture> {
+        let imp = self.imp();
+        let shows_it = matches!(
+            imp.shown_page.borrow().as_ref(),
+            Some(PreviewPage::Picture(file)) if file.uri == uri
+        );
+        let contents = self.contents();
+        if !shows_it
+            || imp.page_outdated.get()
+            || contents.stack.visible_child_name().as_deref() != Some(PICTURE)
+        {
+            return None;
+        }
+        contents
+            .picture_room
+            .child()
+            .and_then(|child| {
+                // A scrolled window puts a viewport around a picture.
+                child
+                    .clone()
+                    .downcast::<gtk::Picture>()
+                    .ok()
+                    .or_else(|| child.first_child().and_downcast::<gtk::Picture>())
+            })
+            .and_then(|picture| picture.paintable())
+            .and_downcast::<gdk::Texture>()
+    }
+
+    /// The page of a document shown, from 1, and how many pages are drawn,
+    /// while the contents show a PDF's or an office document's pages: the
+    /// enlarged preview's "Page n of m".
+    pub(in crate::window) fn document_page(&self) -> Option<(usize, usize)> {
+        let contents = self.contents();
+        if contents.stack.visible_child_name().as_deref() != Some(PDF) {
+            return None;
+        }
+        let count = self.shown_pages().count();
+        (count > 0).then(|| ((self.first_page_in_view() + 1).min(count), count))
+    }
+
+    /// Calls `changed` whenever the document's pages scroll or are laid
+    /// out again, so "Page n of m" follows them.
+    pub(in crate::window) fn connect_document_scrolled(&self, changed: impl Fn() + 'static) {
+        let scrolling = self.contents().pdf_scroller.vadjustment();
+        let changed = std::rc::Rc::new(changed);
+        let again = std::rc::Rc::clone(&changed);
+        scrolling.connect_value_changed(move |_| changed());
+        scrolling.connect_changed(move |_| again());
+    }
+
+    /// Wraps the text page's long lines at the pane's edge, or lets them
+    /// run on with a scroll bar across: the enlarged preview's "Wrap lines".
+    pub(in crate::window) fn set_text_wrapped(&self, wrapped: bool) {
+        let contents = self.contents();
+        contents.text.set_wrap_mode(if wrapped {
+            gtk::WrapMode::WordChar
+        } else {
+            gtk::WrapMode::None
+        });
+        contents.text_scroller.set_hscrollbar_policy(if wrapped {
+            gtk::PolicyType::Never
+        } else {
+            gtk::PolicyType::Automatic
+        });
     }
 
     /// Shows `page` as the PDF page `index` (from 0): in place of the

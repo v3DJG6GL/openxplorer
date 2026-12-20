@@ -17,7 +17,9 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{CopyVerify, EmptySpaceDoubleClick, PaneHoverDelay, PreferencesUpdate, ViewOptions};
+use ox_core::settings::{
+    CopyVerify, EmptySpaceDoubleClick, EnlargedPreviewSpace, PaneHoverDelay, PreferencesUpdate, ViewOptions,
+};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
@@ -284,6 +286,15 @@ const DETAILS_FULL_PREVIEW: RowText = RowText {
                thumbnail icon scroll windows",
 };
 
+const PREVIEW_PANE_ENLARGE: RowText = RowText {
+    title: "Click the pane's preview to enlarge it",
+    description: "A click on a picture or a page in the Preview or Details pane, or a double-click \
+                  on a video, opens it enlarged in Quick preview, where the arrow keys go to the \
+                  next item; the preview's Expand button does the same. Off, as in Windows.",
+    keywords: "enlarge expand preview pane details pane larger bigger full window viewer peek \
+               quick preview click picture page video windows",
+};
+
 const PREVIEW_ZOOM: RowText = RowText {
     title: "Zoom previews with Ctrl+scroll or pinch",
     description: "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a \
@@ -386,10 +397,31 @@ const PREVIEW_DOCUMENTS: RowText = RowText {
 const SPACE_QUICK_PREVIEW: RowText = RowText {
     title: "Press Space to quick-preview files",
     description: "Space shows the item with focus over the window: pictures, videos, text, code, \
-                  tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to \
-                  the next item. Off: Space only selects, as in Windows.",
+                  tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; \
+                  the arrow keys go to the next item. Off: Space only selects, as in Windows.",
     keywords: "quick look quicklook preview space bar spacebar peek glance viewer overlay popup",
 };
+
+const ENLARGED_PREVIEW_SPACE: RowText = RowText {
+    title: "Space in the enlarged preview",
+    description: "What Space does while Quick preview or the pane's enlarged preview is open: \
+                  close it, as Esc does, or play and pause a video or a song, and close any other \
+                  file. K plays and pauses either way.",
+    keywords: "space bar spacebar quick preview enlarged preview close play pause video audio \
+               music media peek",
+};
+
+/// What Space does in the enlarged preview, closing first as default.
+const ENLARGED_PREVIEW_SPACES: [Choice<EnlargedPreviewSpace>; 2] = [
+    Choice {
+        value: EnlargedPreviewSpace::Closes,
+        label: crate::i18n::message_id("Closes it (default)"),
+    },
+    Choice {
+        value: EnlargedPreviewSpace::PlaysMedia,
+        label: crate::i18n::message_id("Plays and pauses video and audio; closes other files"),
+    },
+];
 
 const PASTE_PICTURES: RowText = RowText {
     title: "Paste pictures as new files",
@@ -682,6 +714,18 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     // On by default, the owner's choice; off, the thumbnail or icon, as
     // Windows' Details pane shows it.
     group.add_row(&full_preview_row(page));
+    // On by default, the owner's choice; off, as Windows, whose panes
+    // cannot enlarge their preview (#40).
+    let enlarge = SettingRow::new(PREVIEW_PANE_ENLARGE);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.preview_pane_enlarge,
+        write: |on| PreferencesUpdate {
+            preview_pane_enlarge: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    enlarge.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&enlarge);
     // On by default, the owner's choice; off, as Windows, whose Preview
     // pane is not documented to zoom (VIEW-078).
     let zoom = SettingRow::new(PREVIEW_ZOOM);
@@ -917,6 +961,21 @@ fn previews_group(page: &SettingsPage) -> SettingsGroup {
     };
     quick_preview.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&quick_preview);
+    // Closes by default, as Space opened it; Windows has no such viewer,
+    // which the owner keeps in Pure Windows mode (ui-spec §1.2, rule 2).
+    let space = SettingRow::new(ENLARGED_PREVIEW_SPACE);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.enlarged_preview_space,
+        write: |choice| PreferencesUpdate {
+            enlarged_preview_space: Some(choice),
+            ..PreferencesUpdate::default()
+        },
+    };
+    space.add_control(
+        &page.preference_choice(&ENLARGED_PREVIEW_SPACES, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&space);
     add_preview_rows(page, &group);
     group
 }

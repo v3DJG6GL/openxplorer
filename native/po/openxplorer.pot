@@ -4339,7 +4339,7 @@ msgstr ""
 msgid "Open ZIP files from other apps with OpenXplorer"
 msgstr ""
 
-#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs
+#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Open with"
 msgstr ""
 
@@ -4751,6 +4751,10 @@ msgid "50 MB/s"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "A click on a picture or a page in the Preview or Details pane, or a double-click on a video, opens it enlarged in Quick preview, where the arrow keys go to the next item; the preview's Expand button does the same. Off, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr ""
 
@@ -4787,7 +4791,15 @@ msgid "Checks each copied file before it takes its name. Quick compares its size
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Click the pane's preview to enlarge it"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Closes it (default)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4988,6 +5000,10 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Plays and pauses video and audio; closes other files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
 msgstr ""
 
@@ -5104,7 +5120,11 @@ msgid "Sort folder shortcuts with folders"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgid "Space in the enlarged preview"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5125,6 +5145,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Verify copied files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5201,6 +5225,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "double-click double click empty space blank area background go up parent folder select all mouse windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "enlarge expand preview pane details pane larger bigger full window viewer peek quick preview click picture page video windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5289,6 +5317,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "sort folder shortcuts symbolic links symlinks folders first above files order windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "space bar spacebar quick preview enlarged preview close play pause video audio music media peek"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -7383,7 +7415,7 @@ msgstr ""
 msgid "Calculate folder size"
 msgstr ""
 
-#: crates/ox-app/src/window/context_menu/entries.rs
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Choose another app"
 msgstr ""
 
@@ -7629,6 +7661,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Preview"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Open enlarged preview"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9709,6 +9745,84 @@ msgstr ""
 msgid "Text size changed for this window, but could not be saved: {error}"
 msgstr ""
 
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Actual size"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit to window (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit width"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit width (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Larger text (Ctrl+Plus)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Next file (Right arrow)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page controls"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page {n} of {m}"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Picture controls"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Playback controls"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Preview controls"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Previous file (Left arrow)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Smaller text (Ctrl+Minus)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Text controls"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Wrap lines"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom in (Ctrl+Plus)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom out (Ctrl+Minus)"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview.rs
+msgid "{n} of {m}"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/preview_zoom.rs
 msgid "Zoom {percent}"
@@ -9759,6 +9873,22 @@ msgstr ""
 
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Close (Esc)"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details (I)"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Fill window"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Fill window (F)"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

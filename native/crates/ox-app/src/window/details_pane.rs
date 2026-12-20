@@ -24,6 +24,7 @@
 mod content;
 mod contents;
 mod drive;
+mod enlarge;
 mod hover;
 mod media;
 mod metadata;
@@ -49,9 +50,11 @@ use super::window_action::WindowAction;
 
 pub(super) use content::{describe_tiles, pane_content, PaneFacts};
 use content::{MediaPreview, PaneContent, Preview};
+#[cfg(test)]
+pub(super) use enlarge::EXPAND_LABEL;
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
-pub(super) use preview_page::PreviewRules;
+pub(super) use preview_page::{PreviewPage, PreviewRules};
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
 pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};
@@ -308,6 +311,9 @@ mod imp {
         /// next one waits for Play, even with auto-play on, so a folder's
         /// change never starts a recording again in mid-playback.
         pub(super) holds_auto_play: Cell<bool>,
+        /// The enlarged preview is open and plays recordings itself: the
+        /// pane's auto-play waits until it closes (#40).
+        pub(super) viewer_holds_auto_play: Cell<bool>,
         /// Auto-play left the recording shown waiting because it was the
         /// item under the pointer: it starts once that item is selected.
         pub(super) auto_play_withheld: Cell<bool>,
@@ -368,6 +374,19 @@ mod imp {
         pub(super) picture_outdated: Cell<bool>,
         /// The wait before that picture gives way to the item's art.
         pub(super) picture_outdated_timer: RefCell<Option<glib::SourceId>>,
+        /// A click on the preview and its Expand button open it enlarged
+        /// (Settings' "Click the pane's preview to enlarge it", `enlarge.rs`).
+        pub(super) enlarges: Cell<bool>,
+        /// The one file the pane describes, which its preview enlarges to.
+        pub(super) enlargeable: RefCell<Option<FileItem>>,
+        /// The Expand buttons over the column's preview and over the
+        /// Preview pane's page.
+        pub(super) expand_buttons: RefCell<Option<(gtk::Button, gtk::Button)>>,
+        /// Where the press of a click on the preview was.
+        pub(super) press_at: Cell<Option<(f64, f64)>>,
+        /// The pane shows only its Details rows (the enlarged preview's
+        /// Details strip).
+        pub(super) rows_only: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -401,6 +420,7 @@ mod imp {
             pane.attach_options_menu();
             pane.install_preview_divider();
             pane.install_width_edge();
+            pane.install_enlarge();
             // A thumbnail made after the item was selected is shown once
             // it is in the cache.
             let weak = pane.downgrade();
@@ -459,6 +479,7 @@ mod imp {
             self.obj().stop_media_reading();
             self.obj().stop_divider();
             self.obj().stop_width_edge();
+            self.obj().stop_enlarge();
             self.dispose_template();
         }
     }
@@ -700,7 +721,8 @@ impl DetailsPane {
         let imp = self.imp();
         let details = imp.mode.get() == PaneMode::Details;
         let hint = imp.shows_hint.get();
-        imp.title_row.set_visible(details);
+        let rows_only = imp.rows_only.get();
+        imp.title_row.set_visible(details && !rows_only);
         // Only the Details pane's preview has a divider under it; the
         // Preview pane's is as tall as its content needs.
         imp.preview_handle.set_visible(details);
@@ -711,7 +733,7 @@ impl DetailsPane {
         imp.properties.set_visible(details && !hint);
         self.show_share();
         imp.properties_button
-            .set_visible(details && imp.has_properties.get());
+            .set_visible(details && imp.has_properties.get() && !rows_only);
     }
 
     /// Whether the pane shows the Details rows, for tests.
@@ -761,6 +783,10 @@ impl DetailsPane {
         self.follow_drive(content.measures_drive.as_deref());
         self.follow_metadata(content.metadata.as_ref());
         self.redraw_properties();
+        if imp.rows_only.get() {
+            // Only the rows: nothing of the file is read for a preview.
+            return;
+        }
         let preview_only = imp.mode.get() == PaneMode::Preview;
         // The Preview pane shows the file's contents, as Windows' does,
         // unless "Show preview handlers in preview pane" is off; a
@@ -834,8 +860,9 @@ impl DetailsPane {
     fn show_share(&self) {
         let imp = self.imp();
         let details = imp.mode.get() == PaneMode::Details;
-        imp.share_button
-            .set_visible(details && imp.share_offered.get() && imp.has_selection.get());
+        imp.share_button.set_visible(
+            details && imp.share_offered.get() && imp.has_selection.get() && !imp.rows_only.get(),
+        );
     }
 
     /// Draws the Details rows again: the file rows (a drive's Type and

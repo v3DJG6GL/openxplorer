@@ -1,43 +1,65 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The quick preview's host: a dimmed layer over the window's content,
 //! under its title bar, as the in-window dialogs' layer
-//! ([`crate::dialog::DialogLayer`]), with the preview's card centred on
-//! it. The card is [`CARD_WIDTH`] × [`CARD_HEIGHT`] in a small window,
-//! and grows with the window to 80% of the room under the title bar.
+//! ([`crate::dialog::DialogLayer`]), with the preview's card on it (#40,
+//! the "Peek sheet"): the room under the title bar less [`MARGIN_X`] at
+//! each side and [`MARGIN_Y`] above and below, on a light smoke. Fill
+//! window ([`QuickPreviewLayer::set_fills`]) makes the card edge to edge,
+//! with square corners, on a heavy smoke.
+//!
+//! It comes in over 167 ms on Fluent's decelerate curve (the CSS) and goes
+//! in [`EXIT`], or at once with reduced motion: GTK's animations off, or
+//! GTK's own "reduced motion" where the GTK version has it.
 //!
 //! While the card is shown, the content under the layer takes neither
 //! clicks nor keyboard focus.
+
+use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-/// The card's size in a small window, in logical pixels.
-pub(super) const CARD_WIDTH: i32 = 820;
-pub(super) const CARD_HEIGHT: i32 = 620;
+/// The room the layer keeps beside the card, in logical pixels.
+pub(super) const MARGIN_X: i32 = 32;
 
-/// The share of the room under the title bar the card takes in a large
-/// window.
-const ROOM_SHARE: f64 = 0.8;
+/// The room the layer keeps above and below the card.
+pub(super) const MARGIN_Y: i32 = 24;
 
-/// The space the layer keeps around the card on each side, as the
-/// in-window dialogs' layer keeps.
-const LAYER_MARGIN: i32 = 15;
+/// How long the card takes to go: faster than it came (Fluent's M01).
+pub(super) const EXIT: Duration = Duration::from_millis(83);
 
-/// The card's size on a layer `width` × `height`: 80% of it, at least
-/// [`CARD_WIDTH`] × [`CARD_HEIGHT`], and never past the layer's margins.
-pub(super) fn card_size(width: i32, height: i32) -> (i32, i32) {
-    let fit = |side: i32, least: i32| {
-        let room = (side - 2 * LAYER_MARGIN).max(1);
-        #[expect(clippy::cast_possible_truncation, reason = "a window's side")]
-        let share = (f64::from(side) * ROOM_SHARE).round() as i32;
-        share.max(least).min(room)
-    };
-    (fit(width, CARD_WIDTH), fit(height, CARD_HEIGHT))
+/// The card's size on a layer `width` × `height`: all of it but the
+/// margins, or all of it while it fills the window.
+pub(super) fn card_size(width: i32, height: i32, fills: bool) -> (i32, i32) {
+    if fills {
+        return (width.max(1), height.max(1));
+    }
+    ((width - 2 * MARGIN_X).max(1), (height - 2 * MARGIN_Y).max(1))
+}
+
+/// The layer's class while motion is reduced ([`reduces_motion`]).
+const STILL: &str = "still";
+
+/// Whether the desktop asks for reduced motion: GTK's animations off, or
+/// GTK's own "reduced motion" (`gtk-interface-reduced-motion`, GTK 4.22
+/// and later) set to reduce.
+pub(super) fn reduces_motion(widget: &impl IsA<gtk::Widget>) -> bool {
+    const REDUCED_MOTION: &str = "gtk-interface-reduced-motion";
+    let settings = widget.settings();
+    if !settings.is_gtk_enable_animations() {
+        return true;
+    }
+    if settings.find_property(REDUCED_MOTION).is_none() {
+        return false;
+    }
+    let value = settings.property_value(REDUCED_MOTION);
+    // GTK_REDUCED_MOTION_REDUCE is 1.
+    glib::EnumValue::from_value(&value).is_some_and(|(_, chosen)| chosen.value() == 1)
 }
 
 mod imp {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use gtk::glib;
     use gtk::prelude::*;
@@ -51,6 +73,15 @@ mod imp {
         pub(super) content: glib::WeakRef<gtk::Widget>,
         /// The card.
         pub(super) card: RefCell<Option<gtk::Widget>>,
+        /// The card fills the window (Fill window).
+        pub(super) fills: Cell<bool>,
+        /// The card is shown; false as soon as it starts to go.
+        pub(super) shown: Cell<bool>,
+        /// Which of the two entrance names the next showing takes, so
+        /// GTK starts the animation afresh.
+        pub(super) second_entrance: Cell<bool>,
+        /// The wait for the exit to end before the layer hides.
+        pub(super) leaving: RefCell<Option<glib::SourceId>>,
     }
 
     #[glib::object_subclass]
@@ -72,6 +103,9 @@ mod imp {
         }
 
         fn dispose(&self) {
+            if let Some(leaving) = self.leaving.take() {
+                leaving.remove();
+            }
             if let Some(card) = self.card.take() {
                 card.unparent();
             }
@@ -90,7 +124,7 @@ mod imp {
             let Some(card) = self.card.borrow().clone() else {
                 return;
             };
-            let (wanted_width, wanted_height) = super::card_size(width, height);
+            let (wanted_width, wanted_height) = super::card_size(width, height, self.fills.get());
             let minimum_width = card.measure(gtk::Orientation::Horizontal, -1).0;
             let card_width = wanted_width.max(minimum_width.min(width));
             let minimum_height = card.measure(gtk::Orientation::Vertical, card_width).0;
@@ -133,13 +167,78 @@ impl QuickPreviewLayer {
     }
 
     /// Shows the layer and keeps the content under it from taking focus
-    /// or clicks, or hides it and lets the content have them again.
+    /// or clicks, or hides it and lets the content have them again. It
+    /// comes in and goes with a short motion, unless the desktop reduces
+    /// motion.
     pub(super) fn set_shown(&self, shown: bool) {
-        if let Some(content) = self.imp().content.upgrade() {
+        let imp = self.imp();
+        if let Some(content) = imp.content.upgrade() {
             content.set_can_focus(!shown);
             content.set_can_target(!shown);
         }
-        self.set_visible(shown);
+        imp.shown.set(shown);
+        if let Some(leaving) = imp.leaving.take() {
+            leaving.remove();
+        }
+        let still = reduces_motion(self);
+        for class in ["entering-a", "entering-b", "leaving"] {
+            self.remove_css_class(class);
+        }
+        // Read by the CSS of what moves inside the card too: the floating
+        // controls' fade (resources/skin/quick-preview.css).
+        if still {
+            self.add_css_class(STILL);
+        } else {
+            self.remove_css_class(STILL);
+        }
+        self.set_can_target(true);
+        if shown {
+            if !still {
+                let second = !imp.second_entrance.get();
+                imp.second_entrance.set(second);
+                self.add_css_class(if second { "entering-b" } else { "entering-a" });
+            }
+            self.set_visible(true);
+            return;
+        }
+        if still || !self.is_visible() {
+            self.set_visible(false);
+            return;
+        }
+        // It goes: faded out over EXIT, then hidden. Clicks already pass
+        // through it to the window.
+        self.add_css_class("leaving");
+        self.set_can_target(false);
+        let layer = self.downgrade();
+        let leaving = glib::timeout_add_local_once(EXIT, move || {
+            if let Some(layer) = layer.upgrade() {
+                layer.imp().leaving.replace(None);
+                layer.remove_css_class("leaving");
+                layer.set_can_target(true);
+                layer.set_visible(false);
+            }
+        });
+        imp.leaving.replace(Some(leaving));
+    }
+
+    /// Whether the layer is shown: not once it starts to go.
+    pub(super) fn is_shown(&self) -> bool {
+        self.imp().shown.get()
+    }
+
+    /// Makes the card fill the window, edge to edge with square corners on
+    /// a heavy smoke, or sit inside its margins again.
+    pub(super) fn set_fills(&self, fills: bool) {
+        if self.imp().fills.replace(fills) == fills {
+            return;
+        }
+        crate::window::widget_tree::toggle_class(self, "fills", fills);
+        self.queue_allocate();
+    }
+
+    /// Whether the card fills the window.
+    pub(super) fn fills(&self) -> bool {
+        self.imp().fills.get()
     }
 
     /// Whether (`x`, `y`) on the layer is outside the card: on the dimmed
@@ -161,12 +260,13 @@ impl QuickPreviewLayer {
 mod tests {
     use super::*;
 
-    /// The card is 820 × 620 in a small window, 80% of a large one, and
-    /// never past the layer's margins in a window smaller than the card.
+    /// The card takes the room under the title bar less 32 pixels at each
+    /// side and 24 above and below, and all of it while it fills the
+    /// window.
     #[test]
-    fn the_card_is_its_own_size_or_most_of_a_large_window() {
-        assert_eq!(card_size(1000, 760), (CARD_WIDTH, CARD_HEIGHT));
-        assert_eq!(card_size(1600, 1000), (1280, 800));
-        assert_eq!(card_size(700, 500), (670, 470));
+    fn the_card_keeps_its_margins_unless_it_fills_the_window() {
+        assert_eq!(card_size(1600, 1000, false), (1536, 952));
+        assert_eq!(card_size(1600, 1000, true), (1600, 1000));
+        assert_eq!(card_size(40, 30, false), (1, 1));
     }
 }

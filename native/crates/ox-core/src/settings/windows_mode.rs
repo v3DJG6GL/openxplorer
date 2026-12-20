@@ -159,6 +159,8 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     // Windows 11 documents no zoom in its Preview pane: off for pictures,
     // pages and text alike (VIEW-078; unverified, see the feature's note).
     like_windows!("previewZoom", preview_zoom, false, "Zoom previews with Ctrl+scroll or pinch"),
+    // Windows 11's Preview and Details panes cannot enlarge their preview.
+    like_windows!("previewPaneEnlarge", preview_pane_enlarge, false, "Click the pane's preview to enlarge it"),
     like_windows!("paneHoverDelay", pane_hover_delay, PaneHoverDelay::Off, "Show the item under the pointer in the Details and Preview panes"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
@@ -516,6 +518,35 @@ mod tests {
         );
         let off = after(&chosen_off, &turn_off(&chosen_off));
         assert!(!off.space_quick_preview, "the user's own choice stays");
+    }
+
+    /// A click on the pane's preview enlarges it by default; Pure Windows
+    /// mode turns that off, as Windows' panes cannot enlarge, while Space in
+    /// the list keeps its quick preview and what Space does inside it, the
+    /// owner's exception (`native/docs/ui-spec.md` §1.2, rule 2). Off again,
+    /// it comes back.
+    #[test]
+    fn pure_windows_mode_turns_off_the_panes_enlarged_preview_only() {
+        assert!(WINDOWS_SETTINGS
+            .iter()
+            .all(|setting| setting.key != "enlargedPreviewSpace"));
+        let mine = with(
+            &Preferences::default(),
+            "enlargedPreviewSpace",
+            &json!("plays-media"),
+        );
+        assert!(mine.preview_pane_enlarge, "on by default");
+        let on = after(&mine, &turn_on(&mine));
+        assert!(!on.preview_pane_enlarge, "no enlarging, as Windows' panes");
+        assert!(on.space_quick_preview, "Space still quick-previews");
+        assert_eq!(
+            on.enlarged_preview_space,
+            super::super::choices::EnlargedPreviewSpace::PlaysMedia,
+            "Space inside it stays the user's"
+        );
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+        let off = after(&on, &turn_off(&on));
+        assert_eq!(off, mine);
     }
 
     /// The Details pane shows a full preview and small items their
