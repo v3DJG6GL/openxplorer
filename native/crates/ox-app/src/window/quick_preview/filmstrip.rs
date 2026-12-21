@@ -476,7 +476,8 @@ impl Filmstrip {
                 Key::Return | Key::KP_Enter | Key::ISO_Enter => Choice::Enter,
                 _ => return glib::Propagation::Proceed,
             };
-            if !modifiers.is_empty() {
+            // Caps Lock and Num Lock are not held.
+            if modifiers.intersects(gtk::accelerator_get_default_mod_mask()) {
                 return glib::Propagation::Proceed;
             }
             let focused = controller

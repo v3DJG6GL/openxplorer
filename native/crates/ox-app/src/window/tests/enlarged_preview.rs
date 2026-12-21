@@ -1729,8 +1729,18 @@ fn the_plain_wheel_zooms_a_picture_and_scrolls_a_text() {
     assert!(step > 1.0, "Ctrl+wheel zooms: {step}");
     assert!(zoom.fit());
 
-    turn(&mut pointer, Button::WheelUp, 1);
-    assert!(same(zoom.level(), step), "{} as with Ctrl, {step}", zoom.level());
+    // Caps Lock and Num Lock are no keys held.
+    for lock in [None, Some(gdk::Key::Caps_Lock), Some(gdk::Key::Num_Lock)] {
+        zoom.fit();
+        lock.iter().for_each(|lock| pointer.tap_key(*lock));
+        turn(&mut pointer, Button::WheelUp, 1);
+        lock.iter().for_each(|lock| pointer.tap_key(*lock));
+        assert!(
+            same(zoom.level(), step),
+            "{lock:?}: {} as with Ctrl, {step}",
+            zoom.level()
+        );
+    }
     turn(&mut pointer, Button::WheelUp, 2);
     let (left, _) = zoom.offset();
     let level = zoom.level();

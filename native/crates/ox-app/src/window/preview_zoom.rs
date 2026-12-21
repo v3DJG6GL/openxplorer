@@ -344,7 +344,8 @@ impl Zoom {
     /// wheel over a picture where [`Self::with_plain_wheel`] says so, else
     /// those held.
     fn wheel_modifiers(&self, wheel: &gtk::EventControllerScroll) -> gdk::ModifierType {
-        let held = wheel.current_event_state();
+        // Caps Lock and Num Lock are not held.
+        let held = wheel.current_event_state() & gtk::accelerator_get_default_mod_mask();
         let touchpad = wheel.unit() == gdk::ScrollUnit::Surface
             || wheel
                 .current_event_device()

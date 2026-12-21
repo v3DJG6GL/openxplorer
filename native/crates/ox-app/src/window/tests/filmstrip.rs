@@ -233,7 +233,10 @@ fn the_strips_keys_move_between_tiles_space_shows_and_enter_opens() {
     assert_eq!(shown(&test), "Beach 2.png", "→ in the strip shows nothing new");
     assert_eq!(current(&test), Some(at));
 
+    // Caps Lock is no key held.
+    pointer.tap_key(gdk::Key::Caps_Lock);
     pointer.tap_key(gdk::Key::space);
+    pointer.tap_key(gdk::Key::Caps_Lock);
     wait_until("Space shows it", || shown(&test) == "Beach 3.png");
     assert!(on_tile("Beach 3.png"), "the keyboard stays on its tile");
 
