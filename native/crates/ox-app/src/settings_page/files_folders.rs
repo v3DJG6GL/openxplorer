@@ -1026,26 +1026,34 @@ fn previews_group(page: &SettingsPage) -> SettingsGroup {
             },
         },
     ));
-    group.add_row(&page.switch_row(
-        QUICK_PREVIEW_FILMSTRIP,
-        PreferenceBinding {
-            read: |preferences| preferences.quick_preview_filmstrip,
-            write: |on| PreferencesUpdate {
-                quick_preview_filmstrip: Some(on),
-                ..PreferencesUpdate::default()
-            },
-        },
-    ));
-    group.add_row(&page.switch_row(
-        QUICK_PREVIEW_ONLY_PREVIEWABLE,
-        PreferenceBinding {
-            read: |preferences| preferences.quick_preview_only_previewable,
-            write: |on| PreferencesUpdate {
-                quick_preview_only_previewable: Some(on),
-                ..PreferencesUpdate::default()
-            },
-        },
-    ));
+    group.add_row(
+        &page
+            .switch_row(
+                QUICK_PREVIEW_FILMSTRIP,
+                PreferenceBinding {
+                    read: |preferences| preferences.quick_preview_filmstrip,
+                    write: |on| PreferencesUpdate {
+                        quick_preview_filmstrip: Some(on),
+                        ..PreferencesUpdate::default()
+                    },
+                },
+            )
+            .with_whole_title(),
+    );
+    group.add_row(
+        &page
+            .switch_row(
+                QUICK_PREVIEW_ONLY_PREVIEWABLE,
+                PreferenceBinding {
+                    read: |preferences| preferences.quick_preview_only_previewable,
+                    write: |on| PreferencesUpdate {
+                        quick_preview_only_previewable: Some(on),
+                        ..PreferencesUpdate::default()
+                    },
+                },
+            )
+            .with_whole_title(),
+    );
     // Closes by default, as Space opened it; Windows has no such viewer,
     // which the owner keeps in Pure Windows mode (ui-spec §1.2, rule 2).
     let space = SettingRow::new(ENLARGED_PREVIEW_SPACE);

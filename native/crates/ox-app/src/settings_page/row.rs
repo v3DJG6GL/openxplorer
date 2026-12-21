@@ -30,6 +30,10 @@ pub(crate) enum ControlName {
     OwnLabel,
 }
 
+/// The least width of a title that wraps, in characters: about half the
+/// longest one.
+const WRAPPED_TITLE_CHARS: i32 = 26;
+
 /// How much room the settings page has for its rows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum PageWidth {
@@ -79,6 +83,8 @@ mod imp {
         pub(super) text: OnceCell<RowText>,
         /// Where the controls go while the window has room.
         pub(super) roomy_layout: Cell<RowLayout>,
+        /// Its title takes a second line in a narrow window.
+        pub(super) whole_title: Cell<bool>,
         /// Hidden, search included, as the feature it sets is turned off.
         pub(super) withdrawn: Cell<bool>,
     }
@@ -131,6 +137,28 @@ impl SettingRow {
             row.add_details(&gettext(text.description));
         }
         row
+    }
+
+    /// The row with a title too long for a narrow window on two lines
+    /// there, rather than ended in "…", as others are.
+    pub(crate) fn with_whole_title(self) -> Self {
+        self.imp().whole_title.set(true);
+        self
+    }
+
+    /// Breaks the title of a row [`Self::with_whole_title`] in a `narrow`
+    /// window only: GTK gives a row the height of its title at its
+    /// narrowest, which [`WRAPPED_TITLE_CHARS`] keeps at two lines.
+    fn wrap_title(&self, narrow: bool) {
+        let title = &self.imp().title_label;
+        let (ellipsize, chars) = if narrow {
+            (gtk::pango::EllipsizeMode::None, WRAPPED_TITLE_CHARS)
+        } else {
+            (gtk::pango::EllipsizeMode::End, -1)
+        };
+        title.set_wrap(narrow);
+        title.set_ellipsize(ellipsize);
+        title.set_width_chars(chars);
     }
 
     /// A row of help with nothing to change, such as how dragging works:
@@ -278,6 +306,9 @@ impl SettingRow {
             PageWidth::Roomy | PageWidth::Narrow => self.imp().roomy_layout.get(),
         };
         self.apply_layout(layout);
+        if self.imp().whole_title.get() {
+            self.wrap_title(width == PageWidth::Narrow);
+        }
     }
 
     fn apply_layout(&self, layout: RowLayout) {

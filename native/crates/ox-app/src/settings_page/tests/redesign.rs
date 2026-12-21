@@ -11,7 +11,7 @@ use gtk::subclass::prelude::*;
 
 use super::super::group::SettingsGroup;
 use super::super::pages::{Category, SettingsView};
-use super::super::row::SettingRow;
+use super::super::row::{PageWidth, SettingRow};
 use super::super::section::SettingsSection;
 use super::SettingsTest;
 use crate::test_support::harness::{descendants, wait_until};
@@ -613,9 +613,15 @@ fn the_search_shows_results_from_every_page() {
     }
 }
 
+/// The rows whose title is never cut, even in a narrow window.
+const WHOLE_TITLES: [&str; 2] = [
+    "Show a filmstrip in Quick preview",
+    "Show only files with a preview in Quick preview",
+];
+
 /// A row is one line high however long its title, with room to spare:
 /// a title too long for the row ends in "…" rather than taking a line a
-/// word.
+/// word, but for the few that say so ([`SettingRow::with_whole_title`]).
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -636,6 +642,27 @@ fn a_row_is_one_line_high_whatever_its_title() {
             .find(|label| label.has_css_class("setting-title"))
             .expect("a row has a title");
         assert!(!title.wraps(), "{} stays on one line", row.text().title);
+        row.fit_to_width(PageWidth::Narrow);
+        let whole = WHOLE_TITLES.contains(&row.text().title);
+        assert_eq!(title.wraps(), whole, "{} in a narrow window", row.text().title);
+        if whole {
+            assert_eq!(title.ellipsize(), gtk::pango::EllipsizeMode::None);
+            // Two lines at most, so the row is hardly higher than others.
+            let (one_line, ..) = title.measure(gtk::Orientation::Vertical, 760);
+            let (height, ..) = row.measure(gtk::Orientation::Vertical, 760);
+            assert!(
+                height < short_height + one_line,
+                "{} is {height} high",
+                row.text().title
+            );
+        }
+        row.fit_to_width(PageWidth::Roomy);
+        let (height, ..) = row.measure(gtk::Orientation::Vertical, 760);
+        assert!(
+            !whole || height == short_height,
+            "{} is {height} high",
+            row.text().title
+        );
     }
 }
 
@@ -795,7 +822,7 @@ fn the_search_finds_settings_by_the_words_people_use() {
                 "Text size",
                 // The panes' preview opens enlarged in Quick preview (#40),
                 // and has its own controls, zoom among them (#43).
-                "Click the pane's preview to enlarge it",
+                "Show an enlarge button on previews in the panes",
                 "Show controls on previews in the panes",
                 "Zoom previews with Ctrl+scroll or pinch",
                 "Space in the enlarged preview",
