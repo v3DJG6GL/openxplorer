@@ -24,7 +24,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene};
 use ox_core::entry::Entry;
-use ox_core::integration::{is_disk_image, DiskTool};
+use ox_core::integration::{is_disk_image, DiskTool, EditorShortcut};
 use ox_core::location::{is_smb_location, is_smb_server, RECENT_LOCATIONS_URI};
 use ox_core::ops::JournalDirection;
 use ox_core::search::Caching;
@@ -1044,12 +1044,11 @@ fn finished_menu(
 }
 
 /// A file or folder of `shape` as Settings shows its menu, with the
-/// commands `preferences` turn on; on a drive when `drive`.
-fn sample_facts(preferences: &Preferences, shape: ItemShape, drive: bool) -> ItemFacts {
+/// commands `preferences` turn on.
+fn sample_facts(preferences: &Preferences, shape: ItemShape) -> ItemFacts {
     ItemFacts {
         shape,
         caching: (shape == ItemShape::Folder).then_some(Caching::Disabled),
-        disk_usage: drive,
         own_commands: preferences.own_menu_commands,
         linux_file_manager_commands: preferences.linux_file_manager_commands,
         bulk_rename: preferences.advanced_bulk_rename,
@@ -1065,7 +1064,7 @@ fn sample_facts(preferences: &Preferences, shape: ItemShape, drive: bool) -> Ite
 /// [`compact_candidates`]: layout::compact_candidates
 pub(crate) fn compact_leaves_out(preferences: &Preferences, command: MenuCommand) -> bool {
     [ItemShape::File, ItemShape::Folder].into_iter().any(|shape| {
-        let facts = sample_facts(preferences, shape, false);
+        let facts = sample_facts(preferences, shape);
         let (_, candidates) = entries::arranged_item_menu(&facts, Arrangement::Compact);
         candidates
             .iter()
@@ -1122,13 +1121,36 @@ pub(crate) enum PreviewSubject {
     Folder,
     /// Blank space in a folder.
     EmptySpace,
-    /// A drive's folder, such as a USB stick.
+    /// A removable drive, such as a USB stick, in This PC.
     Drive,
+}
+
+/// A file as Settings' preview shows its menu (CMD-047): with an editor, a
+/// Bluetooth adapter and a mail program, as many computers have, so each
+/// command that can be moved or hidden shows where it is.
+fn sample_file(preferences: &Preferences) -> ItemFacts {
+    let facts = sample_facts(preferences, ItemShape::File);
+    ItemFacts {
+        editors: vec![EditorShortcut {
+            id: "codium.desktop".to_owned(),
+            name: "VSCodium".to_owned(),
+            icon: None,
+        }],
+        can_share: true,
+        favorite: Some((facts.navigation_uri.clone(), false)),
+        send_to: entries::SendToTargets {
+            bluetooth: true,
+            mail: true,
+            ..facts.send_to
+        },
+        ..facts
+    }
 }
 
 /// The right-click menu of `subject` and its style, as `preferences` lay
 /// it out, for Settings' preview (CMD-047): built as a right-click builds
-/// it, with one fictional service action.
+/// it, with one fictional service action, which a drive's menu does not
+/// have.
 pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -> (ContextMenu, MenuStyle) {
     let arrangement = Arrangement::chosen(preferences);
     let style = if arrangement == Arrangement::Classic {
@@ -1136,12 +1158,16 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
     } else {
         MenuStyle::Compact
     };
+    let windows_10 = style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10;
     let own = preferences.own_menu_commands;
-    let facts = |shape| sample_facts(preferences, shape, subject == PreviewSubject::Drive);
     let (menu, candidates) = match subject {
-        PreviewSubject::File => entries::arranged_item_menu(&facts(ItemShape::File), arrangement),
-        PreviewSubject::Folder | PreviewSubject::Drive => {
-            entries::arranged_item_menu(&facts(ItemShape::Folder), arrangement)
+        PreviewSubject::Drive => {
+            let (entries, strip) = super::place_menus::sample_drive_menu(preferences, style, windows_10);
+            return (ContextMenu { entries, strip }, style);
+        }
+        PreviewSubject::File => entries::arranged_item_menu(&sample_file(preferences), arrangement),
+        PreviewSubject::Folder => {
+            entries::arranged_item_menu(&sample_facts(preferences, ItemShape::Folder), arrangement)
         }
         PreviewSubject::EmptySpace => {
             let journal = [ox_core::i18n::gettext("Undo"), ox_core::i18n::gettext("Redo")];
@@ -1160,7 +1186,6 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
     let configure = arrangement != Arrangement::Compact && own;
     let extras =
         super::service_actions::service_action_entries(preferences, &[(&example, "example")], configure);
-    let windows_10 = style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10;
     let layout = MenuLayout::from_preferences(preferences, arrangement);
     (
         finished_menu(menu, Some(candidates), extras, &layout, style, windows_10),
@@ -1377,9 +1402,6 @@ mod tests {
         let (menu, _) = preview_menu(&preferences, PreviewSubject::Folder);
         assert!(!submenu_labels(&menu.entries, "OpenXplorer").contains(&"Duplicate".to_owned()));
 
-        let (menu, _) = preview_menu(&preferences, PreviewSubject::Drive);
-        assert!(submenu_labels(&menu.entries, "OpenXplorer").contains(&"Analyze disk usage…".to_owned()));
-
         let (menu, _) = preview_menu(&preferences, PreviewSubject::EmptySpace);
         assert_eq!(
             menu.strip
@@ -1399,6 +1421,89 @@ mod tests {
         );
     }
 
+    /// The preview of a file has every command of a file that Settings can
+    /// move or hide, so none of those choices changes nothing: Share, Add
+    /// to Favorites, Share with and the editors too.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn hiding_a_command_takes_it_out_of_the_previewed_file_menu() {
+        for all_commands in [false, true] {
+            let mut preferences = Preferences::default();
+            preferences.menu.all_commands = all_commands;
+            let rows = |preferences: &Preferences| {
+                let menu = preview_menu(preferences, PreviewSubject::File).0;
+                let strip = menu.strip.iter().map(|item| item.label.clone());
+                let mut rows: Vec<String> = strip.chain(labels(&menu.entries)).collect();
+                for submenu in ["OpenXplorer", "App extensions"] {
+                    if rows.iter().any(|row| row == submenu) {
+                        rows.extend(submenu_labels(&menu.entries, submenu));
+                    }
+                }
+                rows
+            };
+            for (key, row) in [
+                ("share", "Share"),
+                ("favorites", "Add to Favorites"),
+                ("shareWith", "Share with"),
+                ("editors", "Open in VSCodium"),
+            ] {
+                let shown = rows(&preferences);
+                assert!(shown.iter().any(|shown| shown == row), "{row} in {shown:?}");
+                let mut hidden = preferences.clone();
+                hidden
+                    .menu
+                    .placements
+                    .insert(key.to_owned(), ox_core::settings::Placement::Hidden);
+                let shown = rows(&hidden);
+                assert!(!shown.iter().any(|shown| shown == row), "{row} in {shown:?}");
+            }
+        }
+    }
+
+    /// The preview of a drive is the menu This PC opens on one, which
+    /// follows the style and Show more options, not the places chosen for
+    /// commands.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn the_previewed_drive_menu_is_this_pcs() {
+        let mut preferences = Preferences::default();
+        let menu = |preferences: &Preferences| preview_menu(preferences, PreviewSubject::Drive).0;
+        let before = menu(&preferences);
+        let strip: Vec<&str> = before.strip.iter().map(|item| item.label.as_str()).collect();
+        assert_eq!(strip, ["Copy", "Rename"]);
+        assert_eq!(
+            labels(&before.entries),
+            [
+                "Open",
+                "Open in new tab",
+                "Open in new window",
+                "Format…",
+                "Eject",
+                "Pin to Quick access",
+                "Analyze disk usage…",
+                "Properties",
+                "-",
+                "Show more options",
+                "Customize menu",
+            ]
+        );
+        for key in ["openInNewTab", "analyzeDiskUsage", "copy", "rename"] {
+            preferences
+                .menu
+                .placements
+                .insert(key.to_owned(), ox_core::settings::Placement::Hidden);
+        }
+        assert_eq!(menu(&preferences), before);
+        preferences.menu.show_more_options = false;
+        assert!(!labels(&menu(&preferences).entries).contains(&"Show more options".to_owned()));
+        preferences.context_menu = MenuStyleChoice::Win10;
+        let classic = menu(&preferences);
+        assert_eq!(classic.strip, []);
+        assert!(labels(&classic.entries).contains(&"Open in Terminal".to_owned()));
+    }
+
     /// Pure Windows mode leaves the service actions out of every menu, as
     /// Windows has none; turned off, they are back.
     ///
@@ -1409,7 +1514,6 @@ mod tests {
             PreviewSubject::File,
             PreviewSubject::Folder,
             PreviewSubject::EmptySpace,
-            PreviewSubject::Drive,
         ];
         let offered = |preferences: &Preferences| {
             subjects.map(|subject| {
@@ -1418,9 +1522,9 @@ mod tests {
             })
         };
         let mut preferences = Preferences::default();
-        assert_eq!(offered(&preferences), [true; 4]);
+        assert_eq!(offered(&preferences), [true; 3]);
         preferences.apply(&ox_core::settings::turn_on(&preferences));
-        assert_eq!(offered(&preferences), [false; 4]);
+        assert_eq!(offered(&preferences), [false; 3]);
         // The classic menu, once the user turned their own commands on again.
         preferences.context_menu = MenuStyleChoice::Win10;
         preferences.own_menu_commands = true;
@@ -1431,7 +1535,7 @@ mod tests {
             }
         }
         preferences.apply(&ox_core::settings::turn_off(&preferences));
-        assert_eq!(offered(&preferences), [true; 4]);
+        assert_eq!(offered(&preferences), [true; 3]);
     }
 
     /// The classic menu, Windows 10's, Show more options' and

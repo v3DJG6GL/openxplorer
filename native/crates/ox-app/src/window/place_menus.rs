@@ -26,6 +26,7 @@ use ox_core::location::{
 };
 use ox_core::places::{NetworkKind, NetworkLocation};
 use ox_core::search::Caching;
+use ox_core::settings::Preferences;
 
 use crate::devices::Removal;
 use crate::icons::Icon;
@@ -837,16 +838,8 @@ pub(super) fn popup_place_menu_in(
     // Windows 10's order and shortcut text too (a Recent file's Share
     // above Open with) under the Windows 10 choice.
     let windows_10 = style == MenuStyle::Classic && super::context_menu::windows_10_menus(owner);
-    let entries = if windows_10 {
-        super::context_menu::windows_10_look(entries)
-    } else {
-        finish_menu(
-            entries,
-            style,
-            WindowAction::PlaceMoreOptions,
-            super::context_menu::shows_more_options(owner),
-        )
-    };
+    let show_more_options = super::context_menu::shows_more_options(owner);
+    let entries = finished_entries(entries, style, windows_10, show_more_options);
     if let Some(window) = owner.root().and_downcast::<BrowserWindow>() {
         window.remember_place_menu(menu.clone(), owner, point, opener);
     }
@@ -875,6 +868,51 @@ pub(super) fn popup_place_menu_in(
     });
     popover.popup();
     Some(popover)
+}
+
+/// A place's `entries` as its menu shows them: in Windows 10's order and
+/// look when `windows_10`, else finished in `style` ([`finish_menu`]).
+fn finished_entries(
+    entries: Vec<MenuEntry>,
+    style: MenuStyle,
+    windows_10: bool,
+    show_more_options: bool,
+) -> Vec<MenuEntry> {
+    if windows_10 {
+        super::context_menu::windows_10_look(entries)
+    } else {
+        finish_menu(entries, style, WindowAction::PlaceMoreOptions, show_more_options)
+    }
+}
+
+/// The menu of a removable drive in `style` for Settings' preview
+/// (CMD-047), as This PC and the navigation pane show it: a drive's menu
+/// keeps its own order, so of the choices for the right-click menu only
+/// the style, Show more options and the app's own commands change it.
+pub(super) fn sample_drive_menu(
+    preferences: &Preferences,
+    style: MenuStyle,
+    windows_10: bool,
+) -> (Vec<MenuEntry>, Vec<MenuItem>) {
+    let own_commands = preferences.own_menu_commands;
+    let facts = PlaceFacts {
+        caching: Some(Caching::Disabled),
+        own_commands,
+        disk_usage: preferences.disk_usage_analyzer && own_commands,
+        ..PlaceFacts::default()
+    };
+    let controls = MountControls {
+        can_eject: true,
+        can_format: true,
+        ..MountControls::FIXED
+    };
+    let uri = "file:///media/demo/USB";
+    let (entries, strip) = drive_menu(uri, VolumeKind::Drive, controls, facts, style);
+    let show_more_options = preferences.menu.show_more_options;
+    (
+        finished_entries(entries, style, windows_10, show_more_options),
+        strip,
+    )
 }
 
 /// `entries` finished as the file list finishes its menu in `style`: the
