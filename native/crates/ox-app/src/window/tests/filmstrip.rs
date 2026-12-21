@@ -821,3 +821,51 @@ fn space_on_the_file_shown_closes_from_the_filmstrip_too() {
     keyboard.tap_key(gdk::Key::space);
     wait_until("the card to close", || !test.window.shows_quick_preview());
 }
+
+/// No border is drawn round the content as Quick preview opens with Space
+/// and steps with the real keyboard; it shows once Tab brings the keyboard
+/// to the content, and goes with the next step.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn only_tab_draws_the_border_round_the_content() {
+    let _pdfs = crate::thumbnails::documents::UsedPdfSandbox::new();
+    let fixture = Fixture::empty();
+    let test = kinds_window(&fixture);
+    let names = test.names();
+    let mut pointer = Pointer::connect();
+    let middle = on_screen(&mut pointer, &test.window, (0.5, 0.5));
+    pointer.move_to(middle.0, middle.1);
+    let ring = |context: &str| {
+        wait_for_frames(&test.window, 2);
+        assert!(!test.window.quick_preview_ring(), "a border: {context}");
+    };
+    for fills in [false, true] {
+        super::quick_preview::focus_item(&test, 0);
+        pointer.tap_key(gdk::Key::space);
+        wait_until("Space to open it", || test.window.shows_quick_preview());
+        let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+        if fill.is_active() != fills {
+            pointer.tap_key(gdk::Key::f);
+        }
+        ring("opened");
+        for name in &names[1..] {
+            pointer.tap_key(gdk::Key::Right);
+            wait_until(name, || shown(&test) == *name);
+            ring(name);
+        }
+        pointer.hold_key(gdk::Key::Shift_L);
+        for _ in 0..40 {
+            pointer.tap_key(gdk::Key::Tab);
+            if test.window.quick_preview_ring() {
+                break;
+            }
+        }
+        pointer.let_go_key(gdk::Key::Shift_L);
+        assert!(test.window.quick_preview_ring(), "Tab shows it: {fills}");
+        pointer.tap_key(gdk::Key::Left);
+        ring("stepped after Tab");
+        pointer.tap_key(gdk::Key::Escape);
+        wait_until("closed", || !test.window.shows_quick_preview());
+    }
+}

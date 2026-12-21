@@ -56,7 +56,8 @@ ox-quick-preview.fills .quick-preview-card { border-radius: 0; border: none; box
 /* Its header's icon buttons: Details, Fill window and Close, targets of
    36 px; a toggled one shows as pressed. */
 ox-quick-preview .quick-preview-icon-button { min-width: 36px; min-height: 36px; padding: 0; }
-ox-quick-preview .quick-preview-body:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
+/* Only once Tab brought the keyboard to the content. */
+ox-quick-preview .quick-preview-body.tabbed:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* The Details strip at the body's right: the Details pane's rows. */
 ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; }
 ox-quick-preview .quick-preview-strip .details { background-color: transparent; border-left: none; }

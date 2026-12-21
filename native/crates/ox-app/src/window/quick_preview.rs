@@ -163,6 +163,10 @@ const SEEK_STEP: i64 = 5_000_000;
 const PANE: &str = "pane";
 const ROOM: &str = "room";
 
+/// The content's class while Tab brought the keyboard to it: its border
+/// shows then alone (resources/skin/quick-preview.css).
+const TABBED: &str = "tabbed";
+
 /// What the body's room shows, for tests and the accessible description.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shows {
@@ -1791,6 +1795,10 @@ impl BrowserWindow {
             }
         }
         card.set_focusable(true);
+        // Reached with Tab, the content shows where the keyboard is.
+        if let Some(preview) = self.quick_preview() {
+            super::widget_tree::toggle_class(&preview.body, TABBED, preview.body.is_focus());
+        }
         true
     }
 
@@ -2047,12 +2055,23 @@ impl BrowserWindow {
         self.show_quick_preview_item(position, item);
         // The content takes the keyboard, as Peek's does, so the card's
         // keys reach it and no header button is pressed by a second Space.
+        self.focus_quick_content();
+        true
+    }
+
+    /// Puts the keyboard on the content, or else on the card, as Quick
+    /// preview opens or shows another file: no border is drawn round it,
+    /// which only Tab shows (owner, 2026-12-21).
+    fn focus_quick_content(&self) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        preview.body.remove_css_class(TABBED);
         if !preview.body.grab_focus() {
             if let Some(card) = preview.layer.card() {
                 card.grab_focus();
             }
         }
-        true
     }
 
     /// Whether the quick preview is shown: the items behind it take no
@@ -2394,13 +2413,7 @@ impl BrowserWindow {
             }
             // A step from the filmstrip keeps the keyboard on its tiles.
             None if in_strip => {}
-            None => {
-                if !preview.body.grab_focus() {
-                    if let Some(card) = preview.layer.card() {
-                        card.grab_focus();
-                    }
-                }
-            }
+            None => self.focus_quick_content(),
         }
         // Said to screen readers: "photo.jpg, JPEG image, 3 of 12"; not
         // from the filmstrip, whose list already reads the tile (§7).
@@ -2431,10 +2444,8 @@ impl BrowserWindow {
             .into_iter()
             .find(|button| button.is_sensitive() && button.is_visible());
         let took = target.is_some_and(|button| preview.controls.focus_tool(&button));
-        if !took && !preview.body.grab_focus() {
-            if let Some(card) = preview.layer.card() {
-                card.grab_focus();
-            }
+        if !took {
+            self.focus_quick_content();
         }
     }
 
@@ -3602,6 +3613,14 @@ impl BrowserWindow {
     pub(super) fn quick_preview_layer(&self) -> Option<QuickPreviewLayer> {
         self.quick_preview().map(|preview| preview.layer.clone())
     }
+    /// Whether the border round the content is drawn, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_ring(&self) -> bool {
+        self.quick_preview().is_some_and(|preview| {
+            preview.body.has_css_class(TABBED) && preview.body.is_focus() && self.gets_focus_visible()
+        })
+    }
+
     /// The quick preview's header buttons and toggles, for tests: Open,
     /// Open with, Details and Fill window.
     #[cfg(test)]

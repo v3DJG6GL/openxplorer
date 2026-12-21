@@ -35,7 +35,7 @@ fn press_in_preview(test: &TestWindow, key: gdk::Key) -> bool {
 }
 
 /// Puts keyboard focus on the item at `position`, selected alone.
-fn focus_item(test: &TestWindow, position: u32) {
+pub(super) fn focus_item(test: &TestWindow, position: u32) {
     test.window.folder_pane().focus_view();
     test.window.folder_pane().select_and_reveal(position);
     wait_until("the item has keyboard focus", || {
