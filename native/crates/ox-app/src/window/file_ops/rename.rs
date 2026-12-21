@@ -414,19 +414,20 @@ impl BrowserWindow {
         }
     }
 
-    /// Tells the search cache of `renames` and has every pane that shows
-    /// the folder of the pane or tab `tab`, where they were made, list it
-    /// again, now that another one is active.
+    /// Tells the search cache of `renames`, made in the pane or tab `tab`,
+    /// and has every pane that shows its folder or one a renamed item is
+    /// in, as a search result may be, list it again, now that another one
+    /// is active.
     pub(super) fn mark_left_folder(&self, tab: Option<TabId>, renames: &HashMap<String, String>) {
-        let changed = changed_folders([], renames.values().map(String::as_str));
-        self.context().search_cache().folders_written(changed);
-        let folder = {
+        let changed = {
             let session = self.imp().session.borrow();
-            tab.and_then(|id| session.tab(id)).map(|tab| tab.uri().to_owned())
+            let shown = tab.and_then(|id| session.tab(id)).map(|tab| tab.uri());
+            changed_folders(shown, renames.values().map(String::as_str))
         };
-        if let Some(folder) = folder {
-            self.mark_changed(&folder);
+        for folder in &changed {
+            self.mark_changed(folder);
         }
+        self.context().search_cache().folders_written(changed);
     }
 
     /// Like [`Self::finish_rename`], but selects `next` and starts

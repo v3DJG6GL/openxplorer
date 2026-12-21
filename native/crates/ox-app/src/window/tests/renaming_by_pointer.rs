@@ -572,6 +572,43 @@ fn a_tab_left_before_its_rename_is_done_shows_the_new_name() {
     assert_eq!(test.selected_names(), ["plan.txt"]);
 }
 
+/// A tab on the folder a search result is in, shown before the rename of
+/// that result is done, shows the new name too, also without change
+/// notices, and keeps its own selection.
+///
+/// parity: OPS-010, SRCH-042
+#[gtk::test]
+fn the_folder_of_a_renamed_search_result_shows_the_new_name() {
+    let fixture = Fixture::standard();
+    fixture.write("Documents/report.txt");
+    let test = super::search_history::window_with_notes(&fixture);
+    super::support::show_file_name_extensions(&test);
+    test.activate("view", Some("details"));
+    let results = test.active_tab().expect("a tab");
+    test.window
+        .add_tab(&fixture.uri_of("Documents"))
+        .expect("a folder");
+    test.wait_for_listing("the result's folder");
+    select_names(&test, &["report.txt"]);
+    let folder = test.active_tab().expect("a tab");
+    test.window.switch_tab(results);
+    test.search_for("notes");
+    wait_until("the results", || test.names() == super::search_history::RESULTS);
+    select_names(&test, &["notes inside.txt"]);
+    test.activate("rename", None);
+    let field = name_editor(&test);
+    field.set_text("plan.txt");
+    stop_watching(&test);
+
+    // Both before the main loop runs again, and so before the rename ends.
+    field.emit_activate();
+    test.window.switch_tab(folder);
+    wait_until("the new name", || test.names() == ["plan.txt", "report.txt"]);
+    wait_for(Duration::from_millis(300));
+
+    assert_eq!(test.selected_names(), ["report.txt"]);
+}
+
 /// Show in folder for another item before the rename is done ends with
 /// that item selected, in a new tab or in the one renamed in: the end of
 /// the rename used to list the folder again without it.
