@@ -163,6 +163,11 @@ fn row_content(entry: &SidebarEntry, look: RowLook, collapsed: bool) -> gtk::Box
             "Network share",
         ))]);
     }
+    // A pinned folder shows its custom icon, as in Windows' navigation
+    // pane (PROP-016).
+    if let (RowTarget::Location(uri), true) = (&entry.target, entry.pinned) {
+        crate::folder_view::show_custom_icon(&icon, uri);
+    }
     content.append(&icon);
     content.append(&name_and_capacity(entry, look.capacity_bars));
     if entry.pinned {

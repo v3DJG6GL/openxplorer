@@ -19,11 +19,14 @@
 //! files are read or turned off, or its scale changes
 //! ([`super::user_icons`]).
 //!
+//! A folder's custom icon (PROP-016) takes the art's place in the same
+//! way, once [`ArtImage::show_custom_icon`] is given it.
+//!
 //! [`compose`]: super::composition::compose
 
-use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use gtk::{gdk, glib};
 
 use super::art::Art;
 use super::composition::{compose, Badge, Corner, NetworkBar, Picture};
@@ -32,7 +35,8 @@ use super::emblem::{EmblemPieces, Emblems};
 /// The CSS name of the widget, for the skin's rules about icons.
 const CSS_NAME: &str = "art";
 
-/// The CSS class of a picture from a Windows icon file the user chose.
+/// The CSS class of a picture the user chose: from a Windows icon file,
+/// or a folder's custom icon.
 const USER_ICON_CLASS: &str = "user-icon";
 
 /// What an image shows, so showing the same again is free.
@@ -145,9 +149,9 @@ fn decorative_box(class: &str) -> gtk::Box {
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use gtk::glib;
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
+    use gtk::{gdk, glib};
 
     use super::{BadgePieces, DrawnHook, EmblemPieces, NetworkBarPieces, ShownArt};
 
@@ -170,6 +174,8 @@ mod imp {
         pub(super) emblems: OnceCell<EmblemPieces>,
         /// What is shown now, if anything.
         pub(super) shown: Cell<Option<ShownArt>>,
+        /// The folder's custom icon, shown in place of the art.
+        pub(super) custom_icon: RefCell<Option<gdk::Texture>>,
         /// Called after every drawing, for what depends on whether a
         /// Windows icon file's picture shows.
         pub(super) drawn_hooks: RefCell<Vec<DrawnHook>>,
@@ -190,6 +196,7 @@ mod imp {
                 badge: OnceCell::new(),
                 emblems: OnceCell::new(),
                 shown: Cell::new(None),
+                custom_icon: RefCell::new(None),
                 drawn_hooks: RefCell::new(Vec::new()),
             }
         }
@@ -310,10 +317,21 @@ impl ArtImage {
         }
     }
 
-    /// Draws `art` at `size`: the user's picture for it from a Windows
-    /// icon file, alone, else the app's own pieces.
+    /// Shows the folder's custom icon `texture` in place of the art, or
+    /// the art again for `None` (PROP-016).
+    pub(crate) fn show_custom_icon(&self, texture: Option<gdk::Texture>) {
+        self.imp().custom_icon.replace(texture);
+        self.redraw();
+    }
+
+    /// Draws `art` at `size`: the folder's custom icon, else the user's
+    /// picture for it from a Windows icon file, alone, else the app's own
+    /// pieces.
     fn draw(&self, art: Art, size: i32) {
-        if let Some(texture) = super::user_icons::texture_for(art, size, self.scale_factor()) {
+        let custom_icon = self.imp().custom_icon.borrow().clone();
+        if let Some(texture) =
+            custom_icon.or_else(|| super::user_icons::texture_for(art, size, self.scale_factor()))
+        {
             let image = &self.imp().picture;
             image.set_paintable(Some(&texture));
             image.set_pixel_size(size);
@@ -342,7 +360,8 @@ impl ArtImage {
             .push(DrawnHook(Box::new(hook)));
     }
 
-    /// Whether the image shows a picture from a Windows icon file.
+    /// Whether the image shows a picture the user chose: from a Windows
+    /// icon file, or a folder's custom icon.
     pub(crate) fn shows_user_icon(&self) -> bool {
         self.imp().picture.has_css_class(USER_ICON_CLASS)
     }

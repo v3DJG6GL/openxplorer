@@ -42,4 +42,7 @@ pub(crate) mod sorting;
 pub(crate) mod tree;
 pub(crate) mod watch;
 
-pub(crate) use cells::{directory_icon, icon_texture, FolderPicture, CUSTOM_ICON, FOLDER_PICTURE};
+pub(crate) use cells::{
+    custom_icon_uri, directory_icon, icon_texture, show_custom_icon, FolderPicture, CUSTOM_ICON,
+    FOLDER_PICTURE,
+};

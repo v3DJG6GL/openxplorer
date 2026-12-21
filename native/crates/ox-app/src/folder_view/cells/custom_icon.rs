@@ -25,7 +25,7 @@ use super::folder_picture::{FOLDER_PICTURE, SMALLEST_PICTURE_ICON};
 use super::type_badge::Badged;
 use super::FileCell;
 use crate::folder_view::item::FileItem;
-use crate::icons::Art;
+use crate::icons::{Art, ArtImage};
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::folder_preview::{
     contents_need_checking, folder_art, kept_folder_art, FolderArt, FolderRequest, KnownArt,
@@ -73,6 +73,48 @@ pub(crate) async fn icon_texture(icon_uri: String) -> Option<gdk::Texture> {
         decoded.insert(icon_uri, texture.clone());
     });
     Some(texture)
+}
+
+/// The location of the custom icon of the local folder at `uri`: the one
+/// its own store names (`metadata::custom-icon`, read at low priority),
+/// else, with "Keep custom folder icons in the folder" on, the one its
+/// `.directory` names, as the file list draws it. `None` for a folder
+/// elsewhere, which is never read for it, as the file list does not.
+pub(crate) async fn custom_icon_uri(uri: &str) -> Option<String> {
+    if !uri.starts_with("file:") {
+        return None;
+    }
+    let own = gio::File::for_uri(uri)
+        .query_info_future(CUSTOM_ICON, gio::FileQueryInfoFlags::NONE, glib::Priority::LOW)
+        .await
+        .ok()
+        .and_then(|info| info.attribute_string(CUSTOM_ICON))
+        .filter(|picture| !picture.is_empty())
+        .map(|picture| picture.to_string());
+    match own {
+        Some(picture) => Some(picture),
+        None => super::directory_icon::icon_uri(uri).await,
+    }
+}
+
+/// Shows the custom icon of the local folder at `uri` on `art` in place
+/// of its art, as Windows draws a pinned folder's custom icon in the
+/// navigation pane and on Home, or its art again once it has none: read
+/// and decoded off the main thread, and dropped if `art` is gone by then.
+pub(crate) fn show_custom_icon(art: &ArtImage, uri: &str) {
+    if !uri.starts_with("file:") {
+        return;
+    }
+    let (art, uri) = (art.downgrade(), uri.to_owned());
+    glib::spawn_future_local(async move {
+        let texture = match custom_icon_uri(&uri).await {
+            Some(icon) => icon_texture(icon).await,
+            None => None,
+        };
+        if let Some(art) = art.upgrade() {
+            art.show_custom_icon(texture);
+        }
+    });
 }
 
 impl FileCell {

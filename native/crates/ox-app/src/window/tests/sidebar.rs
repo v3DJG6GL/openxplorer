@@ -274,6 +274,86 @@ fn pins_show_the_pin_mark_and_open_in_a_background_tab_on_a_middle_click() {
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
 }
 
+/// The colour of the top left pixel of the picture `art` shows in place
+/// of its art, if it shows one.
+fn custom_icon_colour(art: &ArtImage) -> Option<[u8; 4]> {
+    if !art.shows_user_icon() {
+        return None;
+    }
+    let texture = art.picture().paintable()?.downcast::<gdk::Texture>().ok()?;
+    let mut downloader = gdk::TextureDownloader::new(&texture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, _) = downloader.download_bytes();
+    bytes.get(..4)?.try_into().ok()
+}
+
+/// Stores `icon` as the custom icon of the folder at `folder`, or none,
+/// and announces it as OK on the Customize tab does.
+fn give_custom_icon(test: &TestWindow, folder: &str, icon: Option<String>) {
+    let done = std::rc::Rc::new(std::cell::Cell::new(false));
+    let finished = std::rc::Rc::clone(&done);
+    let target = folder.to_owned();
+    glib::spawn_future_local(async move {
+        crate::properties::set_custom_icon(&target, icon)
+            .await
+            .expect("the metadata is stored");
+        finished.set(true);
+    });
+    wait_until("the icon to be stored", || done.get());
+    test.window.announce_item_icon(folder);
+}
+
+/// A pinned folder with a custom icon shows it on its Quick access pin
+/// and its Home tile, as Windows 11 draws a folder's own icon there; a
+/// new icon chosen in its Properties replaces it on both, and Restore
+/// Default brings back the plain folder.
+///
+/// parity: PROP-016, SIDE-005, HOME-013
+#[gtk::test]
+fn a_pin_and_its_home_tile_show_the_folders_custom_icon() {
+    const RED: [u8; 4] = [0xff, 0, 0, 0xff];
+    const BLUE: [u8; 4] = [0, 0, 0xff, 0xff];
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Album")).expect("a folder");
+    for (name, colour) in [("Star.png", RED), ("Moon.png", BLUE)] {
+        let pixels = glib::Bytes::from_owned(colour.repeat(4));
+        gdk::MemoryTexture::new(2, 2, gdk::MemoryFormat::R8g8b8a8, &pixels, 8)
+            .save_to_png(fixture.path(name))
+            .expect("an icon picture");
+    }
+    let album = fixture.uri_of("Album");
+    let test = TestWindow::open(&fixture.uri());
+    give_custom_icon(&test, &album, Some(fixture.uri_of("Star.png")));
+    super::home_page::open_quick_access_on_home(&test, true);
+    test.activate("pin-location", Some(&album));
+    wait_for_row(&test, "Album");
+    test.activate("home", None);
+    let pin = || {
+        descendants::<ArtImage>(&row_named(&test, "Album"))
+            .into_iter()
+            .next()
+            .expect("the pin's art")
+    };
+    let tile = || {
+        let page = test.window.folder_pane().landing();
+        descendants::<ArtImage>(&crate::window::home_page::tile_named(page, "Album"))
+            .into_iter()
+            .next()
+            .expect("the tile's art")
+    };
+    let shown = |colour: Option<[u8; 4]>| {
+        custom_icon_colour(&pin()) == colour && custom_icon_colour(&tile()) == colour
+    };
+    wait_until("the custom icon on the pin and the tile", || shown(Some(RED)));
+
+    give_custom_icon(&test, &album, Some(fixture.uri_of("Moon.png")));
+    wait_until("the new icon on the pin and the tile", || shown(Some(BLUE)));
+
+    give_custom_icon(&test, &album, None);
+    wait_until("the plain folder again", || shown(None));
+    assert_eq!(pin().art(), Some(Art::Folder));
+}
+
 /// Ctrl+clicks `list` at `point` as far as its Ctrl+click gesture goes.
 fn ctrl_click_at(list: &gtk::ListBox, point: (f64, f64)) {
     let controllers = list.observe_controllers();

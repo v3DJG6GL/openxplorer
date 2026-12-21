@@ -25,7 +25,6 @@ use ox_core::entry::{thumbnail_path, THUMBNAIL_ATTRIBUTES};
 
 use super::content::MediaPreview;
 use super::DetailsPane;
-use crate::folder_view::cells::CUSTOM_ICON;
 use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
 
@@ -203,8 +202,11 @@ impl DetailsPane {
         crate::window::widget_tree::toggle_class(&*imp.preview_area, "has-picture", is_picture);
     }
 
-    /// Reads the picture of the folder at `uri` ([`folder_picture`]) and
-    /// shows it, or else the picture `chosen` for folders in File icons
+    /// Reads the custom icon of the folder at `uri`
+    /// ([`crate::folder_view::custom_icon_uri`]), as Windows' Details pane
+    /// shows a customized folder, which OK or Apply on the Customize tab
+    /// has every window read again ([`DetailsPane::reread_picture_of`]),
+    /// and shows it, or else the picture `chosen` for folders in File icons
     /// (LOOK-029), if the selection is still `generation`'s; the folder
     /// keeps its art without either.
     fn load_folder_picture(
@@ -216,7 +218,7 @@ impl DetailsPane {
     ) {
         let pane = self.downgrade();
         glib::spawn_future_local(async move {
-            let picture = folder_picture(&uri).await;
+            let picture = crate::folder_view::custom_icon_uri(&uri).await;
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -487,35 +489,6 @@ impl DetailsPane {
             rows.push((name, value));
         }
         self.redraw_properties();
-    }
-}
-
-/// The picture the pane shows for the local folder at `uri` in place of
-/// its art, as Windows' Details pane shows a customized folder: its
-/// custom icon (PROP-016, `metadata::custom-icon`, which the file list
-/// draws too), read at low priority.
-///
-/// Shared hook (PROP-037): the Customize tab's folder picture, read by
-/// `folder_view::cells::folder_picture_of` on the customize-tab branch,
-/// comes first once both branches are merged:
-/// `if let Some(picture) = folder_picture_of(uri).await { return Some(picture); }`.
-/// Both are announced the same way: OK or Apply on the Customize tab
-/// calls `BrowserWindow::refresh_item_icon` in every window, which has
-/// the pane read its picture again ([`DetailsPane::reread_picture_of`]).
-///
-/// After it, with "Keep custom folder icons in the folder" on, the icon
-/// the folder's `.directory` names, as the file list draws it.
-async fn folder_picture(uri: &str) -> Option<String> {
-    let own = gio::File::for_uri(uri)
-        .query_info_future(CUSTOM_ICON, gio::FileQueryInfoFlags::NONE, glib::Priority::LOW)
-        .await
-        .ok()
-        .and_then(|info| info.attribute_string(CUSTOM_ICON))
-        .filter(|picture| !picture.is_empty())
-        .map(|picture| picture.to_string());
-    match own {
-        Some(picture) => Some(picture),
-        None => crate::folder_view::directory_icon::icon_uri(uri).await,
     }
 }
 
