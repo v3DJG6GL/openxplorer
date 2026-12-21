@@ -25,6 +25,11 @@
 //!   pointer: they grow only leftward and never shrink; left alone they
 //!   settle, centred, at their own width. They glide there over 220 ms
 //!   ([`super::layer::Glide`]), at once with reduced motion.
+//! * Pinned while the controls are not, the filmstrip takes their place
+//!   at the bottom while they are hidden, and glides back above them as
+//!   they show (owner, 2026-12-21). It never moves from under the
+//!   pointer: on it at the bottom, the controls do not show, only from the
+//!   edge below it or from beside it; on it above them, they stay.
 //! * While a video plays, the pointer hides after 3 s at rest.
 //!
 //! Pages, text and code keep room under the controls and the pinned
@@ -140,8 +145,13 @@ pub(super) struct Chrome {
     /// Where the controls go, and where they are drawn now.
     controls_place: Cell<Option<(i32, i32, i32, i32)>>,
     controls_glide: Glide,
-    /// Where the filmstrip's pill is.
+    /// The controls show.
+    controls_shown: Cell<bool>,
+    /// Where the filmstrip's pill goes, whether that is the hidden
+    /// controls' place, and where it is drawn now.
     strip_place: Cell<Option<(i32, i32, i32, i32)>>,
+    strip_low: Cell<bool>,
+    strip_glide: Glide,
 }
 
 /// A pin: a small round button, its pin filled in the accent while on.
@@ -202,7 +212,10 @@ impl Chrome {
             last_step: Cell::new(None),
             controls_place: Cell::new(None),
             controls_glide: Glide::default(),
+            controls_shown: Cell::new(false),
             strip_place: Cell::new(None),
+            strip_low: Cell::new(false),
+            strip_glide: Glide::default(),
         }
     }
 
@@ -220,6 +233,37 @@ impl Chrome {
         self.controls_glide.forget();
         self.controls_place.set(None);
         self.strip_place.set(None);
+        self.strip_low.set(false);
+        self.strip_glide.forget();
+    }
+
+    /// Whether the pointer on the pinned filmstrip keeps the controls
+    /// under it.
+    fn strip_holds_controls(&self) -> bool {
+        self.strip_pin.is_active() && self.strip.inside.get() && self.controls_shown.get()
+    }
+
+    /// Whether the filmstrip belongs at the hidden controls' place. Under
+    /// the pointer it stays where it is; unpinned there, it stays until it
+    /// fades.
+    fn strip_goes_low(&self, controls: bool, filmstrip: bool) -> bool {
+        let low = self.strip_low.get();
+        !controls
+            && if self.strip.inside.get() {
+                low
+            } else {
+                self.strip_pin.is_active() || (low && filmstrip)
+            }
+    }
+
+    /// Whether `point` is on the filmstrip at the controls' place, or
+    /// above it, on the way there: that shows no controls.
+    fn over_low_strip(&self, point: (f64, f64)) -> bool {
+        self.strip_low.get()
+            && self.strip_place.get().is_some_and(|(x, y, width, height)| {
+                (f64::from(x)..f64::from(x + width + PIN_OUT)).contains(&point.0)
+                    && point.1 < f64::from(y + height)
+            })
     }
 
     /// The pins: the controls', the title bar's and the filmstrip's.
@@ -338,6 +382,7 @@ impl BrowserWindow {
             || chrome.in_bottom.get()
             || keyboard_in(self, bar)
             || keyboard_in(self, &chrome.controls_pin)
+            || (strip.is_visible() && chrome.strip_holds_controls())
             || preview.controls.has_open_popup()
             || chrome.controls_wait.borrow().is_some();
         let title = chrome.title_pin.is_active()
@@ -349,6 +394,10 @@ impl BrowserWindow {
             || chrome.strip.wants()
             || keyboard_in(self, strip)
             || keyboard_in(self, &chrome.strip_pin);
+        chrome.controls_shown.set(controls);
+        chrome
+            .strip_low
+            .set(strip.is_visible() && chrome.strip_goes_low(controls, filmstrip));
         show_bar(bar, controls);
         show_bar(&chrome.controls_pin, controls);
         show_bar(&preview.header, title);
@@ -456,7 +505,7 @@ impl BrowserWindow {
                 (x..x + width).contains(&point.0) && (y..y + height).contains(&point.1)
             });
         self.pointer_in_quick_bands(
-            point.1 >= controls_top - ABOVE_CONTROLS,
+            point.1 >= controls_top - ABOVE_CONTROLS && !chrome.over_low_strip(point),
             point.1 < TOP_BAND,
             in_strip,
         );
@@ -473,7 +522,8 @@ impl BrowserWindow {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        if preview.chrome.in_bottom.replace(bottom) && !bottom {
+        let left_controls = preview.chrome.in_bottom.replace(bottom) && !bottom;
+        if left_controls || (preview.chrome.strip_holds_controls() && !strip) {
             self.wait_to_hide_quick_controls();
         }
         self.pointer_in_resting_band(|chrome| &chrome.top, top);
@@ -640,7 +690,8 @@ impl BrowserWindow {
             return Some(self.place_quick_filmstrip(stage));
         }
         if child == chrome.strip_pin.upcast_ref::<gtk::Widget>() {
-            let (x, y, width, _) = chrome.strip_place.get()?;
+            let (x, _, width, _) = chrome.strip_place.get()?;
+            let y = layer::whole(chrome.strip_glide.drawn()?).y();
             return Some(gtk::Allocation::new(
                 x + width - PIN + PIN_OUT,
                 y - PIN_OUT,
@@ -698,7 +749,8 @@ impl BrowserWindow {
 
     /// The filmstrip's pill: centred, as wide as its tiles but at most
     /// [`MOST_WIDTH`](super::filmstrip::MOST_WIDTH) and the window less
-    /// its edges, 8 px above where the controls go.
+    /// its edges, 8 px above where the controls go, or in their place
+    /// while they are hidden and it is pinned.
     fn place_quick_filmstrip(&self, stage: &gtk::Overlay) -> gtk::Allocation {
         let preview = self.quick_preview().expect("the card is placing its filmstrip");
         let chrome = &preview.chrome;
@@ -711,14 +763,18 @@ impl BrowserWindow {
             .controls_place
             .get()
             .map_or(stage.height() - CONTROLS_HEIGHT - EDGE, |(_, top, _, _)| top);
-        let place = (
-            (stage.width() - width) / 2,
-            controls_top - ABOVE_STRIP - height,
-            width,
-            height,
-        );
-        chrome.strip_place.set(Some(place));
-        gtk::Allocation::new(place.0, place.1, place.2, place.3)
+        let top = if chrome.strip_low.get() {
+            stage.height() - EDGE - height
+        } else {
+            controls_top - ABOVE_STRIP - height
+        };
+        let x = (stage.width() - width) / 2;
+        chrome.strip_place.set(Some((x, top, width, height)));
+        // Up and down alone: its width follows its tiles at once.
+        let target = (0.0, f64::from(top), 0.0, 0.0);
+        let instant = layer::reduces_motion(stage);
+        let drawn = layer::whole(chrome.strip_glide.place(stage, target, GLIDE, instant));
+        gtk::Allocation::new(x, drawn.y(), width, height)
     }
 
     /// Keeps room under the floating bars ([`QuickPreview::keep_room_under_bars`]).

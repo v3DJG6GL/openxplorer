@@ -550,14 +550,15 @@ fn assert_pill(test: &TestWindow, wanted: i32, context: &str) {
         "{context}: drawn as wide, in its border"
     );
     assert_eq!(x, (layer.width() - width) / 2, "{context}: centred");
-    let pin = strip.pin.compute_bounds(&layer).expect("the pin");
-    #[expect(clippy::cast_precision_loss, reason = "a place on the screen")]
-    let corner = ((x + width - 16) as f32, (y - 4) as f32);
-    assert_eq!((pin.x(), pin.y()), corner, "{context}: the pin on its corner");
+    let corner = (f64::from(x + width - 16), f64::from(y - 4));
+    wait_until(&format!("{context}: the pin on its corner"), || {
+        let pin = strip.pin.compute_bounds(&layer).expect("the pin");
+        (f64::from(pin.x()), f64::from(pin.y())) == corner
+    });
     let inside = |tile: &gtk::Overlay| {
         tile.is_mapped()
             && tile.compute_bounds(&strip.root).is_some_and(|bounds| {
-                bounds.x() >= 0.0 && bounds.x() + bounds.width() <= strip.root.width() as f32
+                bounds.x() >= 0.0 && f64::from(bounds.x() + bounds.width()) <= f64::from(strip.root.width())
             })
     };
     let whole: Vec<u32> = strip
@@ -920,4 +921,152 @@ fn fill_window_opens_with_its_bars_shown() {
     assert!(test.window.open_quick_preview(1));
     wait_for(Duration::from_millis(4000));
     assert_eq!(shown(), [false, false, true], "the pointer is on the filmstrip");
+}
+
+/// Pinned while the controls are not, Fill window's pill sits at the hidden
+/// controls' place, 12 px from the bottom, and glides above them as they
+/// show and back as they hide, its pin with it; it never moves from under
+/// the real pointer (#66).
+///
+/// parity: PROP-012
+#[gtk::test]
+#[expect(clippy::too_many_lines, reason = "one walk through the pointer's ways")]
+fn a_pinned_pill_takes_the_hidden_controls_place() {
+    let fixture = Fixture::empty();
+    let test = filled_window(&fixture, 40, 20);
+    let mut pointer = Pointer::connect();
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    let (_, controls_pin, _) = test.window.quick_preview_chrome().expect("the chrome");
+    let bar = test
+        .window
+        .with_quick_preview_controls(|controls| controls.widget().clone())
+        .expect("the bar");
+    let bounds = |widget: &gtk::Widget| widget.compute_bounds(&layer).expect("placed");
+    let top = || bounds(strip.root.upcast_ref()).y();
+    let from_bottom = || {
+        let pill = bounds(strip.root.upcast_ref());
+        f64::from(layer.height()) - f64::from(pill.y() + pill.height())
+    };
+    let bar_shows = || !bar.has_css_class("idle");
+    let is_low = || (from_bottom() - 12.0).abs() < 0.5;
+    let is_high = || {
+        let pill = bounds(strip.root.upcast_ref());
+        (bounds(bar.upcast_ref()).y() - pill.y() - pill.height() - 8.0).abs() < 0.5
+    };
+    let goes = |what: &str, low: bool| {
+        wait_until(what, || {
+            bar_shows() != low && if low { is_low() } else { is_high() }
+        });
+        assert!(
+            (bounds(strip.pin.upcast_ref()).y() - top() + 4.0).abs() < 0.5,
+            "{what}: its pin"
+        );
+        assert!(!strip.root.has_css_class("idle"), "{what}: it shows");
+    };
+    let stays = |what: &str, millis: u64, low: bool| {
+        wait_for(Duration::from_millis(millis));
+        assert!(
+            bar_shows() != low && if low { is_low() } else { is_high() },
+            "{what}"
+        );
+    };
+
+    // It starts above the controls and glides down as they fade.
+    let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+    pointer.move_to(middle.0, middle.1);
+    strip.pin.set_active(true);
+    wait_for_frames(&test.window, 3);
+    goes("first above the controls", false);
+    let high = top();
+    let between = std::cell::Cell::new(false);
+    wait_until("down", || {
+        between.set(between.get() || (top() > high + 1.0 && from_bottom() > 13.0));
+        is_low()
+    });
+    assert!(between.get(), "it glides");
+    goes("at the controls' place", true);
+
+    // On it, come from above, no controls show; a tile's click and the
+    // arrows step without moving it.
+    let on_pill = on_screen(&mut pointer, &strip.root, (0.45, 0.5));
+    pointer.glide((on_pill.0, on_pill.1 - 200), on_pill, 20);
+    stays("the pointer on it", 600, true);
+    let before = shown(&test);
+    pointer.tap(Button::Primary);
+    wait_until("the tile's file", || shown(&test) != before);
+    stays("clicked", 500, true);
+    for (at, key) in [(on_pill, gdk::Key::Right), (middle, gdk::Key::Left)] {
+        pointer.move_to(at.0, at.1);
+        let before = shown(&test);
+        pointer.tap_key(key);
+        wait_until("a step", || shown(&test) != before);
+        stays("stepped", 400, true);
+    }
+
+    // The edge below it brings the controls; on the pill above them they
+    // stay, and fade 3 seconds after the pointer leaves both.
+    pointer.move_to(on_pill.0, on_pill.1);
+    let edge = on_screen(&mut pointer, &layer, (0.45, 0.995));
+    pointer.glide(on_pill, edge, 6);
+    goes("up from the bottom edge", false);
+    let on_high = on_screen(&mut pointer, &strip.root, (0.45, 0.5));
+    pointer.glide(edge, on_high, 12);
+    stays("the pointer on it above the controls", 3600, false);
+    pointer.move_to(middle.0, middle.1);
+    stays("just after it left", 2000, false);
+    goes("down again", true);
+    // Beside it too.
+    let side = on_screen(&mut pointer, &layer, (0.03, 0.97));
+    pointer.move_to(side.0, side.1);
+    goes("up from beside it", false);
+    pointer.move_to(middle.0, middle.1);
+    goes("down after that", true);
+    // And the keyboard in them.
+    let in_bar = || GtkWindowExt::focus(&test.window).is_some_and(|focus| focus.is_ancestor(&bar));
+    for _ in 0..30 {
+        if in_bar() {
+            break;
+        }
+        pointer.tap_key(gdk::Key::Tab);
+        wait_for(Duration::from_millis(30));
+    }
+    assert!(in_bar(), "Tab reaches the controls");
+    goes("up for the keyboard", false);
+    test.window.quick_preview_body().expect("the body").grab_focus();
+    goes("down without it", true);
+
+    // The window's size.
+    resize(&test, 1000);
+    goes("in a narrower window", true);
+    let pill = bounds(strip.root.upcast_ref());
+    let off = pill.x() + pill.width() / 2.0 - bounds(layer.upcast_ref()).width() / 2.0;
+    assert!(off.abs() <= 1.0, "in the middle: {off}");
+
+    // Each pin.
+    controls_pin.set_active(true);
+    goes("up over pinned controls", false);
+    controls_pin.set_active(false);
+    goes("down as they are let go", true);
+    let pin = on_screen(&mut pointer, &strip.pin, (0.5, 0.5));
+    pointer.move_to(pin.0, pin.1);
+    wait_for(Duration::from_millis(400));
+    pointer.tap(Button::Primary);
+    wait_until("unpinned", || !strip.pin.is_active());
+    stays("let go under the pointer", 600, true);
+    let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+    pointer.move_to(middle.0, middle.1);
+    wait_until("it fades", || strip.root.has_css_class("idle") && is_high());
+    let on_pill = on_screen(&mut pointer, &strip.root, (0.45, 0.2));
+    pointer.move_to(on_pill.0, on_pill.1);
+    wait_until("its hover place, above", || !strip.root.has_css_class("idle"));
+    assert!(is_high());
+    let pin = on_screen(&mut pointer, &strip.pin, (0.5, 0.5));
+    pointer.glide(on_pill, pin, 10);
+    pointer.tap(Button::Primary);
+    wait_until("pinned", || strip.pin.is_active());
+    wait_for(Duration::from_millis(500));
+    assert!(is_high(), "not from under the pointer");
+    pointer.move_to(middle.0, middle.1);
+    goes("down once the pointer left", true);
 }

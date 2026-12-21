@@ -108,6 +108,11 @@ impl Glide {
         rect
     }
 
+    /// Where the widget is drawn now.
+    pub(super) fn drawn(&self) -> Option<Rect> {
+        self.drawn.get()
+    }
+
     /// Whether it is still on its way.
     pub(super) fn is_moving(&self) -> bool {
         self.tick.borrow().is_some()
