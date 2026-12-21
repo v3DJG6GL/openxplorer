@@ -145,6 +145,52 @@ fn wait_for_pages(pane: &DetailsPane, pages: usize) {
     wait_for(Duration::from_millis(500));
 }
 
+/// A click on a page's word in Quick preview leaves the keyboard with the
+/// content, which draws its border only once Tab reaches it (owner,
+/// 2026-12-21): ↓ after the click scrolls the pages and draws none, in
+/// the card and in Fill window, and Ctrl+C still copies the word.
+///
+/// parity: VIEW-079, PROP-012
+#[gtk::test]
+fn a_click_on_a_word_draws_no_border_round_the_pages() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    pdfs::write_text(&fixture.path("Harbour.pdf"), 0, &harbour());
+    let mut pointer = Pointer::connect();
+    let (test, pane) = open_quick(&fixture, "Harbour.pdf", 2);
+    let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    for fills in [false, true] {
+        fill.set_active(fills);
+        wait_for(Duration::from_millis(600));
+        read_page(&mut pointer, &pane, 0);
+        let word = word_on_screen(&mut pointer, &pane, 0, "Harbour");
+        pointer.move_to(word.0, word.1);
+        // A double-click selects the word.
+        pointer.double_tap(Button::Primary);
+        wait_for(Duration::from_millis(150));
+        let scrolling = pane
+            .pages_widgets()
+            .0
+            .downcast::<gtk::ScrolledWindow>()
+            .expect("the pages' scroller")
+            .vadjustment();
+        let before = scrolling.value();
+        pointer.tap_key(gdk::Key::Down);
+        wait_until("↓ scrolls the pages", || scrolling.value() > before);
+        wait_for_frames(&test.window, 3);
+        let ringed: Vec<gtk::Widget> = descendants::<gtk::Widget>(&layer)
+            .into_iter()
+            .filter(|widget| widget.has_css_class("keyboard-on-itself"))
+            .collect();
+        assert!(ringed.is_empty(), "a border round {ringed:?}: {fills}");
+        assert!(!test.window.quick_preview_ring(), "{fills}");
+        assert_eq!(copied(&test, &mut pointer), "Harbour", "{fills}");
+    }
+}
+
 /// In Quick preview a drag selects words in reading order, also across
 /// two pages; Ctrl+C copies them; a double-click selects a word, a
 /// triple-click its line, Shift+click extends; a click beside the text

@@ -1087,6 +1087,13 @@ impl BrowserWindow {
         preview.layer.add_controller(keys);
         self.leave_clicked_volume_to_card(&preview.controls.volume_slider());
         preview.connect_details_values();
+        // A click on a document's text leaves the keyboard with the
+        // content, as opening does: its border shows only after Tab.
+        preview.pane.set_text_keyboard(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || window.focus_quick_content()
+        ));
         self.connect_quick_chrome(preview);
         self.connect_quick_smoke(preview);
         preview.close.connect_clicked(glib::clone!(

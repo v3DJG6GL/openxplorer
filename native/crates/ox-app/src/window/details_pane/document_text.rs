@@ -353,8 +353,11 @@ impl DocumentPages {
         // Not a pan of the zoomed pages.
         click.set_state(gtk::EventSequenceState::Claimed);
         imp.drag.set(Some(Drag::Select));
-        if let Some(scroller) = self.ancestor(gtk::ScrolledWindow::static_type()) {
-            scroller.grab_focus();
+        if let Some(pane) = self
+            .ancestor(DetailsPane::static_type())
+            .and_downcast::<DetailsPane>()
+        {
+            pane.take_text_keyboard();
         }
     }
 
@@ -850,7 +853,37 @@ fn graphene_point((x, y): (f64, f64)) -> graphene::Point {
     graphene::Point::new(x as f32, y as f32)
 }
 
+/// What puts the keyboard where a click on the document's text should
+/// ([`DetailsPane::set_text_keyboard`]).
+pub(super) struct TextKeyboard(Box<dyn Fn()>);
+
+impl std::fmt::Debug for TextKeyboard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("TextKeyboard")
+    }
+}
+
 impl DetailsPane {
+    /// Has a click on the document's text call `take` to put the keyboard
+    /// somewhere: Quick preview's content, which draws its border only
+    /// after Tab (owner, 2026-12-21). Without it the pages' scroller takes
+    /// the keyboard, so that the keys scroll it.
+    pub(in crate::window) fn set_text_keyboard(&self, take: impl Fn() + 'static) {
+        self.imp()
+            .text_keyboard
+            .replace(Some(TextKeyboard(Box::new(take))));
+    }
+
+    /// Puts the keyboard where a click on the document's text should.
+    fn take_text_keyboard(&self) {
+        match self.imp().text_keyboard.borrow().as_ref() {
+            Some(take) => (take.0)(),
+            None => {
+                self.contents().pdf_scroller.grab_focus();
+            }
+        }
+    }
+
     /// The keys and the menu of the document's text.
     pub(super) fn install_document_text(&self) {
         let contents = self.contents();

@@ -409,6 +409,8 @@ mod imp {
         pub(super) rows_only: Cell<bool>,
         /// How that strip shows the file's folder.
         pub(super) folder_line: RefCell<super::FolderLine>,
+        /// Where a click on the document's text puts the keyboard.
+        pub(super) text_keyboard: RefCell<Option<super::document_text::TextKeyboard>>,
     }
 
     #[glib::object_subclass]
