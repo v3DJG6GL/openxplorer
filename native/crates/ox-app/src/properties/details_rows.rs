@@ -32,13 +32,20 @@ impl DetailValue {
     pub(super) fn text(&self) -> String {
         match self {
             DetailValue::Text(text) => text.clone(),
-            DetailValue::Stars(0) => ox_core::i18n::gettext("Unrated"),
-            DetailValue::Stars(stars) => ox_core::i18n::format_message(
-                &ox_core::i18n::ngettext("{count} star", "{count} stars", u64::from(*stars)),
-                &[("count", &stars.to_string())],
-            ),
+            DetailValue::Stars(stars) => stars_text(*stars),
         }
     }
+}
+
+/// A rating of `stars` out of five as text: "4 stars", or "Unrated".
+pub(crate) fn stars_text(stars: u8) -> String {
+    if stars == 0 {
+        return ox_core::i18n::gettext("Unrated");
+    }
+    ox_core::i18n::format_message(
+        &ox_core::i18n::ngettext("{count} star", "{count} stars", u64::from(stars)),
+        &[("count", &stars.to_string())],
+    )
 }
 
 /// One row: the property's name and its value.

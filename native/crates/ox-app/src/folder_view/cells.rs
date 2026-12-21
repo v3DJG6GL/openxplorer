@@ -150,16 +150,32 @@ fn dim_cell_label_with(text: &str) -> gtk::Label {
 }
 
 /// The most of a picture's first bytes read for its header in Content's
-/// "Dimensions:", as the picture guard holds back at most.
+/// "Dimensions:" and its tooltip, as the picture guard holds back at most.
 const PICTURE_HEADER_BYTES: u64 = 256 * 1024;
 
 /// How many pictures' dimensions Content keeps known, so a row bound
 /// again as the view scrolls shows them at once.
 const MOST_DIMENSIONS_KEPT: usize = 4096;
 
-/// The dimensions found for each picture, by its URI and time: none for
-/// one whose header said nothing.
-type KnownDimensions = std::collections::HashMap<(String, Option<i64>), Option<(i32, i32)>>;
+/// What a picture's header says, as Content and the picture's tooltip
+/// show it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct PictureHeader {
+    /// Its width and height.
+    pub(crate) dimensions: (i32, i32),
+    /// When its EXIF says it was taken, as seconds since the Unix epoch.
+    pub(crate) taken: Option<u64>,
+    /// Its tags (Windows' `XPKeywords`).
+    pub(crate) tags: Option<String>,
+    /// Its rating, one to five stars; none when unrated.
+    pub(crate) rating: Option<u8>,
+    /// Its title (Windows' `XPTitle`, else its EXIF image description).
+    pub(crate) title: Option<String>,
+}
+
+/// The header found for each picture, by its URI and time: none for one
+/// that could not be read, or whose header gives no dimensions.
+type KnownDimensions = std::collections::HashMap<(String, Option<i64>), Option<PictureHeader>>;
 
 /// A cell waiting for a picture's dimensions: the cell, the item it
 /// showed when it asked, and whether its tooltip asked rather than
@@ -201,22 +217,21 @@ thread_local! {
         std::rc::Rc::new(crate::thumbnails::Slots::new(DIMENSIONS_READ_AT_ONCE));
 }
 
-/// The width and height of the picture at `uri`, read from its header, for
-/// a plain file on this computer's own disks; `None` elsewhere, where
-/// reading could wait on a network (a share mounted by the kernel or
-/// through `GVfs`), or when the header says nothing. Blocks: run it off
-/// the main thread.
+/// What the header of the picture at `uri`, of `content_type`, says
+/// ([`picture_header_in`]), for a plain file on this computer's own
+/// disks; `None` elsewhere, where reading could wait on a network (a share
+/// mounted by the kernel or through `GVfs`). Blocks: run it off the main
+/// thread.
 ///
-/// The header is read by [`crate::picture_guard::declared_dimensions`],
-/// which decodes nothing, from the file opened once, without waiting on a
+/// The header is read from the file opened once, without waiting on a
 /// pipe or a device, and checked to be a plain file through that very
-/// handle. A format it does not read (TIFF, HEIF and the like, or a vector
-/// picture) shows no dimensions: no decoder is started for them, as one
-/// started in this process, where no child decoder can run, could stop or
-/// end the app. `gdk_pixbuf_get_file_info`, which Content asked on the main
+/// handle. A format whose size no reader here finds in its header (HEIF
+/// and the like, whose EXIF size is not taken, or a vector picture) shows
+/// no dimensions: no decoder is started for it, as one started in this
+/// process, where no child decoder can run, could stop or end the app. `gdk_pixbuf_get_file_info`, which Content asked on the main
 /// thread, decodes a whole picture through glycin to find its size, and
 /// aborts the process on a huge one.
-fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
+fn picture_header(uri: &str, content_type: Option<&str>) -> Option<PictureHeader> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
 
@@ -232,16 +247,47 @@ fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
         .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))?;
     let mut start = Vec::new();
     file.take(PICTURE_HEADER_BYTES).read_to_end(&mut start).ok()?;
-    let (width, height) = crate::picture_guard::declared_dimensions(&start)?;
-    Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?))
+    picture_header_in(&start, content_type)
 }
 
-/// Reads the dimensions of the picture `key` names, once, a few pictures at
-/// a time, and shows them in each cell that asked while it still shows the
-/// item it asked for. A read is dropped when none of those cells shows that
-/// item any more, as when the view scrolled on, before it waits for a
-/// slot and again once it has one.
-fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
+/// What `head`, the start of a picture of `content_type`, says, decoding
+/// nothing: its size as [`crate::picture_guard::declared_dimensions`]
+/// reads it (PNG, JPEG, GIF, WebP, BMP), else an icon's first image
+/// ([`crate::picture_guard::icon_dimensions`]), else for a TIFF its own
+/// `ImageWidth` and `ImageLength`; and its date taken, tags, rating and
+/// title, as the Details tab reads them
+/// ([`crate::media_details::picture_details`], whose EXIF also gives the
+/// TIFF's size). A raw photo built on TIFF (DNG, NEF) is not taken for a
+/// TIFF: its tags there are a small preview's. `None` when no size is
+/// found.
+pub(crate) fn picture_header_in(head: &[u8], content_type: Option<&str>) -> Option<PictureHeader> {
+    // The bytes are untrusted: a reader that panics on them leaves the
+    // picture without its header rather than ending the app.
+    let details = std::panic::catch_unwind(|| crate::media_details::picture_details(head)).ok()?;
+    let (width, height) = crate::picture_guard::declared_dimensions(head)
+        .or_else(|| crate::picture_guard::icon_dimensions(head))
+        .or_else(|| {
+            let tiff = content_type == Some("image/tiff");
+            details.width.zip(details.height).filter(|_| tiff)
+        })?;
+    let dimensions = (i32::try_from(width).ok()?, i32::try_from(height).ok()?);
+    (dimensions.0 > 0 && dimensions.1 > 0).then(|| PictureHeader {
+        dimensions,
+        taken: details
+            .date_taken
+            .and_then(crate::media_details::NaiveDateTime::local_unix_seconds),
+        tags: details.tags,
+        rating: details.rating.filter(|&stars| stars > 0),
+        title: details.title,
+    })
+}
+
+/// Reads the header of the picture `key` names, of `content_type`, once, a
+/// few pictures at a time, and shows what it says in each cell that asked
+/// while it still shows the item it asked for. A read is dropped when none
+/// of those cells shows that item any more, as when the view scrolled on,
+/// before it waits for a slot and again once it has one.
+fn read_dimensions(key: (String, Option<i64>), content_type: Option<String>) -> glib::JoinHandle<()> {
     glib::spawn_future_local(async move {
         let wanted = {
             let key = key.clone();
@@ -267,7 +313,7 @@ fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
         // The slot is held until the read ends, those on screen first.
         let _slot = slots.take_in_turn(&wanted).await;
         let read = if wanted() {
-            gtk::gio::spawn_blocking(move || picture_dimensions(&uri))
+            gtk::gio::spawn_blocking(move || picture_header(&uri, content_type.as_deref()))
                 .await
                 .ok()
         } else {
@@ -285,7 +331,7 @@ fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
             if known.len() >= MOST_DIMENSIONS_KEPT {
                 known.clear();
             }
-            known.insert(key, found);
+            known.insert(key, found.clone());
         });
         for (cell, item, for_tooltip) in waiting {
             let (Some(cell), Some(item)) = (cell.upgrade(), item.upgrade()) else {
@@ -297,7 +343,7 @@ fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
             if for_tooltip {
                 cell.trigger_tooltip_query();
             } else {
-                cell.show_picture_dimensions(found);
+                cell.show_picture_dimensions(found.as_ref().map(|header| header.dimensions));
             }
         }
     })
@@ -1193,25 +1239,26 @@ impl FileCell {
         }
         imp.line_widgets().picture_kind.set_text(kind);
         // Known dimensions show at once; others when they are read.
-        self.show_picture_dimensions(self.picture_dimensions_or_read(item, false));
+        let header = self.picture_header_or_read(item, false);
+        self.show_picture_dimensions(header.map(|header| header.dimensions));
     }
 
-    /// The dimensions of the picture `item` this cell shows, if they are
-    /// known; `None` for one whose header says nothing, one not on this
-    /// computer, which is never read, and one not read yet. That one is
-    /// read off the main thread, as a slow drive or a damaged picture would
-    /// hold the window up; then, if the cell still shows the item, its
-    /// tooltip is asked for again when `for_tooltip`, else Content's line
-    /// shows them.
-    fn picture_dimensions_or_read(&self, item: &FileItem, for_tooltip: bool) -> Option<(i32, i32)> {
+    /// What the header of the picture `item` this cell shows says, if it
+    /// is known; `None` for a picture not on this computer, which is never
+    /// read, one whose header says no size, and one not read yet. That one
+    /// is read off the main thread, as a slow drive or a damaged picture
+    /// would hold the window up; then, if the cell still shows the item,
+    /// its tooltip is asked for again when `for_tooltip`, else Content's
+    /// line shows its dimensions.
+    fn picture_header_or_read(&self, item: &FileItem, for_tooltip: bool) -> Option<PictureHeader> {
         let entry = item.entry();
-        // A share's picture has a local path too, through GVfs; it is not
-        // read (on a share Windows' tooltip shows no dimensions either).
+        // A share's picture has a local path too, through GVfs; it is
+        // never read.
         if !gtk::gio::File::for_uri(&entry.uri).has_uri_scheme("file") {
             return None;
         }
         let key = (entry.uri.clone(), entry.modified);
-        if let Some(known) = DIMENSIONS.with_borrow(|known| known.get(&key).copied()) {
+        if let Some(known) = DIMENSIONS.with_borrow(|known| known.get(&key).cloned()) {
             return known;
         }
         // One read for each picture, whichever cells ask while it runs.
@@ -1253,7 +1300,7 @@ impl FileCell {
             true
         });
         if is_new {
-            let handle = read_dimensions(key.clone());
+            let handle = read_dimensions(key.clone(), entry.content_type.clone());
             PENDING_DIMENSIONS.with_borrow_mut(|pending| {
                 if let Some(read) = pending.get_mut(&key) {
                     read.read = Some(handle);

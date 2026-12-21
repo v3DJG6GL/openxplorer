@@ -58,11 +58,15 @@ pub fn picture_decode(data: &[u8]) {
 }
 
 /// What Properties and the Preview pane read from a picture's start and
-/// from the media reader's output, the gallery's EXIF dates, Rotate left
-/// and right, and a desktop thumbnailer's entry and picture.
+/// from the media reader's output, the gallery's EXIF dates, a picture's
+/// tooltip header, Rotate left and right, and a desktop thumbnailer's
+/// entry and picture.
 pub fn media_details(data: &[u8]) {
     crate::media_details::fuzz_details(data);
     let _ = crate::folder_view::gallery::exif_facts_in(data);
+    for content_type in [Some("image/tiff"), Some("image/x-adobe-dng")] {
+        let _ = crate::folder_view::cells::picture_header_in(data, content_type);
+    }
     crate::photo_rotate::fuzz_turn(data);
     crate::thumbnails::fuzz_thumbnailer(data);
 }

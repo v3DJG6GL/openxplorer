@@ -1005,6 +1005,22 @@ pub(crate) fn declared_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
+/// The width and height of an icon's or cursor's first image, as its
+/// directory's first entry gives them in its first `bytes` (0 for 256),
+/// as Windows' Dimensions of an icon reads them. Decodes nothing.
+pub(crate) fn icon_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let count = field(bytes, 4).map(u16::from_le_bytes)?;
+    if !is_icon(bytes) || count == 0 {
+        return None;
+    }
+    let side = |at: usize| {
+        bytes
+            .get(at)
+            .map(|&side| if side == 0 { 256 } else { u32::from(side) })
+    };
+    Some((side(6)?, side(7)?))
+}
+
 /// The pixels of a `width` × `height` picture.
 fn pixels(width: i32, height: i32) -> u64 {
     let side = |side: i32| u64::try_from(side).unwrap_or(0);
@@ -1132,6 +1148,7 @@ pub(crate) fn fuzz_headers(bytes: &[u8], cuts: &[usize]) {
     let _ = refusal_by_header(whole, Limits::DISPLAY);
     let _ = refusal_by_header(whole, Limits::THUMBNAIL_FILE);
     let _ = declared_dimensions(bytes);
+    let _ = icon_dimensions(bytes);
     for &cut in cuts {
         let start = &bytes[..cut.min(bytes.len())];
         let declared = declared_size(start);

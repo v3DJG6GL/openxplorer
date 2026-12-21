@@ -38,8 +38,7 @@ pub(crate) fn fuzz_streams(bytes: &[u8], folder: &std::path::Path) {
 /// rows of each, for the fuzz targets.
 #[cfg(feature = "fuzzing")]
 pub(crate) fn fuzz_details(head: &[u8]) {
-    let mut details = MediaDetails::default();
-    picture::read_picture(head, &mut details);
+    let details = picture_details(head);
     let _ = crate::properties::pane_media_rows(MediaKind::Picture, &details);
     if let Ok(text) = std::str::from_utf8(head) {
         if let Some(time) = NaiveDateTime::parse_exif(text) {
@@ -254,6 +253,15 @@ pub(crate) struct MediaDetails {
     // Content
     pub composers: Option<String>,
     pub conductors: Option<String>,
+}
+
+/// What `head`, the start of a picture, says about it, read as the reader
+/// process reads it, in pure Rust: for a picture's tooltip, which reads
+/// only the header it already holds.
+pub(crate) fn picture_details(head: &[u8]) -> MediaDetails {
+    let mut details = MediaDetails::default();
+    picture::read_picture(head, &mut details);
+    details
 }
 
 /// Reads the details of the file at `uri`, of `size` bytes, on the calling
