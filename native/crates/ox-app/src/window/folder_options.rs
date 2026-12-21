@@ -54,8 +54,8 @@ use ox_core::i18n::{gettext, gettext_static};
 use ox_core::location::{is_virtual_location, same_location, RECENT_LOCATIONS_URI, RECENT_URI};
 use ox_core::settings::{Preferences, PreferencesUpdate};
 
-use super::{BrowserWindow, ButtonStyle};
-use crate::dialog::Dialog;
+use super::BrowserWindow;
+use crate::dialog::ask_yes_no;
 use crate::i18n::message_id;
 use crate::icons::Icon;
 use crate::locations::Page;
@@ -1040,13 +1040,7 @@ fn press_ok_on_enter(options: &PropertiesWindow) {
 /// Asks `question` over `options` as Windows' Folder Views message box
 /// does; true for Yes.
 async fn ask_folder_views(options: &PropertiesWindow, question: &str) -> bool {
-    let ask = Dialog::new(options, &gettext("Folder Views"), &gettext(question));
-    let yes = ask.add_button(&gettext("Yes"), ButtonStyle::Accent);
-    ask.add_button(&gettext("No"), ButtonStyle::Bordered);
-    ask.open_on_first_button();
-    let answer = ask.next_response().await;
-    ask.finish();
-    answer == Some(yes)
+    ask_yes_no(options, &gettext("Folder Views"), &gettext(question)).await
 }
 
 #[cfg(test)]

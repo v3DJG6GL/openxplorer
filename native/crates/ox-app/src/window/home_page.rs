@@ -58,7 +58,7 @@ use super::menu_popover::MenuPopover;
 use super::menu_popover::{MenuEntry, MenuItem, MenuStyle};
 use super::place_menus::{popup_item_place_menu, PlaceMenu};
 use super::result_location::LocationTarget;
-use super::sidebar::menu::compress_to_item;
+use super::sidebar::menu::{compress_to_item, show_pin_properties};
 use super::widget_tree::{children, remove_children, toggle_class};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -230,18 +230,6 @@ impl Item {
     fn open(&self) {
         let (action, target) = &self.open;
         action.activate_from(&self.child, Some(&target.to_variant()));
-    }
-
-    /// Alt+Enter: the Properties of the item, or of the standard folder a
-    /// tile is, wherever it points.
-    fn show_properties(&self) {
-        match self.standard_folder {
-            Some(folder) => WindowAction::StandardFolderPropertiesOf
-                .activate_from(&self.child, Some(&folder.xdg_key().to_variant())),
-            None => {
-                WindowAction::PropertiesOf.activate_from(&self.child, Some(&self.properties.to_variant()));
-            }
-        }
     }
 
     /// Opens the menu at `x`, `y` in the item, hung from the folder pane,
@@ -1357,7 +1345,7 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
             else {
                 return glib::Propagation::Proceed;
             };
-            item.show_properties();
+            show_pin_properties(&item.child, &item.properties, item.standard_folder);
             glib::Propagation::Stop
         }
     ));

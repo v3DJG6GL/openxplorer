@@ -10,10 +10,10 @@ use ox_core::folder_locations::{AppliedLocation, CheckedLocation, Consent, Locat
 use ox_core::transfer::TransferResult;
 
 use super::{LocationPanel, Tone};
-use crate::dialog::Dialog;
+use crate::dialog::ask_yes_no;
 use crate::integration::BraveDialog;
 use crate::properties::PropertiesWindow;
-use crate::window::{BrowserWindow, ButtonStyle};
+use crate::window::BrowserWindow;
 
 /// The title of the question whether to create a missing folder.
 const CREATE_TITLE: &str = crate::i18n::message_id("Create Folder");
@@ -75,20 +75,12 @@ impl LocationPanel {
             .await
             .ok()??;
         let parent = PropertiesWindow::of(self)?;
-        let dialog = Dialog::new(
-            &parent,
-            ox_core::i18n::gettext_static(CREATE_TITLE),
-            &ox_core::i18n::format_message(
-                "The folder {path} does not exist. Would you like to create it?",
-                &[("path", &missing.to_string_lossy())],
-            ),
+        let question = ox_core::i18n::format_message(
+            "The folder {path} does not exist. Would you like to create it?",
+            &[("path", &missing.to_string_lossy())],
         );
-        let yes = dialog.add_button(&ox_core::i18n::gettext("Yes"), ButtonStyle::Accent);
-        dialog.add_button(&ox_core::i18n::gettext("No"), ButtonStyle::Bordered);
-        dialog.open();
-        let answer = dialog.next_response().await;
-        dialog.finish();
-        if answer != Some(yes) || self.field().text() != requested {
+        let yes = ask_yes_no(&parent, ox_core::i18n::gettext_static(CREATE_TITLE), &question).await;
+        if !yes || self.field().text() != requested {
             return None;
         }
         let relocation = self.relocation();

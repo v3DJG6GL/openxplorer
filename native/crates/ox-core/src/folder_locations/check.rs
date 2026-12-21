@@ -105,19 +105,6 @@ pub(super) fn destination(value: &str, surroundings: Surroundings<'_>) -> Result
     Ok(real)
 }
 
-/// The local folder `value` names when nothing is there yet and it may be
-/// created: its parent, every symlink resolved, is an existing folder,
-/// outside the temporary roots and `GVfs` sessions, that the user can
-/// write to. `None` otherwise, and for anything already there, a symlink
-/// included.
-pub(super) fn creatable(value: &str, surroundings: Surroundings<'_>) -> Option<PathBuf> {
-    let path = new_folder_path(value, surroundings)?;
-    match fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(path),
-        _ => None,
-    }
-}
-
 /// Where a new folder `value` names would be made: its name in its
 /// parent, every symlink resolved, while that parent is an existing
 /// folder, outside the temporary roots and `GVfs` sessions, that the user

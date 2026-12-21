@@ -158,6 +158,20 @@ pub(in crate::window) fn pin_properties_item(uri: &str, standard: Option<KnownFo
     )
 }
 
+/// Alt+Enter on a pin or tile that opens `uri`, from `widget`: the
+/// Properties [`pin_properties_item`] opens.
+pub(in crate::window) fn show_pin_properties(
+    widget: &impl IsA<gtk::Widget>,
+    uri: &str,
+    standard: Option<KnownFolder>,
+) {
+    match standard {
+        Some(folder) => WindowAction::StandardFolderPropertiesOf
+            .activate_from(widget, Some(&folder.xdg_key().to_variant())),
+        None => WindowAction::PropertiesOf.activate_from(widget, Some(&uri.to_variant())),
+    }
+}
+
 /// An item `label` that opens a tab of the Properties of the pin that
 /// opens `uri`: `actions[0]`, by its location, or `actions[1]`, by the
 /// standard folder `standard` the pin is, so that every item of one pin

@@ -631,6 +631,18 @@ impl Dialog {
     }
 }
 
+/// Asks `question` under `title` over `parent` as a Windows message box
+/// asks, Yes focused; true for Yes.
+pub(crate) async fn ask_yes_no(parent: &impl IsA<gtk::Window>, title: &str, question: &str) -> bool {
+    let dialog = Dialog::new(parent, title, question);
+    let yes = dialog.add_button(&ox_core::i18n::gettext("Yes"), ButtonStyle::Accent);
+    dialog.add_button(&ox_core::i18n::gettext("No"), ButtonStyle::Bordered);
+    dialog.open_on_first_button();
+    let answer = dialog.next_response().await;
+    dialog.finish();
+    answer == Some(yes)
+}
+
 /// Shows `text` under `title` with one OK button, as `showMessage` does,
 /// and returns once it is dismissed.
 pub(crate) async fn show_message(parent: &impl IsA<gtk::Window>, title: &str, text: &str) {

@@ -91,6 +91,7 @@ use super::background_portal::{DESKTOP_PORTAL_NAME, DESKTOP_PORTAL_PATH};
 use super::private_file::write_private_file;
 use super::sandbox::Sandbox;
 use super::worker::on_worker;
+use crate::location::same_path;
 
 /// The portal interface whose backend the opt-in chooses.
 pub const FILE_CHOOSER_KEY: &str = "org.freedesktop.impl.portal.FileChooser";
@@ -1186,12 +1187,6 @@ fn same_folder(one: Option<&Path>, other: Option<&Path>) -> bool {
         (Some(one), Some(other)) => same_path(one, other),
         (one, other) => one == other,
     }
-}
-
-/// Whether two paths name one file or folder, also through a symlink.
-fn same_path(one: &Path, other: &Path) -> bool {
-    one == other
-        || fs::canonicalize(one).is_ok_and(|one| fs::canonicalize(other).is_ok_and(|other| other == one))
 }
 
 /// The value of `name` in a process's environment as `/proc/<pid>/environ`

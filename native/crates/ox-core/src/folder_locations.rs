@@ -43,7 +43,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::location::LocationError;
+use crate::location::{same_path, LocationError};
 use crate::network::{read_mount_table, MountEntry};
 use crate::places::{FolderLocations, KnownFolder};
 use crate::private_storage::StorageError;
@@ -282,9 +282,7 @@ impl FolderRelocation {
 
     /// Whether `path` is a folder of its own, the home folder or missing.
     fn condition_of(&self, path: &Path) -> FolderCondition {
-        let home = self.locations.home();
-        let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        if path == home || real(path) == real(home) {
+        if same_path(path, self.locations.home()) {
             FolderCondition::HomeFolder
         } else if path.is_dir() {
             FolderCondition::Folder
@@ -298,13 +296,11 @@ impl FolderRelocation {
     /// user can write to: the folder Check location offers to create.
     /// `None` for anything else, which [`Self::check`] explains.
     pub fn missing_folder(&self, value: &str) -> Option<PathBuf> {
-        let mounts = (self.read_mounts)().ok()?;
-        let surroundings = check::Surroundings {
-            home: self.locations.home(),
-            mounts: &mounts,
-            temporary_roots: &self.temporary_roots,
-        };
-        check::creatable(value, surroundings)
+        // Anything already at the name, a symlink included, is no folder
+        // to create.
+        self.new_folder_path(value).filter(|path| {
+            matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
+        })
     }
 
     /// Where [`Self::apply_creating`] creates the folder `value` names: in
@@ -312,12 +308,7 @@ impl FolderRelocation {
     /// whatever is at the name itself.
     fn new_folder_path(&self, value: &str) -> Option<PathBuf> {
         let mounts = (self.read_mounts)().ok()?;
-        let surroundings = check::Surroundings {
-            home: self.locations.home(),
-            mounts: &mounts,
-            temporary_roots: &self.temporary_roots,
-        };
-        check::new_folder_path(value, surroundings)
+        check::new_folder_path(value, self.surroundings(&mounts))
     }
 
     /// Checks the missing folder `value` names ([`Self::missing_folder`])
@@ -343,6 +334,16 @@ impl FolderRelocation {
         })
     }
 
+    /// What a destination is checked against, with the mount table
+    /// `mounts`.
+    fn surroundings<'a>(&'a self, mounts: &'a [MountEntry]) -> check::Surroundings<'a> {
+        check::Surroundings {
+            home: self.locations.home(),
+            mounts,
+            temporary_roots: &self.temporary_roots,
+        }
+    }
+
     /// Checks that `value` (a path, `~/…`, a `file:` URI or an `smb://`
     /// address) can hold `folder` (`validate` in Python).
     ///
@@ -351,12 +352,7 @@ impl FolderRelocation {
     /// A [`RelocationError`] naming the rule the destination breaks.
     pub fn check(&self, folder: KnownFolder, value: &str) -> Result<CheckedLocation, RelocationError> {
         let mounts = (self.read_mounts)().map_err(RelocationError::MountTable)?;
-        let surroundings = check::Surroundings {
-            home: self.locations.home(),
-            mounts: &mounts,
-            temporary_roots: &self.temporary_roots,
-        };
-        let path = check::destination(value, surroundings)?;
+        let path = check::destination(value, self.surroundings(&mounts))?;
         let previous = self.locations.read_paths().path(folder).to_owned();
         Ok(CheckedLocation::new(folder, path, &mounts, previous))
     }

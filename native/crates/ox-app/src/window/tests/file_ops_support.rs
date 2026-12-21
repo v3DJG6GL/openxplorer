@@ -423,6 +423,25 @@ pub(in crate::window) fn is_triggered_by(
         .is_some_and(|key| key.keyval() == keyval && key.modifiers() == modifiers)
 }
 
+/// Runs the shortcut of `widget` for `accelerator`, as GTK runs it for
+/// the focused child; whether one ran.
+pub(super) fn press_accelerator(widget: &impl IsA<gtk::Widget>, accelerator: &str) -> bool {
+    let (key, modifiers) = gtk::accelerator_parse(accelerator).expect("a valid accelerator");
+    let widget = widget.upcast_ref::<gtk::Widget>();
+    shortcuts_of(widget, gtk::PropagationPhase::Bubble)
+        .into_iter()
+        .filter(|shortcut| {
+            shortcut
+                .trigger()
+                .is_some_and(|trigger| is_triggered_by(&trigger, key, modifiers))
+        })
+        .any(|shortcut| {
+            shortcut
+                .action()
+                .is_some_and(|action| action.activate(gtk::ShortcutActionFlags::empty(), widget, None))
+        })
+}
+
 /// Panics unless the Recycle Bin is the private one of this test run, as
 /// `native/tools/check.py` sets it up: a test must never fill or empty the
 /// user's own. The same check as ox-core's Recycle Bin tests.

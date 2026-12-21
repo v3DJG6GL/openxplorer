@@ -14,7 +14,8 @@
 //! [`LocationContext`]. `LocationContext::default()` knows no devices, so
 //! it calls every device "Connected device".
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use super::cloud_names::cloud_name;
 use super::device_uri::DeviceUriMatch;
@@ -361,6 +362,12 @@ pub fn parent_location(uri: &str) -> Option<String> {
 /// True when two URIs differ at most by one trailing slash.
 pub fn same_location(a: &str, b: &str) -> bool {
     strip_one_trailing_slash(a) == strip_one_trailing_slash(b)
+}
+
+/// Whether two paths name one file or folder, also through a symlink.
+pub(crate) fn same_path(one: &Path, other: &Path) -> bool {
+    one == other
+        || fs::canonicalize(one).is_ok_and(|one| fs::canonicalize(other).is_ok_and(|other| other == one))
 }
 
 /// The root of the device `uri` is on (`mtp://[usb:001,010]/`), or `None`

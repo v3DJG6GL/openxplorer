@@ -40,4 +40,4 @@ pub(crate) use fields::{check_row, labelled_entry, note, quiet_text, PropertyGri
 pub(crate) use frame::alt_key;
 pub(crate) use frame::{DialogFrame, DialogWidth};
 pub(crate) use layer::DialogLayer;
-pub(crate) use window::{show_message, Dialog, DialogButton};
+pub(crate) use window::{ask_yes_no, show_message, Dialog, DialogButton};

@@ -12,7 +12,7 @@ use ox_core::folder_locations::{FolderRelocation, RelocationError, UserDirsUpdat
 use ox_core::location::file_uri;
 use ox_core::places::{FolderLocations, KnownFolder};
 
-use super::file_ops_support::{is_triggered_by, open_dialog, shortcuts_of};
+use super::file_ops_support::{open_dialog, press_accelerator};
 use super::item_dialogs::{check, general, message_over, press};
 use crate::integration::BraveDialog;
 use crate::properties::{LocationPanel, PropertiesWindow};
@@ -71,17 +71,23 @@ impl Folders {
         FolderLocations::new(self.home.clone(), &self.config)
     }
 
-    /// The relocation over these folders, which lie under the system's
-    /// temporary folder and so accept no temporary roots.
+    /// The relocation over these folders.
     fn relocation(&self, state: &Path) -> FolderRelocation {
-        let updater = WritingUpdater {
-            user_dirs_file: self.config.join("user-dirs.dirs"),
-        };
-        FolderRelocation::new(self.locations(), state.to_owned())
-            .with_updater(updater)
-            .with_mount_reader(Box::new(|| Ok(Vec::new())))
-            .with_temporary_roots(Vec::new())
+        relocation(self.locations(), &self.config, state)
     }
+}
+
+/// The relocation over `locations`, whose `user-dirs.dirs` lies in
+/// `config`. Its folders lie under the system's temporary folder and so
+/// accept no temporary roots.
+fn relocation(locations: FolderLocations, config: &Path, state: &Path) -> FolderRelocation {
+    let updater = WritingUpdater {
+        user_dirs_file: config.join("user-dirs.dirs"),
+    };
+    FolderRelocation::new(locations, state.to_owned())
+        .with_updater(updater)
+        .with_mount_reader(Box::new(|| Ok(Vec::new())))
+        .with_temporary_roots(Vec::new())
 }
 
 /// Opening Documents' Properties shows the Location tab; a checked and
@@ -304,13 +310,7 @@ impl StandardFolders {
     /// A window on the home folder whose standard folders are these, once
     /// it has read them.
     fn open(&self, state: &Path) -> TestWindow {
-        let updater = WritingUpdater {
-            user_dirs_file: self.config.join("user-dirs.dirs"),
-        };
-        let relocation = FolderRelocation::new(self.locations(), state.to_owned())
-            .with_updater(updater)
-            .with_mount_reader(Box::new(|| Ok(Vec::new())))
-            .with_temporary_roots(Vec::new());
+        let relocation = relocation(self.locations(), &self.config, state);
         let test =
             TestWindow::open_with_standard_folders(&file_uri(&self.home), self.locations(), |context| {
                 context.use_folder_relocation(relocation);
@@ -501,26 +501,6 @@ fn a_missing_standard_folder_keeps_its_location_tab_and_a_present_one_is_unchang
     assert_eq!(panel.status_text(), "");
 }
 
-/// Runs the navigation pane's shortcut for `accelerator` on its focused
-/// row, as GTK runs it; whether one ran.
-fn press_in_sidebar(test: &TestWindow, accelerator: &str) -> bool {
-    let (key, modifiers) = gtk::accelerator_parse(accelerator).expect("a valid accelerator");
-    let sidebar = test.window.sidebar();
-    let list = sidebar.list().upcast_ref::<gtk::Widget>();
-    shortcuts_of(list, gtk::PropagationPhase::Bubble)
-        .into_iter()
-        .filter(|shortcut| {
-            shortcut
-                .trigger()
-                .is_some_and(|trigger| is_triggered_by(&trigger, key, modifiers))
-        })
-        .any(|shortcut| {
-            shortcut
-                .action()
-                .is_some_and(|action| action.activate(gtk::ShortcutActionFlags::empty(), list, None))
-        })
-}
-
 /// With Documents set to the home folder, Alt+Enter on its row in the
 /// navigation pane opens Documents' own Properties, with its Location tab,
 /// as the row's menu says; Previous versions on the row's classic menu
@@ -537,7 +517,7 @@ fn alt_enter_and_previous_versions_on_a_pin_at_home_open_the_standard_folders_wi
     let sidebar = test.window.sidebar();
 
     sidebar.focus_row_for_tests("Documents");
-    assert!(press_in_sidebar(&test, "<Alt>Return"), "Alt+Enter runs");
+    assert!(press_accelerator(sidebar.list(), "<Alt>Return"), "Alt+Enter runs");
     wait_until("a Properties window", || {
         !test.window.properties_windows().is_empty()
     });
