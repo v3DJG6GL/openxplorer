@@ -302,7 +302,15 @@ fn the_details_strips_rows_have_the_boards_size() {
             .filter(|label| label.is_mapped() && label.has_css_class(class))
             .collect::<Vec<_>>()
     };
-    wait_until("the rows", || labels("detail-key").len() > 2);
+    // Drawn again as the readers find more of the file, the rows are
+    // placed a frame after they show.
+    let row = || {
+        let names = labels("detail-key");
+        names
+            .get(1)
+            .map_or(0.0, |second| edges(&test, second)[1] - edges(&test, &names[0])[1])
+    };
+    wait_until("the rows", || labels("detail-key").len() > 2 && row() > 0.0);
     wait_for_frames(&test.window, 2);
     let size = |label: &gtk::Label| {
         let context = label.pango_context();
@@ -318,7 +326,7 @@ fn the_details_strips_rows_have_the_boards_size() {
         [size(&heading[0]), size(&names[0]), size(&values[0])],
         [14, 12, 13]
     );
-    let row = edges(&test, &names[1])[1] - edges(&test, &names[0])[1];
+    let row = row();
     assert!((row - 46.0).abs() <= 1.0, "a row every {row}");
 }
 
