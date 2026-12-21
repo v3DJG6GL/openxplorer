@@ -18,6 +18,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
 use crate::icons::{self, Icon};
+use crate::window::held_now;
 
 mod imp {
     use std::cell::OnceCell;
@@ -176,7 +177,14 @@ impl InfoBubble {
             #[weak]
             popover,
             move |_| {
-                if !button.has_focus() {
+                // On X11 a bubble lies over the ⓘ's lower part until it
+                // has drawn itself, and takes a pointer resting there:
+                // closing it then would give the pointer back and open
+                // it again, without end.
+                let on_button = held_now(button.upcast_ref())
+                    .and_then(|(_, pointer)| pointer)
+                    .is_some_and(|(x, y)| button.contains(x, y));
+                if !on_button && !button.has_focus() {
                     popover.popdown();
                 }
             }

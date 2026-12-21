@@ -4,6 +4,10 @@
 //! rarely changed, and a search that shows the matches of every page.
 //! The layout moves the settings; it adds and removes none.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use gtk::glib;
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
@@ -14,7 +18,11 @@ use super::super::pages::{Category, SettingsView};
 use super::super::row::SettingRow;
 use super::super::section::SettingsSection;
 use super::SettingsTest;
-use crate::test_support::harness::{descendants, wait_until};
+use crate::test_support::harness::{descendants, wait_for, wait_until};
+use crate::test_support::pointer::{screen_point, Pointer};
+
+/// Longer than a bubble takes to open, close and open again.
+const REST: Duration = Duration::from_millis(400);
 
 /// Every setting row before the settings were rearranged, by its title
 /// then, and the row that offers it now, then the rows added since and the
@@ -490,6 +498,55 @@ fn the_info_bubble_opens_on_hover_and_from_the_keyboard_on_its_own_surface() {
     assert!(text
         .iter()
         .any(|label| label.text().contains("Tab moves keyboard focus")));
+}
+
+/// Regression: a real pointer on an ⓘ opened its bubble twice, or opened
+/// and closed it without end. The new bubble lies over the ⓘ's lower part
+/// until it has drawn itself, so the X server gave it the pointer; the ⓘ
+/// closed it, got the pointer back and opened it again. It opens once and
+/// stays, and closes when the pointer leaves the ⓘ for the bubble or the
+/// page.
+///
+/// parity: SET-019
+#[gtk::test]
+fn a_bubble_that_takes_the_pointer_opens_once_and_closes_when_the_pointer_leaves() {
+    let settings = SettingsTest::open();
+    let mut pointer = Pointer::connect();
+    settings.page.show_view(SettingsView::Category(Category::General));
+    let rows = settings.page.category_section(Category::General).rows();
+    let infos: Vec<_> = rows.iter().filter_map(SettingRow::info).take(4).collect();
+    assert_eq!(infos.len(), 4);
+    let window = &settings.test.window;
+    wait_until("the page to be laid out", || infos[3].widget().width() > 0);
+    let probe = (8, 8);
+    let away = screen_point(&mut pointer, window, (4.0, 4.0), probe);
+    for info in infos {
+        let opened = Rc::new(Cell::new(0));
+        info.popover().connect_map(glib::clone!(
+            #[strong]
+            opened,
+            move |_| opened.set(opened.get() + 1)
+        ));
+        let button = info.widget();
+        let (width, height) = (f64::from(button.width()), f64::from(button.height()));
+        let at = |pointer: &mut Pointer, y| screen_point(pointer, button, (width / 2.0, y), probe);
+        // Low on the ⓘ, where the bubble's shadow reaches.
+        let on_button = at(&mut pointer, height - 3.0);
+        let on_bubble = at(&mut pointer, height + 24.0);
+        for next in [on_bubble, away] {
+            pointer.move_to(away.0, away.1);
+            wait_until("the bubble to be closed", || !info.is_open());
+            opened.set(0);
+            pointer.move_to(on_button.0, on_button.1);
+            wait_until("the bubble to open", || info.is_open());
+            wait_for(REST);
+            assert_eq!((opened.get(), info.is_open()), (1, true), "opened once");
+            pointer.move_to(next.0, next.1);
+            wait_until("the bubble to close", || !info.is_open());
+            wait_for(REST);
+            assert_eq!((opened.get(), info.is_open()), (1, false), "closed for good");
+        }
+    }
 }
 
 /// Previews are folded away: the group shows its title until it is
