@@ -18,6 +18,7 @@ use std::path::PathBuf;
 
 use gtk::gio;
 use gtk::prelude::FileExt;
+use ox_core::entry::Entry;
 use ox_core::format;
 use ox_core::location::{is_smb_location, parent_location, ArchiveLocation, LocationContext};
 use ox_core::places::{NetworkLocation, Place};
@@ -393,21 +394,14 @@ fn item_content(item: &FileItem, facts: &PaneFacts<'_>) -> PaneContent {
     // A file lists Type, Size, File location and Date modified, and a
     // folder the same without Size, as Windows 11's pane does (checked on
     // Windows 11, 2026-11-22: no Date created). A file in the Recycle Bin
-    // is located in the trash folder that holds it, as Windows names
-    // C:\$Recycle.Bin\S-1-5-..., and headed by the path it was deleted
-    // from.
-    let location = entry
-        .meta
-        .trash_file
-        .as_deref()
-        .unwrap_or_else(|| entry.item_uri());
+    // is headed by the path it was deleted from.
     let mut properties = vec![
         Property::new(keys::TYPE, message_id("Type"), entry.type_label.clone()),
         Property::new(keys::SIZE, message_id("Size"), size),
         Property::new(
             keys::LOCATION,
             message_id("File location"),
-            container_text(location, facts.locations),
+            facts.locations.display_location(&container_of(entry)),
         ),
         Property::new(keys::MODIFIED, message_id("Date modified"), dates(entry.modified)),
     ];
@@ -600,10 +594,15 @@ fn folder_art(facts: &PaneFacts<'_>) -> Art {
     }
 }
 
-/// The folder the item at `uri` is in, as its path or display name.
-fn container_text(uri: &str, locations: &LocationContext) -> String {
-    let container = parent_location(uri).unwrap_or_else(|| uri.to_owned());
-    locations.display_location(&container)
+/// The folder `entry` is in; of a file in the Recycle Bin the trash folder
+/// that holds it, as Windows names C:\$Recycle.Bin\S-1-5-...
+pub(in crate::window) fn container_of(entry: &Entry) -> String {
+    let location = entry
+        .meta
+        .trash_file
+        .as_deref()
+        .unwrap_or_else(|| entry.item_uri());
+    parent_location(location).unwrap_or_else(|| location.to_owned())
 }
 
 /// A date row: the day and the time without seconds, as the Date

@@ -73,8 +73,10 @@ ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; backg
 window.ox ox-quick-preview .quick-preview-strip .details-inner { padding: 16px; }
 window.ox ox-quick-preview .quick-preview-strip .details .details-inner > .detail-section,
 window.ox ox-quick-preview .quick-preview-strip .details .details-inner > grid { margin-left: 0; margin-right: 0; }
-ox-quick-preview .quick-preview-strip .detail-key { color: @ox_flyout_muted; }
-ox-quick-preview .quick-preview-strip .detail-value { margin-bottom: 10px; }
+/* Names of 12 px on lines of 16 and values of 13 on lines of 20; GTK
+   multiplies the font's own line (Noto Sans: 17 and 18 px). */
+ox-quick-preview .quick-preview-strip .detail-key { color: @ox_flyout_muted; line-height: 0.94; }
+ox-quick-preview .quick-preview-strip .detail-value { line-height: 1.11; margin-bottom: 10px; }
 /* Over the preview, in a narrow card and in Fill window, it is raised. */
 ox-quick-preview .quick-preview-details.raised { box-shadow: 0 8px 16px @ox_shadow_key; }
 ox-quick-preview.fills .quick-preview-details,

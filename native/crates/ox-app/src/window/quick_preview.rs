@@ -89,7 +89,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::i18n::gettext;
-use ox_core::location::is_smb_location;
+use ox_core::location::{is_smb_location, parent_location};
 use ox_core::settings::EnlargedPreviewSpace;
 
 use crate::folder_view::item::FileItem;
@@ -99,9 +99,10 @@ use crate::picture_guard::{self, Limits};
 
 use super::audio_card::AudioCard;
 use super::cut_name::CutName;
-use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
+use super::details_pane::{self, DetailsPane, FolderLine, PaneFacts, PaneMode};
 use super::details_pane::{DIMENSIONS, FRAME_SIZE, LENGTH, PAGES, SIZE};
 use super::folder_pane::{FolderView, PanePage};
+use super::location_view::{folder_names, DriveCrumb};
 use super::menu_popover::{MenuEntry, NamedKey};
 use super::preview_controls::{clock_text, rule, set_tip, PageMove, PreviewControls, Tools};
 use super::preview_zoom::{self, Zoom, ZoomPaintable};
@@ -1895,7 +1896,16 @@ impl BrowserWindow {
             previews: crate::thumbnails::PreviewPolicy::default(),
         });
         let facts = preview.state.borrow().facts.clone();
-        preview.strip_pane.describe_alone(&content, &facts);
+        let entry = item.entry();
+        // Its folder by the address bar's names, a recycled file's the
+        // Recycle Bin.
+        let shown_in = parent_location(entry.item_uri()).unwrap_or_else(|| entry.item_uri().to_owned());
+        let drives = DriveCrumb::of_volumes(&self.imp().volumes.borrow());
+        let folder = FolderLine {
+            names: folder_names(&locations, &shown_in, &self.context().known_folders(), &drives),
+            copied: locations.copied_location(&details_pane::container_of(entry)),
+        };
+        preview.strip_pane.describe_alone(&content, &facts, folder);
     }
 
     /// Whether the control with keyboard focus inside the card takes `key`

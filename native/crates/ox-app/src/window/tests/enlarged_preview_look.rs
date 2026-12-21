@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use gtk::gdk;
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 use super::details_preview::write_thumbnail;
-use super::enlarged_preview::press;
+use super::enlarged_preview::{press, press_with};
 use super::geometry::laid_out_with_details_pane;
 use super::icons::{assert_same_colour, css_colour};
 use super::preview_zoom::write_picture;
@@ -216,6 +217,108 @@ fn the_details_strips_names_have_the_boards_grey() {
             );
         }
     }
+}
+
+/// The Details strip names the file's folder as the board does, "Pictures ›
+/// Trips 2026" without the way to the home folder; anywhere else from the
+/// top. Its tooltip has the whole path, and Ctrl+C copies that, not the
+/// names shown.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_details_strip_names_the_folder_and_copies_its_path() {
+    let fixture = Fixture::empty();
+    let folder = fixture.path("Pictures/Trips 2026");
+    std::fs::create_dir_all(&folder).expect("the folder");
+    write_picture(&fixture, "Pictures/Trips 2026/Harbor.png", (1200, 800));
+    let test = TestWindow::open(&fixture.uri_of("Pictures/Trips 2026"));
+    super::support::show_file_name_extensions(&test);
+    for (home, inside) in [(fixture.root().to_owned(), true), ("/home/demo".into(), false)] {
+        test.window.imp().locations.borrow_mut().home = Some(home);
+        assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+        let (_, _, details, _) = test.window.quick_preview_header().expect("the header");
+        details.set_active(true);
+        let (_, strip) = test.window.quick_preview_strip().expect("the strip");
+        let value = || {
+            descendants::<gtk::Label>(&strip)
+                .into_iter()
+                .find(|label| label.is_mapped() && label.text().contains("Trips 2026"))
+        };
+        wait_until("the folder", || value().is_some());
+        let shown = value().expect("the folder");
+        let names = shown.text().replace(['\u{2068}', '\u{2069}'], "");
+        if inside {
+            assert_eq!(names, "Pictures › Trips 2026");
+        } else {
+            assert!(!names.starts_with('/'), "{names}");
+            assert!(
+                names.ends_with(" › Example projects › Pictures › Trips 2026"),
+                "{names}"
+            );
+        }
+        let path = folder.display().to_string();
+        assert_eq!(shown.tooltip_text().as_deref(), Some(path.as_str()));
+
+        // The rows are drawn again as the readers find more of the file, so
+        // each copy selects the value there is now.
+        let ctrl_c = || press_with(&test, gdk::Key::c, gdk::ModifierType::CONTROL_MASK);
+        let menus_copy = || {
+            let value = value().expect("the folder");
+            value.activate_action("clipboard.copy", None).is_ok()
+        };
+        let ways: [(&str, &dyn Fn() -> bool); 2] = [("Ctrl+C", &ctrl_c), ("Copy", &menus_copy)];
+        for (way, copy) in ways {
+            let clipboard = test.window.clipboard();
+            clipboard.set_text("before");
+            value().expect("the folder").select_region(0, -1);
+            assert!(copy(), "{way}");
+            let copied = gtk::glib::MainContext::default().block_on(clipboard.read_text_future());
+            assert_eq!(
+                copied.ok().flatten().as_deref(),
+                Some(path.as_str()),
+                "{way}: {names}"
+            );
+        }
+        test.window.close_quick_preview();
+    }
+}
+
+/// The Details strip's texts have the board's sizes and rows: names 12 px,
+/// values 13, a row every 46.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_details_strips_rows_have_the_boards_size() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    assert!(press(&test, gdk::Key::i));
+    let (_, strip) = test.window.quick_preview_strip().expect("the strip");
+    let labels = |class: &str| {
+        descendants::<gtk::Label>(&strip)
+            .into_iter()
+            .filter(|label| label.is_mapped() && label.has_css_class(class))
+            .collect::<Vec<_>>()
+    };
+    wait_until("the rows", || labels("detail-key").len() > 2);
+    wait_for_frames(&test.window, 2);
+    let size = |label: &gtk::Label| {
+        let context = label.pango_context();
+        let font = context.font_description().expect("its font");
+        font.size() / gtk::pango::SCALE
+    };
+    let (names, values, heading) = (
+        labels("detail-key"),
+        labels("detail-value"),
+        labels("detail-section"),
+    );
+    assert_eq!(
+        [size(&heading[0]), size(&names[0]), size(&values[0])],
+        [14, 12, 13]
+    );
+    let row = edges(&test, &names[1])[1] - edges(&test, &names[0])[1];
+    assert!((row - 46.0).abs() <= 1.0, "a row every {row}");
 }
 
 /// The Details strip over a text, code or a table hides none of it: they

@@ -50,6 +50,33 @@ const STRIP_ROWS: [&str; 11] = [
 pub(in crate::window) const FRAME_SIZE: &str = crate::i18n::message_id("Frame size");
 pub(in crate::window) const PAGES: &str = crate::i18n::message_id("Pages");
 
+/// How the enlarged preview's strip shows the folder a file is in: by its
+/// names alone, as the address bar has them, on a value that keeps the
+/// address in its tooltip, to screen readers and for Copy.
+#[derive(Debug, Clone, Default)]
+pub(in crate::window) struct FolderLine {
+    /// The names, "Pictures › Trips 2026".
+    pub(in crate::window) names: String,
+    /// The folder's address as Copy path gives it.
+    pub(in crate::window) copied: String,
+}
+
+impl FolderLine {
+    /// Shows the names in `value`, which has the folder's address.
+    pub(super) fn show_in(&self, value: &gtk::Label) {
+        value.set_tooltip_text(Some(&value.text()));
+        value.set_label(&self.names);
+        let copied = self.copied.clone();
+        value.connect_copy_clipboard(move |value| {
+            // In place of the label's own, which copies the names.
+            value.stop_signal_emission_by_name("copy-clipboard");
+            if value.selection_bounds().is_some() {
+                value.clipboard().set_text(&copied);
+            }
+        });
+    }
+}
+
 impl DetailsPane {
     /// Adds the Expand buttons and the clicks on a player. Called once, as
     /// the pane is built.
@@ -258,12 +285,15 @@ impl DetailsPane {
     }
 
     /// Shows `content`'s rows alone, with what the enlarged preview knows
-    /// of the file, `facts`, said as its header says it.
+    /// of the file, `facts`, said as its header says it, and its folder as
+    /// `folder` has it.
     pub(in crate::window) fn describe_alone(
         &self,
         content: &super::content::PaneContent,
         facts: &[(&'static str, String)],
+        folder: FolderLine,
     ) {
+        self.imp().folder_line.replace(folder);
         self.imp().media_rows.replace(facts.to_vec());
         self.set_content(content);
     }

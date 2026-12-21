@@ -236,6 +236,27 @@ pub(super) fn crumb_buttons(
         .collect()
 }
 
+/// The folder at `uri` by the names of its crumbs in the address bar,
+/// "Pictures › Trips 2026": without Home before a folder inside it, and
+/// from the top anywhere else. Each name is isolated, so names written
+/// right to left keep their order in the line.
+pub(super) fn folder_names(
+    locations: &LocationContext,
+    uri: &str,
+    known_folders: &[Place],
+    drives: &[DriveCrumb],
+) -> String {
+    let crumbs = crumb_buttons(locations, uri, false, known_folders, drives);
+    let first = &crumbs[0].crumb.uri;
+    let is_way = location::same_location(first, &locations.home_uri()) || is_drive_root(first);
+    let skipped = usize::from(is_way && crumbs.len() > 1);
+    let names: Vec<String> = crumbs[skipped..]
+        .iter()
+        .map(|button| format!("\u{2068}{}\u{2069}", button.crumb.label))
+        .collect();
+    names.join(" › ")
+}
+
 /// The crumb a search of `uri` adds after the folder's, as Windows 11
 /// File Explorer shows "Documents › Search Results in Documents";
 /// clicking it runs the search again, as Refresh does.
@@ -779,6 +800,48 @@ mod tests {
             outside,
             [crumb("/", None), crumb("srv", None), crumb("media", Some("/"))]
         );
+    }
+
+    /// The Details strip of Quick preview names a file's folder as the
+    /// address bar does, without the way to the home folder.
+    ///
+    /// parity: PROP-012
+    #[test]
+    fn a_folder_goes_by_its_names_from_home_or_from_the_top() {
+        let locations = crate::locations::location_context("/home/demo".into(), &[]);
+        let pictures = Place {
+            label: "Bilder".to_owned(),
+            uri: "file:///home/demo/Pictures".to_owned(),
+            known_folder: Some(KnownFolder::Pictures),
+            is_shared: false,
+        };
+        let drives = [DriveCrumb {
+            root: "file:///media/demo/1A2B-3C4D".to_owned(),
+            label: "Holiday stick".to_owned(),
+        }];
+        let archive = ox_core::location::ArchiveLocation::root("file:///home/demo/Projects/Maps.zip")
+            .member("Lakes/")
+            .uri();
+        for (uri, names) in [
+            ("file:///home/demo/Projects/Trips%202026", "Projects › Trips 2026"),
+            ("file:///home/demo/Pictures/Trips%202026", "Bilder › Trips 2026"),
+            ("file:///home/demo", "Home"),
+            ("file:///srv/media/Trips%202026", "srv › media › Trips 2026"),
+            ("file:///", "/"),
+            (
+                "file:///media/demo/1A2B-3C4D/Trips",
+                "This PC › Holiday stick › Trips",
+            ),
+            (
+                "smb://studio-nas/projects/Trips",
+                "Network › studio-nas › projects › Trips",
+            ),
+            (TRASH_URI, "Recycle Bin"),
+            (&archive, "Projects › Maps.zip › Lakes"),
+        ] {
+            let shown = folder_names(&locations, uri, std::slice::from_ref(&pictures), &drives);
+            assert_eq!(shown.replace(['\u{2068}', '\u{2069}'], ""), names, "{uri}");
+        }
     }
 
     /// Up from the root of a USB stick opens This PC, where its crumbs

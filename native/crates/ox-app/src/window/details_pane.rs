@@ -51,10 +51,10 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use super::window_action::WindowAction;
 
 pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
-pub(super) use content::{describe_tiles, pane_content, PaneFacts};
+pub(super) use content::{container_of, describe_tiles, pane_content, PaneFacts};
 use content::{MediaPreview, PaneContent, Preview};
 pub(super) use contents::{lay_out_text, PageRoom};
-pub(super) use enlarge::{FRAME_SIZE, PAGES};
+pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
 pub(super) use preview_page::{PreviewPage, PreviewRules};
@@ -407,6 +407,8 @@ mod imp {
         /// The pane shows only its Details rows (the enlarged preview's
         /// Details strip).
         pub(super) rows_only: Cell<bool>,
+        /// How that strip shows the file's folder.
+        pub(super) folder_line: RefCell<super::FolderLine>,
     }
 
     #[glib::object_subclass]
@@ -970,6 +972,9 @@ impl DetailsPane {
         value_label.set_wrap(true);
         value_label.set_tooltip_text(None);
         name_the_value(&value_label, name, value);
+        if key == content::keys::LOCATION {
+            self.imp().folder_line.borrow().show_in(&value_label);
+        }
         grid.attach(&property_name(name), NAME_COLUMN, row, 1, 1);
         grid.attach(&value_label, NAME_COLUMN, row + 1, 1, 1);
     }
