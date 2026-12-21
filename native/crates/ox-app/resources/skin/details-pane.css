@@ -164,6 +164,8 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
 .details .preview-pill button.preview-expand:hover { background-color: @ox_hover; }
 .details .preview-pill button.preview-text-tool { font-weight: 600; }
 .details .preview-pill .pill-text { padding: 0 2px; font-feature-settings: "tnum"; }
+/* "1/1", with no arrows beside it, keeps the room of an icon's edge. */
+.details .preview-pill .pill-text:first-child { padding: 0 6px; }
 .details .preview-pill .preview-rule { min-height: 16px; min-width: 1px; margin: 0 2px; background-color: @ox_border; }
 /* A recording's compact bar (#43, preview_controls/pane_media.rs): Quick
    preview's controls with the pill's 24 px targets, 2 px above and below
