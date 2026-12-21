@@ -19,7 +19,7 @@ use std::rc::Rc;
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::format::FormatKind;
-use ox_core::settings::{Preferences, PreferencesUpdate};
+use ox_core::settings::PreferencesUpdate;
 
 use super::choice_list::ChoiceButton;
 use super::group::SettingsGroup;
@@ -63,16 +63,6 @@ const fn row_text(kind: FormatKind) -> RowText {
         FormatKind::LongDate => LONG_DATE,
         FormatKind::ShortTime => SHORT_TIME,
         FormatKind::LongTime => LONG_TIME,
-    }
-}
-
-/// The pattern of `kind` in `preferences`; empty follows the region.
-fn stored(preferences: &Preferences, kind: FormatKind) -> &str {
-    match kind {
-        FormatKind::ShortDate => &preferences.short_date_format,
-        FormatKind::LongDate => &preferences.long_date_format,
-        FormatKind::ShortTime => &preferences.short_time_format,
-        FormatKind::LongTime => &preferences.long_time_format,
     }
 }
 
@@ -174,7 +164,8 @@ fn format_row(page: &SettingsPage, kind: FormatKind) -> SettingRow {
         #[strong]
         options,
         move |preferences| {
-            let pattern = stored(preferences, kind);
+            let formats = preferences.date_formats();
+            let pattern = formats.get(kind);
             let chosen = editor.option_for(pattern, &options);
             let position = options
                 .iter()
@@ -207,7 +198,7 @@ fn format_row(page: &SettingsPage, kind: FormatKind) -> SettingRow {
                     // The field starts at the pattern shown until now; the
                     // choice changes nothing until a pattern is typed.
                     let current = page.context().settings_data().preferences;
-                    let pattern = match stored(&current, kind) {
+                    let pattern = match current.date_formats().get(kind) {
                         "" => ox_core::format::region_pattern(kind),
                         own => own.to_owned(),
                     };
@@ -396,7 +387,7 @@ impl PatternEditor {
             return;
         };
         let preferences = page.context().settings_data().preferences;
-        if stored(&preferences, self.kind) != pattern {
+        if preferences.date_formats().get(self.kind) != pattern {
             self.custom_chosen.set(true);
             self.seen.replace(pattern.clone());
             page.save_preferences(update_for(self.kind, &pattern));
@@ -413,6 +404,8 @@ impl PatternEditor {
 
 #[cfg(test)]
 mod tests {
+    use ox_core::settings::Preferences;
+
     use super::*;
 
     /// Each format saves its own key, and the region is an empty pattern.
@@ -425,7 +418,7 @@ mod tests {
                 .zip(["dd.MM.yy", "d. MMMM yyyy", "H:mm", "H:mm:ss"])
         {
             preferences.apply(&update_for(kind, pattern));
-            assert_eq!(stored(&preferences, kind), pattern);
+            assert_eq!(preferences.date_formats().get(kind), pattern);
         }
         preferences.apply(&update_for(FormatKind::ShortDate, ""));
         assert_eq!(preferences.short_date_format, "");

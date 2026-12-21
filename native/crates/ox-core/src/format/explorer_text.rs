@@ -8,6 +8,7 @@
 use glib::DateTime;
 
 use super::date_formats::Formats;
+use super::windows_pattern::{from_strftime, to_strftime, Piece};
 use super::SIZE_UNITS;
 
 /// The long date after the weekday, as the user's language orders it.
@@ -206,34 +207,23 @@ pub(super) fn interface_long_date() -> String {
 /// `pattern` with each weekday (`%A`, or `%a` abbreviated) replaced by
 /// `word`, such as "Today"; a literal `%%` stays. A pattern without a
 /// weekday, such as `en_GB`'s `%d %B %Y`, gets `word` and a comma in front,
-/// so Today and Yesterday are still said: "Today, 05 March 2026".
+/// so Today and Yesterday are still said: "Today, 05 March 2026". So does
+/// a pattern [`from_strftime`] cannot read.
 fn with_day_word(pattern: &str, word: &str) -> String {
-    let word = word.replace('%', "%%");
-    let mut written = String::with_capacity(pattern.len() + word.len());
+    let Some(mut pieces) = from_strftime(pattern) else {
+        return format!("{}, {pattern}", word.replace('%', "%%"));
+    };
     let mut replaced = false;
-    let mut characters = pattern.chars();
-    while let Some(character) = characters.next() {
-        if character != '%' {
-            written.push(character);
-            continue;
-        }
-        match characters.next() {
-            Some('A' | 'a') => {
-                written.push_str(&word);
-                replaced = true;
-            }
-            Some(other) => {
-                written.push('%');
-                written.push(other);
-            }
-            None => written.push('%'),
+    for piece in &mut pieces {
+        if matches!(piece, Piece::Field('d', 3 | 4)) {
+            *piece = Piece::Literal(word.to_owned());
+            replaced = true;
         }
     }
-    if replaced {
-        written
-    } else {
-        format!("{word}, {written}")
+    if !replaced {
+        pieces.insert(0, Piece::Literal(format!("{word}, ")));
     }
+    to_strftime(&pieces)
 }
 
 #[cfg(test)]

@@ -205,6 +205,12 @@ fn time_locale_from_environment() -> String {
         .unwrap_or_default()
 }
 
+/// The locale named `locale` without its codeset and modifier: `de_CH`
+/// for `de_CH.UTF-8@euro`.
+pub(super) fn base_name(locale: &str) -> &str {
+    locale.split(['.', '@']).next().unwrap_or_default()
+}
+
 /// The C locale's `%x` of the reference date (`%m/%d/%y`).
 const C_LOCALE_DATE: &str = "11/22/33";
 
@@ -214,7 +220,7 @@ const C_LOCALE_DATE: &str = "11/22/33";
 /// locale's. A process whose environment names a locale the system lacks
 /// stays in the C locale and keeps its names.
 fn runs_in_region(samples: &LocaleSamples) -> bool {
-    let name = samples.locale.split(['.', '@']).next().unwrap_or_default();
+    let name = base_name(&samples.locale);
     !matches!(name, "" | "C" | "POSIX") && samples.date.trim() != C_LOCALE_DATE
 }
 
@@ -228,7 +234,7 @@ fn runs_in_region(samples: &LocaleSamples) -> bool {
 /// set its locale or lacking `en_US`, keeps the C locale's `11/22/33`
 /// order and padding.
 fn has_unpadded_short_date(samples: &LocaleSamples) -> bool {
-    let name = samples.locale.split(['.', '@']).next().unwrap_or_default();
+    let name = base_name(&samples.locale);
     name == "en_US" && samples.date.trim() == "11/22/2033"
 }
 

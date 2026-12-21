@@ -2270,6 +2270,7 @@ impl PreferencesUpdate {
         };
         let text = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
+        let date_pattern = |kind: FormatKind| text(kind.key()).and_then(|pattern| date_format(pattern, kind));
         let mut update = Self {
             theme: text("theme").and_then(Theme::from_key),
             view: text("view").and_then(View::from_key),
@@ -2400,14 +2401,10 @@ impl PreferencesUpdate {
             tab_switches_split_panes: flag("tabSwitchesSplitPanes"),
             folder_tree: values.get("folderTree").and_then(FolderTreeOptions::from_json),
             absolute_dates: flag("absoluteDates"),
-            short_date_format: text("shortDateFormat")
-                .and_then(|pattern| date_format(pattern, FormatKind::ShortDate)),
-            long_date_format: text("longDateFormat")
-                .and_then(|pattern| date_format(pattern, FormatKind::LongDate)),
-            short_time_format: text("shortTimeFormat")
-                .and_then(|pattern| date_format(pattern, FormatKind::ShortTime)),
-            long_time_format: text("longTimeFormat")
-                .and_then(|pattern| date_format(pattern, FormatKind::LongTime)),
+            short_date_format: date_pattern(FormatKind::ShortDate),
+            long_date_format: date_pattern(FormatKind::LongDate),
+            short_time_format: date_pattern(FormatKind::ShortTime),
+            long_time_format: date_pattern(FormatKind::LongTime),
             per_folder_views: flag("perFolderViews"),
             selection_marker: flag("selectionMarker"),
             item_checks_on_ctrl: flag("itemChecksOnCtrl"),

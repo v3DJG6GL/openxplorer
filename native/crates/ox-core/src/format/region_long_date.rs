@@ -13,7 +13,7 @@
 /// The long date of the locale named `locale`, such as `de_CH.UTF-8`, in
 /// Windows' syntax; `None` for a language not listed.
 pub(super) fn long_date_pattern(locale: &str) -> Option<&'static str> {
-    let name = locale.split(['.', '@']).next().unwrap_or_default();
+    let name = super::locale_pattern::base_name(locale);
     let (language, region) = name.split_once('_').unwrap_or((name, ""));
     Some(match (language, region) {
         ("en", "US" | "PH") => "dddd, MMMM d, yyyy",

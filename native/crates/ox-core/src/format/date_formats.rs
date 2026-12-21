@@ -50,6 +50,16 @@ impl FormatKind {
             Self::ShortTime | Self::LongTime => PatternKind::Time,
         }
     }
+
+    /// The preference key the format is saved under.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::ShortDate => "shortDateFormat",
+            Self::LongDate => "longDateFormat",
+            Self::ShortTime => "shortTimeFormat",
+            Self::LongTime => "longTimeFormat",
+        }
+    }
 }
 
 /// The user's own patterns, in Windows' syntax; an empty one follows the

@@ -889,27 +889,26 @@ impl DetailsView {
         Some(width)
     }
 
+    /// Each shown column with the fixed width it has at its default for
+    /// text `scale` and the date minimum measured last.
+    fn widths_at_default(&self, scale: f64) -> Vec<(SortColumn, gtk::ColumnViewColumn, i32)> {
+        self.view_columns()
+            .map(|(column, view_column)| {
+                let at_default = column_widths::fixed_width(column, self.default_width_at(column, scale));
+                (column, view_column, at_default)
+            })
+            .collect()
+    }
+
     /// Measures the date columns' minimum again for new formats and moves
     /// each date column still at its default width to the new default; a
     /// width the user chose stays. Not a resize by the user.
     fn fit_dates_to_their_formats(&self) {
         let scale = self.text_scale();
-        let old: Vec<(SortColumn, i32)> = self
-            .view_columns()
-            .filter(|(column, _)| Self::is_date_column(*column))
-            .map(|(column, _)| {
-                (
-                    column,
-                    column_widths::fixed_width(column, self.default_width_at(column, scale)),
-                )
-            })
-            .collect();
+        let old = self.widths_at_default(scale);
         self.imp().date_minimum.set(self.date_text_minimum());
-        for (column, at_default) in old {
-            let Some(view_column) = self.column(column) else {
-                continue;
-            };
-            if view_column.fixed_width() == at_default {
+        for (column, view_column, at_default) in old {
+            if Self::is_date_column(column) && view_column.fixed_width() == at_default {
                 view_column.set_fixed_width(column_widths::fixed_width(
                     column,
                     self.default_width_at(column, scale),
@@ -1173,16 +1172,7 @@ impl DetailsView {
             column_widths::start_width_at(SortColumn::Size, None, 1.0)
                 .map(|width| width.max(self.imp().size_minimum.get())),
         );
-        let date_defaults: Vec<(SortColumn, i32)> = self
-            .view_columns()
-            .filter(|(column, _)| Self::is_date_column(*column))
-            .map(|(column, _)| {
-                (
-                    column,
-                    column_widths::fixed_width(column, self.default_width_at(column, old)),
-                )
-            })
-            .collect();
+        let old_defaults = self.widths_at_default(old);
         let date_minimum = self.imp().date_minimum.get();
         #[expect(
             clippy::cast_possible_truncation,
@@ -1191,13 +1181,11 @@ impl DetailsView {
         )]
         let scaled_minimum = (f64::from(date_minimum) * scale / old).round() as u32;
         self.imp().date_minimum.set(scaled_minimum);
-        for (column, view_column) in self.view_columns() {
+        for (column, view_column, at_default) in old_defaults {
             let at_default = if column == SortColumn::Size {
                 size_at_default
-            } else if let Some((_, width)) = date_defaults.iter().find(|(date, _)| *date == column) {
-                *width
             } else {
-                column_widths::fixed_width(column, self.default_width_at(column, old))
+                at_default
             };
             let fixed = view_column.fixed_width();
             if column == SortColumn::Size && fixed == at_default {

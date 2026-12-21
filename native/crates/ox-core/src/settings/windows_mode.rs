@@ -344,12 +344,8 @@ fn is_remembered_value(value: &Value) -> bool {
 /// pattern that format takes, which has spaces and punctuation a short
 /// choice may not have.
 fn is_remembered_date_format(key: &str, value: &Value) -> bool {
-    let kind = match key {
-        "shortDateFormat" => FormatKind::ShortDate,
-        "longDateFormat" => FormatKind::LongDate,
-        "shortTimeFormat" => FormatKind::ShortTime,
-        "longTimeFormat" => FormatKind::LongTime,
-        _ => return false,
+    let Some(kind) = FormatKind::ALL.into_iter().find(|kind| kind.key() == key) else {
+        return false;
     };
     value
         .as_str()
