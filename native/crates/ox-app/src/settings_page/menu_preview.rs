@@ -294,9 +294,10 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> gtk::Box {
     let fit = FitPill::new();
     let picture = gtk::Box::builder().css_classes(["menu-preview-picture"]).build();
     // A menu wider than a very narrow page scrolls sideways alone, and
-    // takes no keyboard, as the picture takes none.
+    // takes no keyboard, as the picture takes none. Not `focusable(false)`:
+    // GTK's scrolled window would still claim Tab, and go nowhere.
     let sideways = gtk::ScrolledWindow::builder()
-        .focusable(false)
+        .can_focus(false)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .css_classes(["menu-preview-sideways"])
         .child(&picture)

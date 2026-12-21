@@ -585,7 +585,7 @@ fn hovering_the_preview_shows_a_submenu_that_stays_and_runs_nothing() {
         let sideways = list.ancestor(gtk::ScrolledWindow::static_type());
         let sideways = sideways.expect("a wide menu scrolls sideways");
         assert!(sideways.has_css_class("menu-preview-sideways"));
-        assert!(!sideways.is_focusable(), "the picture is no Tab stop");
+        assert!(!sideways.can_focus(), "the picture is no Tab stop");
         let (left, y) = screen_point(&mut pointer, &row, (0.0, middle), probe);
         for x in [2, 12, 60].map(|x| left + x) {
             pointer.move_to(x, y);
@@ -602,6 +602,53 @@ fn hovering_the_preview_shows_a_submenu_that_stays_and_runs_nothing() {
             wait_until("the submenu to go", || submenus().is_empty());
         }
         preview.set_open(false);
+    }
+}
+
+/// Tab goes from the setting before the preview to what it is shown for
+/// and on past the picture, which takes no keyboard, and Shift+Tab goes
+/// back. In the column and in the open card.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn tab_passes_the_preview_both_ways() {
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    let window = &settings.test.window;
+    let switcher = descendants::<RadioCards>(&preview.body).remove(0);
+    let picture = descendants::<gtk::ListBox>(&preview.body).remove(0);
+    let mut pointer = Pointer::connect();
+    for (width, in_columns) in [(1300, true), (860, false)] {
+        resize(&settings, width);
+        wait_until("the page to be laid out", || host.is_in_columns() == in_columns);
+        preview.set_open(true);
+        settle();
+        // The keyboard follows the pointer on the private display.
+        let (x, y) = screen_point(&mut pointer, window, (4.0, 4.0), (600, 500));
+        pointer.move_to(x, y);
+        let focus = || GtkWindowExt::focus(window).expect("something has the keyboard");
+        let is_in_switcher = || focus().is_ancestor(&switcher);
+        assert!(switcher.child_focus(gtk::DirectionType::TabForward));
+        for backwards in [false, true] {
+            wait_until("the keyboard on the switcher", is_in_switcher);
+            if backwards {
+                pointer.hold_key(gtk::gdk::Key::Shift_L);
+            }
+            pointer.tap_key(gtk::gdk::Key::Tab);
+            wait_until("Tab to leave the switcher", || !is_in_switcher());
+            let picture_has_it = focus().is_ancestor(&picture);
+            if backwards {
+                pointer.let_go_key(gtk::gdk::Key::Shift_L);
+                pointer.tap_key(gtk::gdk::Key::Tab);
+            } else {
+                pointer.hold_key(gtk::gdk::Key::Shift_L);
+                pointer.tap_key(gtk::gdk::Key::Tab);
+                pointer.let_go_key(gtk::gdk::Key::Shift_L);
+            }
+            assert!(!picture_has_it, "{width}: the picture takes no keyboard");
+            wait_until("the keyboard back on the switcher", is_in_switcher);
+        }
     }
 }
 
