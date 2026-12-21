@@ -1613,6 +1613,11 @@ fn every_preference_switch_saves_persists_and_turns_back_exactly() {
             });
             switch.set_active(was);
             wait_until(&format!("{title} to be turned back"), || saved() == before);
+            // The file holds the change before the page hears of it, and
+            // only then do the rows it changed show their new values.
+            wait_until("the page to hear of it", || {
+                settings.page.imp().pending_saves.get() == 0
+            });
             checked.push(title);
         }
     }
