@@ -12,10 +12,15 @@ use ox_core::git::GitStatus;
 use ox_core::settings::{GitColumnStyle, GitStatusDisplay, PreferencesUpdate};
 
 use super::tiles_and_content::show;
+use super::tooltip_hiding::{hover, shown_tooltip};
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::details::GIT_STATUS_CELL_CLASS;
+use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::SortColumn;
-use crate::test_support::harness::{descendants, settle, wait_until, Fixture, TestWindow};
+use crate::icons::Icon;
+use crate::test_support::harness::{descendants, drawn, settle, wait_until, Drawn, Fixture, TestWindow};
+use crate::test_support::pictures::png_sized;
+use crate::test_support::pointer::Pointer;
 use crate::window::folder_pane::FolderView;
 
 /// Runs `git` with `arguments` in `folder`, as a fixture's author would.
@@ -196,6 +201,27 @@ fn the_git_status_column_follows_its_style() {
     }
 }
 
+/// The pointer on a status in the column shows its name and what it means.
+///
+/// parity: VIEW-065
+#[gtk::test]
+fn the_pointer_on_a_git_status_says_what_it_means() {
+    let Some(fixture) = repository() else { return };
+    let test = TestWindow::open(&fixture.uri());
+    let details = test.window.folder_pane().details().clone();
+    wait_until("the statuses drawn", || {
+        details.shows_git_status_column() && git_cell_of(&test, "Edited.txt") == (true, true)
+    });
+    let cell = cell_of::<gtk::Box>(&test, &details, "Edited.txt", |cell| {
+        cell.has_css_class(GIT_STATUS_CELL_CLASS)
+    });
+    hover(&test, &mut Pointer::connect(), &cell, "the status");
+    assert_eq!(
+        shown_tooltip(&test).as_deref(),
+        Some("Modified: Changed since the last commit, staged or not")
+    );
+}
+
 /// Badges mark a changed item's icon only while Settings shows badges, in
 /// Details and in the other views, and never a clean item's; the column
 /// shows only with the column, the branch with either, and Pure Windows
@@ -252,6 +278,118 @@ fn badges_show_only_with_the_badge_choices_in_every_view() {
     });
     assert!(!details.shows_git_status_column());
     assert_eq!(test.window.status_bar().git_branch_text(), None);
+}
+
+/// How many pixels `mark` changes between the pictures `with` it and
+/// `without` it: none while something covers it.
+fn pixels_of(mark: &gtk::Image, with: &Drawn, without: &Drawn) -> usize {
+    let points = (0..mark.height()).flat_map(|y| (0..mark.width()).map(move |x| (x, y)));
+    points
+        .map(|(x, y)| (f64::from(x) + 0.5, f64::from(y) + 0.5))
+        .filter(|&point| with.colour_at(mark, point) != without.colour_at(mark, point))
+        .count()
+}
+
+/// Regression: a folder's contents, and a file's preview, covered the
+/// marks on its icon in Tiles and from Medium icons up. In every view the
+/// Git badge, the lock and the link are drawn over whatever the icon
+/// shows, the badge just outside the bottom-right corner of it.
+///
+/// parity: VIEW-065, VIEW-074, LOOK-017
+#[gtk::test]
+fn no_view_covers_a_folders_marks() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(fixture) = repository() else { return };
+    let root = fixture.root();
+    for folder in ["Docs", "Locked"] {
+        fs::create_dir(root.join(folder)).expect("a folder");
+        fs::write(root.join(folder).join("page.txt"), "first").expect("a file in it");
+    }
+    std::os::unix::fs::symlink("Docs", root.join("Shortcut")).expect("a link");
+    fs::write(root.join("Photo.png"), png_sized(120, 160, 0x20_60a0)).expect("a picture");
+    git(root, &["add", "."]);
+    let mode = |mode| fs::set_permissions(root.join("Locked"), fs::Permissions::from_mode(mode));
+    mode(0o555).expect("a folder nobody can change");
+    let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&PreferencesUpdate {
+        show_extensions: Some(true),
+        show_git_status: Some(GitStatusDisplay::Badges),
+        ..Default::default()
+    });
+
+    let views = [
+        (FolderView::Details, 0),
+        (FolderView::Compact, 0),
+        (FolderView::Icons(IconSize::SMALL), 0),
+        (FolderView::Content, 0),
+        (FolderView::Tiles, 48),
+        (FolderView::Icons(IconSize::MEDIUM), 48),
+        (FolderView::Icons(IconSize::LARGE), 96),
+        (FolderView::Icons(IconSize::EXTRA_LARGE), 256),
+    ];
+    for (view, contents_edge) in views {
+        let place = view.as_str();
+        show(&test, view);
+        let widget = test.window.folder_pane().view_widget();
+        let cell = |name: &str| cell_of::<FileCell>(&test, &widget, name, |_| true);
+        for name in ["Docs", "Locked", "Shortcut", "Photo.png"] {
+            wait_until(&format!("{name}'s badge in {place}"), || {
+                cell(name).emblems().git == Some(GitStatus::Added)
+            });
+        }
+        if contents_edge > 0 {
+            wait_until(&format!("the folders' contents in {place}"), || {
+                ["Docs", "Locked"]
+                    .iter()
+                    .all(|name| cell(name).shown_folder_contents().is_some())
+            });
+            wait_until(&format!("the preview in {place}"), || {
+                cell("Photo.png").shows_custom_icon()
+            });
+        }
+        let mark = |name: &str, class: &str, icon: Icon| {
+            descendants::<gtk::Image>(&cell(name))
+                .into_iter()
+                .find(|mark| mark.has_css_class(class) && mark.icon_name().as_deref() == Some(icon.name()))
+                .unwrap_or_else(|| panic!("{name}'s {class} in {place}"))
+        };
+        let badge = |name: &'static str| (mark(name, "git-badge", Icon::AddCircleFilled), name);
+        let marks = [
+            badge("Docs"),
+            badge("Locked"),
+            badge("Shortcut"),
+            badge("Photo.png"),
+            (mark("Locked", "emblem", Icon::ShieldLock), "Locked"),
+            (mark("Shortcut", "emblem", Icon::Link), "Shortcut"),
+        ];
+        let with = drawn(&test.window);
+        marks.iter().for_each(|(mark, _)| mark.set_opacity(0.0));
+        let without = drawn(&test.window);
+        marks.iter().for_each(|(mark, _)| mark.set_opacity(1.0));
+        for (mark, name) in &marks {
+            let edge = usize::try_from(mark.pixel_size()).expect("a size");
+            let seen = pixels_of(mark, &with, &without);
+            let icon = mark.icon_name();
+            assert!(
+                seen * 4 > edge * edge,
+                "{name}'s {icon:?} in {place}: {seen} pixels"
+            );
+        }
+        if contents_edge > 0 {
+            for (name, width) in [("Docs", contents_edge), ("Photo.png", contents_edge * 3 / 4)] {
+                let cell = cell(name);
+                let badge = badge(name).0.compute_bounds(&cell).expect("a shown badge");
+                let icon = cell.icon_bounds().expect("a shown icon");
+                let beyond =
+                    |end: f32, centre: f32, side: i32| f64::from(end - centre) - f64::from(side) / 2.0;
+                let right = beyond(badge.x() + badge.width(), icon.center().x(), width);
+                let bottom = beyond(badge.y() + badge.height(), icon.center().y(), contents_edge);
+                assert!((right - 3.0).abs() < 1.0, "{name} in {place}: {right} right");
+                assert!((bottom - 3.0).abs() < 1.0, "{name} in {place}: {bottom} down");
+            }
+        }
+    }
+    mode(0o755).expect("a folder the fixture can remove");
 }
 
 /// With Badges chosen in a folder outside any repository, a repository

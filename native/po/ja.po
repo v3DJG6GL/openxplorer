@@ -1021,8 +1021,16 @@ msgid "Resize {label} column: Left and Right change its width, Home fits it"
 msgstr "{label} 列のサイズ変更: ← キーと → キーで幅を変更、Home キーで幅を自動調整します"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "A merge left a conflict"
+msgstr "マージで競合が残っています"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Added"
 msgstr "追加"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Changed since the last commit, staged or not"
+msgstr "最後のコミット以降に変更されています (ステージ済みかどうかは問いません)"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Conflicted"
@@ -1036,13 +1044,33 @@ msgstr "削除済み"
 msgid "Ignored"
 msgstr "無視"
 
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Matched by .gitignore"
+msgstr ".gitignore に一致しています"
+
 #: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs
 msgid "Modified"
 msgstr "変更済み"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New and staged with git add"
+msgstr "新しい項目で、git add でステージ済みです"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New, not yet known to Git"
+msgstr "新しい項目で、Git にはまだ認識されていません"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Renamed"
 msgstr "名前変更済み"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Renamed or copied"
+msgstr "名前が変更されたか、コピーされました"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Something inside was deleted"
+msgstr "中の項目が削除されています"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Untracked"
@@ -1053,6 +1081,10 @@ msgstr "未追跡"
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] "{count} 個の項目"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "{status}: {meaning}"
+msgstr "{status}: {meaning}"
 
 #: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"

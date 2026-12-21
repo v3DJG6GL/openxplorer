@@ -1042,7 +1042,15 @@ msgid "Resize {label} column: Left and Right change its width, Home fits it"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "A merge left a conflict"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Added"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Changed since the last commit, staged or not"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
@@ -1057,12 +1065,32 @@ msgstr ""
 msgid "Ignored"
 msgstr ""
 
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Matched by .gitignore"
+msgstr ""
+
 #: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs
 msgid "Modified"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New and staged with git add"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New, not yet known to Git"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Renamed"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Renamed or copied"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Something inside was deleted"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
@@ -1075,6 +1103,11 @@ msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] ""
 msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "{status}: {meaning}"
+msgstr ""
 
 #: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"

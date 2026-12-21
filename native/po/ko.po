@@ -1021,8 +1021,16 @@ msgid "Resize {label} column: Left and Right change its width, Home fits it"
 msgstr "{label} 열 크기 조정: 왼쪽 및 오른쪽 화살표 키로 너비를 변경하고 Home 키로 맞춥니다"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "A merge left a conflict"
+msgstr "병합 후 충돌이 남아 있음"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Added"
 msgstr "추가됨"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Changed since the last commit, staged or not"
+msgstr "마지막 커밋 이후 변경됨(스테이징 여부와 무관)"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Conflicted"
@@ -1036,13 +1044,33 @@ msgstr "삭제됨"
 msgid "Ignored"
 msgstr "무시됨"
 
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Matched by .gitignore"
+msgstr ".gitignore와 일치함"
+
 #: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs
 msgid "Modified"
 msgstr "수정됨"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New and staged with git add"
+msgstr "새 항목이며 git add로 스테이징됨"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New, not yet known to Git"
+msgstr "새 항목이며 아직 Git이 추적하지 않음"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Renamed"
 msgstr "이름 바뀜"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Renamed or copied"
+msgstr "이름이 바뀌었거나 복사됨"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Something inside was deleted"
+msgstr "안에 있는 항목이 삭제됨"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Untracked"
@@ -1053,6 +1081,10 @@ msgstr "추적되지 않음"
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] "{count}개 항목"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "{status}: {meaning}"
+msgstr "{status}: {meaning}"
 
 #: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"

@@ -995,8 +995,16 @@ msgid "Resize {label} column: Left and Right change its width, Home fits it"
 msgstr "Breite der Spalte „{label}“ ändern: Nach-links und Nach-rechts ändern die Breite, Pos1 passt sie an"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "A merge left a conflict"
+msgstr "Bei einem Merge blieb ein Konflikt zurück"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Added"
 msgstr "Hinzugefügt"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Changed since the last commit, staged or not"
+msgstr "Seit dem letzten Commit geändert, mit oder ohne git add"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Conflicted"
@@ -1010,13 +1018,33 @@ msgstr "Gelöscht"
 msgid "Ignored"
 msgstr "Ignoriert"
 
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Matched by .gitignore"
+msgstr "Von .gitignore erfasst"
+
 #: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs
 msgid "Modified"
 msgstr "Geändert"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New and staged with git add"
+msgstr "Neu und mit git add vorgemerkt"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "New, not yet known to Git"
+msgstr "Neu, Git noch nicht bekannt"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Renamed"
 msgstr "Umbenannt"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Renamed or copied"
+msgstr "Umbenannt oder kopiert"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "Something inside was deleted"
+msgstr "Darin wurde etwas gelöscht"
 
 #: crates/ox-app/src/folder_view/details/column_text.rs
 msgid "Untracked"
@@ -1027,6 +1055,10 @@ msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] "{count} Element"
 msgstr[1] "{count} Elemente"
+
+#: crates/ox-app/src/folder_view/details/column_text.rs
+msgid "{status}: {meaning}"
+msgstr "{status}: {meaning}"
 
 #: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"

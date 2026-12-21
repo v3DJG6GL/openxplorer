@@ -15,7 +15,7 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::widget_tree::descendants;
 
 /// The text of the tooltip `test`'s window shows now, if any.
-fn shown_tooltip(test: &TestWindow) -> Option<String> {
+pub(super) fn shown_tooltip(test: &TestWindow) -> Option<String> {
     descendants::<gtk::Widget>(&test.window)
         .into_iter()
         .find(|widget| widget.type_().name() == "GtkTooltipWindow" && widget.is_visible())
@@ -78,7 +78,7 @@ fn wait_briefly(condition: impl Fn() -> bool) -> bool {
 /// where nothing has a tooltip, until no tooltip shows and tooltips may
 /// show again; so neither where an earlier test left the pointer nor a
 /// tooltip hidden by the last key counts.
-fn hover(test: &TestWindow, pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>, what: &str) {
+pub(super) fn hover(test: &TestWindow, pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>, what: &str) {
     let view = test.window.folder_pane().view_widget();
     let empty = (f64::from(view.width()) / 2.0, f64::from(view.height()) - 24.0);
     let (screen, in_window) = points_of(test, pointer, &view, empty);

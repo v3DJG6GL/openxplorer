@@ -120,7 +120,7 @@ pub(crate) fn shown_cell_text(
 /// The tooltip of `column`'s cell for `item` in place of the row's
 /// (`renderRows` in app.js): a search result's full path in Folder path,
 /// how a measured folder size was counted in Size, the Git status's
-/// name in Git status, else none.
+/// name and meaning in Git status, else none.
 pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
     match column {
         SortColumn::FolderPath => |item| {
@@ -134,7 +134,16 @@ pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
         },
         SortColumn::Size => |item| item.folder_size().map(|measured| measured.cell_tooltip()),
         // A status shown as its icon alone is named here.
-        SortColumn::GitStatus => |item| item.git_status().map(|status| git_status_text(status).to_owned()),
+        SortColumn::GitStatus => |item| {
+            let status = item.git_status()?;
+            Some(ox_core::i18n::format_message(
+                &ox_core::i18n::gettext("{status}: {meaning}"),
+                &[
+                    ("status", git_status_text(status)),
+                    ("meaning", git_status_meaning(status)),
+                ],
+            ))
+        },
         SortColumn::OriginalLocation => |item| {
             item.entry()
                 .trash_orig_path
@@ -156,6 +165,20 @@ pub(crate) fn git_status_text(status: GitStatus) -> &'static str {
         GitStatus::Deleted => gettext_static("Deleted"),
         GitStatus::Modified => gettext_static("Modified"),
         GitStatus::Conflicted => gettext_static("Conflicted"),
+    }
+}
+
+/// What `status` means, after its name in the Git status column's tooltip.
+fn git_status_meaning(status: GitStatus) -> &'static str {
+    use ox_core::i18n::gettext_static;
+    match status {
+        GitStatus::Ignored => gettext_static("Matched by .gitignore"),
+        GitStatus::Untracked => gettext_static("New, not yet known to Git"),
+        GitStatus::Added => gettext_static("New and staged with git add"),
+        GitStatus::Renamed => gettext_static("Renamed or copied"),
+        GitStatus::Deleted => gettext_static("Something inside was deleted"),
+        GitStatus::Modified => gettext_static("Changed since the last commit, staged or not"),
+        GitStatus::Conflicted => gettext_static("A merge left a conflict"),
     }
 }
 

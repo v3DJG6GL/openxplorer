@@ -320,6 +320,9 @@ pub(crate) enum CellLayout {
 /// fades while a cut has the item on the clipboard, as Windows 11 fades a
 /// cut item's icon and keeps its name and details (CLIP-002).
 const ITEM_ART_CLASS: &str = "item-art";
+/// The CSS class of a Details row's icon, which the skin moves down a
+/// pixel.
+const ROW_ICON_CLASS: &str = "row-icon";
 
 /// The CSS class of an item's name, which Folder Options' single-click
 /// mode underlines (SEL-018).
@@ -429,6 +432,11 @@ mod imp {
     pub(crate) struct FileCell {
         /// The item's icon art.
         pub(super) image: ArtImage,
+        /// The item's emblems (`crate::icons::Emblems`), over the art and
+        /// every picture that takes its place, and so apart from
+        /// [`Self::image`], which those hide. Made for the first item with
+        /// one.
+        pub(super) emblems: std::cell::OnceCell<ArtImage>,
         /// The item's name.
         pub(super) label: gtk::Label,
         /// The dots of the item's colour tags (`ox_core::tags`), by the
@@ -548,6 +556,22 @@ mod imp {
         /// the first time they are needed.
         pub(super) fn line_widgets(&self) -> &LineWidgets {
             self.line_widgets.get_or_init(LineWidgets::default)
+        }
+
+        /// The layer of the item's emblems, made now if this is the first
+        /// item with one. The check box and the tags' dots stay above it.
+        pub(super) fn emblem_layer(&self) -> &ArtImage {
+            self.emblems.get_or_init(|| {
+                let layer = ArtImage::default();
+                layer.set_can_target(false);
+                layer.add_css_class(super::ITEM_ART_CLASS);
+                if self.is_details_row.get() {
+                    layer.add_css_class(super::ROW_ICON_CLASS);
+                }
+                self.icon_frame.add_overlay(&layer);
+                layer.insert_after(&self.icon_frame, Some(&self.folder_contents));
+                layer
+            })
         }
     }
 
@@ -1059,7 +1083,7 @@ impl FileCell {
         self.set_orientation(gtk::Orientation::Horizontal);
         self.set_spacing(ROW_ICON_GAP);
         self.put_check_before_icon();
-        self.imp().image.add_css_class("row-icon");
+        self.imp().image.add_css_class(ROW_ICON_CLASS);
         let label = &self.imp().label;
         label.set_xalign(0.0);
         label.set_hexpand(true);
@@ -1251,7 +1275,31 @@ impl FileCell {
         let imp = self.imp();
         let icon_size = imp.icon_size.get();
         imp.image.set_art(item.art(), icon_size);
-        imp.image.set_emblems(item.emblems(), icon_size);
+        let emblems = item.emblems();
+        if emblems.is_empty() && imp.emblems.get().is_none() {
+            // Nothing to hide if no emblem was ever shown.
+            return;
+        }
+        imp.emblem_layer().set_emblems(emblems, icon_size);
+        self.place_emblems();
+    }
+
+    /// Puts the emblems on the corners of the picture the cell shows, a
+    /// custom icon or a preview fitted into the icon, else on the icon's.
+    fn place_emblems(&self) {
+        let imp = self.imp();
+        let Some(layer) = imp.emblems.get() else {
+            return;
+        };
+        let size = imp.icon_size.get();
+        let picture = imp
+            .custom_icon
+            .paintable()
+            .filter(|_| imp.custom_icon.is_visible());
+        let (width, height) = picture.map_or((size, size), |picture| {
+            type_badge::fitted_size(size, picture.intrinsic_width(), picture.intrinsic_height())
+        });
+        layer.set_room(width, height);
     }
 
     /// Shows `lines` beside the name, each line hidden while empty.
@@ -1457,10 +1505,19 @@ impl FileCell {
         self.imp().image.art()
     }
 
+    /// Where the item's icon is, inside the cell, for tests.
+    #[cfg(test)]
+    pub(crate) fn icon_bounds(&self) -> Option<gtk::graphene::Rect> {
+        self.imp().image.compute_bounds(self)
+    }
+
     /// The emblems the icon shows, for tests.
     #[cfg(test)]
     pub(crate) fn emblems(&self) -> crate::icons::Emblems {
-        self.imp().image.shown_emblems()
+        self.imp().emblems.get().map_or_else(
+            crate::icons::Emblems::default,
+            crate::icons::ArtImage::shown_emblems,
+        )
     }
 }
 

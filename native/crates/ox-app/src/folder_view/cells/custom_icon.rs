@@ -92,6 +92,7 @@ impl FileCell {
         imp.folder_picture.show_texture(None);
         imp.folder_contents.show_art(None);
         imp.image.set_opacity(1.0);
+        self.place_emblems();
         let entry = item.entry();
         let uri = entry.uri.clone();
         let started = self.start_preview(item, previews);
@@ -351,8 +352,13 @@ impl FileCell {
         self.show_picture(texture);
         if let Some(badge) = badge {
             let imp = self.imp();
-            imp.type_badge
-                .show(&imp.icon_frame, badge, texture, imp.icon_size.get());
+            imp.type_badge.show(
+                &imp.icon_frame,
+                &imp.custom_icon,
+                badge,
+                texture,
+                imp.icon_size.get(),
+            );
         }
     }
 
@@ -365,6 +371,7 @@ impl FileCell {
         imp.custom_icon.set_paintable(Some(texture));
         imp.custom_icon.set_visible(true);
         imp.image.set_opacity(0.0);
+        self.place_emblems();
     }
 
     /// Hides the type icon while a thumbnail the cache holds is read, and

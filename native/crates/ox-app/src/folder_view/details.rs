@@ -1493,7 +1493,7 @@ mod tests {
     /// Each Git status shows as its own icon, its name or both, in its
     /// colour, as the column's style says; the icon alone stands in the
     /// middle of its column. A changed item's cell names its status to
-    /// screen readers and in its tooltip, and a clean item's is blank in
+    /// screen readers, its tooltip says what the status means as well, and a clean item's is blank in
     /// every style.
     ///
     /// parity: VIEW-065
@@ -1506,17 +1506,46 @@ mod tests {
             .and_downcast::<gtk::Inscription>()
             .expect("the name");
         let expected = [
-            (GitStatus::Modified, Icon::CircleEditFilled, "Modified"),
-            (GitStatus::Added, Icon::AddCircleFilled, "Added"),
-            (GitStatus::Renamed, Icon::ArrowCircleRightFilled, "Renamed"),
-            (GitStatus::Deleted, Icon::SubtractCircleFilled, "Deleted"),
-            (GitStatus::Untracked, Icon::QuestionCircle, "Untracked"),
-            (GitStatus::Ignored, Icon::Prohibited, "Ignored"),
-            (GitStatus::Conflicted, Icon::WarningFilled, "Conflicted"),
+            (
+                GitStatus::Modified,
+                Icon::CircleEditFilled,
+                "Modified: Changed since the last commit, staged or not",
+            ),
+            (
+                GitStatus::Added,
+                Icon::AddCircleFilled,
+                "Added: New and staged with git add",
+            ),
+            (
+                GitStatus::Renamed,
+                Icon::ArrowCircleRightFilled,
+                "Renamed: Renamed or copied",
+            ),
+            (
+                GitStatus::Deleted,
+                Icon::SubtractCircleFilled,
+                "Deleted: Something inside was deleted",
+            ),
+            (
+                GitStatus::Untracked,
+                Icon::QuestionCircle,
+                "Untracked: New, not yet known to Git",
+            ),
+            (
+                GitStatus::Ignored,
+                Icon::Prohibited,
+                "Ignored: Matched by .gitignore",
+            ),
+            (
+                GitStatus::Conflicted,
+                Icon::WarningFilled,
+                "Conflicted: A merge left a conflict",
+            ),
         ];
         assert_eq!(expected.len(), GitStatus::ALL.len());
         for style in GitColumnStyle::ALL {
-            for (status, glyph, name) in expected {
+            for (status, glyph, meaning) in expected {
+                let name = column_text::git_status_text(status);
                 show_git_status_cell(&cell, Some(status), style);
                 let class = format!("git-{}", status.key());
                 assert_eq!(icon.is_visible(), style.shows_icon(), "{style:?} {name}");
@@ -1532,7 +1561,7 @@ mod tests {
                 let item = FileItem::new(crate::test_support::file_entry("notes.txt"));
                 item.set_git_status(Some(status));
                 let tooltip = column_text::cell_tooltip(SortColumn::GitStatus)(&item);
-                assert_eq!(tooltip.as_deref(), Some(name));
+                assert_eq!(tooltip.as_deref(), Some(meaning));
             }
             assert_eq!(
                 cell.halign(),

@@ -85,11 +85,18 @@ fn is_badged(entry: &Entry) -> bool {
 /// square, centred over an icon `size` pixels square, on the bottom-right
 /// corner of a picture `width` by `height` fitted inside that icon.
 fn corner_margins(size: i32, width: i32, height: i32, edge: i32) -> (i32, i32) {
+    let (width, height) = fitted_size(size, width, height);
+    ((width - edge).max(0), (height - edge).max(0))
+}
+
+/// The size of a picture `width` by `height` fitted inside an icon `size`
+/// pixels square.
+pub(super) fn fitted_size(size: i32, width: i32, height: i32) -> (i32, i32) {
     let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
     let scale = f64::from(size) / width.max(height);
     #[expect(clippy::cast_possible_truncation, reason = "edges of an icon")]
-    let margin = |side: f64| ((side * scale).round() as i32 - edge).max(0);
-    (margin(width), margin(height))
+    let fitted = |side: f64| (side * scale).round() as i32;
+    (fitted(width), fitted(height))
 }
 
 /// What the badge of one item's thumbnail shows.
@@ -135,8 +142,21 @@ struct Pieces {
 impl TypeBadge {
     /// Shows `badge` over its thumbnail `texture`, fitted into an icon
     /// `size` pixels square in `icon_frame`.
-    pub(super) fn show(&self, icon_frame: &gtk::Overlay, badge: &Badged, texture: &gdk::Texture, size: i32) {
-        let pieces = self.0.get_or_init(|| Pieces::build(icon_frame));
+    /// The badge lies right over `picture`, the thumbnail's widget, so the
+    /// item's emblems lie over it.
+    pub(super) fn show(
+        &self,
+        icon_frame: &gtk::Overlay,
+        picture: &gtk::Picture,
+        badge: &Badged,
+        texture: &gdk::Texture,
+        size: i32,
+    ) {
+        let pieces = self.0.get_or_init(|| {
+            let pieces = Pieces::build(icon_frame);
+            pieces.frame.insert_after(icon_frame, Some(picture));
+            pieces
+        });
         let (start, top) = corner_margins(size, texture.width(), texture.height(), badge.edge);
         pieces.frame.set_margin_start(start);
         pieces.frame.set_margin_top(top);

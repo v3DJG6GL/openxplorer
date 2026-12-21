@@ -18,7 +18,8 @@
 //! Git status column's icon, in its colour. A clean item carries none.
 //!
 //! An emblem is a real bundled glyph on a small plate in the window's
-//! background colour, so it reads on any artwork. The link sits in the
+//! background colour, so it reads on any artwork; a Git badge's plate is
+//! rounder and stands a little outside the icon. The link sits in the
 //! bottom-left corner, where Windows draws the shortcut arrow; the lock
 //! in the top-right corner, clear of the zip badge in the bottom-right,
 //! which a Git badge covers.
@@ -80,6 +81,17 @@ pub(crate) const fn git_status_icon(status: GitStatus) -> Icon {
     }
 }
 
+/// The icon of the Git status `status` on an item's icon: the Git status
+/// column's, those drawn as outlines in the design for 12 pixels, whose
+/// lines are heavy enough to read at a badge's size.
+const fn git_badge_icon(status: GitStatus) -> Icon {
+    match status {
+        GitStatus::Untracked => Icon::QuestionCircle12,
+        GitStatus::Ignored => Icon::Prohibited12,
+        _ => git_status_icon(status),
+    }
+}
+
 /// Marks `widget` with the class of `status` (`git-modified` and the
 /// like, coloured by folder-views.css), and no other.
 pub(crate) fn show_git_status_class(widget: &impl IsA<gtk::Widget>, status: Option<GitStatus>) {
@@ -90,6 +102,12 @@ pub(crate) fn show_git_status_class(widget: &impl IsA<gtk::Widget>, status: Opti
 
 /// The CSS class of every emblem, for the skin's plate.
 const EMBLEM_CLASS: &str = "emblem";
+/// The CSS class of the Git badge, whose plate is its own.
+const GIT_BADGE_CLASS: &str = "git-badge";
+/// The CSS class of a Git badge under [`FULL_GIT_BADGE`], on a row's icon.
+const SMALL_GIT_BADGE_CLASS: &str = "small";
+/// The edge of the Git badge on icons of 32 to 48 pixels.
+const FULL_GIT_BADGE: i32 = 16;
 
 /// The emblems an item's icon carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -142,7 +160,21 @@ const fn emblem_size(size: i32) -> i32 {
     }
 }
 
-/// The two emblem images, laid over an icon once an item needs one.
+/// The Git badge's edge for an icon `size` pixels high: half the icon up to
+/// 32 pixels, then [`FULL_GIT_BADGE`], which on Tiles' and Medium icons'
+/// 48 pixels is a third of the icon, and that third on larger ones.
+const fn git_badge_size(size: i32) -> i32 {
+    let half = emblem_size(size);
+    if half < FULL_GIT_BADGE {
+        half
+    } else if size / 3 < FULL_GIT_BADGE {
+        FULL_GIT_BADGE
+    } else {
+        size / 3
+    }
+}
+
+/// The emblem images, laid over an icon once an item needs one.
 #[derive(Debug)]
 pub(super) struct EmblemPieces {
     /// The link glyph, bottom left.
@@ -155,26 +187,30 @@ pub(super) struct EmblemPieces {
 
 impl EmblemPieces {
     pub(super) fn new() -> Self {
+        let git = emblem_image(Icon::CircleEditFilled, gtk::Align::End, gtk::Align::End);
+        git.add_css_class(GIT_BADGE_CLASS);
         Self {
             link: emblem_image(Icon::Link, gtk::Align::Start, gtk::Align::End),
             lock: emblem_image(Icon::ShieldLock, gtk::Align::End, gtk::Align::Start),
-            git: emblem_image(Icon::CircleEditFilled, gtk::Align::End, gtk::Align::End),
+            git,
         }
     }
 
     /// Shows the emblems of `emblems` over an icon `size` pixels high.
     pub(super) fn show(&self, emblems: Emblems, size: i32) {
-        let git = emblems.git.map_or(Icon::CircleEditFilled, git_status_icon);
+        let git = emblems.git.map_or(Icon::CircleEditFilled, git_badge_icon);
+        let (emblem, badge) = (emblem_size(size), git_badge_size(size));
         self.git.set_icon_name(Some(git.name()));
         show_git_status_class(&self.git, emblems.git);
+        toggle_class(&self.git, SMALL_GIT_BADGE_CLASS, badge < FULL_GIT_BADGE);
         let pieces = [
-            (&self.link, Icon::Link, emblems.link),
-            (&self.lock, Icon::ShieldLock, emblems.read_only),
-            (&self.git, git, emblems.git.is_some()),
+            (&self.link, Icon::Link, emblem, emblems.link),
+            (&self.lock, Icon::ShieldLock, emblem, emblems.read_only),
+            (&self.git, git, badge, emblems.git.is_some()),
         ];
-        for (image, icon, is_shown) in pieces {
-            image.set_pixel_size(emblem_size(size));
-            super::keep_loaded(image, icon.name(), emblem_size(size));
+        for (image, icon, edge, is_shown) in pieces {
+            image.set_pixel_size(edge);
+            super::keep_loaded(image, icon.name(), edge);
             image.set_visible(is_shown);
         }
     }
@@ -281,8 +317,8 @@ mod tests {
 
     /// While Settings shows Git badges, an item Git reports as changed
     /// carries its status's icon, in its colour, in the bottom-right
-    /// corner, the one the link and the lock leave free, at half the
-    /// icon's size; a clean item carries none, and with badges off no item
+    /// corner, the one the link and the lock leave free, at the size of
+    /// the mockup: 16 pixels on a tile's 48; a clean item carries none, and with badges off no item
     /// does.
     ///
     /// parity: VIEW-065
@@ -305,7 +341,9 @@ mod tests {
             (pieces.git.halign(), pieces.git.valign()),
             (gtk::Align::End, gtk::Align::End)
         );
-        assert_eq!(pieces.git.pixel_size(), 24);
+        assert_eq!(pieces.git.pixel_size(), 16);
+        let sizes = [16, 24, 32, 48, 96, 256].map(git_badge_size);
+        assert_eq!(sizes, [8, 12, 16, 16, 32, 85]);
         assert!(pieces.git.has_css_class(EMBLEM_CLASS) && pieces.git.has_css_class("git-conflicted"));
         assert_eq!(image.shown_emblems(), conflicted);
 

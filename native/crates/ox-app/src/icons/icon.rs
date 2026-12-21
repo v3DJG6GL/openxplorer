@@ -176,8 +176,12 @@ pub(crate) enum Icon {
     SubtractCircleFilled,
     /// `question_circle_20_regular`: a Git status of Untracked.
     QuestionCircle,
+    /// [`Self::QuestionCircle`] with heavier lines, for a Git badge.
+    QuestionCircle12,
     /// `prohibited_20_regular`: a Git status of Ignored.
     Prohibited,
+    /// [`Self::Prohibited`] with heavier lines, for a Git badge.
+    Prohibited12,
     /// `warning_20_filled`: a Git status of Conflicted.
     WarningFilled,
     /// `clipboard_paste_20_regular`: Paste.
@@ -501,7 +505,9 @@ impl Icon {
             Icon::ArrowCircleRightFilled => "ox-arrow-circle-right-20-filled-symbolic",
             Icon::SubtractCircleFilled => "ox-subtract-circle-20-filled-symbolic",
             Icon::QuestionCircle => "ox-question-circle-20-symbolic",
+            Icon::QuestionCircle12 => "ox-question-circle-12-symbolic",
             Icon::Prohibited => "ox-prohibited-20-symbolic",
+            Icon::Prohibited12 => "ox-prohibited-12-symbolic",
             Icon::WarningFilled => "ox-warning-20-filled-symbolic",
             Icon::ClipboardPaste => "ox-clipboard-paste-20-symbolic",
             Icon::Clock => "ox-clock-20-symbolic",
@@ -674,7 +680,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 151] = [
+pub(crate) const ALL_ICONS: [Icon; 153] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -714,7 +720,9 @@ pub(crate) const ALL_ICONS: [Icon; 151] = [
     Icon::ArrowCircleRightFilled,
     Icon::SubtractCircleFilled,
     Icon::QuestionCircle,
+    Icon::QuestionCircle12,
     Icon::Prohibited,
+    Icon::Prohibited12,
     Icon::WarningFilled,
     Icon::ClipboardPaste,
     Icon::Clock,

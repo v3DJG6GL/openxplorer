@@ -370,6 +370,12 @@ impl ArtImage {
         imp.emblem_pieces().show(emblems, size);
     }
 
+    /// Makes the art at least `width` by `height`, so the emblems of an
+    /// image that shows none sit on the corners of what is under it.
+    pub(crate) fn set_room(&self, width: i32, height: i32) {
+        self.imp().column.set_size_request(width, height);
+    }
+
     /// The emblem images, once an emblem was shown, for tests.
     #[cfg(test)]
     pub(super) fn emblem_pieces(&self) -> Option<&EmblemPieces> {
