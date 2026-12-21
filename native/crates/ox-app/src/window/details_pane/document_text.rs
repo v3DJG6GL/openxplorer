@@ -66,7 +66,8 @@ pub(super) struct Source {
     /// The office document it was made from, if one.
     pub(super) document: Option<Converted>,
     /// The PDF as it was when its pages were drawn; none for an office
-    /// document's, a file of the app's own that never changes.
+    /// document's, a file of the app's own with a name of its own for each
+    /// version of the document, whose time each use of it changes.
     pub(super) version: Option<Version>,
 }
 
@@ -107,7 +108,7 @@ impl Source {
             Some(document) => document.converter.text(&self.path, first, last, cancellation),
             None => page_text::read(&self.path, first, last, cancellation),
         }?;
-        if Version::of(&self.path)? != version {
+        if self.document.is_none() && Version::of(&self.path)? != version {
             return None;
         }
         let in_rows = self
@@ -979,8 +980,9 @@ impl DetailsPane {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::office_documents::{self, Kind};
     use crate::test_support::pdfs;
-    use crate::thumbnails::documents::UsedPdfSandbox;
+    use crate::thumbnails::documents::{self, UsedPdfSandbox};
 
     /// The text of a PDF that is no longer the one its pages were drawn
     /// from is not read, nor any once it is not wanted.
@@ -1011,5 +1013,42 @@ mod tests {
         assert!(source.read(1, 1, &wanted).is_some());
         wanted.cancel();
         assert_eq!(source.read(1, 1, &wanted), None);
+    }
+
+    /// An office document's text is read also while its PDF is asked for
+    /// again, by a zoom, another pane or a thumbnail, which notes its use
+    /// in the file's time.
+    ///
+    /// parity: VIEW-079
+    #[test]
+    fn a_document_used_again_during_a_read_keeps_its_text() {
+        let cache = tempfile::tempdir().expect("a cache");
+        let Some(converter) = documents::test_office(cache.path()) else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let item = folder.path().join("Minutes.docx");
+        let paragraphs: Vec<String> = (0..1200)
+            .map(|index| format!("Paragraph {index} of the harbour minutes"))
+            .collect();
+        office_documents::write_paragraphs(&item, Kind::Docx, &paragraphs);
+        let wanted = gio::Cancellable::new();
+        let ask = || converter.pdf(&item, documents::Priority::Preview, &wanted);
+        let pdf = ask().expect("converted");
+        let converted = Converted {
+            converter: Arc::clone(&converter),
+            is_spreadsheet: false,
+        };
+        let source = Source::new(&pdf, false, Some(&converted));
+        let before = Version::of(&pdf);
+        std::thread::scope(|scope| {
+            let reader = scope.spawn(|| source.read(1, 4, &wanted));
+            while !reader.is_finished() {
+                assert_eq!(ask().as_ref(), Ok(&pdf));
+            }
+            let pages = reader.join().expect("the read ends").expect("its text");
+            assert!(pages.len() == 4 && pages.iter().all(|page| page.len() > 0));
+        });
+        assert_ne!(Version::of(&pdf), before, "its use was noted during the read");
     }
 }
