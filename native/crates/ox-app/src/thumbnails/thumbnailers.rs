@@ -97,7 +97,7 @@ const TASKS: u64 = 64;
 /// A command that starts another program within a limit of 4 tasks: more
 /// than a sandbox needs for the two, fewer than the app's own threads, so
 /// that it fails where the user's other tasks count too.
-const OWN_TASKS_PROBE: [&str; 6] = ["prlimit", "--nproc=4", "--", "timeout", "9", "true"];
+const OWN_TASKS_PROBE: [&str; 3] = ["sh", "-c", "exec prlimit --nproc=4 timeout 9 true"];
 
 /// The share of one processor the processes of a thumbnailer's scope may
 /// use together.
@@ -716,11 +716,11 @@ pub(super) enum Sandbox {
         proc: bool,
         /// How the program's resources are limited.
         limits: Limits,
-        /// The `prlimit` that limits the program's tasks inside the
-        /// sandbox, where the kernel counts only the sandbox's own: those
-        /// of a user namespace, since Linux 5.14. `None` limits them
-        /// outside, where the user's other programs count too.
-        own_tasks: Option<PathBuf>,
+        /// Whether the tasks are limited inside the sandbox, where the
+        /// kernel counts only the sandbox's own: those of a user
+        /// namespace, since Linux 5.14. Outside, the user's other
+        /// programs count too.
+        own_tasks: bool,
     },
     /// Without a sandbox: only a test's own program, which must see the
     /// files of its test.
@@ -754,17 +754,13 @@ impl Sandbox {
             .flat_map(|limits| {
                 // Its own tasks first: a trial that counts all of the user's
                 // may fail while other programs start many threads.
-                [
-                    (true, limits.prlimit()),
-                    (true, None),
-                    (false, limits.prlimit()),
-                    (false, None),
-                ]
-                .map(|(proc, own_tasks)| Self::Bubblewrap {
-                    program: program.clone(),
-                    proc,
-                    limits: limits.clone(),
-                    own_tasks,
+                [(true, true), (true, false), (false, true), (false, false)].map(|(proc, own_tasks)| {
+                    Self::Bubblewrap {
+                        program: program.clone(),
+                        proc,
+                        limits: limits.clone(),
+                        own_tasks,
+                    }
                 })
             })
             .find(Self::works);
@@ -798,13 +794,7 @@ impl Sandbox {
     /// alone if it is to ([`OWN_TASKS_PROBE`]): an older kernel does not,
     /// nor does a bubblewrap that is setuid and makes no user namespace.
     fn works(&self) -> bool {
-        let own_tasks = matches!(
-            self,
-            Self::Bubblewrap {
-                own_tasks: Some(_),
-                ..
-            }
-        );
+        let own_tasks = matches!(self, Self::Bubblewrap { own_tasks: true, .. });
         let probe: &[&str] = if own_tasks { &OWN_TASKS_PROBE } else { &["true"] };
         self.runs(probe)
     }
@@ -874,7 +864,7 @@ impl Sandbox {
                     .map(|program| program_folders(program, &UserFolders::of_session()))
                     .unwrap_or_default();
                 let arguments = sandbox_arguments(workspace, item, &inside_item, &folders, *proc);
-                limits.command(bwrap, arguments, own_tasks.as_deref(), program)
+                limits.command(bwrap, arguments, *own_tasks, program)
             }
             #[cfg(test)]
             Self::Off => {
@@ -891,7 +881,8 @@ impl Sandbox {
 /// in its own process (`systemd-run --scope`, `env`, `prlimit` and `nice`
 /// all end by executing it), so the limits pass to bubblewrap and
 /// everything it starts, and the process group [`run_with`] stops is still the
-/// thumbnailer's.
+/// thumbnailer's. Only the limit of tasks is set inside the sandbox, where
+/// that works ([`Limits::command`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Limits {
     /// In a systemd user scope of its own, whose limits hold for all of
@@ -968,15 +959,8 @@ impl Limits {
     fn limit_memory(&self) -> bool {
         match self {
             Self::Scope { .. } => true,
-            Self::Process { .. } | Self::Unlimited => self.prlimit().is_some(),
-        }
-    }
-
-    /// The `prlimit` of these limits, if they have one.
-    fn prlimit(&self) -> Option<PathBuf> {
-        match self {
-            Self::Scope { prlimit, .. } | Self::Process { prlimit, .. } => prlimit.clone(),
-            Self::Unlimited => None,
+            Self::Process { prlimit, .. } => prlimit.is_some(),
+            Self::Unlimited => false,
         }
     }
 
@@ -988,24 +972,26 @@ impl Limits {
 
     /// The command that runs `program` within these limits in bubblewrap,
     /// `bwrap` with `arguments`: its tasks are limited inside the sandbox
-    /// by the `prlimit` at `own_tasks`, if there is one, else outside.
+    /// with `own_tasks`, else outside. Inside, bubblewrap's first process
+    /// there is limited too, as the program may be able to take it over
+    /// (`ptrace`) and start others from it. `sh` and `prlimit` are the
+    /// system's, from the sandbox's `PATH`: a folder of the user's own is
+    /// not shown there.
     fn command(
         &self,
         bwrap: &Path,
         arguments: Vec<OsString>,
-        own_tasks: Option<&Path>,
+        own_tasks: bool,
         program: Vec<OsString>,
     ) -> Vec<OsString> {
-        let mut command = self.words(own_tasks.is_none());
+        let mut command = self.words(!own_tasks);
         command.push(bwrap.as_os_str().to_owned());
         command.extend(arguments);
         command.push("--".into());
-        if let Some(prlimit) = own_tasks {
-            command.extend([
-                prlimit.as_os_str().to_owned(),
-                format!("--nproc={}", within_inherited(Resource::Nproc, TASKS)).into(),
-                "--".into(),
-            ]);
+        if own_tasks {
+            let most = within_inherited(Resource::Nproc, TASKS);
+            let script = format!("prlimit --pid 1 --nproc={most} && exec prlimit --nproc={most} -- \"$@\"");
+            command.extend(["sh", "-c", script.as_str(), "sh"].map(OsString::from));
         }
         command.extend(program);
         command
@@ -2496,17 +2482,14 @@ mod tests {
             eprintln!("skipped: bubblewrap cannot make its sandbox here");
             return;
         };
-        let Sandbox::Bubblewrap {
-            limits, own_tasks, ..
-        } = &sandbox
-        else {
-            unreachable!("found sandboxes are bubblewrap's");
-        };
-        if limits.prlimit().is_none() {
-            eprintln!("skipped: prlimit is missing, or refused here");
+        if glib::find_program_in_path("prlimit").is_none() {
+            eprintln!("skipped: prlimit is missing");
             return;
         }
-        assert!(own_tasks.is_some(), "the kernel counts a sandbox's tasks alone");
+        assert!(
+            matches!(sandbox, Sandbox::Bubblewrap { own_tasks: true, .. }),
+            "the kernel counts a sandbox's tasks alone"
+        );
         let most = usize::try_from(TASKS).expect("a count");
         assert!(sandbox.runs(&nested(most / 2)));
         assert!(!sandbox.runs(&nested(most + 1)), "no more than its limit");
@@ -2514,6 +2497,13 @@ mod tests {
             !sandbox.runs(&["prlimit", "--nproc=65", "--", "true"]),
             "it cannot raise its limit"
         );
+        let limited = format!("^Max processes +{TASKS} +{TASKS} ");
+        for process in ["1", "self"] {
+            assert!(
+                sandbox.runs(&["grep", "-Eq", &limited, &format!("/proc/{process}/limits")]),
+                "process {process} of the sandbox is limited"
+            );
+        }
 
         let folder = tempfile::tempdir().expect("a temporary folder");
         let item = folder.path().join("item");
@@ -2535,6 +2525,36 @@ mod tests {
         );
     }
 
+    /// The task limit inside the sandbox is set by the system's `prlimit`,
+    /// also when the app's `PATH` names another first, whose folder the
+    /// sandbox does not show.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_prlimit_of_the_users_own_is_not_needed_in_the_sandbox() {
+        let Some(prlimit) = glib::find_program_in_path("prlimit") else {
+            eprintln!("skipped: prlimit is missing");
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        std::os::unix::fs::symlink(prlimit, folder.path().join("prlimit")).expect("the program");
+        let path = std::env::var_os("PATH").expect("the search path");
+        let paths = std::iter::once(folder.path().to_path_buf()).chain(std::env::split_paths(&path));
+
+        // This program again, as `PATH` is the whole process's.
+        let output = std::process::Command::new(std::env::current_exe().expect("this program"))
+            .args([
+                "--exact",
+                "thumbnails::thumbnailers::tests::a_sandboxed_programs_tasks_are_counted_alone",
+            ])
+            .env("PATH", std::env::join_paths(paths).expect("the search path"))
+            .output()
+            .expect("the test ran");
+
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains("1 passed"), "{said}");
+    }
+
     /// Where the kernel counts all of the user's tasks, as before Linux
     /// 5.14 or when bubblewrap makes no user namespace, the limit is still
     /// set outside the sandbox: inside, nothing could start.
@@ -2547,13 +2567,28 @@ mod tests {
             return;
         };
         let folder = tempfile::tempdir().expect("a temporary folder");
-        let bwrap = folder.path().join("bwrap");
-        fs::write(
-            &bwrap,
-            "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
-        )
-        .expect("the script");
-        fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o755)).expect("the mode");
+        let script = |name: &str, text: String| {
+            let path = folder.path().join(name);
+            fs::write(&path, format!("#!/bin/sh\n{text}")).expect("the script");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the mode");
+            path
+        };
+        // A sandbox's first process can be limited there too; here it would
+        // be the computer's.
+        let inside = script(
+            "prlimit",
+            format!(
+                "[ \"$1\" = --pid ] && exit 0\nexec {} \"$@\"\n",
+                prlimit.display()
+            ),
+        );
+        let bwrap = script(
+            "bwrap",
+            format!(
+                "while [ \"$1\" != -- ]; do shift; done\nshift\nPATH={}:$PATH exec \"$@\"\n",
+                inside.parent().expect("its folder").display()
+            ),
+        );
         let sandbox = |own_tasks| Sandbox::Bubblewrap {
             program: bwrap.clone(),
             proc: true,
@@ -2563,8 +2598,8 @@ mod tests {
             },
             own_tasks,
         };
-        assert!(!sandbox(Some(prlimit.clone())).works());
-        let sandbox = sandbox(None);
+        assert!(!sandbox(true).works());
+        let sandbox = sandbox(false);
         assert!(sandbox.works());
 
         let program = Thumbnailer::for_test(&["true"], &[]);

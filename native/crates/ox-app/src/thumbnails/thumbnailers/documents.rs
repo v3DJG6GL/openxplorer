@@ -981,7 +981,7 @@ impl Sandbox {
                 shown.extend(folders.iter().cloned());
                 let mut arguments = sandbox_arguments(workspace, item, &inside_item, &shown, *proc);
                 arguments.extend(["--setenv", "MAX_CONCURRENCY", THREADS].map(OsString::from));
-                limits.command(bwrap, arguments, own_tasks.as_deref(), program)
+                limits.command(bwrap, arguments, *own_tasks, program)
             }
             #[cfg(test)]
             Self::Off => unreachable!("documents are converted in a sandbox only"),
@@ -1176,7 +1176,7 @@ mod tests {
             program: PathBuf::from("/usr/bin/bwrap"),
             proc: true,
             limits: super::super::Limits::Unlimited,
-            own_tasks: None,
+            own_tasks: true,
         };
         let soffice = Path::new("/usr/lib/libreoffice/program/soffice");
         let extra = PathBuf::from("/etc/libreoffice");
@@ -1208,6 +1208,10 @@ mod tests {
         assert_eq!(
             program,
             [
+                "sh",
+                "-c",
+                "prlimit --pid 1 --nproc=64 && exec prlimit --nproc=64 -- \"$@\"",
+                "sh",
                 "/usr/lib/libreoffice/program/soffice",
                 "--headless",
                 "--invisible",
@@ -1724,7 +1728,7 @@ mod tests {
             program: PathBuf::from("/nonexistent/bwrap"),
             proc: true,
             limits: super::super::Limits::Unlimited,
-            own_tasks: None,
+            own_tasks: false,
         };
         let converter = Converter::new(
             Program {
