@@ -1127,3 +1127,52 @@ fn a_pill_switched_off_as_it_glides_draws_no_more() {
         "{drawn:?}"
     );
 }
+
+/// The pill stays under the pointer as a click on a tile goes from a
+/// picture to a video, whose controls are taller, or back: a second click
+/// is on the pill too, not on the position below. It takes its place above
+/// the controls once the pointer leaves it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_pill_stays_under_the_pointer_between_kinds() {
+    let fixture = Fixture::empty();
+    let test = kinds_window(&fixture);
+    let mut pointer = Pointer::connect();
+    let mut moved = Vec::new();
+    for pinned in [true, false] {
+        for (from, to) in [(0, 3), (3, 0)] {
+            assert!(test.window.open_quick_preview(from));
+            let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+            fill.set_active(true);
+            let layer = test.window.quick_preview_layer().expect("the layer");
+            let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+            pointer.move_to(middle.0, middle.1);
+            wait_for(Duration::from_millis(800));
+            let strip = test.window.quick_filmstrip().expect("the filmstrip");
+            strip.pin.set_active(pinned);
+            wait_for(Duration::from_millis(300));
+            let tile = strip.tiles.iter().find(|(index, _)| *index == to);
+            let tile = tile.expect("its tile").1.tile.clone();
+            let at = on_screen(&mut pointer, &tile, (0.5, 0.5));
+            pointer.glide((at.0, at.1 - 100), at, 10);
+            wait_for(Duration::from_millis(600));
+            let top = || strip.root.compute_bounds(&layer).expect("placed").y();
+            let before = top();
+            pointer.tap(Button::Primary);
+            wait_for(Duration::from_millis(900));
+            assert_eq!(current(&test), Some(to));
+            moved.push((pinned, from, top() - before));
+            pointer.move_to(middle.0, middle.1);
+            wait_until("above the controls", || {
+                let place = test.window.quick_controls_place().expect("placed");
+                let height = strip.root.height() + 2;
+                (f64::from(top()) - f64::from(place.1 - 8 - height)).abs() < 2.0
+                    || strip.root.has_css_class("idle")
+            });
+            test.window.close_quick_preview();
+            wait_for(Duration::from_millis(300));
+        }
+    }
+    assert!(moved.iter().all(|(_, _, by)| by.abs() < 0.5), "{moved:?}");
+}

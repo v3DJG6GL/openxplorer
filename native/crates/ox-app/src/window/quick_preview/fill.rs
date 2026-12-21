@@ -152,6 +152,9 @@ pub(super) struct Chrome {
     strip_place: Cell<Option<(i32, i32, i32, i32)>>,
     strip_low: Cell<bool>,
     strip_glide: Glide,
+    /// How far above the window's bottom the pill ends over the controls,
+    /// which it keeps under the pointer.
+    strip_rise: Cell<Option<i32>>,
 }
 
 /// A pin: a small round button, its pin filled in the accent while on.
@@ -216,6 +219,7 @@ impl Chrome {
             strip_place: Cell::new(None),
             strip_low: Cell::new(false),
             strip_glide: Glide::default(),
+            strip_rise: Cell::new(None),
         }
     }
 
@@ -235,6 +239,7 @@ impl Chrome {
         self.strip_place.set(None);
         self.strip_low.set(false);
         self.strip_glide.forget();
+        self.strip_rise.set(None);
     }
 
     /// Whether the pointer on the pinned filmstrip keeps the controls
@@ -756,7 +761,7 @@ impl BrowserWindow {
     /// The filmstrip's pill: centred, as wide as its tiles but at most
     /// [`MOST_WIDTH`](super::filmstrip::MOST_WIDTH) and the window less
     /// its edges, 8 px above where the controls go, or in their place
-    /// while they are hidden and it is pinned.
+    /// while they are hidden and it is pinned; under the pointer it stays.
     fn place_quick_filmstrip(&self, stage: &gtk::Overlay) -> gtk::Allocation {
         let preview = self.quick_preview().expect("the card is placing its filmstrip");
         let chrome = &preview.chrome;
@@ -769,11 +774,12 @@ impl BrowserWindow {
             .controls_place
             .get()
             .map_or(stage.height() - CONTROLS_HEIGHT - EDGE, |(_, top, _, _)| top);
-        let top = if chrome.strip_low.get() {
-            stage.height() - EDGE - height
-        } else {
-            controls_top - ABOVE_STRIP - height
-        };
+        // Above the controls of another height, once the pointer leaves it.
+        let low = chrome.strip_low.get();
+        let kept = chrome.strip_rise.get().filter(|_| chrome.strip.inside.get());
+        let rise = kept.unwrap_or(stage.height() - controls_top + ABOVE_STRIP);
+        chrome.strip_rise.set((!low).then_some(rise));
+        let top = stage.height() - height - if low { EDGE } else { rise };
         let x = (stage.width() - width) / 2;
         chrome.strip_place.set(Some((x, top, width, height)));
         // Up and down alone: its width follows its tiles at once.
