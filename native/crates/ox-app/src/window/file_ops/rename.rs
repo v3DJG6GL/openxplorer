@@ -103,17 +103,6 @@ fn moved_location(shown: &str, old: &str, new: &str) -> Option<String> {
     )
 }
 
-/// `uris` with the items `renames` renamed, from the first address to the
-/// second, under their new addresses.
-fn under_new_names(uris: &[String], renames: &HashMap<&str, &str>) -> Vec<String> {
-    let renamed = |uri: &String| {
-        renames
-            .get(uri.as_str())
-            .map_or_else(|| uri.clone(), |new| (*new).to_owned())
-    };
-    uris.iter().map(renamed).collect()
-}
-
 impl BrowserWindow {
     /// F2: renames the selected item in place, or with the dialog when its
     /// cell is not on screen; several selected items get one numbered name
@@ -384,9 +373,10 @@ impl BrowserWindow {
     /// made another one active.
     pub(super) fn finish_rename_in_place(&self, renamed: &RenamedItem, tab: Option<TabId>, uri: &str) {
         self.remember_rename(renamed);
-        let renames = HashMap::from([(uri, renamed.uri.as_str())]);
+        let renames = HashMap::from([(uri.to_owned(), renamed.uri.clone())]);
+        self.note_new_names(tab, &renames);
         self.list_left_pane(tab, &renames);
-        self.reload_selecting(self.selected_under_new_names(&renames));
+        self.reload_selecting(self.selected_under_new_names());
     }
 
     /// Whether another pane or tab than `tab` is active now.
@@ -394,24 +384,39 @@ impl BrowserWindow {
         self.imp().session.borrow().active_id() != tab
     }
 
-    /// The items selected in the active pane, those `renames` renamed
-    /// (from the first address to the second) under their new addresses.
-    pub(super) fn selected_under_new_names(&self, renames: &HashMap<&str, &str>) -> Vec<String> {
-        under_new_names(&self.folder_pane().model().selected_uris(), renames)
+    /// The items selected in the active pane, a renamed one under its new
+    /// address, which the rows shown do not have yet.
+    pub(super) fn selected_under_new_names(&self) -> Vec<String> {
+        let selected = self.folder_pane().model().selected_uris();
+        let session = self.imp().session.borrow();
+        match session.active() {
+            Some(tab) => tab.under_new_names(selected),
+            None => selected,
+        }
+    }
+
+    /// Has the active pane, and the pane or tab `tab` when a click made
+    /// another one active, keep the items `renames` renamed, from the old
+    /// address to the new, selected once they are listed again.
+    pub(super) fn note_new_names(&self, tab: Option<TabId>, renames: &HashMap<String, String>) {
+        let mut session = self.imp().session.borrow_mut();
+        for id in [tab, session.active_id()].into_iter().flatten() {
+            if let Some(tab) = session.tab_mut(id) {
+                tab.renamed.extend(renames.clone());
+                let selected = std::mem::take(&mut tab.selected);
+                tab.selected = tab.under_new_names(selected);
+            }
+        }
     }
 
     /// Lists the pane or tab `tab`, where `renames` were made, again when
     /// another one is active now, which the listing after the rename is
     /// for: a share without change notices would keep the old names there.
-    /// Its selection stays, under the new names.
-    pub(super) fn list_left_pane(&self, tab: Option<TabId>, renames: &HashMap<&str, &str>) {
+    pub(super) fn list_left_pane(&self, tab: Option<TabId>, renames: &HashMap<String, String>) {
         let Some(id) = tab.filter(|_| self.is_left(tab)) else {
             return;
         };
-        if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
-            tab.selected = under_new_names(&tab.selected, renames);
-        }
-        let changed = changed_folders([], renames.values().copied());
+        let changed = changed_folders([], renames.values().map(String::as_str));
         self.context().search_cache().folders_written(changed);
         self.folder_changed(id);
     }
@@ -420,8 +425,9 @@ impl BrowserWindow {
     /// renaming it once the folder is listed again: Tab moved on (OPS-012).
     /// It is selected at once, so a click on the item just renamed changes
     /// the selection, which then stays as the user left it.
-    pub(super) fn finish_rename_and_continue(&self, renamed: &RenamedItem, next: String) {
+    pub(super) fn finish_rename_and_continue(&self, renamed: &RenamedItem, uri: &str, next: String) {
         self.remember_rename(renamed);
+        self.note_new_names(None, &HashMap::from([(uri.to_owned(), renamed.uri.clone())]));
         self.go_to_renamed_next(next.clone());
         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
             tab.renames_selection = true;

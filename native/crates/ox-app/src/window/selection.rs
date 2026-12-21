@@ -149,7 +149,7 @@ impl BrowserWindow {
         let selected = self.folder_pane().model().selected_uris();
         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
             if !tab.reveals_selection {
-                tab.selected = selected;
+                tab.selected = tab.under_new_names(selected);
             }
         }
     }

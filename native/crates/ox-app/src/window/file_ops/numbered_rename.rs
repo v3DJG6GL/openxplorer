@@ -128,23 +128,24 @@ impl BrowserWindow {
         let outcome = rename_numbered_items(batch, &context).await;
         self.end_operation();
         let finished = outcome.map(|outcome| {
-            let renames: HashMap<&str, &str> = outcome
+            let renames: HashMap<String, String> = outcome
                 .result
                 .done
                 .iter()
-                .map(String::as_str)
-                .zip(outcome.created.iter().map(String::as_str))
+                .cloned()
+                .zip(outcome.created.iter().cloned())
                 .collect();
-            self.list_left_pane(tab, &renames);
             // An item renamed already may be listed, and so selected, no
             // longer: only one outside the batch is the user's own choice.
             let items: HashSet<&str> = uris.iter().map(String::as_str).collect();
             let selected = self.folder_pane().model().selected_uris();
             let moved_on = self.is_left(tab) || selected.iter().any(|uri| !items.contains(uri.as_str()));
+            self.note_new_names(tab, &renames);
+            self.list_left_pane(tab, &renames);
             let select_after = if moved_on {
-                self.selected_under_new_names(&renames)
+                self.selected_under_new_names()
             } else {
-                outcome.created.clone()
+                outcome.created
             };
             FinishedOperation {
                 undo: outcome.undo,

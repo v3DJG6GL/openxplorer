@@ -428,8 +428,8 @@ impl BrowserWindow {
             match self.rename_archive_member(&target.uri, name).await {
                 Ok(uri) => {
                     self.close_name_editor(cell);
-                    let renames = HashMap::from([(target.uri.as_str(), uri.as_str())]);
-                    self.reload_archive_selecting(self.selected_under_new_names(&renames));
+                    self.note_new_names(target.tab, &HashMap::from([(target.uri.clone(), uri)]));
+                    self.reload_archive_selecting(self.selected_under_new_names());
                 }
                 Err(message) => {
                     editor.set_sensitive(true);
@@ -465,7 +465,7 @@ impl BrowserWindow {
                 .take_rename_next()
                 .filter(|_| !self.is_left(target.tab) && self.is_only_selected(&target.uri));
             match next {
-                Some(next) => self.finish_rename_and_continue(&renamed, next),
+                Some(next) => self.finish_rename_and_continue(&renamed, &target.uri, next),
                 None => self.finish_rename_in_place(&renamed, target.tab, &target.uri),
             }
         } else {

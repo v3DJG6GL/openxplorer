@@ -6,6 +6,8 @@
 //! [`Session`] keeps its tabs and the active one private, so the active
 //! id always names an open tab.
 
+use std::collections::HashMap;
+
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
@@ -136,8 +138,13 @@ pub(super) struct Tab {
     /// The running listing lists the same location again (F5, Try again
     /// or a change the folder watch saw), so the page on screen stays.
     pub reloading: bool,
-    /// URIs of the selected items, restored after a reload or tab switch.
+    /// URIs of the selected items, restored after a reload or tab switch;
+    /// a renamed item is in it under its new address at once.
     pub selected: Vec<String>,
+    /// The items renamed since the rows shown were listed, from the old
+    /// address to the new: the rows, and what is selected in them, have
+    /// the old ones until the listing after the rename ends.
+    pub renamed: HashMap<String, String>,
     /// The next listing scrolls to the first selected item, as a
     /// `FileManager1` `ShowItems` request asks.
     pub reveals_selection: bool,
@@ -209,6 +216,7 @@ impl Tab {
             error: None,
             reloading: false,
             selected: Vec::new(),
+            renamed: HashMap::new(),
             reveals_selection: false,
             renames_selection: false,
             first_item_focus: FirstItemFocus::default(),
@@ -229,6 +237,13 @@ impl Tab {
             git: super::git_status::TabGit::default(),
             beside: None,
         }
+    }
+
+    /// `uris` of rows shown, a renamed item's as its new address.
+    pub(super) fn under_new_names(&self, uris: Vec<String>) -> Vec<String> {
+        uris.into_iter()
+            .map(|uri| self.renamed.get(&uri).cloned().unwrap_or(uri))
+            .collect()
     }
 
     /// The location the tab shows.
@@ -541,6 +556,7 @@ impl Session {
         let Some(tab) = self.tab_mut(id) else {
             return ListingEnd::TabClosed;
         };
+        tab.renamed.clear();
         tab.listing_state.finish()
     }
 

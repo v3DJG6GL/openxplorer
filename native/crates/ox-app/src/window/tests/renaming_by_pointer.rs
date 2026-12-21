@@ -81,6 +81,20 @@ fn text_middle(label: &gtk::Label) -> (f64, f64) {
     )
 }
 
+/// The middle of `name`'s text in `pane`, on the screen.
+fn name_point(pointer: &mut Pointer, pane: &FolderPane, name: &str) -> (i32, i32) {
+    let label = name_label(&cell_in(pane, name), name);
+    let (x, y) = text_middle(&label);
+    point_in(pointer, &label, x, y)
+}
+
+/// Blank space in the view, on the screen: near its bottom right corner.
+fn blank_point(pointer: &mut Pointer, test: &TestWindow) -> (i32, i32) {
+    let list = test.window.folder_pane().view_widget();
+    let (width, height) = (f64::from(list.width()), f64::from(list.height()));
+    point_in(pointer, &list, width - 20.0, height - 20.0)
+}
+
 /// Starts renaming "Notes 2.txt" with F2 on the real keyboard in `view`
 /// and types "plan" over the selected name, with extensions shown.
 fn type_new_name(test: &TestWindow, pointer: &mut Pointer, view: &str) -> gtk::Entry {
@@ -119,13 +133,7 @@ fn a_click_on_blank_space_keeps_the_typed_name() {
         let test = TestWindow::open(&fixture.uri());
         super::support::show_file_name_extensions(&test);
         type_new_name(&test, &mut pointer, view);
-        let list = test.window.folder_pane().view_widget();
-        let blank = point_in(
-            &mut pointer,
-            &list,
-            f64::from(list.width()) - 20.0,
-            f64::from(list.height()) - 20.0,
-        );
+        let blank = blank_point(&mut pointer, &test);
 
         click_at(&mut pointer, blank, quick);
 
@@ -161,10 +169,7 @@ fn a_click_on_another_item_keeps_the_typed_name_and_selects_that_item() {
         let test = TestWindow::open(&fixture.uri());
         super::support::show_file_name_extensions(&test);
         type_new_name(&test, &mut pointer, view);
-        let other = cell_of(&test, "Résumé.txt");
-        let label = name_label(&other, "Résumé.txt");
-        let (x, y) = text_middle(&label);
-        let on_other = point_in(&mut pointer, &label, x, y);
+        let on_other = name_point(&mut pointer, test.window.folder_pane(), "Résumé.txt");
 
         click_at(&mut pointer, on_other, quick);
 
@@ -188,13 +193,6 @@ fn a_click_on_another_item_keeps_the_typed_name_and_selects_that_item() {
 fn hold_listing(test: &TestWindow) -> (Hold, String) {
     let key = held::listing_key(&test.window.current_uri().expect("a folder"));
     (held::hold(&key), key)
-}
-
-/// The middle of `name`'s text in `pane`, on the screen.
-fn name_point(pointer: &mut Pointer, pane: &FolderPane, name: &str) -> (i32, i32) {
-    let label = name_label(&cell_in(pane, name), name);
-    let (x, y) = text_middle(&label);
-    point_in(pointer, &label, x, y)
 }
 
 /// Lets the held listing end and waits until the folder shows `name`.
@@ -262,13 +260,7 @@ fn a_selection_made_after_enter_or_tab_outlives_the_listing_again() {
         type_new_name(&test, &mut pointer, "details");
         let pane = test.window.folder_pane();
         let on_other = name_point(&mut pointer, pane, "Résumé.txt");
-        let list = pane.view_widget();
-        let blank = point_in(
-            &mut pointer,
-            &list,
-            f64::from(list.width()) - 20.0,
-            f64::from(list.height()) - 20.0,
-        );
+        let blank = blank_point(&mut pointer, &test);
         let (hold, listing) = hold_listing(&test);
         pointer.tap_key(key);
         wait_until(&format!("{case}: the listing again to start"), || {
@@ -309,12 +301,12 @@ fn a_selection_made_after_enter_or_tab_outlives_the_listing_again() {
 }
 
 /// A click on the item just renamed with Tab, still listed under its old
-/// name, does not end with the next item selected: that one is not the
-/// item the user clicked, and the next Delete would hit it.
+/// name, ends with that item selected under its new name, not with the
+/// next one, which the next Delete would hit.
 ///
 /// parity: OPS-012
 #[gtk::test]
-fn a_click_on_the_renamed_item_after_tab_leaves_the_next_one_unselected() {
+fn a_click_on_the_renamed_item_after_tab_selects_it_under_its_new_name() {
     let mut pointer = Pointer::connect();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
@@ -330,8 +322,35 @@ fn a_click_on_the_renamed_item_after_tab_leaves_the_next_one_unselected() {
     wait_until("the click to select", || test.selected_names() == ["Notes 2.txt"]);
     end_listing(&test, hold, "plan.txt");
 
-    assert!(test.selected_names().is_empty(), "the next item is not selected");
+    assert_eq!(test.selected_names(), ["plan.txt"]);
     assert!(!is_renaming_in_place(&test), "nothing more is renamed");
+}
+
+/// A Ctrl+click on another item while the folder is listed again adds it
+/// to the renamed one: both stay selected.
+///
+/// parity: OPS-010
+#[gtk::test]
+fn a_ctrl_click_after_enter_keeps_the_renamed_item_selected_too() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    type_new_name(&test, &mut pointer, "details");
+    let on_other = name_point(&mut pointer, test.window.folder_pane(), "Résumé.txt");
+    let (hold, listing) = hold_listing(&test);
+    pointer.tap_key(gdk::Key::Return);
+    wait_until("the listing again to start", || held::waits(&listing) > 0);
+
+    pointer.hold_key(gdk::Key::Control_L);
+    click_at(&mut pointer, on_other, false);
+    pointer.let_go_key(gdk::Key::Control_L);
+    wait_until("the click to add", || {
+        test.selected_names() == ["Notes 2.txt", "Résumé.txt"]
+    });
+    end_listing(&test, hold, "plan.txt");
+
+    assert_eq!(test.selected_names(), ["plan.txt", "Résumé.txt"]);
 }
 
 /// A selection that changes without a key or a press while the folder is
