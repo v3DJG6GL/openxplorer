@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The tooltip of an item: Windows Explorer's infotip (a file's type, size
-//! and date modified, a folder's date created, size, first folders and
-//! first files), or its full path while searching. A folder's contents
-//! are read off the main thread ([`super::folder_summary`]).
+//! and date modified, and a picture's dimensions, a folder's date created,
+//! size, first folders and first files), or its full path while
+//! searching. A folder's contents ([`super::folder_summary`]) and a
+//! picture's dimensions (Content's reader, [`super::FileCell`]) are read
+//! off the main thread.
 //!
 //! Ports `row.title=state.query?displayUri(e.uri):e.name` of `renderRows`
 //! in `v2.0.0:desktop/ui/app.js` (VIEW-001, VIEW-042), with Explorer's
@@ -21,7 +23,7 @@ use ox_core::i18n::format_message;
 use ox_core::search::display_path;
 
 use super::folder_summary::{summary_or_read, FolderSummary};
-use super::CellOwners;
+use super::{is_picture, CellOwners, FileCell};
 use crate::folder_view::item::FileItem;
 
 /// What the tooltip of every item names.
@@ -45,22 +47,32 @@ impl RowTooltip {
         self.text_with(item, None)
     }
 
-    /// [`Self::text`], a folder's infotip with what `summary` says it
-    /// holds.
-    fn text_with(self, item: &FileItem, summary: Option<&FolderSummary>) -> Option<String> {
+    /// [`Self::text`], the infotip with what was `read` off the main
+    /// thread.
+    fn text_with(self, item: &FileItem, read: Option<&ReadInfo>) -> Option<String> {
         match self {
-            RowTooltip::Name => infotip(item, summary),
+            RowTooltip::Name => infotip(item, read),
             RowTooltip::FullPath => Some(display_path(&item.entry().uri)),
             RowTooltip::NameOnly => None,
         }
     }
 }
 
-/// Explorer's infotip for `item`: "Type", "Size" and "Date modified" for
-/// a file, "Date created" for a folder, then what `summary` says the
-/// folder holds, each line only when known; none when nothing is, as
-/// Explorer shows none then.
-fn infotip(item: &FileItem, summary: Option<&FolderSummary>) -> Option<String> {
+/// What an item's infotip shows once it is read off the main thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ReadInfo {
+    /// What a folder holds.
+    Folder(FolderSummary),
+    /// A picture's width and height.
+    Dimensions(i32, i32),
+}
+
+/// Explorer's infotip for `item`: "Type", a picture's "Dimensions", "Size"
+/// and "Date modified" for a file, "Date created" for a folder, then what
+/// it holds, each line only when known; none when nothing is, as Explorer
+/// shows none then. A folder's contents and a picture's dimensions come
+/// from what was `read`.
+fn infotip(item: &FileItem, read: Option<&ReadInfo>) -> Option<String> {
     let entry = item.entry();
     let mut lines = Vec::new();
     if entry.is_dir {
@@ -68,12 +80,19 @@ fn infotip(item: &FileItem, summary: Option<&FolderSummary>) -> Option<String> {
             let date = format::date_short_time_text(Some(created));
             lines.push(format_message("Date created: {date}", &[("date", &date)]));
         }
-        if let Some(summary) = summary {
+        if let Some(ReadInfo::Folder(summary)) = read {
             lines.extend(summary.lines());
         }
     } else {
         if !entry.type_label.is_empty() {
             lines.push(format_message("Type: {type}", &[("type", &entry.type_label)]));
+        }
+        if let Some(&ReadInfo::Dimensions(width, height)) = read {
+            let dimensions = format!("{width} x {height}");
+            lines.push(format_message(
+                "Dimensions: {dimensions}",
+                &[("dimensions", &dimensions)],
+            ));
         }
         if let Some(size) = item.file_size() {
             let size = format::short_size(size);
@@ -138,14 +157,14 @@ pub(crate) fn show_row_tooltip(
             RowTooltip::Name if owners.hides_infotips() => RowTooltip::NameOnly,
             row => row,
         };
-        // A folder's contents are read once, off the main thread; the
-        // tooltip is asked for again when they are.
-        let entry = item.entry();
-        let summary = (row == RowTooltip::Name && kind == TooltipCell::Item && entry.is_dir)
-            .then(|| summary_or_read(&entry.uri, cell.upcast_ref()))
+        // A folder's contents and a picture's dimensions are read once,
+        // off the main thread; the tooltip is asked for again when they
+        // are.
+        let read = (row == RowTooltip::Name && kind == TooltipCell::Item)
+            .then(|| read_info(cell.upcast_ref(), &item))
             .flatten();
         let own = own_tooltip(&item);
-        let Some(text) = tooltip_text(row, kind, &item, own, cut_short, summary.as_ref()) else {
+        let Some(text) = tooltip_text(row, kind, &item, own, cut_short, read.as_ref()) else {
             return false;
         };
         tooltip.set_text(Some(&text));
@@ -153,18 +172,31 @@ pub(crate) fn show_row_tooltip(
     });
 }
 
+/// What the infotip of `item`, shown in `cell`, shows that is read off
+/// the main thread, if it is known yet: a folder's contents, or a
+/// picture's dimensions.
+fn read_info(cell: &gtk::Widget, item: &FileItem) -> Option<ReadInfo> {
+    let entry = item.entry();
+    if entry.is_dir {
+        return summary_or_read(&entry.uri, cell).map(ReadInfo::Folder);
+    }
+    let cell = cell.downcast_ref::<FileCell>().filter(|_| is_picture(item))?;
+    let (width, height) = cell.picture_dimensions_or_read(item, true)?;
+    Some(ReadInfo::Dimensions(width, height))
+}
+
 /// The tooltip of a `kind` cell showing `item`, or `None` for none: the
 /// cell's `own` tooltip, else the full path while searching, else the
-/// item's infotip (with a folder's `summary`) under its full name when
-/// that is `cut_short`, or a column's full text when it is `cut_short`,
-/// as Explorer shows them.
+/// item's infotip (with what was `read` off the main thread) under its
+/// full name when that is `cut_short`, or a column's full text when it is
+/// `cut_short`, as Explorer shows them.
 fn tooltip_text(
     row: RowTooltip,
     kind: TooltipCell,
     item: &FileItem,
     own: Option<String>,
     cut_short: Option<String>,
-    summary: Option<&FolderSummary>,
+    read: Option<&ReadInfo>,
 ) -> Option<String> {
     if own.is_some() {
         return own;
@@ -172,7 +204,7 @@ fn tooltip_text(
     match (row, kind) {
         (RowTooltip::FullPath, _) => row.text(item),
         (RowTooltip::Name | RowTooltip::NameOnly, TooltipCell::Item) => {
-            match (cut_short, row.text_with(item, summary)) {
+            match (cut_short, row.text_with(item, read)) {
                 (Some(name), Some(tip)) => Some(format!("{name}\n{tip}")),
                 (name, None) => name,
                 (None, tip) => tip,
@@ -202,7 +234,116 @@ fn cut_short_text(cell: &gtk::Widget, shown_name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder_view::cells::{CellLayout, PENDING_DIMENSIONS};
+    use crate::test_support::harness::wait_until;
+    use crate::test_support::pictures::{jpeg_sized, png_sized};
     use crate::test_support::{file_entry, folder_entry};
+
+    /// A picture named `name` at `uri`, as a folder lists it.
+    fn picture_item(name: &str, uri: &str, content_type: &str) -> FileItem {
+        let mut entry = file_entry(name);
+        entry.uri = uri.to_owned();
+        entry.content_type = Some(content_type.to_owned());
+        entry.type_label = "PNG File".to_owned();
+        entry.size = Some(2_048);
+        entry.modified = Some(1_789_378_200);
+        FileItem::new(entry)
+    }
+
+    /// A picture's infotip names its dimensions between its type and its
+    /// size, as Windows 11's does ("prop:System.ItemType;...;
+    /// *System.Image.Dimensions;*System.Size"), and only once they are
+    /// read.
+    ///
+    /// parity: VIEW-001
+    #[test]
+    fn a_pictures_infotip_names_its_dimensions_after_its_type() {
+        let item = picture_item("Harbor.png", "file:///tmp/ox-test/Harbor.png", "image/png");
+        let read = ReadInfo::Dimensions(1920, 1080);
+        assert_eq!(
+            RowTooltip::Name.text_with(&item, Some(&read)),
+            Some(format!(
+                "Type: PNG File\nDimensions: 1920 x 1080\nSize: {}\nDate modified: {}",
+                format::short_size(2_048),
+                format::date_short_time_text(Some(1_789_378_200))
+            ))
+        );
+        assert!(
+            !RowTooltip::Name
+                .text(&item)
+                .unwrap_or_default()
+                .contains("Dimensions:"),
+            "not read yet: no line, as Windows leaves out what it does not know"
+        );
+        assert_eq!(
+            tooltip_text(
+                RowTooltip::FullPath,
+                TooltipCell::Item,
+                &item,
+                None,
+                None,
+                Some(&read)
+            ),
+            Some("/tmp/ox-test/Harbor.png".to_owned()),
+            "the full path while searching"
+        );
+    }
+
+    /// The tooltip of a PNG or JPEG on this computer reads its dimensions
+    /// from its header off the main thread, with Content's reader; a file
+    /// that is not a picture shows none, and a picture on a share is never
+    /// read, as Windows' tooltip of a share's item names no dimensions.
+    ///
+    /// parity: VIEW-001
+    #[gtk::test]
+    fn a_pictures_tooltip_reads_its_dimensions_only_on_this_computer() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let cell = FileCell::new(CellLayout::DetailsRow, 16);
+        for (name, bytes, content_type) in [
+            ("Harbor.png", png_sized(1920, 1080, 0x0033_6699), "image/png"),
+            ("Harbor.jpg", jpeg_sized(1920, 1080, 0x0033_6699), "image/jpeg"),
+        ] {
+            let path = folder.path().join(name);
+            std::fs::write(&path, bytes).expect("a picture");
+            let item = picture_item(name, &ox_core::location::file_uri(&path), content_type);
+            cell.bind(&item);
+            assert_eq!(read_info(cell.upcast_ref(), &item), None, "{name}: not read yet");
+            wait_until("the picture's dimensions", || {
+                read_info(cell.upcast_ref(), &item).is_some()
+            });
+            assert_eq!(
+                read_info(cell.upcast_ref(), &item),
+                Some(ReadInfo::Dimensions(1920, 1080))
+            );
+            let read = read_info(cell.upcast_ref(), &item);
+            let tip = RowTooltip::Name
+                .text_with(&item, read.as_ref())
+                .unwrap_or_default();
+            assert!(tip.contains("\nDimensions: 1920 x 1080\n"), "{name}: {tip}");
+        }
+
+        let path = folder.path().join("Notes.txt");
+        std::fs::write(&path, "fictional notes").expect("a file");
+        let text = picture_item("Notes.txt", &ox_core::location::file_uri(&path), "text/plain");
+        cell.bind(&text);
+        assert_eq!(read_info(cell.upcast_ref(), &text), None);
+        assert!(
+            !RowTooltip::Name
+                .text(&text)
+                .unwrap_or_default()
+                .contains("Dimensions:"),
+            "not a picture: no dimensions"
+        );
+
+        let uri = "smb://example.invalid/Photos/Harbor.png";
+        let shared = picture_item("Harbor.png", uri, "image/png");
+        cell.bind(&shared);
+        assert_eq!(read_info(cell.upcast_ref(), &shared), None);
+        assert!(
+            PENDING_DIMENSIONS.with_borrow(|pending| pending.keys().all(|(read, _)| read != uri)),
+            "a share's picture is never read"
+        );
+    }
 
     /// The infotip writes a size as the status bar and the details pane
     /// do, "4.38 KB" for 4,486 bytes, and one byte in the singular.

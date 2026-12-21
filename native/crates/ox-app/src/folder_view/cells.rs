@@ -161,12 +161,16 @@ const MOST_DIMENSIONS_KEPT: usize = 4096;
 /// one whose header said nothing.
 type KnownDimensions = std::collections::HashMap<(String, Option<i64>), Option<(i32, i32)>>;
 
+/// A cell waiting for a picture's dimensions: the cell, the item it
+/// showed when it asked, and whether its tooltip asked rather than
+/// Content's line.
+type DimensionsWaiter = (glib::WeakRef<FileCell>, glib::WeakRef<FileItem>, bool);
+
 /// A picture whose dimensions are to be read: the cells waiting for them,
-/// each with the item it showed when it asked, when it was asked for, and
-/// the read itself.
+/// when it was asked for, and the read itself.
 #[derive(Default)]
 struct PendingRead {
-    waiting: Vec<(glib::WeakRef<FileCell>, glib::WeakRef<FileItem>)>,
+    waiting: Vec<DimensionsWaiter>,
     asked: u64,
     read: Option<glib::JoinHandle<()>>,
 }
@@ -244,7 +248,7 @@ fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
             move || {
                 PENDING_DIMENSIONS.with_borrow(|pending| {
                     pending.get(&key).is_some_and(|pending| {
-                        pending.waiting.iter().any(|(cell, item)| {
+                        pending.waiting.iter().any(|(cell, item, _)| {
                             let (Some(cell), Some(item)) = (cell.upgrade(), item.upgrade()) else {
                                 return false;
                             };
@@ -283,15 +287,31 @@ fn read_dimensions(key: (String, Option<i64>)) -> glib::JoinHandle<()> {
             }
             known.insert(key, found);
         });
-        for (cell, item) in waiting {
+        for (cell, item, for_tooltip) in waiting {
             let (Some(cell), Some(item)) = (cell.upgrade(), item.upgrade()) else {
                 continue;
             };
-            if cell.imp().bound.upgrade() == Some(item) {
+            if cell.imp().bound.upgrade() != Some(item) {
+                continue;
+            }
+            if for_tooltip {
+                cell.trigger_tooltip_query();
+            } else {
                 cell.show_picture_dimensions(found);
             }
         }
     })
+}
+
+/// Whether `item` is a picture, by its content type: Content shows its
+/// dimensions, and so does its tooltip.
+fn is_picture(item: &FileItem) -> bool {
+    let entry = item.entry();
+    !entry.is_dir
+        && entry
+            .content_type
+            .as_deref()
+            .is_some_and(|kind| kind.starts_with("image/"))
 }
 
 /// Where a [`FileCell`] is shown.
@@ -1166,31 +1186,47 @@ impl FileCell {
     /// middle column, as Windows 11 does; hides the column for other items.
     fn show_picture_column(&self, item: &FileItem, kind: &str) {
         let imp = self.imp();
-        let entry = item.entry();
-        let is_picture = !entry.is_dir
-            && entry
-                .content_type
-                .as_deref()
-                .is_some_and(|kind| kind.starts_with("image/"));
+        let is_picture = is_picture(item);
         imp.line_widgets().picture_column.set_visible(is_picture);
         if !is_picture {
             return;
         }
         imp.line_widgets().picture_kind.set_text(kind);
-        // Read off the main thread, as a slow drive or a damaged picture
-        // would hold the window up, and shown if the cell still shows the
-        // item then; known dimensions show at once.
+        // Known dimensions show at once; others when they are read.
+        self.show_picture_dimensions(self.picture_dimensions_or_read(item, false));
+    }
+
+    /// The dimensions of the picture `item` this cell shows, if they are
+    /// known; `None` for one whose header says nothing, one not on this
+    /// computer, which is never read, and one not read yet. That one is
+    /// read off the main thread, as a slow drive or a damaged picture would
+    /// hold the window up; then, if the cell still shows the item, its
+    /// tooltip is asked for again when `for_tooltip`, else Content's line
+    /// shows them.
+    fn picture_dimensions_or_read(&self, item: &FileItem, for_tooltip: bool) -> Option<(i32, i32)> {
+        let entry = item.entry();
+        // A share's picture has a local path too, through GVfs; it is not
+        // read (on a share Windows' tooltip shows no dimensions either).
+        if !gtk::gio::File::for_uri(&entry.uri).has_uri_scheme("file") {
+            return None;
+        }
         let key = (entry.uri.clone(), entry.modified);
         if let Some(known) = DIMENSIONS.with_borrow(|known| known.get(&key).copied()) {
-            self.show_picture_dimensions(known);
-            return;
+            return known;
         }
-        self.show_picture_dimensions(None);
         // One read for each picture, whichever cells ask while it runs.
-        let waiter = (self.downgrade(), item.downgrade());
+        let waiter = (self.downgrade(), item.downgrade(), for_tooltip);
         let is_new = PENDING_DIMENSIONS.with_borrow_mut(|pending| {
             if let Some(read) = pending.get_mut(&key) {
-                read.waiting.push(waiter);
+                // A tooltip is asked for again as the pointer moves.
+                let waits = read.waiting.iter().any(|(cell, asked, tooltip)| {
+                    *tooltip == for_tooltip
+                        && cell.upgrade().as_ref() == Some(self)
+                        && asked.upgrade().as_ref() == Some(item)
+                });
+                if !waits {
+                    read.waiting.push(waiter);
+                }
                 return false;
             }
             if pending.len() >= MOST_DIMENSIONS_PENDING {
@@ -1224,6 +1260,7 @@ impl FileCell {
                 }
             });
         }
+        None
     }
 
     /// Shows a picture's `dimensions` in Content's "Dimensions:", or hides

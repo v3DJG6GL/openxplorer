@@ -1006,6 +1006,11 @@ msgid "Date modified: {date}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/folder_view/cells/row_tooltip.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgid "Dimensions: {dimensions}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/folder_view/cells/row_tooltip.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "Type: {type}"
 msgstr ""
@@ -8182,11 +8187,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
 msgid "Destination Folder Access Denied"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/file_ops/failure_dialog.rs
-msgid "Dimensions: {dimensions}"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
