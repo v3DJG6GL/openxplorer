@@ -367,3 +367,30 @@ fn a_details_row_is_heard_with_its_type_size_and_date() {
         "a folder's empty Size is left out: {folder:?}"
     );
 }
+
+/// Quick preview's Details strip shows a file's folder by its names, and a
+/// screen reader hears the row's name and the folder's whole path.
+///
+/// parity: ACC-001, PROP-012
+#[gtk::test]
+fn the_details_strips_folder_is_heard_with_its_path() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("Notes 2.txt")));
+    let (_, _, details, _) = test.window.quick_preview_header().expect("the header");
+    details.set_active(true);
+    let (_, strip) = test.window.quick_preview_strip().expect("the strip");
+    wait_until("the rows", || strip.shows_properties());
+    let Some(bus) = AtSpi::connect(&test.window) else {
+        return;
+    };
+    let heard = format!("Folder: {}", fixture.root().display());
+    let folder: Vec<Heard> = bus
+        .showing()
+        .into_iter()
+        .filter(|node| node.role == "label" && node.name.starts_with("Folder: "))
+        .collect();
+    assert_eq!(folder.len(), 1, "{folder:?}");
+    assert_eq!(folder[0].name, heard);
+}

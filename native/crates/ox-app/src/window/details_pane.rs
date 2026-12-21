@@ -971,10 +971,11 @@ impl DetailsPane {
         value_label.set_single_line_mode(false);
         value_label.set_wrap(true);
         value_label.set_tooltip_text(None);
-        name_the_value(&value_label, name, value);
         if key == content::keys::LOCATION {
             self.imp().folder_line.borrow().show_in(&value_label);
         }
+        // After the text: a label's new text replaces its accessible name.
+        name_the_value(&value_label, name, value);
         grid.attach(&property_name(name), NAME_COLUMN, row, 1, 1);
         grid.attach(&value_label, NAME_COLUMN, row + 1, 1, 1);
     }
