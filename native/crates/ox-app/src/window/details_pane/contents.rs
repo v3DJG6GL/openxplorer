@@ -1073,8 +1073,8 @@ impl DetailsPane {
         });
     }
 
-    /// Calls `changed` whenever the document's pages scroll or are laid
-    /// out again, so "Page n of m" follows them.
+    /// Calls `changed` whenever the document's pages scroll, are laid out
+    /// again or get one more, so "Page n of m" follows them.
     pub(in crate::window) fn connect_document_scrolled(&self, changed: impl Fn() + 'static) {
         let scrolling = self.contents().pdf_scroller.vadjustment();
         let changed = std::rc::Rc::new(changed);
@@ -1127,6 +1127,13 @@ impl DetailsPane {
             contents.stack.set_visible_child_name(PDF);
             self.zoom_pages();
         }
+        // Pages laid out just as those before them, a document's shown
+        // again, change nothing of the scrolling themselves
+        // ([`Self::connect_document_scrolled`]).
+        contents
+            .pdf_scroller
+            .vadjustment()
+            .emit_by_name::<()>("changed", &[]);
     }
 
     /// The PDF or document pages shown, from the first.

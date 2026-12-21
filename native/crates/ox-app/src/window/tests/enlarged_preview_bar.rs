@@ -996,3 +996,70 @@ fn the_page_field_copies_cuts_and_pastes() {
             .is_some_and(|text| text == "3 of 3")
     });
 }
+
+/// The page field says the page and "of m" each time a document shows: a
+/// PDF closed with Space, Esc or Close and opened again, stepped away from
+/// and back to, and one after another of the same size, with one page and
+/// with several, in the card and in Fill window.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_page_field_is_filled_in_each_time_a_document_shows() {
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    let colours = [(200, 40, 40), (40, 200, 40), (40, 40, 200)];
+    crate::test_support::pdfs::write(&fixture.path("A Leaflet.pdf"), &colours[..1]);
+    crate::test_support::pdfs::write(&fixture.path("B Notice.pdf"), &colours[..1]);
+    crate::test_support::pdfs::write(&fixture.path("C Report.pdf"), &colours);
+    let test = TestWindow::open(&fixture.uri());
+    let mut wrong = Vec::new();
+    let mut check = |position: u32, context: &str| {
+        let pages = if position == 2 { 3 } else { 1 };
+        let pane = test.window.quick_preview_pane().expect("the pages");
+        wait_until(context, || {
+            pane.document_page().is_some_and(|(_, count)| count == pages)
+        });
+        wait_for(Duration::from_millis(200));
+        let text = test
+            .window
+            .with_quick_preview_controls(|controls| {
+                let (_, entry, _, _) = controls.page_controls();
+                format!("{}, {}", entry.text(), controls.page_text())
+            })
+            .expect("the controls");
+        if text != format!("1, 1 of {pages}") {
+            wrong.push(format!("{context}, file {position}: {text:?}"));
+        }
+    };
+    for fills in [false, true] {
+        for position in [0, 2] {
+            for closing in ["first", "Space", "Escape", "Close"] {
+                assert!(test.window.open_quick_preview(position));
+                let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+                fill.set_active(fills);
+                check(position, &format!("again after {closing}, Fill window: {fills}"));
+                match closing {
+                    "first" => assert!(press(&test, gdk::Key::space)),
+                    "Space" => assert!(press(&test, gdk::Key::Escape)),
+                    _ => test.window.close_quick_preview(),
+                }
+                assert!(!test.window.shows_quick_preview());
+            }
+        }
+        assert!(test.window.open_quick_preview(0));
+        check(0, "opened");
+        for (key, position) in [
+            (gdk::Key::Right, 1),
+            (gdk::Key::Right, 2),
+            (gdk::Key::Left, 1),
+            (gdk::Key::Left, 0),
+        ] {
+            assert!(press(&test, key));
+            check(position, &format!("stepped to, Fill window: {fills}"));
+        }
+        test.window.close_quick_preview();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
