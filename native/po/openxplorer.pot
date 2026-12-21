@@ -7756,11 +7756,6 @@ msgstr ""
 msgid "Next page (Page Down)"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/pill.rs
-msgid "Page {n} of {m}"
-msgstr ""
-
 #: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
 msgid "Previous page (Page Up)"
 msgstr ""
@@ -9891,6 +9886,16 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Page controls"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page {n} of {m}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Pages {first} and {last} of {count}"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs

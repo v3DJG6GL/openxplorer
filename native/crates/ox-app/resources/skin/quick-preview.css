@@ -80,7 +80,8 @@ ox-quick-preview .preview-controls {
 .preview-controls button.preview-text-tool,
 .preview-controls menubutton.preview-level > button { padding: 0 8px; }
 .preview-controls button.preview-tool:checked { background-color: @ox_hover; color: @ox_accent; }
-.preview-controls button.preview-tool:disabled { opacity: .4; }
+/* A toggle that does nothing now does not look pressed. */
+.preview-controls button.preview-tool:checked:disabled { background-color: transparent; color: @ox_text_disabled; }
 .preview-controls .preview-rule { min-height: 20px; min-width: 1px; margin: 0 8px; background-color: @ox_border; }
 .preview-controls .preview-level,
 .preview-controls .preview-position,

@@ -761,21 +761,74 @@ fn rove_by_key(bar: &gtk::Box, key: gtk::gdk::Key) -> bool {
     true
 }
 
-/// Enables ˄ while there is a page before, and ˅ while there is one
-/// after: with `two_pages`, after the pair in view (1-2, 3-4), so ˅ is
-/// off on the last pair. The bar's and the panes' pill's.
-pub(super) fn show_page_buttons(
-    up: &gtk::Button,
-    down: &gtk::Button,
-    page: Option<(usize, usize)>,
-    two_pages: bool,
-) {
-    let Some((n, m)) = page else {
-        return;
-    };
-    let last_in_view = if two_pages { n - (n + 1) % 2 + 1 } else { n };
-    up.set_sensitive(n > 1);
-    down.set_sensitive(last_in_view < m);
+/// The pages of a document in view: the one at the top, or with Two
+/// pages the pair that holds it, 1-2, 3-4, whose odd last stands alone.
+/// The bar's and the panes' pill's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PagesInView {
+    first: usize,
+    last: usize,
+    count: usize,
+    /// They are shown two side by side.
+    pairs: bool,
+}
+
+impl PagesInView {
+    /// Page `n` of `m`, from 1, or its pair with `two_pages`.
+    pub(super) fn new((n, m): (usize, usize), two_pages: bool) -> Self {
+        let first = if two_pages { n - (n + 1) % 2 } else { n };
+        let last = if two_pages { (first + 1).min(m) } else { n };
+        Self {
+            first,
+            last,
+            count: m,
+            pairs: two_pages,
+        }
+    }
+
+    /// "3", or "3+4" for a pair.
+    fn numbers(self) -> String {
+        if self.first == self.last {
+            self.first.to_string()
+        } else {
+            format!("{}+{}", self.first, self.last)
+        }
+    }
+
+    /// The document's widest numbers: its last page's or whole pair's.
+    fn widest(self) -> String {
+        let pairs = self.pairs && self.count > 1;
+        let whole = self.count - usize::from(pairs) * (self.count % 2);
+        Self::new((whole, self.count), pairs).numbers()
+    }
+
+    /// What screen readers say: "Page 3 of 20", "Pages 3 and 4 of 20".
+    pub(super) fn spoken(self) -> String {
+        let (first, last, count) = (
+            self.first.to_string(),
+            self.last.to_string(),
+            self.count.to_string(),
+        );
+        if self.first == self.last {
+            format_message("Page {n} of {m}", &[("n", &first), ("m", &count)])
+        } else {
+            format_message(
+                "Pages {first} and {last} of {count}",
+                &[("first", &first), ("last", &last), ("count", &count)],
+            )
+        }
+    }
+
+    /// Shows ˄ and ˅ while there is another page to go to, and enables
+    /// each while there is one before or after. Whether there is one.
+    pub(super) fn show_buttons(self, up: &gtk::Button, down: &gtk::Button) -> bool {
+        let (before, after) = (self.first > 1, self.last < self.count);
+        up.set_sensitive(before);
+        down.set_sensitive(after);
+        up.set_visible(before || after);
+        down.set_visible(before || after);
+        before || after
+    }
 }
 
 /// A toolbar's accessible name while it shows `tools`: the bar's and the
@@ -790,22 +843,28 @@ pub(super) fn toolbar_name(tools: Tools) -> String {
     }
 }
 
-/// The pages' field: ˄ [n] of m ˅.
+/// The pages' field: ˄ [n] of m ˅, or plain "n of m" while every page is
+/// in view.
 #[derive(Debug)]
 struct PageField {
     group: gtk::Box,
     up: gtk::Button,
     entry: gtk::Entry,
+    /// The pages in view, which the field says unless one is typed.
+    numbers: Rc<RefCell<String>>,
     count: gtk::Label,
     down: gtk::Button,
+    /// "1 of 1", "1+2 of 2".
+    all: gtk::Label,
 }
 
 impl PageField {
     fn new() -> Self {
         let up = icon_button(Icon::ChevronUp16, GLYPH, &gettext("Previous page (Page Up)"));
+        // As wide as its numbers need ([`Self::show`]).
         let entry = gtk::Entry::builder()
-            .width_chars(3)
-            .max_width_chars(4)
+            .width_chars(0)
+            .max_width_chars(0)
             .xalign(0.5)
             .input_purpose(gtk::InputPurpose::Digits)
             .valign(gtk::Align::Center)
@@ -816,18 +875,93 @@ impl PageField {
             .css_classes(["preview-time", "preview-page-count"])
             .build();
         let down = icon_button(Icon::ChevronDown16, GLYPH, &gettext("Next page (Page Down)"));
+        // Where the other files' caption starts.
+        let all = gtk::Label::builder()
+            .margin_start(4)
+            .css_classes(["preview-caption"])
+            .build();
         let group = group(&[
             up.upcast_ref(),
             entry.upcast_ref(),
             count.upcast_ref(),
             down.upcast_ref(),
+            all.upcast_ref(),
         ]);
-        Self {
+        let field = Self {
             group,
             up,
             entry,
+            numbers: Rc::default(),
             count,
             down,
+            all,
+        };
+        field.show(None);
+        field.connect_keyboard();
+        field
+    }
+
+    /// Has the field's `entry` say `numbers`, selected while the keyboard
+    /// is in it, for the next page typed.
+    fn say(entry: &gtk::Entry, numbers: &str) {
+        entry.set_text(numbers);
+        if entry.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
+            entry.select_region(0, -1);
+        }
+    }
+
+    /// Selects the field's words as the keyboard comes, so typing replaces
+    /// them, and says the pages in view again once it goes.
+    fn connect_keyboard(&self) {
+        let keyboard = gtk::EventControllerFocus::new();
+        let entry = self.entry.downgrade();
+        keyboard.connect_enter(move |_| {
+            // Once a click that brought it has put the cursor.
+            let entry = entry.clone();
+            gtk::glib::idle_add_local_once(move || {
+                if let Some(entry) = entry.upgrade() {
+                    entry.select_region(0, -1);
+                }
+            });
+        });
+        let (entry, numbers) = (self.entry.downgrade(), Rc::clone(&self.numbers));
+        keyboard.connect_leave(move |_| {
+            if let Some(entry) = entry.upgrade() {
+                entry.set_text(&numbers.borrow());
+            }
+        });
+        self.entry.add_controller(keyboard);
+    }
+
+    /// Shows the pages in view, or nothing while they are not known.
+    fn show(&self, pages: Option<PagesInView>) {
+        self.group.set_visible(pages.is_some());
+        let numbers = pages.map(PagesInView::numbers).unwrap_or_default();
+        // Not while the user types a page.
+        if self.entry.text() == *self.numbers.borrow() {
+            Self::say(&self.entry, &numbers);
+        }
+        self.numbers.replace(numbers.clone());
+        let Some(pages) = pages else {
+            return;
+        };
+        let count = pages.count.to_string();
+        let others = pages.show_buttons(&self.up, &self.down);
+        self.entry.set_visible(others);
+        self.count.set_visible(others);
+        self.all.set_visible(!others);
+        self.count.set_text(&format_message("of {m}", &[("m", &count)]));
+        self.all
+            .set_text(&format_message("{n} of {m}", &[("n", &numbers), ("m", &count)]));
+        let spoken = pages.spoken();
+        self.all
+            .update_property(&[gtk::accessible::Property::Label(&spoken)]);
+        self.entry
+            .update_property(&[gtk::accessible::Property::Description(&spoken)]);
+        // So nothing moves from page to page, with a pixel for the cursor.
+        if let Some(text) = self.entry.delegate() {
+            let (width, _) = text.create_pango_layout(Some(&pages.widest())).pixel_size();
+            text.set_width_request(width + 1);
         }
     }
 }
@@ -861,8 +995,8 @@ pub(super) struct PreviewControls {
     /// It floats over the preview in Fill window.
     floating: Cell<bool>,
     band: Cell<Band>,
-    /// The page in view and how many there are.
-    page: Rc<Cell<Option<(usize, usize)>>>,
+    /// The document's pages in view, once known.
+    page: Cell<Option<PagesInView>>,
     /// Told when the pages' buttons or field move.
     page_moved: Rc<RefCell<Option<PageMoved>>>,
 }
@@ -972,7 +1106,7 @@ impl PreviewControls {
             next: item_controls.next,
             floating: Cell::new(false),
             band: Cell::new(Band::Large),
-            page: Rc::default(),
+            page: Cell::default(),
             page_moved: Rc::default(),
         };
         controls.lay_out();
@@ -1053,29 +1187,21 @@ impl PreviewControls {
                 }
             });
         }
-        // Two pages changes which pages ˅ can go to.
-        let (up, down, page) = (
-            self.pages.up.downgrade(),
-            self.pages.down.downgrade(),
-            Rc::clone(&self.page),
-        );
-        self.zoom.two_pages.connect_toggled(move |toggle| {
-            if let (Some(up), Some(down)) = (up.upgrade(), down.upgrade()) {
-                show_page_buttons(&up, &down, page.get(), toggle.is_active());
-            }
-        });
         let page_moved = Rc::clone(&self.page_moved);
+        let numbers = Rc::clone(&self.pages.numbers);
         self.pages.entry.connect_activate(move |entry| {
+            // A page's number, or a pair's as the field says it: "3+4".
             let number = entry
                 .text()
-                .trim()
-                .parse::<usize>()
-                .ok()
+                .split('+')
+                .next()
+                .and_then(|number| number.trim().parse::<usize>().ok())
                 .filter(|number| *number > 0);
             let moved = page_moved.borrow().clone();
             if let (Some(number), Some(moved)) = (number, moved) {
                 moved(PageMove::To(number - 1));
             }
+            PageField::say(entry, &numbers.borrow());
         });
     }
 
@@ -1181,7 +1307,6 @@ impl PreviewControls {
             .set_visible(band == Band::Large && !self.position.text().is_empty());
         self.caption
             .set_visible(band == Band::Large && !self.caption.text().is_empty());
-        self.pages.group.set_visible(tools == Tools::Document);
         self.zoom.two_pages.set_visible(tools == Tools::Document);
         self.picture_more.set_visible(tools == Tools::Picture);
         self.wrap_group.set_visible(tools == Tools::Text);
@@ -1352,41 +1477,15 @@ impl PreviewControls {
         self.page_moved.replace(Some(Rc::new(moved)));
     }
 
-    /// Says page `n` of `m` in the pages' field, for a document's page `n`
-    /// of `m` in view.
+    /// Says the document's page `n` of `m` in view, or its pair with Two
+    /// pages, in the pages' field; `None` until they are known.
     pub(super) fn set_page(&self, page: Option<(usize, usize)>) {
-        if self.page.replace(page) == page {
-            return;
+        let two_pages = self.zoom.two_pages.is_active();
+        let pages = page.map(|page| PagesInView::new(page, two_pages));
+        if self.page.replace(pages) != pages {
+            self.pages.show(pages);
+            settle_roving(&self.bar, false);
         }
-        let Some((n, m)) = page else {
-            self.pages.entry.set_text("");
-            self.pages.count.set_text("");
-            return;
-        };
-        // Not while the user types a page.
-        let typing = self
-            .pages
-            .entry
-            .root()
-            .and_then(|root| root.focus())
-            .is_some_and(|focus| focus.is_ancestor(&self.pages.entry));
-        if !typing {
-            self.pages.entry.set_text(&n.to_string());
-        }
-        self.pages
-            .count
-            .set_text(&format_message("of {m}", &[("m", &m.to_string())]));
-        let value = format_message("{n} of {m}", &[("n", &n.to_string()), ("m", &m.to_string())]);
-        self.pages
-            .entry
-            .update_property(&[gtk::accessible::Property::Description(&value)]);
-        show_page_buttons(
-            &self.pages.up,
-            &self.pages.down,
-            page,
-            self.zoom.two_pages.is_active(),
-        );
-        settle_roving(&self.bar, false);
     }
 
     /// The "Wrap lines" toggle.
@@ -1590,13 +1689,18 @@ impl PreviewControls {
         )
     }
 
-    /// The page in view and how many, as the field says it, for tests.
+    /// The pages in view and how many, as the bar says them, for tests:
+    /// the field and its "of m", or the plain text.
     #[cfg(test)]
     pub(super) fn page_text(&self) -> String {
-        let Some((n, _)) = self.page.get() else {
-            return String::new();
-        };
-        format!("{n} {}", self.pages.count.text())
+        let pages = &self.pages;
+        if !pages.group.is_visible() {
+            String::new()
+        } else if pages.all.is_visible() {
+            pages.all.text().to_string()
+        } else {
+            format!("{} {}", pages.entry.text(), pages.count.text())
+        }
     }
 
     /// The caption, while it shows, for tests.
@@ -1672,5 +1776,22 @@ mod tests {
         assert_eq!(without_key("Play (K)"), "Play");
         assert_eq!(without_key("Previous: a (1).jpg (←)"), "Previous: a (1).jpg");
         assert_eq!(without_key("Volume"), "Volume");
+    }
+
+    /// The pages in view are said alone or as a pair, an odd last page
+    /// alone, and to screen readers in words.
+    #[test]
+    fn pages_in_view_are_said_alone_or_as_a_pair() {
+        let said = |page, two_pages| {
+            let pages = PagesInView::new(page, two_pages);
+            (pages.numbers(), pages.spoken())
+        };
+        let expected = |numbers: &str, spoken: &str| (numbers.to_owned(), spoken.to_owned());
+        assert_eq!(said((3, 20), false), expected("3", "Page 3 of 20"));
+        for page in [3, 4] {
+            assert_eq!(said((page, 20), true), expected("3+4", "Pages 3 and 4 of 20"));
+        }
+        assert_eq!(said((21, 21), true), expected("21", "Page 21 of 21"));
+        assert_eq!(said((1, 1), true), expected("1", "Page 1 of 1"));
     }
 }

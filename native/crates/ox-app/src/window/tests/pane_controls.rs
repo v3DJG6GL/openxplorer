@@ -11,10 +11,12 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use super::enlarged_preview::on_screen;
+use super::enlarged_preview_pages::{assert_dimmed_once, DISABLED};
 use super::geometry::laid_out_with_details_pane;
+use super::icons::{css_colour, TRANSITION_TIME};
 use super::input::press_on;
 use super::preview_zoom::{preview_window, write_picture};
-use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, ThemeGuard};
 use crate::test_support::pdfs;
 use crate::test_support::pointer::Pointer;
 use crate::thumbnails::documents;
@@ -141,7 +143,10 @@ fn a_documents_pill_goes_through_its_pages() {
     let pane = test.window.details_pane().clone();
     test.select_named("Lease agreement.pdf");
     wait_until("the pages", || pane.preview_page_count() == 3);
-    // The pill reads the count once the pages are laid out.
+    // The buttons go to pages laid out.
+    wait_until("the pages laid out", || {
+        pane.preview_page_top(1).is_some_and(|top| top > 0.0)
+    });
     wait_until("1/3", || {
         pane.shown_pill().and_then(|pill| pill.page).as_deref() == Some("1/3")
     });
@@ -181,6 +186,47 @@ fn a_documents_pill_goes_through_its_pages() {
     wait_until("page 1", || {
         pane.shown_pill().and_then(|pill| pill.page).as_deref() == Some("1/3")
     });
+}
+
+/// A document of one page has no other to go to: its pill says "1/1"
+/// without ˄ and ˅ (owner, 2026-12-21), which come back for a longer one;
+/// a disabled button of the pill is drawn in the theme's disabled colour
+/// and not dimmed again.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_pills_arrows_show_only_with_another_page() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let _theme = ThemeGuard::keep();
+    let fixture = Fixture::standard();
+    let colors = [(0x33, 0x66, 0x30), (0x33, 0x66, 0x60)];
+    pdfs::write(&fixture.path("Leaflet.pdf"), &colors[..1]);
+    pdfs::write(&fixture.path("Letter.pdf"), &colors);
+    let test = preview_window(&fixture);
+    let pane = test.window.details_pane().clone();
+    let page = || pane.shown_pill().and_then(|pill| pill.page);
+    let has_arrows = || pill_of(&pane).0.contains(&"Next page".to_owned());
+    test.select_named("Leaflet.pdf");
+    wait_until("1/1", || page().as_deref() == Some("1/1"));
+    assert!(!has_arrows());
+    test.select_named("Letter.pdf");
+    wait_until("1/2", || page().as_deref() == Some("1/2"));
+    assert!(has_arrows());
+    // The keyboard in it keeps it from fading.
+    assert!(pane.shown_pill().expect("a pill").stops.1[0].grab_focus());
+    for (theme, colour) in DISABLED {
+        test.activate("theme", Some(theme));
+        wait_for(TRANSITION_TIME);
+        wait_for_frames(&test.window, 2);
+        let buttons = pane.shown_pill().expect("a pill").buttons;
+        let disabled: Vec<_> = buttons.iter().filter(|button| !button.is_sensitive()).collect();
+        assert_eq!(disabled.len(), 2, "˄ and Fit width");
+        for button in disabled {
+            assert_dimmed_once(button, css_colour(colour), theme);
+        }
+    }
 }
 
 /// The pill is one Tab stop, its first button; ← → Home and End move the

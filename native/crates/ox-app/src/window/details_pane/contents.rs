@@ -999,12 +999,13 @@ impl DetailsPane {
 
     /// The page of a document shown, from 1, and how many pages are drawn,
     /// while the contents show a PDF's or an office document's pages: the
-    /// enlarged preview's "Page n of m" and the pill's "n/m". Scrolled to
+    /// enlarged preview's "Page n of m" and the pill's "n/m"; none while
+    /// they still show the document before. Scrolled to
     /// the end, the last page, which may never reach the top of a tall
     /// view.
     pub(in crate::window) fn document_page(&self) -> Option<(usize, usize)> {
         let contents = self.contents();
-        if contents.stack.visible_child_name().as_deref() != Some(PDF) {
+        if self.imp().page_outdated.get() || contents.stack.visible_child_name().as_deref() != Some(PDF) {
             return None;
         }
         let count = self.shown_pages().count();
@@ -1127,13 +1128,15 @@ impl DetailsPane {
             contents.stack.set_visible_child_name(PDF);
             self.zoom_pages();
         }
-        // Pages laid out just as those before them, a document's shown
-        // again, change nothing of the scrolling themselves
-        // ([`Self::connect_document_scrolled`]).
-        contents
-            .pdf_scroller
-            .vadjustment()
-            .emit_by_name::<()>("changed", &[]);
+    }
+
+    /// Tells those that follow the pages ([`Self::connect_document_scrolled`])
+    /// of the batch just shown: pages laid out just as those before them, a
+    /// document's shown again, change nothing of the scrolling themselves.
+    /// One batch tells whether a document has one, two or more pages.
+    fn pages_shown(&self) {
+        let scrolling = self.contents().pdf_scroller.vadjustment();
+        scrolling.emit_by_name::<()>("changed", &[]);
     }
 
     /// The PDF or document pages shown, from the first.
@@ -1542,6 +1545,7 @@ async fn pdf_pages(
             });
             pixels += texture_pixels(page);
         }
+        pane.pages_shown();
         #[cfg(test)]
         if redraw {
             REDRAWN_BATCHES.with_borrow_mut(|batches| batches.push(first));

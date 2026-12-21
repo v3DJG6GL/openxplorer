@@ -960,11 +960,16 @@ impl BrowserWindow {
             move |moved| window.move_quick_page(moved)
         ));
         let pane = preview.pane.downgrade();
-        preview.controls.connect_page_layout(move |two_pages, fit_page| {
-            if let Some(pane) = pane.upgrade() {
-                pane.set_page_layout(two_pages, fit_page);
+        preview.controls.connect_page_layout(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |two_pages, fit_page| {
+                if let Some(pane) = pane.upgrade() {
+                    pane.set_page_layout(two_pages, fit_page);
+                    window.show_quick_page();
+                }
             }
-        });
+        ));
         preview.controls.connect_video_fit(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1472,6 +1477,8 @@ impl BrowserWindow {
             return glib::Propagation::Stop;
         }
         match key {
+            // Leaves the page field, which says the page in view again.
+            gdk::Key::Escape if self.focus_is_in_text_field() => self.focus_quick_content(),
             gdk::Key::Escape => self.close_quick_preview(),
             gdk::Key::space | gdk::Key::KP_Space => self.quick_preview_space(),
             gdk::Key::Left | gdk::Key::KP_Left => self.step_quick_preview(-1),
@@ -1682,7 +1689,7 @@ impl BrowserWindow {
             return true;
         }
         // The page field takes what is typed in it, and its arrows; Esc
-        // still closes the card.
+        // leaves it.
         if is_a(gtk::Text::static_type()) {
             return key != gdk::Key::Escape;
         }
@@ -2452,8 +2459,7 @@ impl BrowserWindow {
         };
         // A step from ‹ or › keeps the keyboard there, so a second Enter
         // steps again rather than opening the file.
-        let bar = preview.controls.widget();
-        let on_bar = GtkWindowExt::focus(self).filter(|focus| focus.is_ancestor(bar));
+        let on_bar = self.focused_quick_control();
         let in_strip = preview.filmstrip.has_keyboard(self);
         if in_selection {
             self.folder_pane().scroll_into_view(position);
@@ -2461,11 +2467,12 @@ impl BrowserWindow {
             self.folder_pane().select_and_reveal(position);
         }
         self.show_quick_preview_item(Some(position), &item);
-        match on_bar {
+        // Not on a control the other file has not: the page field.
+        match on_bar.filter(WidgetExt::is_mapped) {
             Some(control) => {
                 // At either end its button is disabled: the other one
                 // takes the keyboard.
-                if !control.is_sensitive() || !control.is_visible() {
+                if !control.is_sensitive() {
                     self.keep_keyboard_on_quick_controls();
                 }
             }
@@ -2489,6 +2496,12 @@ impl BrowserWindow {
             );
         }
         preview.state.borrow_mut().announced = words;
+    }
+
+    /// The bar's control with the keyboard, if it has it.
+    fn focused_quick_control(&self) -> Option<gtk::Widget> {
+        let preview = self.quick_preview()?;
+        GtkWindowExt::focus(self).filter(|focus| focus.is_ancestor(preview.controls.widget()))
     }
 
     /// Puts the keyboard on the step button that can still be pressed, or
@@ -2909,12 +2922,17 @@ impl BrowserWindow {
         }
     }
 
-    /// Says which of a document's pages is in view: "Page n of m".
+    /// Says which of a document's pages is in view: "Page n of m". The
+    /// keyboard goes from a page control that hides to the content.
     fn show_quick_page(&self) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
+        let on_bar = self.focused_quick_control();
         preview.controls.set_page(preview.pane.document_page());
+        if on_bar.is_some_and(|control| !control.is_mapped()) {
+            self.focus_quick_content();
+        }
     }
 
     /// Wraps the lines of the text or code shown, or lets them run on, as

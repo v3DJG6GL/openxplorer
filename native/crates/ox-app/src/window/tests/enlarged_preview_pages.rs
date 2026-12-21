@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Quick preview's page controls where a document has no other page to go
+//! to (#69) and where it has just one (#70): what they say, what is
+//! disabled and how it is drawn, and where the keyboard goes. Every
+//! document is a fictional one the test writes.
+
+use gtk::gdk;
+use gtk::prelude::*;
+
+use super::enlarged_preview::{on_screen, press};
+use super::icons::{assert_same_colour, css_colour, painted, pixel_rows, ContrastGuard, TRANSITION_TIME};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard};
+use crate::test_support::office_documents::{self, Kind};
+use crate::test_support::pdfs;
+use crate::test_support::pointer::{Button, Pointer};
+use crate::thumbnails::documents::{self, UsedConverter, UsedPdfSandbox};
+use crate::window::preview_controls::PreviewControls;
+use crate::window::widget_tree::descendants;
+
+/// The documents' pages, each its own colour.
+const COLOURS: [(u8, u8, u8); 3] = [(200, 40, 40), (40, 200, 40), (40, 40, 200)];
+
+/// A folder with documents of one, two and three pages, in that order.
+fn documents() -> Fixture {
+    let fixture = Fixture::empty();
+    for (count, name) in [(1, "A Leaflet.pdf"), (2, "B Letter.pdf"), (3, "C Report.pdf")] {
+        pdfs::write(&fixture.path(name), &COLOURS[..count]);
+    }
+    fixture
+}
+
+/// What the page controls say, "" while they show nothing.
+fn says(test: &TestWindow) -> String {
+    test.window
+        .with_quick_preview_controls(PreviewControls::page_text)
+        .expect("the controls")
+}
+
+/// Whether ˄, the field and ˅ show, which they do together.
+fn field_shows(test: &TestWindow) -> bool {
+    let (up, entry, down, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    let shown = [up.is_mapped(), entry.is_mapped(), down.is_mapped()];
+    assert!(shown.iter().all(|one| *one == shown[0]), "together: {shown:?}");
+    shown[0]
+}
+
+/// The buttons ← and → go through in the bar, by their tooltips.
+fn stops(test: &TestWindow) -> Vec<String> {
+    test.window
+        .with_quick_preview_controls(PreviewControls::tool_stops)
+        .expect("the controls")
+        .0
+        .iter()
+        .map(|button| button.tooltip_text().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// Opens the document at `position` and waits for its `pages`.
+fn open(test: &TestWindow, position: u32, pages: usize) {
+    assert!(test.window.open_quick_preview(position));
+    wait_for_pages(test, pages);
+}
+
+/// Waits until the document shown is one of `pages` pages.
+fn wait_for_pages(test: &TestWindow, pages: usize) {
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    wait_until("the pages", || {
+        pane.document_page().is_some_and(|(_, count)| count == pages)
+    });
+    wait_for_frames(&test.window, 3);
+}
+
+/// With every page in view, one page or two side by side, plain text says
+/// them, "1 of 1" or "1+2 of 2", in place of ˄ [n] of m ˅, which are no
+/// keyboard stops then; Two pages turned off brings them back. Until the pages are
+/// known the bar says nothing of them, nor of the document before (owner,
+/// 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn plain_text_counts_the_pages_when_all_are_in_view() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = documents();
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    assert_eq!(
+        (says(&test).as_str(), field_shows(&test)),
+        ("", false),
+        "unknown yet"
+    );
+    wait_for_pages(&test, 1);
+    assert_eq!((says(&test).as_str(), field_shows(&test)), ("1 of 1", false));
+    assert!(
+        !stops(&test).iter().any(|tip| tip.contains("Page")),
+        "{:?}",
+        stops(&test)
+    );
+
+    assert!(press(&test, gdk::Key::Right));
+    assert_eq!(
+        (says(&test).as_str(), field_shows(&test)),
+        ("", false),
+        "unknown yet"
+    );
+    wait_for_pages(&test, 2);
+    assert_eq!((says(&test).as_str(), field_shows(&test)), ("1 of 2", true));
+    assert!(stops(&test).contains(&"Next page (Page Down)".to_owned()));
+
+    let (_, entry, down, two_pages) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    let (_, next) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    let at = |widget: &gtk::Button| {
+        widget
+            .compute_bounds(&test.window)
+            .map(|bounds| bounds.x())
+            .expect("laid out")
+    };
+    let before = at(&next);
+    two_pages.set_active(true);
+    wait_for_frames(&test.window, 3);
+    assert_eq!((says(&test).as_str(), field_shows(&test)), ("1+2 of 2", false));
+    assert!(
+        !stops(&test).iter().any(|tip| tip.contains("Page")),
+        "{:?}",
+        stops(&test)
+    );
+    assert!((at(&next) - before).abs() < 0.5, "‹ n of m › stays");
+    two_pages.set_active(false);
+    wait_for_frames(&test.window, 3);
+    assert_eq!((says(&test).as_str(), field_shows(&test)), ("1 of 2", true));
+    assert_eq!(entry.text(), "1");
+    assert!(down.is_sensitive());
+
+    // Three pages always have another to go to.
+    two_pages.set_active(true);
+    assert!(press(&test, gdk::Key::Right));
+    wait_for_pages(&test, 3);
+    assert_eq!((says(&test).as_str(), field_shows(&test)), ("1+2 of 3", true));
+    assert!(press(&test, gdk::Key::Left));
+    assert_eq!(
+        (says(&test).as_str(), field_shows(&test)),
+        ("", false),
+        "unknown yet"
+    );
+    wait_for_pages(&test, 2);
+    assert_eq!((says(&test).as_str(), field_shows(&test)), ("1+2 of 2", false));
+}
+
+/// The keyboard in the page field, or on ˅, goes to the preview when they
+/// hide, so Space closes and ← and → step from there: as Two pages puts
+/// every page in view, and as another file is stepped to.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_keyboard_goes_to_the_preview_when_the_page_field_hides() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = documents();
+    fixture.write("D Notes.txt");
+    let test = TestWindow::open(&fixture.uri());
+    let on_preview = |context: &str| {
+        wait_for_frames(&test.window, 3);
+        let focus = GtkWindowExt::focus(&test.window).expect("the keyboard is somewhere");
+        let bar = test
+            .window
+            .with_quick_preview_controls(|controls| controls.widget().clone())
+            .expect("the bar");
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        assert!(focus.is_ancestor(&layer), "{context}: on {focus:?}");
+        assert!(!focus.is_ancestor(&bar), "{context}: on {focus:?}");
+    };
+    open(&test, 1, 2);
+    let (_, entry, down, two_pages) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    let (previous, next) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    for on_field in [true, false] {
+        let focus = || {
+            if on_field {
+                assert!(entry.grab_focus());
+            } else {
+                test.window
+                    .with_quick_preview_controls(|controls| controls.focus_tool(&down));
+            }
+        };
+        focus();
+        two_pages.set_active(true);
+        on_preview("Two pages");
+        two_pages.set_active(false);
+        wait_for_frames(&test.window, 3);
+        focus();
+        previous.emit_clicked();
+        wait_for_pages(&test, 1);
+        on_preview("a document of one page");
+        next.emit_clicked();
+        wait_for_pages(&test, 2);
+    }
+    next.emit_clicked();
+    wait_for_pages(&test, 3);
+    assert!(entry.grab_focus());
+    next.emit_clicked();
+    on_preview("a text");
+    assert!(press(&test, gdk::Key::space));
+    assert!(!test.window.shows_quick_preview(), "Space closes");
+}
+
+/// With Two pages the field says the pair in view, "3+4" of 5, and an odd
+/// last page alone; a page typed goes to its pair, as does a pair typed;
+/// the keyboard selects what the field says, and Esc or leaving it says
+/// the pair again. The field is wide enough for the document's widest pair
+/// and keeps its width (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_page_field_says_and_takes_pairs() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    pdfs::write(&fixture.path("Report.pdf"), &[COLOURS[0]; 5]);
+    let test = TestWindow::open(&fixture.uri());
+    open(&test, 0, 5);
+    let (up, entry, down, two_pages) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    two_pages.set_active(true);
+    wait_for_frames(&test.window, 3);
+    assert_eq!(says(&test), "1+2 of 5");
+    let width = entry.width();
+    down.emit_clicked();
+    assert_eq!(says(&test), "3+4 of 5");
+    down.emit_clicked();
+    wait_for_frames(&test.window, 3);
+    assert_eq!(says(&test), "5 of 5", "alone");
+    assert!(!down.is_sensitive() && up.is_sensitive());
+    assert_eq!(entry.width(), width, "nothing moves");
+
+    // With real keys, from a click on the field.
+    let mut pointer = Pointer::connect();
+    let at = on_screen(&mut pointer, &entry, (0.5, 0.5));
+    let selected = || {
+        let length = i32::from(entry.text_length());
+        length > 0 && entry.selection_bounds() == Some((0, length))
+    };
+    let in_field = || GtkWindowExt::focus(&test.window).is_some_and(|focus| focus.is_ancestor(&entry));
+    pointer.move_to(at.0, at.1);
+    pointer.tap(Button::Primary);
+    wait_until("the click selects it all", || in_field() && selected());
+    pointer.tap_key(gdk::Key::_4);
+    wait_until("4 typed in its place", || entry.text() == "4");
+    pointer.tap_key(gdk::Key::Return);
+    wait_until("4 is on 3+4", || says(&test) == "3+4 of 5");
+    assert!(in_field() && selected(), "ready for another");
+    // Dropped by the display server before it is taken again, the primary
+    // selection keeps the words selected after Enter.
+    let write = |words: &str| {
+        entry.set_text(words);
+        wait_for(TRANSITION_TIME);
+    };
+    write("1+2");
+    pointer.tap_key(gdk::Key::Return);
+    wait_until("1+2", || says(&test) == "1+2 of 5" && !up.is_sensitive());
+    write("no page");
+    pointer.tap_key(gdk::Key::Return);
+    wait_until("the pair in view again", || says(&test) == "1+2 of 5");
+    wait_for(TRANSITION_TIME);
+    pointer.tap_key(gdk::Key::_9);
+    wait_until("9 typed", || entry.text() == "9");
+    pointer.tap_key(gdk::Key::Escape);
+    wait_until("Esc leaves the field", || !in_field());
+    assert_eq!(says(&test), "1+2 of 5");
+    assert!(test.window.shows_quick_preview(), "and the preview stays");
+    assert!(entry.grab_focus());
+    entry.set_text("3");
+    test.window
+        .with_quick_preview_controls(|controls| controls.focus_tool(two_pages.upcast_ref()));
+    wait_until("leaving it", || says(&test) == "1+2 of 5");
+    two_pages.set_active(false);
+    assert_eq!(says(&test), "1 of 5");
+
+    // Long documents' pairs are not cut.
+    test.window.with_quick_preview_controls(|controls| {
+        for pages in [(9, 10), (99, 101), (119, 120), (1, 121)] {
+            controls.set_page(None);
+            for two in [true, false] {
+                two_pages.set_active(two);
+                controls.set_page(Some(pages));
+                for page in [pages.0, pages.1 - pages.1 % 2] {
+                    controls.set_page(Some((page, pages.1)));
+                    let text = entry.delegate().and_downcast::<gtk::Text>().expect("its text");
+                    let (words, _) = text.create_pango_layout(Some(&entry.text())).pixel_size();
+                    let (_, room, _, _) = text.measure(gtk::Orientation::Horizontal, -1);
+                    assert!(words <= room, "{:?} needs {words}, has {room}", entry.text());
+                }
+            }
+        }
+    });
+}
+
+/// Every kind of document shown as pages has the same page controls as a
+/// PDF: a text, a spreadsheet and a presentation, with one page and with
+/// several (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn office_documents_have_the_same_page_controls() {
+    let cache = tempfile::tempdir().expect("a cache");
+    let Some(converter) = documents::test_office(cache.path()) else {
+        return;
+    };
+    let _converter = UsedConverter::new(Some(converter));
+    let fixture = Fixture::empty();
+    let long = [
+        (Kind::Docx, 600),
+        (Kind::Ods, 0),
+        (Kind::Pptx, 5),
+        (Kind::Xlsx, 3000),
+    ];
+    for (kind, lines) in long {
+        let name = |stem: &str| format!("{stem} {0}.{0}", kind.extension());
+        office_documents::write(&fixture.path(&name("Short")), kind, "Quarterly plan");
+        if lines > 0 {
+            office_documents::write_long(&fixture.path(&name("Long")), kind, lines);
+        }
+    }
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    for (kind, lines) in long {
+        let extension = kind.extension();
+        let shown = |stem: &str| {
+            let name = format!("{stem} {extension}.{extension}");
+            assert!(test.window.open_quick_preview(test.position_of(&name)));
+            let pane = test.window.quick_preview_pane().expect("the pages");
+            wait_until(&name, || pane.document_page().is_some());
+            wait_for_frames(&test.window, 3);
+        };
+        shown("Short");
+        let (.., two_pages) = test
+            .window
+            .with_quick_preview_controls(PreviewControls::page_controls)
+            .expect("the controls");
+        assert_eq!(
+            (says(&test).as_str(), field_shows(&test)),
+            ("1 of 1", false),
+            "{extension}"
+        );
+        if lines > 0 {
+            shown("Long");
+            assert!(field_shows(&test), "{extension}");
+            assert!(says(&test).starts_with("1 of "), "{extension}: {}", says(&test));
+            two_pages.set_active(true);
+            assert!(says(&test).starts_with("1+2 of "), "{extension}: {}", says(&test));
+            two_pages.set_active(false);
+        }
+        test.window.close_quick_preview();
+    }
+}
+
+/// Asserts that the disabled `button` is drawn in `disabled`, the theme's
+/// disabled colour, as strong as what it holds, and does not look pressed.
+pub(super) fn assert_dimmed_once(button: &gtk::Button, disabled: gdk::RGBA, context: &str) {
+    let what = format!("{context}: {:?}", button.tooltip_text().unwrap_or_default());
+    assert!(!button.is_sensitive(), "{what} is disabled");
+    let strongest = |widget: &gtk::Widget| {
+        let pixels = pixel_rows(&painted(widget)).concat();
+        pixels.iter().map(|pixel| pixel[3]).max()
+    };
+    let child = button.child().expect("a glyph or words");
+    assert_eq!(
+        strongest(button.upcast_ref()),
+        strongest(&child),
+        "{what} is dimmed again"
+    );
+    assert_same_colour(child.color(), disabled, &what);
+    // A pressed one is filled all over behind its glyph.
+    let pixels = pixel_rows(&painted(button)).concat();
+    let empty = pixels.iter().filter(|pixel| pixel[3] == 0).count();
+    assert!(empty * 4 > pixels.len(), "{what} looks pressed");
+}
+
+/// The disabled colour in light and in dark.
+pub(super) const DISABLED: [(&str, &str); 2] = [("light", "#a3a3a3"), ("dark", "#717171")];
+
+/// A disabled button of the bar is drawn in the theme's disabled colour
+/// and not dimmed again, in light, dark and high contrast; a toggle that
+/// is on but disabled does not look pressed (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_bars_disabled_buttons_are_dimmed_once() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let _theme = ThemeGuard::keep();
+    let fixture = documents();
+    let test = TestWindow::open(&fixture.uri());
+    for (theme, colour) in DISABLED {
+        test.activate("theme", Some(theme));
+        for high in [false, true] {
+            let _contrast = high.then(ContrastGuard::raise);
+            open(&test, 2, 3);
+            let bar = test
+                .window
+                .with_quick_preview_controls(|controls| controls.widget().clone())
+                .expect("the bar");
+            // Not the level menu's own button inside.
+            let toggles: Vec<gtk::ToggleButton> = descendants::<gtk::ToggleButton>(&bar)
+                .into_iter()
+                .filter(|toggle| toggle.has_css_class("preview-tool"))
+                .collect();
+            for toggle in &toggles {
+                toggle.set_active(true);
+            }
+            wait_for_frames(&test.window, 3);
+            for toggle in &toggles {
+                toggle.set_sensitive(false);
+            }
+            wait_for(TRANSITION_TIME);
+            let disabled: Vec<gtk::Button> = descendants::<gtk::Button>(&bar)
+                .into_iter()
+                .filter(|button| button.is_mapped() && !button.is_sensitive())
+                .collect();
+            assert_eq!(disabled.len(), 4, "˄, ›, Two pages and the filmstrip");
+            for button in disabled {
+                let context = format!("{theme}, high contrast {high}");
+                assert_dimmed_once(&button, css_colour(colour), &context);
+            }
+            for toggle in &toggles {
+                toggle.set_sensitive(true);
+            }
+            test.window.close_quick_preview();
+        }
+    }
+}

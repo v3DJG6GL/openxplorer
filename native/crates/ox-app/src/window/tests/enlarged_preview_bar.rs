@@ -708,7 +708,7 @@ fn a_documents_pages_step_lie_two_side_by_side_and_fit_the_page() {
     assert!(top(2) > top(0), "3-4 under them");
     assert!(press(&test, gdk::Key::Home));
     assert!(press(&test, gdk::Key::Page_Down));
-    wait_until("two at a time", || page() == "3 of 4");
+    wait_until("two at a time", || page() == "3+4 of 4");
     assert!(!down.is_sensitive(), "˅ is off on the last pair");
     assert!(up.is_sensitive());
 
