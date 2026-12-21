@@ -1133,8 +1133,12 @@ impl DetailsPane {
     /// Tells those that follow the pages ([`Self::connect_document_scrolled`])
     /// of the batch just shown: pages laid out just as those before them, a
     /// document's shown again, change nothing of the scrolling themselves.
-    /// One batch tells whether a document has one, two or more pages.
+    /// One batch tells whether a document has one, two or more pages, so
+    /// how wide the first fits is known only now.
     fn pages_shown(&self) {
+        if self.zooms_pages() {
+            self.size_zoomed_pages(self.imp().zoom.level());
+        }
         let scrolling = self.contents().pdf_scroller.vadjustment();
         scrolling.emit_by_name::<()>("changed", &[]);
     }

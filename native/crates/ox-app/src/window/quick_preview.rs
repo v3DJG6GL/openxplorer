@@ -2923,15 +2923,18 @@ impl BrowserWindow {
     }
 
     /// Says which of a document's pages is in view: "Page n of m". The
-    /// keyboard goes from a page control that hides to the content.
+    /// keyboard goes from a page control that hides to the content, and
+    /// from one that is disabled to the bar's Tab stop.
     fn show_quick_page(&self) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
         let on_bar = self.focused_quick_control();
         preview.controls.set_page(preview.pane.document_page());
-        if on_bar.is_some_and(|control| !control.is_mapped()) {
-            self.focus_quick_content();
+        match on_bar {
+            Some(control) if !control.is_mapped() => self.focus_quick_content(),
+            Some(control) if !control.is_sensitive() => preview.controls.focus_stop(),
+            _ => {}
         }
     }
 

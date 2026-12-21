@@ -1354,6 +1354,7 @@ impl PreviewControls {
         }
         if tools != Tools::Document {
             self.set_page(None);
+            self.zoom.two_pages.set_sensitive(false);
         }
         self.set_caption("");
         self.media.show_stream(stream.filter(|_| tools.plays()));
@@ -1478,12 +1479,17 @@ impl PreviewControls {
     }
 
     /// Says the document's page `n` of `m` in view, or its pair with Two
-    /// pages, in the pages' field; `None` until they are known.
+    /// pages, in the pages' field; `None` until they are known. Two pages
+    /// can be pressed for a document of more than one page, and until this
+    /// one's are known as for the document before.
     pub(super) fn set_page(&self, page: Option<(usize, usize)>) {
         let two_pages = self.zoom.two_pages.is_active();
         let pages = page.map(|page| PagesInView::new(page, two_pages));
         if self.page.replace(pages) != pages {
             self.pages.show(pages);
+            if let Some(pages) = pages {
+                self.zoom.two_pages.set_sensitive(pages.count > 1);
+            }
             settle_roving(&self.bar, false);
         }
     }
@@ -1609,6 +1615,14 @@ impl PreviewControls {
     pub(super) fn focus_tool(&self, button: &gtk::Button) -> bool {
         rove_to(&self.bar, Some(button));
         button.grab_focus()
+    }
+
+    /// Puts the keyboard on the bar's Tab stop.
+    pub(super) fn focus_stop(&self) {
+        let stop = tool_buttons(&self.bar).into_iter().find(WidgetExt::is_focusable);
+        if let Some(stop) = stop {
+            stop.grab_focus();
+        }
     }
 
     /// ‹ and ›.

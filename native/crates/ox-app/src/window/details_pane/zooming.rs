@@ -369,7 +369,12 @@ impl DetailsPane {
         let Some(aspect) = aspect else {
             return room;
         };
-        let columns = if two_pages { 2.0 } else { 1.0 };
+        // One page has none beside it, whatever Two pages says.
+        let columns = if two_pages && self.shown_pages().nth(1).is_some() {
+            2.0
+        } else {
+            1.0
+        };
         #[expect(clippy::cast_possible_truncation, reason = "a width on the screen")]
         let width = (height * aspect * columns + (columns - 1.0) * f64::from(margin)).round() as i32;
         width.clamp(1, room)

@@ -7,7 +7,7 @@
 use gtk::gdk;
 use gtk::prelude::*;
 
-use super::enlarged_preview::{on_screen, press};
+use super::enlarged_preview::{on_screen, press, press_with};
 use super::icons::{assert_same_colour, css_colour, painted, pixel_rows, ContrastGuard, TRANSITION_TIME};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard};
 use crate::test_support::office_documents::{self, Kind};
@@ -313,6 +313,111 @@ fn the_page_field_says_and_takes_pairs() {
     });
 }
 
+/// Two pages changes nothing of a document of one page: it keeps its size
+/// at Fit width, at Fit page and zoomed in from there, and the button is
+/// disabled, not pressed. The choice holds for the documents before and
+/// after with more pages, and the keyboard on the button stays in the bar
+/// (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn two_pages_leaves_a_document_of_one_page_as_it_is() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = documents();
+    let test = TestWindow::open(&fixture.uri());
+    open(&test, 0, 1);
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    let (_, _, down, two_pages) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    let width = || {
+        wait_for(TRANSITION_TIME);
+        wait_for_frames(&test.window, 3);
+        pane.preview_page_sizes()[0].0 .0
+    };
+    let control = |key| assert!(press_with(&test, key, gdk::ModifierType::CONTROL_MASK));
+    // Alt with the arrows steps also from the bar.
+    let step = |key, pages| {
+        assert!(press_with(&test, key, gdk::ModifierType::ALT_MASK));
+        wait_for_pages(&test, pages);
+    };
+    for fit_page in [false, true] {
+        assert!(!two_pages.is_sensitive(), "nothing to lay side by side");
+        let mut widths = Vec::new();
+        for two in [false, true, false] {
+            two_pages.set_active(two);
+            let fitted = width();
+            control(gdk::Key::plus);
+            let zoomed = width();
+            assert!(zoomed > fitted, "{zoomed} from {fitted}");
+            control(gdk::Key::minus);
+            widths.push((fitted, zoomed));
+        }
+        assert!(
+            widths.iter().all(|one| *one == widths[0]),
+            "Fit page {fit_page}: {widths:?}"
+        );
+
+        // Turned on, it holds for the next ones and is kept here.
+        step(gdk::Key::Right, 2);
+        assert!(two_pages.is_sensitive());
+        two_pages.set_active(true);
+        let pair = width();
+        if fit_page {
+            assert!((pair - widths[0].0).abs() <= 1, "as tall: {pair}, {widths:?}");
+        } else {
+            assert!(pair < widths[0].0, "side by side: {pair}, {widths:?}");
+        }
+        step(gdk::Key::Right, 3);
+        assert_eq!(says(&test), "1+2 of 3");
+        assert_eq!(width(), pair);
+        step(gdk::Key::Left, 2);
+        step(gdk::Key::Left, 1);
+        assert_eq!(width(), widths[0].0, "Fit page {fit_page}, stepped back to");
+        assert!(!two_pages.is_sensitive());
+        assert!(two_pages.is_active(), "the choice is kept");
+        step(gdk::Key::Right, 2);
+        assert!(two_pages.is_sensitive() && two_pages.is_active());
+        assert_eq!(width(), pair);
+
+        // The keyboard on it goes to a control that can be used.
+        test.window
+            .with_quick_preview_controls(|controls| controls.focus_tool(two_pages.upcast_ref()));
+        step(gdk::Key::Left, 1);
+        let on_bar = |context: &str| {
+            let focus = GtkWindowExt::focus(&test.window).expect("the keyboard is somewhere");
+            let stops = test
+                .window
+                .with_quick_preview_controls(PreviewControls::tool_stops)
+                .expect("the controls")
+                .0;
+            assert!(
+                stops
+                    .iter()
+                    .any(|stop| stop.upcast_ref::<gtk::Widget>() == &focus),
+                "{context}: on {focus:?}"
+            );
+        };
+        on_bar("Two pages");
+        two_pages.set_active(false);
+        step(gdk::Key::Right, 2);
+        test.window
+            .with_quick_preview_controls(|controls| controls.focus_tool(&down));
+        down.emit_clicked();
+        wait_for_frames(&test.window, 3);
+        assert!(!down.is_sensitive());
+        on_bar("˅ on the last page");
+        test.window.close_quick_preview();
+        open(&test, 0, 1);
+        if !fit_page {
+            control(gdk::Key::_0);
+        }
+    }
+}
+
 /// Every kind of document shown as pages has the same page controls as a
 /// PDF: a text, a spreadsheet and a presentation, with one page and with
 /// several (owner, 2026-12-21).
@@ -360,12 +465,14 @@ fn office_documents_have_the_same_page_controls() {
             ("1 of 1", false),
             "{extension}"
         );
+        assert!(!two_pages.is_sensitive(), "{extension}");
         if lines > 0 {
             shown("Long");
             assert!(field_shows(&test), "{extension}");
             assert!(says(&test).starts_with("1 of "), "{extension}: {}", says(&test));
             two_pages.set_active(true);
             assert!(says(&test).starts_with("1+2 of "), "{extension}: {}", says(&test));
+            assert!(two_pages.is_sensitive(), "{extension}");
             two_pages.set_active(false);
         }
         test.window.close_quick_preview();
