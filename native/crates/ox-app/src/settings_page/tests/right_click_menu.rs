@@ -628,6 +628,13 @@ fn a_commands_places_stand_beside_its_name_in_a_wide_window() {
             },
         );
     }
+    // A source's name has no tag under it, and stays on one line over its
+    // longer choices instead of three lines beside them.
+    let source = command_row(&settings, "OpenXplorer's own commands");
+    resize(&settings, 1024);
+    wait_until("the source's name on one line", || {
+        source.title_label().layout().line_count() == 1
+    });
 }
 
 /// Tab goes from the setting before the preview to what it is shown for

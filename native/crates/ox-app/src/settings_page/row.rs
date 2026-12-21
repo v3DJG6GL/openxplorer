@@ -29,17 +29,6 @@ use crate::window::children;
 /// The glyph before a command's name.
 const ROW_GLYPH: i32 = 16;
 
-/// How a flowing row lays its parts out, as `one_line` says or with what
-/// does not fit beside the text under it: the text keeps 220 pixels while
-/// it says what the setting does, and 100 for a command's name.
-fn row_flow(text: RowText, one_line: bool) -> Flow {
-    Flow {
-        gap: 12,
-        basis: Some(if text.description.is_empty() { 100 } else { 220 }),
-        one_line,
-    }
-}
-
 /// What a screen reader calls a control put on a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ControlName {
@@ -190,9 +179,31 @@ impl SettingRow {
     /// under it where not. A switch or a chevron always stays beside.
     pub(crate) fn flowing(text: RowText) -> Self {
         let row = Self::described(text);
-        flow_children_of(&row, row_flow(text, false));
+        row.flow_parts(false);
         row.imp().flows.set(true);
         row
+    }
+
+    /// Lays a flowing row's parts out, as `one_line` says or with what does
+    /// not fit beside the text under it: the text keeps 220 pixels while it
+    /// says what the setting does, 120 for a title alone, and 100 for a
+    /// command's name, which has its tag under it.
+    fn flow_parts(&self, one_line: bool) {
+        let basis = if !self.text().description.is_empty() {
+            220
+        } else if self.imp().tag.get().is_some() {
+            100
+        } else {
+            120
+        };
+        flow_children_of(
+            self,
+            Flow {
+                gap: 12,
+                basis: Some(basis),
+                one_line,
+            },
+        );
     }
 
     /// Puts `icon` before the title, as a command's glyph.
@@ -376,7 +387,7 @@ impl SettingRow {
             if let Some(switch) = control.downcast_ref::<gtk::Switch>() {
                 state_label(switch).insert_before(self, Some(&*imp.control_slot));
             }
-            flow_children_of(self, row_flow(self.text(), stays_beside(control)));
+            self.flow_parts(stays_beside(control));
         }
         imp.control_slot.append(control);
     }
