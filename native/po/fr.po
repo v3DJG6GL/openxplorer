@@ -9461,7 +9461,7 @@ msgstr "Reculer de 10 secondes (J)"
 
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Copy timestamp"
-msgstr "Copier l’horodatage"
+msgstr "Copier la position"
 
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Forward 10 seconds"

@@ -9461,7 +9461,7 @@ msgstr "Voltar 10 segundos (J)"
 
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Copy timestamp"
-msgstr "Copiar carimbo de data/hora"
+msgstr "Copiar posição"
 
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Forward 10 seconds"
