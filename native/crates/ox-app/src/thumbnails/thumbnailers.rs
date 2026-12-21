@@ -72,6 +72,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long, in seconds, a sandboxed program lasts when the app does not
 /// end it: longer than [`TIMEOUT`], so the app is always the first to.
 const LIFETIME: u64 = 35;
+const _: () = assert!(LIFETIME > TIMEOUT.as_secs());
 
 /// The most data memory a thumbnailer may use: a frame of an 8K video
 /// many times over, far more than a thumbnail needs, and still a fraction
@@ -98,10 +99,10 @@ const CPU_SECONDS: u64 = 60;
 /// many more than the user runs already.
 const TASKS: u64 = 64;
 
-/// A command that starts another program within a limit of 4 tasks: as
-/// many as its sandbox then runs, fewer than the app's own threads, so
+/// A command that starts another program within a limit of 5 tasks: one
+/// more than its sandbox then runs, fewer than the app's own threads, so
 /// that it fails where the user's other tasks count too.
-const OWN_TASKS_PROBE: [&str; 3] = ["sh", "-c", "exec prlimit --nproc=4 timeout 9 true"];
+const OWN_TASKS_PROBE: [&str; 3] = ["sh", "-c", "exec prlimit --nproc=5 timeout 9 true"];
 
 /// The share of one processor the processes of a thumbnailer's scope may
 /// use together.
