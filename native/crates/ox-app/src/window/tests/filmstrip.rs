@@ -1069,3 +1069,58 @@ fn a_pinned_pill_takes_the_hidden_controls_place() {
     pointer.move_to(middle.0, middle.1);
     goes("down once the pointer left", true);
 }
+
+/// The frames `test`'s window draws in a second at rest.
+fn frames_in_a_second(test: &TestWindow) -> u32 {
+    let clock = test.window.frame_clock().expect("the window is drawn");
+    let frames = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = std::rc::Rc::clone(&frames);
+    let handler = clock.connect_after_paint(move |_| count.set(count.get() + 1));
+    wait_for(Duration::from_secs(1));
+    clock.disconnect(handler);
+    frames.get()
+}
+
+/// A pinned pill that goes while it glides, switched off with Ctrl+B or in
+/// a window too short for it, stops: the window is not drawn on and on.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_pill_switched_off_as_it_glides_draws_no_more() {
+    let fixture = Fixture::empty();
+    let test = filled_window(&fixture, 40, 20);
+    let mut pointer = Pointer::connect();
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+    let edge = on_screen(&mut pointer, &layer, (0.03, 0.97));
+    let strip = || test.window.quick_filmstrip().expect("the filmstrip");
+    pointer.move_to(middle.0, middle.1);
+    strip().pin.set_active(true);
+    let mut drawn = Vec::new();
+    for way in ["Ctrl+B", "a short window"] {
+        wait_until("at the bottom", || {
+            let (_, y, _, height) = strip().place.expect("placed");
+            y + height + 12 == layer.height() && !strip().moves
+        });
+        pointer.move_to(edge.0, edge.1);
+        wait_until("on its way", || strip().moves);
+        if way == "Ctrl+B" {
+            assert!(press_with(&test, gdk::Key::b, gdk::ModifierType::CONTROL_MASK));
+        } else {
+            test.window.set_default_size(1280, 460);
+        }
+        wait_until("gone", || !strip().shown);
+        pointer.move_to(middle.0, middle.1);
+        // The controls fade first.
+        wait_for(Duration::from_millis(4500));
+        drawn.push((way, strip().moves, frames_in_a_second(&test)));
+        if way == "Ctrl+B" {
+            assert!(press_with(&test, gdk::Key::b, gdk::ModifierType::CONTROL_MASK));
+            wait_until("back", || strip().shown);
+        }
+    }
+    assert!(
+        drawn.iter().all(|(_, moves, frames)| !moves && *frames < 10),
+        "{drawn:?}"
+    );
+}

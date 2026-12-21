@@ -1081,6 +1081,7 @@ impl BrowserWindow {
         Some(QuickFilmstrip {
             pin,
             place,
+            moves: preview.strip_glide(),
             shown: strip.root.is_visible(),
             docked: strip
                 .root
@@ -1113,6 +1114,8 @@ pub(in crate::window) struct QuickFilmstrip {
     /// Fill window's "Keep the filmstrip shown", and where its pill is.
     pub(in crate::window) pin: gtk::ToggleButton,
     pub(in crate::window) place: Option<(i32, i32, i32, i32)>,
+    /// Whether it glides to another place in Fill window.
+    pub(in crate::window) moves: bool,
     pub(in crate::window) shown: bool,
     pub(in crate::window) docked: bool,
     pub(in crate::window) tiles: Vec<(u32, ShownTile)>,

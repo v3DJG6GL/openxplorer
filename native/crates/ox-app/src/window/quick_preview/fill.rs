@@ -400,6 +400,10 @@ impl BrowserWindow {
         chrome
             .strip_low
             .set(strip.is_visible() && chrome.strip_goes_low(controls, filmstrip));
+        if !strip.is_visible() {
+            // Not placed any more, it would never arrive.
+            chrome.strip_glide.forget();
+        }
         show_bar(bar, controls);
         show_bar(&chrome.controls_pin, controls);
         show_bar(&preview.header, title);
@@ -831,6 +835,12 @@ impl QuickPreview {
     #[cfg(test)]
     pub(super) fn strip_pin(&self) -> (gtk::ToggleButton, Option<(i32, i32, i32, i32)>) {
         (self.chrome.strip_pin.clone(), self.chrome.strip_place.get())
+    }
+
+    /// Whether the filmstrip's pill is gliding, for tests.
+    #[cfg(test)]
+    pub(super) fn strip_glide(&self) -> bool {
+        self.chrome.strip_glide.is_moving()
     }
 
     /// Whether the floating controls are gliding, for tests.
