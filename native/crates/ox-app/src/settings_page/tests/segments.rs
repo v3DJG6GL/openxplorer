@@ -285,7 +285,9 @@ fn no_segment_wraps_and_no_title_is_cut_at_any_window_width() {
             let row = settings.row_at_width(title, width);
             let place = format!("{title} at {width} px");
             let label = title_of(&row);
-            assert!(!label.layout().is_ellipsized(), "{place}: the title is cut");
+            let layout = label.layout();
+            let whole = layout.line_count() == 1 && !layout.is_ellipsized();
+            assert!(whole, "{place}: the title is on one line");
             let segments = segments_of(&row);
             assert_eq!(
                 is_drop_down(&segments),
@@ -310,7 +312,8 @@ fn no_segment_wraps_and_no_title_is_cut_at_any_window_width() {
             }
         }
     }
-    let network = settings.row_at_width(NETWORK_ROW, 961);
+    let network = settings.row_at_width(NETWORK_ROW, 1024);
+    assert_eq!(network.orientation(), gtk::Orientation::Horizontal);
     let segments = segments_of(&network);
     assert!(
         extent_in(&segments, &network).0 >= extent_in(&title_of(&network), &network).1,
@@ -320,6 +323,13 @@ fn no_segment_wraps_and_no_title_is_cut_at_any_window_width() {
     assert!(
         extent_in(&segments, &network).0 < extent_in(&title_of(&network), &network).1,
         "beside the title where both fit"
+    );
+    // The row is taller than its one line.
+    let (top, bottom) = extent_in(&segments, &network);
+    let below = f64::from(network.height()) - f64::from(bottom);
+    assert!(
+        top > 0.0 && (f64::from(top) - below).abs() < 1.1,
+        "in its middle: {top}, {below}"
     );
 }
 
