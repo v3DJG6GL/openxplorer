@@ -407,32 +407,29 @@ fn header(properties: &ItemProperties, edits: &GeneralEdits) -> gtk::Box {
         .orientation(gtk::Orientation::Horizontal)
         .css_classes(["properties-header"])
         .build();
-    // A picture chosen in File icons for the item's kind (LOOK-029), read
-    // as the file list reads it, else its art.
-    let art = ArtImage::new(Art::for_entry(&properties.entry), HEADER_ART_SIZE);
+    // A folder's custom icon (PROP-016), else a picture chosen in File
+    // icons for the item's kind (LOOK-029), read as the file list reads
+    // them, else its art.
+    let entry = &properties.entry;
+    let art = ArtImage::new(Art::for_entry(entry), HEADER_ART_SIZE);
     // A shortcut's icon carries the shortcut arrow, as Windows shows it.
     art.set_emblems(
         crate::icons::Emblems {
-            link: properties.entry.is_shortcut(),
+            link: entry.is_shortcut(),
             read_only: false,
         },
         HEADER_ART_SIZE,
     );
     header.append(&art);
-    if let Some(picture) = crate::icons::file_icons::picture_for(&properties.entry) {
+    if entry.is_dir {
+        crate::folder_view::show_custom_icon(&art, &entry.uri);
+    }
+    if let Some(picture) = crate::icons::file_icons::picture_for(entry) {
         let art = art.downgrade();
         glib::spawn_future_local(async move {
             let texture = crate::folder_view::icon_texture(picture).await;
-            if let (Some(art), Some(texture)) = (art.upgrade(), texture) {
-                let image = gtk::Image::builder()
-                    .paintable(&texture)
-                    .pixel_size(HEADER_ART_SIZE)
-                    .accessible_role(gtk::AccessibleRole::Presentation)
-                    .build();
-                if let Some(header) = art.parent().and_downcast::<gtk::Box>() {
-                    header.insert_child_after(&image, Some(&art));
-                    header.remove(&art);
-                }
+            if let Some(art) = art.upgrade() {
+                art.show_kind_picture(texture);
             }
         });
     }

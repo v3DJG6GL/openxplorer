@@ -79,8 +79,6 @@ const ROW_ICON: i32 = 20;
 const TILE_ICON: i32 = 48;
 /// Pixels of the glyph a standard folder shows on its folder.
 const TILE_EMBLEM: i32 = 20;
-/// The class of a standard folder's glyph on its tile.
-const EMBLEM_CLASS: &str = "home-emblem";
 /// A Quick access tile's box, which the hover and the selection fill,
 /// edge included, as Windows 11's Home draws it (references ref-39 and
 /// ref-40, measured by script): 264 by 58 pixels, 284 apart across and
@@ -646,7 +644,7 @@ fn folder_tile(place: &Place, locations: &LocationContext, compact: bool) -> Ite
         emblem.set_halign(gtk::Align::Center);
         emblem.set_valign(gtk::Align::End);
         emblem.set_margin_bottom(6);
-        emblem.add_css_class(EMBLEM_CLASS);
+        emblem.add_css_class("home-emblem");
         art.connect_drawn(glib::clone!(
             #[weak]
             emblem,
@@ -1988,28 +1986,6 @@ fn recount(page: &gtk::Box) {
         window.update_status();
         // The Details pane counts Home's items too.
         window.update_details_pane();
-    }
-}
-
-/// Shows the new custom icon of the Quick access folder at `uri` on its
-/// tile, while `page` shows Home (PROP-016).
-pub(super) fn refresh_custom_icon(page: &gtk::Box, uri: &str) {
-    if !page.has_css_class(HOME_CLASS) {
-        return;
-    }
-    let Some(body) = section_body(page, Section::QuickAccess) else {
-        return;
-    };
-    for tile in descendants_of_type::<gtk::FlowBoxChild>(&body)
-        .iter()
-        .filter(|tile| tile.widget_name() == uri)
-    {
-        let art = descendants_of_type::<ArtImage>(tile)
-            .into_iter()
-            .find(|art| !art.has_css_class(EMBLEM_CLASS));
-        if let Some(art) = art {
-            crate::folder_view::show_custom_icon(&art, uri);
-        }
     }
 }
 

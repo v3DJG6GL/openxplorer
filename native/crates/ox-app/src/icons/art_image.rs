@@ -19,8 +19,10 @@
 //! files are read or turned off, or its scale changes
 //! ([`super::user_icons`]).
 //!
-//! A folder's custom icon (PROP-016) takes the art's place in the same
-//! way, once [`ArtImage::show_custom_icon`] is given it.
+//! A folder's custom icon (PROP-016), and before it is known or without
+//! one the picture chosen for the item's kind (LOOK-029), take the art's
+//! place in the same way ([`ArtImage::show_custom_icon`],
+//! [`ArtImage::show_kind_picture`]).
 //!
 //! [`compose`]: super::composition::compose
 
@@ -176,6 +178,13 @@ mod imp {
         pub(super) shown: Cell<Option<ShownArt>>,
         /// The folder's custom icon, shown in place of the art.
         pub(super) custom_icon: RefCell<Option<gdk::Texture>>,
+        /// The location of the folder whose custom icon the image shows.
+        pub(super) custom_icon_of: RefCell<Option<String>>,
+        /// The lookup of that custom icon still running, if any.
+        pub(super) custom_icon_lookup: RefCell<Option<glib::JoinHandle<()>>>,
+        /// The picture chosen in File icons for the item's kind, shown in
+        /// place of the art without a custom icon (LOOK-029).
+        pub(super) kind_picture: RefCell<Option<gdk::Texture>>,
         /// Called after every drawing, for what depends on whether a
         /// Windows icon file's picture shows.
         pub(super) drawn_hooks: RefCell<Vec<DrawnHook>>,
@@ -197,6 +206,9 @@ mod imp {
                 emblems: OnceCell::new(),
                 shown: Cell::new(None),
                 custom_icon: RefCell::new(None),
+                custom_icon_of: RefCell::new(None),
+                custom_icon_lookup: RefCell::new(None),
+                kind_picture: RefCell::new(None),
                 drawn_hooks: RefCell::new(Vec::new()),
             }
         }
@@ -317,6 +329,29 @@ impl ArtImage {
         }
     }
 
+    /// Shows the custom icon of the folder at `uri` from now on, looked up
+    /// by `lookup`, or none for `None`: the lookup started before is
+    /// dropped, and a recycled row drops the icon of the folder it showed
+    /// before. Its picture comes with [`Self::show_custom_icon`].
+    pub(crate) fn follow_custom_icon_of(&self, uri: Option<&str>, lookup: Option<glib::JoinHandle<()>>) {
+        let imp = self.imp();
+        if let Some(earlier) = imp.custom_icon_lookup.replace(lookup) {
+            earlier.abort();
+        }
+        if imp.custom_icon_of.borrow().as_deref() == uri {
+            return;
+        }
+        imp.custom_icon_of.replace(uri.map(str::to_owned));
+        if imp.custom_icon.take().is_some() {
+            self.redraw();
+        }
+    }
+
+    /// The location of the folder whose custom icon the image shows.
+    pub(crate) fn custom_icon_of(&self) -> Option<String> {
+        self.imp().custom_icon_of.borrow().clone()
+    }
+
     /// Shows the folder's custom icon `texture` in place of the art, or
     /// the art again for `None` (PROP-016).
     pub(crate) fn show_custom_icon(&self, texture: Option<gdk::Texture>) {
@@ -324,13 +359,25 @@ impl ArtImage {
         self.redraw();
     }
 
-    /// Draws `art` at `size`: the folder's custom icon, else the user's
-    /// picture for it from a Windows icon file, alone, else the app's own
-    /// pieces.
+    /// Shows `texture`, the picture chosen in File icons for the item's
+    /// kind, in place of the art while there is no custom icon (LOOK-029).
+    pub(crate) fn show_kind_picture(&self, texture: Option<gdk::Texture>) {
+        self.imp().kind_picture.replace(texture);
+        self.redraw();
+    }
+
+    /// Draws `art` at `size`: the folder's custom icon, else the picture
+    /// chosen for its kind, else the user's picture for it from a Windows
+    /// icon file, alone, else the app's own pieces.
     fn draw(&self, art: Art, size: i32) {
-        let custom_icon = self.imp().custom_icon.borrow().clone();
+        let imp = self.imp();
+        let chosen = imp
+            .custom_icon
+            .borrow()
+            .clone()
+            .or_else(|| imp.kind_picture.borrow().clone());
         if let Some(texture) =
-            custom_icon.or_else(|| super::user_icons::texture_for(art, size, self.scale_factor()))
+            chosen.or_else(|| super::user_icons::texture_for(art, size, self.scale_factor()))
         {
             let image = &self.imp().picture;
             image.set_paintable(Some(&texture));

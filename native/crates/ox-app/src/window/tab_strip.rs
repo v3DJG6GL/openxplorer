@@ -655,7 +655,7 @@ fn icon_of(tab: &TabView) -> gtk::Widget {
         ring.set_margin_end(ICON_TO_TITLE);
         ring.upcast()
     } else {
-        tab_icon(tab.icon).upcast()
+        tab_icon(tab.icon, &tab.uri).upcast()
     }
 }
 
@@ -689,8 +689,10 @@ pub(super) fn show_close_button_when_wanted(tab: &gtk::Box) {
 /// The tab's icon, with the room before the title after it: the tab's
 /// parts sit side by side with no spacing, so the title runs right up to
 /// the close button, as in Windows 11.
-fn tab_icon(icon: Art) -> ArtImage {
+fn tab_icon(icon: Art, uri: &str) -> ArtImage {
     let image = ArtImage::new(icon, ICON_SIZE);
+    // A folder's tab shows its custom icon, as in Windows (PROP-016).
+    crate::folder_view::show_custom_icon(&image, uri);
     image.add_css_class(TAB_ICON_CLASS);
     image.set_margin_end(ICON_TO_TITLE);
     image

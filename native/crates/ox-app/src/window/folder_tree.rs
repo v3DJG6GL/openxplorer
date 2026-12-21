@@ -247,10 +247,21 @@ impl FolderTree {
         if let Some(label) = label {
             label.set_text(&name);
         }
-        let path = row
-            .as_ref()
-            .and_then(model::row_file)
-            .map(|file| file.parse_name());
+        let file = row.as_ref().and_then(model::row_file);
+        let art = expander
+            .child()
+            .and_then(|content| content.first_child())
+            .and_downcast::<ArtImage>();
+        if let Some(art) = art {
+            // A folder shows its custom icon, as in Windows' navigation
+            // pane (PROP-016).
+            let uri = file
+                .as_ref()
+                .map(|file| file.uri().to_string())
+                .unwrap_or_default();
+            crate::folder_view::show_custom_icon(&art, &uri);
+        }
+        let path = file.map(|file| file.parse_name());
         // The path is for screen readers; as in Windows' navigation pane,
         // the row shows a tooltip only while its name is cut short.
         item.set_accessible_description(path.as_deref().unwrap_or_default());

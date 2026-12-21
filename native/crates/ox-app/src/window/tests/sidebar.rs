@@ -274,6 +274,20 @@ fn pins_show_the_pin_mark_and_open_in_a_background_tab_on_a_middle_click() {
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
 }
 
+/// The colours of the fixtures' icon pictures.
+const RED: [u8; 4] = [0xff, 0, 0, 0xff];
+const BLUE: [u8; 4] = [0, 0, 0xff, 0xff];
+
+/// Writes a 2 by 2 picture of `colour` called `name` into `fixture`;
+/// answers its location.
+fn icon_picture(fixture: &Fixture, name: &str, colour: [u8; 4]) -> String {
+    let pixels = glib::Bytes::from_owned(colour.repeat(4));
+    gdk::MemoryTexture::new(2, 2, gdk::MemoryFormat::R8g8b8a8, &pixels, 8)
+        .save_to_png(fixture.path(name))
+        .expect("an icon picture");
+    fixture.uri_of(name)
+}
+
 /// The colour of the top left pixel of the picture `art` shows in place
 /// of its art, if it shows one.
 fn custom_icon_colour(art: &ArtImage) -> Option<[u8; 4]> {
@@ -288,8 +302,8 @@ fn custom_icon_colour(art: &ArtImage) -> Option<[u8; 4]> {
 }
 
 /// Stores `icon` as the custom icon of the folder at `folder`, or none,
-/// and announces it as OK on the Customize tab does.
-fn give_custom_icon(test: &TestWindow, folder: &str, icon: Option<String>) {
+/// without telling any window.
+fn store_custom_icon(folder: &str, icon: Option<String>) {
     let done = std::rc::Rc::new(std::cell::Cell::new(false));
     let finished = std::rc::Rc::clone(&done);
     let target = folder.to_owned();
@@ -300,7 +314,21 @@ fn give_custom_icon(test: &TestWindow, folder: &str, icon: Option<String>) {
         finished.set(true);
     });
     wait_until("the icon to be stored", || done.get());
+}
+
+/// Stores `icon` as the custom icon of the folder at `folder`, or none,
+/// and announces it as OK on the Customize tab does.
+fn give_custom_icon(test: &TestWindow, folder: &str, icon: Option<String>) {
+    store_custom_icon(folder, icon);
     test.window.announce_item_icon(folder);
+}
+
+/// The image under `root` that shows the custom icon of the folder at
+/// `folder`, if any.
+fn art_following(root: &impl IsA<gtk::Widget>, folder: &str) -> Option<ArtImage> {
+    descendants::<ArtImage>(root)
+        .into_iter()
+        .find(|art| art.custom_icon_of().as_deref() == Some(folder))
 }
 
 /// A pinned folder with a custom icon shows it on its Quick access pin
@@ -311,19 +339,15 @@ fn give_custom_icon(test: &TestWindow, folder: &str, icon: Option<String>) {
 /// parity: PROP-016, SIDE-005, HOME-013
 #[gtk::test]
 fn a_pin_and_its_home_tile_show_the_folders_custom_icon() {
-    const RED: [u8; 4] = [0xff, 0, 0, 0xff];
-    const BLUE: [u8; 4] = [0, 0, 0xff, 0xff];
     let fixture = Fixture::standard();
     fs::create_dir(fixture.path("Album")).expect("a folder");
-    for (name, colour) in [("Star.png", RED), ("Moon.png", BLUE)] {
-        let pixels = glib::Bytes::from_owned(colour.repeat(4));
-        gdk::MemoryTexture::new(2, 2, gdk::MemoryFormat::R8g8b8a8, &pixels, 8)
-            .save_to_png(fixture.path(name))
-            .expect("an icon picture");
-    }
+    let (star, moon) = (
+        icon_picture(&fixture, "Star.png", RED),
+        icon_picture(&fixture, "Moon.png", BLUE),
+    );
     let album = fixture.uri_of("Album");
     let test = TestWindow::open(&fixture.uri());
-    give_custom_icon(&test, &album, Some(fixture.uri_of("Star.png")));
+    give_custom_icon(&test, &album, Some(star));
     super::home_page::open_quick_access_on_home(&test, true);
     test.activate("pin-location", Some(&album));
     wait_for_row(&test, "Album");
@@ -346,12 +370,204 @@ fn a_pin_and_its_home_tile_show_the_folders_custom_icon() {
     };
     wait_until("the custom icon on the pin and the tile", || shown(Some(RED)));
 
-    give_custom_icon(&test, &album, Some(fixture.uri_of("Moon.png")));
+    give_custom_icon(&test, &album, Some(moon));
     wait_until("the new icon on the pin and the tile", || shown(Some(BLUE)));
 
     give_custom_icon(&test, &album, None);
     wait_until("the plain folder again", || shown(None));
     assert_eq!(pin().art(), Some(Art::Folder));
+}
+
+/// A folder with a custom icon shows it on its row of the folder tree,
+/// on its tab and on its Properties' General tab, as Windows draws a
+/// folder's own icon there; a new icon chosen in its Properties replaces
+/// it on all three, and Restore Default brings back the plain folder.
+///
+/// parity: PROP-016, SIDE-028
+#[gtk::test]
+fn the_folder_tree_the_tab_and_properties_show_the_folders_custom_icon() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Album")).expect("a folder");
+    let (star, moon) = (
+        icon_picture(&fixture, "Star.png", RED),
+        icon_picture(&fixture, "Moon.png", BLUE),
+    );
+    let album = fixture.uri_of("Album");
+    let test = TestWindow::open(&album);
+    // The fixture's temporary folder plays the home folder, so the tree
+    // starts there and never lists the real disk.
+    test.window.imp().locations.borrow_mut().home = fixture.root().parent().map(Into::into);
+    give_custom_icon(&test, &album, Some(star));
+    test.activate("folder-tree", None);
+    test.activate("folder-tree-option", Some("expand-to-current"));
+    wait_until("the tree to show the folder", || {
+        test.window
+            .folder_tree()
+            .selected_uri()
+            .is_some_and(|uri| same_location(&uri, &album))
+    });
+    test.window
+        .open_properties_of(&album, crate::properties::PropertiesTab::General);
+    let properties = test.wait_for_properties("Album Properties");
+    let shown = |colour: Option<[u8; 4]>| {
+        let tree: gtk::Widget = test.window.folder_tree().clone().upcast();
+        let tab: gtk::Widget = test.window.tab_strip().clone().upcast();
+        let header: gtk::Widget = properties.clone().upcast();
+        [tree, tab, header]
+            .iter()
+            .all(|root| art_following(root, &album).is_some_and(|art| custom_icon_colour(&art) == colour))
+    };
+    wait_until("the custom icon on the tree, the tab and the header", || {
+        shown(Some(RED))
+    });
+
+    give_custom_icon(&test, &album, Some(moon));
+    wait_until("the new icon on the tree, the tab and the header", || {
+        shown(Some(BLUE))
+    });
+
+    give_custom_icon(&test, &album, None);
+    wait_until("the plain folder on the tree, the tab and the header", || {
+        shown(None)
+    });
+    properties.close();
+}
+
+/// An image moved on to another folder while the icon of the folder it
+/// showed was still being read, as a recycled row of the folder tree is,
+/// never shows that icon.
+///
+/// parity: PROP-016
+#[gtk::test]
+fn an_image_moved_on_to_another_folder_drops_the_icon_still_coming() {
+    let fixture = Fixture::standard();
+    let star = icon_picture(&fixture, "Star.png", RED);
+    for name in ["Album", "Trips"] {
+        fs::create_dir(fixture.path(name)).expect("a folder");
+    }
+    let (album, trips) = (fixture.uri_of("Album"), fixture.uri_of("Trips"));
+    store_custom_icon(&album, Some(star));
+    let art = ArtImage::new(Art::Folder, 16);
+
+    crate::folder_view::show_custom_icon(&art, &album);
+    crate::folder_view::show_custom_icon(&art, &trips);
+
+    wait_for(std::time::Duration::from_millis(1500));
+    assert_eq!(custom_icon_colour(&art), None, "Trips has no icon");
+    crate::folder_view::show_custom_icon(&art, &album);
+    wait_until("Album's icon", || custom_icon_colour(&art) == Some(RED));
+}
+
+/// A tab or row drawn anew for a folder whose custom icon was read
+/// before shows it at once, never the plain folder for a moment.
+///
+/// parity: PROP-016
+#[gtk::test]
+fn an_image_drawn_anew_shows_the_icon_read_before_at_once() {
+    let fixture = Fixture::standard();
+    let star = icon_picture(&fixture, "Star.png", RED);
+    fs::create_dir(fixture.path("Album")).expect("a folder");
+    let album = fixture.uri_of("Album");
+    store_custom_icon(&album, Some(star));
+    let first = ArtImage::new(Art::Folder, 16);
+    crate::folder_view::show_custom_icon(&first, &album);
+    wait_until("the icon read", || custom_icon_colour(&first) == Some(RED));
+
+    let again = ArtImage::new(Art::Folder, 16);
+    crate::folder_view::show_custom_icon(&again, &album);
+
+    assert_eq!(custom_icon_colour(&again), Some(RED), "drawn at once");
+}
+
+/// A folder anywhere but on this computer is never read for a custom
+/// icon, as the file list reads none there.
+///
+/// parity: PROP-016
+#[gtk::test]
+fn a_folder_elsewhere_is_never_read_for_a_custom_icon() {
+    let art = ArtImage::new(Art::Folder, 16);
+    for uri in [
+        "smb://server.example/share/Folder",
+        "sftp://host.example/home/demo",
+        "trash:///",
+        "network:///",
+    ] {
+        crate::folder_view::show_custom_icon(&art, uri);
+        assert_eq!(art.custom_icon_of(), None, "{uri}");
+    }
+}
+
+/// A new custom icon reaches every browser window, not only the one
+/// whose Properties gave it.
+///
+/// parity: PROP-016
+#[gtk::test]
+fn a_new_custom_icon_reaches_every_window() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Album")).expect("a folder");
+    let star = icon_picture(&fixture, "Star.png", RED);
+    let album = fixture.uri_of("Album");
+    let test = TestWindow::open(&fixture.uri());
+    let beside = test.open_beside(&album);
+    let tab = || art_following(beside.window.tab_strip(), &album);
+    wait_until("the other window's tab to follow the folder", || tab().is_some());
+
+    give_custom_icon(&test, &album, Some(star));
+
+    wait_until("the other window's tab to show the icon", || {
+        tab().is_some_and(|art| custom_icon_colour(&art) == Some(RED))
+    });
+    beside.window.close();
+}
+
+/// On a folder's General tab, its custom icon comes before the picture
+/// chosen for folders in File icons (LOOK-029), which comes back with
+/// Restore Default, as the file list draws them; a new custom icon takes
+/// its place again while the window is open.
+///
+/// parity: PROP-016, LOOK-029
+#[gtk::test]
+fn the_general_tab_puts_the_custom_icon_before_the_picture_for_folders() {
+    let fixture = Fixture::standard();
+    fs::create_dir(fixture.path("Album")).expect("a folder");
+    let (star, moon) = (
+        icon_picture(&fixture, "Star.png", RED),
+        icon_picture(&fixture, "Moon.png", BLUE),
+    );
+    let album = fixture.uri_of("Album");
+    let test = TestWindow::open(&fixture.uri());
+    test.context.change_settings(
+        Box::new(move |settings| settings.set_file_icon("folder", Some(&moon)).map(|_| ())),
+        |result| result.expect("the picture is saved"),
+    );
+    let entry = ox_core::entry::inspect(&album, None).expect("the folder");
+    wait_until("the picture for folders", || {
+        crate::icons::file_icons::picture_for(&entry).is_some()
+    });
+    store_custom_icon(&album, Some(star.clone()));
+    test.window
+        .open_properties_of(&album, crate::properties::PropertiesTab::General);
+    let properties = test.wait_for_properties("Album Properties");
+    let header = || art_following(&properties, &album).expect("the header follows the folder");
+    // Both pictures are read; the custom icon stays.
+    wait_until("the custom icon", || custom_icon_colour(&header()) == Some(RED));
+    wait_for(std::time::Duration::from_millis(500));
+    assert_eq!(
+        custom_icon_colour(&header()),
+        Some(RED),
+        "before the picture for folders"
+    );
+
+    give_custom_icon(&test, &album, None);
+    wait_until("the picture for folders", || {
+        custom_icon_colour(&header()) == Some(BLUE)
+    });
+
+    give_custom_icon(&test, &album, Some(star));
+    wait_until("the custom icon again", || {
+        custom_icon_colour(&header()) == Some(RED)
+    });
+    properties.close();
 }
 
 /// Ctrl+clicks `list` at `point` as far as its Ctrl+click gesture goes.

@@ -547,14 +547,18 @@ impl BrowserWindow {
     }
 
     /// Shows the new icon of the item at `uri` in the folder view, in
-    /// the details pane, on its Quick access pin and on its Home tile
-    /// (PROP-016).
+    /// the details pane, and wherever else the window and the Properties
+    /// windows it opened draw the folder: its Quick access pin, its Home
+    /// tile, its row in the folder tree, its tab and the General tab's
+    /// picture (PROP-016).
     pub(crate) fn refresh_item_icon(&self, uri: &str) {
         for pane in self.folder_panes() {
             pane.owners().refresh_custom_icon(uri);
-            super::home_page::refresh_custom_icon(pane.landing(), uri);
         }
-        self.sidebar().refresh_custom_icon(uri);
+        crate::folder_view::refresh_custom_icons(self, uri);
+        for properties in self.properties_windows() {
+            crate::folder_view::refresh_custom_icons(&properties, uri);
+        }
         // The details pane shows the item's picture too, when it shows it.
         self.details_pane().reread_picture_of(uri);
     }

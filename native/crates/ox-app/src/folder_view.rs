@@ -43,6 +43,6 @@ pub(crate) mod tree;
 pub(crate) mod watch;
 
 pub(crate) use cells::{
-    custom_icon_uri, directory_icon, icon_texture, show_custom_icon, FolderPicture, CUSTOM_ICON,
-    FOLDER_PICTURE,
+    custom_icon_uri, directory_icon, icon_texture, refresh_custom_icons, show_custom_icon, FolderPicture,
+    CUSTOM_ICON, FOLDER_PICTURE,
 };

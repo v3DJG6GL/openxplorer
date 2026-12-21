@@ -40,6 +40,8 @@ const MAX_ICON_BYTES: u64 = 16 * 1024 * 1024;
 const ICON_PIXELS: i32 = 256;
 /// How many decoded pictures are kept.
 const MAX_CACHED_ICONS: usize = 256;
+/// How many folders' custom icons are remembered.
+const MAX_KNOWN_FOLDERS: usize = 4096;
 /// How long a tile whose thumbnail the cache holds waits for it without
 /// its type icon: a read of the cache takes a few milliseconds, a busy
 /// disk longer.
@@ -52,6 +54,9 @@ thread_local! {
     /// Decoded pictures by their URI.
     static DECODED: RefCell<HashMap<String, gdk::Texture>> = RefCell::new(HashMap::new());
     static DECODING: Rc<thumbnails::Slots> = Rc::new(thumbnails::Slots::new(DECODING_AT_ONCE));
+    /// The custom icon each folder had when it was last read
+    /// ([`custom_icon_uri`]), by the folder's URI.
+    static KNOWN_FOLDERS: RefCell<HashMap<String, Option<String>>> = RefCell::new(HashMap::new());
 }
 
 /// The decoded picture at `icon_uri`, decoding it off the main thread the
@@ -91,30 +96,66 @@ pub(crate) async fn custom_icon_uri(uri: &str) -> Option<String> {
         .and_then(|info| info.attribute_string(CUSTOM_ICON))
         .filter(|picture| !picture.is_empty())
         .map(|picture| picture.to_string());
-    match own {
+    let icon = match own {
         Some(picture) => Some(picture),
         None => super::directory_icon::icon_uri(uri).await,
-    }
+    };
+    KNOWN_FOLDERS.with_borrow_mut(|known| {
+        if known.len() >= MAX_KNOWN_FOLDERS {
+            known.clear();
+        }
+        known.insert(uri.to_owned(), icon.clone());
+    });
+    icon
+}
+
+/// The custom icon of the folder at `uri` as last read and decoded, to
+/// draw at once while it is read again.
+fn known_custom_icon(uri: &str) -> Option<gdk::Texture> {
+    let icon = KNOWN_FOLDERS.with_borrow(|known| known.get(uri).cloned().flatten())?;
+    DECODED.with_borrow(|decoded| decoded.get(&icon).cloned())
 }
 
 /// Shows the custom icon of the local folder at `uri` on `art` in place
-/// of its art, as Windows draws a pinned folder's custom icon in the
-/// navigation pane and on Home, or its art again once it has none: read
-/// and decoded off the main thread, and dropped if `art` is gone by then.
+/// of its art, as Windows draws a folder's custom icon wherever it draws
+/// the folder, or its art again once it has none: read and decoded off
+/// the main thread, the icon read before drawn at once meanwhile, so a
+/// tab or row drawn anew never shows the plain folder for a moment. A
+/// lookup still running when `art` moves on to another folder is
+/// dropped. A folder elsewhere keeps its art.
 pub(crate) fn show_custom_icon(art: &ArtImage, uri: &str) {
     if !uri.starts_with("file:") {
+        art.follow_custom_icon_of(None, None);
         return;
     }
-    let (art, uri) = (art.downgrade(), uri.to_owned());
-    glib::spawn_future_local(async move {
-        let texture = match custom_icon_uri(&uri).await {
+    if let Some(texture) = known_custom_icon(uri) {
+        art.follow_custom_icon_of(Some(uri), None);
+        art.show_custom_icon(Some(texture));
+    }
+    let (weak, folder) = (art.downgrade(), uri.to_owned());
+    let lookup = glib::spawn_future_local(async move {
+        let texture = match custom_icon_uri(&folder).await {
             Some(icon) => icon_texture(icon).await,
             None => None,
         };
-        if let Some(art) = art.upgrade() {
+        if let Some(art) = weak.upgrade() {
             art.show_custom_icon(texture);
         }
     });
+    art.follow_custom_icon_of(Some(uri), Some(lookup));
+}
+
+/// Reads the custom icon of the folder at `uri` again on every image
+/// under `root` that shows it ([`show_custom_icon`]), as OK or Apply on
+/// the Customize tab has it (PROP-016).
+pub(crate) fn refresh_custom_icons(root: &impl IsA<gtk::Widget>, uri: &str) {
+    KNOWN_FOLDERS.with_borrow_mut(|known| known.remove(uri));
+    for art in crate::window::widget_tree::descendants::<ArtImage>(root)
+        .iter()
+        .filter(|art| art.custom_icon_of().as_deref() == Some(uri))
+    {
+        show_custom_icon(art, uri);
+    }
 }
 
 impl FileCell {

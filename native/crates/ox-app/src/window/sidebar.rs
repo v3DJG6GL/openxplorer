@@ -716,23 +716,6 @@ impl Sidebar {
         true
     }
 
-    /// Draws the pinned folder at `uri` again, so its row shows the
-    /// folder's new custom icon (PROP-016).
-    pub(super) fn refresh_custom_icon(&self, uri: &str) {
-        let target = RowTarget::Location(uri.to_owned());
-        let pins: Vec<SidebarEntry> = self
-            .imp()
-            .entries
-            .borrow()
-            .iter()
-            .filter(|entry| entry.pinned && entry.target == target)
-            .cloned()
-            .collect();
-        for pin in pins {
-            self.replace_entry(pin);
-        }
-    }
-
     /// Dims the rows `hidden` marks and remembers them for the menus.
     fn mark_hidden(&self, hidden: Vec<HiddenRow>) {
         for (index, state) in hidden.iter().enumerate() {
