@@ -930,7 +930,6 @@ fn fill_window_opens_with_its_bars_shown() {
 ///
 /// parity: PROP-012
 #[gtk::test]
-#[expect(clippy::too_many_lines, reason = "one walk through the pointer's ways")]
 fn a_pinned_pill_takes_the_hidden_controls_place() {
     let fixture = Fixture::empty();
     let test = filled_window(&fixture, 40, 20);

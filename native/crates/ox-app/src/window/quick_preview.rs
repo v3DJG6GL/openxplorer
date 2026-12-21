@@ -42,9 +42,9 @@
 //!   a video, or a document's pages, whose fit it turns between Fit width
 //!   and Fit page once fitted; Ctrl+1 shows a picture or a video at its
 //!   own size, a text at its own. The wheel over a picture zooms it at
-//!   the pointer; over what scrolls it scrolls. Page Up and Page Down go a page, or two
-//!   side by side, through a document's pages. In the window Ctrl+1 is
-//!   the first tab, as Windows has it.
+//!   the pointer; over what scrolls it scrolls. Page Up and Page Down go
+//!   a page, or two side by side, through a document's pages. In the
+//!   window Ctrl+1 is the first tab, as Windows has it.
 //!
 //! The card ("Peek sheet"): a header with the item's icon, name and type,
 //! Open, Open with, "Show only files with a preview" (with several files),
@@ -489,10 +489,9 @@ impl Header {
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
         let open_with_label = gettext("Open with");
+        let open_with_words = gtk::Label::new(Some(&open_with_label));
         let open_with = gtk::MenuButton::builder()
-            .child(&super::drop_down_content(&gtk::Label::new(Some(
-                &open_with_label,
-            ))))
+            .child(&super::drop_down_content(&open_with_words))
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
@@ -636,8 +635,7 @@ impl QuickPreview {
             .margin_top(MARGIN)
             .margin_bottom(MARGIN)
             .build();
-        let zoom = Zoom::new();
-        zoom.set_plain_wheel(true);
+        let zoom = Zoom::with_plain_wheel();
         zoom.attach(&room);
         let room_overlay = gtk::Overlay::builder().child(&room).build();
         zoom.add_badge(&room_overlay);
