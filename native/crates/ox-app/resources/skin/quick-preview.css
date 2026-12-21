@@ -111,6 +111,58 @@ popover.ox-menu .preview-volume { padding: 0 8px; }
 ox-quick-preview .quick-preview-video-room { background-color: @ox_video_backdrop; }
 /* A picture sits on a viewer's canvas (§8). */
 ox-quick-preview .quick-preview-canvas { background-color: @ox_canvas; }
+/* The filmstrip (#42, quick_preview/filmstrip.rs): one row of 56 px
+   tiles, radius 4, 4 px apart with 8 px around them, under a 1 px line.
+   The current tile is ringed in the accent 2 px out; the others show at
+   85 % until pointed at. A thumbnail carries its file's type icon at the
+   bottom left, a video or a song a play mark in the middle, a file kept
+   online only a cloud. A 24 px fade shows at each end the row scrolls on
+   past. A new group starts after a line. */
+ox-quick-preview .quick-preview-filmstrip { border-top: 1px solid @ox_border; }
+ox-quick-preview .quick-preview-filmstrip scrolledwindow,
+ox-quick-preview .quick-preview-filmstrip listview { background-color: transparent; }
+ox-quick-preview .quick-preview-filmstrip listview { padding: 0 6px; }
+ox-quick-preview .quick-preview-filmstrip listview > row {
+  min-width: 0;
+  min-height: 0;
+  margin: 8px 2px;
+  padding: 0;
+  border-radius: 4px;
+  background: none;
+  outline: none;
+}
+ox-quick-preview .quick-preview-tile { border-radius: 4px; background-color: @ox_canvas; opacity: .85; }
+ox-quick-preview .quick-preview-filmstrip row:hover .quick-preview-tile,
+ox-quick-preview .quick-preview-filmstrip row:selected .quick-preview-tile { opacity: 1; }
+ox-quick-preview .quick-preview-filmstrip row:selected .quick-preview-tile {
+  box-shadow: 0 0 0 2px @ox_flyout, 0 0 0 4px @ox_accent;
+}
+ox-quick-preview .quick-preview-filmstrip row:focus-visible .quick-preview-tile {
+  outline: 2px solid @ox_focus_outer;
+  outline-offset: 4px;
+}
+/* The type icon's shadow and the play mark are a player's black, in both
+   themes, as they lie on the picture; the mark's glyph is white. */
+ox-quick-preview .quick-preview-tile-badge { margin: 0 0 3px 3px; -gtk-icon-shadow: 0 1px 2px alpha(@ox_video_backdrop, .45); }
+ox-quick-preview .quick-preview-tile-play {
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 10px;
+  background-color: alpha(@ox_video_backdrop, .6);
+  color: @ox_on_critical;
+}
+ox-quick-preview .quick-preview-tile-cloud {
+  min-width: 16px;
+  min-height: 16px;
+  margin: 3px;
+  border-radius: 8px;
+  background-color: @ox_flyout;
+  color: @ox_text;
+}
+ox-quick-preview .quick-preview-filmstrip-divider { min-width: 1px; margin: 8px 4px 8px 0; background-color: @ox_border; }
+ox-quick-preview .quick-preview-filmstrip-fade { min-width: 24px; }
+ox-quick-preview .quick-preview-filmstrip-fade.start { background-image: linear-gradient(to right, @ox_flyout, alpha(@ox_flyout, 0)); }
+ox-quick-preview .quick-preview-filmstrip-fade.end { background-image: linear-gradient(to left, @ox_flyout, alpha(@ox_flyout, 0)); }
 /* A short card's header is 48 px (§4). */
 ox-quick-preview .quick-preview-card.short .quick-preview-header { padding-top: 2px; padding-bottom: 2px; }
 ox-quick-preview .quick-preview-place { color: @ox_muted; font-feature-settings: "tnum"; }
@@ -143,7 +195,8 @@ ox-quick-preview.leaving {
    200 ms, out 300 ms; none with motion reduced (below). Each has a 20 px
    round pin on its top-right corner, filled in the accent while on. */
 ox-quick-preview .preview-controls.floating,
-ox-quick-preview .quick-preview-header.floating {
+ox-quick-preview .quick-preview-header.floating,
+ox-quick-preview .quick-preview-filmstrip.floating {
   background-color: alpha(@ox_flyout, .96);
   border: 1px solid @ox_flyout_stroke;
   border-radius: 8px;
@@ -154,6 +207,7 @@ ox-quick-preview .quick-preview-header.floating { margin: 12px; padding: 4px 8px
 ox-quick-preview .preview-seek-row { padding-top: 4px; }
 ox-quick-preview .preview-controls.floating.idle,
 ox-quick-preview .quick-preview-header.floating.idle,
+ox-quick-preview .quick-preview-filmstrip.floating.idle,
 ox-quick-preview .quick-preview-pin.idle {
   opacity: 0;
   transition: opacity 300ms cubic-bezier(0.7, 0, 1, 0.5);
@@ -172,6 +226,7 @@ ox-quick-preview button.quick-preview-pin:checked { color: @ox_accent; }
    which GTK's own skip of transitions does not read (layer.rs, still). */
 ox-quick-preview.still .preview-controls.floating,
 ox-quick-preview.still .quick-preview-header.floating,
+ox-quick-preview.still .quick-preview-filmstrip.floating,
 ox-quick-preview.still .quick-preview-pin {
   transition: none;
 }

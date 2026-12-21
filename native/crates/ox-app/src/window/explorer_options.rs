@@ -50,6 +50,9 @@ impl BrowserWindow {
         // until the next one.
         self.details_pane()
             .set_pane_controls(preferences.preview_pane_controls);
+        // Quick preview's filmstrip and its filter of files with a preview
+        // (#42), unless Settings or Pure Windows mode turned them off.
+        self.follow_quick_preview_preferences(preferences);
         if self.details_pane().set_hover_delay(preferences.pane_hover_delay) {
             self.update_details_pane();
         }

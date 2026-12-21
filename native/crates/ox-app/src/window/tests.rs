@@ -61,6 +61,7 @@ mod file_name_extensions;
 mod file_operations;
 mod file_ops_captures;
 pub(super) mod file_ops_support;
+mod filmstrip;
 mod focus;
 mod focus_ring;
 mod folder_location;

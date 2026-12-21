@@ -10,10 +10,13 @@
 //!   elsewhere never brings them back. Entering Fill window shows them
 //!   for those 3 s.
 //! * The title bar shows likewise once the pointer has rested 300 ms in
-//!   the top 74 px.
+//!   the top 74 px, and the filmstrip's pill (#42), 8 px above the
+//!   controls, once it has rested 300 ms on the pill or 12 px around it;
+//!   passing through shows neither. The keyboard in either shows it at
+//!   once.
 //! * Each has a pin on its top-right corner, a 20 px round button 4 px
 //!   outside it that takes no width: pinned, it never fades. The title
-//!   bar starts pinned; both pins are kept until the window closes.
+//!   bar starts pinned; the pins are kept until the window closes.
 //! * The controls sit centred at their own width. While in use (the
 //!   pointer in their band, the keyboard in them, or a step in the last
 //!   1.5 s) their right end stays put, so ‹ and › never move under the
@@ -48,8 +51,13 @@ const REST: Duration = Duration::from_millis(300);
 /// The top band, from the window's top.
 const TOP_BAND: f64 = 74.0;
 
-/// How far above the controls their band starts.
+/// How far above the controls their band starts, and how far around the
+/// filmstrip's pill its band reaches.
 const ABOVE_CONTROLS: f64 = 12.0;
+const AROUND_STRIP: f64 = 12.0;
+
+/// The filmstrip pill's distance above the controls (§5).
+const ABOVE_STRIP: i32 = 8;
 
 /// How long after a step the controls keep their right end.
 const AFTER_STEP: Duration = Duration::from_millis(1500);
@@ -70,6 +78,41 @@ const GLIDE: Duration = Duration::from_millis(220);
 /// The room pages and text keep under the controls, over their height.
 const BELOW_TEXT: i32 = 24;
 
+/// A band the pointer rests in before its bar shows: the title bar's and
+/// the filmstrip's.
+#[derive(Debug, Default)]
+pub(super) struct RestingBand {
+    /// The pointer is in the band, and has rested there.
+    inside: Cell<bool>,
+    rested: Cell<bool>,
+    /// The waits before the pointer counts as resting, and before the bar
+    /// fades once it left.
+    rest_wait: RefCell<Option<glib::SourceId>>,
+    hide_wait: RefCell<Option<glib::SourceId>>,
+}
+
+impl RestingBand {
+    /// Whether the pointer wants the bar: it rested in the band, or left
+    /// it less than [`HIDE_AFTER`] ago.
+    fn wants(&self) -> bool {
+        self.rested.get() || self.hide_wait.borrow().is_some()
+    }
+
+    /// Stops both waits, the pointer out of the band.
+    fn stop(&self) {
+        for wait in [&self.rest_wait, &self.hide_wait] {
+            if let Some(source) = wait.take() {
+                source.remove();
+            }
+        }
+        self.inside.set(false);
+        self.rested.set(false);
+    }
+}
+
+/// Which of [`Chrome`]'s resting bands a wait is for.
+type PickBand = fn(&Chrome) -> &RestingBand;
+
 /// The bars' state in Fill window.
 #[derive(Debug)]
 pub(super) struct Chrome {
@@ -77,17 +120,16 @@ pub(super) struct Chrome {
     pub(super) controls_pin: gtk::ToggleButton,
     /// "Keep the title bar shown", on at first.
     pub(super) title_pin: gtk::ToggleButton,
-    /// The pointer is in the controls' band, in the top band, and has
-    /// rested there.
+    /// "Keep the filmstrip shown" (#42).
+    pub(super) strip_pin: gtk::ToggleButton,
+    /// The pointer is in the controls' band.
     in_bottom: Cell<bool>,
-    in_top: Cell<bool>,
-    top_rested: Cell<bool>,
-    /// The waits before the controls and the title bar fade, before the
-    /// pointer counts as resting in the top band, before the pointer
-    /// hides, and before a step stops keeping the controls' right end.
+    /// The top band and the filmstrip's.
+    top: RestingBand,
+    strip: RestingBand,
+    /// The waits before the controls fade, before the pointer hides, and
+    /// before a step stops keeping the controls' right end.
     controls_wait: RefCell<Option<glib::SourceId>>,
-    title_wait: RefCell<Option<glib::SourceId>>,
-    rest_wait: RefCell<Option<glib::SourceId>>,
     pointer_wait: RefCell<Option<glib::SourceId>>,
     step_wait: RefCell<Option<glib::SourceId>>,
     /// When the user last stepped to another item.
@@ -95,6 +137,8 @@ pub(super) struct Chrome {
     /// Where the controls go, and where they are drawn now.
     controls_place: Cell<Option<(i32, i32, i32, i32)>>,
     controls_glide: Glide,
+    /// Where the filmstrip's pill is.
+    strip_place: Cell<Option<(i32, i32, i32, i32)>>,
 }
 
 /// A pin: a small round button, its pin filled in the accent while on.
@@ -141,39 +185,43 @@ impl Chrome {
                 &gettext("Let the title bar hide"),
                 true,
             ),
+            strip_pin: pin(
+                &gettext("Keep the filmstrip shown"),
+                &gettext("Let the filmstrip hide"),
+                false,
+            ),
             in_bottom: Cell::new(false),
-            in_top: Cell::new(false),
-            top_rested: Cell::new(false),
+            top: RestingBand::default(),
+            strip: RestingBand::default(),
             controls_wait: RefCell::default(),
-            title_wait: RefCell::default(),
-            rest_wait: RefCell::default(),
             pointer_wait: RefCell::default(),
             step_wait: RefCell::default(),
             last_step: Cell::new(None),
             controls_place: Cell::new(None),
             controls_glide: Glide::default(),
+            strip_place: Cell::new(None),
         }
     }
 
     /// Stops every wait, as the card closes or leaves Fill window.
     pub(super) fn stop_waiting(&self) {
-        for wait in [
-            &self.controls_wait,
-            &self.title_wait,
-            &self.rest_wait,
-            &self.pointer_wait,
-            &self.step_wait,
-        ] {
+        for wait in [&self.controls_wait, &self.pointer_wait, &self.step_wait] {
             if let Some(source) = wait.take() {
                 source.remove();
             }
         }
+        self.top.stop();
+        self.strip.stop();
         self.in_bottom.set(false);
-        self.in_top.set(false);
-        self.top_rested.set(false);
         self.last_step.set(None);
         self.controls_glide.forget();
         self.controls_place.set(None);
+        self.strip_place.set(None);
+    }
+
+    /// The pins: the controls', the title bar's and the filmstrip's.
+    pub(super) fn pins(&self) -> [&gtk::ToggleButton; 3] {
+        [&self.controls_pin, &self.title_pin, &self.strip_pin]
     }
 
     /// Notes a step to another item: the controls keep their right end a
@@ -219,30 +267,40 @@ impl BrowserWindow {
         self.show_quick_pointer();
         let bar = preview.controls.widget();
         let header = &preview.header;
+        let strip = preview.filmstrip.widget();
         let floats = bar.parent().as_ref() == Some(preview.stage.upcast_ref());
         let card = preview.layer.card().and_downcast::<gtk::Box>();
+        let pins = preview.chrome.pins();
         if fills && !floats {
             if let Some(card) = &card {
                 card.remove(bar);
                 card.remove(header);
+                card.remove(strip);
             }
             header.set_valign(gtk::Align::Start);
             header.add_css_class("floating");
+            strip.add_css_class("floating");
             preview.stage.add_overlay(header);
             preview.stage.add_overlay(bar);
-            preview.stage.add_overlay(&preview.chrome.title_pin);
-            preview.stage.add_overlay(&preview.chrome.controls_pin);
+            // Placed after the controls, which it sits above.
+            preview.stage.add_overlay(strip);
+            for pin in pins {
+                preview.stage.add_overlay(pin);
+            }
         } else if !fills && floats {
-            for pin in [&preview.chrome.title_pin, &preview.chrome.controls_pin] {
+            for pin in pins {
                 preview.stage.remove_overlay(pin);
             }
+            preview.stage.remove_overlay(strip);
             preview.stage.remove_overlay(bar);
             preview.stage.remove_overlay(header);
             header.set_valign(gtk::Align::Fill);
             header.remove_css_class("floating");
+            strip.remove_css_class("floating");
             if let Some(card) = &card {
                 card.prepend(header);
-                card.insert_child_after(bar, Some(&preview.neighbours));
+                card.append(bar);
+                card.append(strip);
             }
         }
         preview.controls.set_floating(fills);
@@ -255,6 +313,7 @@ impl BrowserWindow {
             // Shown as it fills the window, then left to fade.
             self.wait_to_hide_quick_controls();
         }
+        self.show_quick_filmstrip();
         self.keep_room_under_quick_bars();
         preview.fit_player(self.scale_factor().max(1));
         self.refresh_quick_chrome();
@@ -267,10 +326,12 @@ impl BrowserWindow {
             return;
         };
         let bar = preview.controls.widget();
+        let strip = preview.filmstrip.widget();
         let chrome = &preview.chrome;
         if !preview.layer.fills() {
             show_bar(bar, true);
             show_bar(&preview.header, true);
+            show_bar(strip, true);
             return;
         }
         let controls = chrome.controls_pin.is_active()
@@ -280,15 +341,20 @@ impl BrowserWindow {
             || preview.controls.has_open_popup()
             || chrome.controls_wait.borrow().is_some();
         let title = chrome.title_pin.is_active()
-            || chrome.top_rested.get()
+            || chrome.top.wants()
             || keyboard_in(self, &preview.header)
             || keyboard_in(self, &chrome.title_pin)
-            || preview.open_with.is_active()
-            || chrome.title_wait.borrow().is_some();
+            || preview.open_with.is_active();
+        let filmstrip = chrome.strip_pin.is_active()
+            || chrome.strip.wants()
+            || keyboard_in(self, strip)
+            || keyboard_in(self, &chrome.strip_pin);
         show_bar(bar, controls);
         show_bar(&chrome.controls_pin, controls);
         show_bar(&preview.header, title);
         show_bar(&chrome.title_pin, title);
+        show_bar(strip, filmstrip);
+        show_bar(&chrome.strip_pin, filmstrip);
         preview.stage.queue_allocate();
     }
 
@@ -309,26 +375,6 @@ impl BrowserWindow {
             window.refresh_quick_chrome();
         });
         if let Some(before) = preview.chrome.controls_wait.replace(Some(wait)) {
-            before.remove();
-        }
-    }
-
-    /// Lets the title bar show [`HIDE_AFTER`] more.
-    fn wait_to_hide_quick_title(&self) {
-        let Some(preview) = self.quick_preview() else {
-            return;
-        };
-        let window = self.downgrade();
-        let wait = glib::timeout_add_local_once(HIDE_AFTER, move || {
-            let Some(window) = window.upgrade() else {
-                return;
-            };
-            if let Some(preview) = window.quick_preview() {
-                preview.chrome.title_wait.replace(None);
-            }
-            window.refresh_quick_chrome();
-        });
-        if let Some(before) = preview.chrome.title_wait.replace(Some(wait)) {
             before.remove();
         }
     }
@@ -356,50 +402,83 @@ impl BrowserWindow {
             || f64::from(preview.stage.height() - CONTROLS_HEIGHT - EDGE),
             |(_, top, _, _)| f64::from(top),
         );
-        self.pointer_in_quick_bands(point.1 >= controls_top - ABOVE_CONTROLS, point.1 < TOP_BAND);
+        let in_strip = preview.filmstrip.widget().is_visible()
+            && chrome.strip_place.get().is_some_and(|(x, y, width, height)| {
+                let (x, y) = (f64::from(x) - AROUND_STRIP, f64::from(y) - AROUND_STRIP);
+                let (width, height) = (
+                    f64::from(width) + 2.0 * AROUND_STRIP,
+                    f64::from(height) + 2.0 * AROUND_STRIP,
+                );
+                (x..x + width).contains(&point.0) && (y..y + height).contains(&point.1)
+            });
+        self.pointer_in_quick_bands(
+            point.1 >= controls_top - ABOVE_CONTROLS,
+            point.1 < TOP_BAND,
+            in_strip,
+        );
         self.hide_quick_pointer_later();
     }
 
-    /// The pointer left the layer: out of both bands.
+    /// The pointer left the layer: out of every band.
     pub(in crate::window) fn quick_pointer_left(&self) {
-        self.pointer_in_quick_bands(false, false);
+        self.pointer_in_quick_bands(false, false, false);
     }
 
-    /// Notes whether the pointer is in the controls' band and the top
-    /// band, starting the waits as it comes and goes.
-    fn pointer_in_quick_bands(&self, bottom: bool, top: bool) {
+    /// Notes whether the pointer is in the controls' band, the top band
+    /// and the filmstrip's, starting the waits as it comes and goes.
+    fn pointer_in_quick_bands(&self, bottom: bool, top: bool, strip: bool) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        let chrome = &preview.chrome;
-        if chrome.in_bottom.replace(bottom) && !bottom {
+        if preview.chrome.in_bottom.replace(bottom) && !bottom {
             self.wait_to_hide_quick_controls();
         }
-        let was_top = chrome.in_top.replace(top);
-        if top && !was_top {
-            let window = self.downgrade();
-            let rest = glib::timeout_add_local_once(REST, move || {
-                let Some(window) = window.upgrade() else {
-                    return;
-                };
-                if let Some(preview) = window.quick_preview() {
-                    preview.chrome.rest_wait.replace(None);
-                    preview.chrome.top_rested.set(true);
-                }
-                window.refresh_quick_chrome();
-            });
-            if let Some(before) = chrome.rest_wait.replace(Some(rest)) {
-                before.remove();
-            }
-        } else if !top && was_top {
-            if let Some(rest) = chrome.rest_wait.take() {
+        self.pointer_in_resting_band(|chrome| &chrome.top, top);
+        self.pointer_in_resting_band(|chrome| &chrome.strip, strip);
+        self.refresh_quick_chrome();
+    }
+
+    /// Notes whether the pointer is `inside` the band `pick` names: once
+    /// it rests there [`REST`], its bar shows; once it leaves, its bar
+    /// shows [`HIDE_AFTER`] more.
+    fn pointer_in_resting_band(&self, pick: PickBand, inside: bool) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let band = pick(&preview.chrome);
+        let was = band.inside.replace(inside);
+        let (wait, after): (&RefCell<Option<glib::SourceId>>, _) = if inside && !was {
+            (&band.rest_wait, REST)
+        } else if !inside && was {
+            if let Some(rest) = band.rest_wait.take() {
                 rest.remove();
             }
-            if chrome.top_rested.replace(false) {
-                self.wait_to_hide_quick_title();
+            if !band.rested.replace(false) {
+                return;
             }
+            (&band.hide_wait, HIDE_AFTER)
+        } else {
+            return;
+        };
+        let window = self.downgrade();
+        let source = glib::timeout_add_local_once(after, move || {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            if let Some(preview) = window.quick_preview() {
+                let band = pick(&preview.chrome);
+                if inside {
+                    band.rest_wait.replace(None);
+                    band.rested.set(true);
+                } else {
+                    band.hide_wait.replace(None);
+                }
+            }
+            window.refresh_quick_chrome();
+        });
+        if let Some(before) = wait.replace(Some(source)) {
+            before.remove();
         }
-        self.refresh_quick_chrome();
     }
 
     /// Shows the pointer again at once, and stops waiting to hide it: on
@@ -423,7 +502,8 @@ impl BrowserWindow {
         let state = preview.state.borrow();
         preview.layer.fills()
             && !preview.chrome.in_bottom.get()
-            && !preview.chrome.in_top.get()
+            && !preview.chrome.top.inside.get()
+            && !preview.chrome.strip.inside.get()
             && state.shows == Some(Shows::Player)
             && preview.controls.shown_tools() == super::Tools::Video
             && state.player.as_ref().is_some_and(MediaStreamExt::is_playing)
@@ -501,6 +581,18 @@ impl BrowserWindow {
                 PIN,
             ));
         }
+        if child == preview.filmstrip.widget().upcast_ref::<gtk::Widget>() {
+            return Some(self.place_quick_filmstrip(stage));
+        }
+        if child == chrome.strip_pin.upcast_ref::<gtk::Widget>() {
+            let (x, y, width, _) = chrome.strip_place.get()?;
+            return Some(gtk::Allocation::new(
+                x + width - PIN + PIN_OUT,
+                y - PIN_OUT,
+                PIN,
+                PIN,
+            ));
+        }
         if child == chrome.title_pin.upcast_ref::<gtk::Widget>() {
             let right = stage.width() - EDGE;
             return Some(gtk::Allocation::new(
@@ -519,7 +611,7 @@ impl BrowserWindow {
         let preview = self.quick_preview().expect("the card is placing its controls");
         let chrome = &preview.chrome;
         let room = (stage.width() - 2 * EDGE).max(1);
-        let (least, natural, _, _) = bar.measure(gtk::Orientation::Horizontal, -1);
+        let (least, natural) = preview.controls.width_wanted();
         // A recording's position runs as wide as the panel may be (§3.2).
         let wanted = if preview.controls.shown_tools().plays() {
             super::FLOATING_MOST
@@ -549,6 +641,31 @@ impl BrowserWindow {
         layer::whole(chrome.controls_glide.place(stage, target, GLIDE, instant))
     }
 
+    /// The filmstrip's pill: centred, as wide as its tiles but at most
+    /// [`MOST_WIDTH`](super::filmstrip::MOST_WIDTH) and the window less
+    /// its edges, 8 px above where the controls go.
+    fn place_quick_filmstrip(&self, stage: &gtk::Overlay) -> gtk::Allocation {
+        let preview = self.quick_preview().expect("the card is placing its filmstrip");
+        let chrome = &preview.chrome;
+        let strip = preview.filmstrip.widget();
+        let room = (stage.width() - 2 * EDGE).clamp(1, super::filmstrip::MOST_WIDTH);
+        let (least, natural, _, _) = strip.measure(gtk::Orientation::Horizontal, -1);
+        let width = natural.min(room).max(least);
+        let height = strip.measure(gtk::Orientation::Vertical, width).1;
+        let controls_top = chrome
+            .controls_place
+            .get()
+            .map_or(stage.height() - CONTROLS_HEIGHT - EDGE, |(_, top, _, _)| top);
+        let place = (
+            (stage.width() - width) / 2,
+            controls_top - ABOVE_STRIP - height,
+            width,
+            height,
+        );
+        chrome.strip_place.set(Some(place));
+        gtk::Allocation::new(place.0, place.1, place.2, place.3)
+    }
+
     /// Keeps room under the floating bars ([`QuickPreview::keep_room_under_bars`]).
     pub(super) fn keep_room_under_quick_bars(&self) {
         if let Some(preview) = self.quick_preview() {
@@ -567,8 +684,14 @@ impl QuickPreview {
             self.state.borrow().shows,
             Some(Shows::Pane | Shows::Code | Shows::Table | Shows::Archive)
         );
+        // A pinned filmstrip stays over the end too.
+        let strip = if self.chrome.strip_pin.is_active() && self.filmstrip.widget().is_visible() {
+            super::filmstrip::HEIGHT + ABOVE_STRIP
+        } else {
+            0
+        };
         let bottom = if fills && scrolls {
-            CONTROLS_HEIGHT + EDGE + BELOW_TEXT
+            CONTROLS_HEIGHT + EDGE + BELOW_TEXT + strip
         } else {
             0
         };
@@ -589,6 +712,12 @@ impl QuickPreview {
     #[cfg(test)]
     pub(super) fn pins(&self) -> (gtk::ToggleButton, gtk::ToggleButton) {
         (self.chrome.controls_pin.clone(), self.chrome.title_pin.clone())
+    }
+
+    /// The filmstrip's pin and where its pill is, for tests.
+    #[cfg(test)]
+    pub(super) fn strip_pin(&self) -> (gtk::ToggleButton, Option<(i32, i32, i32, i32)>) {
+        (self.chrome.strip_pin.clone(), self.chrome.strip_place.get())
     }
 
     /// Whether the floating controls are gliding, for tests.

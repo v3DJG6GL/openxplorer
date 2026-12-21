@@ -477,7 +477,7 @@ mod tests {
             "singleClickOpen": true, "underlineTitlesAlways": true,
             "hideInfotips": true, "hideStatusBar": true, "hideTypeOverlay": true,
             "hidePreviewHandlers": true, "spaceQuickPreview": false, "enlargedPreviewSpace": "plays-media",
-            "quickPreviewInMenus": false,
+            "quickPreviewInMenus": false, "quickPreviewFilmstrip": false, "quickPreviewOnlyPreviewable": true,
             "typeIntoSearchBox": true, "searchContents": true, "showSearchFilterBar": true,
             "pastePicturesAsFiles": false, "copyPathsAsText": false,
             "nameColumnWindowsWidth": true, "ctrlPlusMinusTextSize": false, "askForStar": false,

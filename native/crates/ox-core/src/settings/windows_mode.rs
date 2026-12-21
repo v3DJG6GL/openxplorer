@@ -186,6 +186,10 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("copyPathsAsText", copy_paths_as_text, false, "Also copy paths as text"),
     like_windows!("colourTags", colour_tags, false, "Colour tags"),
     like_windows!("quickPreviewInMenus", quick_preview_in_menus, false, "Show Quick preview in menus"),
+    // Windows has no Quick preview; the card stays (ui-spec §1.2, rule 2),
+    // but not its filmstrip, nor its skipping of files without a preview.
+    like_windows!("quickPreviewFilmstrip", quick_preview_filmstrip, false, "Show a filmstrip in Quick preview"),
+    like_windows!("quickPreviewOnlyPreviewable", quick_preview_only_previewable, false, "Show only files with a preview in Quick preview"),
     like_windows!("extraKeyboardShortcuts", extra_keyboard_shortcuts, false, "Keep OpenXplorer's extra keyboard shortcuts"),
     like_windows!("commandPalette", command_palette, false, "Command palette"),
     like_windows!("useCustomShortcuts", use_custom_shortcuts, false, "Use custom keyboard shortcuts"),
@@ -636,6 +640,26 @@ mod tests {
 
         let off = after(&on, &turn_off(&on));
         assert!(off.quick_preview_in_menus, "off puts it back");
+    }
+
+    /// Quick preview's filmstrip and its skipping of files without a
+    /// preview are the app's own: Pure Windows mode turns both off, the
+    /// filmstrip on by default and the other off already, and off again
+    /// puts back what the user had (#42).
+    #[test]
+    fn pure_windows_mode_turns_off_quick_previews_filmstrip_and_filter() {
+        let mine = Preferences::default();
+        assert!(mine.quick_preview_filmstrip, "on by default");
+        assert!(!mine.quick_preview_only_previewable, "off by default");
+        let chosen = with(&mine, "quickPreviewOnlyPreviewable", &json!(true));
+        let on = after(&chosen, &turn_on(&chosen));
+        assert!(!on.quick_preview_filmstrip, "no filmstrip");
+        assert!(!on.quick_preview_only_previewable, "every file, as stepping through a folder");
+        assert!(on.space_quick_preview, "Space keeps its quick preview");
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+
+        let off = after(&on, &turn_off(&on));
+        assert!(off.quick_preview_filmstrip && off.quick_preview_only_previewable, "off puts both back");
     }
 
     /// Custom keyboard shortcuts are no line of the registry, as an object

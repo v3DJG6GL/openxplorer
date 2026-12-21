@@ -462,6 +462,11 @@ pub(crate) enum Icon {
     Pin12,
     /// `pin_12_filled`: the pin of a Fill window bar kept shown.
     Pin12Filled,
+    /// `filmstrip_20_regular`: Quick preview's Show filmstrip.
+    Filmstrip,
+    /// `play_12_filled`: the play mark on a video's or a song's tile in
+    /// Quick preview's filmstrip.
+    Play12Filled,
 }
 
 impl Icon {
@@ -572,6 +577,8 @@ impl Icon {
             Icon::FullScreenMinimize => "ox-full-screen-minimize-20-symbolic",
             Icon::Pin12 => "ox-pin-12-symbolic",
             Icon::Pin12Filled => "ox-pin-12-filled-symbolic",
+            Icon::Filmstrip => "ox-filmstrip-20-symbolic",
+            Icon::Play12Filled => "ox-play-12-filled-symbolic",
             Icon::Maximize => "ox-maximize-20-symbolic",
             Icon::ShowMoreOptions | Icon::ExpandUpRight => "ox-expand-up-right-20-symbolic",
             Icon::MoreHorizontal => "ox-more-horizontal-20-symbolic",
@@ -688,7 +695,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 156] = [
+pub(crate) const ALL_ICONS: [Icon; 158] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -845,6 +852,8 @@ pub(crate) const ALL_ICONS: [Icon; 156] = [
     Icon::FullScreenMinimize,
     Icon::Pin12,
     Icon::Pin12Filled,
+    Icon::Filmstrip,
+    Icon::Play12Filled,
 ];
 
 #[cfg(test)]

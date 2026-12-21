@@ -339,11 +339,9 @@ fn fill_window_and_the_details_strip_toggle() {
     details.set_active(false);
     assert!(!test.window.quick_preview_strip().expect("the strip").0);
 
-    let neighbours = test.window.quick_preview_neighbours().expect("the slot");
-    assert!(
-        !neighbours.is_visible() && neighbours.first_child().is_none(),
-        "#42's slot waits"
-    );
+    // In Fill window the filmstrip floats as a pill over the preview.
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    assert!(!strip.docked, "a pill over the preview");
 }
 
 /// A click on the smoke around the card closes it only when both its

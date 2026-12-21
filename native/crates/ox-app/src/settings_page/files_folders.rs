@@ -443,6 +443,24 @@ const QUICK_PREVIEW_IN_MENUS: RowText = RowText {
     keywords: "quick look quicklook preview menu right-click context see more peek space",
 };
 
+/// Quick preview's filmstrip (#42), which Windows lacks with the viewer.
+const QUICK_PREVIEW_FILMSTRIP: RowText = RowText {
+    title: "Show a filmstrip in Quick preview",
+    description: "A row of the previous and next items under the preview. Press Ctrl+B to show or \
+                  hide it.",
+    keywords: "filmstrip film strip thumbnails row neighbours previous next items quick preview \
+               peek ctrl+b",
+};
+
+/// Quick preview goes through only the files it shows more of than their
+/// icon (#42); off, as in Pure Windows mode.
+const QUICK_PREVIEW_ONLY_PREVIEWABLE: RowText = RowText {
+    title: "Show only files with a preview in Quick preview",
+    description: "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and files \
+                  that have no preview. The file you open it on still shows.",
+    keywords: "filter skip folders archives previewable files only quick preview peek filmstrip",
+};
+
 const PASTE_PICTURES: RowText = RowText {
     title: "Paste pictures as new files",
     description: "Paste in a folder saves a copied picture, such as a screenshot, as a new \
@@ -1004,6 +1022,26 @@ fn previews_group(page: &SettingsPage) -> SettingsGroup {
             read: |preferences| preferences.quick_preview_in_menus,
             write: |on| PreferencesUpdate {
                 quick_preview_in_menus: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        QUICK_PREVIEW_FILMSTRIP,
+        PreferenceBinding {
+            read: |preferences| preferences.quick_preview_filmstrip,
+            write: |on| PreferencesUpdate {
+                quick_preview_filmstrip: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
+    group.add_row(&page.switch_row(
+        QUICK_PREVIEW_ONLY_PREVIEWABLE,
+        PreferenceBinding {
+            read: |preferences| preferences.quick_preview_only_previewable,
+            write: |on| PreferencesUpdate {
+                quick_preview_only_previewable: Some(on),
                 ..PreferencesUpdate::default()
             },
         },

@@ -362,7 +362,7 @@ msgstr ""
 msgid "Extract all…"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/quick_preview/filmstrip.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr ""
 
@@ -1764,7 +1764,7 @@ msgstr ""
 msgid "The GVfs network browser is not installed."
 msgstr ""
 
-#: crates/ox-app/src/online_only.rs
+#: crates/ox-app/src/online_only.rs crates/ox-app/src/window/quick_preview/filmstrip.rs
 msgid "Available when online"
 msgstr ""
 
@@ -4759,6 +4759,10 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "A row of the previous and next items under the preview. Press Ctrl+B to show or hide it."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Above the file's details, the Details pane shows what the Preview pane shows: a text file's text and a PDF's or an office document's pages, which scroll. Off, it shows the file's thumbnail or icon, as in Windows."
 msgstr ""
 
@@ -5080,6 +5084,10 @@ msgid "Show Quick preview in menus"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a filmstrip in Quick preview"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show a full preview in the Details pane"
 msgstr ""
 
@@ -5093,6 +5101,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show only files with a preview in Quick preview"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5145,6 +5157,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and files that have no preview. The file you open it on still shows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5253,6 +5269,14 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "expandable folders tree expand collapse arrow chevron details subfolders nested"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filmstrip film strip thumbnails row neighbours previous next items quick preview peek ctrl+b"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filter skip folders archives previewable files only quick preview peek filmstrip"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5878,7 +5902,7 @@ msgstr ""
 msgid "Search options write into the search box"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/indexing.rs
+#: crates/ox-app/src/settings_page/indexing.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Search results"
 msgstr ""
 
@@ -9850,6 +9874,14 @@ msgid "Fit page"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Hide filmstrip"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Hide filmstrip (Ctrl+B)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr ""
 
@@ -9871,6 +9903,14 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Previous (←)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Show filmstrip (Ctrl+B)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Show filmstrip (needs a taller window)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -9959,6 +9999,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Playback position"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show filmstrip"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/media.rs
@@ -10070,6 +10114,19 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
+msgid "Items in {folder}"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Selected items"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show only files with a preview"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
 msgid "{count} row"
 msgid_plural "{count} rows"
 msgstr[0] ""
@@ -10099,6 +10156,10 @@ msgid "Keep the controls shown"
 msgstr ""
 
 #: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the filmstrip shown"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
 msgid "Keep the title bar shown"
 msgstr ""
 
@@ -10107,7 +10168,15 @@ msgid "Let the controls hide"
 msgstr ""
 
 #: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the filmstrip hide"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
 msgid "Let the title bar hide"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Filmstrip"
 msgstr ""
 
 #: crates/ox-app/src/window/relocated_files.rs

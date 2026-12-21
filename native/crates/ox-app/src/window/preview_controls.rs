@@ -14,14 +14,15 @@
 //!   left, Volume, a video's 1:1 ⇄ Fit and "…" ([`media`]). In Fill
 //!   window the position goes on a row of its own above, with Play and
 //!   ±10 s in the middle.
-//! * ‹ "n of m" › at the right end, to step through the files.
+//! * ▭ ‹ "n of m" › at the right end: the filmstrip's toggle (#42), then
+//!   the steps through the files.
 //!
 //! The zoom controls only call the [`Zoom`]s they follow (VIEW-078,
 //! [`super::preview_zoom`]), and show while one of them zooms what the
 //! bar's kind of file shows: hidden with zooming off in Settings, as in
 //! Pure Windows mode. Narrower bars drop the caption and the counter's
 //! words and move ±10 s into "…" (below 720 px), then fold the times into
-//! "…" too (below 480 px).
+//! "…" too, and a recording's filmstrip toggle (below 480 px).
 //!
 //! The bar is one toolbar: its buttons are one Tab stop, ← → Home and End
 //! go between them (§7); the position and the page field are Tab stops of
@@ -599,6 +600,42 @@ pub(super) fn small_menu_row(label: &str) -> gtk::ListBoxRow {
     row
 }
 
+/// The bar's right end, in every kind's bar: ▭ ‹ "n of m" ›.
+struct ItemControls {
+    items: gtk::Box,
+    filmstrip: gtk::ToggleButton,
+    previous: gtk::Button,
+    position: gtk::Label,
+    next: gtk::Button,
+}
+
+impl ItemControls {
+    /// The filmstrip's toggle (#42) and the steps through the files.
+    fn new() -> Self {
+        let filmstrip = icon_toggle(Icon::Filmstrip, &gettext("Show filmstrip (Ctrl+B)"));
+        let previous = icon_button(Icon::ChevronLeft16, GLYPH, &gettext("Previous (←)"));
+        let position = gtk::Label::builder().css_classes(["preview-position"]).build();
+        // As wide as the widest count, so the arrows never move (owner,
+        // 2026-12-20).
+        let widest = format_message("{n} of {m}", &[("n", "888"), ("m", "888")]);
+        position.set_width_chars(i32::try_from(widest.chars().count()).unwrap_or(10));
+        let next = icon_button(Icon::ChevronRight16, GLYPH, &gettext("Next (→)"));
+        let items = group(&[
+            filmstrip.upcast_ref(),
+            previous.upcast_ref(),
+            position.upcast_ref(),
+            next.upcast_ref(),
+        ]);
+        Self {
+            items,
+            filmstrip,
+            previous,
+            position,
+            next,
+        }
+    }
+}
+
 /// A picture's "…" with Copy picture, and where its chosen hook goes.
 fn picture_more() -> (gtk::Box, Rc<RefCell<Option<CopyPicture>>>) {
     let more = more_button();
@@ -814,6 +851,10 @@ pub(super) struct PreviewControls {
     copy_picture: Rc<RefCell<Option<CopyPicture>>>,
     media: Rc<media::MediaControls>,
     items: gtk::Box,
+    /// Show or hide the filmstrip (#42), and whether the bar's state is
+    /// being set to the filmstrip's, not by the user.
+    filmstrip: gtk::ToggleButton,
+    filmstrip_syncing: Rc<Cell<bool>>,
     previous: gtk::Button,
     position: gtk::Label,
     next: gtk::Button,
@@ -891,14 +932,7 @@ impl PreviewControls {
         let wrap_group = group(&[rule().upcast_ref(), wrap.upcast_ref()]);
         let media = media::MediaControls::new();
 
-        let previous = icon_button(Icon::ChevronLeft16, GLYPH, &gettext("Previous (←)"));
-        let position = gtk::Label::builder().css_classes(["preview-position"]).build();
-        // As wide as the widest count, so the arrows never move (owner,
-        // 2026-12-20).
-        let widest = format_message("{n} of {m}", &[("n", "888"), ("m", "888")]);
-        position.set_width_chars(i32::try_from(widest.chars().count()).unwrap_or(10));
-        let next = icon_button(Icon::ChevronRight16, GLYPH, &gettext("Next (→)"));
-        let items = group(&[previous.upcast_ref(), position.upcast_ref(), next.upcast_ref()]);
+        let item_controls = ItemControls::new();
 
         let zoom = Rc::new(ZoomControls {
             group: zoom_group,
@@ -928,10 +962,12 @@ impl PreviewControls {
             picture_more,
             copy_picture,
             media,
-            items,
-            previous,
-            position,
-            next,
+            items: item_controls.items,
+            filmstrip: item_controls.filmstrip,
+            filmstrip_syncing: Rc::default(),
+            previous: item_controls.previous,
+            position: item_controls.position,
+            next: item_controls.next,
             floating: Cell::new(false),
             band: Cell::new(Band::Large),
             page: Rc::default(),
@@ -1129,6 +1165,16 @@ impl PreviewControls {
         media.video_fit.set_visible(tools == Tools::Video);
         // ±10 s move into "…", then the times fold into it (§3.2).
         media.show_band(band);
+        // A recording's narrow bar moves the filmstrip's toggle into "…".
+        let into_more = plays && band == Band::Small;
+        self.filmstrip.set_visible(!into_more);
+        let label = if self.filmstrip.is_active() {
+            gettext("Hide filmstrip")
+        } else {
+            gettext("Show filmstrip")
+        };
+        let offered = into_more && self.items.is_visible() && self.filmstrip.is_sensitive();
+        media.offer_filmstrip(offered, &label);
         self.position
             .set_visible(band == Band::Large && !self.position.text().is_empty());
         self.caption
@@ -1143,6 +1189,20 @@ impl PreviewControls {
     /// The bar, to put under the preview.
     pub(super) fn widget(&self) -> &gtk::Box {
         &self.bar
+    }
+
+    /// The bar's least and natural width: its groups side by side. With
+    /// nothing in the middle, not twice its wider side, as GTK's centre
+    /// box asks to centre a middle it has not: the floating bar fits its
+    /// contents (owner, 2026-12-20).
+    pub(super) fn width_wanted(&self) -> (i32, i32) {
+        let (least, natural, _, _) = self.bar.measure(gtk::Orientation::Horizontal, -1);
+        if self.centre.is_visible() {
+            return (least, natural);
+        }
+        let wanted = |side: &gtk::Box| side.measure(gtk::Orientation::Horizontal, -1).1;
+        let (start, end) = (wanted(&self.start), wanted(&self.end));
+        (least, (natural - 2 * start.max(end) + start + end).max(least))
     }
 
     /// Makes the zoom controls follow `zoom` too: they zoom it while it
@@ -1389,6 +1449,44 @@ impl PreviewControls {
             &tip(previous, "Previous: {name} (←)", "Previous (←)"),
         );
         set_tip(&self.next, &tip(next, "Next: {name} (→)", "Next (→)"));
+    }
+
+    /// Shows whether the filmstrip is on, and whether the card has room
+    /// for it (§4): without, the toggle cannot be pressed and says why.
+    pub(super) fn show_filmstrip(&self, on: bool, room: bool) {
+        self.filmstrip_syncing.set(true);
+        self.filmstrip.set_active(on);
+        self.filmstrip_syncing.set(false);
+        self.filmstrip.set_sensitive(room);
+        let tip = if !room {
+            gettext("Show filmstrip (needs a taller window)")
+        } else if on {
+            gettext("Hide filmstrip (Ctrl+B)")
+        } else {
+            gettext("Show filmstrip (Ctrl+B)")
+        };
+        set_tip(&self.filmstrip, &tip);
+        self.show_by_band();
+    }
+
+    /// Calls `toggled` when the user shows or hides the filmstrip from the
+    /// bar: its toggle, or its row of a recording's "…".
+    pub(super) fn connect_filmstrip(&self, toggled: impl Fn() + 'static) {
+        let toggled = Rc::new(toggled);
+        let syncing = Rc::clone(&self.filmstrip_syncing);
+        let by_toggle = Rc::clone(&toggled);
+        self.filmstrip.connect_toggled(move |_| {
+            if !syncing.get() {
+                by_toggle();
+            }
+        });
+        self.media.connect_filmstrip(move || toggled());
+    }
+
+    /// The filmstrip's toggle, for tests.
+    #[cfg(test)]
+    pub(super) fn filmstrip_toggle(&self) -> gtk::ToggleButton {
+        self.filmstrip.clone()
     }
 
     /// Calls `step` with -1 for ‹ and 1 for ›.

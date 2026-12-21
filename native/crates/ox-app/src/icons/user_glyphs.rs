@@ -211,7 +211,9 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::FullScreenMaximize
         | Icon::FullScreenMinimize
         | Icon::Pin12
-        | Icon::Pin12Filled => WindowsSource::None(
+        | Icon::Pin12Filled
+        | Icon::Filmstrip
+        | Icon::Play12Filled => WindowsSource::None(
             "Quick preview's own controls, which Windows 11 File Explorer has not; the app's files",
         ),
         Icon::CaretDown12Filled | Icon::CaretUp12Filled => {

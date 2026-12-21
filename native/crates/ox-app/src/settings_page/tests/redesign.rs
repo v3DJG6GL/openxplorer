@@ -396,6 +396,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // The panes' own controls over their preview, off in Pure Windows
         // mode (#43).
         "Show controls on previews in the panes",
+        // Quick preview's filmstrip and its files with a preview, off in
+        // Pure Windows mode (#42).
+        "Show a filmstrip in Quick preview",
+        "Show only files with a preview in Quick preview",
     ];
     for title in added_since {
         settings.row(title);

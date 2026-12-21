@@ -158,8 +158,8 @@ fn a_videos_bar_plays_skips_sets_the_volume_and_shows_it_at_its_own_size() {
     assert!(copied.starts_with("0:") && copied.len() == 4, "as m:ss: {copied}");
 }
 
-/// The bar drops ±10 s and the counter's words below 720 px and the times
-/// below 480 (§3.2); the card's width sets it.
+/// The bar drops ±10 s and the counter's words below 720 px, and the times
+/// and the filmstrip's toggle below 480 (§3.2); the card's width sets it.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -211,13 +211,14 @@ fn the_bar_drops_controls_as_it_narrows() {
             800 => assert_eq!(rows, [copy]),
             600 => assert_eq!(rows, [back, forward, copy]),
             _ => {
-                assert_eq!(rows.len(), 4, "the times folded in first: {rows:?}");
+                // The filmstrip's toggle moves in too (#42).
+                assert_eq!(rows.len(), 5, "the times folded in first: {rows:?}");
                 assert!(
                     rows[0].starts_with("0:") && rows[0].ends_with(" / 0:30"),
                     "{:?}",
                     rows[0]
                 );
-                assert_eq!(rows[1..], [back, forward, copy]);
+                assert_eq!(rows[1..], [back, forward, "Hide filmstrip", copy]);
             }
         }
     }

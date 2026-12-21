@@ -45,11 +45,14 @@
 //!   the first tab, as Windows has it.
 //!
 //! The card ("Peek sheet"): a header with the item's icon, name and type,
-//! Open, Open with, Details, Fill window and Close; the body, with the
-//! Details strip at its right; a slot for a strip of the items before and
-//! after (#42); and the controls of the kind of file shown with ‹ "n of
-//! m" › ([`PreviewControls`]). In Fill window the header and the controls
-//! float over the preview and fade when not wanted ([`fill`]).
+//! Open, Open with, "Show only files with a preview" (with several files),
+//! Details, Fill window and Close; the body, with the Details strip at its
+//! right; the controls of the kind of file shown with ▭ ‹ "n of m" ›
+//! ([`PreviewControls`]); and the filmstrip of the items ← and → go
+//! through ([`filmstrip`], #42). Ctrl+B shows or hides the filmstrip,
+//! Ctrl+Home and Ctrl+End go to the first and the last item. In Fill
+//! window the header, the controls and the filmstrip float over the
+//! preview and fade when not wanted ([`fill`]).
 //!
 //! What it shows is [`kind::kind_of`]'s choice, made from the name and
 //! type alone, and nothing is read on the main thread. The Preview pane's
@@ -69,12 +72,13 @@
 mod archive;
 mod code;
 mod fill;
+mod filmstrip;
 mod font;
 mod kind;
 mod layer;
 mod table;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -91,7 +95,7 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use crate::picture_guard::{self, Limits};
 
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
-use super::folder_pane::PanePage;
+use super::folder_pane::{FolderView, PanePage};
 use super::menu_popover::{MenuEntry, NamedKey};
 use super::preview_controls::{clock_text, PageMove, PreviewControls, Tools};
 use super::preview_zoom::{self, Zoom, ZoomPaintable};
@@ -177,7 +181,7 @@ pub(super) enum Shows {
 }
 
 /// What is told that the item shown changed: the controls' "n of m", and
-/// the strip of the items before and after (#42).
+/// the filmstrip (#42).
 type CurrentChanged = Rc<dyn Fn(&BrowserWindow)>;
 
 /// The quick preview of a window: its layer, card and what it shows.
@@ -190,6 +194,10 @@ pub(super) struct QuickPreview {
     place_label: gtk::Label,
     open: gtk::Button,
     open_with: gtk::MenuButton,
+    /// "Show only files with a preview" (#42), and whether it is being set
+    /// to the setting, not by the user.
+    only_previewable: gtk::ToggleButton,
+    syncing_only: Cell<bool>,
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
@@ -206,13 +214,14 @@ pub(super) struct QuickPreview {
     /// The Details strip at the body's right, and its rows.
     strip: gtk::Revealer,
     strip_pane: DetailsPane,
-    /// Where the strip of the items before and after goes (#42): empty and
-    /// hidden until then.
-    neighbours: gtk::Box,
     /// The body and the Details strip, over which the controls float in
     /// Fill window.
     stage: gtk::Overlay,
     controls: PreviewControls,
+    /// The items ← and → go through, under the controls (#42).
+    filmstrip: filmstrip::Filmstrip,
+    /// The card's height and the layer's, as last laid out.
+    heights: Cell<(i32, i32)>,
     /// Fill window's floating bars and their pins.
     chrome: fill::Chrome,
     state: RefCell<State>,
@@ -273,11 +282,14 @@ struct State {
     started_paused: bool,
     /// The card's handlers of the player's signals, let go with it.
     player_handlers: Vec<glib::SignalHandlerId>,
-    /// The selected items ← and → go through, by address, when it was
-    /// opened on one of several selected items; else the whole list.
-    steps: Option<Vec<String>>,
-    /// Where in [`Self::steps`] the item shown is.
+    /// It was opened on one of several selected items, which ← and → go
+    /// through ([`filmstrip::Scope`]); else the whole list.
+    in_selection: bool,
+    /// Where among the items ← and → go through the item shown is, or
+    /// was, as last found.
     step_index: usize,
+    /// The item shown was found among them since it showed.
+    placed: bool,
     /// What opened it, which has the keyboard again once it closes,
     /// unless the user stepped to another item.
     invoker: Option<glib::WeakRef<gtk::Widget>>,
@@ -416,6 +428,7 @@ struct Header {
     place: gtk::Label,
     open: gtk::Button,
     open_with: gtk::MenuButton,
+    only_previewable: gtk::ToggleButton,
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
@@ -472,6 +485,14 @@ impl Header {
             .margin_top(16)
             .margin_bottom(16)
             .build();
+        // With several files, the filter of those with a preview (#42).
+        let only_previewable = header_button(
+            gtk::ToggleButton::new(),
+            Icon::Filter,
+            &gettext("Show only files with a preview"),
+            &gettext("Show only files with a preview"),
+        );
+        only_previewable.set_visible(false);
         let details = header_button(
             gtk::ToggleButton::new(),
             Icon::Info,
@@ -496,6 +517,7 @@ impl Header {
         header.append(&open);
         header.append(&open_with);
         header.append(&separator);
+        header.append(&only_previewable);
         header.append(&details);
         header.append(&fill);
         header.append(&close);
@@ -507,6 +529,7 @@ impl Header {
             place,
             open,
             open_with,
+            only_previewable,
             details,
             fill,
             close,
@@ -555,6 +578,7 @@ impl QuickPreview {
             place: place_label,
             open,
             open_with,
+            only_previewable,
             details,
             fill,
             close,
@@ -609,17 +633,13 @@ impl QuickPreview {
         stage.set_overflow(gtk::Overflow::Hidden);
         card.append(&stage);
 
-        let neighbours = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .visible(false)
-            .css_classes(["quick-preview-neighbours"])
-            .build();
-        card.append(&neighbours);
-
         let controls = PreviewControls::new();
         controls.follow_zoom(&zoom);
         controls.follow_zoom(pane.zoom());
         card.append(controls.widget());
+        // Under the controls, last in the Tab order (§7).
+        let filmstrip = filmstrip::Filmstrip::new();
+        card.append(filmstrip.widget());
         let layer = QuickPreviewLayer::install_over(overlay, &card);
         Self {
             layer,
@@ -629,6 +649,8 @@ impl QuickPreview {
             place_label,
             open,
             open_with,
+            only_previewable,
+            syncing_only: Cell::new(false),
             details,
             fill,
             close,
@@ -640,9 +662,10 @@ impl QuickPreview {
             zoom,
             strip,
             strip_pane,
-            neighbours,
             stage,
             controls,
+            filmstrip,
+            heights: Cell::new((0, 0)),
             chrome: fill::Chrome::new(),
             state: RefCell::default(),
             current_changed: RefCell::default(),
@@ -713,10 +736,22 @@ impl QuickPreview {
             .map_or((0, 0), |parent| (parent.width(), parent.height()));
         let (width, height) = layer::card_size(room.0, room.1, self.layer.fills());
         let strip = if self.details.is_active() { STRIP_WIDTH } else { 0 };
+        let filmstrip = if self.filmstrip.widget().is_visible() && !self.layer.fills() {
+            filmstrip::HEIGHT
+        } else {
+            0
+        };
         (
             (width - strip - 2 * MARGIN).max(1),
-            (height - HEADER_HEIGHT - CONTROLS_HEIGHT - 2 * MARGIN).max(1),
+            (height - HEADER_HEIGHT - CONTROLS_HEIGHT - filmstrip - 2 * MARGIN).max(1),
         )
+    }
+
+    /// Shows "Show only files with a preview" pressed while it is on.
+    fn show_only_previewable(&self, only: bool) {
+        self.syncing_only.set(true);
+        self.only_previewable.set_active(only);
+        self.syncing_only.set(false);
     }
 
     /// Whether the window is dark: its text is light.
@@ -813,6 +848,7 @@ impl BrowserWindow {
         };
         let preview = QuickPreview::new(&overlay);
         self.connect_quick_preview(&preview);
+        self.connect_quick_filmstrip(&preview);
         self.imp()
             .quick_preview
             .set(preview)
@@ -942,7 +978,7 @@ impl BrowserWindow {
             None,
             move |stage, child| window.place_quick_chrome(stage, child)
         ));
-        for pin in [&preview.chrome.controls_pin, &preview.chrome.title_pin] {
+        for pin in preview.chrome.pins() {
             pin.connect_toggled(glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -956,6 +992,7 @@ impl BrowserWindow {
         for bar in [
             preview.controls.widget().upcast_ref::<gtk::Widget>(),
             preview.header.upcast_ref(),
+            preview.filmstrip.widget().upcast_ref(),
         ] {
             let focus = gtk::EventControllerFocus::new();
             focus.connect_enter(glib::clone!(
@@ -973,20 +1010,64 @@ impl BrowserWindow {
         let window = self.downgrade();
         preview
             .layer
-            .connect_card_sized(move |card_width, card_height, layer_width, _| {
+            .connect_card_sized(move |card_width, card_height, layer_width, layer_height| {
                 if let Some(window) = window.upgrade() {
-                    window.follow_quick_card_size(card_width, card_height, layer_width);
+                    window.follow_quick_card_size(card_width, card_height, layer_width, layer_height);
                 }
             });
+    }
+
+    /// Connects the filmstrip: a tile chosen shows its file, the bar's
+    /// toggle shows or hides it, and the title bar's filter goes through
+    /// only the files with a preview (#42).
+    fn connect_quick_filmstrip(&self, preview: &QuickPreview) {
+        preview.filmstrip.connect_chosen(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |position, choice| window.show_quick_tile(position, choice)
+        ));
+        preview.controls.connect_filmstrip(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || window.toggle_quick_filmstrip()
+        ));
+        preview.only_previewable.connect_toggled(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |toggle| {
+                let syncing = window
+                    .quick_preview()
+                    .is_some_and(|preview| preview.syncing_only.get());
+                if !syncing {
+                    window.toggle_quick_only_previewable(toggle.is_active());
+                }
+            }
+        ));
+        // Tab into the filmstrip lands on the current tile.
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_enter(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                if let Some(preview) = window.quick_preview() {
+                    preview.filmstrip.focus_current();
+                }
+            }
+        ));
+        preview.filmstrip.list().add_controller(focus);
     }
 
     /// Drops the controls a narrow bar has no room for, and a short
     /// card's header line (§4): the bar is the card's width, or floating
     /// in Fill window as wide as the window allows, at most 720 px.
-    fn follow_quick_card_size(&self, card_width: i32, card_height: i32, layer_width: i32) {
+    fn follow_quick_card_size(&self, card_width: i32, card_height: i32, layer_width: i32, layer_height: i32) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
+        // A short card has no room for the filmstrip (§4).
+        if preview.heights.replace((card_height, layer_height)) != (card_height, layer_height) {
+            self.show_quick_filmstrip();
+        }
         let width = if preview.layer.fills() {
             (layer_width - 24).min(FLOATING_MOST)
         } else {
@@ -1332,6 +1413,10 @@ impl BrowserWindow {
             self.step_quick_preview(if left { -1 } else { 1 });
             return glib::Propagation::Stop;
         }
+        // Ctrl+B, Ctrl+Home and Ctrl+End (#42).
+        if only(gdk::ModifierType::CONTROL_MASK) && self.quick_filmstrip_key(key) {
+            return glib::Propagation::Stop;
+        }
         if modifiers.intersects(held) {
             return glib::Propagation::Stop;
         }
@@ -1582,7 +1667,15 @@ impl BrowserWindow {
         let in_bar = self
             .quick_preview()
             .is_some_and(|preview| focus.is_ancestor(preview.controls.widget()));
-        (button && (activates || (roves && in_bar))) || (is_a(gtk::Range::static_type()) && moves)
+        // The filmstrip's tiles take the arrows, Home, End and the pages
+        // to move between them, Space to show one and Enter to open it
+        // (§7, §9).
+        let in_strip = self
+            .quick_preview()
+            .is_some_and(|preview| preview.filmstrip.has_keyboard(self));
+        (in_strip && (activates || moves))
+            || (button && (activates || (roves && in_bar)))
+            || (is_a(gtk::Range::static_type()) && moves)
     }
 
     /// The list position of the item the quick preview shows: where it was
@@ -1896,16 +1989,35 @@ impl BrowserWindow {
         {
             let mut state = preview.state.borrow_mut();
             state.place = Some((active, self.current_uri()));
-            state.step_index = steps
-                .as_ref()
-                .and_then(|steps| steps.iter().position(|step| *step == uri))
-                .unwrap_or_default();
-            state.steps = steps;
+            state.step_index = 0;
+            state.placed = false;
+            state.in_selection = steps.is_some();
             state.invoker = invoker.map(ObjectExt::downgrade);
             state.stepped = false;
             state.wrap = None;
         }
         self.reset_typeahead();
+        // The items ← and →, ‹ and › and the filmstrip go through.
+        let pane = self.folder_pane();
+        let preferences = self.context().settings_data().preferences;
+        preview.filmstrip.follow(
+            Some(model.selection()),
+            filmstrip::Scope {
+                steps: steps.map(|steps| steps.into_iter().collect()),
+                only_previewable: preferences.quick_preview_only_previewable,
+                shown: Some(uri.clone()),
+            },
+            filmstrip::Thumbnails {
+                previews: pane.owners().previews(),
+                view_icon: match pane.view() {
+                    FolderView::Icons(size) => Some(size.pixels()),
+                    _ => None,
+                },
+            },
+            model.grouping().map(|_| model.group_titles()),
+        );
+        preview.filmstrip.describe(&self.quick_filmstrip_description());
+        preview.show_only_previewable(preferences.quick_preview_only_previewable);
         // The card plays recordings itself: the pane's auto-play waits.
         self.details_pane().hold_auto_play_for_viewer(true);
         preview.layer.set_shown(true);
@@ -1978,7 +2090,7 @@ impl BrowserWindow {
             state.place = None;
             state.position = None;
             state.forget_picture();
-            state.steps = None;
+            state.in_selection = false;
             state.member_copy = None;
             (state.invoker.take(), std::mem::take(&mut state.stepped))
         };
@@ -1991,6 +2103,13 @@ impl BrowserWindow {
             preview.room.remove(&child);
         }
         preview.controls.show_tools(Tools::None, None);
+        preview.filmstrip.follow(
+            None,
+            filmstrip::Scope::default(),
+            filmstrip::Thumbnails::default(),
+            None,
+        );
+        self.show_quick_filmstrip();
         let invoker = invoker
             .and_then(|invoker| invoker.upgrade())
             .filter(|invoker| !stepped && invoker.is_mapped());
@@ -2025,56 +2144,47 @@ impl BrowserWindow {
     }
 
     /// Where the item shown is among the items ← and → go through, from 0,
-    /// and how many there are: the selected items it was opened on, or
-    /// the whole list. An item deleted or renamed since it showed is
-    /// where it was last, so a step goes to its neighbours; `None` for an
-    /// item never in the list.
+    /// and how many there are: the filmstrip's items ([`filmstrip::Scope`]),
+    /// the whole list or the selected items it was opened on. An item
+    /// deleted or renamed since it showed is where it was last, so a step
+    /// goes to its neighbours; `None` for an item never among them.
     pub(super) fn quick_preview_place(&self) -> Option<(usize, usize)> {
         let preview = self.quick_preview()?;
-        if preview.state.borrow().steps.is_some() {
-            return self.quick_selection_place();
-        }
-        let count = usize::try_from(self.folder_pane().model().n_items()).ok()?;
-        // Counted where it was, as a selected item deleted is.
-        if let Some(was) = self.quick_preview_gone_from() {
-            return Some((usize::try_from(was).ok()?, count + 1));
-        }
-        // Found again by its address: files added or removed before it
-        // since it showed have moved it.
-        let position = self.quick_preview_position()?;
-        preview.state.borrow_mut().position = Some(position);
-        Some((usize::try_from(position).ok()?, count))
-    }
-
-    /// Where the item shown was in the whole list, when it is there no
-    /// longer: deleted or renamed since it showed. The items from there
-    /// on were after it.
-    fn quick_preview_gone_from(&self) -> Option<u32> {
-        let preview = self.quick_preview()?;
-        let was = {
-            let state = preview.state.borrow();
-            state.position.filter(|_| state.steps.is_none())?
-        };
-        let count = self.folder_pane().model().n_items();
-        self.quick_preview_position().is_none().then_some(was.min(count))
-    }
-
-    /// [`Self::quick_preview_place`] among the selected items it was
-    /// opened on: those deleted since are left out, all but the one shown,
-    /// so a step never stops at one, and "n of m" counts those left.
-    fn quick_selection_place(&self) -> Option<(usize, usize)> {
-        let preview = self.quick_preview()?;
-        let model = self.folder_pane().model();
+        let items = preview.filmstrip.model();
+        let count = usize::try_from(items.n_items()).ok()?;
         let mut state = preview.state.borrow_mut();
-        let state = &mut *state;
-        let shown = state.item.as_ref().map(|item| item.entry().uri.clone());
-        let steps = state.steps.as_mut()?;
-        steps.retain(|uri| shown.as_ref() == Some(uri) || model.position_of_uri(uri).is_some());
-        let index = shown
-            .and_then(|shown| steps.iter().position(|uri| *uri == shown))
-            .unwrap_or_else(|| state.step_index.min(steps.len().saturating_sub(1)));
-        state.step_index = index;
-        Some((index, steps.len()))
+        let shown = state.item.as_ref()?.entry().uri.clone();
+        let is_shown = |index: usize| {
+            u32::try_from(index)
+                .ok()
+                .and_then(|index| items.item(index))
+                .and_downcast::<FileItem>()
+                .is_some_and(|item| item.entry().uri == shown)
+        };
+        // Where it was last, else found again: files added or removed
+        // before it since it showed have moved it.
+        let found = if is_shown(state.step_index) {
+            Some(state.step_index)
+        } else {
+            (0..count).find(|&index| is_shown(index))
+        };
+        if let Some(index) = found {
+            state.step_index = index;
+            state.placed = true;
+            return Some((index, count));
+        }
+        // Counted where it was, as a selected item deleted is.
+        state.placed.then(|| (state.step_index.min(count), count + 1))
+    }
+
+    /// Where the item shown was among the items ← and → go through, when
+    /// it is there no longer: deleted or renamed since it showed. The
+    /// items from there on were after it.
+    fn quick_preview_gone_from(&self) -> Option<usize> {
+        let preview = self.quick_preview()?;
+        let (index, count) = self.quick_preview_place()?;
+        let items = preview.filmstrip.model().n_items();
+        (usize::try_from(items).ok()? < count).then_some(index)
     }
 
     /// Says where the item shown is, "n of m", in the controls and the
@@ -2115,6 +2225,37 @@ impl BrowserWindow {
         preview
             .layer
             .update_property(&[gtk::accessible::Property::Description(&description)]);
+        // The filmstrip marks the item shown and brings it to the middle;
+        // the filter shows with several files (#42).
+        let current = place
+            .filter(|(_, count)| usize::try_from(preview.filmstrip.model().n_items()).ok() == Some(*count))
+            .and_then(|(index, _)| u32::try_from(index).ok());
+        preview
+            .filmstrip
+            .show_current(current, preview.state.borrow().stepped);
+        preview
+            .only_previewable
+            .set_visible(preview.filmstrip.unfiltered_count() > 1);
+        self.show_quick_filmstrip();
+    }
+
+    /// Where the filmstrip's items are, for screen readers: "Items in
+    /// {folder}", "Selected items" or "Search results".
+    fn quick_filmstrip_description(&self) -> String {
+        let Some(preview) = self.quick_preview() else {
+            return String::new();
+        };
+        if preview.state.borrow().in_selection {
+            return gettext("Selected items");
+        }
+        if self.is_searching() {
+            return gettext("Search results");
+        }
+        let folder = self
+            .current_uri()
+            .map(|uri| self.imp().locations.borrow().title_for(&uri))
+            .unwrap_or_default();
+        ox_core::i18n::format_message("Items in {folder}", &[("folder", folder.as_str())])
     }
 
     /// Has "n of m" follow the files added to and removed from the list
@@ -2177,27 +2318,25 @@ impl BrowserWindow {
     /// ([`Self::quick_preview_place`]), with its list position.
     fn quick_preview_item_at(&self, index: usize) -> Option<(u32, FileItem)> {
         let preview = self.quick_preview()?;
-        let model = self.folder_pane().model();
-        let steps = preview.state.borrow().steps.clone();
-        let position = if let Some(steps) = steps {
-            model.position_of_uri(steps.get(index)?)?
-        } else {
-            let index = u32::try_from(index).ok()?;
-            // Past the item shown, gone from the list, the list is one
-            // shorter.
-            match self.quick_preview_gone_from() {
-                Some(was) if index > was => index - 1,
-                _ => index,
-            }
+        // Past the item shown, gone from them, they are one fewer.
+        let index = match self.quick_preview_gone_from() {
+            Some(was) if index > was => index - 1,
+            _ => index,
         };
-        Some((position, model.item(position)?))
+        let item = preview
+            .filmstrip
+            .model()
+            .item(u32::try_from(index).ok()?)
+            .and_downcast::<FileItem>()?;
+        let position = self.folder_pane().model().position_of_uri(&item.entry().uri)?;
+        Some((position, item))
     }
 
     /// Shows the item at `index` among those ← and → go through: in the
     /// whole list, selecting it there as the list's own arrows do; among
     /// several selected items, keeping the selection as it is. The one
-    /// place each step goes through, ← and →, ‹ and ›, and the strip of
-    /// the items before and after (#42).
+    /// place each step goes through, ← and →, ‹ and ›, and the filmstrip
+    /// (#42).
     pub(super) fn show_quick_preview_at(&self, index: usize) {
         let Some(preview) = self.quick_preview() else {
             return;
@@ -2210,12 +2349,13 @@ impl BrowserWindow {
             let mut state = preview.state.borrow_mut();
             state.stepped = true;
             state.step_index = index;
-            state.steps.is_some()
+            state.in_selection
         };
         // A step from ‹ or › keeps the keyboard there, so a second Enter
         // steps again rather than opening the file.
         let bar = preview.controls.widget();
         let on_bar = GtkWindowExt::focus(self).filter(|focus| focus.is_ancestor(bar));
+        let in_strip = preview.filmstrip.has_keyboard(self);
         if in_selection {
             self.folder_pane().scroll_into_view(position);
         } else {
@@ -2230,6 +2370,8 @@ impl BrowserWindow {
                     self.keep_keyboard_on_quick_controls();
                 }
             }
+            // A step from the filmstrip keeps the keyboard on its tiles.
+            None if in_strip => {}
             None => {
                 if !preview.body.grab_focus() {
                     if let Some(card) = preview.layer.card() {
@@ -2238,18 +2380,21 @@ impl BrowserWindow {
                 }
             }
         }
-        // Said to screen readers: "photo.jpg, JPEG image, 3 of 12".
+        // Said to screen readers: "photo.jpg, JPEG image, 3 of 12"; not
+        // from the filmstrip, whose list already reads the tile (§7).
         let place = self.quick_preview_place();
         let entry = item.entry();
         let mut words = format!("{}, {}", entry.name, entry.type_label);
         if let Some((index, count)) = place {
             words = format!("{words}, {}", place_words(index, count));
         }
-        crate::announcement::announce(
-            &preview.layer,
-            &words,
-            gtk::AccessibleAnnouncementPriority::Medium,
-        );
+        if !preview.filmstrip.has_keyboard(self) {
+            crate::announcement::announce(
+                &preview.layer,
+                &words,
+                gtk::AccessibleAnnouncementPriority::Medium,
+            );
+        }
         preview.state.borrow_mut().announced = words;
     }
 
@@ -2297,7 +2442,7 @@ impl BrowserWindow {
     /// quick preview; a file of Home's Recent or Favorites, in no list,
     /// as its row opens it. An item removed since it was shown is not
     /// opened, nor whatever took its place.
-    fn open_quick_previewed(&self) {
+    pub(super) fn open_quick_previewed(&self) {
         let position = self.quick_preview_position();
         let home_file = self
             .quick_preview()
@@ -2337,6 +2482,10 @@ impl BrowserWindow {
         let Some(preview) = self.quick_preview() else {
             return;
         };
+        // Only files with a preview keep the item shown among the items.
+        preview
+            .filmstrip
+            .set_shown(&item.entry().uri, item_has_preview(item.entry()));
         let item = &read_through_trash(item);
         self.let_go_of_quick_player();
         preview.stop();
@@ -2368,6 +2517,13 @@ impl BrowserWindow {
         let generation = {
             let mut state = preview.state.borrow_mut();
             state.position = position;
+            if state
+                .item
+                .as_ref()
+                .is_none_or(|shown| shown.entry().uri != entry.uri)
+            {
+                state.placed = false;
+            }
             state.item = Some(item.clone());
             state.kind = Some(kind.clone());
             state.subtitle.clone_from(&subtitle);
@@ -2383,7 +2539,7 @@ impl BrowserWindow {
         };
         // The dialog is named by the file, and described by its type, size
         // and place among the files ← and → go through.
-        // "n of m" follows through `current_changed`, as #42's strip does.
+        // "n of m" and the filmstrip follow through `current_changed`.
         preview
             .layer
             .update_property(&[gtk::accessible::Property::Label(&entry.name)]);
@@ -3450,11 +3606,17 @@ impl BrowserWindow {
         self.quick_preview().map(|preview| read(&preview.controls))
     }
 
-    /// The empty slot of the strip of the items before and after (#42),
-    /// for tests.
+    /// What the filmstrip's list is described as, for tests.
     #[cfg(test)]
-    pub(super) fn quick_preview_neighbours(&self) -> Option<gtk::Box> {
-        self.quick_preview().map(|preview| preview.neighbours.clone())
+    pub(super) fn quick_filmstrip_described(&self) -> String {
+        self.quick_filmstrip_description()
+    }
+
+    /// The title bar's "Show only files with a preview", for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_only_previewable(&self) -> Option<gtk::ToggleButton> {
+        self.quick_preview()
+            .map(|preview| preview.only_previewable.clone())
     }
 
     /// The player the quick preview shows, and whether it is the pane's,

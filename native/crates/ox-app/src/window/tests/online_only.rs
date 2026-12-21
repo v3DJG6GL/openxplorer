@@ -197,6 +197,40 @@ fn quick_preview_reads_a_file_kept_online_only_only_when_asked() {
     assert!(watch.opened(), "the download read the file");
 }
 
+/// Quick preview's filmstrip reads no file kept online only for its
+/// tile: the picture shows its icon and is described "Available when
+/// online" (#42).
+///
+/// parity: DEV-016, PROP-012
+#[gtk::test]
+fn quick_previews_filmstrip_reads_no_file_kept_online_only() {
+    let Some((fixture, _mount)) = cloud_fixture() else {
+        return;
+    };
+    let watch = watch_online_only(&fixture);
+    let test = TestWindow::open(&fixture.uri());
+    // Tall enough for the filmstrip.
+    test.window.set_default_size(1280, 960);
+    wait_for_frames(&test.window, 3);
+    assert!(test.window.open_quick_preview(test.position_of("Agenda.txt")));
+    wait_until("the three tiles", || {
+        test.window
+            .quick_filmstrip()
+            .is_some_and(|strip| strip.shown && strip.tiles.len() == 3)
+    });
+    // Longer than a tile waits before it asks for its thumbnail.
+    wait_for(Duration::from_millis(800));
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    let (_, harbor) = strip
+        .tiles
+        .iter()
+        .find(|(_, tile)| tile.label.as_deref() == Some("Harbor.png"))
+        .expect("the picture's tile");
+    assert!(!harbor.thumbnail, "its icon, not its picture");
+    assert_eq!(harbor.description.as_deref(), Some("Available when online"));
+    assert!(!watch.opened(), "the filmstrip read a file kept online only");
+}
+
 /// A PDF that GIO could type only by reading it.
 const PDF: &[u8] = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\ntrailer << >>\n%%EOF\n";
 

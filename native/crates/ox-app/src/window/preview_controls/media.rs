@@ -50,7 +50,8 @@ fn time_left(now: i64, length: i64) -> i64 {
     (length / 1_000_000 - now.max(0) / 1_000_000).max(0) * 1_000_000
 }
 
-/// A recording's "…" and its rows: the times, ±10 s and Copy timestamp.
+/// A recording's "…" and its rows: the times, ±10 s, the filmstrip's
+/// toggle and Copy timestamp.
 fn more_menu() -> (gtk::MenuButton, MoreRows) {
     let more = more_button();
     let (list, popover) = small_menu();
@@ -62,6 +63,7 @@ fn more_menu() -> (gtk::MenuButton, MoreRows) {
         times,
         back: small_menu_row(&gettext("Back 10 seconds")),
         forward: small_menu_row(&gettext("Forward 10 seconds")),
+        filmstrip: small_menu_row(&gettext("Show filmstrip")),
         copy: small_menu_row(&gettext("Copy timestamp")),
         list,
     };
@@ -69,6 +71,7 @@ fn more_menu() -> (gtk::MenuButton, MoreRows) {
         (&more_rows.times, TIMES_ROW),
         (&more_rows.back, BACK_ROW),
         (&more_rows.forward, FORWARD_ROW),
+        (&more_rows.filmstrip, FILMSTRIP_ROW),
         (&more_rows.copy, ""),
     ] {
         row.set_widget_name(name);
@@ -81,14 +84,17 @@ fn more_menu() -> (gtk::MenuButton, MoreRows) {
 const TIMES_ROW: &str = "times";
 const BACK_ROW: &str = "back";
 const FORWARD_ROW: &str = "forward";
+const FILMSTRIP_ROW: &str = "filmstrip";
 
 /// Whether "…"'s row `name` shows in a bar of `band`: the times only
-/// below 480 px, unless the bar has them `inline`, ±10 s below 720 px, the
-/// rest always.
-fn in_more(name: &str, band: Band, inline: bool) -> bool {
+/// below 480 px, unless the bar has them `inline`, ±10 s below 720 px,
+/// the filmstrip's toggle below 480 px while `filmstrip` offers it (§3.2's
+/// drop order), the rest always.
+fn in_more(name: &str, band: Band, inline: bool, filmstrip: bool) -> bool {
     match name {
         TIMES_ROW => band == Band::Small && !inline,
         BACK_ROW | FORWARD_ROW => band != Band::Large,
+        FILMSTRIP_ROW => band == Band::Small && filmstrip,
         _ => true,
     }
 }
@@ -140,6 +146,9 @@ pub(super) struct MediaControls {
     actual_size: Cell<bool>,
     /// Told when 1:1 ⇄ Fit is chosen, with whether 1:1 is.
     video_fit_chosen: RefCell<Option<VideoFitChosen>>,
+    /// "…" offers the filmstrip's toggle, and is told when it is chosen.
+    offers_filmstrip: Rc<Cell<bool>>,
+    filmstrip_chosen: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 /// The rows of a recording's "…".
@@ -149,6 +158,7 @@ struct MoreRows {
     times: gtk::ListBoxRow,
     back: gtk::ListBoxRow,
     forward: gtk::ListBoxRow,
+    filmstrip: gtk::ListBoxRow,
     copy: gtk::ListBoxRow,
 }
 
@@ -251,14 +261,30 @@ impl MediaControls {
             shows_remaining: Cell::new(true),
             actual_size: Cell::new(false),
             video_fit_chosen: RefCell::default(),
+            offers_filmstrip: Rc::default(),
+            filmstrip_chosen: RefCell::default(),
         });
-        let (band, inline) = (Rc::clone(&controls.band), Rc::clone(&controls.times_inline));
-        controls
-            .more_rows
-            .list
-            .set_filter_func(move |row| in_more(row.widget_name().as_str(), band.get(), inline.get()));
+        controls.filter_more();
         controls.connect();
         controls
+    }
+
+    /// Shows only the rows of "…" the bar's width and the filmstrip leave
+    /// to it ([`in_more`]).
+    fn filter_more(&self) {
+        let (band, inline, filmstrip) = (
+            Rc::clone(&self.band),
+            Rc::clone(&self.times_inline),
+            Rc::clone(&self.offers_filmstrip),
+        );
+        self.more_rows.list.set_filter_func(move |row| {
+            in_more(
+                row.widget_name().as_str(),
+                band.get(),
+                inline.get(),
+                filmstrip.get(),
+            )
+        });
     }
 
     /// Has each control drive the stream shown.
@@ -352,8 +378,32 @@ impl MediaControls {
                 controls.skip(SKIP);
             } else if row == &rows.copy {
                 controls.copy_timestamp();
+            } else if row == &rows.filmstrip {
+                let chosen = controls.filmstrip_chosen.borrow().clone();
+                if let Some(chosen) = chosen {
+                    chosen();
+                }
             }
         });
+    }
+
+    /// Offers the filmstrip's toggle in "…" while the bar is narrow
+    /// (`offered`), named `label`: "Show filmstrip" or "Hide filmstrip".
+    pub(super) fn offer_filmstrip(&self, offered: bool, label: &str) {
+        if let Some(text) = self.more_rows.filmstrip.child().and_downcast::<gtk::Label>() {
+            if text.text() != label {
+                text.set_text(label);
+            }
+        }
+        if self.offers_filmstrip.replace(offered) != offered {
+            self.more_rows.list.invalidate_filter();
+            self.more_rows.list.invalidate_headers();
+        }
+    }
+
+    /// Calls `chosen` when "…"'s filmstrip row is chosen.
+    pub(super) fn connect_filmstrip(&self, chosen: impl Fn() + 'static) {
+        self.filmstrip_chosen.replace(Some(Rc::new(chosen)));
     }
 
     /// Shows what a bar of `band` has room for: ±10 s from 720 px, else
@@ -646,18 +696,25 @@ impl MediaControls {
     #[cfg(test)]
     pub(super) fn more_rows(&self) -> Vec<String> {
         let rows = &self.more_rows;
-        [&rows.times, &rows.back, &rows.forward, &rows.copy]
-            .into_iter()
-            .filter(|row| {
-                in_more(
-                    row.widget_name().as_str(),
-                    self.band.get(),
-                    self.times_inline.get(),
-                )
-            })
-            .filter_map(|row| row.child().and_downcast::<gtk::Label>())
-            .map(|label| label.text().to_string())
-            .collect()
+        [
+            &rows.times,
+            &rows.back,
+            &rows.forward,
+            &rows.filmstrip,
+            &rows.copy,
+        ]
+        .into_iter()
+        .filter(|row| {
+            in_more(
+                row.widget_name().as_str(),
+                self.band.get(),
+                self.times_inline.get(),
+                self.offers_filmstrip.get(),
+            )
+        })
+        .filter_map(|row| row.child().and_downcast::<gtk::Label>())
+        .map(|label| label.text().to_string())
+        .collect()
     }
 
     /// The volume popup's slider, for tests.

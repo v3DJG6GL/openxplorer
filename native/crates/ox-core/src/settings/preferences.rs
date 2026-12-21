@@ -1029,6 +1029,23 @@ pub struct Preferences {
     /// working either way.
     #[serde(skip_serializing_if = "is_true")]
     pub quick_preview_in_menus: bool,
+    /// Quick preview shows a filmstrip, a row of the items before and
+    /// after the one shown (Settings > Files & folders > "Show a filmstrip
+    /// in Quick preview"); its button in the controls and Ctrl+B turn it
+    /// on and off. On by default, the owner's choice; stored as
+    /// `quickPreviewFilmstrip` only when off, its value in Pure Windows
+    /// mode: Windows has no such viewer.
+    #[serde(skip_serializing_if = "is_true")]
+    pub quick_preview_filmstrip: bool,
+    /// Quick preview's arrows, filmstrip and "n of m" go only through the
+    /// files it can show more of than their icon, leaving out folders,
+    /// archives and files no previewer reads (Settings > Files & folders >
+    /// "Show only files with a preview in Quick preview", and its button
+    /// in the card's title bar). The file it was opened on shows either
+    /// way. Off by default, as in Pure Windows mode; stored as
+    /// `quickPreviewOnlyPreviewable` only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quick_preview_only_previewable: bool,
     /// Text typed in the file list goes to the search box rather than
     /// selecting the item it names (Folder Options' "When typing into
     /// list view").
@@ -1342,6 +1359,8 @@ impl Default for Preferences {
             space_quick_preview: true,
             enlarged_preview_space: EnlargedPreviewSpace::Closes,
             quick_preview_in_menus: true,
+            quick_preview_filmstrip: true,
+            quick_preview_only_previewable: false,
             type_into_search_box: false,
             show_search_filter_bar: false,
             search_contents: false,
@@ -1410,6 +1429,11 @@ impl Preferences {
         replace_if_some(&mut self.space_quick_preview, update.space_quick_preview);
         replace_if_some(&mut self.enlarged_preview_space, update.enlarged_preview_space);
         replace_if_some(&mut self.quick_preview_in_menus, update.quick_preview_in_menus);
+        replace_if_some(&mut self.quick_preview_filmstrip, update.quick_preview_filmstrip);
+        replace_if_some(
+            &mut self.quick_preview_only_previewable,
+            update.quick_preview_only_previewable,
+        );
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
         replace_if_some(
@@ -2236,6 +2260,10 @@ pub struct PreferencesUpdate {
     pub enlarged_preview_space: Option<EnlargedPreviewSpace>,
     /// See [`Preferences::quick_preview_in_menus`].
     pub quick_preview_in_menus: Option<bool>,
+    /// See [`Preferences::quick_preview_filmstrip`].
+    pub quick_preview_filmstrip: Option<bool>,
+    /// See [`Preferences::quick_preview_only_previewable`].
+    pub quick_preview_only_previewable: Option<bool>,
     /// See [`Preferences::type_into_search_box`].
     pub type_into_search_box: Option<bool>,
     /// See [`Preferences::search_contents`].
@@ -2482,6 +2510,8 @@ impl PreferencesUpdate {
             space_quick_preview: flag("spaceQuickPreview"),
             enlarged_preview_space: text("enlargedPreviewSpace").and_then(EnlargedPreviewSpace::from_key),
             quick_preview_in_menus: flag("quickPreviewInMenus"),
+            quick_preview_filmstrip: flag("quickPreviewFilmstrip"),
+            quick_preview_only_previewable: flag("quickPreviewOnlyPreviewable"),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
             search_contents: flag("searchContents"),
@@ -3808,6 +3838,32 @@ mod tests {
         assert!(!read.quick_preview_in_menus, "read back as saved");
 
         preferences.apply(&PreferencesUpdate::from_json(&json!({"quickPreviewInMenus": true})).unwrap());
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// Quick preview's filmstrip starts on and "only files with a preview"
+    /// off, and neither is stored then; changed, each is saved under its
+    /// key and read back, and changed back leaves the file (#42).
+    #[test]
+    fn quick_previews_filmstrip_and_only_previewable_are_stored_only_when_changed() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.quick_preview_filmstrip);
+        assert!(!preferences.quick_preview_only_previewable);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("quickPreviewFilmstrip").is_none(), "{stored}");
+        assert!(stored.get("quickPreviewOnlyPreviewable").is_none(), "{stored}");
+
+        let changed = json!({"quickPreviewFilmstrip": false, "quickPreviewOnlyPreviewable": true});
+        preferences.apply(&PreferencesUpdate::from_json(&changed).unwrap());
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["quickPreviewFilmstrip"], json!(false));
+        assert_eq!(stored["quickPreviewOnlyPreviewable"], json!(true));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert!(!read.quick_preview_filmstrip && read.quick_preview_only_previewable, "read back as saved");
+
+        let back = json!({"quickPreviewFilmstrip": true, "quickPreviewOnlyPreviewable": false});
+        preferences.apply(&PreferencesUpdate::from_json(&back).unwrap());
         assert_eq!(preferences, Preferences::default());
     }
 

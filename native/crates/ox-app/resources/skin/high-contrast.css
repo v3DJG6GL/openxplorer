@@ -94,6 +94,10 @@ window.ox .settings switch { border-color: @ox_text; }
 .landing .capacity.full > trough > progress { background-color: @ox_critical_fill; }
 /* Quick preview's floating title bar and controls are opaque (#43). */
 ox-quick-preview .preview-controls.floating,
-ox-quick-preview .quick-preview-header.floating { background-color: @ox_flyout; border-color: @ox_text; }
+ox-quick-preview .quick-preview-header.floating,
+ox-quick-preview .quick-preview-filmstrip.floating { background-color: @ox_flyout; border-color: @ox_text; }
+/* The filmstrip has no fades, and every tile shows in full (#42). */
+ox-quick-preview .quick-preview-filmstrip-fade { background-image: none; }
+ox-quick-preview .quick-preview-tile { opacity: 1; }
 /* The panes' pill is opaque (#43). */
 .details .preview-corner.preview-pill { background-color: @ox_flyout; border-color: @ox_text; }
