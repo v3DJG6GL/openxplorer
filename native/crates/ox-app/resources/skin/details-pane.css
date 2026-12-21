@@ -96,6 +96,10 @@
 window.text-preview-paper .details textview.preview-text,
 window.text-preview-paper .details textview.preview-text text { background-color: @ox_text_paper_bg; color: @ox_text_paper_fg; }
 window.text-preview-paper .details textview.preview-text text selection { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
+/* The text selected on the pages (VIEW-079), drawn over them in the
+   grid's color (details_pane/document_text.rs), through which the page
+   reads. */
+.details .preview-pages { color: alpha(@ox_text_selection_bg, 0.4); }
 .details .preview-page { background-color: @ox_document_page; border: 1px solid @ox_border; }
 /* The page before stays while the next one is read, so moving between
    files never blanks the pane; dimmed once the read takes longer than a

@@ -193,6 +193,9 @@ pub(crate) enum WindowAction {
     /// Switches the details pane option or field named by the string
     /// target (the pane's menu).
     DetailsPaneOption,
+    /// Copies the text selected on a document's pages, or selects it all,
+    /// as the string target says (the pages' menu, VIEW-079).
+    PreviewText,
     /// Shows or hides the details column whose key is the string target
     /// (the column titles' menu, VIEW-033).
     DetailsColumn,
@@ -733,6 +736,7 @@ impl WindowAction {
             WindowAction::PreviewPane => "preview-pane",
             WindowAction::FileNameExtensions => "file-name-extensions",
             WindowAction::DetailsPaneOption => "details-pane-option",
+            WindowAction::PreviewText => "preview-text",
             WindowAction::DetailsColumn => "details-column",
             WindowAction::FitColumn => "fit-column",
             WindowAction::FitAllColumns => "fit-all-columns",

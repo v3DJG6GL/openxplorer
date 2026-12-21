@@ -60,10 +60,10 @@ use ox_core::thumbnail_cache::{self, Version};
 
 pub(crate) use network_fs::is_on_network_filesystem;
 pub(crate) use slots::Slots;
-pub(crate) use thumbnailers::documents;
 #[cfg(feature = "fuzzing")]
 pub(crate) use thumbnailers::fuzz_thumbnailer;
 pub(crate) use thumbnailers::{decoder_sandbox, pdf_pages};
+pub(crate) use thumbnailers::{documents, page_text};
 
 use crate::picture_guard::{self, Limits};
 use memory::Memory;

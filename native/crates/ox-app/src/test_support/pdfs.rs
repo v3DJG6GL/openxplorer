@@ -29,6 +29,69 @@ pub(crate) fn write_pages_of(path: &Path, sizes: &[(u32, u32)]) {
     fs::write(path, pdf(&colors, sizes, None)).expect("the PDF");
 }
 
+/// A line of text on a page of [`write_text`]: how far its start is from
+/// the page's left and bottom edges, in points, and its words.
+pub(crate) type TextLine = (u32, u32, &'static str);
+
+/// Writes a PDF at `path` whose pages are `turned` by so many degrees and
+/// have the lines of `pages` in 12 point Helvetica, a page of [`PAGE`]
+/// each; a page without lines is blank, as a scan is to a reader.
+pub(crate) fn write_text(path: &Path, turned: u32, pages: &[Vec<TextLine>]) {
+    let contents: Vec<String> = pages
+        .iter()
+        .map(|lines| {
+            lines.iter().fold(String::new(), |mut drawing, (x, y, text)| {
+                let _ = writeln!(drawing, "BT /F1 12 Tf {x} {y} Td ({text}) Tj ET");
+                drawing
+            })
+        })
+        .collect();
+    write_contents(path, turned, &contents);
+}
+
+/// Writes a PDF at `path` of `pages` pages, each with as many words as
+/// poppler reads on one: 25,000 signs squeezed far apart for their width.
+pub(crate) fn write_crowded(path: &Path, pages: usize) {
+    let signs = "&".repeat(400);
+    let drawing = (0..168).fold(String::new(), |mut drawing, index| {
+        let (x, y) = (10 + index % 3 * 60, 290 - index / 3 * 5);
+        let _ = writeln!(drawing, "BT /F1 4 Tf 1 Tz {x} {y} Td ({signs}) Tj ET");
+        drawing
+    });
+    write_contents(path, 0, &vec![drawing; pages]);
+}
+
+/// Writes a PDF at `path` with a page turned `turned` degrees for each of
+/// `contents`, what it draws.
+fn write_contents(path: &Path, turned: u32, contents: &[String]) {
+    let kids: Vec<String> = (0..contents.len())
+        .map(|index| format!("{} 0 R", 4 + 2 * index))
+        .collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            contents.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    for (index, drawing) in contents.iter().enumerate() {
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Rotate {turned} /Contents {} 0 R \
+             /Resources << /Font << /F1 3 0 R >> >> >>",
+            PAGE.0,
+            PAGE.1,
+            5 + 2 * index
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{drawing}endstream",
+            drawing.len()
+        ));
+    }
+    fs::write(path, serialized(&objects, "")).expect("the PDF");
+}
+
 /// Writes a PDF at `path` locked by a password: `pdftoppm` cannot open it
 /// without one.
 pub(crate) fn write_locked(path: &Path) {

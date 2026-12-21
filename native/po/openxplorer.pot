@@ -1076,7 +1076,7 @@ msgid_plural "{count} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/shortcuts_window.rs
+#: crates/ox-app/src/folder_view/details/select_all.rs crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/document_text.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Select all"
 msgstr ""
 
@@ -6995,7 +6995,7 @@ msgstr ""
 msgid "Collection"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/ops/undo.rs
+#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/details_pane/document_text.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/shortcuts_window.rs crates/ox-core/src/ops/undo.rs
 msgid "Copy"
 msgstr ""
 
@@ -7713,6 +7713,14 @@ msgstr ""
 
 #: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/details_pane/player.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Preview"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text copied"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text selected"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/enlarge.rs

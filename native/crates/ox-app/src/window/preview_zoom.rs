@@ -1005,6 +1005,9 @@ impl Zoom {
             return;
         }
         let target = self.0.target.borrow().clone();
+        // A document's pages take it without the zoom too, as their text is
+        // selected and copied with it (VIEW-079).
+        let focusable = self.is_enabled() || matches!(target, Some(Target::Custom { .. }));
         let widget = match target {
             Some(Target::Picture(picture)) => picture.upgrade().map(Cast::upcast),
             Some(Target::Custom { widget, .. }) => widget.upgrade(),
@@ -1012,7 +1015,7 @@ impl Zoom {
             Some(Target::Text(..)) | None => None,
         };
         if let Some(widget) = widget {
-            widget.set_focusable(self.is_enabled());
+            widget.set_focusable(focusable);
         }
     }
 

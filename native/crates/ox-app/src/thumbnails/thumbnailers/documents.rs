@@ -50,7 +50,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::{
-    extension_of, installed_program, pdf_pages_in, program_folders, read_picture, run_within,
+    extension_of, installed_program, page_text, pdf_pages_in, program_folders, read_picture, run_within,
     sandbox_arguments, writer, Job, Sandbox, Source, Thumbnailer, UserFolders, Workspace, INPUT, INSIDE,
     PDF_PROGRAM,
 };
@@ -177,6 +177,12 @@ pub(crate) fn is_document(content_type: &str, name: &str) -> bool {
 /// name as text, and which `LibreOffice` draws as the document it is.
 pub(crate) fn has_document_extension(name: &str) -> bool {
     DOCUMENT_EXTENSIONS.contains(&lower_extension(name).as_str())
+}
+
+/// Whether the document named `name` is a spreadsheet, whose pages are
+/// tables: their text is read row by row.
+pub(crate) fn is_spreadsheet(name: &str) -> bool {
+    ["xlsx", "xlsm", "xls", "ods", "ots"].contains(&lower_extension(name).as_str())
 }
 
 /// The extension of the file named `name`, in lower case: empty for a
@@ -456,7 +462,9 @@ impl Converter {
         priority: Priority,
         cancellation: &gio::Cancellable,
     ) -> Result<PathBuf, Failure> {
-        let version = Version::of(path).ok_or(Failure::Refused)?;
+        let version = Version::of(path)
+            .filter(|version| version.size <= SIZE_LIMIT)
+            .ok_or(Failure::Refused)?;
         let name = version.cache_name();
         if let Some(pdf) = self.cache.find(&name) {
             return Ok(pdf);
@@ -546,6 +554,18 @@ impl Converter {
         twice(cancellation, || {
             pdf_pages_in(&self.sandbox, pdf, first, last, width, cancellation)
         })
+    }
+
+    /// The text of the pages `first` to `last` of the PDF at `pdf`, one
+    /// this converter made ([`page_text::read_in`]). Blocks.
+    pub(crate) fn text(
+        &self,
+        pdf: &Path,
+        first: u32,
+        last: u32,
+        cancellation: &gio::Cancellable,
+    ) -> Option<Vec<page_text::PageText>> {
+        page_text::read_in(&self.sandbox, pdf, first, last, TIMEOUT, cancellation)
     }
 
     /// Why the document version named `name` could not be converted
@@ -692,7 +712,7 @@ fn ends_as_a_pdf(pdf: &[u8]) -> bool {
 /// A document as it is now: where it really is, its size and when it
 /// was changed, which name its PDF in the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Version {
+pub(crate) struct Version {
     path: PathBuf,
     size: u64,
     modified: (i64, i64),
@@ -700,11 +720,10 @@ struct Version {
 }
 
 impl Version {
-    /// The version of the plain file at `path` within [`SIZE_LIMIT`];
-    /// `None` for anything else.
-    fn of(path: &Path) -> Option<Self> {
+    /// The version of the plain file at `path`; `None` for anything else.
+    pub(crate) fn of(path: &Path) -> Option<Self> {
         let metadata = fs::metadata(path).ok()?;
-        if !metadata.is_file() || metadata.len() > SIZE_LIMIT {
+        if !metadata.is_file() {
             return None;
         }
         Some(Self {
@@ -1319,7 +1338,7 @@ impl Drop for UsedPdfSandbox {
 /// The sandbox `pdftoppm` runs in for the tests, or `None` (with a note)
 /// where it or a working bubblewrap is missing.
 #[cfg(test)]
-fn test_pdf_sandbox() -> Option<Sandbox> {
+pub(super) fn test_pdf_sandbox() -> Option<Sandbox> {
     if !installed_program(PDF_PROGRAM) {
         eprintln!("skipped: pdftoppm is not installed");
         return None;

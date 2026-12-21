@@ -30,7 +30,8 @@
 //! [`worth_reading_again`] has them drawn again, in place, from the page in
 //! view on, then the pages above it, nearest first, once its edge is let go
 //! or its width has rested for [`REDRAW_DELAY`], as a picture is read again
-//! then. A page that cannot be drawn again keeps its picture.
+//! then. A page that cannot be drawn again keeps its picture. Their text
+//! can be selected and copied ([`super::document_text`]).
 //! Without `LibreOffice` the pane says "No preview available." under the
 //! document's icon. With network previews off, a file on a network file
 //! system is not read.
@@ -58,6 +59,7 @@ use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 
 use super::super::quick_preview::{readable_path, Unread};
+use super::document_text::{Converted, DocumentPages, Source};
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
@@ -87,7 +89,7 @@ const REDRAW_STEP: i32 = 32;
 
 /// How many PDF pages each run of `pdftoppm` draws: the first show soon,
 /// and a long document goes on in the background.
-const PDF_BATCH: u32 = 4;
+pub(super) const PDF_BATCH: u32 = 4;
 
 /// How many documents' first pages are kept in memory, so selecting one
 /// of them again shows it at once.
@@ -178,7 +180,7 @@ pub(super) struct Contents {
     /// picture stays in the pane.
     picture_room: gtk::ScrolledWindow,
     /// The pages, one under the other, or two side by side (#43).
-    pub(super) pdf_pages: gtk::Grid,
+    pub(super) pdf_pages: DocumentPages,
     pub(super) pdf_scroller: gtk::ScrolledWindow,
 }
 
@@ -251,15 +253,15 @@ impl Contents {
             .build();
         stack.add_named(&picture_room, Some(PICTURE));
 
-        let pdf_pages = gtk::Grid::builder()
-            .row_spacing(MARGIN)
-            .column_spacing(MARGIN)
-            .column_homogeneous(true)
-            .margin_start(MARGIN)
-            .margin_end(MARGIN)
-            .margin_top(MARGIN)
-            .margin_bottom(MARGIN)
-            .css_classes(["preview-pages"])
+        let pdf_pages: DocumentPages = glib::Object::builder()
+            .property("row-spacing", MARGIN)
+            .property("column-spacing", MARGIN)
+            .property("column-homogeneous", true)
+            .property("margin-start", MARGIN)
+            .property("margin-end", MARGIN)
+            .property("margin-top", MARGIN)
+            .property("margin-bottom", MARGIN)
+            .property("css-classes", ["preview-pages"].as_slice())
             .build();
         // The pages are given their natural height for the width they
         // have, which is the height their shape needs at it: they follow
@@ -337,6 +339,7 @@ impl Contents {
         self.stack.set_visible_child_name(MESSAGE);
         self.text.buffer().set_text("");
         self.picture_room.set_child(gtk::Widget::NONE);
+        self.pdf_pages.forget_text();
         while let Some(page) = self.pdf_pages.first_child() {
             self.pdf_pages.remove(&page);
         }
@@ -378,6 +381,7 @@ impl DetailsPane {
         imp.contents_handlers.replace(handlers);
         imp.contents.set(contents).expect("the contents are built once");
         self.install_zoom();
+        self.install_document_text();
     }
 
     /// Lets go of the contents' scrolling, as the pane goes.
@@ -1203,8 +1207,7 @@ impl DetailsPane {
 
     /// The PDF or document pages shown, from the first.
     pub(super) fn shown_pages(&self) -> impl Iterator<Item = gtk::Picture> {
-        std::iter::successors(self.contents().pdf_pages.first_child(), WidgetExt::next_sibling)
-            .filter_map(|page| page.downcast::<gtk::Picture>().ok())
+        self.contents().pdf_pages.pages()
     }
 
     /// How many of the PDF or document pages `first` to `last` (from 1)
@@ -1426,7 +1429,7 @@ struct Pages {
     /// draws its pages: its first pages are kept in memory
     /// ([`DOCUMENT_PAGES`]), and the pane says "No preview available."
     /// under the document's icon, its `Art`, when none is drawn.
-    document: Option<(Art, std::sync::Arc<documents::Converter>)>,
+    document: Option<(Art, Converted)>,
     /// The first page drawn (from 1); for a redraw, the pages above it
     /// are drawn after the ones from it on.
     first: u32,
@@ -1453,6 +1456,9 @@ async fn document_pages(
     cancellation: gio::Cancellable,
 ) {
     let local_only = how.local_only;
+    let is_spreadsheet = path
+        .file_name()
+        .is_some_and(|name| documents::is_spreadsheet(&name.to_string_lossy()));
     let cancel = cancellation.clone();
     let converted = gio::spawn_blocking(move || {
         if !allowed(&path, local_only) {
@@ -1471,7 +1477,13 @@ async fn document_pages(
         Ok((pdf, converter)) => {
             let pages = Pages {
                 local_only: false,
-                document: Some((art, converter)),
+                document: Some((
+                    art,
+                    Converted {
+                        converter,
+                        is_spreadsheet,
+                    },
+                )),
                 ..how
             };
             pdf_pages(pane, generation, pdf, pages, cancellation).await;
@@ -1539,6 +1551,8 @@ async fn pdf_pages(
     // Whether a batch was read, the file found plain and allowed: until
     // then, each batch read checks it.
     let mut checked = false;
+    let converted = document.as_ref().map(|(_, converted)| converted);
+    let mut source = Source::new(&path, local_only, converted);
     while let Some(first) = next.take().filter(|_| pixels < PDF_PIXEL_BUDGET) {
         // Stopped, as the pane goes: nothing after it is read.
         if cancellation.is_cancelled() {
@@ -1568,30 +1582,33 @@ async fn pdf_pages(
             Some(kept)
         } else {
             let kept_path = path.clone();
-            let converter = document
-                .as_ref()
-                .map(|(_, converter)| std::sync::Arc::clone(converter));
+            let converted = source.document.clone();
             let drawn = gio::spawn_blocking(move || {
                 // Only a plain file reaches pdftoppm, which would wait on a
                 // pipe until its time limit ([`open_plain_file`]).
-                let plain = || fs::metadata(&path).is_ok_and(|metadata| metadata.is_file());
-                if check && !(plain() && allowed(&path, local_only)) {
+                let version = check.then(|| documents::Version::of(&path)).flatten();
+                if check && !(version.is_some() && allowed(&path, local_only)) {
                     return None;
                 }
                 #[cfg(test)]
                 if width > FAILS_WIDER_THAN.load(std::sync::atomic::Ordering::Relaxed) {
                     return None;
                 }
-                let drawn = match &converter {
-                    Some(converter) => converter.pages(&path, first, last, width, &cancel),
+                let drawn = match &converted {
+                    Some(converted) => converted.converter.pages(&path, first, last, width, &cancel),
                     None => crate::thumbnails::pdf_pages(&path, first, last, width, &cancel),
                 };
-                drawn.map(|pages| pages.iter().map(gdk::Texture::for_pixbuf).collect::<Vec<_>>())
+                let pages = drawn?.iter().map(gdk::Texture::for_pixbuf).collect::<Vec<_>>();
+                Some((pages, version.filter(|_| converted.is_none())))
             })
             .await
             .ok()
             .flatten();
             checked |= drawn.is_some();
+            let drawn = drawn.map(|(pages, version)| {
+                source.version = version.or(source.version.take());
+                pages
+            });
             if let (true, Some(pages)) = (keeps, &drawn) {
                 keep_document_pages(&kept_path, width, pages);
             }
@@ -1618,6 +1635,7 @@ async fn pdf_pages(
             });
             pixels += texture_pixels(page);
         }
+        pane.contents().pdf_pages.set_source(source.clone());
         #[cfg(test)]
         if redraw {
             REDRAWN_BATCHES.with_borrow_mut(|batches| batches.push(first));

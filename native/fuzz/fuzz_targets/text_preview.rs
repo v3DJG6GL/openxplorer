@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The Preview pane's text (encoding detection, Markdown and code shown
-//! as text) and rich text readers, and desktop entries followed as links.
+//! as text) and rich text readers, `pdftotext`'s answer with a page's words,
+//! and desktop entries followed as links.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

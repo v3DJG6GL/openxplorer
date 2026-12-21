@@ -85,6 +85,11 @@ impl BrowserWindow {
         if !self.file_keys_apply() {
             return glib::Propagation::Proceed;
         }
+        // A document's pages in the pane have a Ctrl+A of their own
+        // (VIEW-079).
+        if action == WindowAction::SelectAll && self.details_pane().select_focused_document() {
+            return glib::Propagation::Stop;
+        }
         // Ctrl+Alt+N is no key at all while the setting leaves New folder
         // with selection out (OPS-052).
         if action == WindowAction::NewFolderWithSelection && !self.linux_file_manager_commands() {

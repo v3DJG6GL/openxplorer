@@ -294,11 +294,9 @@ fn fill_windows_texts_and_tables_end_clear_of_the_bars() {
         };
         wait_until("it scrolls", || scrolls().is_some());
         let scroller = scrolls().expect("it scrolls");
-        let bottom = edges(&test, &scroller)[3];
-        assert!(
-            (bottom - layer.height() as f32).abs() < 1.0,
-            "{name} ends at the window's edge: {bottom}"
-        );
+        wait_until("it ends at the window's edge", || {
+            (edges(&test, &scroller)[3] - layer.height() as f32).abs() < 1.0
+        });
         let down = scroller.vadjustment();
         down.set_value(down.upper());
         wait_for_frames(&test.window, 3);
