@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use gtk::gdk;
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 use super::file_ops_support::{is_renaming_in_place, name_editor, select_names};
 use super::renaming::press_in;
@@ -390,6 +391,156 @@ fn a_click_in_the_other_pane_keeps_the_typed_name_and_selects_there() {
     wait_until("the pane renamed in to show the new name", || {
         (0..model.n_items()).any(|position| model.name_at(position).as_deref() == Some("plan.txt"))
     });
+}
+
+/// Stops watching every folder, as on a share that sends no change
+/// notices: only the app itself lists one again.
+fn stop_watching(test: &TestWindow) {
+    test.window
+        .imp()
+        .session
+        .borrow_mut()
+        .change_panes(|tab| tab.watch = None);
+}
+
+/// Whether `pane` shows an item called `name`.
+fn shows(pane: &FolderPane, name: &str) -> bool {
+    let model = pane.model();
+    (0..model.n_items()).any(|position| model.name_at(position).as_deref() == Some(name))
+}
+
+/// The names selected in `pane`.
+fn selected_in(pane: &FolderPane) -> Vec<String> {
+    let items = pane.model().selected_items();
+    items.iter().map(|item| item.entry().name.clone()).collect()
+}
+
+/// The pane a name was typed in is listed again when the click that
+/// commits it lands in the other pane, whose own item stays selected: a
+/// share without change notices kept showing the old name. The other pane
+/// shows another folder, or the same one.
+///
+/// parity: OPS-010, VIEW-059
+#[gtk::test]
+fn a_click_in_the_other_pane_lists_the_pane_renamed_in_again() {
+    let mut pointer = Pointer::connect();
+    for (folder, clicked) in [("Documents", "report.txt"), ("", "Résumé.txt")] {
+        let fixture = Fixture::standard();
+        fixture.write("Documents/report.txt");
+        let test = TestWindow::open(&fixture.uri());
+        super::support::show_file_name_extensions(&test);
+        test.activate("split-view", None);
+        test.wait_for_listing("the other pane");
+        if !folder.is_empty() {
+            test.window.navigate(&fixture.uri_of(folder)).expect("a folder");
+            test.wait_for_listing("the other pane's folder");
+        }
+        test.window.activate_pane(PaneSide::Start);
+        let renamed = test.window.pane_on(PaneSide::Start).clone();
+        type_new_name(&test, &mut pointer, "details");
+        let on_other = name_point(&mut pointer, test.window.pane_on(PaneSide::End), clicked);
+        stop_watching(&test);
+
+        click_at(&mut pointer, on_other, false);
+        wait_until(
+            &format!("{folder:?}: the new name in the pane renamed in"),
+            || shows(&renamed, "plan.txt") && !shows(&renamed, "Notes 2.txt"),
+        );
+        wait_for(Duration::from_millis(300));
+
+        assert_eq!(
+            selected_in(&renamed),
+            ["plan.txt"],
+            "{folder:?}: still selected there"
+        );
+        assert_eq!(test.selected_names(), [clicked], "{folder:?}: the clicked item");
+        let same = folder.is_empty();
+        let active = test.window.folder_pane();
+        assert_eq!(
+            shows(active, "plan.txt"),
+            same,
+            "{folder:?}: the active pane is current"
+        );
+    }
+}
+
+/// Several items named together, too: the pane they are in is listed
+/// again after a click in the other pane, whose item stays selected.
+///
+/// parity: OPS-050, VIEW-059
+#[gtk::test]
+fn a_click_in_the_other_pane_lists_the_pane_of_several_renamed_items_again() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    test.activate("split-view", None);
+    test.wait_for_listing("the other pane");
+    test.window.activate_pane(PaneSide::Start);
+    let renamed = test.window.pane_on(PaneSide::Start).clone();
+    let field = name_two_items(&test);
+    let on_other = name_point(&mut pointer, test.window.pane_on(PaneSide::End), "Résumé.txt");
+    stop_watching(&test);
+    assert!(has_keyboard(&test, &field), "the field has the keyboard");
+
+    click_at(&mut pointer, on_other, false);
+    wait_until("the new names in the pane renamed in", || {
+        shows(&renamed, "plan (2).txt")
+    });
+    wait_for(Duration::from_millis(300));
+
+    assert_eq!(selected_in(&renamed), ["plan (1).txt", "plan (2).txt"]);
+    assert_eq!(test.selected_names(), ["Résumé.txt"], "the clicked item");
+}
+
+/// Another tab shown before the rename is done keeps its selection, and
+/// the tab renamed in shows the new name, selected, when it is back.
+///
+/// parity: OPS-010
+#[gtk::test]
+fn a_tab_left_before_its_rename_is_done_shows_the_new_name() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    fixture.write("Documents/report.txt");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let renamed = test.active_tab().expect("a tab");
+    test.window
+        .add_tab(&fixture.uri_of("Documents"))
+        .expect("a folder");
+    test.wait_for_listing("the other tab");
+    select_names(&test, &["report.txt"]);
+    let other = test.active_tab().expect("a tab");
+    test.window.switch_tab(renamed);
+    let field = type_new_name(&test, &mut pointer, "details");
+    stop_watching(&test);
+
+    // Both before the main loop runs again, and so before the rename ends.
+    field.emit_activate();
+    test.window.switch_tab(other);
+    wait_until("the rename", || fixture.path("plan.txt").is_file());
+    wait_for(Duration::from_millis(300));
+    assert_eq!(test.selected_names(), ["report.txt"], "the tab in front");
+
+    test.window.switch_tab(renamed);
+    wait_until("the new name", || {
+        test.names().iter().any(|name| name == "plan.txt")
+    });
+    test.wait_for_listing("the tab renamed in");
+    assert_eq!(test.selected_names(), ["plan.txt"]);
+}
+
+/// Starts renaming "Notes 2.txt" and "Notes 10.txt" together in Details,
+/// with "plan.txt" typed.
+fn name_two_items(test: &TestWindow) -> gtk::Entry {
+    test.activate("view", Some("details"));
+    select_names(test, &["Notes 2.txt", "Notes 10.txt"]);
+    test.window.folder_pane().focus_view();
+    wait_for_frames(&test.window, 3);
+    test.activate("rename", None);
+    let field = name_editor(test);
+    field.set_text("plan.txt");
+    field
 }
 
 /// A slow second click on the name of the only selected item renames it

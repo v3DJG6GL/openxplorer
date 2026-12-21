@@ -16,6 +16,8 @@
 //! Undo renames it back (OPS-029); as in Windows Explorer, no message says
 //! it was renamed.
 
+use std::collections::HashMap;
+
 use gtk::gio::prelude::*;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -28,6 +30,8 @@ use super::name_dialog::{ask_for_name, stem_length, NameRequest, NameSelection};
 use super::FileCommand;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::shown_name::shows_whole;
+use crate::search::changed_folders;
+use crate::window::session::TabId;
 use crate::window::BrowserWindow;
 
 /// The Rename dialog's line when the user keeps a name that would hide
@@ -97,6 +101,17 @@ fn moved_location(shown: &str, old: &str, new: &str) -> Option<String> {
             .uri()
             .to_string(),
     )
+}
+
+/// `uris` with the items `renames` renamed, from the first address to the
+/// second, under their new addresses.
+fn under_new_names(uris: &[String], renames: &HashMap<&str, &str>) -> Vec<String> {
+    let renamed = |uri: &String| {
+        renames
+            .get(uri.as_str())
+            .map_or_else(|| uri.clone(), |new| (*new).to_owned())
+    };
+    uris.iter().map(renamed).collect()
 }
 
 impl BrowserWindow {
@@ -365,22 +380,40 @@ impl BrowserWindow {
     /// commits the name but selects what the click selected, as in Windows
     /// 11: nothing after a click on blank space, the clicked item after a
     /// click on another one, so the next command acts on it.
-    pub(super) fn finish_rename_in_place(&self, renamed: &RenamedItem) {
+    /// The pane or tab `tab` it began in is listed again too when the click
+    /// made another one active.
+    pub(super) fn finish_rename_in_place(&self, renamed: &RenamedItem, tab: Option<TabId>, uri: &str) {
         self.remember_rename(renamed);
-        let selected = self
-            .folder_pane()
-            .model()
-            .selected_uris()
-            .into_iter()
-            .map(|uri| {
-                if uri == renamed.original_uri {
-                    renamed.uri.clone()
-                } else {
-                    uri
-                }
-            })
-            .collect();
-        self.reload_selecting(selected);
+        let renames = HashMap::from([(uri, renamed.uri.as_str())]);
+        self.list_left_pane(tab, &renames);
+        self.reload_selecting(self.selected_under_new_names(&renames));
+    }
+
+    /// Whether another pane or tab than `tab` is active now.
+    pub(super) fn is_left(&self, tab: Option<TabId>) -> bool {
+        self.imp().session.borrow().active_id() != tab
+    }
+
+    /// The items selected in the active pane, those `renames` renamed
+    /// (from the first address to the second) under their new addresses.
+    pub(super) fn selected_under_new_names(&self, renames: &HashMap<&str, &str>) -> Vec<String> {
+        under_new_names(&self.folder_pane().model().selected_uris(), renames)
+    }
+
+    /// Lists the pane or tab `tab`, where `renames` were made, again when
+    /// another one is active now, which the listing after the rename is
+    /// for: a share without change notices would keep the old names there.
+    /// Its selection stays, under the new names.
+    pub(super) fn list_left_pane(&self, tab: Option<TabId>, renames: &HashMap<&str, &str>) {
+        let Some(id) = tab.filter(|_| self.is_left(tab)) else {
+            return;
+        };
+        if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
+            tab.selected = under_new_names(&tab.selected, renames);
+        }
+        let changed = changed_folders([], renames.values().copied());
+        self.context().search_cache().folders_written(changed);
+        self.folder_changed(id);
     }
 
     /// Like [`Self::finish_rename`], but selects `next` and starts

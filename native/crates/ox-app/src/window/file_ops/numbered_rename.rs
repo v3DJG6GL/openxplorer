@@ -18,7 +18,10 @@
 //! message, an item that could not be renamed is named in the operation's
 //! result, and Undo renames the whole batch back (OPS-029).
 
+use std::collections::HashMap;
+
 use gtk::glib::prelude::*;
+use gtk::subclass::prelude::*;
 use ox_core::entry::Entry;
 use ox_core::location::parent_location;
 use ox_core::ops::{rename_numbered_items, BatchItem, NumberedRename};
@@ -27,6 +30,7 @@ use super::extension_confirm::changes_extension;
 use super::name_dialog::{ask_for_name, NameRequest};
 use super::rename::{has_no_extension, name_selection, NOT_RENAMED};
 use super::running::FinishedOperation;
+use crate::window::session::TabId;
 use crate::window::BrowserWindow;
 
 /// The panel's label while the items are renamed.
@@ -90,7 +94,8 @@ impl BrowserWindow {
         })
         .await;
         if let Some(Some(batch)) = batch {
-            self.run_numbered_rename(&batch).await;
+            let tab = self.imp().session.borrow().active_id();
+            self.run_numbered_rename(&batch, tab).await;
         }
     }
 
@@ -110,8 +115,9 @@ impl BrowserWindow {
     }
 
     /// Renames `batch` as the window's one operation and reports what
-    /// failed; the renamed items are selected.
-    pub(super) async fn run_numbered_rename(&self, batch: &NumberedRename) {
+    /// failed; the renamed items are selected. `tab` is the pane or tab
+    /// the rename began in, as for [`Self::finish_rename_in_place`].
+    pub(super) async fn run_numbered_rename(&self, batch: &NumberedRename, tab: Option<TabId>) {
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RENAMING)) else {
             return;
         };
@@ -120,9 +126,24 @@ impl BrowserWindow {
         let _players = crate::media_player::hold_players_within(&uris).await;
         let outcome = rename_numbered_items(batch, &context).await;
         self.end_operation();
-        let finished = outcome.map(|outcome| FinishedOperation {
-            undo: outcome.undo,
-            select_after: outcome.created,
+        let finished = outcome.map(|outcome| {
+            let renames: HashMap<&str, &str> = outcome
+                .result
+                .done
+                .iter()
+                .map(String::as_str)
+                .zip(outcome.created.iter().map(String::as_str))
+                .collect();
+            self.list_left_pane(tab, &renames);
+            let select_after = if self.is_left(tab) {
+                self.selected_under_new_names(&renames)
+            } else {
+                outcome.created.clone()
+            };
+            FinishedOperation {
+                undo: outcome.undo,
+                select_after,
+            }
         });
         self.conclude_operation(finished).await;
     }

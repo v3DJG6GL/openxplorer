@@ -47,6 +47,7 @@ use super::rename::{has_no_extension, selected_name_length};
 use super::rename_conflict::{MergeAnswer, TakenNameAnswer};
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::shown_name::{hidden_extension, shown_name, shows_whole};
+use crate::window::session::TabId;
 use crate::window::BrowserWindow;
 
 /// The CSS class of the text field that edits a name in place.
@@ -69,6 +70,9 @@ struct RenameTarget {
     /// known types' extensions; the rename puts it back, as Windows'
     /// does (VIEW-069).
     hidden_extension: Option<String>,
+    /// The pane or tab the rename began in: the click that commits the
+    /// name may make another one active.
+    tab: Option<TabId>,
     /// Every selected item in the order shown, the edited one included,
     /// when several are renamed together; `None` for one item.
     several: Option<Rc<[Entry]>>,
@@ -132,6 +136,7 @@ impl BrowserWindow {
         ))]);
         let target = RenameTarget {
             uri: entry.uri.clone(),
+            tab: self.imp().session.borrow().active_id(),
             name: entry.name.clone(),
             is_folder: entry.is_dir,
             has_no_extension: has_no_extension(entry),
@@ -456,10 +461,10 @@ impl BrowserWindow {
             // began: the clicked item stays selected.
             let next = self
                 .take_rename_next()
-                .filter(|_| self.is_only_selected(&target.uri));
+                .filter(|_| !self.is_left(target.tab) && self.is_only_selected(&target.uri));
             match next {
                 Some(next) => self.finish_rename_and_continue(&renamed, next),
-                None => self.finish_rename_in_place(&renamed),
+                None => self.finish_rename_in_place(&renamed, target.tab, &target.uri),
             }
         } else {
             self.take_rename_next();
@@ -574,7 +579,7 @@ impl BrowserWindow {
         }
         // Before the folder is listed again, which rebinds the cell.
         self.close_name_editor(cell);
-        self.run_numbered_rename(&batch).await;
+        self.run_numbered_rename(&batch, target.tab).await;
     }
 
     /// Ends the rename from one of the field's own signals, once it has
