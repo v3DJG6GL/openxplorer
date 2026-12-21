@@ -29,7 +29,7 @@ use crate::window::menu_popover::MenuPopover;
 
 /// Points `test`'s window at the portal called `portal` and waits until
 /// it knows whether that portal can share.
-fn use_portal(test: &TestWindow, portal: &str) {
+pub(super) fn use_portal(test: &TestWindow, portal: &str) {
     test.window.follow_share_service(portal);
     wait_until("the window to ask the portal", || {
         test.window.share_service_checked(portal)
@@ -148,6 +148,19 @@ fn drawn_in_the_window(test: &TestWindow, menu: &MenuPopover) -> (graphene::Rect
         .and_then(|content| content.compute_bounds(window))
         .expect("the window's content");
     (frame, room)
+}
+
+/// Asserts that the open share window `menu` is drawn inside the window,
+/// its left or right edge lined up with that of `button`, which opened it.
+pub(super) fn assert_drawn_by(test: &TestWindow, menu: &MenuPopover, button: &gtk::Button) {
+    let (drawn, room) = drawn_in_the_window(test, menu);
+    assert!(room.contains_rect(&drawn), "{drawn:?} inside {room:?}");
+    let whole = button.compute_bounds(&test.window).expect("a shown button");
+    assert!(
+        (drawn.x() - whole.x()).abs() <= 1.0
+            || (drawn.x() + drawn.width() - whole.x() - whole.width()).abs() <= 1.0,
+        "lined up with the button: {drawn:?} for {whole:?}"
+    );
 }
 
 /// Asserts that the row `label` of the share window `menu` is grayed and
@@ -485,14 +498,7 @@ fn the_details_panes_share_opens_the_window_from_its_button() {
         "screen readers still hear what is shared"
     );
     assert_opens_from(&menu, &button);
-    let (drawn, room) = drawn_in_the_window(&test, &menu);
-    assert!(room.contains_rect(&drawn), "{drawn:?} inside {room:?}");
-    let whole = button.compute_bounds(&test.window).expect("a shown button");
-    assert!(
-        (drawn.x() - whole.x()).abs() <= 1.0
-            || (drawn.x() + drawn.width() - whole.x() - whole.width()).abs() <= 1.0,
-        "lined up with the button: {drawn:?} for {whole:?}"
-    );
+    assert_drawn_by(&test, &menu, &button);
     let focus = gtk::prelude::GtkWindowExt::focus(&test.window).expect("a focused widget");
     assert_eq!(
         focus

@@ -16,11 +16,11 @@
 //!
 //! The window shows the client's recent answer at once; else it waits up
 //! to [`super::cloud_menu::POPUP_WAIT`] for the answer before it shows,
-//! as a context menu does; else the section is a grayed "<client>…" row
-//! that the answer fills in where it is, as Windows' share window fills
+//! as a context menu does; else the section is a grayed "Waiting for an
+//! answer…" that the answer fills in where it is, as Windows' share window fills
 //! in its sections as they come. A client that offers nothing, or does
 //! not answer, has no section when it says so before the window shows,
-//! and leaves its row grayed, saying why, when it says so after. Only a
+//! and leaves its row grayed, saying so, when it says so after. Only a
 //! row of the answer drawn runs, for the one file it was offered for
 //! ([`crate::cloud_sync::send_offered`]).
 //!

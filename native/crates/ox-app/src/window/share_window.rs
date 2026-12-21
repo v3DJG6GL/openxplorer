@@ -55,7 +55,7 @@
 //! asked, and only as the context menus ask it (DEV-018): the window
 //! shows the client's recent answer at once, else waits up to
 //! [`super::cloud_menu::POPUP_WAIT`] for it, else shows a grayed
-//! "<client>…" row that the answer fills in when it comes.
+//! "Waiting for an answer…" that the answer fills in when it comes.
 
 use std::time::{Duration, Instant};
 
@@ -66,8 +66,8 @@ use ox_core::integration::MAX_ATTACHMENTS;
 
 use ox_core::cloud_files::client_menu::OfferedItem;
 
-use super::context_menu::client_menu::{command_target, grayed_row, Grayed};
-use super::context_menu::SendToPhone;
+use super::context_menu::client_menu::{command_target, Grayed};
+use super::context_menu::{SendToPhone, ONE_ITEM_AT_A_TIME};
 use super::menu_popover::{MenuEntry, MenuHeading, MenuItem, MenuPopover, MenuStyle};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -247,7 +247,7 @@ pub(crate) const CLIENT_SHARE_COMMANDS: [&str; 3] = ["SHARE", "COPY_PRIVATE_LINK
 /// What a sync client has answered so far for the share window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ClientOffer {
-    /// Nothing yet: a grayed "<client>…" row stands for its rows.
+    /// Nothing yet: a grayed "Waiting for an answer…" stands for its rows.
     Waiting,
     /// Its menu for the first file, drawn as number `number`.
     Offered {
@@ -349,33 +349,37 @@ fn sync_client(facts: &ShareFacts) -> ShareGroup {
     }
 }
 
-/// Why the sync client's share options are grayed for several files.
-fn one_item_at_a_time(client: &str) -> String {
-    ox_core::i18n::format_message("{client} shares one item at a time.", &[("client", client)])
+/// The grayed row that stands for the sync client's share options under
+/// its name: what it does or did, so that the row tells it and not only
+/// its accessible description, as the menus' "<client>…" does.
+fn client_state_row(state: Grayed) -> MenuItem {
+    let label = match state {
+        Grayed::Waiting => ox_core::i18n::gettext_static("Waiting for an answer…"),
+        Grayed::OffersNothing => ox_core::i18n::gettext_static("Nothing to share here"),
+        Grayed::NoAnswer => ox_core::i18n::gettext_static("Did not answer"),
+    };
+    MenuItem::new(label, Icon::Cloud, WindowAction::SyncClientMenu).disabled_when(true)
 }
 
 /// The glyph of the sync client's share option `command`.
 fn client_share_glyph(command: &str) -> Icon {
     match command {
-        "COPY_PRIVATE_LINK" => Icon::Link,
+        // Not Copy as path's chain: the address opens in a browser.
+        "COPY_PRIVATE_LINK" => Icon::GlobeDesktop,
         "EMAIL_PRIVATE_LINK" => Icon::MailColor20,
         _ => Icon::Share,
     }
 }
 
-/// The rows of the sync client's section for `files` files: a grayed
-/// "<client>…" while it has not answered, or saying why it offers
-/// nothing; else its share options ([`CLIENT_SHARE_COMMANDS`]) in its
+/// The rows of the sync client's section for `files` files: one
+/// grayed row while it has not answered or offers nothing
+/// ([`client_state_row`]); else its share options ([`CLIENT_SHARE_COMMANDS`]) in its
 /// order, with its texts, grayed where it grays them, and all grayed with
 /// the reason for more files than one.
 pub(crate) fn client_share_items(client: &ClientShare, files: usize) -> Vec<MenuItem> {
-    let grayed = |why| match grayed_row(&client.title, why) {
-        MenuEntry::Item(item) => vec![item],
-        MenuEntry::Divider => Vec::new(),
-    };
     match &client.offer {
-        ClientOffer::Waiting => grayed(Grayed::Waiting),
-        ClientOffer::Grayed(why) => grayed(*why),
+        ClientOffer::Waiting => vec![client_state_row(Grayed::Waiting)],
+        ClientOffer::Grayed(why) => vec![client_state_row(*why)],
         ClientOffer::Offered { number, items } => items
             .iter()
             .enumerate()
@@ -387,8 +391,11 @@ pub(crate) fn client_share_items(client: &ClientShare, files: usize) -> Vec<Menu
                     WindowAction::ShareThroughClient,
                     &command_target(*number, index),
                 )
-                .disabled_when(!item.enabled)
-                .disabled_because(files > 1, one_item_at_a_time(&client.title))
+                .disabled_because(
+                    !item.enabled,
+                    ox_core::i18n::gettext_static("Not offered for this item."),
+                )
+                .disabled_because(files > 1, ox_core::i18n::gettext_static(ONE_ITEM_AT_A_TIME))
             })
             .collect(),
     }
@@ -811,8 +818,8 @@ mod tests {
     /// only its share options, in its order and with its texts, grayed
     /// where it grays them; each names the menu and the item's own index.
     /// For several files every row is grayed with the reason; while the
-    /// client has not answered a grayed "<client>…" stands for them; a
-    /// client that offers nothing to share has no section.
+    /// client has not answered a grayed row that says so stands for them;
+    /// a client that offers nothing to share has no section.
     ///
     /// parity: CMD-037, DEV-018
     #[test]
@@ -873,6 +880,15 @@ mod tests {
         let disabled = super::super::menu_popover::ItemAvailability::Disabled;
         let grayed: Vec<bool> = rows.iter().map(|item| item.availability == disabled).collect();
         assert_eq!(grayed, [false, false, true]);
+        assert_eq!(
+            rows[2].disabled_reason.as_deref(),
+            Some("Not offered for this item.")
+        );
+        assert_ne!(
+            rows[1].glyph.name(),
+            Icon::CopyAsPath.name(),
+            "Copy internal link is not drawn as Copy as path"
+        );
 
         let several = client_share_items(&client(offer), 2);
         assert_eq!(several.len(), 3);
@@ -880,14 +896,14 @@ mod tests {
             assert_eq!(item.availability, disabled);
             assert_eq!(
                 item.disabled_reason.as_deref(),
-                Some("ExampleCloud shares one item at a time.")
+                Some("Select only one item for this command.")
             );
         }
 
         let waiting = client_share_items(&client(ClientOffer::Waiting), 1);
         assert_eq!(
             waiting.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(),
-            ["ExampleCloud…"]
+            ["Waiting for an answer…"]
         );
         assert_eq!(waiting[0].availability, disabled);
 

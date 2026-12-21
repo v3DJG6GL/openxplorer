@@ -50,6 +50,7 @@ use entries::{
 };
 pub(super) use entries::{
     classic_look, more_options_item, windows_10_look, SendToDrive, SendToPhone, SendToTargets,
+    ONE_ITEM_AT_A_TIME,
 };
 
 /// How far into a row, and from the view's corner without one, a menu

@@ -135,6 +135,8 @@ impl MenuPopover {
         if had_keyboard && can_choose {
             row.grab_focus();
         }
+        // A wider row leaves the heading's name more room.
+        self.fit_heading();
         self.refit_if_shown();
         Replacement::Replaced
     }

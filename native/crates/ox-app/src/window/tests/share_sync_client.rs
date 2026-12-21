@@ -15,10 +15,13 @@ use ox_core::settings::{turn_on, ContextMenu};
 
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::select_names;
-use super::share::{choose, open_share_window, share_rows};
+use super::share::{assert_drawn_by, assert_grayed, choose, open_share_window, share_rows, use_portal};
 use crate::cloud_sync::fake_client::{FakeClient, MenuReply, MenuScript};
 use crate::cloud_sync::use_runtime_dir_for_tests;
-use crate::test_support::harness::{settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    descendants, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
+};
+use crate::test_support::portal::EmailPortal;
 use crate::window::menu_popover::MenuPopover;
 use crate::window::window_action::WindowAction;
 
@@ -37,7 +40,16 @@ const PROJECTS: &str = "Projects";
 const NOT_SHAREABLE: &str = "Only files, or one folder a sync client syncs, can be shared.";
 
 /// Why its rows are grayed for several files.
-const ONE_AT_A_TIME: &str = "ExampleCloud shares one item at a time.";
+const ONE_AT_A_TIME: &str = "Select only one item for this command.";
+
+/// Its row while it has not answered.
+const WAITING: &str = "Waiting for an answer…";
+
+/// Its row when it did not answer.
+const NO_ANSWER: &str = "Did not answer";
+
+/// Its row when it offers nothing to share.
+const NOTHING: &str = "Nothing to share here";
 
 /// A script with the client's name, protocol 1.1 and, for one path, its
 /// share options among its other items, answered after `delay`; for
@@ -175,7 +187,7 @@ fn one_synced_file_lists_the_clients_share_options_and_sends_the_chosen_one() {
     );
     assert!(menu.row("Share options").is_sensitive());
     assert!(menu.row("Copy internal link").is_sensitive());
-    assert!(!menu.row("Send private link by email").is_sensitive());
+    assert_grayed(&menu, "Send private link by email", "Not offered for this item.");
     assert_eq!(
         share.client.menu_questions(),
         [format!("GET_MENU_ITEMS:{}", report.display())],
@@ -229,8 +241,7 @@ fn several_files_list_the_clients_options_grayed_with_the_reason() {
         "Copy internal link",
         "Send private link by email",
     ] {
-        assert!(!menu.row(label).is_sensitive(), "{label}");
-        assert_eq!(menu.disabled_reason_of(label).as_deref(), Some(ONE_AT_A_TIME));
+        assert_grayed(&menu, label, ONE_AT_A_TIME);
     }
     assert_eq!(
         share.client.menu_questions().len(),
@@ -307,7 +318,7 @@ fn pure_windows_mode_keeps_the_clients_section() {
 }
 
 /// A client slower than the window waits for: the window shows with a
-/// grayed "<client>…" row in the section, which its answer fills in, the
+/// grayed "Waiting for an answer…" in the section, which its answer fills in, the
 /// rows above staying where they are and the keyboard staying on the row
 /// it was on.
 ///
@@ -315,23 +326,13 @@ fn pure_windows_mode_keeps_the_clients_section() {
 #[gtk::test]
 fn a_late_answer_fills_in_the_clients_section() {
     let share = ShareClientTest::start(script(Duration::from_millis(400)));
+    let portal = EmailPortal::answering(0);
+    use_portal(&share.test, &portal.name());
     let menu = share.share(&["Report.odt"]);
-    let waiting = format!("{CLIENT}…");
     let rows = share_rows(&menu);
-    assert_eq!(
-        ShareClientTest::section(&menu),
-        std::slice::from_ref(&waiting),
-        "{rows:?}"
-    );
-    assert!(!menu.row(&waiting).is_sensitive());
-    assert_eq!(
-        menu.disabled_reason_of(&waiting).as_deref(),
-        Some("Waiting for the sync client")
-    );
-    let email = menu.row("Email");
-    if email.is_sensitive() {
-        assert!(email.grab_focus());
-    }
+    assert_eq!(ShareClientTest::section(&menu), [WAITING], "{rows:?}");
+    assert!(!menu.row(WAITING).is_sensitive());
+    assert!(menu.row("Email").grab_focus());
     let above: Vec<String> = rows
         .iter()
         .take_while(|row| **row != heading())
@@ -349,14 +350,43 @@ fn a_late_answer_fills_in_the_clients_section() {
     assert_eq!(rows[..above.len()], above, "the rows above stay");
     assert!(menu.is_visible());
     assert_centred(&share.test, &menu);
-    if email.is_sensitive() {
-        assert_keyboard_on(&menu, "Email");
-    }
+    assert_keyboard_on(&menu, "Email");
     choose(&share.test, &menu, "Share options");
     let shared = format!("SHARE:{}", share.synced.join("Report.odt").display());
     wait_until("Share options to reach the client", || {
         share.client.lines().contains(&shared)
     });
+}
+
+/// The rows of a late answer keep a window opened from the Details pane's
+/// Share inside the window and lined up with that button.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn a_late_answer_keeps_the_window_by_its_button() {
+    let share = ShareClientTest::start(script(Duration::from_millis(600)));
+    share.test.open_details_pane();
+    select_names(&share.test, &["Report.odt"]);
+    let pane = share.test.window.details_pane();
+    wait_until("the Details pane to offer Share", || {
+        pane.shows_share() && pane.has_loaded()
+    });
+    wait_for_frames(&share.test.window, 3);
+    let button = descendants::<gtk::Button>(pane)
+        .into_iter()
+        .find(|button| button.action_name().as_deref() == Some("win.share"))
+        .expect("the pane's Share");
+    button.grab_focus();
+    wait_for(Duration::from_millis(200));
+    button.emit_clicked();
+    let menu = open_share_window(&share.test);
+    assert_eq!(ShareClientTest::section(&menu), [WAITING]);
+    assert_drawn_by(&share.test, &menu, &button);
+    wait_until("the answer filled in", || {
+        ShareClientTest::section(&menu).len() == 3
+    });
+    wait_for_frames(&share.test.window, 3);
+    assert_drawn_by(&share.test, &menu, &button);
 }
 
 /// Waits until `menu`, a share window opened over the file list, is
@@ -384,21 +414,20 @@ fn script_offering(delay: Duration, items: &'static [&'static str]) -> MenuScrip
     }
 }
 
-/// Waits until the client's row, still "<client>…", is grayed for `why`,
-/// and checks that the section keeps its heading and that row alone.
+/// Waits until the client's grayed row reads `why`, and checks that the
+/// section keeps its heading and that row alone: the client's name shows
+/// once.
 fn assert_grayed_for(share: &ShareClientTest, menu: &MenuPopover, why: &str) {
-    let waiting = format!("{CLIENT}…");
     wait_until("the row to say why it is grayed", || {
-        menu.disabled_reason_of(&waiting).as_deref() == Some(why)
+        ShareClientTest::section(menu) == [why]
     });
     let rows = share_rows(menu);
-    assert!(rows.contains(&heading()), "the heading stays: {rows:?}");
     assert_eq!(
-        ShareClientTest::section(menu),
-        std::slice::from_ref(&waiting),
+        rows.iter().filter(|row| row.contains(CLIENT)).collect::<Vec<_>>(),
+        [&heading()],
         "{rows:?}"
     );
-    assert!(!menu.row(&waiting).is_sensitive());
+    assert!(!menu.row(why).is_sensitive());
     assert!(menu.is_visible());
     assert_eq!(share.client.commands(), Vec::<String>::new(), "nothing is sent");
 }
@@ -417,8 +446,7 @@ fn a_late_single_option_keeps_the_sections_heading() {
         ],
     ));
     let menu = share.share(&["Report.odt"]);
-    let waiting = format!("{CLIENT}…");
-    assert_eq!(ShareClientTest::section(&menu), std::slice::from_ref(&waiting));
+    assert_eq!(ShareClientTest::section(&menu), [WAITING]);
     // The keyboard on the row below the section stays on it.
     assert!(menu.row("Copy as path").grab_focus());
     wait_until("the answer filled in", || {
@@ -442,7 +470,7 @@ fn a_late_answer_without_options_keeps_the_grayed_row_and_heading() {
     silent.menu = MenuReply::Silent;
     let share = ShareClientTest::start(silent);
     let menu = share.share(&["Report.odt"]);
-    assert_grayed_for(&share, &menu, "The sync client did not answer");
+    assert_grayed_for(&share, &menu, NO_ANSWER);
     drop(share);
 
     let share = ShareClientTest::start(script_offering(
@@ -450,18 +478,14 @@ fn a_late_answer_without_options_keeps_the_grayed_row_and_heading() {
         &["MENU_ITEM:OPEN_PRIVATE_LINK::Open in browser"],
     ));
     let menu = share.share(&["Report.odt"]);
-    assert_grayed_for(&share, &menu, "The sync client offers nothing here");
+    assert_grayed_for(&share, &menu, NOTHING);
     drop(share);
 
     let share = ShareClientTest::start(script(Duration::from_millis(800)));
     let menu = share.share(&["Report.odt"]);
-    assert_eq!(
-        ShareClientTest::section(&menu),
-        [format!("{CLIENT}…")],
-        "still waiting"
-    );
+    assert_eq!(ShareClientTest::section(&menu), [WAITING], "still waiting");
     share.client.quit();
-    assert_grayed_for(&share, &menu, "The sync client did not answer");
+    assert_grayed_for(&share, &menu, NO_ANSWER);
 }
 
 /// Runs the client's share option `target` through the window's action,
@@ -691,7 +715,7 @@ fn a_folders_section_stays_grayed_when_the_client_offers_nothing() {
     select_until_share(&share, &[PROJECTS], true);
     share.test.activate("share", None);
     let menu = open_share_window(&share.test);
-    assert_grayed_for(&share, &menu, "The sync client offers nothing here");
+    assert_grayed_for(&share, &menu, NOTHING);
     assert!(!share_rows(&menu).contains(&"[Apps]".to_owned()));
     menu.popdown();
     settle();
@@ -703,7 +727,7 @@ fn a_folders_section_stays_grayed_when_the_client_offers_nothing() {
     select_until_share(&share, &[PROJECTS], true);
     share.test.activate("share", None);
     let menu = open_share_window(&share.test);
-    assert_grayed_for(&share, &menu, "The sync client did not answer");
+    assert_grayed_for(&share, &menu, NO_ANSWER);
 }
 
 /// Pure Windows mode keeps Share for a synced folder and its window's
@@ -745,7 +769,7 @@ fn a_silent_clients_folder_window_is_never_empty() {
     for round in 1..=6 {
         share.test.activate("share", None);
         let menu = open_share_window(&share.test);
-        assert_grayed_for(&share, &menu, "The sync client did not answer");
+        assert_grayed_for(&share, &menu, NO_ANSWER);
         menu.popdown();
         wait_until("the share window to close", || !menu.is_visible());
         settle();
@@ -762,10 +786,10 @@ fn a_silent_clients_folder_window_is_never_empty() {
     select_until_share(&share, &[PROJECTS], true);
     share.test.activate("share", None);
     let menu = open_share_window(&share.test);
-    assert_grayed_for(&share, &menu, "The sync client did not answer");
+    assert_grayed_for(&share, &menu, NO_ANSWER);
     assert_eq!(
         share_rows(&menu),
-        [heading(), format!("{CLIENT}…")],
+        [heading().as_str(), NO_ANSWER],
         "the section alone"
     );
 }

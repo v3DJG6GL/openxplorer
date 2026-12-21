@@ -9994,11 +9994,23 @@ msgid "Devices"
 msgstr ""
 
 #: crates/ox-app/src/window/share_window.rs
+msgid "Did not answer"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
 msgid "Email"
 msgstr ""
 
 #: crates/ox-app/src/window/share_window.rs
 msgid "Mail recipient"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Not offered for this item."
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "Nothing to share here"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -10022,9 +10034,8 @@ msgstr ""
 msgid "This desktop can't email files."
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/share_window.rs
-msgid "{client} shares one item at a time."
+msgid "Waiting for an answer…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

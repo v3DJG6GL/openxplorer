@@ -208,7 +208,8 @@ pub(crate) struct ContextMenu {
 }
 
 /// Why a command for one item is disabled while several are selected.
-const ONE_ITEM_AT_A_TIME: &str = crate::i18n::message_id("Select only one item for this command.");
+pub(in crate::window) const ONE_ITEM_AT_A_TIME: &str =
+    crate::i18n::message_id("Select only one item for this command.");
 
 /// Why a command that runs or changes an item is disabled in a previous
 /// version.
