@@ -406,7 +406,7 @@ fn check_nfkc_authority(authority: &str) -> Result<(), LocationError> {
 }
 
 /// The host and port part of an authority: the text after the last `@`.
-fn after_user_info(authority: &str) -> &str {
+pub(crate) fn after_user_info(authority: &str) -> &str {
     authority.rsplit_once('@').map_or(authority, |(_, host)| host)
 }
 

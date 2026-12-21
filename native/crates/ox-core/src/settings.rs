@@ -367,16 +367,7 @@ impl Settings {
     ///
     /// Every error of [`update_preferences`](Self::update_preferences).
     pub fn move_pins(&mut self, from: &str, to: &str) -> Result<bool, SettingsError> {
-        let lock = SettingsLock::acquire(&self.directory)?;
-        let mut updated = self.clone();
-        updated.reload();
-        // Another window may have pinned or reordered since our last read.
-        if !renamed_pins::follow_rename(&mut updated.data, from, to) {
-            return Ok(false);
-        }
-        updated.save_while_locked(&lock)?;
-        *self = updated;
-        Ok(true)
+        self.mutate_if_changed(|data| renamed_pins::follow_rename(data, from, to))
     }
 
     /// Adds the folder at `uri` to Gallery's collection, at the end, or
@@ -530,15 +521,7 @@ impl Settings {
     ///
     /// Every error of [`update_preferences`](Self::update_preferences).
     pub fn forget_recent(&mut self, opened_before: Option<u64>) -> Result<(), SettingsError> {
-        let lock = SettingsLock::acquire(&self.directory)?;
-        let mut updated = self.clone();
-        updated.reload();
-        // Another process may have remembered a file since our last read.
-        // Decide whether a write is needed only after taking the lock.
-        if mutate::forget_recent(&mut updated.data, opened_before) {
-            updated.save_while_locked(&lock)?;
-        }
-        *self = updated;
+        self.mutate_if_changed(|data| mutate::forget_recent(data, opened_before))?;
         Ok(())
     }
 
@@ -640,6 +623,26 @@ impl Settings {
         Ok(result)
     }
 
+    /// [`mutate`](Self::mutate) for a change that may find nothing to do:
+    /// the file is written only when `change` returns true, which is
+    /// returned. Another window or process may have changed the file since
+    /// our last read, so whether a write is needed is decided only after
+    /// taking the lock and re-reading.
+    fn mutate_if_changed(
+        &mut self,
+        change: impl FnOnce(&mut SettingsData) -> bool,
+    ) -> Result<bool, SettingsError> {
+        let lock = SettingsLock::acquire(&self.directory)?;
+        let mut updated = self.clone();
+        updated.reload();
+        let changed = change(&mut updated.data);
+        if changed {
+            updated.save_while_locked(&lock)?;
+        }
+        *self = updated;
+        Ok(changed)
+    }
+
     /// Writes the data, keeping an unreadable file as a backup (see
     /// [`FileState::old_file`]).
     ///
@@ -673,23 +676,29 @@ fn moved_favorites(favorites: &[String], from: &str, to: &str) -> Option<Vec<Str
     if from == to {
         return None;
     }
-    let inside = format!("{}/", from.trim_end_matches('/'));
     let mut moved = false;
     let favorites = favorites
         .iter()
         .map(|kept| {
-            if kept == from {
-                moved = true;
-                to.to_owned()
-            } else if let Some(rest) = kept.strip_prefix(&inside) {
-                moved = true;
-                format!("{}/{rest}", to.trim_end_matches('/'))
-            } else {
-                kept.clone()
-            }
+            moved_location(kept, from, to)
+                .inspect(|_| moved = true)
+                .unwrap_or_else(|| kept.clone())
         })
         .collect();
     moved.then_some(favorites)
+}
+
+/// Where the location `kept` is once the item at `from` is at `to`: `to`
+/// for the item itself, the same place under `to` for an item inside it,
+/// `None` for anything else. Favorites and Quick access pins follow a
+/// rename by it.
+fn moved_location(kept: &str, from: &str, to: &str) -> Option<String> {
+    if kept == from {
+        return Some(to.to_owned());
+    }
+    let inside = format!("{}/", from.trim_end_matches('/'));
+    kept.strip_prefix(&inside)
+        .map(|rest| format!("{}/{rest}", to.trim_end_matches('/')))
 }
 
 #[cfg(test)]

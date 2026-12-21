@@ -11,7 +11,9 @@
 
 use super::labels::{bookmark_fallback_label, pin_fallback_label};
 use super::model::{Bookmark, SettingsData};
-use crate::location::{safe_label, without_user};
+use super::moved_location;
+use crate::location::{after_user_info, safe_label, without_user};
+use crate::network::DEFAULT_SMB_PORT;
 
 /// `uri` as `settings.json` keeps a location: canonical, with Python's
 /// escapes (`Plans%20%28old%29` for GIO's `Plans%20(old)`), and without
@@ -26,8 +28,10 @@ pub fn kept_location(uri: &str) -> Option<String> {
 /// Whether `pins`, the user's Quick access pins, hold the folder at
 /// `uri` or a folder inside it: a rename of it moves a pin.
 pub fn pins_within(pins: &[Bookmark], uri: &str) -> bool {
-    kept_location(uri)
-        .is_some_and(|folder| pins.iter().any(|pin| moved(&pin.uri, &folder, &folder).is_some()))
+    kept_location(uri).is_some_and(|folder| {
+        pins.iter()
+            .any(|pin| moved_location(&without_user(&pin.uri), &folder, &folder).is_some())
+    })
 }
 
 /// `uri` without the user an SMB address names before its server, and
@@ -38,8 +42,9 @@ fn smb_server_only(uri: &str) -> String {
     };
     let end = rest.find('/').unwrap_or(rest.len());
     let (authority, path) = rest.split_at(end);
-    let server = authority.rsplit_once('@').map_or(authority, |(_, server)| server);
-    let server = server.strip_suffix(":445").unwrap_or(server);
+    let server = after_user_info(authority);
+    let port = format!(":{DEFAULT_SMB_PORT}");
+    let server = server.strip_suffix(&port).unwrap_or(server);
     format!("smb://{server}{path}")
 }
 
@@ -61,7 +66,7 @@ pub(super) fn follow_rename(settings: &mut SettingsData, from: &str, to: &str) -
     let mut renamed: Vec<(String, String)> = Vec::new();
     let mut pins: Vec<Bookmark> = Vec::with_capacity(settings.pins.len());
     for pin in &settings.pins {
-        let pin = match moved(&pin.uri, &from, &to) {
+        let pin = match moved_location(&without_user(&pin.uri), &from, &to) {
             Some(uri) => {
                 renamed.push((pin.uri.clone(), uri.clone()));
                 Bookmark {
@@ -92,19 +97,6 @@ pub(super) fn follow_rename(settings: &mut SettingsData, from: &str, to: &str) -
     settings.pins = pins;
     settings.quick_order = order;
     true
-}
-
-/// Where `kept` is once the folder at `from` is at `to`: `to` for the
-/// folder itself, the same place under `to` for an item inside it, `None`
-/// for anything else.
-fn moved(kept: &str, from: &str, to: &str) -> Option<String> {
-    let key = without_user(kept);
-    if key == from {
-        return Some(to.to_owned());
-    }
-    let inside = format!("{}/", from.trim_end_matches('/'));
-    key.strip_prefix(&inside)
-        .map(|rest| format!("{}/{rest}", to.trim_end_matches('/')))
 }
 
 /// The label of a pin moved from `from` to `to`: the folder's new name
