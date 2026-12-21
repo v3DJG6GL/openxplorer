@@ -1732,9 +1732,13 @@ fn the_plain_wheel_zooms_a_picture_and_scrolls_a_text() {
     // Caps Lock and Num Lock are no keys held.
     for lock in [None, Some(gdk::Key::Caps_Lock), Some(gdk::Key::Num_Lock)] {
         zoom.fit();
-        lock.iter().for_each(|lock| pointer.tap_key(*lock));
+        if let Some(lock) = lock {
+            pointer.tap_key(lock);
+        }
         turn(&mut pointer, Button::WheelUp, 1);
-        lock.iter().for_each(|lock| pointer.tap_key(*lock));
+        if let Some(lock) = lock {
+            pointer.tap_key(lock);
+        }
         assert!(
             same(zoom.level(), step),
             "{lock:?}: {} as with Ctrl, {step}",

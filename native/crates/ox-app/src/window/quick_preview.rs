@@ -945,19 +945,6 @@ impl BrowserWindow {
         ));
         preview.layer.add_controller(keys);
         self.leave_clicked_volume_to_card(&preview.controls.volume_slider());
-        // In Fill window the pointer in a bar's band shows it (`fill.rs`).
-        let motion = gtk::EventControllerMotion::new();
-        motion.connect_motion(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_, x, y| window.quick_pointer_moved(x, y)
-        ));
-        motion.connect_leave(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.quick_pointer_left()
-        ));
-        preview.layer.add_controller(motion);
         self.connect_quick_chrome(preview);
         self.connect_quick_smoke(preview);
         preview.close.connect_clicked(glib::clone!(
@@ -1047,6 +1034,19 @@ impl BrowserWindow {
     /// Connects Fill window's bars: their places, pins and keyboard, and
     /// the bands the card's size sets.
     fn connect_quick_chrome(&self, preview: &QuickPreview) {
+        // The pointer in a bar's band shows it (`fill.rs`).
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, x, y| window.quick_pointer_moved(x, y)
+        ));
+        motion.connect_leave(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.quick_pointer_left()
+        ));
+        preview.layer.add_controller(motion);
         preview.stage.connect_get_child_position(glib::clone!(
             #[weak(rename_to = window)]
             self,
