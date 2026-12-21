@@ -68,9 +68,10 @@ use ox_core::cloud_files::client_menu::OfferedItem;
 
 use super::context_menu::client_menu::{command_target, is_client_row, Grayed};
 use super::context_menu::{SendToPhone, ONE_ITEM_AT_A_TIME};
-use super::menu_popover::{MenuEntry, MenuHeading, MenuItem, MenuPopover, MenuStyle};
+use super::menu_popover::{ItemAvailability, MenuEntry, MenuHeading, MenuItem, MenuPopover, MenuStyle};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
+use crate::announcement::announce;
 use crate::icons::{Art, Icon};
 
 /// The name of the share window a folder pane keeps
@@ -401,6 +402,43 @@ pub(crate) fn client_share_items(client: &ClientShare, files: usize) -> Vec<Menu
     }
 }
 
+/// What screen readers hear of the sync client `client` for `files` files:
+/// its name and the rows that can be chosen, or what its grayed rows say,
+/// which the keyboard never reaches.
+fn client_announcement(client: &ClientShare, files: usize) -> String {
+    let rows = client_share_items(client, files);
+    let (grayed, offered): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .partition(|item| item.availability == ItemAvailability::Disabled);
+    let said = if offered.is_empty() { grayed } else { offered };
+    let labels: Vec<&str> = said.iter().map(|item| item.label.as_str()).collect();
+    ox_core::i18n::format_message(
+        "{client}: {rows}",
+        &[("client", &client.title), ("rows", &labels.join(", "))],
+    )
+}
+
+/// Tells screen readers what the open share window `menu` shows of the
+/// sync client of `facts` ([`client_announcement`]).
+pub(super) fn announce_client(menu: &MenuPopover, facts: &ShareFacts) {
+    if let Some(client) = &facts.client {
+        announce(
+            menu,
+            &client_announcement(client, facts.files),
+            gtk::AccessibleAnnouncementPriority::Medium,
+        );
+    }
+}
+
+/// As [`announce_client`], as `menu` opens: only while the client has
+/// offered nothing, as the keyboard reaches what it offers.
+pub(super) fn announce_client_state(menu: &MenuPopover, facts: &ShareFacts) {
+    let offers = |client: &ClientShare| matches!(client.offer, ClientOffer::Offered { .. });
+    if !facts.client.as_ref().is_some_and(offers) {
+        announce_client(menu, facts);
+    }
+}
+
 /// The share window's rows for `facts`: each provider's section that has
 /// rows, its heading over its first row, then Copy as path while the
 /// app's own commands are shown.
@@ -539,6 +577,7 @@ impl BrowserWindow {
         // or after a moment (`super::share_client`).
         if !waits {
             menu.popup();
+            announce_client_state(&menu, &facts);
         }
     }
 
@@ -632,13 +671,15 @@ pub(super) enum Placing {
     /// Before it shows.
     Opening,
     /// While it shows, as its rows changed: it stays on its side of the
-    /// button.
+    /// button, or where it is over the file list.
     Open,
 }
 
 /// Places `menu`, a share window, for the rows it has now; again once a
 /// sync client's answer changed them: over the middle of the pane it
-/// hangs from (centred), or by the button it opened from.
+/// hangs from (centred), or by the button it opened from. An open one over
+/// the pane keeps its top, so the rows above the new ones stay, but moves
+/// up as far as the new ones need.
 pub(super) fn place_share_window(menu: &MenuPopover, placing: Placing) {
     let Some(pane) = menu.parent() else {
         return;
@@ -657,7 +698,15 @@ pub(super) fn place_share_window(menu: &MenuPopover, placing: Placing) {
             .measure(gtk::Orientation::Vertical, menu.content_width())
             .1
     });
-    let top = ((pane.height() - height) / 2).max(CENTRED_MARGIN);
+    let top = match placing {
+        Placing::Opening => (pane.height() - height) / 2,
+        Placing::Open => menu
+            .pointing_to()
+            .1
+            .y()
+            .min(pane.height() - CENTRED_MARGIN - height),
+    }
+    .max(CENTRED_MARGIN);
     menu.set_position(gtk::PositionType::Bottom);
     menu.set_offset(0, 0);
     menu.set_pointing_to(Some(&gdk::Rectangle::new(0, top, pane.width().max(1), 1)));
@@ -920,7 +969,7 @@ mod tests {
             "Copy internal link is not drawn as Copy as path"
         );
 
-        let several = client_share_items(&client(offer), 2);
+        let several = client_share_items(&client(offer.clone()), 2);
         assert_eq!(several.len(), 3);
         for item in &several {
             assert_eq!(item.availability, disabled);
@@ -936,6 +985,21 @@ mod tests {
             ["Waiting for an answer…"]
         );
         assert_eq!(waiting[0].availability, disabled);
+
+        // What screen readers hear of each.
+        let said = |offer, files| client_announcement(&client(offer), files);
+        assert_eq!(
+            said(ClientOffer::Waiting, 1),
+            "ExampleCloud: Waiting for an answer…"
+        );
+        assert_eq!(
+            said(ClientOffer::Grayed(Grayed::NoAnswer), 1),
+            "ExampleCloud: Did not answer"
+        );
+        assert_eq!(
+            said(offer.clone(), 1),
+            "ExampleCloud: Share options, Copy internal link"
+        );
 
         let nothing = facts(
             1,

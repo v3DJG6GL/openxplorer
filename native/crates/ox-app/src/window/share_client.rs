@@ -56,8 +56,8 @@ use super::cloud_menu::{client_title, AskedMenu, ClientQuestions};
 use super::context_menu::client_menu::{is_client_row, parse_command_target, Grayed, Place};
 use super::menu_popover::{MenuItem, MenuPopover, Replacement};
 use super::share_window::{
-    client_share_items, place_share_window, share_window_entries, ClientOffer, ClientShare, Placing,
-    ShareFacts, CLIENT_SHARE_COMMANDS,
+    announce_client, announce_client_state, client_share_items, place_share_window, share_window_entries,
+    ClientOffer, ClientShare, Placing, ShareFacts, CLIENT_SHARE_COMMANDS,
 };
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -266,7 +266,10 @@ impl BrowserWindow {
             .chain(rows)
             .collect();
         match popover.replace_item_with_items(is_client_row, &rows) {
-            Replacement::Replaced => place_share_window(&popover, Placing::Open),
+            Replacement::Replaced => {
+                place_share_window(&popover, Placing::Open);
+                announce_client(&popover, &facts);
+            }
             // The share window opens no submenu, so this is a window whose
             // rows are others now: the answer drawn nowhere runs nothing.
             Replacement::SubmenuOpen | Replacement::NoSuchItem => {
@@ -305,15 +308,16 @@ impl BrowserWindow {
     /// Shows the share window that waited for question `id`'s answer, if
     /// it still waits.
     fn popup_share_window(&self, id: u64) {
-        let popover = self
+        let waited = self
             .imp()
             .share_client
             .borrow_mut()
             .shown
             .as_mut()
-            .and_then(|shown| shown.asked.take_waiting(id));
-        if let Some(popover) = popover {
+            .and_then(|shown| Some((shown.asked.take_waiting(id)?, shown.facts.clone())));
+        if let Some((popover, facts)) = waited {
             popover.popup();
+            announce_client_state(&popover, &facts);
         }
     }
 

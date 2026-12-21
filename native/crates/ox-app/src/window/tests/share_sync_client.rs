@@ -8,19 +8,26 @@
 //! user's runtime folder or their settings.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
+use gtk::gdk;
 use gtk::prelude::*;
 use ox_core::settings::{turn_on, ContextMenu};
 
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::select_names;
-use super::share::{assert_drawn_by, assert_grayed, choose, open_share_window, share_rows, use_portal};
+use super::share::{
+    assert_drawn_by, assert_grayed, choose, drawn_row, open_share_window, share_from_the_strip, share_rows,
+    use_portal,
+};
 use crate::cloud_sync::fake_client::{FakeClient, MenuReply, MenuScript};
 use crate::cloud_sync::use_runtime_dir_for_tests;
 use crate::test_support::harness::{
     descendants, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
 };
+use crate::test_support::pointer::{window_origin, Button, Pointer};
 use crate::test_support::portal::EmailPortal;
 use crate::window::menu_popover::MenuPopover;
 use crate::window::window_action::WindowAction;
@@ -349,7 +356,6 @@ fn a_late_answer_fills_in_the_clients_section() {
     let rows = share_rows(&menu);
     assert_eq!(rows[..above.len()], above, "the rows above stay");
     assert!(menu.is_visible());
-    assert_centred(&share.test, &menu);
     assert_keyboard_on(&menu, "Email");
     choose(&share.test, &menu, "Share options");
     let shared = format!("SHARE:{}", share.synced.join("Report.odt").display());
@@ -358,16 +364,10 @@ fn a_late_answer_fills_in_the_clients_section() {
     });
 }
 
-/// The rows of a late answer keep a window opened from the Details pane's
-/// Share inside the window, lined up with that button and on the side of
-/// it where it opened, with room for them, also where only the rows
-/// before the answer fit below the button.
-///
-/// parity: CMD-037, DEV-018
-#[gtk::test]
-fn a_late_answer_keeps_the_window_by_its_button() {
-    let share = ShareClientTest::start(script(Duration::from_millis(600)));
-    share.test.window.set_default_size(1100, 700);
+/// Opens the Details pane's Share for Report.odt in a window
+/// 1100 by `height` pixels large, and returns it with that button.
+fn share_from_the_details_pane(share: &ShareClientTest, height: i32) -> (MenuPopover, gtk::Button) {
+    share.test.window.set_default_size(1100, height);
     share.test.open_details_pane();
     select_names(&share.test, &["Report.odt"]);
     let pane = share.test.window.details_pane();
@@ -382,28 +382,171 @@ fn a_late_answer_keeps_the_window_by_its_button() {
     button.grab_focus();
     wait_for(Duration::from_millis(200));
     button.emit_clicked();
-    let menu = open_share_window(&share.test);
-    assert_eq!(ShareClientTest::section(&menu), [WAITING]);
-    assert_drawn_by(&share.test, &menu, &button);
-    let side = menu.position();
-    wait_until("the answer filled in", || {
-        ShareClientTest::section(&menu).len() == 3
-    });
-    assert_eq!(menu.position(), side, "it stays on its side of the button");
-    wait_for_frames(&share.test.window, 3);
-    assert_drawn_by(&share.test, &menu, &button);
+    (open_share_window(&share.test), button)
 }
 
-/// Waits until `menu`, a share window opened over the file list, is
-/// centred on it for the rows it has now.
-fn assert_centred(test: &TestWindow, menu: &MenuPopover) {
-    let pane = test.window.folder_pane();
-    let content = menu.child().expect("the rows");
-    wait_until("the share window centred for its rows", || {
+/// The rows of a late answer keep a window opened from the Details pane's
+/// Share inside the window, lined up with that button and on the side of
+/// it where it opened, with room for them, also where only the rows
+/// before the answer fit below the button, for one option or no answer.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn a_late_answer_keeps_the_window_by_its_button() {
+    let late = Duration::from_millis(600);
+    let one = script_offering(late, &["MENU_ITEM:SHARE::Share options"]);
+    let mut silent = script(Duration::ZERO);
+    silent.menu = MenuReply::Silent;
+    let all = [
+        "Share options",
+        "Copy internal link",
+        "Send private link by email",
+    ];
+    for (script, rows) in [
+        (script(late), all.as_slice()),
+        (one, &all[..1]),
+        (silent, &[NO_ANSWER]),
+    ] {
+        let share = ShareClientTest::start(script);
+        let (menu, button) = share_from_the_details_pane(&share, 700);
+        assert_eq!(ShareClientTest::section(&menu), [WAITING]);
+        assert_drawn_by(&share.test, &menu, &button);
+        assert_eq!(menu.position(), gtk::PositionType::Top, "no room for them below");
+        wait_until("the answer filled in", || ShareClientTest::section(&menu) == rows);
+        wait_for_frames(&share.test.window, 3);
+        assert_eq!(
+            menu.position(),
+            gtk::PositionType::Top,
+            "it stays there: {rows:?}"
+        );
+        assert_drawn_by(&share.test, &menu, &button);
+    }
+}
+
+/// [`script`] whose client answers its menu questions once `answers` is
+/// set.
+fn script_once(answers: &Arc<AtomicBool>) -> MenuScript {
+    let script = script(Duration::ZERO);
+    let MenuReply::Items(lines) = script.menu else {
+        unreachable!("the script lists items");
+    };
+    let answers = Arc::clone(answers);
+    MenuScript {
+        menu: MenuReply::Items(Box::new(move |paths: &[&str]| {
+            while !answers.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            lines(paths)
+        })),
+        ..script
+    }
+}
+
+/// How the share window of a late answer is opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Opened {
+    /// Over the file list.
+    Centred,
+    /// Below the Details pane's Share.
+    Below,
+    /// Above it.
+    Above,
+    /// Where a right-click menu was.
+    AtAPoint,
+}
+
+/// A late answer puts other rows under the pointer: the ones below the
+/// client's section move down, or in a window above its button the ones
+/// above it up, while every other window keeps the rows above. A real
+/// click, or Enter, right after it runs nothing and leaves the window
+/// open; a moment later its rows run.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn a_click_right_after_a_late_answer_runs_nothing() {
+    for (opened, aimed) in [
+        (Opened::Centred, "Copy as path"),
+        (Opened::Below, "Copy as path"),
+        (Opened::Above, "Email"),
+        (Opened::AtAPoint, "Copy as path"),
+    ] {
+        let answers = Arc::new(AtomicBool::new(false));
+        let share = ShareClientTest::start(script_once(&answers));
+        let test = &share.test;
+        let portal = EmailPortal::answering(0);
+        use_portal(test, &portal.name());
+        let height = if opened == Opened::Above { 700 } else { 900 };
+        test.window.set_default_size(1100, height);
+        test.window.present();
+        wait_for_frames(&test.window, 5);
+        let mut pointer = Pointer::connect();
+        let (left, top) = window_origin(&mut pointer, &test.window, (300, 300));
+        let menu = match opened {
+            Opened::Centred => share.share(&["Report.odt"]),
+            Opened::Below | Opened::Above => share_from_the_details_pane(&share, height).0,
+            Opened::AtAPoint => share_from_the_strip(test, "Report.odt"),
+        };
+        wait_for_frames(&test.window, 2);
+        assert_eq!(ShareClientTest::section(&menu), [WAITING], "{opened:?}");
+        let above = drawn_row(test, &menu, "Email").y();
+        let at = drawn_row(test, &menu, aimed).center();
+        #[expect(clippy::cast_possible_truncation, reason = "screen coordinates are small")]
+        pointer.move_to(left + at.x() as i32, top + at.y() as i32);
+        if opened == Opened::Above {
+            assert!(menu.row(aimed).grab_focus());
+        }
+
+        answers.store(true, Ordering::Relaxed);
+        wait_until("the answer filled in", || {
+            ShareClientTest::section(&menu).len() == 3
+        });
         wait_for_frames(&test.window, 1);
-        let (pointed, area) = menu.pointing_to();
-        pointed && (area.y() - (pane.height() - content.height()) / 2).abs() <= 1
-    });
+        pointer.tap(Button::Primary);
+        pointer.tap_key(gdk::Key::Return);
+        wait_for(Duration::from_millis(100));
+        assert!(menu.is_visible(), "{opened:?}: nothing was chosen");
+        assert!(
+            !drawn_row(test, &menu, aimed).contains_point(&at),
+            "{opened:?}: {aimed} moved"
+        );
+        assert_eq!(share.client.commands(), Vec::<String>::new(), "{opened:?}");
+        let now = drawn_row(test, &menu, "Email").y();
+        if opened == Opened::Above {
+            assert!(now < above, "it grows upwards");
+        } else {
+            assert!(
+                (now - above).abs() < 0.5,
+                "{opened:?}: Email at {now}, not {above}"
+            );
+        }
+
+        choose(test, &menu, "Share options");
+        wait_until("Share options to reach the client", || {
+            !share.client.commands().is_empty()
+        });
+    }
+}
+
+/// Where no row could be chosen before the answer, in Pure Windows mode on
+/// a desktop that can't email, the keyboard goes to the first the client
+/// offers.
+///
+/// parity: CMD-037, DEV-018
+#[gtk::test]
+fn a_late_answer_gives_the_keyboard_its_first_row() {
+    let late = Duration::from_millis(400);
+    let one = script_offering(late, &["MENU_ITEM:SHARE::Share options"]);
+    for script in [script(late), one] {
+        let share = ShareClientTest::start(script);
+        let preferences = share.test.context.settings_data().preferences;
+        share.test.change_preferences(&turn_on(&preferences));
+        let menu = share.share(&["Report.odt"]);
+        assert_eq!(share_rows(&menu), ["[Apps]", "Email", &heading(), WAITING]);
+        assert!(menu.rows().iter().all(|row| !row.is_sensitive()));
+        wait_until("the keyboard on the client's first row", || {
+            menu.focused_row_label().as_deref() == Some("Share options")
+        });
+    }
 }
 
 /// A script whose client answers, after `delay`, with `items` for any
@@ -461,7 +604,6 @@ fn a_late_single_option_keeps_the_sections_heading() {
     let rows = share_rows(&menu);
     assert!(rows.contains(&heading()), "{rows:?}");
     assert!(menu.row("Share options").is_sensitive());
-    assert_centred(&share.test, &menu);
 }
 
 /// A client that never answers, one whose late answer offers nothing to

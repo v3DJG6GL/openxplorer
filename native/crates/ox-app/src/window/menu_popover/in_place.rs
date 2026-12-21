@@ -4,8 +4,11 @@
 //! moves under the pointer or the keyboard, and every other row, the
 //! keyboard on it and every access key stay as they are. The share
 //! window's sync client section (CMD-037) may put several rows in one's
-//! place ([`MenuPopover::replace_item_with_items`]), the rows above
-//! staying and the keyboard staying on its row.
+//! place ([`MenuPopover::replace_item_with_items`]), which moves the rows
+//! below it, or the ones above it in a menu that grows upwards; the
+//! keyboard stays on its row, and nothing is chosen for a moment.
+
+use std::time::{Duration, Instant};
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -15,6 +18,10 @@ use super::{
     columns, describe_unavailable_row, item_row, items_of, with_more_options_key, MenuEntry, MenuItem,
     MenuPopover, RowLook, AFTER_DIVIDER, SHIFT_F10_TEXT, STARTS_SECTION,
 };
+
+/// How long nothing is chosen after rows moved: a click or a key meant for
+/// the row that was there would run the one there now.
+const ROWS_MOVED: Duration = Duration::from_millis(500);
 
 /// The byte offset in `label` of the access key `key`: at the start of a
 /// word if one starts with it, else its first place.
@@ -141,18 +148,42 @@ impl MenuPopover {
         Replacement::Replaced
     }
 
-    /// Puts `items` in place of the first item `replaces` picks: one item
-    /// as [`Self::replace_item`] does; several drawing every row again,
-    /// the rows above them staying where they are and those below moving
-    /// down, the keyboard staying on the row it was on, as when the share
-    /// window's sync client fills in its section (CMD-037). Nothing
-    /// changes while a submenu is open beside a row, or when no item is
-    /// picked, or for no `items`.
+    /// Puts `items` in place of the first item `replaces` picks, as when
+    /// the share window's sync client fills in its section (CMD-037): one
+    /// item as [`Self::replace_item`] does; several drawing every row
+    /// again. The keyboard stays on the row it was on, or goes to the
+    /// first that can be chosen when it was on none. The rows below them
+    /// move down, or those above them up in a menu that grows upwards, so
+    /// nothing is chosen for a moment ([`ROWS_MOVED`]). Nothing changes
+    /// while a submenu is open beside a row, or when no item is picked, or
+    /// for no `items`.
     pub(in crate::window) fn replace_item_with_items(
         &self,
         replaces: impl Fn(&MenuItem) -> bool,
         items: &[MenuItem],
     ) -> Replacement {
+        let had_keyboard = self.a_row_has_the_keyboard();
+        let replacement = self.put_items_in_place(replaces, items);
+        if replacement == Replacement::Replaced {
+            self.imp().chooses_from.set(Some(Instant::now() + ROWS_MOVED));
+            if !had_keyboard && self.is_mapped() {
+                self.focus_first_item();
+            }
+        }
+        replacement
+    }
+
+    /// Whether rows moved less than [`ROWS_MOVED`] ago.
+    pub(in crate::window) fn rows_just_moved(&self) -> bool {
+        self.imp()
+            .chooses_from
+            .get()
+            .is_some_and(|from| Instant::now() < from)
+    }
+
+    /// Puts `items` in place of the first item `replaces` picks
+    /// ([`Self::replace_item_with_items`]).
+    fn put_items_in_place(&self, replaces: impl Fn(&MenuItem) -> bool, items: &[MenuItem]) -> Replacement {
         let [first, more @ ..] = items else {
             return Replacement::NoSuchItem;
         };
@@ -218,6 +249,7 @@ mod tests {
     use super::*;
     use crate::icons::Icon;
     use crate::test_support::harness::{settle, skin, wait_until};
+    use crate::window::menu_popover::MenuHeading;
     use crate::window::window_action::WindowAction;
 
     /// An item called `label`.
@@ -286,6 +318,43 @@ mod tests {
         menu.popdown();
         menu.unparent();
         window.destroy();
+    }
+
+    /// A wider row put in one's place leaves the heading's name more room,
+    /// and nothing is chosen just after rows were put in place, which the
+    /// one row of [`MenuPopover::replace_item`], as in the context menus,
+    /// does not hold up.
+    ///
+    /// parity: CMD-037, DEV-018
+    #[gtk::test]
+    fn a_wider_row_gives_the_heading_room() {
+        let (window, menu) = open_menu();
+        menu.set_heading(Some(MenuHeading {
+            title: "Quarterly_report_".repeat(12),
+            name: "Share".to_owned(),
+            art: crate::icons::Art::Glyph(Icon::Document),
+        }));
+        let shown = || {
+            crate::test_support::harness::descendants::<gtk::Label>(&menu)
+                .into_iter()
+                .find(|label| label.has_css_class("menu-heading-title"))
+                .expect("the heading's name")
+                .text()
+                .len()
+        };
+        let before = shown();
+        let wide = item(&"A label much wider than the menu was ".repeat(3));
+        assert_eq!(menu.replace_item(is_waiting, &wide), Replacement::Replaced);
+        assert!(shown() > before, "{} bytes shown, before {before}", shown());
+        assert!(!menu.rows_just_moved(), "a context menu's row holds nothing up");
+        let wide = |item: &MenuItem| item.label.starts_with("A label");
+        assert_eq!(
+            menu.replace_item_with_items(wide, &[item("One"), item("Two")]),
+            Replacement::Replaced
+        );
+        assert!(menu.rows_just_moved());
+        close(&window, &menu);
+        assert!(!menu.rows_just_moved(), "a menu opened again runs its rows");
     }
 
     /// Several rows in one's place keep the section's heading on the

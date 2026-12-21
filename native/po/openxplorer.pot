@@ -10039,6 +10039,11 @@ msgid "Waiting for an answer…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/share_window.rs
+msgid "{client}: {rows}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/shortcut_registry.rs
 msgid "Already assigned to {command}. Clear that shortcut first."
 msgstr ""

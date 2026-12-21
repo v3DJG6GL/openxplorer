@@ -59,10 +59,12 @@ fn share_from_the_command_bar(test: &TestWindow) -> MenuPopover {
     open_share_window(test)
 }
 
-/// Chooses `label` in the open share window `menu`, which closes it.
+/// Chooses `label` in the open share window `menu`, which closes it, once
+/// a late answer of a sync client no longer holds choices up.
 pub(super) fn choose(test: &TestWindow, menu: &MenuPopover, label: &str) {
     let row = menu.row(label);
     assert!(row.is_sensitive(), "{label} can be chosen");
+    wait_until("the rows to run", || !menu.rows_just_moved());
     row.emit_activate();
     wait_until("the share window to close", || !menu.is_visible());
     wait_for_frames(&test.window, 2);
@@ -161,6 +163,43 @@ pub(super) fn assert_drawn_by(test: &TestWindow, menu: &MenuPopover, button: &gt
             || (drawn.x() + drawn.width() - whole.x() - whole.width()).abs() <= 1.0,
         "lined up with the button: {drawn:?} for {whole:?}"
     );
+    let below = drawn.y() - whole.y() - whole.height();
+    let above = whole.y() - drawn.y() - drawn.height();
+    assert!(
+        (below.max(above) - 4.0).abs() <= 1.0,
+        "4 px below or above the button: {drawn:?} for {whole:?}"
+    );
+}
+
+/// Where the row `label` of the open share window `menu` is drawn, in the
+/// window's coordinates.
+pub(super) fn drawn_row(test: &TestWindow, menu: &MenuPopover, label: &str) -> graphene::Rect {
+    let (frame, _) = drawn_in_the_window(test, menu);
+    menu.row(label)
+        .compute_bounds(&menu.first_child().expect("the menu's frame"))
+        .expect("a shown row")
+        .offset_r(frame.x(), frame.y())
+}
+
+/// Opens the right-click menu on `name` and shares from its strip.
+pub(super) fn share_from_the_strip(test: &TestWindow, name: &str) -> MenuPopover {
+    choose_menu_style(test, ContextMenu::Win11);
+    select_names(test, &[name]);
+    test.window.right_click(Some(position_of(test, name)));
+    let context = test.window.context_menu();
+    wait_until("the right-click menu", || context.is_mapped());
+    descendants::<gtk::Button>(&context)
+        .into_iter()
+        .find(|button| {
+            button
+                .tooltip_text()
+                .is_some_and(|tooltip| tooltip.lines().next() == Some("Share"))
+        })
+        .expect("the strip's Share")
+        .emit_clicked();
+    let menu = open_share_window(test);
+    assert!(!context.is_visible(), "the right-click menu closed");
+    menu
 }
 
 /// Asserts that the row `label` of the share window `menu` is grayed and
@@ -556,23 +595,8 @@ fn the_heading_is_drawn_at_the_rows_text_size_in_semibold() {
 fn the_strip_opens_it_where_the_menu_was_and_a_command_over_the_list() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
-    choose_menu_style(&test, ContextMenu::Win11);
-    select_names(&test, &["Notes 2.txt"]);
-    test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
-    let context = test.window.context_menu();
-    wait_until("the right-click menu", || context.is_mapped());
-    let (_, point) = context.pointing_to();
-    let share = descendants::<gtk::Button>(&context)
-        .into_iter()
-        .find(|button| {
-            button
-                .tooltip_text()
-                .is_some_and(|tooltip| tooltip.lines().next() == Some("Share"))
-        })
-        .expect("the strip's Share");
-    share.emit_clicked();
-    let menu = open_share_window(&test);
-    assert!(!context.is_visible(), "the right-click menu closed");
+    let menu = share_from_the_strip(&test, "Notes 2.txt");
+    let (_, point) = test.window.context_menu().pointing_to();
     let view = test.window.folder_pane().input_widget();
     let at = pointing_in(&menu, &view);
     assert_eq!((at.x(), at.y()), (point.x(), point.y()), "where the menu was");

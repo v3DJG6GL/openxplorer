@@ -299,6 +299,9 @@ mod imp {
         /// What runs once the submenu open beside a row closes
         /// ([`super::MenuPopover::after_submenu_closes`]).
         pub(super) after_submenu_closes: RefCell<AfterClose>,
+        /// Until when nothing is chosen, as rows just moved
+        /// ([`super::MenuPopover::replace_item_with_items`]).
+        pub(super) chooses_from: Cell<Option<Instant>>,
     }
 
     /// What a kept menu runs as it closes.
@@ -414,6 +417,7 @@ mod imp {
             });
             popover.connect_closed(super::MenuPopover::forget_hover);
             popover.connect_closed(super::MenuPopover::clear_first_row_highlight);
+            popover.connect_closed(|popover| popover.imp().chooses_from.set(None));
             // Run last of the handlers above, once the menu has let go of
             // the pointer.
             crate::tooltip_guard::release_tooltip_on_close(&*popover);
@@ -1563,7 +1567,12 @@ impl MenuPopover {
     /// Closes the menu, then runs `item`'s action, as `closeMenu()` before
     /// `it.fn()` in app.js, so an item may open another menu here. An item
     /// with a submenu opens it instead. In a submenu, every menu closes.
+    /// Nothing runs just after rows moved, as the click or key was meant
+    /// for the row that was there.
     fn choose(&self, item: &MenuItem) {
+        if self.rows_just_moved() {
+            return;
+        }
         if !item.submenu.is_empty() {
             if let Some(index) = self.items().iter().position(|shown| shown == item) {
                 self.open_submenu(index, false);
