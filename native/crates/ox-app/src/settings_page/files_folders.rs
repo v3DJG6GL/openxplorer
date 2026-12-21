@@ -853,30 +853,17 @@ fn add_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
 /// A switch showing the option `binding` reads, which saves the user's
 /// changes into the current options.
 fn view_option_switch(page: &SettingsPage, binding: ViewOptionBinding) -> gtk::Switch {
-    let switch = parts::switch();
-    let read = binding.read;
-    page.follow_preferences(glib::clone!(
-        #[weak]
-        switch,
-        move |preferences| switch.set_active(read(&preferences.view_options))
-    ));
-    let write = binding.write;
-    switch.connect_active_notify(glib::clone!(
-        #[weak]
-        page,
-        move |switch| {
-            if !page.is_user_change() {
-                return;
-            }
-            let mut options = page.context().settings_data().preferences.view_options;
-            write(&mut options, switch.is_active());
-            page.save_preferences(PreferencesUpdate {
+    page.bound_switch(
+        move |preferences| (binding.read)(&preferences.view_options),
+        move |preferences, on| {
+            let mut options = preferences.view_options.clone();
+            (binding.write)(&mut options, on);
+            PreferencesUpdate {
                 view_options: Some(options),
                 ..PreferencesUpdate::default()
-            });
-        }
-    ));
-    switch
+            }
+        },
+    )
 }
 
 /// The row that opens how sizes are counted, whose ⓘ says where

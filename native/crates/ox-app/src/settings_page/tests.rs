@@ -29,6 +29,7 @@ mod column_header;
 mod indexing;
 mod moved_from_more;
 mod passwordless;
+mod quick_changes;
 mod redesign;
 mod window_decorations;
 mod windows_mode;

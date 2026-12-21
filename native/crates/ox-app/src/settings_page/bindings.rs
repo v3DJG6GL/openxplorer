@@ -95,6 +95,16 @@ impl SettingsPage {
         self.context().update_preferences(update, reply);
     }
 
+    /// Saves the update `change` makes of the preferences as the changes
+    /// before it leave them, as [`Self::save_preferences`] does.
+    pub(super) fn change_preferences(
+        &self,
+        change: impl FnOnce(&Preferences) -> PreferencesUpdate + Send + 'static,
+    ) {
+        let reply = self.save_failure_reply();
+        self.context().change_preferences(change, reply);
+    }
+
     /// Turns Pure Windows mode on or off, saying so in the window's
     /// message line when it could not be saved.
     pub(super) fn save_windows_mode(&self, on: bool) {
@@ -156,18 +166,31 @@ impl SettingsPage {
     /// A switch showing the preference `binding` reads, which saves the
     /// user's changes.
     pub(super) fn preference_switch(&self, binding: PreferenceBinding<bool>) -> gtk::Switch {
+        self.bound_switch(binding.read, move |_, on| (binding.write)(on))
+    }
+
+    /// A switch showing what `read` finds in the preferences, which saves
+    /// the change `write` makes of the current preferences when the user
+    /// turns it: for a value a [`PreferenceBinding`] cannot name alone,
+    /// such as one entry of a list.
+    pub(super) fn bound_switch(
+        &self,
+        read: impl Fn(&Preferences) -> bool + 'static,
+        write: impl Fn(&Preferences, bool) -> PreferencesUpdate + Clone + Send + 'static,
+    ) -> gtk::Switch {
         let switch = parts::switch();
         self.follow_preferences(glib::clone!(
             #[weak]
             switch,
-            move |preferences| switch.set_active((binding.read)(preferences))
+            move |preferences| switch.set_active(read(preferences))
         ));
         switch.connect_active_notify(glib::clone!(
             #[weak(rename_to = page)]
             self,
             move |switch| {
                 if page.is_user_change() {
-                    page.save_preferences((binding.write)(switch.is_active()));
+                    let (write, on) = (write.clone(), switch.is_active());
+                    page.change_preferences(move |preferences| write(preferences, on));
                 }
             }
         ));

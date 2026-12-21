@@ -212,7 +212,7 @@ fn command_line(page: &SettingsPage, command: &ShortcutCommand) -> CommandLine {
 /// them now: then says which, as the capture dialog does, and changes
 /// nothing.
 fn reset_command(page: &SettingsPage, command: &ShortcutCommand) {
-    let mut custom = page.context().settings_data().preferences.custom_shortcuts;
+    let custom = page.context().settings_data().preferences.custom_shortcuts;
     if !custom.contains_key(&command.name) {
         return;
     }
@@ -226,8 +226,7 @@ fn reset_command(page: &SettingsPage, command: &ShortcutCommand) {
         });
         return;
     }
-    custom.remove(&command.name);
-    save_custom(page, custom);
+    save_keys(page, &command.name, None);
 }
 
 /// Shows `preferences` on the page: each command's keys now, whether it
@@ -282,11 +281,20 @@ fn filter(page: &ShortcutsPage) {
     }
 }
 
-/// Saves `custom` as the custom keys.
-fn save_custom(page: &SettingsPage, custom: CustomShortcuts) {
-    page.save_preferences(PreferencesUpdate {
-        custom_shortcuts: Some(custom),
-        ..PreferencesUpdate::default()
+/// Saves `keys` as the custom keys of the command `name`, or its own keys
+/// again with `None`; the other commands' stay as they are saved by then.
+fn save_keys(page: &SettingsPage, name: &str, keys: Option<Vec<String>>) {
+    let name = name.to_owned();
+    page.change_preferences(move |preferences| {
+        let mut custom = preferences.custom_shortcuts.clone();
+        match keys {
+            Some(keys) => custom.insert(name, keys),
+            None => custom.remove(&name),
+        };
+        PreferencesUpdate {
+            custom_shortcuts: Some(custom),
+            ..PreferencesUpdate::default()
+        }
     });
 }
 
@@ -325,10 +333,8 @@ fn capture_key(page: &SettingsPage, command: &ShortcutCommand) {
             if event.as_ref().is_some_and(gdk::KeyEvent::is_modifier) {
                 return glib::Propagation::Stop;
             }
-            let mut custom = page.context().settings_data().preferences.custom_shortcuts;
             if key == gdk::Key::BackSpace && modifiers.is_empty() {
-                custom.insert(command.name.clone(), Vec::new());
-                save_custom(&page, custom);
+                save_keys(&page, &command.name, Some(Vec::new()));
                 dialog.finish();
                 return glib::Propagation::Stop;
             }
@@ -339,16 +345,12 @@ fn capture_key(page: &SettingsPage, command: &ShortcutCommand) {
                 .map_or(gdk::ModifierType::empty(), gdk::KeyEvent::consumed_modifiers);
             let (key, modifiers) = digit_with_shift(keys, keycode, key, modifiers);
             let (key, modifiers) = crate::window::pressed_shortcut_key(key, modifiers, consumed);
+            let custom = page.context().settings_data().preferences.custom_shortcuts;
             match crate::window::check_shortcut_key(&command.name, key, modifiers, Some(&custom)) {
                 Ok(accelerator) => {
                     let own = command.defaults.len() == 1
                         && crate::window::same_shortcut_key(&command.defaults[0], &accelerator);
-                    if own {
-                        custom.remove(&command.name);
-                    } else {
-                        custom.insert(command.name.clone(), vec![accelerator]);
-                    }
-                    save_custom(&page, custom);
+                    save_keys(&page, &command.name, (!own).then(|| vec![accelerator]));
                     dialog.finish();
                 }
                 Err(refusal) => dialog.show_error(&refusal.message()),
