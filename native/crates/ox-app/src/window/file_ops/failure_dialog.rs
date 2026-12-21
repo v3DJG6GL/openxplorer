@@ -325,25 +325,19 @@ fn facts_lines_of(entry: &Entry, dimensions: Option<(i32, i32)>) -> Vec<String> 
     lines
 }
 
-/// The width and height of the picture at `uri`, read from its header off
-/// the main thread, when it is a local file the system can decode; a
-/// share's picture is not read, so a slow share never holds the question.
+/// The width and height of the picture at `uri`, read off the main thread
+/// by Content's [`crate::folder_view::cells::picture_dimensions`], which
+/// reads its header alone, decodes nothing and reads nothing on a share;
+/// `None` when that takes longer than the main thread waits, so a slow
+/// drive never holds the question.
 async fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
-    let path = gio::File::for_uri(uri)
-        .path()
-        .filter(|_| !uri.contains("/gvfs/"))?;
-    if !uri.starts_with("file://") {
-        return None;
-    }
-    let read = gio::spawn_blocking(move || {
-        gtk::gdk_pixbuf::Pixbuf::file_info(&path).map(|(_, width, height)| (width, height))
-    });
+    let uri = uri.to_owned();
+    let read = gio::spawn_blocking(move || crate::folder_view::cells::picture_dimensions(&uri));
     glib::future_with_timeout(crate::bounded_io::MAIN_THREAD_WAIT, read)
         .await
         .ok()
         .and_then(Result::ok)
         .flatten()
-        .filter(|&(width, height)| width > 0 && height > 0)
 }
 
 /// What `entry` shows under its name: "Type", "Size" and "Date modified"

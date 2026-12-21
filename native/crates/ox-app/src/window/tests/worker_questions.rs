@@ -478,6 +478,47 @@ fn a_gone_or_held_file_asks_in_windows_words() {
     test.window.end_operation();
 }
 
+/// A held picture's question says its "Dimensions:" as its header gives
+/// them, a huge one's too, never decoded; a text file has no such line.
+///
+/// parity: OPS-047
+#[gtk::test]
+fn a_held_pictures_question_says_its_dimensions_from_its_header() {
+    let fixture = Fixture::standard();
+    std::fs::write(
+        fixture.path("Harbour.png"),
+        crate::test_support::pictures::png_sized(64, 48, 0x0033_6699),
+    )
+    .expect("the picture");
+    crate::picture_guard::huge_png(&fixture.path("Huge poster.png"));
+    let test = TestWindow::open(&fixture.uri());
+    let cancel = start_operation(&test);
+    for (name, dimensions) in [
+        ("Harbour.png", Some("Dimensions: 64 x 48")),
+        ("Huge poster.png", Some("Dimensions: 30000 x 30000")),
+        ("Notes 2.txt", None),
+    ] {
+        let item = FailedItem {
+            mode: TransferMode::Copy,
+            name: name.into(),
+            error: "Device or resource busy".into(),
+            more_items: false,
+            cause: FailureCause::InUse,
+            uri: fixture.uri_of(name),
+            destination_folder: Some(fixture.uri_of("Documents")),
+            needed: None,
+            administrator: true,
+        };
+        let (worker, panel) = ask_in_action(&test, &cancel, &item);
+        let texts = panel.failure_texts();
+        let shown = texts.iter().find(|text| text.starts_with("Dimensions: "));
+        assert_eq!(shown.map(String::as_str), dimensions, "{name}: {texts:?}");
+        panel.press_failure("Skip");
+        assert_eq!(answer_of(worker, &panel), FailureAnswer::Skip);
+    }
+    test.window.end_operation();
+}
+
 /// Takes write permission from a folder, and gives it back when dropped,
 /// also when the test fails, so the fixture can be removed.
 struct Locked(std::path::PathBuf);

@@ -198,7 +198,8 @@ thread_local! {
 }
 
 /// The width and height of the picture at `uri`, read from its header, for
-/// a plain file on this computer's own disks; `None` elsewhere, where
+/// a plain file on this computer's own disks, for Content and for the
+/// question about a failed item; `None` elsewhere, where
 /// reading could wait on a network (a share mounted by the kernel or
 /// through `GVfs`), or when the header says nothing. Blocks: run it off
 /// the main thread.
@@ -212,7 +213,7 @@ thread_local! {
 /// end the app. `gdk_pixbuf_get_file_info`, which Content asked on the main
 /// thread, decodes a whole picture through glycin to find its size, and
 /// aborts the process on a huge one.
-fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
+pub(crate) fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
 
