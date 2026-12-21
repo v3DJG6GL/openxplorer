@@ -1542,22 +1542,30 @@ fn drawn_png(bytes: &[u8]) -> Option<Vec<u8>> {
 /// where `systemd-run --user` finds the user's service manager; the
 /// command takes it away from the program again ([`Limits::Scope`]).
 fn run_with(command: &[OsString], runtime_dir: bool, cancellation: &gio::Cancellable) -> Option<ExitStatus> {
-    run_within(command, runtime_dir, cancellation, TIMEOUT)
+    run_within(
+        command,
+        runtime_dir,
+        cancellation,
+        TIMEOUT,
+        std::process::Stdio::null(),
+    )
 }
 
-/// [`run_with`], with `timeout` in place of [`TIMEOUT`].
+/// [`run_with`], with `timeout` in place of [`TIMEOUT`] and the program's
+/// messages going to `messages`.
 fn run_within(
     command: &[OsString],
     runtime_dir: bool,
     cancellation: &gio::Cancellable,
     timeout: Duration,
+    messages: std::process::Stdio,
 ) -> Option<ExitStatus> {
     let (program, arguments) = command.split_first()?;
     let mut child = std::process::Command::new(program)
         .args(arguments)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(messages)
         // The program reads an untrusted file, so it is handed none of the
         // app's environment, which may hold tokens or the addresses of the
         // display and the session bus: only the system's `PATH` and the

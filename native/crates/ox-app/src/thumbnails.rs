@@ -1242,6 +1242,7 @@ async fn by_document(
             documents::Failure::Unavailable
             | documents::Failure::Refused
             | documents::Failure::Failed
+            | documents::Failure::Crashed
             | documents::Failure::TimedOut,
         )) => Err(Missing::Failed),
     }
