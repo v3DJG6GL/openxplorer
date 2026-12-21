@@ -31,7 +31,7 @@ use super::FileCommand;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::shown_name::shows_whole;
 use crate::search::changed_folders;
-use crate::window::session::TabId;
+use crate::window::session::{Tab, TabId};
 use crate::window::BrowserWindow;
 
 /// The Rename dialog's line when the user keeps a name that would hide
@@ -421,7 +421,7 @@ impl BrowserWindow {
     pub(super) fn mark_left_folder(&self, tab: Option<TabId>, renames: &HashMap<String, String>) {
         let changed = {
             let session = self.imp().session.borrow();
-            let shown = tab.and_then(|id| session.tab(id)).map(|tab| tab.uri());
+            let shown = tab.and_then(|id| session.tab(id)).map(Tab::uri);
             changed_folders(shown, renames.values().map(String::as_str))
         };
         for folder in &changed {
