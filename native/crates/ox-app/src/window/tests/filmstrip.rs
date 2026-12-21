@@ -1147,10 +1147,10 @@ fn a_pill_switched_off_as_it_glides_draws_no_more() {
     for way in ["Ctrl+B", "a short window"] {
         wait_until("at the bottom", || {
             let (_, y, _, height) = strip().place.expect("placed");
-            y + height + 12 == layer.height() && !strip().moves
+            y + height + 12 == layer.height() && !test.window.quick_filmstrip_glides()
         });
         pointer.move_to(edge.0, edge.1);
-        wait_until("on its way", || strip().moves);
+        wait_until("on its way", || test.window.quick_filmstrip_glides());
         if way == "Ctrl+B" {
             assert!(press_with(&test, gdk::Key::b, gdk::ModifierType::CONTROL_MASK));
         } else {
@@ -1160,7 +1160,11 @@ fn a_pill_switched_off_as_it_glides_draws_no_more() {
         pointer.move_to(middle.0, middle.1);
         // The controls fade first.
         wait_for(Duration::from_millis(4500));
-        drawn.push((way, strip().moves, frames_in_a_second(&test)));
+        drawn.push((
+            way,
+            test.window.quick_filmstrip_glides(),
+            frames_in_a_second(&test),
+        ));
         if way == "Ctrl+B" {
             assert!(press_with(&test, gdk::Key::b, gdk::ModifierType::CONTROL_MASK));
             wait_until("back", || strip().shown);
