@@ -1449,7 +1449,18 @@ impl BrowserWindow {
             return glib::Propagation::Stop;
         }
         if modifiers.intersects(held) {
-            return glib::Propagation::Stop;
+            // The page field cuts, copies and pastes as any text field.
+            let edits = only(gdk::ModifierType::CONTROL_MASK)
+                && self.focus_is_in_text_field()
+                && matches!(
+                    key.to_lower(),
+                    gdk::Key::a | gdk::Key::c | gdk::Key::v | gdk::Key::x
+                );
+            return if edits {
+                glib::Propagation::Proceed
+            } else {
+                glib::Propagation::Stop
+            };
         }
         if self.quick_preview_control_takes(key) {
             return glib::Propagation::Proceed;

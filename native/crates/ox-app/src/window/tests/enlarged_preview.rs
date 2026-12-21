@@ -1122,7 +1122,9 @@ fn the_arrows_step_and_shift_pans_a_zoomed_picture() {
 /// parity: PROP-012
 #[gtk::test]
 fn up_and_down_act_on_the_file_shown_and_never_step() {
-    let _pdfs = crate::thumbnails::documents::UsedPdfSandbox::new();
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
     let fixture = Fixture::empty();
     std::fs::create_dir(fixture.path("Albums")).unwrap();
     let test = super::filmstrip::kinds_window(&fixture);
@@ -1759,7 +1761,7 @@ fn the_plain_wheel_zooms_a_picture_and_scrolls_a_text() {
 }
 
 /// The text on `test`'s clipboard.
-fn copied_text(test: &TestWindow) -> String {
+pub(super) fn copied_text(test: &TestWindow) -> String {
     gtk::glib::MainContext::default()
         .block_on(test.window.clipboard().read_text_future())
         .ok()

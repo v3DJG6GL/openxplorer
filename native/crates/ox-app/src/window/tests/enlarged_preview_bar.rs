@@ -10,10 +10,10 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::enlarged_preview::{on_screen, press, press_with};
+use super::enlarged_preview::{copied_text, on_screen, press, press_with};
 use super::preview_zoom::write_picture;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::test_support::pointer::Pointer;
+use crate::test_support::pointer::{Button, Pointer};
 use crate::window::preview_controls::{Band, PreviewControls, Tools};
 use crate::window::quick_preview::Shows;
 
@@ -932,4 +932,62 @@ fn colour(stream: &gtk::MediaStream) -> &'static str {
         (_, _, true) => "blue",
         _ => "dark",
     }
+}
+
+/// The page field takes Ctrl+A, Ctrl+C, Ctrl+X and Ctrl+V as any text
+/// field, with the real keyboard; the file in the list stays out of it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_page_field_copies_cuts_and_pastes() {
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    let colours = [(200, 40, 40), (40, 200, 40), (40, 40, 200)];
+    crate::test_support::pdfs::write(&fixture.path("Report.pdf"), &colours);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    wait_until("the pages", || pane.preview_page_count() == 3);
+    wait_for_frames(&test.window, 6);
+    let (_, entry, _, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    let mut pointer = Pointer::connect();
+    let at = on_screen(&mut pointer, &entry, (0.5, 0.5));
+    pointer.move_to(at.0, at.1);
+    pointer.tap(Button::Primary);
+    wait_until("the keyboard in the field", || {
+        GtkWindowExt::focus(&test.window).is_some_and(|focus| focus.is_ancestor(&entry))
+    });
+    let mut control = |key: gdk::Key| {
+        pointer.hold_key(gdk::Key::Control_L);
+        pointer.tap_key(key);
+        pointer.let_go_key(gdk::Key::Control_L);
+        wait_for(Duration::from_millis(150));
+    };
+    entry.set_text("23");
+    test.window.clipboard().set_text("before");
+    let mut seen = Vec::new();
+    control(gdk::Key::a);
+    seen.push(format!("a {:?}", entry.selection_bounds()));
+    control(gdk::Key::c);
+    seen.push(format!("c {}", copied_text(&test)));
+    test.window.clipboard().set_text("before");
+    control(gdk::Key::x);
+    seen.push(format!("x {} [{}]", copied_text(&test), entry.text()));
+    test.window.clipboard().set_text("3");
+    control(gdk::Key::v);
+    seen.push(format!("v [{}]", entry.text()));
+    assert_eq!(seen, ["a Some((0, 2))", "c 23", "x 23 []", "v [3]"]);
+    assert_eq!(test.names(), ["Report"], "no file was pasted");
+    assert!(test.window.shows_quick_preview());
+    pointer.tap_key(gdk::Key::Return);
+    wait_until("page 3", || {
+        test.window
+            .with_quick_preview_controls(PreviewControls::page_text)
+            .is_some_and(|text| text == "3 of 3")
+    });
 }
