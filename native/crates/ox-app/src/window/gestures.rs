@@ -222,6 +222,28 @@ pub(super) fn scroll_sideways_with_wheel(scroller: &gtk::ScrolledWindow) {
     scroller.add_controller(wheel);
 }
 
+/// Where GTK's scrolled window moves `adjustment` for `scroll`, up or
+/// down: a wheel notch by the page's height to the power of 2/3, a
+/// touchpad by its pixels, never past an end.
+pub(crate) fn scrolled_value(adjustment: &gtk::Adjustment, scroll: &gdk::ScrollEvent) -> f64 {
+    let notch = adjustment.page_size().powf(2.0 / 3.0);
+    let delta = match scroll.direction() {
+        gdk::ScrollDirection::Up => -notch,
+        gdk::ScrollDirection::Down => notch,
+        gdk::ScrollDirection::Smooth => {
+            let (_, dy) = scroll.deltas();
+            if scroll.unit() == gdk::ScrollUnit::Surface {
+                dy
+            } else {
+                dy * notch
+            }
+        }
+        _ => 0.0,
+    };
+    let last = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
+    (adjustment.value() + delta).clamp(adjustment.lower(), last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

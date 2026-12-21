@@ -263,6 +263,7 @@ pub(crate) use disk_usage::{
 };
 pub(crate) use file_ops::{allow_linux_name_characters, refuse_forbidden_characters, trim_typed_name};
 pub(crate) use folder_pane::FolderView;
+pub(crate) use gestures::scrolled_value;
 #[cfg(test)]
 pub(crate) use menu_popover::row_label as menu_popover_row_label;
 pub(crate) use menu_popover::OPENING_MOTION as MENU_OPENING_MOTION;

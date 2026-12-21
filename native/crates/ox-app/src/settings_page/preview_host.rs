@@ -12,9 +12,10 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{glib, graphene, gsk};
+use gtk::{gdk, glib, graphene, gsk};
 
 use super::menu_preview::MenuPreview;
+use crate::window::scrolled_value;
 
 /// The preview column's width.
 pub(super) const COLUMN_WIDTH: i32 = 400;
@@ -61,8 +62,9 @@ mod imp {
         /// Where the card's lower edge is, 0 while the preview is the
         /// column.
         pub(super) card_bottom: Cell<i32>,
-        /// Hears the keyboard move, in the window the page is in.
-        focus_handler: RefCell<Option<(gtk::Window, glib::SignalHandlerId)>>,
+        /// Hears the keyboard move, in the window the page is in, which
+        /// it does not keep.
+        focus_handler: RefCell<Option<(glib::WeakRef<gtk::Window>, glib::SignalHandlerId)>>,
     }
 
     impl PreviewHost {
@@ -214,12 +216,14 @@ mod imp {
                 self.obj(),
                 move |_| host.uncover_focus_later()
             ));
-            self.focus_handler.replace(Some((root, id)));
+            self.focus_handler.replace(Some((root.downgrade(), id)));
         }
 
         fn unroot(&self) {
             if let Some((root, id)) = self.focus_handler.take() {
-                root.disconnect(id);
+                if let Some(root) = root.upgrade() {
+                    root.disconnect(id);
+                }
             }
             self.parent_unroot();
         }
@@ -254,6 +258,48 @@ mod imp {
     }
 }
 
+/// Scrolls the settings in `scroller` for a wheel over the card, which
+/// lies over them, unless the open card's `contents` under the pointer
+/// still scroll that way.
+fn wheel_for_the_settings(
+    scroller: &gtk::ScrolledWindow,
+    contents: &gtk::ScrolledWindow,
+) -> gtk::EventControllerScroll {
+    let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    // Before the contents, which keep every wheel to themselves.
+    wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let settings = scroller.vadjustment();
+    let inside = contents.vadjustment();
+    wheel.connect_scroll(glib::clone!(
+        #[weak]
+        contents,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |wheel, _, _| {
+            let scroll = wheel
+                .current_event()
+                .and_then(|event| event.downcast::<gdk::ScrollEvent>().ok());
+            let Some(scroll) = scroll else {
+                return glib::Propagation::Proceed;
+            };
+            let is_over_contents =
+                contents.is_mapped() && contents.state_flags().contains(gtk::StateFlags::PRELIGHT);
+            // Shift and the wheel scroll a wide menu sideways.
+            let is_sideways = wheel
+                .current_event_state()
+                .contains(gdk::ModifierType::SHIFT_MASK);
+            #[expect(clippy::float_cmp, reason = "an end keeps the very value")]
+            let scrolls_inside = scrolled_value(&inside, &scroll) != inside.value();
+            if is_over_contents && (is_sideways || scrolls_inside) {
+                return glib::Propagation::Proceed;
+            }
+            settings.set_value(scrolled_value(&settings, &scroll));
+            glib::Propagation::Stop
+        }
+    ));
+    wheel
+}
+
 glib::wrapper! {
     /// A page with the right-click menu's preview.
     pub(crate) struct PreviewHost(ObjectSubclass<imp::PreviewHost>)
@@ -276,6 +322,9 @@ impl PreviewHost {
             host,
             move |_| host.queue_allocate()
         ));
+        preview
+            .card
+            .add_controller(wheel_for_the_settings(scroller, &preview.contents));
         host.imp()
             .parts
             .set(imp::Parts {

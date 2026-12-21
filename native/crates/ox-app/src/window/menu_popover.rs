@@ -634,26 +634,37 @@ fn still_list(entries: &[MenuEntry], look: StillLook) -> gtk::ListBox {
     list
 }
 
+/// The submenu a menu's picture shows: its row, its popover and what hears
+/// the pointer on it.
+struct StillSubmenu {
+    row: gtk::ListBoxRow,
+    popover: gtk::Popover,
+    motion: gtk::EventControllerMotion,
+}
+
 /// Shows the submenu of the row of `list` under the pointer beside the
-/// picture `menu`, as a picture too, while the pointer is on the row.
+/// picture `menu`, as a picture too, while the pointer is on the row or on
+/// the submenu, which covers the row's end.
 fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntry], look: StillLook) {
     /// How far a submenu reaches over the menu it opens from.
     const OVERLAP: i32 = 4;
     let submenus: Vec<Vec<MenuEntry>> = items_of(entries).map(|item| item.submenu.clone()).collect();
-    let open: Rc<RefCell<Option<(gtk::ListBoxRow, gtk::Popover)>>> = Rc::default();
-    let rest_on = glib::clone!(
+    let open: Rc<RefCell<Option<StillSubmenu>>> = Rc::default();
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_motion(glib::clone!(
         #[weak]
         menu,
+        #[weak]
+        list,
         #[strong]
         open,
-        move |row: Option<gtk::ListBoxRow>| {
-            if open.borrow().as_ref().map(|(row, _)| row) == row.as_ref() {
+        move |rows, _, y| {
+            #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+            let row = list.row_at_y(y as i32);
+            if open.borrow().as_ref().map(|submenu| &submenu.row) == row.as_ref() {
                 return;
             }
-            if let Some((row, submenu)) = open.take() {
-                row.remove_css_class(SUBMENU_OPEN);
-                submenu.unparent();
-            }
+            close_still_submenu(&open);
             let entries = row
                 .as_ref()
                 .and_then(|row| submenus.get(usize::try_from(row.index()).ok()?))
@@ -661,41 +672,74 @@ fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntr
             let (Some(row), Some(entries)) = (row, entries) else {
                 return;
             };
-            let submenu = gtk::Popover::builder()
+            let popover = gtk::Popover::builder()
                 .css_classes(look.css_classes())
                 .child(&still_list(entries, look))
                 .autohide(false)
                 .has_arrow(false)
                 .can_focus(false)
-                .can_target(false)
                 .position(gtk::PositionType::Left)
                 .valign(gtk::Align::Start)
                 .build();
-            submenu.add_css_class("submenu");
-            submenu.set_offset(
+            popover.add_css_class("submenu");
+            popover.set_offset(
                 OVERLAP,
                 -submenu_inset(look.style, look.is_legacy(), look.windows_10),
             );
-            submenu.set_parent(&menu);
-            submenu.set_pointing_to(still_row_area(&menu, &row).as_ref());
+            let motion = gtk::EventControllerMotion::new();
+            motion.connect_leave(glib::clone!(
+                #[weak]
+                rows,
+                #[weak]
+                open,
+                move |_| close_still_submenu_once_left(&rows, &open)
+            ));
+            popover.add_controller(motion.clone());
+            popover.set_parent(&menu);
+            popover.set_pointing_to(still_row_area(&menu, &row).as_ref());
             row.add_css_class(SUBMENU_OPEN);
-            submenu.popup();
-            open.replace(Some((row, submenu)));
-        }
-    );
-    let motion = gtk::EventControllerMotion::new();
-    motion.connect_motion(glib::clone!(
-        #[weak]
-        list,
-        #[strong]
-        rest_on,
-        move |_, _, y| {
-            #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
-            rest_on(list.row_at_y(y as i32));
+            popover.popup();
+            open.replace(Some(StillSubmenu { row, popover, motion }));
         }
     ));
-    motion.connect_leave(move |_| rest_on(None));
+    motion.connect_leave(move |rows| close_still_submenu_once_left(rows, &open));
     list.add_controller(motion);
+}
+
+/// Closes the submenu of a menu's picture unless the pointer, which left
+/// the menu's `rows` or the submenu, is on either in a moment: a submenu
+/// that opens under the pointer takes it from the row.
+fn close_still_submenu_once_left(
+    rows: &gtk::EventControllerMotion,
+    open: &Rc<RefCell<Option<StillSubmenu>>>,
+) {
+    /// Longer than the pointer takes from one to the other.
+    const MOMENT: Duration = Duration::from_millis(60);
+    glib::timeout_add_local_once(
+        MOMENT,
+        glib::clone!(
+            #[weak]
+            rows,
+            #[weak]
+            open,
+            move || {
+                let shown = open.borrow();
+                let on_submenu = shown.as_ref().is_some_and(|it| it.motion.contains_pointer());
+                drop(shown);
+                if !on_submenu && !rows.contains_pointer() {
+                    close_still_submenu(&open);
+                }
+            }
+        ),
+    );
+}
+
+/// Takes the submenu of a menu's picture away.
+fn close_still_submenu(open: &RefCell<Option<StillSubmenu>>) {
+    if let Some(submenu) = open.take() {
+        submenu.row.remove_css_class(SUBMENU_OPEN);
+        submenu.popover.unparent();
+    }
 }
 
 /// Where `row` is in the picture `menu`.
@@ -1137,9 +1181,7 @@ impl MenuPopover {
 
     /// Scrolls the rows as GTK's scrolled window does for `scroll`, a
     /// wheel or touchpad scroll over the menu that GTK sent to the window
-    /// under it (`command_bar/menu_group.rs`): a wheel notch moves them
-    /// by the page's height to the power of 2/3, a touchpad by its
-    /// pixels.
+    /// under it (`command_bar/menu_group.rs`).
     pub(super) fn scroll_rows_for(&self, scroll: &gdk::ScrollEvent) {
         let Some(rows) = self
             .list()
@@ -1149,22 +1191,7 @@ impl MenuPopover {
             return;
         };
         let adjustment = rows.vadjustment();
-        let notch = adjustment.page_size().powf(2.0 / 3.0);
-        let delta = match scroll.direction() {
-            gdk::ScrollDirection::Up => -notch,
-            gdk::ScrollDirection::Down => notch,
-            gdk::ScrollDirection::Smooth => {
-                let (_, dy) = scroll.deltas();
-                if scroll.unit() == gdk::ScrollUnit::Surface {
-                    dy
-                } else {
-                    dy * notch
-                }
-            }
-            _ => 0.0,
-        };
-        let last = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
-        adjustment.set_value((adjustment.value() + delta).clamp(adjustment.lower(), last));
+        adjustment.set_value(super::gestures::scrolled_value(&adjustment, scroll));
     }
 
     /// Draws the menu in `style` and names it for screen readers.

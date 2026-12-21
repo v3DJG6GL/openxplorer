@@ -17,6 +17,7 @@ use super::super::row::SettingRow;
 use super::{choices_of, switch_of, SettingsTest};
 use crate::settings_page::windows_mode::PURE_WINDOWS_MODE;
 use crate::test_support::harness::{descendants, settle, wait_for, wait_until};
+use crate::test_support::pointer::{screen_point, Button, Pointer};
 
 /// The row of the command `title` that the menu style chosen offers.
 fn command_row(settings: &SettingsTest, title: &str) -> SettingRow {
@@ -183,6 +184,10 @@ fn the_customize_list_saves_each_choice_and_resets_it() {
     wait_until("the compact rows", || sources.is_visible());
     assert_eq!(choices_of(&row("Duplicate")).options().len(), 3);
 
+    switch_of(&row("Cut")).set_active(false);
+    wait_until("Cut to be hidden again", || {
+        placement("cut") == Some(Placement::Hidden)
+    });
     reset_of(&settings, "OpenXplorer's own commands").emit_clicked();
     wait_until("Duplicate's choice to be forgotten", || {
         placement("duplicate").is_none()
@@ -194,6 +199,11 @@ fn the_customize_list_saves_each_choice_and_resets_it() {
         "another group's choice stays"
     );
     assert!(saved.send_to, "another group's switch stays");
+    assert_eq!(
+        saved.placements.get("cut"),
+        Some(&Placement::Hidden),
+        "another group's command stays hidden"
+    );
     reset_of(&settings, "File actions").emit_clicked();
     wait_until("Windows' switch to be off again", || {
         !settings.saved_preferences().menu.send_to
@@ -395,17 +405,83 @@ fn the_narrow_preview_stays_at_the_top_while_the_settings_scroll() {
     assert!(!preview.is_open());
 
     let cut = switch_of(&command_row(&settings, "Cut"));
-    cut.grab_focus();
-    settle();
     let cut_top = || place_in(&host, &cut).1;
-    adjustment.set_value(adjustment.value() + f64::from(cut_top()));
-    settle();
+    let card_bottom = || {
+        let (_, top, _, height) = place_in(&host, &preview.card);
+        top + height
+    };
     switch_of(&command_row(&settings, "Copy")).grab_focus();
+    wait_for(Duration::from_millis(300));
+    adjustment.set_value(adjustment.value() + f64::from(cut_top()) - 4.0);
+    wait_for(Duration::from_millis(300));
+    assert!(cut_top() < card_bottom(), "Cut is under the card");
     cut.grab_focus();
     wait_until("the setting to come out from under the card", || {
-        let (_, card_top, _, card_height) = place_in(&host, &preview.card);
-        cut_top() >= card_top + card_height
+        cut_top() >= card_bottom()
     });
+}
+
+/// The wheel over the card, which lies over the settings, scrolls them
+/// while the card is closed, over its header, and once what the open card
+/// shows is at its end; until then it scrolls the open card.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn the_wheel_over_the_card_scrolls_the_settings_too() {
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize(&settings, 860);
+    let scroller = host.first_child().and_downcast::<gtk::ScrolledWindow>();
+    let page = scroller.expect("the settings scroll").vadjustment();
+    let inside = preview.contents.vadjustment();
+    wait_until("the card under the page's title", || {
+        place_in(&host, &preview.card).1 > 0.0
+    });
+    let mut pointer = Pointer::connect();
+    let (x, y) = screen_point(&mut pointer, &preview.header, (200.0, 20.0), (600, 700));
+    pointer.move_to(x, y);
+    settle();
+    pointer.tap(Button::WheelDown);
+    wait_until("the settings to scroll", || page.value() > 0.0);
+
+    page.set_value(0.0);
+    preview.set_open(true);
+    wait_until("the open card to scroll", || {
+        inside.upper() > inside.page_size() + 100.0
+    });
+    settle();
+    pointer.tap(Button::WheelDown);
+    wait_until("the settings to scroll under the header", || page.value() > 0.0);
+    assert!(inside.value() < 0.5);
+
+    page.set_value(0.0);
+    settle();
+    pointer.move_to(x, y + 120);
+    settle();
+    pointer.tap(Button::WheelDown);
+    wait_until("the open card to scroll", || inside.value() > 0.0);
+    assert!(page.value() < 0.5, "the settings stay");
+    inside.set_value(inside.upper());
+    settle();
+    pointer.tap(Button::WheelDown);
+    wait_until("the settings to go on scrolling", || page.value() > 0.0);
+}
+
+/// The preview keeps neither the window nor the page once the window has
+/// closed.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn a_closed_window_with_the_preview_is_freed() {
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings).downgrade();
+    let page = settings.page.downgrade();
+    let window = settings.test.window.downgrade();
+    drop(settings);
+    wait_until("the window to be freed", || window.upgrade().is_none());
+    wait_until("the page to be freed", || page.upgrade().is_none());
+    assert!(host.upgrade().is_none());
 }
 
 /// Pure Windows mode says at the top of the page that it holds the menu,
@@ -465,46 +541,78 @@ fn pure_windows_mode_pauses_the_choices_and_says_so() {
 }
 
 /// The pointer on a row of the preview's menu shows the row's submenu at
-/// the menu's left, and takes it away again; the picture takes no keyboard.
+/// the menu's left, once and for as long as the pointer rests there, also
+/// where the submenu covers the row's end and on the submenu itself, and
+/// takes it away once the pointer has left both. The picture takes no
+/// keyboard. In the column and in the card.
 ///
 /// parity: CMD-047
 #[gtk::test]
-fn hovering_the_preview_shows_a_submenu_that_runs_nothing() {
+fn hovering_the_preview_shows_a_submenu_that_stays_and_runs_nothing() {
     let settings = SettingsTest::open();
     choices_of(&settings.row("Right-click menu")).choose_labelled("Windows 11 · All commands");
     let host = shown_host(&settings);
     let preview = host.preview().clone();
-    preview.set_open(true);
     let submenus = || -> Vec<gtk::Popover> { descendants(&preview.body) };
-    wait_until("the menu to be drawn", || {
-        !descendants::<gtk::ListBox>(&preview.body).is_empty()
-    });
-    let list = descendants::<gtk::ListBox>(&preview.body).remove(0);
-    let row = descendants::<gtk::Label>(&list)
-        .into_iter()
-        .find(|label| label.text() == "Send to")
-        .and_then(|label| label.ancestor(gtk::ListBoxRow::static_type()))
-        .expect("the menu has Send to");
-    wait_until("the menu to be laid out", || place_in(&list, &row).1 > 0.0);
-    let middle = place_in(&list, &row).1 + 4.0;
-    let controllers = list.observe_controllers();
-    let motion = (0..controllers.n_items())
-        .find_map(|index| {
-            controllers
-                .item(index)
-                .and_downcast::<gtk::EventControllerMotion>()
-        })
-        .expect("the rows follow the pointer");
-    assert_eq!(submenus().len(), 0);
+    let mut pointer = Pointer::connect();
+    for (width, in_columns) in [(1400, true), (860, false)] {
+        resize(&settings, width);
+        wait_until("the page to be laid out", || host.is_in_columns() == in_columns);
+        preview.set_open(true);
+        wait_until("the menu to show", || {
+            let list = descendants::<gtk::ListBox>(&preview.body).into_iter().next();
+            list.is_some_and(|list| list.is_mapped() && list.width() > 0)
+        });
+        settle();
+        let list = descendants::<gtk::ListBox>(&preview.body).remove(0);
+        let row = descendants::<gtk::Label>(&list)
+            .into_iter()
+            .find(|label| label.text() == "Send to")
+            .and_then(|label| label.ancestor(gtk::ListBoxRow::static_type()))
+            .expect("the menu has Send to");
+        // The open card shows the menu's lower rows once scrolled.
+        let scroller = preview.body.ancestor(gtk::ScrolledWindow::static_type());
+        let scroller = scroller.and_downcast::<gtk::ScrolledWindow>();
+        let adjustment = scroller.expect("the preview scrolls").vadjustment();
+        wait_until("the row to scroll into view", || {
+            adjustment.set_value(300.0);
+            adjustment.value() > 0.0 && (150.0..500.0).contains(&place_in(&host, &row).1)
+        });
+        settle();
+        let middle = f64::from(row.height()) / 2.0;
+        let probe = screen_point(&mut pointer, &list, (150.0, -20.0), (600, 500));
+        assert_eq!(submenus().len(), 0);
+        let sideways = list.ancestor(gtk::ScrolledWindow::static_type());
+        let sideways = sideways.expect("a wide menu scrolls sideways");
+        assert!(sideways.has_css_class("menu-preview-sideways"));
+        assert!(!sideways.is_focusable(), "the picture is no Tab stop");
+        let (left, y) = screen_point(&mut pointer, &row, (0.0, middle), probe);
+        for x in [2, 12, 60].map(|x| left + x) {
+            pointer.move_to(x, y);
+            wait_until("the submenu to open", || !submenus().is_empty());
+            let submenu = submenus().remove(0);
+            assert_eq!(submenu.position(), gtk::PositionType::Left);
+            assert!(!list.child_focus(gtk::DirectionType::TabForward));
+            stays(&submenu, &submenus);
 
-    motion.emit_by_name::<()>("motion", &[&20.0_f64, &f64::from(middle)]);
-    assert_eq!(submenus().len(), 1);
-    assert_eq!(submenus()[0].position(), gtk::PositionType::Left);
-    assert!(!submenus()[0].can_target());
-    assert!(!list.child_focus(gtk::DirectionType::TabForward));
+            // Its first item is level with the row, left of the menu.
+            pointer.glide((x, y), (left - 40, y), 4);
+            stays(&submenu, &submenus);
+            pointer.move_to(probe.0, probe.1);
+            wait_until("the submenu to go", || submenus().is_empty());
+        }
+        preview.set_open(false);
+    }
+}
 
-    motion.emit_by_name::<()>("leave", &[]);
-    assert_eq!(submenus().len(), 0);
+/// The submenu shown stays the one shown, opened once, while the pointer
+/// rests.
+fn stays(submenu: &gtk::Popover, submenus: &impl Fn() -> Vec<gtk::Popover>) {
+    for _ in 0..30 {
+        wait_for(Duration::from_millis(10));
+        assert_eq!(submenus(), [submenu.clone()], "it neither closes nor opens again");
+        assert!(submenu.is_mapped());
+    }
 }
 
 /// Two commands hidden one right after the other are both kept, though the

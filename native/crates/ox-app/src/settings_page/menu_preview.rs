@@ -293,8 +293,10 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> gtk::Box {
     let count = parts::wrapped_label("", "menu-preview-count");
     let fit = FitPill::new();
     let picture = gtk::Box::builder().css_classes(["menu-preview-picture"]).build();
-    // A menu wider than a very narrow page scrolls sideways alone.
+    // A menu wider than a very narrow page scrolls sideways alone, and
+    // takes no keyboard, as the picture takes none.
     let sideways = gtk::ScrolledWindow::builder()
+        .focusable(false)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .css_classes(["menu-preview-sideways"])
         .child(&picture)
