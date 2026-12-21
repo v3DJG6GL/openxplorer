@@ -687,7 +687,7 @@ fn silence(seconds: u32) -> Vec<u8> {
 
 /// A window on a picture, a text, a PDF, a video and a song, one of each
 /// kind Quick preview shows its own way.
-fn kinds_window(fixture: &Fixture) -> TestWindow {
+pub(super) fn kinds_window(fixture: &Fixture) -> TestWindow {
     write_picture(fixture, "A Harbor.png", (640, 400));
     let lines = "Synthetic test data\n".repeat(200);
     std::fs::write(fixture.path("B Notes.txt"), lines).unwrap();

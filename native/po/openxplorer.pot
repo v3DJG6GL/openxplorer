@@ -4751,7 +4751,7 @@ msgid "50 MB/s"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "A click on a picture or a page in the Preview or Details pane, or a double-click on a video, opens it enlarged in Quick preview, where the arrow keys go to the next item; the preview's Expand button does the same. Off, as in Windows."
+msgid "A click on a picture or a page in the Preview or Details pane, or a double-click on a video, opens it enlarged in Quick preview, where ← and → go to the previous and the next item; the preview's Expand button does the same. Off, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

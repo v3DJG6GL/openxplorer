@@ -1064,39 +1064,143 @@ fn the_controls_float_and_rest_only_in_fill_window() {
     );
 }
 
-/// The arrows pan a picture zoomed past Fit instead of stepping; fitted,
-/// they step again.
+/// Shift with the arrows pans a picture zoomed past Fit, each its way, as
+/// a drag does; ← and → step however far it is zoomed.
 ///
 /// parity: PROP-012
 #[gtk::test]
-fn the_arrows_pan_a_zoomed_picture() {
-    let fixture = Fixture::standard();
+fn the_arrows_step_and_shift_pans_a_zoomed_picture() {
+    let fixture = Fixture::empty();
     write_picture(&fixture, "Harbor.png", (1600, 1200));
+    write_picture(&fixture, "Pier.png", (1600, 1200));
     let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let zoom_in = |name: &str| {
+        let zoom = test.window.quick_preview_zoom().expect("the zoom");
+        wait_until(name, || {
+            test.window.quick_preview_name().as_deref() == Some(name) && zoom.has_target()
+        });
+        wait_for_frames(&test.window, 3);
+        assert!(zoom.zoom_in() && zoom.zoom_in());
+        zoom
+    };
     assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
-    wait_until("the picture", || {
-        test.window.quick_preview_subtitle().contains("1600 × 1200")
+    let zoom = zoom_in("Harbor.png");
+    let mut pointer = Pointer::connect();
+    let middle = on_screen(&mut pointer, &test.window, (0.5, 0.5));
+    pointer.move_to(middle.0, middle.1);
+    pointer.hold_key(gdk::Key::Shift_L);
+    let mut press_and_see = |key: gdk::Key| {
+        let before = zoom.offset();
+        pointer.tap_key(key);
+        wait_until(&format!("Shift+{key:?} to pan"), || zoom.offset() != before);
+        let after = zoom.offset();
+        (after.0 - before.0, after.1 - before.1)
+    };
+    let (across, down) = press_and_see(gdk::Key::Right);
+    assert!(across < 0.0 && same(down, 0.0), "→ shows more at the right");
+    assert!(press_and_see(gdk::Key::Left).0 > 0.0, "←");
+    let (across, down) = press_and_see(gdk::Key::Down);
+    assert!(down < 0.0 && same(across, 0.0), "↓ shows more below");
+    assert!(press_and_see(gdk::Key::Up).1 > 0.0, "↑");
+    pointer.let_go_key(gdk::Key::Shift_L);
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
+
+    pointer.tap_key(gdk::Key::Right);
+    zoom_in("Pier.png");
+    pointer.tap_key(gdk::Key::Left);
+    wait_until("← to step", || {
+        test.window.quick_preview_name().as_deref() == Some("Harbor.png")
     });
-    wait_for_frames(&test.window, 3);
+}
+
+/// ↑ and ↓ act on the file shown and never step, with the real keyboard
+/// (#62): they zoom a picture by the steps Ctrl+plus and Ctrl+minus take,
+/// scroll a text and pages to their ends, go 10 seconds on and back in a
+/// video and a song, and do nothing on a folder.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn up_and_down_act_on_the_file_shown_and_never_step() {
+    let _pdfs = crate::thumbnails::documents::UsedPdfSandbox::new();
+    let fixture = Fixture::empty();
+    std::fs::create_dir(fixture.path("Albums")).unwrap();
+    let test = super::filmstrip::kinds_window(&fixture);
+    let mut pointer = Pointer::connect();
+    let middle = on_screen(&mut pointer, &test.window, (0.5, 0.5));
+    pointer.move_to(middle.0, middle.1);
+    let name = || test.window.quick_preview_name().unwrap_or_default();
+    let mut press_many = |key: gdk::Key, times: u32, on: &str| {
+        for _ in 0..times {
+            pointer.tap_key(key);
+        }
+        wait_for(std::time::Duration::from_millis(80));
+        assert_eq!(name(), on, "{key:?} never steps");
+    };
+    assert!(test.window.open_quick_preview(test.position_of("Albums")));
+    press_many(gdk::Key::Down, 2, "Albums");
+    press_many(gdk::Key::Up, 2, "Albums");
+
+    assert!(press(&test, gdk::Key::Right));
     let zoom = test.window.quick_preview_zoom().expect("the zoom");
-    assert!(zoom.zoom_in() && zoom.zoom_in());
-    let before = zoom.offset();
+    wait_until("the picture", || zoom.has_target());
+    wait_for_frames(&test.window, 3);
+    let fitted = zoom.level();
+    assert!(press_with(&test, gdk::Key::plus, gdk::ModifierType::CONTROL_MASK));
+    let step = zoom.level();
+    assert!(press_with(
+        &test,
+        gdk::Key::minus,
+        gdk::ModifierType::CONTROL_MASK
+    ));
+    assert!(step > fitted && same(zoom.level(), fitted));
+    press_many(gdk::Key::Up, 1, "A Harbor.png");
+    assert!(same(zoom.level(), step), "↑ zooms in, as Ctrl+plus");
+    press_many(gdk::Key::Down, 1, "A Harbor.png");
+    assert!(same(zoom.level(), fitted), "↓ zooms out, as Ctrl+minus");
 
-    assert!(press(&test, gdk::Key::Right));
+    for name in ["B Notes.txt", "C Report.pdf"] {
+        assert!(press(&test, gdk::Key::Right));
+        let scrolled = || test.window.quick_preview_scrolled().unwrap_or_default();
+        wait_until(name, || {
+            test.window.quick_preview_name().as_deref() == Some(name) && scrolled().1 > 0.0
+        });
+        wait_for(std::time::Duration::from_millis(400));
+        press_many(gdk::Key::Down, 1, name);
+        assert!(scrolled().0 > 0.0, "↓ scrolls {name}");
+        press_many(gdk::Key::Down, 120, name);
+        let (at, most) = scrolled();
+        assert!(same(at, most), "{name} to its end: {at} of {most}");
+        press_many(gdk::Key::Up, 125, name);
+        assert!(same(scrolled().0, 0.0), "{name} to its start");
+    }
 
-    assert_eq!(
-        test.window.quick_preview_name().as_deref(),
-        Some("Harbor.png"),
-        "it pans"
-    );
-    assert_ne!(zoom.offset(), before, "across");
-    assert!(zoom.fit());
-    assert!(press(&test, gdk::Key::Right));
-    assert_ne!(
-        test.window.quick_preview_name().as_deref(),
-        Some("Harbor.png"),
-        "it steps"
-    );
+    for name in ["D Ferry.ogv", "E Song.wav"] {
+        assert!(press(&test, gdk::Key::Right));
+        let player = || {
+            test.window
+                .quick_preview_player_of_test()
+                .map(|(player, _)| player)
+        };
+        wait_until(name, || {
+            test.window.quick_preview_name().as_deref() == Some(name)
+                && player().is_some_and(|player| player.is_prepared() && player.duration() > 0)
+        });
+        // The player tells its position while it plays.
+        let player = player().expect("the player");
+        player.play();
+        wait_until("playing", || player.is_playing() && player.timestamp() > 0);
+        let pressed = std::time::Instant::now();
+        press_many(gdk::Key::Up, 1, name);
+        wait_until(&format!("10 seconds on in {name}"), || {
+            player.timestamp() >= 9_000_000
+        });
+        assert!(pressed.elapsed().as_secs() < 6, "not by playing there");
+        press_many(gdk::Key::Down, 1, name);
+        wait_until(&format!("10 seconds back in {name}"), || {
+            player.timestamp() < 5_000_000
+        });
+    }
 }
 
 /// The address of `name` in `fixture`.

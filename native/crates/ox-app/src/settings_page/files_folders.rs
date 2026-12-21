@@ -289,8 +289,8 @@ const DETAILS_FULL_PREVIEW: RowText = RowText {
 const PREVIEW_PANE_ENLARGE: RowText = RowText {
     title: "Click the pane's preview to enlarge it",
     description: "A click on a picture or a page in the Preview or Details pane, or a double-click \
-                  on a video, opens it enlarged in Quick preview, where the arrow keys go to the \
-                  next item; the preview's Expand button does the same. Off, as in Windows.",
+                  on a video, opens it enlarged in Quick preview, where ← and → go to the previous \
+                  and the next item; the preview's Expand button does the same. Off, as in Windows.",
     keywords: "enlarge expand preview pane details pane larger bigger full window viewer peek \
                quick preview click picture page video windows",
 };

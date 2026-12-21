@@ -32,8 +32,9 @@
 //! * ← and → show the item before or after, selecting it in the list as
 //!   the list's own arrows do; with several items selected they go through
 //!   those alone and keep the selection. Alt+← and Alt+→ always step, also
-//!   from a focused control. ↑ and ↓ scroll what scrolls, else step too;
-//!   the arrows pan a picture zoomed past Fit instead.
+//!   from a focused control. ↑ and ↓ never step: they zoom a picture in
+//!   and out, go 10 seconds on and back in a recording, and scroll what
+//!   scrolls. Shift with the arrows pans a picture zoomed past Fit.
 //! * Enter opens the item and closes it. F or F11 fills the window, I
 //!   shows the Details strip, K or the Play/Pause key plays and pauses, M
 //!   mutes, Shift+← and Shift+→ seek 5 seconds and J and L 10 (#43).
@@ -1451,33 +1452,19 @@ impl BrowserWindow {
         if self.quick_preview_control_takes(key) {
             return glib::Propagation::Proceed;
         }
-        if modifiers.contains(gdk::ModifierType::SHIFT_MASK) && (left || right) {
-            self.seek_quick_preview(if left { -SEEK_STEP } else { SEEK_STEP });
+        let up = matches!(key, gdk::Key::Up | gdk::Key::KP_Up);
+        let down = matches!(key, gdk::Key::Down | gdk::Key::KP_Down);
+        if modifiers.contains(gdk::ModifierType::SHIFT_MASK) && (left || right || up || down) {
+            self.shift_arrow_quick_preview((left, right), (up, down));
             return glib::Propagation::Stop;
         }
         match key {
             gdk::Key::Escape => self.close_quick_preview(),
             gdk::Key::space | gdk::Key::KP_Space => self.quick_preview_space(),
-            // A picture zoomed past Fit pans instead, as Gwenview's does.
-            gdk::Key::Left | gdk::Key::KP_Left => {
-                if !self.pan_quick_preview(-1.0, 0.0) {
-                    self.step_quick_preview(-1);
-                }
-            }
-            gdk::Key::Right | gdk::Key::KP_Right => {
-                if !self.pan_quick_preview(1.0, 0.0) {
-                    self.step_quick_preview(1);
-                }
-            }
-            gdk::Key::Up | gdk::Key::KP_Up => {
-                if !self.pan_quick_preview(0.0, -1.0) && !self.scroll_quick_preview(key) {
-                    self.step_quick_preview(-1);
-                }
-            }
-            gdk::Key::Down | gdk::Key::KP_Down => {
-                if !self.pan_quick_preview(0.0, 1.0) && !self.scroll_quick_preview(key) {
-                    self.step_quick_preview(1);
-                }
+            gdk::Key::Left | gdk::Key::KP_Left => self.step_quick_preview(-1),
+            gdk::Key::Right | gdk::Key::KP_Right => self.step_quick_preview(1),
+            gdk::Key::Up | gdk::Key::KP_Up | gdk::Key::Down | gdk::Key::KP_Down => {
+                self.up_or_down_quick_preview(key, up);
             }
             gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => self.open_quick_previewed(),
             gdk::Key::Page_Up
@@ -1505,6 +1492,43 @@ impl BrowserWindow {
             },
         }
         glib::Propagation::Stop
+    }
+
+    /// ↑ and ↓ act on the file shown and never step to another (owner,
+    /// 2026-12-21): a picture zooms in and out, a recording goes 10
+    /// seconds on and back, and what scrolls scrolls, to its ends.
+    fn up_or_down_quick_preview(&self, key: gdk::Key, up: bool) {
+        let Some(shows) = self.quick_preview().map(|preview| preview.state.borrow().shows) else {
+            return;
+        };
+        match shows {
+            Some(Shows::Picture) => {
+                self.zoom_quick_preview_key(if up {
+                    preview_zoom::KeyStep::In
+                } else {
+                    preview_zoom::KeyStep::Out
+                });
+            }
+            Some(Shows::Player) => {
+                let by = super::preview_controls::SKIP_BY;
+                self.seek_quick_preview(if up { by } else { -by });
+            }
+            _ => {
+                self.scroll_quick_preview(key);
+            }
+        }
+    }
+
+    /// Shift+arrows: pan a picture zoomed past Fit; Shift+← and Shift+→
+    /// seek a recording 5 seconds.
+    fn shift_arrow_quick_preview(&self, (left, right): (bool, bool), (up, down): (bool, bool)) {
+        let notches = |back: bool, on: bool| f64::from(i8::from(on) - i8::from(back));
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        if !preview.zoom.pan_notches(notches(left, right), notches(up, down)) && (left || right) {
+            self.seek_quick_preview(if left { -SEEK_STEP } else { SEEK_STEP });
+        }
     }
 
     /// Page Up and Page Down go through a document's pages (#43); else
@@ -1736,17 +1760,16 @@ impl BrowserWindow {
     }
 
     /// Page Up, Page Down, Home, End, ↑ and ↓ scroll what the card shows: a
-    /// long text, code, table, archive or document. Whether it scrolled: ↑
-    /// and ↓ step through the files where nothing scrolls.
-    fn scroll_quick_preview(&self, key: gdk::Key) -> bool {
+    /// long text, code, table, archive or document.
+    fn scroll_quick_preview(&self, key: gdk::Key) {
         let Some(scroller) = self.quick_preview_scroller() else {
-            return false;
+            return;
         };
         let adjustment = scroller.vadjustment();
         let page = adjustment.page_size();
         // Not laid out yet, or all of it in view: nothing scrolls.
         if page <= 0.0 || adjustment.upper() - adjustment.lower() <= page {
-            return false;
+            return;
         }
         let line = (page / 10.0).max(24.0);
         let value = match key {
@@ -1761,14 +1784,6 @@ impl BrowserWindow {
             adjustment.lower(),
             (adjustment.upper() - page).max(adjustment.lower()),
         ));
-        true
-    }
-
-    /// Pans the picture shown, while it is zoomed past Fit, `across` and
-    /// `down` notches: the arrows' first job then. Whether it panned.
-    fn pan_quick_preview(&self, across: f64, down: f64) -> bool {
-        self.quick_preview()
-            .is_some_and(|preview| preview.zoom.pan_notches(across, down))
     }
 
     /// Tab and Shift+Tab while the quick preview is shown go round the
