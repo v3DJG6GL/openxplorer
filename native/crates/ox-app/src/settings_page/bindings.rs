@@ -16,16 +16,18 @@ use ox_core::settings::{Preferences, PreferencesUpdate};
 
 use super::choice_list::ChoiceButton;
 use super::parts;
+use super::radio_cards::RadioCards;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::{SettingsPage, SharedHandler, FINISHED, MESSAGE};
 
-/// One option of a drop-down: the value it stands for and its label.
+/// One option of a drop-down or of segments: the value it stands for and
+/// its label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Choice<T: 'static> {
     /// The value saved when it is chosen.
     pub value: T,
-    /// What the drop-down shows.
+    /// What the option shows.
     pub label: &'static str,
 }
 
@@ -46,7 +48,7 @@ impl SettingsPage {
         let show = glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move || page.show_current_preferences()
+            move || page.show_preferences_once_saved()
         );
         let places = context.connect_places_changed(show.clone());
         let text_size = context.skin().connect_text_size_changed(show);
@@ -102,17 +104,26 @@ impl SettingsPage {
         self.context().set_windows_mode(on, reply);
     }
 
-    /// Hears the outcome of a save, and shows a failure in the window's
-    /// message line.
+    /// Hears the outcome of a save, counted as pending until then, and
+    /// shows a failure in the window's message line. A failed save sends
+    /// no `places-changed`, so the last one to answer draws a redraw that
+    /// waited for it.
     fn save_failure_reply(&self) -> impl FnOnce(Result<(), ox_core::settings::SettingsError>) + 'static {
+        let pending = &self.imp().pending_saves;
+        pending.set(pending.get() + 1);
         let page = self.downgrade();
         move |result| {
-            let Err(error) = result else {
-                return;
-            };
             let Some(page) = page.upgrade() else {
                 return;
             };
+            let pending = &page.imp().pending_saves;
+            pending.set(pending.get().saturating_sub(1));
+            let Err(error) = result else {
+                return;
+            };
+            if pending.get() == 0 && page.imp().redraw_owed.get() {
+                page.show_preferences_once_saved();
+            }
             let message = ox_core::i18n::format_message(
                 "Changed for this window, but could not be saved: {error}",
                 &[("error", &error.to_string())],
@@ -127,6 +138,19 @@ impl SettingsPage {
         let preferences = self.context().settings_data().preferences;
         self.while_showing_preferences(|| follower(&preferences));
         self.imp().followers.borrow_mut().push(Box::new(follower));
+    }
+
+    /// Shows the current preferences in every bound control once the
+    /// page's saves are answered: a save's reply comes before the next
+    /// one's, so redrawing at each would flip a control back through the
+    /// choices the user made quickly, such as a held arrow key's.
+    fn show_preferences_once_saved(&self) {
+        let imp = self.imp();
+        let waits = imp.pending_saves.get() > 0;
+        imp.redraw_owed.set(waits);
+        if !waits {
+            self.show_current_preferences();
+        }
     }
 
     /// Shows the current preferences in every bound control.
@@ -190,55 +214,97 @@ impl SettingsPage {
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
     ) -> gtk::MenuButton {
-        self.choice_of(choices, binding, ox_core::i18n::gettext)
+        let drop_down = ChoiceButton::new(&choice_labels(choices));
+        self.bind_choices(&drop_down.choices, choices, binding);
+        drop_down.button
     }
 
-    /// [`Self::preference_choice`] for `choices` whose labels are marked
+    /// Segments of `choices`, for two to four short ones, showing the
+    /// preference `binding` reads, which save the option the user chooses
+    /// as the drop-down would.
+    pub(super) fn preference_segments<T: Copy + PartialEq + 'static>(
+        &self,
+        choices: &'static [Choice<T>],
+        binding: PreferenceBinding<T>,
+    ) -> RadioCards {
+        self.segments_labelled(&choice_labels(choices), choices, binding)
+    }
+
+    /// [`Self::preference_segments`] for `choices` whose labels are marked
     /// with the translators' `context` ([`crate::i18n::message_in`]):
     /// short words such as "Off" that other settings use as well.
-    pub(super) fn preference_choice_in<T: Copy + PartialEq + 'static>(
+    pub(super) fn preference_segments_in<T: Copy + PartialEq + 'static>(
         &self,
         context: &'static str,
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
-    ) -> gtk::MenuButton {
-        self.choice_of(choices, binding, |label| ox_core::i18n::pgettext(context, label))
+    ) -> RadioCards {
+        let labels = choices
+            .iter()
+            .map(|choice| ox_core::i18n::pgettext(context, choice.label));
+        self.segments_labelled(&labels.collect::<Vec<_>>(), choices, binding)
     }
 
-    /// The drop-down of [`Self::preference_choice`], its labels translated
-    /// by `translate`.
-    fn choice_of<T: Copy + PartialEq + 'static>(
+    /// The segments of [`Self::preference_segments`], showing `labels`.
+    fn segments_labelled<T: Copy + PartialEq + 'static>(
         &self,
+        labels: &[String],
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
-        translate: impl Fn(&str) -> String,
-    ) -> gtk::MenuButton {
-        let labels: Vec<String> = choices.iter().map(|choice| translate(choice.label)).collect();
-        let drop_down = ChoiceButton::new(&labels);
-        let list = drop_down.choices.clone();
+    ) -> RadioCards {
+        let segments = RadioCards::segments(labels);
+        self.bind_choices(&segments, choices, binding);
+        segments
+    }
+
+    /// Shows the preference `binding` reads in `control`, a drop-down's
+    /// list or segments, whose `selected` property is the position of the
+    /// chosen option of `choices`, and saves the option the user chooses.
+    fn bind_choices<T: Copy + PartialEq + 'static>(
+        &self,
+        control: &impl IsA<glib::Object>,
+        choices: &'static [Choice<T>],
+        binding: PreferenceBinding<T>,
+    ) {
+        let control = control.upcast_ref::<glib::Object>();
         self.follow_preferences(glib::clone!(
             #[weak]
-            list,
+            control,
             move |preferences| {
                 let current = (binding.read)(preferences);
                 let position = choices.iter().position(|choice| choice.value == current);
-                list.set_selected(position_u32(position.unwrap_or_default()));
+                control.set_property(SELECTED, position_u32(position.unwrap_or_default()));
             }
         ));
-        list.connect_selected_notify(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |list| {
-                if !page.is_user_change() {
-                    return;
+        control.connect_notify_local(
+            Some(SELECTED),
+            glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                move |control, _| {
+                    if !page.is_user_change() {
+                        return;
+                    }
+                    let selected = control.property::<u32>(SELECTED);
+                    if let Some(chosen) = choices.get(selected as usize) {
+                        page.save_preferences((binding.write)(chosen.value));
+                    }
                 }
-                if let Some(chosen) = choices.get(list.selected() as usize) {
-                    page.save_preferences((binding.write)(chosen.value));
-                }
-            }
-        ));
-        drop_down.button
+            ),
+        );
     }
+}
+
+/// The property of a drop-down's list and of segments that holds the
+/// position of the chosen option.
+const SELECTED: &str = "selected";
+
+/// What `choices` show, in the interface's language.
+fn choice_labels<T>(choices: &[Choice<T>]) -> Vec<String> {
+    choices
+        .iter()
+        .map(|choice| ox_core::i18n::gettext(choice.label))
+        .collect()
 }
 
 /// `position` in a list of a few options, as GTK counts them.

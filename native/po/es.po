@@ -3482,8 +3482,8 @@ msgid "How much space surrounds items in icon views. Windows keeps Windows 11's 
 msgstr "Cuánto espacio rodea a los elementos en las vistas de iconos. Windows conserva la cuadrícula compacta de Windows 11; Cómodo, Amplio y Muy amplio agregan espacio y reparten las columnas de forma uniforme en el panel."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "Cómo marca la vista Detalles la columna ordenada. OpenXplorer pone una flecha después del título y colorea cualquier orden distinto de Nombre ascendente; Windows solo muestra una pequeña flecha gris encima del título, como hace Windows 11."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "Cómo marca la vista Detalles la columna ordenada. OpenXplorer pone una flecha después del título y colorea cualquier orden distinto de Nombre ascendente; Windows solo muestra una pequeña flecha gris encima del título, como hace Windows 11. OpenXplorer es la opción predeterminada."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icon grid spacing"
@@ -3556,10 +3556,6 @@ msgstr "Desactivado: iconos propios de OpenXplorer"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "Activado, pero aún no se eligió ningún archivo"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (predeterminado)"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "OpenXplorer cannot read it ({reason}), so its own glyphs are shown"
@@ -3890,12 +3886,12 @@ msgid "In a pop-up window"
 msgstr "En una ventana emergente"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "Como una carpeta (predeterminado)"
+msgid "Like a folder"
+msgstr "Como una carpeta"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "Como una carpeta abre un ZIP en la pestaña, como hace el Explorador de Windows: explóralo con la barra de direcciones, Atrás y Subir, copia o arrastra archivos fuera de él, y usa Extraer todo desde la barra. En una ventana emergente lo muestra sobre la pestaña."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "Como una carpeta abre un ZIP en la pestaña, como hace el Explorador de Windows: explóralo con la barra de direcciones, Atrás y Subir, copia o arrastra archivos fuera de él, y usa Extraer todo desde la barra. En una ventana emergente lo muestra sobre la pestaña. Como una carpeta es la opción predeterminada."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4640,8 +4636,8 @@ msgid "Both"
 msgstr "Ambos"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "Comprueba cada archivo copiado antes de que tome su nombre. Rápida compara su tamaño y fecha con los del original; Completa lo vuelve a leer desde el destino y compara cada byte. Una copia que no coincide no se conserva, y puedes volver a intentarlo. Desactivado, como en Windows."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "Comprueba cada archivo copiado antes de que tome su nombre. Rápida compara su tamaño y fecha con los del original; Completa lo vuelve a leer desde el destino y compara cada byte. Una copia que no coincide no se conserva, y puedes volver a intentarlo. Desactivado es la opción predeterminada, como en Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4653,8 +4649,8 @@ msgstr "Etiquetas de color"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgctxt "Git status shown in"
-msgid "Column (default)"
-msgstr "Columna (predeterminado)"
+msgid "Column"
+msgstr "Columna"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
@@ -4738,8 +4734,8 @@ msgid "Folder views"
 msgstr "Vistas de carpeta"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "Completa (volver a leer y comprobar el contenido)"
+msgid "Full"
+msgstr "Completa"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Go up one folder"
@@ -4764,8 +4760,8 @@ msgstr "Icono"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgctxt "Git status column shows"
-msgid "Icon and text (default)"
-msgstr "Icono y texto (predeterminado)"
+msgid "Icon and text"
+msgstr "Icono y texto"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
@@ -4796,13 +4792,13 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "Los nombres que escribas pueden contener : * ? \" < > | como permite Linux, tanto al cambiar el nombre en el mismo lugar como en el cuadro de diálogo Cambiar nombre y en Propiedades. Un nombre así no se puede copiar tal cual a un recurso compartido de Windows ni a una unidad USB. Si se desactiva, se rechazan como en Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgctxt "Git status shown in"
 msgid "Off"
 msgstr "Desactivado"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "Desactivado (predeterminado)"
+msgctxt "Git status shown in"
+msgid "Off"
+msgstr "Desactivado"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4861,8 +4857,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "Restaurar en Versiones anteriores copia la versión sobre el elemento y pregunta antes de reemplazar nada, como en Windows. Desactivado: Restaurar pregunta dónde colocar una copia y el elemento nunca se modifica."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "Rápida (tamaño y fecha)"
+msgid "Quick"
+msgstr "Rápida"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -4941,8 +4937,8 @@ msgid "Show “Today” and “Yesterday” with the time; off, every date is sh
 msgstr "Muestra “Hoy” y “Ayer” con la hora; desactivado, todas las fechas se muestran completas."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git."
-msgstr "Muestra lo que Git indica de los elementos cambiados en una carpeta de un repositorio Git de este equipo: en una columna de la vista Detalles, como insignias en sus iconos en todas las vistas, o ambos. La barra de estado muestra la rama; haz clic en ella para copiar su nombre. Desactivado, como en Windows, git nunca se ejecuta."
+msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git. Column is the default."
+msgstr "Muestra lo que Git indica de los elementos cambiados en una carpeta de un repositorio Git de este equipo: en una columna de la vista Detalles, como insignias en sus iconos en todas las vistas, o ambos. La barra de estado muestra la rama; haz clic en ella para copiar su nombre. Desactivado, como en Windows, git nunca se ejecuta. Columna es la opción predeterminada."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Skip very large files"
@@ -4966,8 +4962,8 @@ msgid "Text"
 msgstr "Texto"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Text, an icon, or both. With an icon, hover it for the status's name."
-msgstr "Texto, un icono o ambos. Con un icono, pasa el puntero sobre él para ver el nombre del estado."
+msgid "Text, an icon, or both. With an icon, hover it for the status's name. Icon and text is the default."
+msgstr "Texto, un icono o ambos. Con un icono, pasa el puntero sobre él para ver el nombre del estado. Icono y texto es la opción predeterminada."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
@@ -5787,12 +5783,8 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "Agrega a los menús contextuales y a Ver más (…) comandos que Windows no tiene, como Duplicar, Extraer aquí, Calcular tamaño de carpeta, Almacenar esta carpeta en caché para la búsqueda, Quitar de forma segura y Seleccionar elementos que coinciden…. Desactivado, los menús solo muestran los comandos de Windows 11. Sus métodos abreviados de teclado siguen funcionando."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "Siempre abajo"
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "Siempre arriba"
+msgid "Bottom"
+msgstr "Abajo"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5839,12 +5831,12 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "Teclas que Windows no tiene, como Ctrl+Q para salir, F9 para el panel de navegación, Alt+1 a Alt+9 para las pestañas y Ctrl+Mayús+T para la última pestaña cerrada, y un clic central en la barra de direcciones para ir al texto seleccionado. Desactivado: no hacen nada, como en Windows. Ctrl+, siempre abre Configuración."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "Cerca del puntero (predeterminado)"
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
 msgstr "Desactivado, cada comando vuelve a tener sus propias teclas, como en Windows. Las teclas que elegiste se guardan para cuando lo actives."
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Pointer"
+msgstr "Puntero"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Right-click menu"
@@ -5891,6 +5883,10 @@ msgid "Toolbar and other menus"
 msgstr "Barra de herramientas y otros menús"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Top"
+msgstr "Arriba"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Use custom keyboard shortcuts"
 msgstr "Usar métodos abreviados de teclado personalizados"
 
@@ -5903,8 +5899,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "Activado, Mayús+F10 abre el menú de Windows 10. Desactivado, abre el mismo menú que un clic con el botón derecho y la tecla Menú, como en Windows 11."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "Dónde aparecen los botones Cortar, Copiar, Cambiar nombre y Eliminar en el menú contextual. Cerca del puntero los coloca en la parte superior de un menú que se abre hacia abajo y en la parte inferior de uno que se abre hacia arriba, como hace Windows."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Dónde aparecen los botones Cortar, Copiar, Cambiar nombre y Eliminar en el menú contextual. Puntero, la opción predeterminada, los coloca en la parte superior de un menú que se abre hacia abajo y en la parte inferior de uno que se abre hacia arriba, como hace Windows."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

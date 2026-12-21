@@ -207,7 +207,7 @@ fn windows_group(page: &SettingsPage) -> SettingsGroup {
         },
     };
     new_tabs.add_control(
-        &page.preference_choice(&NEW_TAB_POSITIONS, at_end),
+        &page.preference_segments(&NEW_TAB_POSITIONS, at_end),
         ControlName::RowTitle,
     );
     group.add_row(&new_tabs);

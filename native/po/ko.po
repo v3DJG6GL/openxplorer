@@ -3496,8 +3496,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Windows 11과 마찬가지로 파일 목록과 탐색 창에서 마우스를 올리거나 선택할 때 강조 색과 관계없이 Windows의 색을 유지합니다. 끄면 강조 색으로 표시됩니다."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "자세히 보기에서 정렬된 열을 표시하는 방법입니다. OpenXplorer는 열 제목 뒤에 화살표를 넣고 이름 오름차순 이외의 정렬을 색으로 표시합니다. Windows는 Windows 11과 마찬가지로 제목 위에 작은 회색 화살표만 표시합니다."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "자세히 보기에서 정렬된 열을 표시하는 방법입니다. OpenXplorer는 열 제목 뒤에 화살표를 넣고 이름 오름차순 이외의 정렬을 색으로 표시합니다. Windows는 Windows 11과 마찬가지로 제목 위에 작은 회색 화살표만 표시합니다. 기본값은 OpenXplorer입니다."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3566,10 +3566,6 @@ msgstr "끄기: OpenXplorer 자체 아이콘"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "켜져 있지만 아직 파일을 선택하지 않음"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer(기본값)"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3895,12 +3891,12 @@ msgid "In a pop-up window"
 msgstr "팝업 창에서"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "폴더처럼(기본값)"
+msgid "Like a folder"
+msgstr "폴더처럼"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "폴더처럼을 선택하면 Windows 탐색기와 마찬가지로 ZIP 파일이 탭에서 열립니다. 주소 표시줄, 뒤로 및 위로로 찾아보고, 파일을 복사하거나 끌어서 꺼내고, 표시줄에서 모두 압축 풀기를 사용할 수 있습니다. 팝업 창에서를 선택하면 탭 위에 표시됩니다."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "폴더처럼을 선택하면 Windows 탐색기와 마찬가지로 ZIP 파일이 탭에서 열립니다. 주소 표시줄, 뒤로 및 위로로 찾아보고, 파일을 복사하거나 끌어서 꺼내고, 표시줄에서 모두 압축 풀기를 사용할 수 있습니다. 팝업 창에서를 선택하면 탭 위에 표시됩니다. 기본값은 폴더처럼입니다."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4640,8 +4636,8 @@ msgid "Both"
 msgstr "둘 다"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "복사한 각 파일이 이름을 갖기 전에 확인합니다. 빠른 확인은 크기와 날짜를 원본과 비교하고, 전체 확인은 대상에서 다시 읽어 모든 바이트를 비교합니다. 일치하지 않는 복사본은 보관하지 않으며 다시 시도할 수 있습니다. 끄기는 Windows와 같습니다."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "복사한 각 파일이 이름을 갖기 전에 확인합니다. 빠른 확인은 크기와 날짜를 원본과 비교하고, 전체 확인은 대상에서 다시 읽어 모든 바이트를 비교합니다. 일치하지 않는 복사본은 보관하지 않으며 다시 시도할 수 있습니다. 기본값은 끄기이며 Windows와 같습니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4653,8 +4649,8 @@ msgstr "색 태그"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgctxt "Git status shown in"
-msgid "Column (default)"
-msgstr "열(기본값)"
+msgid "Column"
+msgstr "열"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
@@ -4730,8 +4726,8 @@ msgid "Folder views"
 msgstr "폴더 보기"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "전체(다시 읽어 내용 확인)"
+msgid "Full"
+msgstr "전체"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4748,8 +4744,8 @@ msgstr "아이콘"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgctxt "Git status column shows"
-msgid "Icon and text (default)"
-msgstr "아이콘 및 텍스트(기본값)"
+msgid "Icon and text"
+msgstr "아이콘 및 텍스트"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
@@ -4780,13 +4776,13 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "그 자리에서 이름을 바꿀 때, 이름 바꾸기 대화 상자와 속성에서 모두 Linux가 허용하는 대로 이름에 : * ? \" < > |를 입력할 수 있습니다. 이러한 이름은 그대로 Windows 공유나 USB 드라이브에 복사할 수 없습니다. 끄면 Windows와 마찬가지로 이러한 문자가 거부됩니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgctxt "Git status shown in"
 msgid "Off"
 msgstr "끄기"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "끄기(기본값)"
+msgctxt "Git status shown in"
+msgid "Off"
+msgstr "끄기"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4845,8 +4841,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "Windows와 마찬가지로 이전 버전의 복원은 버전을 항목 위에 다시 복사하며, 무엇이든 바꾸기 전에 확인을 요청합니다. 끄기: 복원 시 복사본을 둘 위치를 묻고 항목은 절대 건드리지 않습니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "빠른 확인(크기 및 날짜)"
+msgid "Quick"
+msgstr "빠른 확인"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -4913,8 +4909,8 @@ msgid "Show “Today” and “Yesterday” with the time; off, every date is sh
 msgstr "“오늘” 및 “어제”를 시간과 함께 표시합니다. 끄면 모든 날짜가 전체 형식으로 표시됩니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git."
-msgstr "이 컴퓨터에 있는 Git 리포지토리의 폴더에서 변경된 항목에 대해 Git이 알려 주는 내용을 자세히 보기의 열, 모든 보기에서 아이콘의 배지 또는 둘 다로 표시합니다. 상태 표시줄에 분기가 표시되며, 분기를 클릭하면 이름이 복사됩니다. 끄면 Windows와 마찬가지로 git이 실행되지 않습니다."
+msgid "Shows what Git says of changed items in a folder of a Git repository on this computer: in a column of the Details view, as badges on their icons in every view, or both. The status bar shows the branch; click it to copy its name. Off, as in Windows, never runs git. Column is the default."
+msgstr "이 컴퓨터에 있는 Git 리포지토리의 폴더에서 변경된 항목에 대해 Git이 알려 주는 내용을 자세히 보기의 열, 모든 보기에서 아이콘의 배지 또는 둘 다로 표시합니다. 상태 표시줄에 분기가 표시되며, 분기를 클릭하면 이름이 복사됩니다. 끄면 Windows와 마찬가지로 git이 실행되지 않습니다. 기본값은 열입니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Skip very large files"
@@ -4930,8 +4926,8 @@ msgid "Text"
 msgstr "텍스트"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Text, an icon, or both. With an icon, hover it for the status's name."
-msgstr "텍스트, 아이콘 또는 둘 다입니다. 아이콘을 가리키면 상태 이름이 표시됩니다."
+msgid "Text, an icon, or both. With an icon, hover it for the status's name. Icon and text is the default."
+msgstr "텍스트, 아이콘 또는 둘 다입니다. 아이콘을 가리키면 상태 이름이 표시됩니다. 기본값은 아이콘 및 텍스트입니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
@@ -5718,12 +5714,8 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "바로 가기 메뉴와 더 보기(…)에 복제, 여기에 압축 풀기, 폴더 크기 계산, 검색용으로 이 폴더 캐시, 안전하게 제거, 일치하는 항목 선택… 등 Windows에 없는 명령을 추가합니다. 끄면 메뉴에 Windows 11의 명령만 표시됩니다. 해당 바로 가기 키는 계속 작동합니다."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "항상 아래쪽"
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "항상 위쪽"
+msgid "Bottom"
+msgstr "아래쪽"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5770,12 +5762,12 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "끝내기용 Ctrl+Q, 탐색 창용 F9, 탭용 Alt+1~Alt+9, 마지막으로 닫은 탭용 Ctrl+Shift+T, 주소 표시줄을 가운데 클릭하여 선택한 텍스트로 이동하기 등 Windows에 없는 키입니다. 끄기: Windows와 마찬가지로 아무 동작도 하지 않습니다. Ctrl+,는 항상 설정을 엽니다."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "포인터 근처(기본값)"
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
 msgstr "끄면 Windows와 마찬가지로 모든 명령에 기본 키가 다시 적용됩니다. 선택한 키는 이 설정을 다시 켤 때를 위해 저장됩니다."
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Pointer"
+msgstr "포인터"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Right-click menu"
@@ -5822,6 +5814,10 @@ msgid "Toolbar and other menus"
 msgstr "도구 모음 및 기타 메뉴"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Top"
+msgstr "위쪽"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Use custom keyboard shortcuts"
 msgstr "사용자 지정 바로 가기 키 사용"
 
@@ -5834,8 +5830,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "켜면 Shift+F10으로 Windows 10 메뉴가 열립니다. 끄면 Windows 11과 마찬가지로 마우스 오른쪽 단추 클릭 및 메뉴 키와 같은 메뉴가 열립니다."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "바로 가기 메뉴에서 잘라내기, 복사, 이름 바꾸기 및 삭제 단추가 표시되는 위치입니다. 포인터 근처를 선택하면 Windows와 마찬가지로 아래로 열리는 메뉴에서는 위쪽에, 위로 열리는 메뉴에서는 아래쪽에 표시됩니다."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "바로 가기 메뉴에서 잘라내기, 복사, 이름 바꾸기 및 삭제 단추가 표시되는 위치입니다. 기본값인 포인터를 선택하면 Windows와 마찬가지로 아래로 열리는 메뉴에서는 위쪽에, 위로 열리는 메뉴에서는 아래쪽에 표시됩니다."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

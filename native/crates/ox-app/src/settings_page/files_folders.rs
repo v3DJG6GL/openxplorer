@@ -177,8 +177,8 @@ const VERIFY_COPIES: RowText = RowText {
     title: "Verify copied files",
     description: "Checks each copied file before it takes its name. Quick compares its size and date \
                   with the original's; Full reads it back from the destination and compares every \
-                  byte. A copy that does not match is not kept, and you can try again. Off, as in \
-                  Windows.",
+                  byte. A copy that does not match is not kept, and you can try again. Off is the \
+                  default, as in Windows.",
     keywords: "verify check checksum hash blake3 integrity compare read back corrupt corruption \
                copy move paste size date contents",
 };
@@ -187,15 +187,15 @@ const VERIFY_COPIES: RowText = RowText {
 const COPY_VERIFICATIONS: [Choice<CopyVerify>; 3] = [
     Choice {
         value: CopyVerify::Off,
-        label: crate::i18n::message_id("Off (default)"),
+        label: crate::i18n::message_id("Off"),
     },
     Choice {
         value: CopyVerify::Quick,
-        label: crate::i18n::message_id("Quick (size and date)"),
+        label: crate::i18n::message_id("Quick"),
     },
     Choice {
         value: CopyVerify::Full,
-        label: crate::i18n::message_id("Full (read back and check contents)"),
+        label: crate::i18n::message_id("Full"),
     },
 ];
 
@@ -357,7 +357,7 @@ const GIT_STATUS: RowText = RowText {
     description: "Shows what Git says of changed items in a folder of a Git repository on this \
                   computer: in a column of the Details view, as badges on their icons in every view, \
                   or both. The status bar shows the branch; click it to copy its name. Off, as in \
-                  Windows, never runs git.",
+                  Windows, never runs git. Column is the default.",
     keywords: "git repository branch status modified untracked staged ignored conflict commit \
                version control developer column badge badges emblem overlay icon off",
 };
@@ -373,7 +373,7 @@ const GIT_STATUS_DISPLAYS: [Choice<GitStatusDisplay>; 4] = [
     },
     Choice {
         value: GitStatusDisplay::Column,
-        label: crate::i18n::message_in("Git status shown in", "Column (default)"),
+        label: crate::i18n::message_in("Git status shown in", "Column"),
     },
     Choice {
         value: GitStatusDisplay::Badges,
@@ -387,7 +387,8 @@ const GIT_STATUS_DISPLAYS: [Choice<GitStatusDisplay>; 4] = [
 
 const GIT_COLUMN_STYLE: RowText = RowText {
     title: "Show the Git status column as",
-    description: "Text, an icon, or both. With an icon, hover it for the status's name.",
+    description: "Text, an icon, or both. With an icon, hover it for the status's name. Icon and \
+                  text is the default.",
     keywords: "git status column icon text both style symbol word",
 };
 
@@ -406,7 +407,7 @@ const GIT_COLUMN_STYLES: [Choice<GitColumnStyle>; 3] = [
     },
     Choice {
         value: GitColumnStyle::Both,
-        label: crate::i18n::message_in("Git status column shows", "Icon and text (default)"),
+        label: crate::i18n::message_in("Git status column shows", "Icon and text"),
     },
 ];
 
@@ -653,7 +654,7 @@ fn add_git_status_rows(page: &SettingsPage, group: &SettingsGroup) {
         },
     };
     display.add_control(
-        &page.preference_choice_in(GIT_STATUS_SHOWN, &GIT_STATUS_DISPLAYS, binding),
+        &page.preference_segments_in(GIT_STATUS_SHOWN, &GIT_STATUS_DISPLAYS, binding),
         ControlName::RowTitle,
     );
     group.add_row(&display);
@@ -666,7 +667,7 @@ fn add_git_status_rows(page: &SettingsPage, group: &SettingsGroup) {
             ..PreferencesUpdate::default()
         },
     };
-    let choice = page.preference_choice_in(GIT_COLUMN_SHOWS, &GIT_COLUMN_STYLES, binding);
+    let choice = page.preference_segments_in(GIT_COLUMN_SHOWS, &GIT_COLUMN_STYLES, binding);
     page.follow_preferences(glib::clone!(
         #[weak]
         choice,
@@ -760,7 +761,7 @@ fn add_copy_option_rows(page: &SettingsPage, group: &SettingsGroup) {
         },
     };
     row.add_control(
-        &page.preference_choice(&COPY_VERIFICATIONS, binding),
+        &page.preference_segments(&COPY_VERIFICATIONS, binding),
         ControlName::RowTitle,
     );
     group.add_row(&row);
@@ -991,7 +992,7 @@ pub(super) fn build_folder_sizes() -> SettingsSection {
 mod tests {
     use super::*;
 
-    /// The Git rows' labels are translated in the context their drop-downs
+    /// The Git rows' labels are translated in the context their segments
     /// look them up in: the message template has each label under it.
     #[test]
     fn the_git_labels_are_in_the_template_under_their_context() {

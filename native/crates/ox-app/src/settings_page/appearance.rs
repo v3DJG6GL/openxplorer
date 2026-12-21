@@ -208,7 +208,7 @@ const COLUMN_HEADER_STYLE: RowText = RowText {
     title: "Column header style",
     description: "How the Details view marks the sorted column. OpenXplorer puts an arrow after its \
                   title and colors a sort other than Name ascending; Windows shows only a small gray \
-                  arrow above the title, as Windows 11 does.",
+                  arrow above the title, as Windows 11 does. OpenXplorer is the default.",
     keywords: "column header title sort sorted arrow chevron caret accent underline details view \
                windows 11 style look",
 };
@@ -271,7 +271,7 @@ const PANE_WIDTHS: RowText = RowText {
 const HEADER_STYLES: [Choice<ColumnHeaderStyle>; 2] = [
     Choice {
         value: ColumnHeaderStyle::OpenXplorer,
-        label: crate::i18n::message_id("OpenXplorer (default)"),
+        label: crate::i18n::message_id("OpenXplorer"),
     },
     Choice {
         value: ColumnHeaderStyle::Windows,
@@ -897,7 +897,7 @@ fn column_header_style_row(page: &SettingsPage) -> SettingRow {
         },
     };
     row.add_control(
-        &page.preference_choice(&HEADER_STYLES, binding),
+        &page.preference_segments(&HEADER_STYLES, binding),
         ControlName::RowTitle,
     );
     row
