@@ -92,8 +92,13 @@
 @define-color ox_control_fill @ox_chrome;
 @define-color ox_control_fill_hover @ox_hover;
 @define-color ox_control_fill_pressed @ox_pressed;
-/* The chosen segment of Settings' segments: lighter than the @ox_title track. */
-@define-color ox_segment_chosen @ox_control_fill;
+/* Settings' segments on a row's @ox_card, by the steps of their mockup: a
+   track sunk into the row, the segment under the pointer a little lighter
+   than it, and the chosen one the lightest. */
+@define-color ox_segment_track #181818;
+@define-color ox_segment_hover #242424;
+@define-color ox_segment_pressed #1e1e1e;
+@define-color ox_segment_chosen #2c2c2c;
 
 /* Status */
 @define-color ox_critical_fill #c42b1c;            /* C33 close hover, full drives */
