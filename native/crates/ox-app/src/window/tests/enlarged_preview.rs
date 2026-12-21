@@ -1837,3 +1837,69 @@ fn ctrl_a_and_ctrl_c_copy_the_text_shown() {
     }
     assert!(wrong.is_empty(), "not copied:\n{}", wrong.join("\n"));
 }
+
+/// Ctrl+C copies a value selected with the mouse in the Details strip,
+/// beside a picture and beside a text; with the text selected after it,
+/// the text.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn ctrl_c_copies_a_value_selected_in_the_details_strip() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1600, 1200));
+    let lines = "Synthetic test data\n".repeat(40);
+    std::fs::write(fixture.path("Notes.txt"), &lines).unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let mut pointer = Pointer::connect();
+    let control = |pointer: &mut Pointer, key: gdk::Key| {
+        pointer.hold_key(gdk::Key::Control_L);
+        pointer.tap_key(key);
+        pointer.let_go_key(gdk::Key::Control_L);
+        wait_for(std::time::Duration::from_millis(150));
+    };
+    let mut copied = Vec::new();
+    for name in ["Harbor.png", "Notes.txt"] {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        let (_, _, details, _) = test.window.quick_preview_header().expect("the header");
+        details.set_active(true);
+        wait_for(std::time::Duration::from_millis(700));
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        let value = descendants::<gtk::Label>(&layer)
+            .into_iter()
+            .find(|label| label.has_css_class("detail-value") && label.is_mapped())
+            .expect("a value");
+        let words = value.layout().pixel_extents().1;
+        let end = f64::from(value.width() - 2) / f64::from(value.width());
+        let start = 1.0 - f64::from(words.width() + 2) / f64::from(value.width());
+        let (from, to) = (
+            on_screen(&mut pointer, &value, (start, 0.5)),
+            on_screen(&mut pointer, &value, (end, 0.5)),
+        );
+        pointer.move_to(from.0, from.1);
+        pointer.press(Button::Primary);
+        pointer.glide(from, (to.0 + 6, to.1), 8);
+        pointer.release(Button::Primary);
+        wait_for(std::time::Duration::from_millis(150));
+        assert!(value.selection_bounds().is_some(), "{name}: selected");
+        test.window.clipboard().set_text("before");
+        control(&mut pointer, gdk::Key::c);
+        copied.push((name, value.label().to_string(), copied_text(&test)));
+        if name == "Notes.txt" {
+            control(&mut pointer, gdk::Key::a);
+            control(&mut pointer, gdk::Key::c);
+            assert_eq!(
+                copied_text(&test).trim_end(),
+                lines.trim_end(),
+                "the text after it"
+            );
+        }
+        test.window.close_quick_preview();
+    }
+    assert!(
+        copied
+            .iter()
+            .all(|(_, value, copied)| copied.len() > 2 && value.contains(copied)),
+        "{copied:?}"
+    );
+}
