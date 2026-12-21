@@ -26,7 +26,7 @@ use super::folder_pane::{FolderPane, FolderView};
 use super::this_pc_views::ThisPcLayout;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
-use crate::folder_view::details::GroupTitle;
+use crate::folder_view::details::{keys_of, GroupTitle};
 use crate::folder_view::groups::Grouping;
 use crate::folder_view::sort_roles::{SortBy, SortState};
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
@@ -159,13 +159,7 @@ impl BrowserWindow {
             groups: false,
             group_by: None,
             folders_first: pane.chosen_folders_first(),
-            details_columns: Some(
-                pane.details()
-                    .chosen_columns()
-                    .iter()
-                    .map(|column| column.as_str().to_owned())
-                    .collect(),
-            ),
+            details_columns: Some(keys_of(&pane.details().chosen_columns())),
             details_column_order: pane.details().column_list_to_save(),
             column_widths: Some(ColumnWidths::from_values(&pane.details().widths_to_save())),
         };

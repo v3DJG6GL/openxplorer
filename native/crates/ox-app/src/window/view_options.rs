@@ -363,7 +363,7 @@ mod tests {
     use ox_core::settings::ViewOptions;
 
     use super::*;
-    use crate::folder_view::details::chosen_from_keys;
+    use crate::folder_view::details::{chosen_from_keys, keys_of};
     use crate::window::menu_popover::ItemAvailability;
 
     /// The labels and marks of `entries`, a divider as `None`.
@@ -562,9 +562,8 @@ mod tests {
         let view = new_view();
         view.choose_columns(vec![Size, Modified, Type]);
         toggle_column(&view, Modified);
-        let keys = |columns: &[SortColumn]| columns.iter().map(|column| column.as_str().to_owned()).collect();
         let style = ViewProperties {
-            details_columns: Some(keys(&view.chosen_columns())),
+            details_columns: Some(keys_of(&view.chosen_columns())),
             details_column_order: view.column_list_to_save(),
             ..ViewProperties::default()
         };

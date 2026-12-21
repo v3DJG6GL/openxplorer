@@ -52,7 +52,7 @@ use ox_core::settings::{ColumnWidth, ColumnWidths};
 
 #[cfg(test)]
 pub(crate) use column_choice::chosen_from_keys;
-pub(crate) use column_choice::{shown_in_list, without_leading_name, FOLLOWING_NAME};
+pub(crate) use column_choice::{keys_of, shown_in_list, without_leading_name, FOLLOWING_NAME};
 pub(crate) use column_text::shown_cell_text;
 
 use crate::folder_view::cells::{self, CellLayout, CellOwners, PositionMap};

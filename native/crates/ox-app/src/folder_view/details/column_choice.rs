@@ -30,10 +30,18 @@ pub(crate) fn chosen_from_keys(keys: impl IntoIterator<Item = impl AsRef<str>>) 
     let columns = keys
         .into_iter()
         .filter_map(|key| SortColumn::from_key(key.as_ref()));
-    let chosen = columns
-        .filter(|column| *column == SortColumn::Name || SortColumn::CHOOSABLE.contains(column))
-        .collect();
+    let chosen = columns.filter(|column| listable(*column)).collect();
     without_leading_name(chosen)
+}
+
+/// The keys of `columns`, in their order, as settings save them.
+pub(crate) fn keys_of(columns: &[SortColumn]) -> Vec<String> {
+    columns.iter().map(|column| column.as_str().to_owned()).collect()
+}
+
+/// Whether the user can list `column`: Name or a choosable column.
+fn listable(column: SortColumn) -> bool {
+    column == SortColumn::Name || SortColumn::CHOOSABLE.contains(&column)
 }
 
 /// `chosen` without Name when it comes first, where Name goes anyway.
@@ -95,9 +103,7 @@ fn with_name(chosen: &[SortColumn]) -> Vec<SortColumn> {
 /// or first when none does.
 fn whole_list(list: &[SortColumn]) -> Vec<SortColumn> {
     let mut whole: Vec<SortColumn> = Vec::new();
-    let listable =
-        |column: &SortColumn| *column == SortColumn::Name || SortColumn::CHOOSABLE.contains(column);
-    for column in list.iter().filter(|column| listable(column)) {
+    for column in list.iter().filter(|column| listable(**column)) {
         if !whole.contains(column) {
             whole.push(*column);
         }
@@ -107,13 +113,20 @@ fn whole_list(list: &[SortColumn]) -> Vec<SortColumn> {
         if whole.contains(column) {
             continue;
         }
-        let before = first[..index]
-            .iter()
-            .rev()
-            .find_map(|earlier| whole.iter().position(|placed| placed == earlier));
-        whole.insert(before.map_or(0, |at| at + 1), *column);
+        whole.insert(place_after_nearest(&first, index, &whole), *column);
     }
     whole
+}
+
+/// Where in `placed` the column at `index` of `order` goes: right after
+/// the nearest column before it in `order` that `placed` has, or first
+/// when none does.
+fn place_after_nearest(order: &[SortColumn], index: usize, placed: &[SortColumn]) -> usize {
+    let before = order[..index]
+        .iter()
+        .rev()
+        .find_map(|earlier| placed.iter().position(|column| column == earlier));
+    before.map_or(0, |at| at + 1)
 }
 
 /// The view's list of every column (see [`DetailsView::column_list`])
@@ -146,16 +159,9 @@ pub(crate) fn shown_in_list(
 ) -> Vec<SortColumn> {
     let list = whole_list(list);
     let mut shown = with_name(chosen);
-    let index = list.iter().position(|listed| *listed == column);
-    let before = index.and_then(|index| {
-        list[..index]
-            .iter()
-            .rev()
-            .find_map(|earlier| shown.iter().position(|placed| placed == earlier))
-    });
-    let at = match (index, before) {
-        (None, _) => shown.len(),
-        (Some(_), before) => before.map_or(0, |at| at + 1),
+    let at = match list.iter().position(|listed| *listed == column) {
+        None => shown.len(),
+        Some(index) => place_after_nearest(&list, index, &shown),
     };
     shown.insert(at, column);
     without_leading_name(shown)
@@ -229,7 +235,7 @@ impl DetailsView {
     pub(crate) fn column_list_to_save(&self) -> Option<Vec<String>> {
         let list = self.column_list();
         let first = listed_as_shown(&[], &with_name(&self.imp().chosen.borrow()));
-        (list != first).then(|| list.iter().map(|column| column.as_str().to_owned()).collect())
+        (list != first).then(|| keys_of(&list))
     }
 
     /// Shows the `chosen` columns as [`Self::show_chosen_columns`] does,
@@ -258,8 +264,7 @@ impl DetailsView {
 
     /// Keeps `chosen` and shows the columns for it.
     fn lay_out_chosen(&self, chosen: Vec<SortColumn>) {
-        self.imp().chosen.replace(chosen);
-        self.arrange_columns();
+        self.arrange_columns_as(chosen);
         self.show_fitting_columns();
     }
 
