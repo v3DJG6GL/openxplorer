@@ -87,7 +87,11 @@
 @define-color ox_control_fill @ox_chrome;
 @define-color ox_control_fill_hover @ox_hover;
 @define-color ox_control_fill_pressed @ox_pressed;
-/* The chosen segment of Settings' segments: white on the @ox_title track. */
+/* Settings' segments on a row's @ox_card, by the steps of their mockup: a
+   grey track, darker under the pointer, and the chosen segment white. */
+@define-color ox_segment_track @ox_title;
+@define-color ox_segment_hover #ebebeb;
+@define-color ox_segment_pressed #e6e6e6;
 @define-color ox_segment_chosen @ox_card;
 
 /* Status */

@@ -11,6 +11,12 @@
 //! Other parts of a page flow the same way, each as its [`Flow`] says: a
 //! whole row whose wide control goes under its text, cards side by side,
 //! and a title that wraps beside its ⓘ.
+//!
+//! A row whose control is segments lays out its title and them the same
+//! way: beside each other while the whole title fits, else the segments
+//! under it. Such a row still puts them under the title in a narrow
+//! window through its orientation, which the layout has as `GtkBox`'s own
+//! layout does: vertical, every control has a line of its own.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -162,13 +168,41 @@ mod imp {
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use super::{controls_of, line_height, lines, widths, Flow};
+    use super::{controls_of, line_height, lines, widths, Control, Flow};
 
     /// Private state of [`super::WrapLayout`].
-    #[derive(Debug, Default)]
+    #[derive(Debug, glib::Properties)]
+    #[properties(wrapper_type = super::WrapLayout)]
     pub(crate) struct WrapLayout {
         /// How the children flow, set as the layout is made.
         pub(super) flow: Cell<Flow>,
+        /// Horizontal, a line takes the controls that fit; vertical, one.
+        #[property(get, set = Self::turn, override_interface = gtk::Orientable)]
+        orientation: Cell<gtk::Orientation>,
+    }
+
+    impl Default for WrapLayout {
+        fn default() -> Self {
+            Self {
+                flow: Cell::default(),
+                orientation: Cell::new(gtk::Orientation::Horizontal),
+            }
+        }
+    }
+
+    impl WrapLayout {
+        fn turn(&self, orientation: gtk::Orientation) {
+            self.orientation.set(orientation);
+            self.obj().layout_changed();
+        }
+
+        /// `controls` broken into lines `width` pixels wide.
+        fn lines<'a>(&self, controls: &'a [Control], width: i32) -> Vec<&'a [Control]> {
+            match self.orientation.get() {
+                gtk::Orientation::Vertical => controls.chunks(1).collect(),
+                _ => lines(controls, width, self.flow.get()),
+            }
+        }
     }
 
     #[glib::object_subclass]
@@ -176,9 +210,13 @@ mod imp {
         const NAME: &'static str = "OxSettingsWrapLayout";
         type Type = super::WrapLayout;
         type ParentType = gtk::LayoutManager;
+        type Interfaces = (gtk::Orientable,);
     }
 
+    #[glib::derived_properties]
     impl ObjectImpl for WrapLayout {}
+
+    impl OrientableImpl for WrapLayout {}
 
     impl LayoutManagerImpl for WrapLayout {
         fn request_mode(&self, _widget: &gtk::Widget) -> gtk::SizeRequestMode {
@@ -208,7 +246,7 @@ mod imp {
                 return (least, one_line, -1, -1);
             }
             let width = if for_size < 0 { one_line } else { for_size };
-            let broken = lines(&controls, width, flow);
+            let broken = self.lines(&controls, width);
             let count = i32::try_from(broken.len()).unwrap_or(1);
             let height: i32 = broken
                 .iter()
@@ -218,13 +256,17 @@ mod imp {
             (height, height, -1, -1)
         }
 
-        fn allocate(&self, slot: &gtk::Widget, width: i32, _height: i32, _baseline: i32) {
+        fn allocate(&self, slot: &gtk::Widget, width: i32, height: i32, _baseline: i32) {
             let flow = self.flow.get();
             let controls = controls_of(slot, flow.basis);
             let mut top = 0;
-            for line in lines(&controls, width, flow) {
+            let broken = self.lines(&controls, width);
+            // A single line has the height to itself, so its controls stand
+            // in the middle of a row taller than they are.
+            let room = if broken.len() == 1 { height } else { 0 };
+            for line in broken {
                 let line_widths = widths(line, width, flow.gap);
-                let height = line_height(line, &line_widths);
+                let height = line_height(line, &line_widths).max(room);
                 let mut left = 0;
                 for (control, control_width) in line.iter().zip(&line_widths) {
                     let x = if slot.direction() == gtk::TextDirection::Rtl {
@@ -248,7 +290,8 @@ glib::wrapper! {
     /// Lays a row's controls out on as many lines as the row's width
     /// needs.
     pub(crate) struct WrapLayout(ObjectSubclass<imp::WrapLayout>)
-        @extends gtk::LayoutManager;
+        @extends gtk::LayoutManager,
+        @implements gtk::Orientable;
 }
 
 /// Lets `slot`'s children move onto further lines when they do not fit

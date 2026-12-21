@@ -17,12 +17,17 @@
 //! for a drop-down of two to four short options on a Settings row, as
 //! Windows 11's segmented control does: every option shows, one click
 //! chooses it, and it offers a drop-down's `selected` property, so a
-//! preference binds to either alike (`bindings.rs`).
+//! preference binds to either alike (`bindings.rs`). A segment's label
+//! never takes a second line: where the segments are wider than the row,
+//! at a large text size, in a longer language or in the narrowest window,
+//! the drop-down they stand in for ([`ChoiceButton`]) shows in their
+//! place, with the same choice.
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
+use super::choice_list::ChoiceButton;
 use super::wrap_layout::{flow_children_of, Flow};
 
 /// The class of the card whose radio is on.
@@ -31,15 +36,13 @@ const CHOSEN_CLASS: &str = "chosen";
 pub(super) const RADIO_CLASS: &str = "theme-radio";
 /// The class of a segment's radio.
 const SEGMENT_CLASS: &str = "segment";
-/// How wide a segment's label grows, in characters, before it wraps.
-const SEGMENT_CHARS: i32 = 30;
 
 #[expect(
     unreachable_pub,
     reason = "the glib::Properties derive always makes the selected property's accessors pub"
 )]
 mod imp {
-    use std::cell::{Cell, RefCell};
+    use std::cell::{Cell, OnceCell, RefCell};
 
     use gtk::glib;
     use gtk::prelude::*;
@@ -53,6 +56,8 @@ mod imp {
         /// The position of the chosen radio.
         #[property(get, set = Self::choose, explicit_notify)]
         pub(super) selected: Cell<u32>,
+        /// The drop-down that shows where the segments do not fit.
+        pub(super) drop_down: OnceCell<gtk::MenuButton>,
     }
 
     impl RadioCards {
@@ -73,11 +78,40 @@ mod imp {
             }
         }
 
-        /// Gives the chosen radio, else the first, the keyboard.
+        /// Gives the chosen radio, else the first, the keyboard; or the
+        /// drop-down that shows in their place.
         pub(super) fn focus_chosen(&self) -> bool {
+            if let Some(drop_down) = self.drop_down.get().filter(|menu| menu.is_child_visible()) {
+                return drop_down.grab_focus();
+            }
             let radios = self.radios.borrow();
             let chosen = radios.iter().find(|radio| radio.is_active()).or(radios.first());
             chosen.is_some_and(|radio| radio.is_sensitive() && radio.grab_focus())
+        }
+
+        /// Keeps the page where it is scrolled to while GTK moves the
+        /// keyboard from the hidden version to the shown one, which it does
+        /// in the same frame: a viewport scrolls to what takes the keyboard.
+        fn hold_page(&self) {
+            let viewport = self.obj().ancestor(gtk::Viewport::static_type());
+            let viewport = viewport.and_downcast::<gtk::Viewport>();
+            if let Some(viewport) = viewport.filter(gtk::Viewport::is_scroll_to_focus) {
+                viewport.set_scroll_to_focus(false);
+                glib::idle_add_local_once(move || viewport.set_scroll_to_focus(true));
+            }
+        }
+
+        /// The cards or segments.
+        fn cards(&self) -> gtk::Widget {
+            self.obj().first_child().expect("the group holds its cards")
+        }
+
+        /// The drop-down, when `width` pixels are too few for the segments.
+        fn drop_down_in(&self, width: i32) -> Option<&gtk::MenuButton> {
+            self.drop_down.get().filter(|_| {
+                let (_, segments, _, _) = self.cards().measure(gtk::Orientation::Horizontal, -1);
+                (0..segments).contains(&width)
+            })
         }
     }
 
@@ -88,7 +122,6 @@ mod imp {
         type ParentType = gtk::Widget;
 
         fn class_init(klass: &mut Self::Class) {
-            klass.set_layout_manager_type::<gtk::BinLayout>();
             klass.set_accessible_role(gtk::AccessibleRole::RadioGroup);
         }
     }
@@ -103,6 +136,43 @@ mod imp {
     }
 
     impl WidgetImpl for RadioCards {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let cards = self.cards();
+            if orientation == gtk::Orientation::Vertical {
+                return match self.drop_down_in(for_size) {
+                    Some(drop_down) => drop_down.measure(orientation, for_size),
+                    None => cards.measure(orientation, for_size),
+                };
+            }
+            let (minimum, natural, _, _) = cards.measure(orientation, for_size);
+            let narrowest = self.drop_down.get().map_or(minimum, |drop_down| {
+                minimum.min(drop_down.measure(orientation, -1).0)
+            });
+            (narrowest, natural, -1, -1)
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            let cards = self.cards();
+            let Some(drop_down) = self.drop_down.get() else {
+                cards.allocate(width, height, baseline, None);
+                return;
+            };
+            let squeezed = self.drop_down_in(width).is_some();
+            let had_keyboard = self.obj().focus_child().is_some();
+            let swapped = drop_down.is_child_visible() != squeezed;
+            cards.set_child_visible(!squeezed);
+            drop_down.set_child_visible(squeezed);
+            let shown = if squeezed { drop_down.upcast_ref() } else { &cards };
+            shown.allocate(width, height, baseline, None);
+            if swapped && had_keyboard {
+                self.hold_page();
+            }
+        }
+
         fn focus(&self, direction: gtk::DirectionType) -> bool {
             let widget = self.obj();
             match direction {
@@ -158,6 +228,7 @@ impl RadioCards {
     /// Joined segments of the options `labels`, the first chosen: a
     /// drop-down's few options all in view (Windows 11's segmented
     /// control). The chosen one is raised and carries an accent pill.
+    /// Narrower than the segments, it is a drop-down of the same options.
     pub(crate) fn segments(labels: &[String]) -> Self {
         let row = gtk::Box::builder()
             .homogeneous(true)
@@ -174,7 +245,24 @@ impl RadioCards {
         if let Some(first) = radios.first() {
             first.set_active(true);
         }
-        Self::new(&row, radios)
+        let segments = Self::new(&row, radios);
+        let ChoiceButton { button, choices } = ChoiceButton::new(labels);
+        button.set_halign(gtk::Align::Start);
+        button.set_child_visible(false);
+        button.add_css_class("for-segments");
+        button.set_parent(&segments);
+        segments
+            .bind_property("selected", &choices, "selected")
+            .bidirectional()
+            .build();
+        let _ = segments.imp().drop_down.set(button);
+        segments
+    }
+
+    /// The drop-down that takes the segments' place where they do not fit;
+    /// cards have none.
+    pub(crate) fn drop_down(&self) -> Option<&gtk::MenuButton> {
+        self.imp().drop_down.get()
     }
 
     /// Radio buttons of the options `labels` side by side, `gap` pixels
@@ -336,34 +424,32 @@ pub(super) fn choose_by_card(
     ));
 }
 
-/// One segment: a radio of the group of `first`, showing `label` with the
-/// accent pill under it, which only the chosen segment's style shows.
-/// The pill is below the label, not over it, so it never touches the
-/// letters at any text size. A label too long for a narrow window, at a
-/// large text size or in a longer language, wraps onto more lines, so the
-/// segments grow taller rather than wider than the page. Screen readers
-/// hear it as a radio named `label`.
+/// One segment: a radio of the group of `first`, showing `label` on one
+/// line in its middle, with the accent pill over its bottom edge, which
+/// only the chosen segment's style shows. Screen readers hear it as a
+/// radio named `label`.
 fn segment(label: &str, first: Option<&gtk::CheckButton>) -> gtk::CheckButton {
-    let text = gtk::Label::builder()
+    // The chosen segment's label is semibold, which is wider: an unseen
+    // semibold label holds that room in every segment, so choosing another
+    // one never changes the segments' width, nor what fits in the row.
+    let room = gtk::Label::builder()
         .label(label)
-        .wrap(true)
-        .wrap_mode(gtk::pango::WrapMode::WordChar)
-        .justify(gtk::Justification::Center)
-        .max_width_chars(SEGMENT_CHARS)
-        .css_classes(["segment-label"])
+        .opacity(0.0)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .css_classes(["segment-room"])
         .build();
+    // Not wrapped nor justified: Pango centres such a line at a fraction of
+    // a pixel, and GTK then cuts the edge of its last letter.
+    let text = gtk::Label::new(Some(label));
     let pill = gtk::Box::builder()
         .halign(gtk::Align::Center)
+        .valign(gtk::Align::End)
         .can_target(false)
         .css_classes(["segment-pill"])
         .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .valign(gtk::Align::Center)
-        .hexpand(true)
-        .build();
-    content.append(&text);
-    content.append(&pill);
+    let content = gtk::Overlay::builder().child(&room).hexpand(true).build();
+    content.add_overlay(&text);
+    content.add_overlay(&pill);
     let radio = gtk::CheckButton::builder()
         .child(&content)
         .accessible_role(gtk::AccessibleRole::Radio)

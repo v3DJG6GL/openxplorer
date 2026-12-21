@@ -3,18 +3,22 @@
 //! options show them side by side instead of in a drop-down. They are one
 //! Tab stop, the arrow keys and a click choose and save at once, screen
 //! readers hear a radio group named after the row, a narrow window puts
-//! them under the title, and the settings file keeps the values it held.
+//! them under the title, a drop-down stands in for them where they do not
+//! fit there either, and the settings file keeps the values it held.
 
 use gtk::glib;
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
-use ox_core::settings::{ColumnHeaderStyle, ZipOpening};
+use ox_core::settings::{ColumnHeaderStyle, Theme, ZipOpening};
 
 use super::super::pages::{Category, SettingsView};
 use super::super::radio_cards::RadioCards;
-use super::super::row::{ControlName, PageWidth};
+use super::super::row::{PageWidth, SettingRow};
 use super::{capture_keys, choices_of, segments_of, SettingsTest, TextSizeGuard};
-use crate::test_support::harness::{descendants, settle, skin, wait_until};
+use crate::test_support::atspi::AtSpi;
+use crate::test_support::harness::{
+    descendants, drawn, settle, skin, wait_for, wait_for_frames, wait_until, Drawn, ThemeGuard,
+};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::text_size::TextSize;
 
@@ -45,6 +49,27 @@ impl SettingsTest {
         segments
     }
 
+    /// Shows the category page the row titled `title` is on, in a window
+    /// `width` pixels wide, and gives the row once it is laid out.
+    fn row_at_width(&self, title: &str, width: i32) -> SettingRow {
+        let mut categories = Category::ALL.into_iter();
+        let category = categories.find(|category| {
+            let rows = self.page.category_section(*category).rows();
+            rows.iter().any(|row| row.text().title == title)
+        });
+        let view = SettingsView::Category(category.expect("a category has the row"));
+        self.page.show_view(view);
+        let window = &self.test.window;
+        window.set_default_size(width, 900);
+        // GDK opens no window wider than its monitor.
+        let monitors = gtk::prelude::WidgetExt::display(window).monitors();
+        let monitor = monitors.item(0).and_downcast::<gtk::gdk::Monitor>();
+        let wanted = width.min(monitor.expect("a monitor").geometry().width());
+        wait_until("the new width", || (window.width() - wanted).abs() <= 8);
+        wait_for_frames(window, 3);
+        self.row(title)
+    }
+
     /// The network interval saved in the settings file.
     fn saved_network_interval(&self) -> u32 {
         self.saved_preferences().network_interval
@@ -59,7 +84,27 @@ fn press(segments: &RadioCards, key: gtk::gdk::Key) -> bool {
     )
 }
 
-/// The accent pill under the segment `radio`.
+/// The title of `row`.
+fn title_of(row: &SettingRow) -> gtk::Label {
+    let labels = descendants::<gtk::Label>(row).into_iter();
+    let mut titles = labels.filter(|label| label.has_css_class("setting-title"));
+    titles.next().expect("the row has a title")
+}
+
+/// Whether the drop-down shows in place of `segments`.
+fn is_drop_down(segments: &RadioCards) -> bool {
+    segments
+        .drop_down()
+        .is_some_and(gtk::prelude::WidgetExt::is_child_visible)
+}
+
+/// The top and bottom of `widget` in `ancestor`.
+fn extent_in(widget: &impl IsA<gtk::Widget>, ancestor: &impl IsA<gtk::Widget>) -> (f32, f32) {
+    let bounds = widget.compute_bounds(ancestor).expect("laid out in it");
+    (bounds.y(), bounds.y() + bounds.height())
+}
+
+/// The accent pill of the segment `radio`.
 fn pill_of(radio: &gtk::CheckButton) -> gtk::Box {
     let boxes = descendants::<gtk::Box>(radio).into_iter();
     let mut pills = boxes.filter(|widget| widget.has_css_class("segment-pill"));
@@ -214,63 +259,321 @@ fn a_narrow_window_puts_the_segments_under_the_title() {
     let settings = SettingsTest::open();
     let row = settings.row("Column header style");
     let segments = settings.shown_segments(Category::Appearance, "Column header style");
-    let title = descendants::<gtk::Label>(&row)
-        .into_iter()
-        .find(|label| label.has_css_class("setting-title"))
-        .expect("the row has a title");
-    let top_in_row = |widget: &gtk::Widget| {
-        widget
-            .compute_bounds(&row)
-            .map(|bounds| (bounds.y(), bounds.y() + bounds.height()))
-            .expect("laid out in the row")
-    };
+    let title = title_of(&row);
 
     settings.page.fit_to_width(PageWidth::Narrow);
     assert_eq!(row.orientation(), gtk::Orientation::Vertical);
     wait_until("the segments to go under the title", || {
-        top_in_row(segments.upcast_ref()).0 >= top_in_row(title.upcast_ref()).1
+        extent_in(&segments, &row).0 >= extent_in(&title, &row).1
     });
 
     settings.page.fit_to_width(PageWidth::Roomy);
     assert_eq!(row.orientation(), gtk::Orientation::Horizontal);
 }
 
-/// How wide a 670 px window, the narrowest, leaves a row's controls.
-const NARROW_ROOM: i32 = 400;
-
-/// Labels too long for one line in a narrow window, as German's for "New
-/// tabs open" are, wrap: the segments grow taller, never wider than the
-/// page, at 150% text too. At 100% in a roomy window they keep one line.
+/// At every window width a segment keeps its label on one line, whole,
+/// and the row its title: the segments go under the title before they cut
+/// it, and where they are wider than the row the drop-down shows instead,
+/// as for "New tabs open" in the narrowest window.
 ///
 /// parity: SET-019
 #[gtk::test]
-fn long_options_wrap_instead_of_widening_the_page() {
+fn no_segment_wraps_and_no_title_is_cut_at_any_window_width() {
+    let settings = SettingsTest::open();
+    for width in [1600, 1280, 1024, 961, 760, 670] {
+        for (title, options) in SEGMENT_ROWS {
+            let row = settings.row_at_width(title, width);
+            let place = format!("{title} at {width} px");
+            let label = title_of(&row);
+            assert!(!label.layout().is_ellipsized(), "{place}: the title is cut");
+            let segments = segments_of(&row);
+            assert_eq!(
+                is_drop_down(&segments),
+                (title, width) == ("New tabs open", 670),
+                "{place}"
+            );
+            if is_drop_down(&segments) {
+                continue;
+            }
+            let bounds = segments.compute_bounds(&row).expect("laid out in the row");
+            let inside =
+                bounds.x() >= 0.0 && f64::from(bounds.x() + bounds.width()) <= f64::from(row.width());
+            assert!(inside, "{place}: {bounds:?} in {} px", row.width());
+            assert_eq!(segments.height(), 30, "{place}: one line");
+            for option in options {
+                let segment = segments.segment_labelled(option);
+                for text in descendants::<gtk::Label>(&segment) {
+                    let layout = text.layout();
+                    let whole = layout.line_count() == 1 && layout.pixel_size().0 <= text.width();
+                    assert!(whole && !layout.is_ellipsized(), "{place}: {option}");
+                }
+            }
+        }
+    }
+    let network = settings.row_at_width(NETWORK_ROW, 961);
+    let segments = segments_of(&network);
+    assert!(
+        extent_in(&segments, &network).0 >= extent_in(&title_of(&network), &network).1,
+        "the segments gave way to the long title"
+    );
+    let network = settings.row_at_width(NETWORK_ROW, 1280);
+    assert!(
+        extent_in(&segments, &network).0 < extent_in(&title_of(&network), &network).1,
+        "beside the title where both fit"
+    );
+}
+
+/// How wide a 670 px window, the narrowest, leaves a row's controls.
+const NARROW_ROOM: i32 = 400;
+
+/// Labels too long for a narrow window at 150% text, as German's for "New
+/// tabs open" are, give way to a drop-down with the same choice: it takes
+/// the keyboard, and choosing in it saves as the segments would.
+///
+/// parity: SET-019
+#[gtk::test]
+fn a_drop_down_stands_in_for_segments_that_do_not_fit() {
     let _size = TextSizeGuard::keep();
     let settings = SettingsTest::open();
     let german = [
         "Nach der aktuellen Registerkarte",
         "Am Ende der Registerkartenleiste",
     ];
-    let long = RadioCards::segments(&german.map(String::from));
-    settings
-        .row("New tabs open")
-        .add_control(&long, ControlName::OwnLabel);
-    let one_line = settings.shown_segments(Category::Search, NETWORK_ROW);
-    wait_until("the segments to be laid out", || one_line.height() > 0);
-    assert_eq!(one_line.height(), 30, "one line at 100%");
-
     skin().set_text_size(TextSize::from_percent(150));
-    settings.page.fit_to_width(PageWidth::Narrow);
     settle();
+    let long = RadioCards::segments(&german.map(String::from));
+    let (minimum, natural, _, _) = long.measure(gtk::Orientation::Horizontal, -1);
+    assert!(
+        minimum <= NARROW_ROOM && NARROW_ROOM < natural,
+        "{minimum}, {natural}"
+    );
 
-    let mut rows: Vec<(&str, RadioCards)> = SEGMENT_ROWS
-        .iter()
-        .map(|(title, _)| (*title, segments_of(&settings.row(title))))
-        .collect();
-    rows.push(("German", long));
-    for (title, segments) in rows {
-        let (minimum, _, _, _) = segments.measure(gtk::Orientation::Horizontal, -1);
-        assert!(minimum <= NARROW_ROOM, "{title}: {minimum} px");
+    let row = settings.row_at_width("New tabs open", 670);
+    let segments = segments_of(&row);
+    assert!(is_drop_down(&segments), "a drop-down");
+    let menu = segments.drop_down().expect("the segments have a drop-down");
+    assert!(segments.grab_focus());
+    assert!(menu.focus_child().is_some(), "the drop-down takes the keyboard");
+    let list = menu
+        .popover()
+        .and_downcast::<super::super::choice_list::ChoiceList>();
+    let list = list.expect("the drop-down's list");
+    assert_eq!(list.chosen_label(), "After the current tab");
+    list.choose_labelled("At the end of the tab bar");
+    wait_until("the choice to be saved", || {
+        settings.saved_preferences().open_tabs_at_end
+    });
+    assert_eq!(segments.chosen_label(), "At the end of the tab bar");
+
+    skin().set_text_size(TextSize::from_percent(100));
+    let row = settings.row_at_width("New tabs open", 1280);
+    wait_until("the segments to come back", || !is_drop_down(&segments_of(&row)));
+}
+
+/// The segments and the drop-down hand each other the keyboard as the
+/// window narrows and widens, and the page stays where it was scrolled to,
+/// though the row is out of view.
+///
+/// parity: SET-019, ACC-016
+#[gtk::test]
+fn the_keyboard_changes_hands_without_scrolling_to_it() {
+    let _size = TextSizeGuard::keep();
+    let settings = SettingsTest::open();
+    let window = &settings.test.window;
+    skin().set_text_size(TextSize::from_percent(150));
+    let segments = segments_of(&settings.row_at_width("New tabs open", 1280));
+    wait_until("the segments to show", || !is_drop_down(&segments));
+    assert!(segments.grab_focus());
+    wait_for_frames(window, 5);
+    let viewport = segments.ancestor(gtk::Viewport::static_type());
+    let viewport = viewport.and_downcast::<gtk::Viewport>().expect("a page scrolls");
+    let scrolling = viewport.vadjustment().expect("a scrolled page");
+    // Past the row, and within the page, at either width.
+    let past = 1100.0;
+    scrolling.set_value(past);
+
+    for (width, squeezed) in [(670, true), (1280, false)] {
+        settings.row_at_width("New tabs open", width);
+        wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
+        wait_for_frames(window, 5);
+        let menu = segments.drop_down().expect("the segments have a drop-down");
+        let chosen = segments.segment_labelled("After the current tab");
+        let focused = (menu.focus_child().is_some(), chosen.has_focus());
+        assert_eq!(focused, (squeezed, !squeezed), "the keyboard at {width}");
+        assert!(extent_in(&segments, &viewport).1 < 0.0, "out of view at {width}");
+        let now = scrolling.value();
+        assert!((now - past).abs() < 1.0, "{width}: scrolled from {past} to {now}");
+        assert!(viewport.is_scroll_to_focus(), "Tab still scrolls the page");
+    }
+}
+
+/// Screen readers meet only what shows: the segments, or the drop-down in
+/// their place.
+///
+/// parity: SET-019, ACC-016
+#[gtk::test]
+fn screen_readers_meet_only_the_segments_or_the_drop_down() {
+    let _size = TextSizeGuard::keep();
+    let settings = SettingsTest::open();
+    let Some(bus) = AtSpi::connect(&settings.test.window) else {
+        return;
+    };
+    skin().set_text_size(TextSize::from_percent(150));
+    for (width, squeezed) in [(1280, false), (670, true), (1280, false)] {
+        let segments = segments_of(&settings.row_at_width("New tabs open", width));
+        wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
+        let heard = bus.everything();
+        let hears =
+            |role: &str, name: &str| heard.iter().any(|heard| heard.role == role && heard.name == name);
+        let segment = hears("radio button", "After the current tab");
+        assert_eq!(segment, !squeezed, "the segments at {width}");
+        let drop_down = hears("push button", "New tabs open");
+        assert_eq!(drop_down, squeezed, "the drop-down at {width}");
+    }
+}
+
+/// The label stands in the middle of its segment and the pill over the
+/// bottom edge, with no line of its own; choosing another segment, whose
+/// label is then semibold, moves none of them.
+///
+/// parity: SET-019
+#[gtk::test]
+fn a_segments_label_is_in_its_middle_and_a_choice_moves_nothing() {
+    let settings = SettingsTest::open();
+    let segments = settings.shown_segments(Category::Search, NETWORK_ROW);
+    let radios = ["30 seconds", "1 minute", "5 minutes"].map(|name| segments.segment_labelled(name));
+    let places = || {
+        let bounds = radios.iter().map(|radio| radio.compute_bounds(&settings.page));
+        bounds.collect::<Vec<_>>()
+    };
+    let before = places();
+    for radio in &radios {
+        assert_eq!(radio.height(), 22, "24 px with its border");
+        let labels = descendants::<gtk::Label>(radio);
+        let text = labels.last().expect("the label");
+        assert_eq!(text.height(), 22, "the whole segment, its line in the middle");
+        assert!((text.yalign() - 0.5).abs() < f32::EPSILON);
+        assert_eq!(text.pango_context().font_description().map(|font| font.size()), {
+            let title = title_of(&settings.row(NETWORK_ROW));
+            title.pango_context().font_description().map(|font| font.size())
+        });
+        let (_, bottom) = extent_in(&pill_of(radio), radio);
+        assert!((bottom - 20.0).abs() < 1.1, "2 px over the bottom edge: {bottom}");
+    }
+
+    choices_of(&settings.row(NETWORK_ROW)).choose_labelled("30 seconds");
+    wait_for(std::time::Duration::from_millis(200));
+
+    assert_eq!(places(), before);
+}
+
+/// How much of each column of `label`'s text is drawn in the text's
+/// colour, from its first letter to its last.
+fn letters_of(window: &Drawn, label: &gtk::Label) -> Vec<f64> {
+    let at = |x: i32, y: i32| f64::from(window.colour_at(label, (f64::from(x) + 0.5, f64::from(y) + 0.5))[0]);
+    let ground = at(0, 2);
+    let ink = f64::from(label.color().red()) * 255.0 - ground;
+    // Above the accent pill, which is no letter.
+    let columns = (0..label.width()).map(|x| (0..16).map(|y| (at(x, y) - ground) / ink).sum());
+    let mut columns: Vec<f64> = columns.skip_while(|drawn: &f64| *drawn < 0.05).collect();
+    while columns.last().is_some_and(|drawn| *drawn < 0.05) {
+        columns.pop();
+    }
+    columns
+}
+
+/// Regression: the last letter of a short label lost its edge ("Mixed
+/// in"). Every label, chosen or not, draws the same letters as where more
+/// text follows them and nothing can cut the last one.
+///
+/// parity: SET-019
+#[gtk::test]
+fn the_last_letter_of_every_segment_is_drawn_whole() {
+    const FOLLOWED: &str = "\u{a0}\u{a0}\u{a0}|";
+    let _theme = ThemeGuard::keep();
+    let settings = SettingsTest::open();
+    skin().set_theme(Theme::Dark);
+    settings.shown_segments(Category::Search, NETWORK_ROW);
+    let names = ["In a submenu", "In their own section", "Mixed in"];
+    let segments = RadioCards::segments(&names.map(str::to_owned));
+    let followed = RadioCards::segments(&names.map(|name| format!("{name}{FOLLOWED}")));
+    let group = settings.row(NETWORK_ROW).parent().and_downcast::<gtk::Box>();
+    let group = group.expect("the rows' box");
+    for control in [&segments, &followed] {
+        control.set_halign(gtk::Align::Start);
+        group.prepend(control);
+    }
+    for chosen in 0..names.len() {
+        for control in [&segments, &followed] {
+            control.set_selected(u32::try_from(chosen).expect("a position"));
+        }
+        // The colours fade over 83 ms.
+        wait_for(std::time::Duration::from_millis(300));
+        let window = drawn(&settings.test.window);
+        for name in names {
+            let label = |control: &RadioCards, name: &str| {
+                let radio = control.segment_labelled(name);
+                descendants::<gtk::Label>(&radio).pop().expect("the label")
+            };
+            let shown = letters_of(&window, &label(&segments, name));
+            let whole = letters_of(&window, &label(&followed, &format!("{name}{FOLLOWED}")));
+            for (column, drawn) in shown.iter().enumerate() {
+                let same = (drawn - whole[column]).abs() < 0.3;
+                assert!(
+                    same,
+                    "{name}, {chosen} chosen, column {column}: {drawn} of {}",
+                    whole[column]
+                );
+            }
+            let after = whole[shown.len()..].iter().take(2).sum::<f64>();
+            assert!(after < 0.3, "{name}, {chosen} chosen, lost {after} at its end");
+        }
+    }
+}
+
+/// What is drawn in both themes: the chosen segment stands out more from
+/// the track than the one under a real pointer does, and the keyboard's
+/// ring is white in dark and black in light.
+///
+/// parity: SET-019, ACC-016
+#[gtk::test]
+fn the_chosen_segment_stands_out_more_than_the_hovered_one() {
+    let _theme = ThemeGuard::keep();
+    let settings = SettingsTest::open();
+    let mut pointer = Pointer::connect();
+    let title = "Double-clicking a ZIP";
+    let segments = settings.shown_segments(Category::Archives, title);
+    let track = segments.first_child().expect("the track");
+    let chosen = segments.segment_labelled("Like a folder");
+    let other = segments.segment_labelled("In a pop-up window");
+    for (theme, ring) in [(Theme::Dark, 255), (Theme::Light, 28)] {
+        skin().set_theme(theme);
+        assert!(segments.grab_focus());
+        let middle = (f64::from(other.width()) / 2.0, f64::from(other.height()) / 2.0);
+        let (x, y) = screen_point(&mut pointer, &other, middle, (8, 8));
+        pointer.move_to(x, y);
+        wait_until("the pointer to be over the segment", || {
+            other.state_flags().contains(gtk::StateFlags::PRELIGHT)
+        });
+        settings.test.window.set_focus_visible(true);
+        // The colours fade over 83 ms.
+        wait_for(std::time::Duration::from_millis(400));
+
+        let window = drawn(&settings.test.window);
+        let fill = |widget: &gtk::CheckButton| window.colour_at(widget, (4.0, 4.0))[0];
+        let row = window.colour_at(&settings.row(title), (4.0, 4.0))[0];
+        let sunk = window.colour_at(&track, (-1.0, 12.0))[0];
+        let steps = [sunk, fill(&other), fill(&chosen)].map(|shade| i16::from(shade) - i16::from(sunk));
+        assert!(sunk < row, "{theme:?}: the track is sunk into the row");
+        match theme {
+            Theme::Light => assert!(steps[1] < 0 && steps[2] > 0, "{theme:?}: {steps:?}"),
+            _ => assert!(steps[1] > 0 && steps[2] > steps[1], "{theme:?}: {steps:?}"),
+        }
+        let [red, green, blue] = window.colour_at(&chosen, (f64::from(chosen.width()) / 2.0, -3.0));
+        assert!(
+            [red, green, blue].iter().all(|shade| shade.abs_diff(ring) < 4),
+            "{theme:?}: {red}, {green}, {blue}"
+        );
     }
 }
 

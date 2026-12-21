@@ -19,8 +19,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::i18n::gettext;
 
-use super::fitting_choice::FittingChoice;
 use super::info_bubble::InfoBubble;
+use super::radio_cards::RadioCards;
 use super::search::{jump_to, shown_text, RowText, SearchQuery};
 use super::wrap_layout::{flow_children_of, Flow};
 use crate::icons::{self, Icon};
@@ -336,22 +336,32 @@ impl SettingRow {
             ControlName::OwnLabel => gtk::accessible::Relation::DescribedBy(&descriptions),
         };
         let control = control.upcast_ref::<gtk::Widget>();
-        let parts = match control.downcast_ref::<FittingChoice>() {
-            Some(choice) => {
-                let (segments, button) = choice.controls();
-                vec![segments.upcast(), button.upcast()]
-            }
-            None => vec![control.clone()],
-        };
+        // The drop-down that stands in for segments is named as they are.
+        let drop_down = control
+            .downcast_ref::<RadioCards>()
+            .and_then(RadioCards::drop_down);
+        if drop_down.is_some() && !imp.flows.get() {
+            // Segments go under the title before they cut it; a long line
+            // under the title wraps and moves nothing.
+            imp.description_label.set_max_width_chars(1);
+            let gap = self.spacing();
+            flow_children_of(
+                self,
+                Flow {
+                    gap,
+                    ..Flow::default()
+                },
+            );
+        }
         // A menu button's keyboard stop is the toggle inside it, which a
         // screen reader reads instead, so it is named the same way.
-        let toggles: Vec<gtk::Widget> = parts
-            .iter()
-            .filter_map(|part| part.downcast_ref::<gtk::MenuButton>())
-            .filter_map(crate::accessible_names::menu_button_toggle)
-            .map(Cast::upcast)
+        let toggle = drop_down
+            .or(control.downcast_ref())
+            .and_then(crate::accessible_names::menu_button_toggle);
+        let named: Vec<gtk::Widget> = std::iter::once(control.clone())
+            .chain(drop_down.cloned().map(Cast::upcast))
+            .chain(toggle.map(Cast::upcast))
             .collect();
-        let named: Vec<gtk::Widget> = parts.into_iter().chain(toggles).collect();
         for widget in &named {
             widget.update_relation(&[relation()]);
             // The details the ⓘ shows are read with the control, so a
@@ -391,7 +401,7 @@ impl SettingRow {
         let controls: Vec<String> = self
             .controls()
             .iter()
-            .filter(|control| !control.is::<FittingChoice>())
+            .filter(|control| !(self.imp().flows.get() && control.is::<RadioCards>()))
             .map(shown_text)
             .collect();
         let controls = controls.join(" ");

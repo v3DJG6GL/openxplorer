@@ -34,7 +34,6 @@ mod confirmations;
 mod default_apps;
 mod file_icons;
 mod files_folders;
-mod fitting_choice;
 mod general;
 mod group;
 mod indexed_folders;

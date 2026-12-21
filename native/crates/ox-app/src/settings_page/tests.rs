@@ -15,7 +15,6 @@ use ox_core::settings::{ContextMenu, Settings, Theme};
 
 use super::category_row::CategoryRow;
 use super::choice_list::ChoiceList;
-use super::fitting_choice::FittingChoice;
 use super::pages::{Category, SettingsView, Subpage};
 use super::radio_cards::RadioCards;
 use super::row::SettingRow;
@@ -184,9 +183,6 @@ fn choices_of(row: &SettingRow) -> RowChoices {
     for control in &controls {
         if let Some(segments) = control.downcast_ref::<RadioCards>() {
             return RowChoices::Segments(segments.clone());
-        }
-        if let Some(choice) = control.downcast_ref::<FittingChoice>() {
-            return RowChoices::Segments(choice.controls().0);
         }
     }
     let control = controls.into_iter().next().expect("the row has a control");
@@ -2028,7 +2024,9 @@ fn the_explorer_icons_folder_row_says_what_the_folder_draws() {
     wait_until("the folder to be forgotten", || {
         settings.saved_preferences().explorer_icons.is_none()
     });
-    assert_eq!(explorer_icons::status(), explorer_icons::Status::Off);
+    wait_until("the icons to go off", || {
+        explorer_icons::status() == explorer_icons::Status::Off
+    });
     settings
         .page
         .save_preferences(ox_core::settings::PreferencesUpdate {

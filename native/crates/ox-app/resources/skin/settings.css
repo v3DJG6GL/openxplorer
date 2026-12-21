@@ -200,23 +200,22 @@ window.ox menubutton.choice-button > button {
   background-color: @ox_control_fill;
 }
 /* Where segments have no room, the drop-down has little either. */
-window.ox .fitting-choice menubutton.choice-button > button { min-width: 110px; }
+window.ox menubutton.choice-button.for-segments > button { min-width: 110px; }
 window.ox menubutton.choice-button > button:hover { background-color: @ox_control_fill_hover; }
 window.ox menubutton.choice-button image { color: @ox_muted; }
 /* Segments (radio_cards.rs, RadioCards::segments): two to four short
    options of a row side by side, as Windows 11's segmented control. A
-   30px track, segments 24px high in it with 1px between them; the chosen
-   one is raised, a white bordered control in light, and carries a 16 x 3
-   accent pill on its bottom edge. The pill sits 1px under the label's
-   line, not over it, so descenders stay clear of it at every text size;
-   larger text makes the segments taller. Colour changes fade over 83ms
-   as a button's do, which GTK skips when the desktop turns animations
-   off (M08). */
+   30px track, segments 24px high in it with 1px between them, their
+   14px labels in the middle; the chosen one is raised, a white bordered
+   control in light, and carries a 16 x 3 accent pill over its bottom
+   edge, as the owner's mockup draws it. Larger text makes the segments
+   taller. Colour changes fade over 83ms as a button's do, which GTK
+   skips when the desktop turns animations off (M08). */
 .settings box.segments {
   padding: 2px;
   border: 1px solid @ox_border;
   border-radius: 5px;
-  background-color: @ox_title;
+  background-color: @ox_segment_track;
 }
 .settings checkbutton.segment {
   min-width: 24px;
@@ -241,8 +240,8 @@ window.ox menubutton.choice-button image { color: @ox_muted; }
   -gtk-icon-source: none;
   -gtk-icon-size: 0;
 }
-.settings checkbutton.segment:hover { background-color: @ox_title_hover; }
-.settings checkbutton.segment:active { background-color: @ox_title_pressed; color: @ox_muted; }
+.settings checkbutton.segment:hover { background-color: @ox_segment_hover; }
+.settings checkbutton.segment:active { background-color: @ox_segment_pressed; color: @ox_muted; }
 .settings checkbutton.segment:checked {
   border-color: @ox_control_stroke;
   border-top-color: @ox_control_stroke_top;
@@ -250,15 +249,17 @@ window.ox menubutton.choice-button image { color: @ox_muted; }
   background-color: @ox_segment_chosen;
   color: @ox_text;
 }
-.settings checkbutton.segment label.segment-label { margin-bottom: 1px; }
-.settings checkbutton.segment:checked label { font-weight: 600; }
-.settings checkbutton.segment:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: 1px; }
+.settings checkbutton.segment:checked label,
+.settings checkbutton.segment label.segment-room { font-weight: 600; }
+/* White in dark and black in light, as an item's ring. */
+.settings checkbutton.segment:focus-visible { outline: 2px solid @ox_item_focus_outer; outline-offset: 1px; }
 .settings checkbutton.segment:disabled { color: @ox_text_disabled; }
 .settings checkbutton.segment:checked:disabled { border-color: @ox_border; background-color: transparent; }
 /* The pill takes its colour from `color`, which fades with the segment's. */
 .settings .segment-pill {
   min-width: 16px;
   min-height: 3px;
+  margin-bottom: 2px;
   border-radius: 2px;
   color: transparent;
   background-color: currentColor;

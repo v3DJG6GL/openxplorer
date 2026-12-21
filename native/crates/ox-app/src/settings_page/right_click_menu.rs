@@ -388,7 +388,7 @@ fn command_rows(page: &SettingsPage, command: MenuCommand) -> Vec<CommandRow> {
         }
         MenuGroup::Apps => vec![row(app_switch(page, command.key()).upcast(), None)],
         MenuGroup::Services | MenuGroup::Own => {
-            let places = page.fitting_choice(
+            let places = page.bound_segments(
                 &PLACEMENTS,
                 move |preferences| shown_placement(preferences, command),
                 move |preferences, placement| place_command(preferences, command, placement),
@@ -473,7 +473,7 @@ fn sources_group(page: &SettingsPage) -> (SettingsGroup, gtk::Button) {
             description: "",
             keywords: "",
         });
-        let choice = page.fitting_choice(
+        let choice = page.bound_segments(
             &SOURCE_CHOICES,
             move |preferences| {
                 let chosen = preferences.menu.sources.get(source.key()).copied();

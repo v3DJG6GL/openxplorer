@@ -15,7 +15,6 @@ use gtk::subclass::prelude::*;
 use ox_core::settings::{Preferences, PreferencesUpdate};
 
 use super::choice_list::ChoiceButton;
-use super::fitting_choice::FittingChoice;
 use super::parts;
 use super::radio_cards::RadioCards;
 use super::row::{ControlName, SettingRow};
@@ -271,25 +270,20 @@ impl SettingsPage {
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
     ) -> RadioCards {
-        let segments = RadioCards::segments(&choice_labels(choices));
-        self.bind_choices(&segments, choices, binding.read, move |_, value| {
-            (binding.write)(value)
-        });
-        segments
+        self.bound_segments(choices, binding.read, move |_, value| (binding.write)(value))
     }
 
-    /// Segments of `choices`, or a drop-down of them where the row has no
-    /// room for segments, reading and saving as [`Self::bound_choice`]
+    /// Segments of `choices`, reading and saving as [`Self::bound_choice`]
     /// does.
-    pub(super) fn fitting_choice<T: Copy + PartialEq + Send + 'static>(
+    pub(super) fn bound_segments<T: Copy + PartialEq + Send + 'static>(
         &self,
         choices: &'static [Choice<T>],
-        read: impl Fn(&Preferences) -> T + Clone + 'static,
+        read: impl Fn(&Preferences) -> T + 'static,
         write: impl Fn(&Preferences, T) -> PreferencesUpdate + Clone + Send + 'static,
-    ) -> FittingChoice {
+    ) -> RadioCards {
         let segments = RadioCards::segments(&choice_labels(choices));
-        self.bind_choices(&segments, choices, read.clone(), write.clone());
-        FittingChoice::new(segments, self.bound_choice(choices, read, write))
+        self.bind_choices(&segments, choices, read, write);
+        segments
     }
 
     /// Shows what `read` finds in the preferences in `control`, a
