@@ -104,6 +104,7 @@ mod online_only;
 mod opening;
 mod organizer;
 mod page_menus;
+mod pane_controls;
 mod pane_hover;
 mod pane_hover_real;
 mod panes_layout;

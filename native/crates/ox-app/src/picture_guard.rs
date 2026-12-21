@@ -154,6 +154,19 @@ pub(crate) struct Decoded {
     pub height: i32,
 }
 
+impl Decoded {
+    /// The picture's own width as it is shown, turned upright: its
+    /// header's height for a photo taken on its side.
+    pub(crate) fn upright_width(&self) -> i32 {
+        let landscape = |width: i32, height: i32| width >= height;
+        if landscape(self.pixbuf.width(), self.pixbuf.height()) == landscape(self.width, self.height) {
+            self.width
+        } else {
+            self.height
+        }
+    }
+}
+
 /// What the loader reported while the picture was fed to it.
 #[derive(Debug, Default)]
 struct Header {

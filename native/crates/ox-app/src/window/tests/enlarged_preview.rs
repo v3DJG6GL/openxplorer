@@ -39,7 +39,11 @@ fn pane_picture(pane: &DetailsPane) -> gtk::Picture {
 }
 
 /// The screen point at `fraction` of `widget`'s width and height.
-fn on_screen(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>, fraction: (f64, f64)) -> (i32, i32) {
+pub(super) fn on_screen(
+    pointer: &mut Pointer,
+    widget: &impl IsA<gtk::Widget>,
+    fraction: (f64, f64),
+) -> (i32, i32) {
     let widget = widget.upcast_ref::<gtk::Widget>();
     let point = (
         f64::from(widget.width()) * fraction.0,
@@ -56,14 +60,21 @@ fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
 }
 
 /// Opens the enlarged preview of the file the pane shows, by its Expand
-/// button, as a click on it does; the button.
+/// button, as a click on it does, the keyboard on it: in a pill, the last
+/// of its buttons, End from its Tab stop (§7); the button.
 fn expand(test: &TestWindow) -> gtk::Button {
-    let button = test
-        .window
-        .details_pane()
-        .expand_button()
-        .expect("the Expand button");
-    button.grab_focus();
+    let pane = test.window.details_pane();
+    let button = pane.expand_button().expect("the Expand button");
+    match pane.shown_pill() {
+        Some(pill) => {
+            assert!(pill.stops.1[0].grab_focus());
+            super::input::press_on(&pill.corner, None, gdk::Key::End, gdk::ModifierType::empty());
+        }
+        None => {
+            button.grab_focus();
+        }
+    }
+    assert!(button.has_focus(), "the keyboard on Expand");
     button.emit_clicked();
     assert!(
         test.window.shows_quick_preview(),
@@ -88,7 +99,14 @@ fn the_expand_button_enlarges_the_preview_and_has_the_keyboard_again_after() {
     pane_picture(pane);
     let button = pane.expand_button().expect("the Expand button");
     assert_eq!(button.tooltip_text().as_deref(), Some(EXPAND_LABEL));
-    assert!(button.is_focusable() && button.can_focus(), "in the Tab order");
+    // In a pill, its arrows reach it from the pill's one Tab stop (§7).
+    let reached = pane
+        .shown_pill()
+        .is_some_and(|pill| pill.stops.0.contains(&button) && pill.stops.1.len() == 1);
+    assert!(
+        button.can_focus() && (button.is_focusable() || reached),
+        "in the Tab order"
+    );
     assert!(
         button.width() >= 32 && button.height() >= 32,
         "a target of 32 pixels"
@@ -186,19 +204,22 @@ fn playing_window(fixture: &Fixture) -> TestWindow {
     test
 }
 
-/// The pane's player of the recording selected, once it plays.
-fn pane_player(test: &TestWindow) -> (gtk::Video, gtk::MediaStream) {
+/// The pane's player of the recording selected, once it shows: its
+/// video and stream.
+fn mapped_pane_player(test: &TestWindow) -> (gtk::Widget, gtk::MediaStream) {
     let pane = test.window.details_pane();
     wait_until("the pane's player", || {
-        descendants::<gtk::Video>(pane)
-            .iter()
-            .any(|video| video.is_mapped() && video.media_stream().is_some())
+        pane.shown_players().iter().any(|(video, _)| video.is_mapped())
     });
-    let video = descendants::<gtk::Video>(pane)
+    pane.shown_players()
         .into_iter()
-        .find(WidgetExt::is_mapped)
-        .expect("the player");
-    let stream = video.media_stream().expect("its stream");
+        .find(|(video, _)| video.is_mapped())
+        .expect("the player")
+}
+
+/// The pane's player of the recording selected, once it plays.
+fn pane_player(test: &TestWindow) -> (gtk::Widget, gtk::MediaStream) {
+    let (video, stream) = mapped_pane_player(test);
     wait_until("the recording to play", || {
         stream.error().is_none() && stream.is_playing() && stream.timestamp() > 0
     });
@@ -928,16 +949,7 @@ fn the_card_plays_the_panes_paused_recording() {
     let test = laid_out_with_details_pane(&fixture.uri());
     super::support::show_file_name_extensions(&test);
     test.select_named("Harbor.ogv");
-    let pane = test.window.details_pane();
-    wait_until("the pane's paused player", || {
-        descendants::<gtk::Video>(pane)
-            .iter()
-            .any(|video| video.is_mapped() && video.media_stream().is_some())
-    });
-    let stream = descendants::<gtk::Video>(pane)
-        .into_iter()
-        .find_map(|video| video.media_stream())
-        .expect("its stream");
+    let (_, stream) = mapped_pane_player(&test);
     wait_for(std::time::Duration::from_millis(400));
     assert!(!stream.is_playing(), "auto-play is off");
 
@@ -983,10 +995,10 @@ fn a_recording_stepped_onto_plays_in_the_card_alone() {
         .window
         .quick_preview_player_of_test()
         .expect("the card's player");
-    let pane_plays = descendants::<gtk::Video>(pane)
+    let pane_plays = pane
+        .shown_players()
         .into_iter()
-        .filter_map(|video| video.media_stream())
-        .any(|stream| stream.is_playing() && stream != *card.upcast_ref::<gtk::MediaStream>());
+        .any(|(_, stream)| stream.is_playing() && stream != *card.upcast_ref::<gtk::MediaStream>());
     assert!(!pane_plays, "the pane does not play it too");
 }
 
@@ -1120,19 +1132,9 @@ fn pure_windows_mode_leaves_the_panes_video_alone_on_a_click() {
     let test = preview_window(&fixture);
     let preferences = test.context.settings_data().preferences;
     test.change_preferences(&ox_core::settings::turn_on(&preferences));
-    let pane = test.window.details_pane();
     let mut pointer = Pointer::connect();
     test.select_named("Harbor.ogv");
-    wait_until("the pane's player", || {
-        descendants::<gtk::Video>(pane)
-            .iter()
-            .any(|video| video.is_mapped() && video.media_stream().is_some())
-    });
-    let video = descendants::<gtk::Video>(pane)
-        .into_iter()
-        .find(WidgetExt::is_mapped)
-        .expect("the player");
-    let stream = video.media_stream().expect("its stream");
+    let (video, stream) = mapped_pane_player(&test);
     stream.play();
     wait_until("the recording to play", || {
         stream.is_playing() && stream.timestamp() > 0

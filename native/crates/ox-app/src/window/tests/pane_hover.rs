@@ -346,15 +346,11 @@ fn the_preview_pane_follows_the_pointer_and_never_plays_on_hover() {
     options.auto_play = true;
     pane.set_options(options);
     point_at(&test, test.position_of("Clip.mp4"), false);
-    wait_until("a video player", || {
-        !crate::test_support::harness::descendants::<gtk::Video>(pane).is_empty()
-    });
-    let video = crate::test_support::harness::descendants::<gtk::Video>(pane)
-        .pop()
-        .expect("a video player");
+    wait_until("a video player", || !pane.shown_players().is_empty());
+    let (_, stream) = pane.shown_players().pop().expect("a video player");
     wait_for(Duration::from_millis(200));
     assert!(
-        !video.media_stream().expect("its stream").is_playing(),
+        !stream.is_playing(),
         "the item under the pointer never plays by itself"
     );
 }
@@ -410,13 +406,8 @@ fn selecting_the_recording_under_the_pointer_starts_it_with_auto_play() {
     pane.set_options(options);
 
     point_at(&test, test.position_of("Clip.mp4"), false);
-    wait_until("a video player", || {
-        !crate::test_support::harness::descendants::<gtk::Video>(pane).is_empty()
-    });
-    let video = crate::test_support::harness::descendants::<gtk::Video>(pane)
-        .pop()
-        .expect("a video player");
-    let stream = video.media_stream().expect("its stream");
+    wait_until("a video player", || !pane.shown_players().is_empty());
+    let (video, stream) = pane.shown_players().pop().expect("a video player");
     assert!(!stream.is_playing(), "not on hover");
     // Without a media backend here the player may fail at once, and
     // then nothing waits.
@@ -424,7 +415,7 @@ fn selecting_the_recording_under_the_pointer_starts_it_with_auto_play() {
 
     test.select_named("Clip.mp4");
     assert!(!pane.auto_play_waits());
-    let same = crate::test_support::harness::descendants::<gtk::Video>(pane).pop();
+    let same = pane.shown_players().pop().map(|(widget, _)| widget);
     assert_eq!(same.as_ref(), Some(&video), "the same player");
     assert!(
         stream.is_playing() || stream.error().is_some(),

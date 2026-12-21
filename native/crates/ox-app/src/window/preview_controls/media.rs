@@ -83,10 +83,11 @@ const BACK_ROW: &str = "back";
 const FORWARD_ROW: &str = "forward";
 
 /// Whether "…"'s row `name` shows in a bar of `band`: the times only
-/// below 480 px, ±10 s below 720 px, the rest always.
-fn in_more(name: &str, band: Band) -> bool {
+/// below 480 px, unless the bar has them `inline`, ±10 s below 720 px, the
+/// rest always.
+fn in_more(name: &str, band: Band, inline: bool) -> bool {
     match name {
-        TIMES_ROW => band == Band::Small,
+        TIMES_ROW => band == Band::Small && !inline,
         BACK_ROW | FORWARD_ROW => band != Band::Large,
         _ => true,
     }
@@ -109,6 +110,10 @@ pub(super) struct MediaControls {
     pub(super) elapsed: gtk::Label,
     pub(super) position: gtk::Scale,
     pub(super) remaining: gtk::Button,
+    /// The times as one, "0:42 / 2:18", beside Play in the panes' bar on
+    /// two rows (§3.2), while `times_inline` says so.
+    pub(super) times: gtk::Label,
+    times_inline: Rc<Cell<bool>>,
     /// Volume, a video's 1:1 ⇄ Fit and "…".
     pub(super) tail: gtk::Box,
     pub(super) tail_rule: gtk::Separator,
@@ -190,6 +195,11 @@ impl MediaControls {
             .tooltip_text(gettext("Show total length"))
             .css_classes(["flat", "preview-time", "preview-tool"])
             .build();
+        let times = gtk::Label::builder()
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .css_classes(["preview-time"])
+            .build();
         let seek_rule = rule();
         let seek = gtk::Grid::builder()
             .column_spacing(8)
@@ -223,6 +233,8 @@ impl MediaControls {
             elapsed,
             position,
             remaining,
+            times,
+            times_inline: Rc::default(),
             tail,
             tail_rule,
             volume,
@@ -240,11 +252,11 @@ impl MediaControls {
             actual_size: Cell::new(false),
             video_fit_chosen: RefCell::default(),
         });
-        let band = Rc::clone(&controls.band);
+        let (band, inline) = (Rc::clone(&controls.band), Rc::clone(&controls.times_inline));
         controls
             .more_rows
             .list
-            .set_filter_func(move |row| in_more(row.widget_name().as_str(), band.get()));
+            .set_filter_func(move |row| in_more(row.widget_name().as_str(), band.get(), inline.get()));
         controls.connect();
         controls
     }
@@ -357,6 +369,16 @@ impl MediaControls {
             super::super::widget_tree::toggle_class(&rows.copy, AFTER_DIVIDER, !wide);
             rows.list.invalidate_filter();
             rows.list.invalidate_headers();
+        }
+        self.show_time();
+    }
+
+    /// Keeps the times beside Play in a narrow bar, `inline`, rather than
+    /// in "…": the panes' bar on two rows from 200 px (§3.2).
+    pub(super) fn fold_times_inline(&self, inline: bool) {
+        if self.times_inline.replace(inline) != inline {
+            self.more_rows.list.invalidate_filter();
+            self.more_rows.list.invalidate_headers();
         }
         self.show_time();
     }
@@ -488,6 +510,11 @@ impl MediaControls {
         } else {
             elapsed.clone()
         };
+        self.times
+            .set_visible(self.times_inline.get() && self.band.get() == Band::Small);
+        if self.times.text() != folded {
+            self.times.set_text(&folded);
+        }
         if let Some(label) = self.more_rows.times.child().and_downcast::<gtk::Label>() {
             if label.text() != folded {
                 label.set_text(&folded);
@@ -621,7 +648,13 @@ impl MediaControls {
         let rows = &self.more_rows;
         [&rows.times, &rows.back, &rows.forward, &rows.copy]
             .into_iter()
-            .filter(|row| in_more(row.widget_name().as_str(), self.band.get()))
+            .filter(|row| {
+                in_more(
+                    row.widget_name().as_str(),
+                    self.band.get(),
+                    self.times_inline.get(),
+                )
+            })
             .filter_map(|row| row.child().and_downcast::<gtk::Label>())
             .map(|label| label.text().to_string())
             .collect()

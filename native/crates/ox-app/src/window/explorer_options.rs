@@ -45,6 +45,11 @@ impl BrowserWindow {
         // A click on the pane's preview enlarges it (#40), unless Settings
         // or Pure Windows mode turned that off.
         self.details_pane().set_enlarges(preferences.preview_pane_enlarge);
+        // Its own controls over the preview (#43), unless Settings or Pure
+        // Windows mode turned them off; a recording playing keeps its bar
+        // until the next one.
+        self.details_pane()
+            .set_pane_controls(preferences.preview_pane_controls);
         if self.details_pane().set_hover_delay(preferences.pane_hover_delay) {
             self.update_details_pane();
         }

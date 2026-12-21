@@ -5087,6 +5087,10 @@ msgstr ""
 msgid "Show check boxes only while Ctrl is held"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show controls on previews in the panes"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr ""
@@ -5168,6 +5172,10 @@ msgid "When replacing a file, move the old one to the Recycle Bin"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "While the pointer is over the Preview or Details pane's preview, a small bar at its bottom right has a document's page buttons, the zoom and Expand; a video or song plays with OpenXplorer's own compact controls. Off, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "With several items selected, the right-click menu and … offer Bulk rename…, and Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with regular expressions, a case change and a live preview. F2 still gives them one numbered name, as in Windows. Off, Bulk rename is gone, as in Windows."
 msgstr ""
 
@@ -5193,6 +5201,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "colour color tags tag label labels mark dot red orange yellow green blue purple gray grey xattr baloo power tools"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "controls bar pill toolbar preview pane details pane page zoom expand video audio player play volume windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -7675,7 +7687,7 @@ msgstr[1] ""
 msgid "{selected} items selected"
 msgstr ""
 
-#: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/quick_preview.rs
+#: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/details_pane/player.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Preview"
 msgstr ""
 
@@ -7698,6 +7710,60 @@ msgstr ""
 
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Show the item under the pointer"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
+msgid "Fit"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit width"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "Fit width (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Larger text (Ctrl+Plus)"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Next page (Page Down)"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "Page {n} of {m}"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Previous page (Page Up)"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "Reset text size (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Smaller text (Ctrl+Minus)"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom in (Ctrl+Plus)"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom out (Ctrl+Minus)"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "Zoom to fit (Ctrl+0)"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "{n}/{m}"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/preview_divider.rs
@@ -9784,19 +9850,7 @@ msgid "Fit page"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Fit width"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Larger text (Ctrl+Plus)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Next page (Page Down)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -9812,23 +9866,11 @@ msgid "Picture controls"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Playback controls"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
 msgid "Preview controls"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Previous (←)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Previous page (Page Up)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Smaller text (Ctrl+Minus)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -9843,17 +9885,9 @@ msgstr ""
 msgid "Wrap lines"
 msgstr ""
 
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Zoom in (Ctrl+Plus)"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Zoom level, {level}"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Zoom out (Ctrl+Minus)"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9885,10 +9919,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Copy timestamp"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
-msgid "Fit"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
@@ -9963,6 +9993,10 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "{time} of {length}"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/pane_media.rs
+msgid "Playback controls"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

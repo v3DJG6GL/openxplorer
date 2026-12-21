@@ -295,6 +295,15 @@ const PREVIEW_PANE_ENLARGE: RowText = RowText {
                quick preview click picture page video windows",
 };
 
+const PREVIEW_PANE_CONTROLS: RowText = RowText {
+    title: "Show controls on previews in the panes",
+    description: "While the pointer is over the Preview or Details pane's preview, a small bar at \
+                  its bottom right has a document's page buttons, the zoom and Expand; a video or \
+                  song plays with OpenXplorer's own compact controls. Off, as in Windows.",
+    keywords: "controls bar pill toolbar preview pane details pane page zoom expand video audio \
+               player play volume windows",
+};
+
 const PREVIEW_ZOOM: RowText = RowText {
     title: "Zoom previews with Ctrl+scroll or pinch",
     description: "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a \
@@ -622,6 +631,22 @@ fn empty_space_double_click_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// The row of "Show controls on previews in the panes": on by default,
+/// the owner's choice; off, as Windows, whose panes have no controls of
+/// their own over the preview (#43).
+fn pane_controls_row(page: &SettingsPage) -> SettingRow {
+    let controls = SettingRow::new(PREVIEW_PANE_CONTROLS);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.preview_pane_controls,
+        write: |on| PreferencesUpdate {
+            preview_pane_controls: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    controls.add_control(&switch, ControlName::RowTitle);
+    controls
+}
+
 /// The row of "Show a full preview in the Details pane".
 fn full_preview_row(page: &SettingsPage) -> SettingRow {
     // Folder Options' "Show preview handlers in preview pane" off turns
@@ -737,6 +762,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     enlarge.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&enlarge);
+    group.add_row(&pane_controls_row(page));
     // On by default, the owner's choice; off, as Windows, whose Preview
     // pane is not documented to zoom (VIEW-078).
     let zoom = SettingRow::new(PREVIEW_ZOOM);

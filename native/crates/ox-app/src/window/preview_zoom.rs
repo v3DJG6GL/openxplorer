@@ -293,6 +293,8 @@ struct Inner {
     /// The last place of the pointer over a surface, in it.
     pointer: RefCell<Option<(glib::WeakRef<gtk::Widget>, f64, f64)>>,
     badges: RefCell<Vec<Badge>>,
+    /// A control shows the level, so the badges do not.
+    badges_quiet: Cell<bool>,
     badge_timer: RefCell<Option<glib::SourceId>>,
     settle_timer: RefCell<Option<glib::SourceId>>,
     settled: RefCell<Option<Rc<Settled>>>,
@@ -459,6 +461,16 @@ impl Zoom {
         });
     }
 
+    /// Keeps the badges hidden while `quiet`: a control over the preview
+    /// shows the level itself (the panes' pill, #43).
+    pub(super) fn set_badges_quiet(&self, quiet: bool) {
+        if self.0.badges_quiet.replace(quiet) != quiet && quiet {
+            for badge in self.0.badges.borrow().iter() {
+                badge.revealer.set_reveal_child(false);
+            }
+        }
+    }
+
     /// Calls `settled` with the level once a change has rested, so the
     /// owner draws the preview again for it.
     pub(super) fn connect_settled(&self, settled: impl Fn(f64) + 'static) {
@@ -483,11 +495,11 @@ impl Zoom {
         !self.0.off.get()
     }
 
-    /// Calls `changed` whenever the level, what is zoomed or whether
-    /// zooming is on changes, so a control shows the level
-    /// ([`Self::level`]), names it ([`Self::kind`]) and hides while
-    /// [`Self::applies`] is false; also for a change the buttons'
-    /// methods make.
+    /// Calls `changed` whenever the level, what is zoomed, the size a
+    /// picture is fitted to or whether zooming is on changes, so a control
+    /// shows the level ([`Self::level`]), names it ([`Self::kind`]) and
+    /// hides while [`Self::applies`] is false; also for a change the
+    /// buttons' methods make.
     pub(super) fn connect_changed(&self, changed: impl Fn(&Zoom) + 'static) {
         self.0.changed.borrow_mut().push(Rc::new(changed));
     }
@@ -537,15 +549,21 @@ impl Zoom {
             return None;
         }
         match self.0.target.borrow().clone()? {
-            Target::Picture(picture) => {
-                let picture = picture.upgrade()?;
-                let paintable = picture.paintable().and_downcast::<ZoomPaintable>()?;
-                let fitted = drawn_rect(&picture, &paintable).2 * f64::from(picture.scale_factor());
-                (fitted > 0.0 && natural_width > 0.0).then(|| self.range().clamp(natural_width / fitted))
-            }
+            Target::Picture(_) => self
+                .fitted_share(natural_width)
+                .map(|share| self.range().clamp(share.recip())),
             Target::Text(..) => Some(1.0),
             Target::Custom { .. } => None,
         }
+    }
+
+    /// How much of a picture's own size, given its width in pixels as the
+    /// file has it, its fitted size shows: 0.37 for a photo drawn at 37 %
+    /// of its pixels. None with no picture laid out.
+    pub(super) fn fitted_share(&self, natural_width: f64) -> Option<f64> {
+        let (picture, paintable) = self.zoomed_picture()?;
+        let fitted = drawn_rect(&picture, &paintable).2 * f64::from(picture.scale_factor());
+        (fitted > 0.0 && natural_width > 0.0).then(|| fitted / natural_width)
     }
 
     /// Zooms to [`Self::actual_size_level`], the 1:1 button; false when
@@ -616,6 +634,20 @@ impl Zoom {
         let level = range.clamp(self.level());
         if (level - self.level()).abs() > SAME {
             self.0.level.set(Some(level));
+        }
+        // A picture fitted to another size shows at another share of its
+        // own: the pane's pill says it (§3.5).
+        if let Target::Picture(picture) = &target {
+            let paintable = picture.upgrade().and_then(|picture| picture.paintable());
+            if let Some(paintable) = paintable.and_downcast::<ZoomPaintable>() {
+                let weak = Rc::downgrade(&self.0);
+                paintable.connect_local(FITTED, false, move |_| {
+                    if let Some(zoom) = weak.upgrade().map(Zoom) {
+                        zoom.notify_changed();
+                    }
+                    None
+                });
+            }
         }
         self.0.target.replace(Some(target));
         self.refresh_focus();
@@ -940,7 +972,7 @@ impl Zoom {
 
     /// Shows the level in the badge over what is zoomed, for a moment.
     fn flash_badge(&self) {
-        let Some(widget) = self.target_widget() else {
+        let Some(widget) = self.target_widget().filter(|_| !self.0.badges_quiet.get()) else {
             return;
         };
         let text = percent_text(self.level());
@@ -1059,8 +1091,11 @@ impl super::BrowserWindow {
     }
 }
 
+/// The signal of a [`ZoomPaintable`] drawn fitted to another size.
+const FITTED: &str = "fitted";
+
 /// `level` as the badge shows it, such as "150%".
-fn percent_text(level: f64) -> String {
+pub(super) fn percent_text(level: f64) -> String {
     #[expect(clippy::cast_possible_truncation, reason = "a percentage from 50 to 800")]
     let percent = (level * 100.0).round() as i64;
     ox_core::i18n::format_message("{percent}%", &[("percent", &percent.to_string())])
@@ -1157,6 +1192,8 @@ mod paintable {
         pub(super) level: Cell<f64>,
         /// The pan, as shares of the size drawn.
         pub(super) offset: Cell<(f64, f64)>,
+        /// The width it was last drawn fitted at.
+        pub(super) fitted_width: Cell<f64>,
     }
 
     #[glib::object_subclass]
@@ -1166,13 +1203,28 @@ mod paintable {
         type Interfaces = (gdk::Paintable,);
     }
 
-    impl ObjectImpl for ZoomPaintable {}
+    impl ObjectImpl for ZoomPaintable {
+        /// "fitted": it is drawn fitted to another size, after a layout.
+        fn signals() -> &'static [glib::subclass::Signal] {
+            static SIGNALS: std::sync::OnceLock<Vec<glib::subclass::Signal>> = std::sync::OnceLock::new();
+            SIGNALS.get_or_init(|| vec![glib::subclass::Signal::builder(super::FITTED).build()])
+        }
+    }
 
     impl PaintableImpl for ZoomPaintable {
         fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
             let Some(inner) = self.inner.borrow().clone() else {
                 return;
             };
+            if (self.fitted_width.replace(width) - width).abs() > 0.5 {
+                // Told once the frame is drawn, not while it is.
+                let paintable = self.obj().downgrade();
+                glib::idle_add_local_once(move || {
+                    if let Some(paintable) = paintable.upgrade() {
+                        paintable.emit_by_name::<()>(super::FITTED, &[]);
+                    }
+                });
+            }
             let level = self.level.get();
             let Some(snapshot) = snapshot.downcast_ref::<gtk::Snapshot>().filter(|_| level > 1.0) else {
                 inner.snapshot(snapshot, width, height);

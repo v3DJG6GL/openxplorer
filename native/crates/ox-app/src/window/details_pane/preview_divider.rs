@@ -463,8 +463,10 @@ impl DetailsPane {
         if let Some(shown) = area.center_widget() {
             if let Some(picture) = shown.downcast_ref::<gtk::Picture>() {
                 self.fit_picture(picture);
-            } else if shown.is::<gtk::Video>() && shown.height_request() != self.video_height() {
-                shown.set_size_request(-1, self.video_height());
+            } else if let Some(video) = video_of(&shown) {
+                if video.height_request() != self.video_height() {
+                    video.set_size_request(-1, self.video_height());
+                }
             }
         }
         self.announce_preview_height();
@@ -556,6 +558,17 @@ impl DetailsPane {
     pub(in crate::window) fn awaits_saved_preview_height(&self) -> bool {
         self.imp().awaits_preview_height.get()
     }
+}
+
+/// The video `shown` in the preview area: the desktop's `gtk::Video`, or
+/// the picture over the compact bar ([`super::player::PANE_VIDEO`]).
+fn video_of(shown: &gtk::Widget) -> Option<gtk::Widget> {
+    if shown.is::<gtk::Video>() {
+        return Some(shown.clone());
+    }
+    shown
+        .first_child()
+        .filter(|child| child.has_css_class(super::player::PANE_VIDEO))
 }
 
 #[cfg(test)]

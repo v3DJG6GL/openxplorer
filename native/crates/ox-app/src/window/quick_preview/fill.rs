@@ -35,6 +35,7 @@ use ox_core::i18n::gettext;
 use super::layer::{self, Glide};
 use super::{BrowserWindow, QuickPreview, Shows, CONTROLS_HEIGHT, HEADER_HEIGHT};
 use crate::icons::{self, Icon};
+use crate::window::widget_tree::show_bar;
 
 /// How long a bar stays after the pointer leaves its band, and the
 /// pointer at rest over a playing video.
@@ -195,13 +196,6 @@ fn keyboard_in(window: &BrowserWindow, widget: &impl IsA<gtk::Widget>) -> bool {
     let widget = widget.as_ref();
     window.gets_focus_visible()
         && GtkWindowExt::focus(window).is_some_and(|focus| focus == *widget || focus.is_ancestor(widget))
-}
-
-/// Shows a floating bar, or lets it fade; faded, it takes no clicks.
-fn show_bar(widget: &impl IsA<gtk::Widget>, shown: bool) {
-    let widget = widget.as_ref();
-    crate::window::widget_tree::toggle_class(widget, "idle", !shown);
-    widget.set_can_target(shown);
 }
 
 impl BrowserWindow {

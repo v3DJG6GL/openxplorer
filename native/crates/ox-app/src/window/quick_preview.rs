@@ -101,7 +101,7 @@ use super::{BrowserWindow, ButtonStyle};
 
 use kind::has_preview;
 pub(super) use kind::Kind;
-pub(super) use layer::QuickPreviewLayer;
+pub(super) use layer::{reduces_motion, QuickPreviewLayer};
 
 /// How long an item must stay shown before it is read, so stepping
 /// through a folder reads only the item it stops on.

@@ -28,6 +28,11 @@
 //! their own.
 
 mod media;
+mod pane_media;
+
+pub(super) use pane_media::PaneMediaBar;
+#[cfg(test)]
+pub(super) use pane_media::PaneMediaShown;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -43,7 +48,7 @@ use crate::icons::{self, Icon};
 pub(super) use media::{clock_text, SKIP as SKIP_BY};
 
 /// The glyphs of the bar's buttons.
-const GLYPH: i32 = 16;
+pub(super) const GLYPH: i32 = 16;
 
 /// Told of Two pages and Fit page, as they change.
 type LayoutChanged = Rc<dyn Fn(bool, bool)>;
@@ -468,7 +473,7 @@ fn without_key(tip: &str) -> String {
 
 /// Gives `widget` the tooltip `tip`, and its words without the key as its
 /// accessible name.
-fn set_tip(widget: &impl IsA<gtk::Widget>, tip: &str) {
+pub(super) fn set_tip(widget: &impl IsA<gtk::Widget>, tip: &str) {
     let widget = widget.as_ref();
     if widget.tooltip_text().as_deref() == Some(tip) {
         return;
@@ -478,7 +483,7 @@ fn set_tip(widget: &impl IsA<gtk::Widget>, tip: &str) {
 }
 
 /// A flat text button, with the tooltip `tip`.
-fn text_button(label: &str, tip: &str) -> gtk::Button {
+pub(super) fn text_button(label: &str, tip: &str) -> gtk::Button {
     let button = gtk::Button::builder()
         .label(label)
         .height_request(TARGET)
@@ -490,7 +495,7 @@ fn text_button(label: &str, tip: &str) -> gtk::Button {
 }
 
 /// A flat button showing `icon` at `size`, with the tooltip `tip`.
-fn icon_button(icon: Icon, size: i32, tip: &str) -> gtk::Button {
+pub(super) fn icon_button(icon: Icon, size: i32, tip: &str) -> gtk::Button {
     let button = gtk::Button::builder()
         .child(&icons::image(icon, size))
         .width_request(TARGET)
@@ -516,7 +521,7 @@ fn icon_toggle(icon: Icon, tip: &str) -> gtk::ToggleButton {
 }
 
 /// The 1 × 20 px rule between two groups of controls.
-fn rule() -> gtk::Separator {
+pub(super) fn rule() -> gtk::Separator {
     gtk::Separator::builder()
         .orientation(gtk::Orientation::Vertical)
         .valign(gtk::Align::Center)
@@ -525,7 +530,7 @@ fn rule() -> gtk::Separator {
 }
 
 /// A row of `widgets`.
-fn group(widgets: &[&gtk::Widget]) -> gtk::Box {
+pub(super) fn group(widgets: &[&gtk::Widget]) -> gtk::Box {
     let row = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(4)
@@ -635,6 +640,46 @@ fn tool_buttons(bar: &gtk::Box) -> Vec<gtk::Button> {
         .collect()
 }
 
+/// Makes `bar` one Tab stop, with ← → Home and End moving between its
+/// buttons (§7): Quick preview's bar, the panes' pill and compact bar.
+/// [`settle_roving`] keeps the stop as the buttons that show change.
+pub(super) fn connect_roving(bar: &gtk::Box) {
+    let keys = gtk::EventControllerKey::new();
+    let weak = bar.downgrade();
+    keys.connect_key_pressed(move |_, key, _, modifiers| {
+        let held = gtk::gdk::ModifierType::ALT_MASK
+            | gtk::gdk::ModifierType::CONTROL_MASK
+            | gtk::gdk::ModifierType::SHIFT_MASK;
+        match weak.upgrade() {
+            Some(bar) if !modifiers.intersects(held) && rove_by_key(&bar, key) => {
+                gtk::glib::Propagation::Stop
+            }
+            _ => gtk::glib::Propagation::Proceed,
+        }
+    });
+    bar.add_controller(keys);
+    settle_roving(bar, true);
+}
+
+/// Settles `bar`'s Tab stop once the buttons that show change: the one
+/// that was, or with `afresh` (other controls for another kind of file)
+/// the first.
+pub(super) fn settle_roving(bar: &gtk::Box, afresh: bool) {
+    let first = afresh.then(|| tool_buttons(bar).into_iter().next()).flatten();
+    rove_to(bar, first.as_ref());
+}
+
+/// `bar`'s buttons that ← → Home and End go through, and the one of them
+/// that is a Tab stop, for tests.
+#[cfg(test)]
+pub(super) fn tool_stops(bar: &gtk::Box) -> (Vec<gtk::Button>, Vec<gtk::Button>) {
+    let stops = super::widget_tree::descendants::<gtk::Button>(bar)
+        .into_iter()
+        .filter(|button| button.is_focusable() && button.ancestor(gtk::Popover::static_type()).is_none())
+        .collect();
+    (tool_buttons(bar), stops)
+}
+
 /// Keeps one button of `bar` a Tab stop: `to`, else the one that was,
 /// else the first.
 fn rove_to(bar: &gtk::Box, to: Option<&gtk::Button>) {
@@ -681,8 +726,13 @@ fn rove_by_key(bar: &gtk::Box, key: gtk::gdk::Key) -> bool {
 
 /// Enables ˄ while there is a page before, and ˅ while there is one
 /// after: with `two_pages`, after the pair in view (1-2, 3-4), so ˅ is
-/// off on the last pair.
-fn show_page_buttons(up: &gtk::Button, down: &gtk::Button, page: Option<(usize, usize)>, two_pages: bool) {
+/// off on the last pair. The bar's and the panes' pill's.
+pub(super) fn show_page_buttons(
+    up: &gtk::Button,
+    down: &gtk::Button,
+    page: Option<(usize, usize)>,
+    two_pages: bool,
+) {
     let Some((n, m)) = page else {
         return;
     };
@@ -691,8 +741,9 @@ fn show_page_buttons(up: &gtk::Button, down: &gtk::Button, page: Option<(usize, 
     down.set_sensitive(last_in_view < m);
 }
 
-/// The bar's accessible name while it shows `tools`.
-fn toolbar_name(tools: Tools) -> String {
+/// A toolbar's accessible name while it shows `tools`: the bar's and the
+/// panes' pill's.
+pub(super) fn toolbar_name(tools: Tools) -> String {
     match tools {
         Tools::Media | Tools::Video => gettext("Playback controls"),
         Tools::Picture => gettext("Picture controls"),
@@ -898,7 +949,7 @@ impl PreviewControls {
         for button in super::widget_tree::descendants::<gtk::MenuButton>(&controls.bar) {
             button.set_focus_on_click(false);
         }
-        controls.connect_roving();
+        connect_roving(&controls.bar);
         controls.show_tools(Tools::None, None);
         controls
     }
@@ -1086,30 +1137,7 @@ impl PreviewControls {
         self.zoom.two_pages.set_visible(tools == Tools::Document);
         self.picture_more.set_visible(tools == Tools::Picture);
         self.wrap_group.set_visible(tools == Tools::Text);
-        self.settle_roving();
-    }
-
-    /// Settles the Tab stop once the buttons that show change.
-    fn settle_roving(&self) {
-        rove_to(&self.bar, None);
-    }
-
-    /// ← → Home and End move between the bar's buttons (§7).
-    fn connect_roving(&self) {
-        let keys = gtk::EventControllerKey::new();
-        let bar = self.bar.downgrade();
-        keys.connect_key_pressed(move |_, key, _, modifiers| {
-            let held = gtk::gdk::ModifierType::ALT_MASK
-                | gtk::gdk::ModifierType::CONTROL_MASK
-                | gtk::gdk::ModifierType::SHIFT_MASK;
-            match bar.upgrade() {
-                Some(bar) if !modifiers.intersects(held) && rove_by_key(&bar, key) => {
-                    gtk::glib::Propagation::Stop
-                }
-                _ => gtk::glib::Propagation::Proceed,
-            }
-        });
-        self.bar.add_controller(keys);
+        settle_roving(&self.bar, false);
     }
 
     /// The bar, to put under the preview.
@@ -1290,7 +1318,7 @@ impl PreviewControls {
             page,
             self.zoom.two_pages.is_active(),
         );
-        self.settle_roving();
+        settle_roving(&self.bar, false);
     }
 
     /// The "Wrap lines" toggle.
@@ -1394,12 +1422,7 @@ impl PreviewControls {
     /// them that is a Tab stop, for tests.
     #[cfg(test)]
     pub(super) fn tool_stops(&self) -> (Vec<gtk::Button>, Vec<gtk::Button>) {
-        let buttons = tool_buttons(&self.bar);
-        let stops = super::widget_tree::descendants::<gtk::Button>(&self.bar)
-            .into_iter()
-            .filter(|button| button.is_focusable() && button.ancestor(gtk::Popover::static_type()).is_none())
-            .collect();
-        (buttons, stops)
+        tool_stops(&self.bar)
     }
 
     /// A picture's "…", while it shows, for tests.

@@ -667,6 +667,15 @@ pub struct Preferences {
     /// Pure Windows mode.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_pane_enlarge: bool,
+    /// The panes' preview has the app's own controls (Settings > Files &
+    /// folders > "Show controls on previews in the panes"): a small bar
+    /// at the preview's bottom right with a document's page buttons, the
+    /// zoom and Expand, and a recording's compact bar in place of the
+    /// desktop's player controls. Windows 11's panes have neither. On by
+    /// default, the owner's choice; stored as `previewPaneControls`, only
+    /// when off, its value in Pure Windows mode.
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview_pane_controls: bool,
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
@@ -1269,6 +1278,7 @@ impl Default for Preferences {
             details_full_preview: true,
             preview_zoom: true,
             preview_pane_enlarge: true,
+            preview_pane_controls: true,
             pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
@@ -1658,6 +1668,7 @@ impl Preferences {
         replace_if_some(&mut self.details_full_preview, update.details_full_preview);
         replace_if_some(&mut self.preview_zoom, update.preview_zoom);
         replace_if_some(&mut self.preview_pane_enlarge, update.preview_pane_enlarge);
+        replace_if_some(&mut self.preview_pane_controls, update.preview_pane_controls);
         replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
@@ -2089,6 +2100,8 @@ pub struct PreferencesUpdate {
     pub preview_zoom: Option<bool>,
     /// See [`Preferences::preview_pane_enlarge`].
     pub preview_pane_enlarge: Option<bool>,
+    /// See [`Preferences::preview_pane_controls`].
+    pub preview_pane_controls: Option<bool>,
     /// See [`Preferences::pane_hover_delay`].
     pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
@@ -2403,6 +2416,7 @@ impl PreferencesUpdate {
             details_full_preview: flag("detailsFullPreview"),
             preview_zoom: flag("previewZoom"),
             preview_pane_enlarge: flag("previewPaneEnlarge"),
+            preview_pane_controls: flag("previewPaneControls"),
             pane_hover_delay: text("paneHoverDelay").and_then(PaneHoverDelay::from_key),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
@@ -3725,8 +3739,10 @@ mod tests {
         assert_eq!(preferences, Preferences::default());
     }
 
-    /// "Click the pane's preview to enlarge it" is on by default and not
-    /// stored; off, it is saved as `previewPaneEnlarge` and read back.
+    /// "Click the pane's preview to enlarge it" and "Show controls on
+    /// previews in the panes" are on by default and not stored; off, they
+    /// are saved as `previewPaneEnlarge` and `previewPaneControls` and read
+    /// back.
     /// "Space in the enlarged preview" closes by default, unstored; playing
     /// recordings is saved as `enlargedPreviewSpace` and read back, and an
     /// unknown choice is ignored.
@@ -3734,23 +3750,27 @@ mod tests {
     fn the_enlarged_preview_settings_are_stored_only_when_changed() {
         let mut preferences = Preferences::default();
         assert!(preferences.preview_pane_enlarge);
+        assert!(preferences.preview_pane_controls);
         assert_eq!(preferences.enlarged_preview_space, EnlargedPreviewSpace::Closes);
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         assert!(stored.get("previewPaneEnlarge").is_none(), "{stored}");
+        assert!(stored.get("previewPaneControls").is_none(), "{stored}");
         assert!(stored.get("enlargedPreviewSpace").is_none(), "{stored}");
 
         preferences.apply(
             &PreferencesUpdate::from_json(
-                &json!({"previewPaneEnlarge": false, "enlargedPreviewSpace": "plays-media"}),
+                &json!({"previewPaneEnlarge": false, "previewPaneControls": false, "enlargedPreviewSpace": "plays-media"}),
             )
             .unwrap(),
         );
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         assert_eq!(stored["previewPaneEnlarge"], json!(false));
+        assert_eq!(stored["previewPaneControls"], json!(false));
         assert_eq!(stored["enlargedPreviewSpace"], json!("plays-media"));
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
         assert!(!read.preview_pane_enlarge, "read back as saved");
+        assert!(!read.preview_pane_controls, "read back as saved");
         assert_eq!(read.enlarged_preview_space, EnlargedPreviewSpace::PlaysMedia);
 
         preferences
@@ -3762,7 +3782,7 @@ mod tests {
         );
         preferences.apply(
             &PreferencesUpdate::from_json(
-                &json!({"previewPaneEnlarge": true, "enlargedPreviewSpace": "closes"}),
+                &json!({"previewPaneEnlarge": true, "previewPaneControls": true, "enlargedPreviewSpace": "closes"}),
             )
             .unwrap(),
         );

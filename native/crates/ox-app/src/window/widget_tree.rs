@@ -50,6 +50,14 @@ pub(super) fn remove_children(container: &impl IsA<gtk::Box>) {
     }
 }
 
+/// Shows a floating bar, or lets it fade (its `idle` class); faded, it
+/// takes no clicks. Quick preview's Fill window bars and the panes' pill.
+pub(super) fn show_bar(widget: &impl IsA<gtk::Widget>, shown: bool) {
+    let widget = widget.as_ref();
+    toggle_class(widget, "idle", !shown);
+    widget.set_can_target(shown);
+}
+
 /// Adds `class` to `widget` when `on`, and removes it otherwise.
 pub(crate) fn toggle_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     if on {

@@ -161,6 +161,9 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("previewZoom", preview_zoom, false, "Zoom previews with Ctrl+scroll or pinch"),
     // Windows 11's Preview and Details panes cannot enlarge their preview.
     like_windows!("previewPaneEnlarge", preview_pane_enlarge, false, "Click the pane's preview to enlarge it"),
+    // Windows 11's panes have no page, zoom or Expand bar over their
+    // preview, and play a recording with the system's own controls.
+    like_windows!("previewPaneControls", preview_pane_controls, false, "Show controls on previews in the panes"),
     like_windows!("paneHoverDelay", pane_hover_delay, PaneHoverDelay::Off, "Show the item under the pointer in the Details and Preview panes"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
@@ -537,8 +540,10 @@ mod tests {
             &json!("plays-media"),
         );
         assert!(mine.preview_pane_enlarge, "on by default");
+        assert!(mine.preview_pane_controls, "on by default");
         let on = after(&mine, &turn_on(&mine));
         assert!(!on.preview_pane_enlarge, "no enlarging, as Windows' panes");
+        assert!(!on.preview_pane_controls, "no controls over the panes' preview");
         assert!(on.space_quick_preview, "Space still quick-previews");
         assert_eq!(
             on.enlarged_preview_space,

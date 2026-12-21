@@ -66,6 +66,11 @@ fn pinch_of(surface: &gtk::Widget) -> gtk::GestureZoom {
         .expect("the surface reads pinches")
 }
 
+/// The level the pane's pill shows (#43).
+fn pill_level(pane: &DetailsPane) -> Option<String> {
+    pane.shown_pill().and_then(|pill| pill.level)
+}
+
 /// The Preview pane's contents, which read the zoom gestures.
 fn contents_surface(pane: &DetailsPane) -> gtk::Widget {
     pane.zoom_surfaces().0
@@ -102,7 +107,15 @@ fn ctrl_scroll_and_a_pinch_zoom_a_picture_in_the_preview_pane() {
     assert_eq!(wheel(&zoom, &surface, CTRL, 1.0), glib::Propagation::Stop);
     assert!(same(zoom.level(), 1.25), "{}", zoom.level());
     assert!(same(zoom.drawn_level().expect("drawn"), 1.25), "drawn larger");
-    assert_eq!(pane.zoom_badge().as_deref(), Some("125%"), "the badge says so");
+    // The pane's pill says so, as a share of its own 3000 pixels (§3.5),
+    // and the badge keeps away (#43).
+    let share = zoom.fitted_share(3000.0).expect("laid out");
+    assert_eq!(
+        pill_level(&pane),
+        Some(super::super::preview_zoom::percent_text(1.25 * share)),
+        "the pill says so"
+    );
+    assert_eq!(pane.zoom_badge(), None, "no badge beside the pill");
 
     // Zoomed, a plain wheel pans the picture.
     let before = zoom.offset();
@@ -274,7 +287,7 @@ fn ctrl_scroll_and_a_pinch_change_a_texts_size() {
 
     wheel(&zoom, &surface, CTRL, 1.0);
     assert!(same(pane.text_zoom(), 1.1), "{}", pane.text_zoom());
-    assert_eq!(pane.zoom_badge().as_deref(), Some("110%"));
+    assert_eq!(pill_level(&pane).as_deref(), Some("110%"));
     // A touchpad's 30 pixels make less than a step; 60 more make one.
     zoom.scrolled(&surface, CTRL, (0.0, -30.0), gdk::ScrollUnit::Surface);
     assert!(same(pane.text_zoom(), 1.1));

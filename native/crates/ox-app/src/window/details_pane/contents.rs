@@ -753,8 +753,10 @@ impl DetailsPane {
                         return;
                     };
                     match decoded {
-                        Ok(Some(texture)) => {
-                            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&texture));
+                        Ok(Some((texture, own_width))) => {
+                            crate::crash_guard::guarded("the Preview pane", || {
+                                pane.show_picture(&texture, own_width);
+                            });
                         }
                         _ => pane.show_no_preview(None),
                     }
@@ -940,8 +942,9 @@ impl DetailsPane {
     }
 
     /// Shows `texture`, as large as the pane allows and never larger than
-    /// it is.
-    fn show_picture(&self, texture: &gdk::Texture) {
+    /// it is; the image is `own_width` pixels wide (§3.5's level).
+    fn show_picture(&self, texture: &gdk::Texture, own_width: i32) {
+        self.imp().own_width.set(own_width);
         let contents = self.fresh_contents();
         let picture = gtk::Picture::builder()
             .paintable(&ZoomPaintable::new(texture))
@@ -995,14 +998,24 @@ impl DetailsPane {
 
     /// The page of a document shown, from 1, and how many pages are drawn,
     /// while the contents show a PDF's or an office document's pages: the
-    /// enlarged preview's "Page n of m".
+    /// enlarged preview's "Page n of m" and the pill's "n/m". Scrolled to
+    /// the end, the last page, which may never reach the top of a tall
+    /// view.
     pub(in crate::window) fn document_page(&self) -> Option<(usize, usize)> {
         let contents = self.contents();
         if contents.stack.visible_child_name().as_deref() != Some(PDF) {
             return None;
         }
         let count = self.shown_pages().count();
-        (count > 0).then(|| ((self.first_page_in_view() + 1).min(count), count))
+        let scrolling = contents.pdf_scroller.vadjustment();
+        let at_end = scrolling.value() > scrolling.lower() + 0.5
+            && scrolling.value() >= scrolling.upper() - scrolling.page_size() - 0.5;
+        let page = if at_end {
+            count
+        } else {
+            self.first_page_in_view() + 1
+        };
+        (count > 0).then(|| (page.min(count), count))
     }
 
     /// Shows the page at `index` (from 0) at the top: Quick preview's
@@ -1681,11 +1694,11 @@ fn worth_reading_again(room: i32, read: i32) -> bool {
 /// only, a time limit, and `cancellation`); `None` when it is not a plain
 /// file ([`open_plain_file`]) or a picture gdk-pixbuf reads, or was
 /// refused. Blocks.
-fn decode_picture(path: &Path, edge: i32, cancellation: &gio::Cancellable) -> Option<gdk::Texture> {
+fn decode_picture(path: &Path, edge: i32, cancellation: &gio::Cancellable) -> Option<(gdk::Texture, i32)> {
     let file = open_plain_file(path)?;
     let decoded =
         picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(cancellation)).ok()?;
-    Some(gdk::Texture::for_pixbuf(&decoded.pixbuf))
+    Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), decoded.upright_width()))
 }
 
 #[cfg(test)]

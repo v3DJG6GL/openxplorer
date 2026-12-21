@@ -454,7 +454,7 @@ mod tests {
             "folderTreeAndTerminalInViewMenu": false, "textSizeInViewMenu": false,
             "moreSortAndColumnItems": false,
             "moreNavigationPaneMenuItems": false, "confirmFinishedActions": false,
-            "detailsPaneOptionsMenu": false, "detailsFullPreview": false, "previewZoom": false, "previewPaneEnlarge": false, "paneHoverDelay": "1000", "searchOptionsInBox": true, "openWithSearchField": false,
+            "detailsPaneOptionsMenu": false, "detailsFullPreview": false, "previewZoom": false, "previewPaneEnlarge": false, "previewPaneControls": false, "paneHoverDelay": "1000", "searchOptionsInBox": true, "openWithSearchField": false,
             "middleClickDuplicatesTab": true, "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "emptySpaceDoubleClick": "go-up",

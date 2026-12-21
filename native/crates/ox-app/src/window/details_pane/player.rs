@@ -4,6 +4,7 @@
 //! file `GStreamer` aborts on never closes the window.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::glib;
@@ -13,11 +14,71 @@ use gtk::subclass::prelude::*;
 use super::media::{length_text, AUDIO_ART_SIZE, PREVIEW_HEIGHT, PREVIEW_WIDTH};
 use super::DetailsPane;
 use crate::icons::{Art, ArtImage};
+use crate::window::preview_controls::PaneMediaBar;
 
 /// How long the selection stays on a recording before its player starts:
 /// arrowing through a folder of recordings starts none of them, and at
 /// most one runs at a time.
 const PLAYER_DELAY: Duration = Duration::from_millis(400);
+
+/// The CSS class of a recording's picture over the compact bar.
+pub(super) const PANE_VIDEO: &str = "pane-video";
+
+/// A player with the desktop's own controls: `gtk::Video`, or the art
+/// over `gtk::MediaControls` (Pure Windows mode, `previewPaneControls`
+/// off).
+fn desktop_player(
+    stream: &crate::media_player::PlayerStream,
+    is_video: bool,
+    art: Art,
+    height: i32,
+) -> gtk::Widget {
+    if is_video {
+        let video = gtk::Video::builder().media_stream(stream).build();
+        video.set_hexpand(true);
+        video.set_size_request(-1, height);
+        video.upcast()
+    } else {
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        column.append(&ArtImage::new(art, AUDIO_ART_SIZE));
+        column.append(&gtk::MediaControls::new(Some(stream)));
+        column.set_hexpand(true);
+        column.upcast()
+    }
+}
+
+/// A player with the app's compact bar (#43): the video's picture on
+/// black, or the art, over [`PaneMediaBar`].
+fn player_with_bar(
+    stream: &crate::media_player::PlayerStream,
+    is_video: bool,
+    art: Art,
+    height: i32,
+) -> (gtk::Widget, Rc<PaneMediaBar>) {
+    let bar = PaneMediaBar::new(stream);
+    let column = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(if is_video { 0 } else { 6 })
+        .hexpand(true)
+        .build();
+    if is_video {
+        let picture = gtk::Picture::builder()
+            .paintable(stream)
+            .content_fit(gtk::ContentFit::Contain)
+            .can_shrink(true)
+            .height_request(height)
+            .css_classes([PANE_VIDEO])
+            .build();
+        picture.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
+            "Preview",
+        ))]);
+        column.append(&picture);
+    } else {
+        column.append(&ArtImage::new(art, AUDIO_ART_SIZE));
+    }
+    column.append(bar.widget());
+    (column.upcast(), bar)
+}
 
 impl DetailsPane {
     /// Shows the player of the audio or video file at `path`, which the
@@ -61,19 +122,14 @@ impl DetailsPane {
             size(PREVIEW_WIDTH),
             size(height.max(PREVIEW_HEIGHT)),
         );
-        let player: gtk::Widget = if is_video {
-            let video = gtk::Video::builder().media_stream(&stream).build();
-            video.set_hexpand(true);
-            video.set_size_request(-1, height);
-            video.upcast()
+        let (player, bar) = if self.has_pane_controls() {
+            let (player, bar) = player_with_bar(&stream, is_video, art, height);
+            (player, Some(bar))
         } else {
-            let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
-            column.append(&ArtImage::new(art, AUDIO_ART_SIZE));
-            column.append(&gtk::MediaControls::new(Some(&stream)));
-            column.set_hexpand(true);
-            column.upcast()
+            (desktop_player(&stream, is_video, art, height), None)
         };
         imp.player.replace(Some(stream.clone()));
+        imp.media_bar.replace(bar);
         self.set_preview_widget(Some(&player));
         // Dolphin's "auto-play": off unless the user turned it on, and
         // never for the item whose player the app just stopped, nor for
@@ -137,6 +193,47 @@ impl DetailsPane {
     /// onto one there never plays it twice (#40).
     pub(in crate::window) fn hold_auto_play_for_viewer(&self, held: bool) {
         self.imp().viewer_holds_auto_play.set(held);
+    }
+
+    /// The players the pane shows, each with its stream: the desktop's
+    /// `gtk::Video` or `gtk::MediaControls`, or over the compact bar the
+    /// video's picture, else the bar; for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn shown_players(&self) -> Vec<(gtk::Widget, gtk::MediaStream)> {
+        use crate::test_support::harness::descendants;
+        let mut players: Vec<(gtk::Widget, gtk::MediaStream)> = descendants::<gtk::Video>(self)
+            .into_iter()
+            .filter_map(|video| video.media_stream().map(|stream| (video.upcast(), stream)))
+            .collect();
+        players.extend(
+            descendants::<gtk::MediaControls>(self)
+                .into_iter()
+                .filter_map(|controls| controls.media_stream().map(|stream| (controls.upcast(), stream))),
+        );
+        let imp = self.imp();
+        let bar = imp.media_bar.borrow().clone();
+        let stream = imp.player.borrow().clone();
+        if let (Some(bar), Some(stream)) = (bar, stream) {
+            if let Some(column) = bar.widget().parent() {
+                let video = column
+                    .first_child()
+                    .filter(|child| child.has_css_class(PANE_VIDEO));
+                players.push((
+                    video.unwrap_or_else(|| bar.widget().clone().upcast()),
+                    stream.upcast(),
+                ));
+            }
+        }
+        players
+    }
+
+    /// The compact bar shown, if any, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn media_bar_shown(
+        &self,
+    ) -> Option<crate::window::preview_controls::PaneMediaShown> {
+        let bar = self.imp().media_bar.borrow().clone()?;
+        bar.widget().parent().is_some().then(|| bar.shown())
     }
 
     /// Stops the player shown, if any: paused, its pipeline set to NULL,

@@ -169,7 +169,7 @@ const STILL: &str = "still";
 /// Whether the desktop asks for reduced motion: GTK's animations off, or
 /// GTK's own "reduced motion" (`gtk-interface-reduced-motion`, GTK 4.22
 /// and later) set to reduce.
-pub(super) fn reduces_motion(widget: &impl IsA<gtk::Widget>) -> bool {
+pub(in crate::window) fn reduces_motion(widget: &impl IsA<gtk::Widget>) -> bool {
     const REDUCED_MOTION: &str = "gtk-interface-reduced-motion";
     let settings = widget.settings();
     if !settings.is_gtk_enable_animations() {

@@ -37,33 +37,31 @@ fn recordings_get_a_player_that_starts_only_with_auto_play() {
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
 
+    // A video's picture, or the desktop's video player.
+    let shows_video = || {
+        pane.shown_players()
+            .iter()
+            .any(|(widget, _)| widget.is::<gtk::Video>() || widget.has_css_class("pane-video"))
+    };
     test.select_named("Clip.mp4");
     // The player opens once its file's path is checked off the main thread.
-    wait_until("a video player", || !descendants::<gtk::Video>(pane).is_empty());
-    let video = descendants::<gtk::Video>(pane).pop().expect("a video player");
-    let stream = video.media_stream().expect("the video's stream");
+    wait_until("a video player", shows_video);
+    let (_, stream) = pane.shown_players().pop().expect("a video player");
     assert!(!stream.is_playing(), "a video never starts on its own");
     test.select_named("Song.mp3");
     wait_until("audio controls", || {
-        !descendants::<gtk::MediaControls>(pane).is_empty()
+        !pane.shown_players().is_empty() && !shows_video()
     });
-    let controls = descendants::<gtk::MediaControls>(pane)
-        .pop()
-        .expect("audio controls");
-    assert!(descendants::<gtk::Video>(pane).is_empty());
-    assert!(!controls.media_stream().expect("the song's stream").is_playing());
+    let (_, stream) = pane.shown_players().pop().expect("audio controls");
+    assert!(!stream.is_playing());
 
     let mut options = pane.options();
     options.auto_play = true;
     pane.set_options(options);
     test.select_named("Clip.mp4");
-    wait_until("the video player again", || {
-        !descendants::<gtk::Video>(pane).is_empty()
-    });
-    let video = descendants::<gtk::Video>(pane).pop().expect("a video player");
-    assert!(plays_or_cannot(
-        &video.media_stream().expect("the video's stream")
-    ));
+    wait_until("the video player again", shows_video);
+    let (_, stream) = pane.shown_players().pop().expect("a video player");
+    assert!(plays_or_cannot(&stream));
 }
 
 /// Moving from one picture to another keeps the first picture until the

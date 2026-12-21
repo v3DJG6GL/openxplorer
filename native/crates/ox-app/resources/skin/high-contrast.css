@@ -95,3 +95,5 @@ window.ox .settings switch { border-color: @ox_text; }
 /* Quick preview's floating title bar and controls are opaque (#43). */
 ox-quick-preview .preview-controls.floating,
 ox-quick-preview .quick-preview-header.floating { background-color: @ox_flyout; border-color: @ox_text; }
+/* The panes' pill is opaque (#43). */
+.details .preview-corner.preview-pill { background-color: @ox_flyout; border-color: @ox_text; }

@@ -30,6 +30,7 @@ mod media;
 mod metadata;
 mod online_only_page;
 mod options_menu;
+mod pill;
 mod player;
 mod preview_divider;
 mod preview_page;
@@ -201,6 +202,9 @@ mod imp {
         pub(super) decoded_width: Cell<i32>,
         /// The zoom the picture shown was decoded for (`zooming.rs`).
         pub(super) decoded_zoom: Cell<f64>,
+        /// The width in pixels of the image shown, as its file has it; 0
+        /// for anything else. The pill's level is a share of it (§3.5).
+        pub(super) own_width: Cell<i32>,
         /// The zoom of the previews (`zooming.rs`).
         pub(super) zoom: crate::window::preview_zoom::Zoom,
         /// Where a zoom of a document's pages keeps the point under the
@@ -382,9 +386,16 @@ mod imp {
         pub(super) enlarges: Cell<bool>,
         /// The one file the pane describes, which its preview enlarges to.
         pub(super) enlargeable: RefCell<Option<FileItem>>,
-        /// The Expand buttons over the column's preview and over the
-        /// Preview pane's page.
-        pub(super) expand_buttons: RefCell<Option<(gtk::Button, gtk::Button)>>,
+        /// The pills over the column's preview and over the Preview
+        /// pane's page, each with its Expand button (`pill.rs`).
+        pub(super) pills: RefCell<Option<(super::pill::PanePill, super::pill::PanePill)>>,
+        /// The pills and the compact media bar show (Settings' "Show
+        /// controls on previews in the panes").
+        pub(super) pane_controls: Cell<bool>,
+        /// The compact bar of the recording shown, while it has one.
+        pub(super) media_bar: RefCell<Option<std::rc::Rc<crate::window::preview_controls::PaneMediaBar>>>,
+        /// The pane's width at its last layout, which the pills follow.
+        pub(super) laid_out_width: Cell<i32>,
         /// Where the press of a click on the preview was.
         pub(super) press_at: Cell<Option<(f64, f64)>>,
         /// The pane shows only its Details rows (the enlarged preview's
@@ -497,7 +508,8 @@ mod imp {
             let widget = self.obj();
             let (mut least, mut natural) = (0, 0);
             for child in std::iter::successors(widget.first_child(), WidgetExt::next_sibling) {
-                if child.should_layout() {
+                // The pill lies over the page and sizes nothing (`pill.rs`).
+                if child.should_layout() && !child.has_css_class(super::pill::CORNER_CLASS) {
                     let (child_least, child_natural, _, _) = child.measure(orientation, for_size);
                     least = least.max(child_least);
                     natural = natural.max(child_natural);
@@ -522,6 +534,9 @@ mod imp {
                     child.allocate(width, height, baseline, None);
                 }
             }
+            // The pill and the compact media bar follow the width, once
+            // this layout is done.
+            widget.follow_width_later(width);
         }
     }
 }

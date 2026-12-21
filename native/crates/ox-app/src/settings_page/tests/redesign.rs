@@ -393,6 +393,9 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Space does in it (#40).
         "Click the pane's preview to enlarge it",
         "Space in the enlarged preview",
+        // The panes' own controls over their preview, off in Pure Windows
+        // mode (#43).
+        "Show controls on previews in the panes",
     ];
     for title in added_since {
         settings.row(title);
@@ -786,8 +789,10 @@ fn the_search_finds_settings_by_the_words_people_use() {
             "magnify",
             &[
                 "Text size",
-                // The panes' preview opens enlarged in Quick preview (#40).
+                // The panes' preview opens enlarged in Quick preview (#40),
+                // and has its own controls, zoom among them (#43).
                 "Click the pane's preview to enlarge it",
+                "Show controls on previews in the panes",
                 "Zoom previews with Ctrl+scroll or pinch",
                 "Space in the enlarged preview",
             ],

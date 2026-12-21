@@ -279,6 +279,15 @@ impl DetailsPane {
         }
         let art = imp.preview.upcast_ref::<gtk::Widget>();
         let widget = widget.unwrap_or(art);
+        // A recording's compact bar goes with its player.
+        let keeps_bar = imp
+            .media_bar
+            .borrow()
+            .as_ref()
+            .is_some_and(|bar| bar.widget().is_ancestor(widget));
+        if !keeps_bar {
+            imp.media_bar.replace(None);
+        }
         // The picture zoomed, if any, is gone.
         self.stop_zooming_in(&*imp.preview_area);
         if imp.preview_area.center_widget().as_ref() != Some(widget) {
@@ -419,6 +428,7 @@ impl DetailsPane {
                     Ok(picture) => Some((
                         Some(gdk::Texture::for_pixbuf(&picture.pixbuf)),
                         (picture.width, picture.height),
+                        picture.upright_width(),
                     )),
                     // Too large to decode: the thumbnail a desktop
                     // thumbnailer made of it for the views, when there is
@@ -436,9 +446,12 @@ impl DetailsPane {
                             )
                             .ok()
                         });
+                        // Drawn from a thumbnail, whose own size is not the
+                        // picture's.
                         Some((
                             thumbnail.map(|thumbnail| gdk::Texture::for_pixbuf(&thumbnail.pixbuf)),
                             (width, height),
+                            0,
                         ))
                     }
                     Err(_) => None,
@@ -451,7 +464,7 @@ impl DetailsPane {
             if pane.imp().media_generation.get() != generation {
                 return;
             }
-            let Ok(Some((texture, size))) = decoded else {
+            let Ok(Some((texture, size, own_width))) = decoded else {
                 pane.drop_outdated_picture();
                 return;
             };
@@ -469,6 +482,7 @@ impl DetailsPane {
                 return;
             };
             pane.imp().decoded_zoom.set(zoom);
+            pane.imp().own_width.set(if is_image { own_width } else { 0 });
             pane.show_content_picture(&texture, room, shown_width);
         });
     }
@@ -537,7 +551,10 @@ impl DetailsPane {
             };
             pane.imp().thumbnail_making.take();
             match made {
-                Some(texture) => pane.show_content_picture(&texture, room, shown_width),
+                Some(texture) => {
+                    pane.imp().own_width.set(0);
+                    pane.show_content_picture(&texture, room, shown_width);
+                }
                 // None made: the picture chosen for its kind, if any.
                 None if request.fallback.is_some() => {
                     pane.load_picture(generation, PictureRequest { uri: None, ..request });

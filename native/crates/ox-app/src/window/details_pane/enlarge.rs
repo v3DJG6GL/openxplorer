@@ -5,9 +5,10 @@
 //! enlarge it" allows. Windows 11's panes cannot enlarge, so Pure Windows
 //! mode turns it off (`previewPaneEnlarge` in `WINDOWS_SETTINGS`).
 //!
-//! * An Expand button sits in the preview's top-right corner. It shows
-//!   while the pointer is over the preview or the button has the
-//!   keyboard, and is always in the Tab order.
+//! * An Expand button sits in the preview's top-right corner, or in the
+//!   pane's pill at its bottom right ([`super::pill`]). It shows while the
+//!   pointer is over the preview or the keyboard is in it, and is always
+//!   in the Tab order.
 //! * A single click on a picture, a document's page or thumbnail, or a
 //!   font's, opens it, unless the pointer moved past the drag threshold
 //!   between the press and the release. The pointer is a zoom-in cursor
@@ -60,19 +61,24 @@ impl DetailsPane {
         let imp = self.imp();
         // Over the column's preview: a picture, a thumbnail, a player, or
         // the Details pane's full preview.
-        let column = expand_button();
-        imp.preview_room.add_overlay(&column);
+        // Each in a pill, with the pane's own controls (`pill.rs`).
+        let column = super::pill::PanePill::new(&expand_button());
+        imp.preview_room.add_overlay(column.corner());
         // Over the Preview pane's page: a picture, pages or text.
-        let page = expand_button();
-        page.set_parent(self);
-        for button in [&column, &page] {
-            button.connect_clicked(glib::clone!(
+        let page = super::pill::PanePill::new(&expand_button());
+        page.corner().set_parent(self);
+        for pill in [&column, &page] {
+            pill.expand().connect_clicked(glib::clone!(
                 #[weak(rename_to = pane)]
                 self,
                 move |button| pane.open_enlarged(button.upcast_ref())
             ));
         }
-        imp.expand_buttons.replace(Some((column, page)));
+        // Each shows while the pointer is over its preview (§6).
+        column.show_over(&*imp.preview_room);
+        page.show_over(&*imp.pages);
+        imp.pills.replace(Some((column, page)));
+        self.connect_pills();
         imp.pages.connect_visible_child_name_notify(glib::clone!(
             #[weak(rename_to = pane)]
             self,
@@ -106,10 +112,10 @@ impl DetailsPane {
         imp.pages.add_controller(motion);
     }
 
-    /// Lets go of the Expand button laid over the page, as the pane goes.
+    /// Lets go of the pill laid over the page, as the pane goes.
     pub(super) fn stop_enlarge(&self) {
-        if let Some((_, page)) = self.imp().expand_buttons.take() {
-            page.unparent();
+        if let Some((_, page)) = self.imp().pills.take() {
+            page.corner().unparent();
         }
     }
 
@@ -141,7 +147,7 @@ impl DetailsPane {
     }
 
     /// The file the preview enlarges to, while it may.
-    fn enlarged_item(&self) -> Option<FileItem> {
+    pub(super) fn enlarged_item(&self) -> Option<FileItem> {
         let imp = self.imp();
         imp.enlarges
             .get()
@@ -150,23 +156,17 @@ impl DetailsPane {
     }
 
     /// Shows the Expand button over the preview shown, while the preview
-    /// enlarges.
+    /// enlarges, with the pill it is in.
     fn show_expand_buttons(&self) {
-        let imp = self.imp();
-        let Some((column, page)) = imp.expand_buttons.borrow().clone() else {
-            return;
-        };
-        let offered = self.enlarged_item().is_some() && !imp.rows_only.get();
-        let on_page = imp.pages.visible_child_name().as_deref() == Some(super::contents::PREVIEW_PAGE);
-        column.set_visible(offered && !on_page);
-        page.set_visible(offered && on_page);
+        self.show_pills();
     }
 
     /// The Expand button shown, if any.
     pub(in crate::window) fn expand_button(&self) -> Option<gtk::Button> {
-        let (column, page) = self.imp().expand_buttons.borrow().clone()?;
+        let (column, page) = self.imp().pills.borrow().clone()?;
         [column, page]
             .into_iter()
+            .map(|pill| pill.expand().clone())
             .find(|button| button.is_visible() && button.is_child_visible() && button.is_mapped())
     }
 
@@ -195,6 +195,8 @@ impl DetailsPane {
         let is_control = |widget: &gtk::Widget| {
             widget.is::<gtk::Button>()
                 || widget.is::<gtk::MediaControls>()
+                || widget.has_css_class("pane-media")
+                || widget.has_css_class(super::pill::CORNER_CLASS)
                 || widget.is::<gtk::Scrollbar>()
                 || widget.is::<gtk::TextView>()
                 || widget.is::<crate::resizer_control::ResizerControl>()
@@ -338,16 +340,12 @@ impl DetailsPane {
 }
 
 /// An Expand button: the glyph, its tooltip and accessible name, a target
-/// of 32 pixels, in the top-right corner of what it lies over.
+/// of 32 pixels, for the corner of what it lies over ([`super::pill`]).
 fn expand_button() -> gtk::Button {
     let label = ox_core::i18n::gettext(EXPAND_LABEL);
     let button = gtk::Button::builder()
         .child(&icons::image(Icon::ExpandUpRight, EXPAND_GLYPH))
         .tooltip_text(&label)
-        .halign(gtk::Align::End)
-        .valign(gtk::Align::Start)
-        .margin_top(8)
-        .margin_end(8)
         .width_request(32)
         .height_request(32)
         .visible(false)

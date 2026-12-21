@@ -24,7 +24,7 @@ use gtk::prelude::*;
 
 use super::file_ops_support::{answer_conflicts, is_enabled, name_editor, select_names, ConflictAnswer};
 use crate::media_details::tests::{gstreamer_lock, write_song};
-use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
 use crate::window::details_pane::DetailsPane;
 
 /// A video of `seconds` seconds, 160 by 120 pixels at 10 frames a second,
@@ -73,19 +73,12 @@ fn window_with_player(fixture: &Fixture, auto_play: bool) -> TestWindow {
 
 /// The stream of the pane's player, video or audio.
 fn player_stream(pane: &DetailsPane) -> Option<gtk::MediaStream> {
-    descendants::<gtk::Video>(pane)
-        .iter()
-        .find_map(gtk::Video::media_stream)
-        .or_else(|| {
-            descendants::<gtk::MediaControls>(pane)
-                .iter()
-                .find_map(gtk::MediaControls::media_stream)
-        })
+    pane.shown_players().pop().map(|(_, stream)| stream)
 }
 
 /// Whether the pane shows a player at all.
 fn shows_player(pane: &DetailsPane) -> bool {
-    !descendants::<gtk::Video>(pane).is_empty() || !descendants::<gtk::MediaControls>(pane).is_empty()
+    !pane.shown_players().is_empty()
 }
 
 /// A recording the pane plays, and when its stream stopped playing or was
