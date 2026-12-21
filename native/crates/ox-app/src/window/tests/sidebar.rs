@@ -14,6 +14,7 @@ use ox_core::settings::{
     Settings,
 };
 
+use super::drag_escape::drag_and_release;
 use super::file_ops_support::{is_enabled, open_dialog, wait_for_no_dialog};
 use super::right_drag::{item_on_screen, HOLD, PROBE};
 use super::support::middle_click_at;
@@ -492,19 +493,6 @@ fn a_pin_only_drag_goes_between_pins_from_anywhere_on_a_pinned_row() {
     );
 }
 
-/// Drags with the real pointer from `from` to `onto` and releases there.
-fn drag_with_pointer(pointer: &mut Pointer, test: &TestWindow, from: (i32, i32), onto: (i32, i32)) {
-    pointer.move_to(from.0, from.1);
-    pointer.press(Button::Primary);
-    pointer.glide(from, (from.0 + 12, from.1 + 12), 4);
-    pointer.glide((from.0 + 12, from.1 + 12), onto, 12);
-    wait_for(HOLD);
-    pointer.release(Button::Primary);
-    wait_until("the drag to end", || {
-        test.window.imp().outgoing_drag.borrow().is_none()
-    });
-}
-
 /// A WebDAV pin dragged with the real pointer onto the upper half of
 /// another pin moves before it; dragged onto a folder of the file list,
 /// it goes nowhere and copies nothing.
@@ -524,7 +512,7 @@ fn a_webdav_pin_dragged_by_the_pointer_moves_and_goes_into_no_folder() {
 
     let from = row_point(&mut pointer, test.window.sidebar().middle_of("Scans"));
     let onto = row_point(&mut pointer, test.window.sidebar().middle_of("Alpha") - 3.0);
-    drag_with_pointer(&mut pointer, &test, from, onto);
+    drag_and_release(&mut pointer, &test, from, onto, None);
     wait_until("Scans before Alpha", || {
         let shown = positions(&test, &["Scans", "Alpha"]);
         shown[0] < shown[1]
@@ -542,7 +530,7 @@ fn a_webdav_pin_dragged_by_the_pointer_moves_and_goes_into_no_folder() {
     wait_for_frames(&test.window, 3);
     let from = row_point(&mut pointer, test.window.sidebar().middle_of("Scans"));
     let folder = item_on_screen(&mut pointer, &test, "Documents");
-    drag_with_pointer(&mut pointer, &test, from, folder);
+    drag_and_release(&mut pointer, &test, from, folder, None);
     wait_for(HOLD);
 
     assert_eq!(

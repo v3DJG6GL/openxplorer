@@ -194,10 +194,18 @@ impl Sidebar {
 
     /// The location of the Quick access row at `index`, if it is one.
     fn quick_access_pin(&self, index: i32) -> Option<String> {
+        self.quick_access_entry(index).map(|(uri, _, _)| uri)
+    }
+
+    /// The location, label and glyph of the Quick access row at `index`,
+    /// if it is one.
+    fn quick_access_entry(&self, index: i32) -> Option<(String, String, Art)> {
         let entries = self.imp().entries.borrow();
         let entry = entries.get(usize::try_from(index).ok()?)?;
         match (&entry.target, entry.section) {
-            (RowTarget::Location(uri), Section::QuickAccess) => Some(uri.clone()),
+            (RowTarget::Location(uri), Section::QuickAccess) => {
+                Some((uri.clone(), entry.label.clone(), entry.icon))
+            }
             _ => None,
         }
     }
@@ -207,14 +215,7 @@ impl Sidebar {
     pub(in crate::window) fn pin_at(&self, y: f64) -> Option<(String, String, Art)> {
         #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
         let row = self.list().row_at_y(y as i32)?;
-        let entries = self.imp().entries.borrow();
-        let entry = entries.get(usize::try_from(row.index()).ok()?)?;
-        match (&entry.target, entry.section) {
-            (RowTarget::Location(uri), Section::QuickAccess) => {
-                Some((uri.clone(), entry.label.clone(), entry.icon))
-            }
-            _ => None,
-        }
+        self.quick_access_entry(row.index())
     }
 
     /// The label of the row at `index`, which the drag's label names

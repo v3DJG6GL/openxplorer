@@ -48,7 +48,7 @@ fn drag_escape_and_release(
 
 /// Drags from `from` onto `onto` and releases, without Escape, once the
 /// drag icon says `label` (or, for `None`, after a moment).
-fn drag_and_release(
+pub(super) fn drag_and_release(
     pointer: &mut Pointer,
     test: &TestWindow,
     from: (i32, i32),

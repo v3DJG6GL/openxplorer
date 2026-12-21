@@ -91,13 +91,18 @@ fn drag_announcement(uris: &[String]) -> String {
             let name = gio::File::for_uri(uri)
                 .basename()
                 .map_or_else(|| uri.clone(), |name| name.to_string_lossy().into_owned());
-            ox_core::i18n::format_message("Dragging {name}", &[("name", &name)])
+            dragging_named(&name)
         }
         _ => ox_core::i18n::format_message(
             "Dragging {len} items",
             &[("len", &ox_core::format::group_digits(uris.len() as u64))],
         ),
     }
+}
+
+/// What screen readers hear as a drag of the item called `name` starts.
+fn dragging_named(name: &str) -> String {
+    ox_core::i18n::format_message("Dragging {name}", &[("name", name)])
 }
 
 /// The drag this window started: what it offers and how its icon looks.
@@ -598,12 +603,7 @@ impl BrowserWindow {
             let content = self.zip_drag_content(inside);
             // The drag's icon and feedback count the items; the drop reads
             // only the copies the content makes.
-            let payload = DragPayload {
-                uris,
-                exported: Vec::new(),
-                text: String::new(),
-                remote_only: 0,
-            };
+            let payload = DragPayload::own_only(uris);
             self.imp().outgoing_drag.replace(Some(OutgoingDrag {
                 payload,
                 art,
@@ -646,7 +646,7 @@ impl BrowserWindow {
         if is_draggable_location(&uri) || !self.may_start_drag() {
             return None;
         }
-        let payload = DragPayload::pin_only(uri);
+        let payload = DragPayload::own_only(vec![uri]);
         let content = payload.own_content();
         self.imp().outgoing_drag.replace(Some(OutgoingDrag {
             payload,
@@ -723,7 +723,7 @@ impl BrowserWindow {
         // A pin is named by its label: its address is not looked up.
         let announcement = outgoing.pin.as_ref().map_or_else(
             || drag_announcement(&outgoing.payload.uris),
-            |label| ox_core::i18n::format_message("Dragging {name}", &[("name", label)]),
+            |label| dragging_named(label),
         );
         announce(self, &announcement, gtk::AccessibleAnnouncementPriority::Medium);
         Some(outgoing)

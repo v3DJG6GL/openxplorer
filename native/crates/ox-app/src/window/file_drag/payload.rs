@@ -198,14 +198,15 @@ impl DragPayload {
         })
     }
 
-    /// What a drag of the Quick access pin at `uri` offers when its
-    /// location may not leave the app (a WebDAV, SFTP, FTP or other
-    /// network folder): only its own address, for this app's Quick
-    /// access to reorder (SIDE-008). Nothing is looked up, so the drag
-    /// never contacts the pin's server, and other apps get nothing.
-    pub(crate) fn pin_only(uri: String) -> Self {
+    /// A drag of `uris` that offers only their own addresses, for this
+    /// app: a Quick access pin whose location may not leave the app (a
+    /// WebDAV, SFTP, FTP or other network folder, SIDE-008), or items
+    /// inside a ZIP, whose copies come from separate content. Nothing is
+    /// looked up, so the drag never contacts a server, and other apps get
+    /// nothing from it.
+    pub(crate) fn own_only(uris: Vec<String>) -> Self {
         Self {
-            uris: vec![uri],
+            uris,
             exported: Vec::new(),
             text: String::new(),
             remote_only: 0,
@@ -213,7 +214,7 @@ impl DragPayload {
     }
 
     /// The items' own addresses, which only this process can read: the
-    /// whole content of a [`Self::pin_only`] drag.
+    /// whole content of a [`Self::own_only`] drag.
     pub(crate) fn own_content(&self) -> gdk::ContentProvider {
         gdk::ContentProvider::for_value(&DraggedItems(self.uris.clone()).to_value())
     }
