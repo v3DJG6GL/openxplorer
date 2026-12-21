@@ -107,28 +107,6 @@ impl CloudMenuTest {
         })
     }
 
-    /// The menu-question lines the client got.
-    fn menu_questions(&self) -> Vec<String> {
-        self.client
-            .lines()
-            .into_iter()
-            .filter(|line| line.starts_with("GET_MENU_ITEMS:"))
-            .collect()
-    }
-
-    /// The commands the client got, without questions.
-    fn commands(&self) -> Vec<String> {
-        self.client
-            .lines()
-            .into_iter()
-            .filter(|line| {
-                !line.starts_with("GET_")
-                    && !line.starts_with("RETRIEVE_FILE_STATUS:")
-                    && !line.starts_with("VERSION:")
-            })
-            .collect()
-    }
-
     /// Right-clicks the item called `name`, or blank space with `None`,
     /// and returns the menu once it shows.
     fn right_click(&self, name: Option<&str>) -> MenuPopover {
@@ -204,7 +182,7 @@ fn the_clients_menu_is_in_both_menus_and_sends_what_it_offered() {
         .expect("DEV-017's rows");
     assert_eq!(rows.get(free + 1).map(String::as_str), Some(CLIENT), "{rows:?}");
     assert_eq!(
-        cloud.menu_questions(),
+        cloud.client.menu_questions(),
         [format!("GET_MENU_ITEMS:{}", agenda.display())],
         "asked about the real path"
     );
@@ -246,7 +224,7 @@ fn the_clients_menu_is_in_both_menus_and_sends_what_it_offered() {
     wait_until("Share options to reach the client", || {
         cloud.client.lines().contains(&shared)
     });
-    assert_eq!(cloud.commands(), [sent, shared], "nothing else");
+    assert_eq!(cloud.client.commands(), [sent, shared], "nothing else");
 
     // Several items: one question and one command for them all.
     select_names(&cloud.test, &["Agenda.txt", "Minutes.txt"]);
@@ -259,7 +237,10 @@ fn the_clients_menu_is_in_both_menus_and_sends_what_it_offered() {
         agenda.display(),
         cloud.cloud.real_of("Minutes.txt").display()
     );
-    assert!(cloud.menu_questions().contains(&format!("GET_MENU_ITEMS:{both}")));
+    assert!(cloud
+        .client
+        .menu_questions()
+        .contains(&format!("GET_MENU_ITEMS:{both}")));
     let submenu = menu.open_submenu_of(CLIENT);
     assert_eq!(submenu.row_labels(), ["Archive them online"]);
     submenu.click_row("Archive them online");
@@ -273,6 +254,7 @@ fn the_clients_menu_is_in_both_menus_and_sends_what_it_offered() {
         menu.row_labels().contains(&CLIENT.to_owned())
     });
     assert!(cloud
+        .client
         .menu_questions()
         .contains(&format!("GET_MENU_ITEMS:{}", cloud.cloud.real().display())));
     let rows = menu.row_labels();
@@ -310,7 +292,7 @@ fn an_item_the_client_would_misread_gets_no_client_menu() {
     let menu = cloud.right_click(Some("Agenda.txt"));
     wait_for(Duration::from_millis(200));
     assert!(!menu.row_labels().iter().any(|row| row.starts_with(CLIENT)));
-    assert!(cloud.menu_questions().is_empty(), "nothing is asked");
+    assert!(cloud.client.menu_questions().is_empty(), "nothing is asked");
 }
 
 /// A hostile client's texts are cleaned and cut short and its menu kept
@@ -361,7 +343,7 @@ fn a_hostile_clients_texts_are_cleaned_and_its_menu_kept_short() {
     wait_until("Item 0 to reach the client", || {
         cloud.client.lines().contains(&item)
     });
-    assert_eq!(cloud.commands(), [item]);
+    assert_eq!(cloud.client.commands(), [item]);
 }
 
 /// The client reorders its items from one answer to the next, as
@@ -442,7 +424,7 @@ fn an_item_runs_what_its_row_says_when_the_client_reorders() {
     run_item(&cloud.test, drawn_first, 0);
     wait_for(Duration::from_millis(100));
     assert_eq!(
-        cloud.commands(),
+        cloud.client.commands(),
         Vec::<String>::new(),
         "a row of a menu drawn before"
     );
@@ -466,7 +448,7 @@ fn an_item_runs_what_its_row_says_when_the_client_reorders() {
     let copied = format!("COPY_PRIVATE_LINK:{}", agenda.display());
     wait_until("the command", || cloud.client.lines().contains(&copied));
     wait_for(Duration::from_millis(100));
-    assert_eq!(cloud.commands(), [copied], "never Delete online");
+    assert_eq!(cloud.client.commands(), [copied], "never Delete online");
 }
 
 /// A slow client: the menu waits only a moment, then shows with a grayed
@@ -649,11 +631,11 @@ fn a_client_that_offers_nothing_or_never_answers_keeps_its_row_grayed() {
     wait_until("the client to be gone", || {
         crate::cloud_sync::owner_of(&agenda).is_none()
     });
-    let asked = cloud.menu_questions().len();
+    let asked = cloud.client.menu_questions().len();
     let menu = cloud.right_click(Some("Agenda.txt"));
     let rows = menu.row_labels();
     assert!(!rows.iter().any(|row| row.starts_with(CLIENT)), "{rows:?}");
-    assert_eq!(cloud.menu_questions().len(), asked, "nothing is asked");
+    assert_eq!(cloud.client.menu_questions().len(), asked, "nothing is asked");
 }
 
 /// With Settings' switch off, as Pure Windows mode sets it, the Windows 11
@@ -677,7 +659,7 @@ fn pure_windows_mode_keeps_the_clients_menu_to_show_more_options() {
         "{:?}",
         menu.row_labels()
     );
-    assert!(cloud.menu_questions().is_empty(), "nothing is asked");
+    assert!(cloud.client.menu_questions().is_empty(), "nothing is asked");
     cloud.test.window.show_more_options();
     let classic = cloud.test.window.context_menu();
     wait_until("the client's submenu in the classic menu", || {
@@ -732,13 +714,8 @@ fn the_clients_menu_is_reached_with_the_keyboard_and_named() {
         .open_submenu_menu()
         .expect("Right opens the client's submenu");
     wait_until("the submenu", || submenu.is_mapped());
-    let focused = submenu
-        .row_list()
-        .focus_child()
-        .and_downcast::<gtk::ListBoxRow>()
-        .expect("the keyboard is in the submenu");
     assert_eq!(
-        crate::window::menu_popover::row_label(&focused).as_deref(),
+        submenu.focused_row_label().as_deref(),
         Some("Share options"),
         "the first item that can be chosen"
     );
@@ -797,13 +774,6 @@ fn a_classic_folders_client_menu_names_paths_as_the_client_does() {
     let details = test.window.folder_pane().details();
     wait_until("the listing", || test.names().contains(&"Report.odt".to_owned()));
     wait_until("a classic sync folder", || details.shows_cloud_status_column());
-    let questions = || -> Vec<String> {
-        client
-            .lines()
-            .into_iter()
-            .filter(|line| line.starts_with("GET_MENU_ITEMS:"))
-            .collect()
-    };
 
     test.window.right_click(Some(position_of(&test, "Report.odt")));
     let menu = test.window.context_menu();
@@ -817,7 +787,7 @@ fn a_classic_folders_client_menu_names_paths_as_the_client_does() {
     );
     assert!(!rows.contains(&"Free up space".to_owned()), "{rows:?}");
     assert_eq!(
-        questions(),
+        client.menu_questions(),
         [format!("GET_MENU_ITEMS:{}", named.join("Report.odt").display())],
         "asked under the client's name for the folder"
     );
@@ -837,9 +807,11 @@ fn a_classic_folders_client_menu_names_paths_as_the_client_does() {
         menu.is_visible() && menu.row_labels().contains(&"Nextcloud".to_owned())
     });
     assert!(
-        questions().contains(&format!("GET_MENU_ITEMS:{}", named.display())),
+        client
+            .menu_questions()
+            .contains(&format!("GET_MENU_ITEMS:{}", named.display())),
         "{:?}",
-        questions()
+        client.menu_questions()
     );
     let lines = client.lines();
     assert!(

@@ -83,6 +83,11 @@ impl MenuPopover {
         labels
     }
 
+    /// The label of the row the keyboard is on, for tests.
+    pub(crate) fn focused_row_label(&self) -> Option<String> {
+        row_label(&self.list().focus_child().and_downcast::<gtk::ListBoxRow>()?)
+    }
+
     /// The rows, for tests.
     pub(crate) fn rows(&self) -> Vec<gtk::ListBoxRow> {
         crate::window::widget_tree::children(self.list())

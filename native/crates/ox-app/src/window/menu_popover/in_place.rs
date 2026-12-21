@@ -87,7 +87,7 @@ impl MenuPopover {
         // A row not built yet, or one that changes the columns every row
         // keeps, takes drawing them all again.
         let Some(old_row) = row.filter(|_| (marks, glyphs) == columns_before) else {
-            self.redraw_keeping_the_keyboard();
+            self.redraw_keeping_the_keyboard(|at| at);
             return Replacement::Replaced;
         };
         let legacy = self.imp().legacy.get();
@@ -173,32 +173,14 @@ impl MenuPopover {
             }
             (position, index)
         };
-        // The row the keyboard is on, by its place among the rows.
-        let focus = self.root().and_then(|root| root.focus());
-        let had_keyboard = self.is_mapped() && focus.as_ref().is_some_and(|focus| focus.is_ancestor(self));
-        let focused = focus
-            .and_then(|focus| focus.ancestor(gtk::ListBoxRow::static_type()))
-            .and_downcast::<gtk::ListBoxRow>()
-            .filter(|row| row.parent().as_ref() == Some(self.list().upcast_ref()))
-            .and_then(|row| usize::try_from(row.index()).ok());
         self.imp()
             .entries
             .borrow_mut()
             .splice(position..=position, items.iter().cloned().map(MenuEntry::Item));
-        self.redraw();
-        if had_keyboard {
-            // A row below the ones put in moved down by as many as came.
-            let moved = focused.map(|at| if at > index { at + more.len() } else { at });
-            let row = moved
-                .and_then(|at| self.row_at(at))
-                .filter(WidgetExt::is_sensitive);
-            match row {
-                Some(row) => {
-                    row.grab_focus();
-                }
-                None => self.focus_first_item(),
-            }
-        }
+        // A row below the ones put in moved down by as many as came.
+        let came = i32::try_from(more.len()).unwrap_or(i32::MAX);
+        let index = i32::try_from(index).unwrap_or(i32::MAX);
+        self.redraw_keeping_the_keyboard(|at| if at > index { at.saturating_add(came) } else { at });
         self.refit_if_shown();
         Replacement::Replaced
     }

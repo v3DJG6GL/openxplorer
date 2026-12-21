@@ -1211,6 +1211,27 @@ pub(crate) mod fake_client {
                 .clone()
         }
 
+        /// The menu questions the app sent so far (DEV-018).
+        pub(crate) fn menu_questions(&self) -> Vec<String> {
+            self.lines()
+                .into_iter()
+                .filter(|line| line.starts_with("GET_MENU_ITEMS:"))
+                .collect()
+        }
+
+        /// The commands the app sent so far, without its questions and
+        /// status requests.
+        pub(crate) fn commands(&self) -> Vec<String> {
+            self.lines()
+                .into_iter()
+                .filter(|line| {
+                    !line.starts_with("GET_")
+                        && !line.starts_with("RETRIEVE_FILE_STATUS:")
+                        && !line.starts_with("VERSION:")
+                })
+                .collect()
+        }
+
         /// Closes the connection, as a client that quits, and takes no
         /// other.
         pub(crate) fn quit(&self) {

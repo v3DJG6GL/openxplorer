@@ -978,7 +978,7 @@ impl MenuPopover {
     /// Replaces the menu's entries.
     pub(super) fn set_entries(&self, entries: Vec<MenuEntry>) {
         self.imp().entries.replace(entries);
-        self.redraw_keeping_the_keyboard();
+        self.redraw_keeping_the_keyboard(|at| at);
     }
 
     /// Shows the menu in `style`, with `strip_items` as the compact
@@ -986,7 +986,7 @@ impl MenuPopover {
     pub(super) fn set_style_and_strip(&self, style: MenuStyle, strip_items: Vec<MenuItem>) {
         self.imp().strip_items.replace(strip_items);
         self.set_style(style);
-        self.redraw_keeping_the_keyboard();
+        self.redraw_keeping_the_keyboard(|at| at);
     }
 
     /// Rebuilds the rows of a menu that may be open, as when the New
@@ -994,8 +994,9 @@ impl MenuPopover {
     /// the row the keyboard is on leaves the window's keyboard nowhere
     /// in the menu, and an open menu gets no new `show` or `map` to take
     /// it again, so it takes it back here: on the row at the same place,
-    /// else the first item that can be chosen.
-    fn redraw_keeping_the_keyboard(&self) {
+    /// or where `moved` says that row went, else the first item that can
+    /// be chosen.
+    fn redraw_keeping_the_keyboard(&self, moved: impl Fn(i32) -> i32) {
         let focus = self.root().and_then(|root| root.focus());
         let had_keyboard = self.is_mapped() && focus.as_ref().is_some_and(|focus| focus.is_ancestor(self));
         let place = focus
@@ -1008,7 +1009,7 @@ impl MenuPopover {
             return;
         }
         let same_place = place
-            .and_then(|index| self.list().row_at_index(index))
+            .and_then(|index| self.list().row_at_index(moved(index)))
             .filter(WidgetExt::is_sensitive);
         match same_place {
             Some(row) => {

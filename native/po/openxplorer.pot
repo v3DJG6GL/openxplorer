@@ -6874,7 +6874,7 @@ msgstr ""
 msgid "{len} windows have {tabs} tabs open. Close them all and quit?"
 msgstr ""
 
-#: crates/ox-app/src/window/cloud_menu.rs crates/ox-app/src/window/share_client.rs
+#: crates/ox-app/src/window/cloud_menu.rs
 msgid "Sync client"
 msgstr ""
 

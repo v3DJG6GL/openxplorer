@@ -538,10 +538,10 @@ fn the_sort_menu_has_more_and_group_by_submenus() {
     assert!(group_by.press_in_list(gtk::gdk::Key::Left));
     assert!(sort.open_submenu_menu().is_none());
     assert!(sort.is_visible());
-    assert_eq!(focused_row_label(&sort).as_deref(), Some("Group by"));
+    assert_eq!(sort.focused_row_label().as_deref(), Some("Group by"));
     assert!(sort.press_in_list(gtk::gdk::Key::Right));
     let group_by = sort.open_submenu_menu().expect("Right opens Group by");
-    assert_eq!(focused_row_label(&group_by).as_deref(), Some("Name"));
+    assert_eq!(group_by.focused_row_label().as_deref(), Some("Name"));
     // Escape closes only Group by too.
     assert!(group_by.press_in_list(gtk::gdk::Key::Escape));
     assert!(sort.open_submenu_menu().is_none() && sort.is_visible());
@@ -784,16 +784,6 @@ fn the_sort_menu_s_submenus_hold_explorer_s_choices() {
             "(None)"
         ]
     );
-}
-
-/// The label of the row with the keyboard focus.
-fn focused_row_label(menu: &crate::window::menu_popover::MenuPopover) -> Option<String> {
-    let row = menu.row_list().focus_child().and_downcast::<gtk::ListBoxRow>()?;
-    let labels = menu.row_labels();
-    let labels: Vec<&String> = labels.iter().filter(|label| *label != "-").collect();
-    labels
-        .get(usize::try_from(row.index()).ok()?)
-        .map(|label| (*label).clone())
 }
 
 /// A folder of many more files than fit on screen, with one subfolder,

@@ -113,28 +113,6 @@ impl ShareClientTest {
         }
     }
 
-    /// The menu-question lines the client got.
-    fn questions(&self) -> Vec<String> {
-        self.client
-            .lines()
-            .into_iter()
-            .filter(|line| line.starts_with("GET_MENU_ITEMS:"))
-            .collect()
-    }
-
-    /// The commands the client got, without questions.
-    fn commands(&self) -> Vec<String> {
-        self.client
-            .lines()
-            .into_iter()
-            .filter(|line| {
-                !line.starts_with("GET_")
-                    && !line.starts_with("RETRIEVE_FILE_STATUS:")
-                    && !line.starts_with("VERSION:")
-            })
-            .collect()
-    }
-
     /// Selects `names` and runs Share, which opens the share window over
     /// the file list.
     fn share(&self, names: &[&str]) -> MenuPopover {
@@ -199,7 +177,7 @@ fn one_synced_file_lists_the_clients_share_options_and_sends_the_chosen_one() {
     assert!(menu.row("Copy internal link").is_sensitive());
     assert!(!menu.row("Send private link by email").is_sensitive());
     assert_eq!(
-        share.questions(),
+        share.client.menu_questions(),
         [format!("GET_MENU_ITEMS:{}", report.display())],
         "asked about the file alone"
     );
@@ -224,7 +202,7 @@ fn one_synced_file_lists_the_clients_share_options_and_sends_the_chosen_one() {
     wait_until("Share options to reach the client", || {
         share.client.lines().contains(&shared)
     });
-    assert_eq!(share.commands(), [copied, shared], "nothing else");
+    assert_eq!(share.client.commands(), [copied, shared], "nothing else");
 }
 
 /// Several files: the client offers its share options for one item only,
@@ -254,22 +232,13 @@ fn several_files_list_the_clients_options_grayed_with_the_reason() {
         assert!(!menu.row(label).is_sensitive(), "{label}");
         assert_eq!(menu.disabled_reason_of(label).as_deref(), Some(ONE_AT_A_TIME));
     }
-    assert_eq!(share.questions().len(), 1, "one question, about one file");
-    let target = menu
-        .items()
-        .into_iter()
-        .find(|item| item.label == "Share options")
-        .and_then(|item| item.target)
-        .and_then(|target| target.str().map(str::to_owned))
-        .expect("a target");
-    WidgetExt::activate_action(
-        &share.test.window,
-        "win.share-through-sync-client",
-        Some(&target.to_variant()),
-    )
-    .expect("the action");
-    wait_for(Duration::from_millis(200));
-    assert_eq!(share.commands(), Vec::<String>::new(), "nothing is sent");
+    assert_eq!(
+        share.client.menu_questions().len(),
+        1,
+        "one question, about one file"
+    );
+    run_target(&share, &target_of(&menu, "Share options"));
+    assert_eq!(share.client.commands(), Vec::<String>::new(), "nothing is sent");
 }
 
 /// A file outside any synced folder, with the client running, has no
@@ -289,7 +258,7 @@ fn a_file_outside_synced_folders_has_no_client_section() {
     wait_for(Duration::from_millis(200));
     let rows = share_rows(&menu);
     assert!(!rows.iter().any(|row| row.contains(CLIENT)), "{rows:?}");
-    assert!(share.questions().is_empty(), "nothing is asked");
+    assert!(share.client.menu_questions().is_empty(), "nothing is asked");
 }
 
 /// A client that is not running has no section, and nothing is asked.
@@ -307,7 +276,7 @@ fn a_client_not_running_has_no_section() {
     wait_for(Duration::from_millis(200));
     let rows = share_rows(&menu);
     assert!(!rows.iter().any(|row| row.contains(CLIENT)), "{rows:?}");
-    assert!(share.questions().is_empty(), "nothing is asked");
+    assert!(share.client.menu_questions().is_empty(), "nothing is asked");
 }
 
 /// Pure Windows mode, which takes the client's submenu out of the Windows
@@ -431,7 +400,7 @@ fn assert_grayed_for(share: &ShareClientTest, menu: &MenuPopover, why: &str) {
     );
     assert!(!menu.row(&waiting).is_sensitive());
     assert!(menu.is_visible());
-    assert_eq!(share.commands(), Vec::<String>::new(), "nothing is sent");
+    assert_eq!(share.client.commands(), Vec::<String>::new(), "nothing is sent");
 }
 
 /// A late answer with one share option puts it in the grayed row's place
@@ -498,12 +467,7 @@ fn a_late_answer_without_options_keeps_the_grayed_row_and_heading() {
 /// Runs the client's share option `target` through the window's action,
 /// as D-Bus or a stale row could, and waits a moment.
 fn run_target(share: &ShareClientTest, target: &str) {
-    WidgetExt::activate_action(
-        &share.test.window,
-        "win.share-through-sync-client",
-        Some(&target.to_variant()),
-    )
-    .expect("the action");
+    share.test.activate("share-through-sync-client", Some(target));
     wait_for(Duration::from_millis(200));
 }
 
@@ -541,14 +505,14 @@ fn a_share_option_runs_only_from_its_open_window() {
     ] {
         run_target(&share, bad);
     }
-    assert_eq!(share.commands(), Vec::<String>::new(), "nothing is sent");
+    assert_eq!(share.client.commands(), Vec::<String>::new(), "nothing is sent");
 
     menu.popdown();
     wait_until("the share window to close", || !menu.is_visible());
     settle();
     run_target(&share, &copy);
     assert_eq!(
-        share.commands(),
+        share.client.commands(),
         Vec::<String>::new(),
         "nothing once the window closed"
     );
@@ -559,7 +523,7 @@ fn a_share_option_runs_only_from_its_open_window() {
     select_names(&share.test, &["Notes.txt"]);
     run_target(&share, &copy);
     assert_eq!(
-        share.commands(),
+        share.client.commands(),
         Vec::<String>::new(),
         "nothing for another selection"
     );
@@ -569,7 +533,7 @@ fn a_share_option_runs_only_from_its_open_window() {
     select_names(&share.test, &["Report.odt"]);
     run_target(&share, &copy);
     assert_eq!(
-        share.commands(),
+        share.client.commands(),
         Vec::<String>::new(),
         "nothing once that window closed"
     );
@@ -577,13 +541,8 @@ fn a_share_option_runs_only_from_its_open_window() {
 
 /// Checks that the keyboard is on `menu`'s row labelled `label`.
 fn assert_keyboard_on(menu: &MenuPopover, label: &str) {
-    let focused = menu
-        .row_list()
-        .focus_child()
-        .and_downcast::<gtk::ListBoxRow>()
-        .expect("the keyboard is in the window");
     assert_eq!(
-        crate::window::menu_popover::row_label(&focused).as_deref(),
+        menu.focused_row_label().as_deref(),
         Some(label),
         "the keyboard stays on its row"
     );
@@ -641,7 +600,7 @@ fn a_synced_folder_is_shared_through_its_client() {
     assert!(rows.contains(&"Share".to_owned()), "{rows:?}");
 
     // The right-click menus asked for the client's own submenu.
-    let asked = share.questions().len();
+    let asked = share.client.menu_questions().len();
     select_names(&share.test, &[PROJECTS]);
     share.test.activate("share", None);
     let menu = open_share_window(&share.test);
@@ -658,7 +617,7 @@ fn a_synced_folder_is_shared_through_its_client() {
         ]
     );
     assert_eq!(
-        share.questions()[asked..],
+        share.client.menu_questions()[asked..],
         [format!("GET_MENU_ITEMS:{}", projects.display())],
         "asked about the folder"
     );
@@ -686,7 +645,7 @@ fn other_folders_keep_share_grayed() {
     let (strip, _) = menu_on(&share, PROJECTS, ContextMenu::Win11);
     assert!(!strip.contains(&"Share".to_owned()), "{strip:?}");
     // The right-click menu asked for the client's own submenu.
-    let asked = share.questions().len();
+    let asked = share.client.menu_questions().len();
 
     let other = ox_core::location::file_uri(&share.other);
     share.test.window.navigate(&other).expect("the folder opens");
@@ -708,7 +667,7 @@ fn other_folders_keep_share_grayed() {
     });
     select_until_share(&share, &[PROJECTS], true);
     // Asked before the client quits, while it could still hear a question.
-    assert_eq!(share.questions().len(), asked, "Share asks nothing");
+    assert_eq!(share.client.menu_questions().len(), asked, "Share asks nothing");
     let projects = share.synced.join(PROJECTS);
     share.client.quit();
     wait_until("the client to be gone", || {
@@ -793,9 +752,9 @@ fn a_silent_clients_folder_window_is_never_empty() {
         assert!(share_enabled(&share), "Share stays enabled, round {round}");
     }
     assert!(
-        share.questions().len() < 6,
+        share.client.menu_questions().len() < 6,
         "a silent client is asked nothing more: {:?}",
-        share.questions()
+        share.client.menu_questions()
     );
 
     let preferences = share.test.context.settings_data().preferences;
@@ -847,7 +806,7 @@ fn a_linked_folder_keeps_share_grayed() {
         share.test.names().contains(&LINKED.to_owned())
     });
     select_until_share(&share, &[PROJECTS], true);
-    let asked = share.questions().len();
+    let asked = share.client.menu_questions().len();
     select_until_share(&share, &[LINKED], false);
     assert_eq!(
         share.test.window.disabled_reason(WindowAction::Share),
@@ -864,7 +823,7 @@ fn a_linked_folder_keeps_share_grayed() {
             .is_some_and(|menu| menu.is_visible()),
         "no share window opens"
     );
-    assert_eq!(share.questions().len(), asked, "nothing is asked");
+    assert_eq!(share.client.menu_questions().len(), asked, "nothing is asked");
 }
 
 /// Each of the client's rows says what it did once the client took it:
@@ -936,11 +895,7 @@ fn a_synced_folders_copy_as_path_copies_the_folder() {
     wait_until("Path copied.", || {
         share.test.window.shown_message() == "Path copied."
     });
-    let copied = gtk::glib::MainContext::default()
-        .block_on(share.test.window.clipboard().read_text_future())
-        .ok()
-        .flatten()
-        .map(|text| text.to_string());
+    let copied = super::command_bar::clipboard_text(&share.test);
     let folder = format!("\"{}\"", share.synced.join(PROJECTS).display());
     assert_eq!(copied.as_deref(), Some(folder.as_str()));
 }

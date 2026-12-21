@@ -67,22 +67,70 @@ pub(super) fn client_row_draws() -> usize {
 /// busy, and short enough not to be felt.
 pub(super) const POPUP_WAIT: Duration = Duration::from_millis(50);
 
-/// The client's menu of the window's context menu.
-#[derive(Debug, Default)]
-pub(crate) struct ClientMenuState {
-    /// How many menus were asked for, or drawn, which numbers them.
+/// The questions a window asks a sync client for a menu: for its context
+/// menu's client row ([`ClientMenuState`]) or its share window's client
+/// section ([`super::share_client::ShareClientState`]).
+#[derive(Debug)]
+pub(crate) struct ClientQuestions<S> {
+    /// How many questions were asked, or menus drawn, which numbers them.
     numbers: u64,
-    /// The one the context menu shows or waits for.
-    shown: Option<ShownClientMenu>,
+    /// The one the menu shows or waits for.
+    pub(super) shown: Option<S>,
 }
 
-impl ClientMenuState {
-    /// A number no menu asked for or drawn had before.
-    fn next_number(&mut self) -> u64 {
+impl<S> Default for ClientQuestions<S> {
+    fn default() -> Self {
+        Self {
+            numbers: 0,
+            shown: None,
+        }
+    }
+}
+
+impl<S> ClientQuestions<S> {
+    /// A number no question asked or menu drawn had before.
+    pub(super) fn next_number(&mut self) -> u64 {
         self.numbers = self.numbers.wrapping_add(1);
         self.numbers
     }
 }
+
+/// A question asked of a sync client and the menu that shows its answer.
+#[derive(Debug)]
+pub(super) struct AskedMenu {
+    /// The number of the question.
+    pub(super) id: u64,
+    /// The menu it is in.
+    pub(super) popover: glib::WeakRef<MenuPopover>,
+    /// The menu waits for the answer before it shows.
+    pub(super) popup_waits: bool,
+}
+
+impl AskedMenu {
+    /// Question `id`, asked for `popover`, which waits for the answer
+    /// before it shows if `popup_waits`.
+    pub(super) fn new(id: u64, popover: &MenuPopover, popup_waits: bool) -> Self {
+        Self {
+            id,
+            popover: popover.downgrade(),
+            popup_waits,
+        }
+    }
+
+    /// The menu that waited for question `id`'s answer, which waits no
+    /// more; `None` if it does not wait for it.
+    pub(super) fn take_waiting(&mut self, id: u64) -> Option<MenuPopover> {
+        if self.id != id || !self.popup_waits {
+            return None;
+        }
+        self.popup_waits = false;
+        self.popover.upgrade()
+    }
+}
+
+/// The client's menu of the window's context menu: the one the context
+/// menu shows or waits for.
+pub(crate) type ClientMenuState = ClientQuestions<ShownClientMenu>;
 
 /// What the client answered so far.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,11 +150,9 @@ type Drawing = (MenuEntry, Result<(u64, ClientMenu), Grayed>);
 
 /// The client's menu of an open context menu.
 #[derive(Debug)]
-struct ShownClientMenu {
-    /// The number of its question.
-    id: u64,
-    /// The context menu it is in.
-    popover: glib::WeakRef<MenuPopover>,
+pub(crate) struct ShownClientMenu {
+    /// Its question and the context menu it is in.
+    asked: AskedMenu,
     /// The client's name, kept for the menu's life, so the row's label,
     /// and its access key, stay.
     title: String,
@@ -117,8 +163,6 @@ struct ShownClientMenu {
     drawn: Option<(u64, ClientMenu)>,
     /// Why the row is grayed, while it is.
     grayed: Option<Grayed>,
-    /// The context menu waits for the answer before it shows.
-    popup_waits: bool,
     /// The context menu lists DEV-017's "Always keep on this device" and
     /// "Free up space".
     pin_commands_listed: bool,
@@ -197,11 +241,7 @@ impl BrowserWindow {
         }) else {
             return false;
         };
-        let title = if asked.title.is_empty() {
-            ox_core::i18n::gettext("Sync client")
-        } else {
-            asked.title
-        };
+        let title = client_title(asked.title);
         let pin_commands_listed = lists_pin_commands(entries);
         let drawn_number = self.imp().client_menu.borrow_mut().next_number();
         let recent = asked.recent.and_then(|menu| {
@@ -216,25 +256,29 @@ impl BrowserWindow {
         // The menu gives the row its look with the rest of its rows.
         place_row(entries, row, place);
         self.imp().client_menu.borrow_mut().shown = Some(ShownClientMenu {
-            id,
-            popover: popover.downgrade(),
+            asked: AskedMenu::new(id, popover, popup_waits),
             title,
             answer: Answer::Waiting,
             drawn,
             grayed,
-            popup_waits,
             pin_commands_listed,
             classic: style == MenuStyle::Classic,
         });
         if popup_waits {
-            let window = self.downgrade();
-            glib::timeout_add_local_once(POPUP_WAIT, move || {
-                if let Some(window) = window.upgrade() {
-                    window.popup_client_menu(id);
-                }
-            });
+            self.popup_after_wait(id, Self::popup_client_menu);
         }
         popup_waits
+    }
+
+    /// Runs `popup` for question `id` after [`POPUP_WAIT`], to show the
+    /// menu that waits for its answer if it still waits.
+    pub(super) fn popup_after_wait(&self, id: u64, popup: fn(&Self, u64)) {
+        let window = self.downgrade();
+        glib::timeout_add_local_once(POPUP_WAIT, move || {
+            if let Some(window) = window.upgrade() {
+                popup(&window, id);
+            }
+        });
     }
 
     /// The socket of the client the menu opening now is for, the real
@@ -244,7 +288,7 @@ impl BrowserWindow {
     /// or a classic one ([`super::cloud_status::CloudKind`]); `None` in
     /// the Recycle Bin, inside an archive, on a page or in Gallery, or for
     /// an item of Recent.
-    fn client_menu_paths(&self) -> Option<(PathBuf, Vec<PathBuf>, Place)> {
+    pub(super) fn client_menu_paths(&self) -> Option<(PathBuf, Vec<PathBuf>, Place)> {
         let folder_facts = self.command_facts().folder;
         if folder_facts.is_recycle_bin || folder_facts.is_zip || self.shows_gallery() {
             return None;
@@ -270,7 +314,7 @@ impl BrowserWindow {
     fn receive_client_menu(&self, id: u64, menu: Option<ClientMenu>) {
         {
             let mut state = self.imp().client_menu.borrow_mut();
-            let Some(shown) = state.shown.as_mut().filter(|shown| shown.id == id) else {
+            let Some(shown) = state.shown.as_mut().filter(|shown| shown.asked.id == id) else {
                 return;
             };
             shown.answer = menu.map_or(Answer::None, Answer::Menu);
@@ -282,18 +326,13 @@ impl BrowserWindow {
     /// Shows the context menu that waited for question `id`'s answer, if
     /// it still waits.
     fn popup_client_menu(&self, id: u64) {
-        let popover = {
-            let mut state = self.imp().client_menu.borrow_mut();
-            let Some(shown) = state
-                .shown
-                .as_mut()
-                .filter(|shown| shown.id == id && shown.popup_waits)
-            else {
-                return;
-            };
-            shown.popup_waits = false;
-            shown.popover.upgrade()
-        };
+        let popover = self
+            .imp()
+            .client_menu
+            .borrow_mut()
+            .shown
+            .as_mut()
+            .and_then(|shown| shown.asked.take_waiting(id));
         if let Some(popover) = popover {
             popover.popup();
         }
@@ -315,13 +354,13 @@ impl BrowserWindow {
         let (popover, row, outcome) = {
             let mut state = self.imp().client_menu.borrow_mut();
             let number = state.next_number();
-            let Some(shown) = state.shown.as_ref().filter(|shown| shown.id == id) else {
+            let Some(shown) = state.shown.as_ref().filter(|shown| shown.asked.id == id) else {
                 return;
             };
-            let Some(popover) = shown.popover.upgrade() else {
+            let Some(popover) = shown.asked.popover.upgrade() else {
                 return;
             };
-            if !popover.is_visible() && !shown.popup_waits {
+            if !popover.is_visible() && !shown.asked.popup_waits {
                 return;
             }
             let Some((row, outcome)) = shown.row_to_draw(number) else {
@@ -349,7 +388,7 @@ impl BrowserWindow {
             }
         }
         let mut state = self.imp().client_menu.borrow_mut();
-        if let Some(shown) = state.shown.as_mut().filter(|shown| shown.id == id) {
+        if let Some(shown) = state.shown.as_mut().filter(|shown| shown.asked.id == id) {
             match outcome {
                 Ok(drawn) => {
                     shown.drawn = Some(drawn);
@@ -384,5 +423,15 @@ impl BrowserWindow {
         if let Some(menu) = menu {
             cloud_sync::send_offered(&menu, index);
         }
+    }
+}
+
+/// The name to show for a client that calls itself `title`: "Sync client"
+/// for one that gives no name.
+pub(super) fn client_title(title: String) -> String {
+    if title.is_empty() {
+        ox_core::i18n::gettext("Sync client")
+    } else {
+        title
     }
 }

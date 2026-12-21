@@ -52,8 +52,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::actions::text_action;
-use super::cloud_menu::POPUP_WAIT;
-use super::context_menu::client_menu::{is_client_row, parse_command_target, Grayed};
+use super::cloud_menu::{client_title, AskedMenu, ClientQuestions};
+use super::context_menu::client_menu::{is_client_row, parse_command_target, Grayed, Place};
 use super::menu_popover::{MenuItem, MenuPopover, Replacement};
 use super::share_window::{
     centre_share_window, client_share_items, share_window_entries, ClientOffer, ClientShare, ShareFacts,
@@ -63,37 +63,20 @@ use super::window_action::WindowAction;
 use super::BrowserWindow;
 use crate::cloud_sync::{self, ClientMenu};
 
-/// The sync client's section of the window's share window.
-#[derive(Debug, Default)]
-pub(crate) struct ShareClientState {
-    /// How many questions were asked, or menus drawn, which numbers them.
-    numbers: u64,
-    /// The one the share window shows or waits for.
-    shown: Option<ShownShareClient>,
-}
-
-impl ShareClientState {
-    /// A number no question asked or menu drawn had before.
-    fn next_number(&mut self) -> u64 {
-        self.numbers = self.numbers.wrapping_add(1);
-        self.numbers
-    }
-}
+/// The sync client's section of the window's share window: the one the
+/// share window shows or waits for.
+pub(crate) type ShareClientState = ClientQuestions<ShownShareClient>;
 
 /// The sync client's section of an open share window.
 #[derive(Debug)]
-struct ShownShareClient {
-    /// The number of its question.
-    id: u64,
-    /// The share window it is in.
-    popover: glib::WeakRef<MenuPopover>,
+pub(crate) struct ShownShareClient {
+    /// Its question and the share window it is in.
+    asked: AskedMenu,
     /// What the window lists, the client's section as drawn.
     facts: ShareFacts,
     /// The client's menu the rows show, and the number their targets
     /// carry: the only rows that run.
     drawn: Option<(u64, ClientMenu)>,
-    /// The share window waits for the answer before it shows.
-    popup_waits: bool,
     /// It shares a folder: the section is all the window has, so it stays
     /// when the client offers nothing.
     folder: bool,
@@ -112,7 +95,7 @@ impl BrowserWindow {
     /// `menu` is about to list, when a connected client syncs every file
     /// selected, and asks the client for its menu. Returns whether the
     /// window is to wait for the answer before it shows: it then shows
-    /// itself once the answer is in, or after [`POPUP_WAIT`].
+    /// itself once the answer is in, or after [`super::cloud_menu::POPUP_WAIT`].
     pub(super) fn ask_share_client(&self, menu: &MenuPopover, facts: &mut ShareFacts) -> bool {
         self.imp().share_client.borrow_mut().shown = None;
         let Some((socket, first)) = self.share_client_path() else {
@@ -133,13 +116,13 @@ impl BrowserWindow {
             // as for a client that did not answer before the window shows.
             if folder {
                 facts.client = Some(ClientShare {
-                    title: section_title(cloud_sync::menu_title(&socket)),
+                    title: client_title(cloud_sync::menu_title(&socket)),
                     offer: ClientOffer::Grayed(Grayed::NoAnswer),
                 });
             }
             return false;
         };
-        let title = section_title(asked.title);
+        let title = client_title(asked.title);
         let number = self.imp().share_client.borrow_mut().next_number();
         let (offer, drawn) = match asked.recent {
             Some(recent) => (
@@ -160,20 +143,13 @@ impl BrowserWindow {
         facts.client = (!client_share_items(&client, facts.files).is_empty()).then_some(client);
         let popup_waits = drawn.is_none() && !menu.is_visible();
         self.imp().share_client.borrow_mut().shown = Some(ShownShareClient {
-            id,
-            popover: menu.downgrade(),
+            asked: AskedMenu::new(id, menu, popup_waits),
             facts: facts.clone(),
             drawn,
-            popup_waits,
             folder,
         });
         if popup_waits {
-            let window = self.downgrade();
-            glib::timeout_add_local_once(POPUP_WAIT, move || {
-                if let Some(window) = window.upgrade() {
-                    window.popup_share_window(id);
-                }
-            });
+            self.popup_after_wait(id, Self::popup_share_window);
         }
         popup_waits
     }
@@ -213,27 +189,18 @@ impl BrowserWindow {
     /// real path of the first, which it is asked about: only in a cloud
     /// folder of the active tab whose client is connected, never in the
     /// Recycle Bin, inside an archive, in Gallery, for a Recent row or for
-    /// a file selected on Home.
+    /// a file selected on Home ([`Self::client_menu_paths`]).
     fn share_client_path(&self) -> Option<(PathBuf, PathBuf)> {
         if self.selected_home_file().is_some() {
             return None;
         }
-        let folder_facts = self.command_facts().folder;
-        if folder_facts.is_recycle_bin || folder_facts.is_zip || self.shows_gallery() {
+        let (socket, paths, Place::Item) = self.client_menu_paths()? else {
             return None;
-        }
-        let (folder, socket) = self.active_cloud_client()?;
-        let items = self.folder_pane().model().selected_items();
-        let paths = items
-            .iter()
-            .map(|item| {
-                (!super::context_menu::is_recent_row(item.entry()))
-                    .then(|| folder.item_real_path(item))
-                    .flatten()
-            })
-            .collect::<Option<Vec<PathBuf>>>()?;
+        };
         let first = paths.first()?.clone();
-        cloud_sync::named_all(&socket, &paths).is_some().then_some((socket, first))
+        cloud_sync::named_all(&socket, &paths)
+            .is_some()
+            .then_some((socket, first))
     }
 
     /// Keeps the client's answer `answer` to question `id`, if the share
@@ -244,13 +211,13 @@ impl BrowserWindow {
         let (popover, waits, facts) = {
             let mut state = self.imp().share_client.borrow_mut();
             let number = state.next_number();
-            let Some(shown) = state.shown.as_mut().filter(|shown| shown.id == id) else {
+            let Some(shown) = state.shown.as_mut().filter(|shown| shown.asked.id == id) else {
                 return;
             };
-            let Some(popover) = shown.popover.upgrade() else {
+            let Some(popover) = shown.asked.popover.upgrade() else {
                 return;
             };
-            if shown.drawn.is_some() || (!shown.popup_waits && !popover.is_visible()) {
+            if shown.drawn.is_some() || (!shown.asked.popup_waits && !popover.is_visible()) {
                 return;
             }
             let files = shown.facts.files;
@@ -275,12 +242,12 @@ impl BrowserWindow {
             if let (ClientOffer::Offered { .. }, Some(menu)) = (&client.offer, answer) {
                 shown.drawn = Some((number, menu));
             }
-            if shown.popup_waits && !shown.folder && matches!(client.offer, ClientOffer::Grayed(_)) {
+            if shown.asked.popup_waits && !shown.folder && matches!(client.offer, ClientOffer::Grayed(_)) {
                 // Not shown yet: a section with nothing in it is left out,
                 // but for a folder, which the window shares only so.
                 shown.facts.client = None;
             }
-            (popover, shown.popup_waits, shown.facts.clone())
+            (popover, shown.asked.popup_waits, shown.facts.clone())
         };
         if waits {
             popover.set_entries(share_window_entries(&facts));
@@ -320,7 +287,7 @@ impl BrowserWindow {
             .borrow()
             .shown
             .as_ref()
-            .map(|shown| shown.id)
+            .map(|shown| shown.asked.id)
         else {
             return;
         };
@@ -328,7 +295,7 @@ impl BrowserWindow {
         glib::idle_add_local_once(move || {
             if let Some(window) = window.upgrade() {
                 let mut state = window.imp().share_client.borrow_mut();
-                if state.shown.as_ref().is_some_and(|shown| shown.id == id) {
+                if state.shown.as_ref().is_some_and(|shown| shown.asked.id == id) {
                     state.shown = None;
                 }
             }
@@ -338,18 +305,13 @@ impl BrowserWindow {
     /// Shows the share window that waited for question `id`'s answer, if
     /// it still waits.
     fn popup_share_window(&self, id: u64) {
-        let popover = {
-            let mut state = self.imp().share_client.borrow_mut();
-            let Some(shown) = state
-                .shown
-                .as_mut()
-                .filter(|shown| shown.id == id && shown.popup_waits)
-            else {
-                return;
-            };
-            shown.popup_waits = false;
-            shown.popover.upgrade()
-        };
+        let popover = self
+            .imp()
+            .share_client
+            .borrow_mut()
+            .shown
+            .as_mut()
+            .and_then(|shown| shown.asked.take_waiting(id));
         if let Some(popover) = popover {
             popover.popup();
         }
@@ -438,15 +400,5 @@ impl BrowserWindow {
             _ => ox_core::i18n::format_message("Opening {client}…", &[("client", client)]),
         };
         self.show_info(&said);
-    }
-}
-
-/// The section's heading for a client named `title`: "Sync client" for
-/// one that gives no name.
-fn section_title(title: String) -> String {
-    if title.is_empty() {
-        ox_core::i18n::gettext("Sync client")
-    } else {
-        title
     }
 }
