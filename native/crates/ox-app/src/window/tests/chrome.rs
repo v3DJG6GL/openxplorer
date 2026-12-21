@@ -357,20 +357,28 @@ fn no_menu_row_shows_a_tooltip_even_cut_short_or_disabled() {
     let more_button = menu_button_with_class(&test, "more-command");
     let more = app_menu(&more_button);
     let long = format!("{}final", "Quarterly planning notes ".repeat(30));
+    // Opening "…" rebuilds its rows with their keys (CMD-045), so these
+    // rows go in once it is open, keys shown as "…" shows them.
+    more_button.popup();
     more.set_entries(vec![
-        MenuItem::new(&long, Icon::Document, WindowAction::SelectAll).into(),
-        MenuItem::new("Select all", Icon::Document, WindowAction::SelectAll).into(),
+        MenuItem::new(&long, Icon::Document, WindowAction::SelectAll)
+            .with_bound_key()
+            .into(),
+        MenuItem::new("Select all", Icon::Document, WindowAction::SelectAll)
+            .with_bound_key()
+            .into(),
         MenuItem::new("Not here", Icon::Document, WindowAction::SelectAll)
             .disabled_because(true, "Not in this folder")
+            .with_bound_key()
             .into(),
     ]);
-    more_button.popup();
     wait_for_frames(&test.window, 3);
     for label in [long.as_str(), "Select all", "Not here"] {
         let row = more.row(label);
         assert_eq!(row.tooltip_text(), None, "{label}");
         assert!(!row.has_tooltip(), "{label}");
     }
+    assert_eq!(more.shortcut_text_of("Select all").as_deref(), Some("Ctrl+A"));
     assert_eq!(
         more.disabled_reason_of("Not here").as_deref(),
         Some("Not in this folder")
