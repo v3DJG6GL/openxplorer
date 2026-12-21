@@ -14,7 +14,8 @@ use super::enlarged_preview::on_screen;
 use super::geometry::laid_out_with_details_pane;
 use super::input::press_on;
 use super::preview_zoom::{preview_window, write_picture};
-use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture};
+use crate::media_player::PlayerStream;
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture};
 use crate::test_support::pdfs;
 use crate::test_support::pointer::Pointer;
 use crate::thumbnails::documents;
@@ -320,10 +321,36 @@ fn the_pill_shows_over_its_own_place_and_fades_after_it() {
     assert!(corner.has_css_class("still"), "no fade with motion reduced");
 }
 
+/// In the Details pane the pill lies within the picture, not on the bands
+/// above and below it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_pill_lies_within_the_details_panes_picture() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Tower.png", (1000, 1600));
+    let test = laid_out_with_details_pane(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let pane = test.window.details_pane().clone();
+    test.select_named("Tower.png");
+    wait_until("the pill", || pane.shown_pill().is_some());
+    wait_for_frames(&test.window, 3);
+    let corner = pane.shown_pill().expect("a pill").corner;
+    let picture = descendants::<gtk::Picture>(&pane)
+        .into_iter()
+        .find(WidgetExt::is_mapped)
+        .expect("the picture");
+    let place = |widget: &gtk::Widget| widget.compute_bounds(&pane).expect("laid out");
+    let (pill, shown) = (place(corner.upcast_ref()), place(picture.upcast_ref()));
+    assert!(shown.contains_rect(&pill), "{pill:?} within {shown:?}");
+}
+
 /// A recording in the pane plays with the compact bar: on two rows in a
 /// pane narrower than 296 px, ▶ · "0:42 / 2:18" · Volume · "…" under the
 /// position, the times in "…" too below 200 px, on one row in a wider
-/// one (§3.2). It is one Tab stop, with the arrows between its buttons.
+/// one (§3.2). It is one Tab stop, with the arrows between its buttons. A
+/// video is as tall as its shape needs at the pane's width, and its frames
+/// are asked for at that width again once the pane was resized.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -399,7 +426,18 @@ fn a_recording_in_the_pane_has_the_compact_bar() {
         bar.more_rows,
         ["Back 10 seconds", "Forward 10 seconds", "Copy timestamp"]
     );
-    let (_, stream) = pane.shown_players().pop().expect("the player");
+    let (video, stream) = pane.shown_players().pop().expect("the player");
+    wait_until("a 4:3 video's height", || {
+        (video.height() - video.width() * 3 / 4).abs() <= 1
+    });
+    let player = stream
+        .clone()
+        .downcast::<PlayerStream>()
+        .expect("the app's player");
+    let width = u32::try_from(video.width() * video.scale_factor()).expect("a width");
+    wait_until("frames for the new width", || {
+        player.frame_room().0.abs_diff(width) <= 2
+    });
     bar.play.emit_clicked();
     wait_until("it plays", || stream.is_playing() || stream.error().is_some());
 }

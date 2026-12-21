@@ -765,8 +765,9 @@ impl QuickPreview {
         }
     }
 
-    /// Where the Details strip lies in Fill window: under the title bar,
-    /// down to the controls and the filmstrip over them.
+    /// Where the Details strip lies in Fill window: at the end of the lines,
+    /// as in the card, under the title bar, down to the controls and the
+    /// filmstrip over them.
     fn details_place(&self, stage: &gtk::Overlay) -> gtk::Allocation {
         let width = self.strip.measure(gtk::Orientation::Horizontal, -1).1;
         let over_strip = self
@@ -780,11 +781,17 @@ impl QuickPreview {
             .unwrap_or_else(|| stage.height() - CONTROLS_HEIGHT - EDGE);
         let top = TITLE_HEIGHT + 2 * EDGE;
         let height = (bottom - EDGE - top).max(LEAST_DETAILS);
-        gtk::Allocation::new(stage.width() - EDGE - width, top, width, height)
+        let left = if stage.direction() == gtk::TextDirection::Rtl {
+            EDGE
+        } else {
+            stage.width() - EDGE - width
+        };
+        gtk::Allocation::new(left, top, width, height)
     }
 
     /// Where the progress line lies: along the bottom, as long as the
-    /// share of the video played.
+    /// share of the video played, from the side the position's slider
+    /// starts at.
     fn progress_place(&self, stage: &gtk::Overlay) -> gtk::Allocation {
         let share = self.state.borrow().player.as_ref().map_or(0.0, |player| {
             #[expect(clippy::cast_precision_loss, reason = "microseconds of a recording")]
@@ -793,7 +800,12 @@ impl QuickPreview {
         });
         #[expect(clippy::cast_possible_truncation, reason = "a width on the screen")]
         let width = (f64::from(stage.width()) * share).round() as i32;
-        gtk::Allocation::new(0, stage.height() - PROGRESS_HEIGHT, width, PROGRESS_HEIGHT)
+        let left = if stage.direction() == gtk::TextDirection::Rtl {
+            stage.width() - width
+        } else {
+            0
+        };
+        gtk::Allocation::new(left, stage.height() - PROGRESS_HEIGHT, width, PROGRESS_HEIGHT)
     }
 
     /// The progress line, for tests.

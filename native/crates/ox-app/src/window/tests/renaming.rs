@@ -426,15 +426,8 @@ fn the_rename_question_and_confirm_save_as_share_one_message_box_style() {
 #[gtk::test]
 fn a_right_to_left_message_box_keeps_its_words_clear_of_the_icon() {
     use crate::dialog::{DialogFrame, DialogWidth};
-    use crate::test_support::harness::wait_for_frames;
+    use crate::test_support::harness::{wait_for_frames, LeftToRight};
     use crate::window::ButtonStyle;
-    /// Gives back the left-to-right default however the test ends.
-    struct LeftToRight;
-    impl Drop for LeftToRight {
-        fn drop(&mut self) {
-            gtk::Widget::set_default_direction(gtk::TextDirection::Ltr);
-        }
-    }
     let test = TestWindow::open(&Fixture::standard().uri());
     let _left_to_right = LeftToRight;
     // Each edge's distance from the icon and the words, start edge first:

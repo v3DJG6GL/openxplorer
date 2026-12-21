@@ -152,12 +152,14 @@ fn a_documents_fit_button_shows_what_a_click_gives() {
         return;
     };
     let (upright, wide) = ((200, 300), (320, 180));
+    let long: Vec<_> = std::iter::repeat_n(wide, 12).chain([upright]).collect();
     let documents = [
         ("Letter.pdf", vec![upright; 2], "portrait"),
         ("Mixed, upright first.pdf", vec![upright, wide], "portrait"),
         ("Mixed, wide first.pdf", vec![wide, upright, wide], "portrait"),
         ("Nearly square.pdf", vec![(206, 200)], "portrait"),
         ("Slides.pdf", vec![wide; 3], "landscape"),
+        ("Slides, then upright.pdf", long, "portrait"),
     ];
     let fixture = Fixture::empty();
     for (name, pages, _) in &documents {
@@ -184,7 +186,17 @@ fn a_documents_fit_button_shows_what_a_click_gives() {
 
         assert!(test.window.open_quick_preview(test.position_of(name)));
         let card = test.window.quick_preview_pane().expect("the pages");
-        wait_until("the card's pages", || card.preview_page_count() == pages.len());
+        let was_wide = std::cell::Cell::new(false);
+        wait_until("the card's pages", || {
+            let button = fit(&test);
+            let wide_now = button.is_mapped() && face_of(&button).contains("landscape");
+            was_wide.set(was_wide.get() || wide_now);
+            card.preview_page_count() == pages.len()
+        });
+        assert!(
+            shape == "landscape" || !was_wide.get(),
+            "{name} is upright while it is read too"
+        );
         wait_for_frames(&test.window, 3);
         let button = fit(&test);
         let page = (

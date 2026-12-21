@@ -45,6 +45,12 @@ const BADGE_TIME: Duration = Duration::from_millis(1000);
 /// How much wider than tall a page counts as wide: a square one does not.
 const WIDE: f64 = 1.05;
 
+/// Whether `page`, a document's, is clearly wider than tall.
+pub(super) fn is_wide(page: &impl IsA<gdk::Paintable>) -> bool {
+    let page = page.as_ref();
+    f64::from(page.intrinsic_width()) > WIDE * f64::from(page.intrinsic_height())
+}
+
 /// The badge's fade, which GTK skips with the desktop's animations off.
 const BADGE_FADE_MS: u32 = 150;
 
@@ -301,7 +307,7 @@ struct Inner {
     badge_timer: RefCell<Option<glib::SourceId>>,
     settle_timer: RefCell<Option<glib::SourceId>>,
     settled: RefCell<Option<Rc<Settled>>>,
-    /// All pages read so far of the document zoomed are wide.
+    /// All pages of the document zoomed are read and wide.
     pages_wide: Cell<bool>,
     /// Told whenever the level, what is zoomed or whether zooming is on
     /// changes.
@@ -607,19 +613,14 @@ impl Zoom {
         Some(self.range().clamp(fills.min(MOST_ENLARGED)))
     }
 
-    /// Whether all pages read of the document zoomed are wide, as slides
-    /// are; not while none is.
+    /// Whether all pages of the document zoomed are wide, as slides are;
+    /// not before all are read.
     pub(super) fn pages_are_wide(&self) -> bool {
         self.0.pages_wide.get()
     }
 
-    /// Notes page `index` (from 0) of the document zoomed: `page` is wide
-    /// when it is clearly wider than tall ([`WIDE`]). One page that is not
-    /// makes the document upright.
-    pub(super) fn note_page_shape(&self, index: usize, page: &impl IsA<gdk::Paintable>) {
-        let page = page.as_ref();
-        let wide = f64::from(page.intrinsic_width()) > WIDE * f64::from(page.intrinsic_height());
-        let all_wide = wide && (index == 0 || self.pages_are_wide());
+    /// Notes whether all pages of the document zoomed are wide.
+    pub(super) fn set_pages_wide(&self, all_wide: bool) {
         if self.0.pages_wide.replace(all_wide) != all_wide {
             self.notify_changed();
         }
@@ -661,12 +662,14 @@ impl Zoom {
         }
     }
 
-    /// Names the file shown: another one than before starts unzoomed.
+    /// Names the file shown: another one than before starts unzoomed, and
+    /// a document upright until all of its pages are read.
     pub(super) fn set_subject(&self, subject: Option<&str>) {
         if self.0.subject.borrow().as_deref() == subject {
             return;
         }
         self.0.subject.replace(subject.map(str::to_owned));
+        self.0.pages_wide.set(false);
         self.reset_quietly();
     }
 

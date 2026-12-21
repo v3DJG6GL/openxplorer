@@ -16,7 +16,9 @@ use super::geometry::laid_out_with_details_pane;
 use super::preview_zoom::write_picture;
 use crate::icons::ArtImage;
 use crate::media_details::tests::{gstreamer_lock, write_song, write_video};
-use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    descendants, wait_for, wait_for_frames, wait_until, Fixture, LeftToRight, TestWindow,
+};
 use crate::window::cut_name::CutName;
 use crate::window::preview_controls::PreviewControls;
 use crate::window::quick_preview::Shows;
@@ -169,6 +171,17 @@ fn the_details_strip_lies_over_a_narrow_preview() {
     wait_until("beside it again", beside);
     assert!(press(&test, gdk::Key::f));
     wait_until("over it in Fill window", over);
+
+    // Right to left, at the left, in Fill window as in the card.
+    let _left_to_right = LeftToRight;
+    gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let at_the_left = || edges(&test, &strip)[2] < edges(&test, &room)[2] / 2.0;
+    wait_until("at the left in Fill window", at_the_left);
+    assert!(press(&test, gdk::Key::f));
+    wait_until("at the left in the card", || {
+        at_the_left() && !layer.has_css_class("fills")
+    });
 }
 
 /// In Fill window a text, code and a table run to the window's bottom
@@ -303,6 +316,13 @@ fn fill_window_shows_the_type_icon_and_a_videos_progress_line() {
     });
     let bottom = edges(&test, &line)[3];
     assert!((bottom - layer.height() as f32).abs() < 1.0, "along the bottom");
+    assert!(edges(&test, &line)[0].abs() < 1.0, "from the left");
+    let left_to_right = LeftToRight;
+    gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
+    wait_until("from the right, right to left", || {
+        (edges(&test, &line)[2] - layer.width() as f32).abs() < 1.0
+    });
+    drop(left_to_right);
     test.window
         .quick_pointer_moved(middle.0, f64::from(layer.height()) - 10.0);
     wait_until("gone with the bars back", || !line.is_mapped());

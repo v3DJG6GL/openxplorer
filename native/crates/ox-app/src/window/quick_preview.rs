@@ -6,10 +6,10 @@
 //! Settings > Files & folders > "Press Space to quick-preview files"
 //! turns it off, leaving Space selecting the item.
 //!
-//! It is also the Preview and Details panes' enlarged preview (#40): a
-//! click on the pane's preview, or its Expand button, opens it on the item
-//! the pane shows ([`BrowserWindow::open_quick_preview_of`]), as Settings'
-//! "Show an enlarge button on previews in the panes" allows (off in Pure Windows
+//! It is also the Preview and Details panes' enlarged preview (#40): the
+//! Expand button on the pane's preview opens it on the item the pane shows
+//! ([`BrowserWindow::open_quick_preview_of`]), as Settings' "Show an
+//! enlarge button on previews in the panes" allows (off in Pure Windows
 //! mode). A recording the pane plays goes on playing in it, the same
 //! playback shown larger, and a picture the pane shows shows at once while
 //! its larger picture is decoded.
@@ -247,6 +247,8 @@ pub(super) struct QuickPreview {
     /// How much of a video has played, along the bottom of Fill window
     /// while its controls are away.
     progress: gtk::Box,
+    /// Reads what a recording says of itself; stopped with the item.
+    reader: ReaderProcess,
     state: RefCell<State>,
     current_changed: RefCell<Vec<CurrentChanged>>,
 }
@@ -543,7 +545,6 @@ impl Header {
             &gettext("Close"),
             &gettext("Close (Esc)"),
         );
-        close.add_css_class("quick-preview-close");
         header.append(&art);
         header.append(&words);
         header.append(&open);
@@ -713,6 +714,7 @@ impl QuickPreview {
             heights: Cell::new((0, 0)),
             chrome: fill::Chrome::new(),
             progress,
+            reader: ReaderProcess::default(),
             state: RefCell::default(),
             current_changed: RefCell::default(),
         }
@@ -923,6 +925,7 @@ impl QuickPreview {
                 std::mem::take(&mut state.player_handlers),
             )
         };
+        self.reader.stop();
         if let Some(timer) = timer {
             timer.remove();
         }
@@ -3260,9 +3263,12 @@ impl BrowserWindow {
         } else {
             MediaKind::Audio
         };
+        let Some(reader) = self.quick_preview().map(|preview| preview.reader.clone()) else {
+            return;
+        };
         let weak = self.downgrade();
         glib::spawn_future_local(async move {
-            let details = media_details::read_in_reader(&uri, kind, size, &ReaderProcess::default()).await;
+            let details = media_details::read_in_reader(&uri, kind, size, &reader).await;
             let Some((details, window)) = details.zip(still_showing(&weak, generation)) else {
                 return;
             };

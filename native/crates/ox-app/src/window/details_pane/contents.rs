@@ -61,7 +61,7 @@ use super::super::quick_preview::{readable_path, Unread};
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
-use crate::window::preview_zoom::ZoomPaintable;
+use crate::window::preview_zoom::{is_wide, ZoomPaintable};
 
 /// How long a selection must stay before its file is read.
 const SETTLE: Duration = Duration::from_millis(90);
@@ -824,6 +824,9 @@ impl DetailsPane {
             // Pages it could not draw are tried again on the next rest.
             if let Some(pane) = ended.upgrade() {
                 pane.pages_read_ended(generation);
+                if pane.is_current(generation) {
+                    pane.note_page_shapes();
+                }
             }
         });
     }
@@ -957,7 +960,7 @@ impl DetailsPane {
 
     /// The page of a file kept online only, while it is shown, for tests.
     #[cfg(test)]
-    pub(super) fn shown_online_page(&self) -> Option<gtk::Widget> {
+    pub(in crate::window) fn shown_online_page(&self) -> Option<gtk::Widget> {
         let contents = self.contents();
         (self.contents_on_screen() && contents.stack.visible_child_name().as_deref() == Some(ONLINE))
             .then(|| contents.stack.child_by_name(ONLINE))
@@ -1180,7 +1183,6 @@ impl DetailsPane {
             .hexpand(true)
             .css_classes(["preview-page"])
             .build();
-        self.imp().zoom.note_page_shape(index, page);
         let (row, column) = page_place(index, self.imp().page_layout.get().0);
         contents.pdf_pages.attach(&picture, column, row, 1, 1);
         if contents.stack.visible_child_name().as_deref() != Some(PDF) {
@@ -1190,6 +1192,13 @@ impl DetailsPane {
             contents.stack.set_visible_child_name(PDF);
             self.zoom_pages();
         }
+    }
+
+    /// Notes whether all pages of the document shown, now read, are wide.
+    fn note_page_shapes(&self) {
+        let mut pages = self.shown_pages().filter_map(|page| page.paintable()).peekable();
+        let all_wide = pages.peek().is_some() && pages.all(|page| is_wide(&page));
+        self.imp().zoom.set_pages_wide(all_wide);
     }
 
     /// The PDF or document pages shown, from the first.

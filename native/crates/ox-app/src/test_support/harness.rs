@@ -665,6 +665,17 @@ impl Drop for ThemeGuard {
     }
 }
 
+/// Gives back the left-to-right default when a test that turns the
+/// direction ends, however it does.
+#[derive(Debug)]
+pub(crate) struct LeftToRight;
+
+impl Drop for LeftToRight {
+    fn drop(&mut self) {
+        gtk::Widget::set_default_direction(gtk::TextDirection::Ltr);
+    }
+}
+
 /// The directory named by `$OX_NATIVE_CAPTURE_DIR`, created, or `None`
 /// when captures are off.
 fn capture_directory() -> Option<PathBuf> {

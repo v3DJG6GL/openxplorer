@@ -16,7 +16,7 @@ use ox_core::cloud_files::{self, OpenWatch, PretendedMount};
 use ox_core::location::{file_uri, same_location};
 
 use super::geometry::laid_out_with_details_pane;
-use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pictures::png_sized;
 use crate::window::quick_preview::Shows;
 
@@ -77,6 +77,13 @@ fn the_preview_pane_reads_a_file_kept_online_only_only_when_asked() {
     wait_until("the online-only page", || {
         pane.online_only_message().as_deref() == Some("Available when online")
     });
+    let page = pane.shown_online_page().expect("the page");
+    assert!(
+        descendants::<gtk::Box>(&page)
+            .iter()
+            .any(|chip| chip.has_css_class("cloud-chip") && chip.is_mapped()),
+        "the cloud on the file's icon"
+    );
     test.select_named("Harbor.png");
     wait_until("the online-only page of the picture", || {
         pane.online_only_button().is_some()
