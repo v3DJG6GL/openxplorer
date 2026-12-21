@@ -69,6 +69,10 @@ const ENTRY_SIZE_LIMIT: u64 = 64 * 1024;
 /// while, an unresponsive program must not hold a slot for ever.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long, in seconds, a sandboxed program lasts when the app does not
+/// end it: longer than [`TIMEOUT`], so the app is always the first to.
+const LIFETIME: u64 = 35;
+
 /// The most data memory a thumbnailer may use: a frame of an 8K video
 /// many times over, far more than a thumbnail needs, and still a fraction
 /// of a computer's memory.
@@ -94,8 +98,8 @@ const CPU_SECONDS: u64 = 60;
 /// many more than the user runs already.
 const TASKS: u64 = 64;
 
-/// A command that starts another program within a limit of 4 tasks: more
-/// than a sandbox needs for the two, fewer than the app's own threads, so
+/// A command that starts another program within a limit of 4 tasks: as
+/// many as its sandbox then runs, fewer than the app's own threads, so
 /// that it fails where the user's other tasks count too.
 const OWN_TASKS_PROBE: [&str; 3] = ["sh", "-c", "exec prlimit --nproc=4 timeout 9 true"];
 
@@ -719,7 +723,8 @@ pub(super) enum Sandbox {
         /// Whether the tasks are limited inside the sandbox, where the
         /// kernel counts only the sandbox's own: those of a user
         /// namespace, since Linux 5.14. Outside, the user's other
-        /// programs count too.
+        /// programs count too. The program's [`LIFETIME`] is limited with
+        /// them.
         own_tasks: bool,
     },
     /// Without a sandbox: only a test's own program, which must see the
@@ -974,9 +979,15 @@ impl Limits {
     /// `bwrap` with `arguments`: its tasks are limited inside the sandbox
     /// with `own_tasks`, else outside. Inside, bubblewrap's first process
     /// there is limited too, as the program may be able to take it over
-    /// (`ptrace`) and start others from it. `sh` and `prlimit` are the
-    /// system's, from the sandbox's `PATH`: a folder of the user's own is
-    /// not shown there.
+    /// (`ptrace`) and start others from it. `sh`, `prlimit` and `timeout`
+    /// are the system's, from the sandbox's `PATH`: a folder of the user's
+    /// own is not shown there.
+    ///
+    /// `timeout` ends the sandbox after [`LIFETIME`], as it ends with the
+    /// program it was started with. One whose bubblewrap is killed while
+    /// starting, by [`stop`] or with the app, is not tied to it yet
+    /// (`--die-with-parent`), and a `LibreOffice` whose files are gone
+    /// never ends by itself.
     fn command(
         &self,
         bwrap: &Path,
@@ -990,7 +1001,10 @@ impl Limits {
         command.push("--".into());
         if own_tasks {
             let most = within_inherited(Resource::Nproc, TASKS);
-            let script = format!("prlimit --pid 1 --nproc={most} && exec prlimit --nproc={most} -- \"$@\"");
+            let script = format!(
+                "prlimit --pid 1 --nproc={most} && \
+                 exec prlimit --nproc={most} -- timeout -s KILL {LIFETIME} \"$@\""
+            );
             command.extend(["sh", "-c", script.as_str(), "sh"].map(OsString::from));
         }
         command.extend(program);
@@ -1644,7 +1658,7 @@ fn run_within(
 /// program may have exited between the last look and this kill — so the
 /// outcome is not reported. In the sandbox, killing bubblewrap ends every
 /// program inside it too (`--die-with-parent` and its own process
-/// namespace).
+/// namespace), except while it is starting ([`Limits::command`]).
 fn stop(child: &mut std::process::Child) {
     let group = i32::try_from(child.id())
         .ok()
@@ -2611,6 +2625,60 @@ mod tests {
                 .expect("a word")
         };
         assert!(at(&|word| word.starts_with("--nproc=")) < at(&|word| word.ends_with("/bwrap")));
+    }
+
+    /// A sandbox that outlives its bubblewrap ends by itself. Without
+    /// `--die-with-parent` it always does, as when bubblewrap is killed
+    /// before its sandbox has asked to die with it.
+    ///
+    /// parity: VIEW-057, VIEW-070
+    #[test]
+    fn a_sandbox_left_running_ends_by_itself() {
+        let Some(sandbox @ Sandbox::Bubblewrap { own_tasks: true, .. }) = Sandbox::find() else {
+            eprintln!("skipped: no sandbox here limits its own tasks and time");
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let item = folder.path().join("item");
+        fs::write(&item, b"").expect("the item");
+        let mut command = sandbox.command(
+            &Thumbnailer::for_test(&["sleep", "60"], &[]),
+            &item,
+            folder.path(),
+            0,
+        );
+        command.retain(|word| word != "--die-with-parent");
+        for word in &mut command {
+            if let Some(script) = word.to_str().filter(|word| word.contains("timeout")) {
+                *word = script.replace(&LIFETIME.to_string(), "2").into();
+            }
+        }
+        // The sandbox's first process keeps bubblewrap's command line.
+        let runs = || {
+            fs::read_dir("/proc")
+                .expect("the processes")
+                .filter_map(|entry| fs::read(entry.ok()?.path().join("cmdline")).ok())
+                .any(|words| {
+                    words
+                        .split(|byte| *byte == 0)
+                        .any(|word| word == item.as_os_str().as_bytes())
+                })
+        };
+
+        let status = run_within(
+            &command,
+            sandbox.needs_runtime_dir(),
+            &gio::Cancellable::new(),
+            Duration::from_millis(500),
+        );
+
+        assert_eq!(status, None, "stopped by the app");
+        assert!(runs(), "the sandbox is left running");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while runs() {
+            assert!(Instant::now() < deadline, "the sandbox never ends");
+            thread::sleep(POLL);
+        }
     }
 
     /// A thumbnailer installed outside the system's folders sees the

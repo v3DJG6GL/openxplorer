@@ -1210,7 +1210,7 @@ mod tests {
             [
                 "sh",
                 "-c",
-                "prlimit --pid 1 --nproc=64 && exec prlimit --nproc=64 -- \"$@\"",
+                "prlimit --pid 1 --nproc=64 && exec prlimit --nproc=64 -- timeout -s KILL 35 \"$@\"",
                 "sh",
                 "/usr/lib/libreoffice/program/soffice",
                 "--headless",
