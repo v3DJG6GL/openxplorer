@@ -468,6 +468,12 @@ fn office_documents_have_the_same_page_controls() {
         assert!(!two_pages.is_sensitive(), "{extension}");
         if lines > 0 {
             shown("Long");
+            let pane = test.window.quick_preview_pane().expect("the pages");
+            wait_until("every page", || {
+                pane.preview_page_top(1).is_some_and(|top| top > 0.0)
+            });
+            let from_top = pane.preview_scrolling().expect("the pages").value();
+            assert!(from_top < 0.5, "{extension}: {from_top} px down as it opens");
             assert!(field_shows(&test), "{extension}");
             assert!(says(&test).starts_with("1 of "), "{extension}: {}", says(&test));
             two_pages.set_active(true);

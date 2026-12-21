@@ -1127,6 +1127,8 @@ impl DetailsPane {
             contents.pdf_scroller.vadjustment().set_value(0.0);
             contents.stack.set_visible_child_name(PDF);
             self.zoom_pages();
+            // The place the zoom kept is one in the document before.
+            self.imp().zoom_pages_anchor.take();
         }
     }
 
