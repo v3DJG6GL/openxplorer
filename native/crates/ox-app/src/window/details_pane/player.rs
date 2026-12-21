@@ -11,9 +11,11 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use super::media::{length_text, AUDIO_ART_SIZE, PREVIEW_HEIGHT, PREVIEW_WIDTH};
+use super::content::MediaPreview;
+use super::media::{length_text, AUDIO_ART_SIZE};
 use super::DetailsPane;
 use crate::icons::{Art, ArtImage};
+use crate::window::audio_card::AudioCard;
 use crate::window::preview_controls::PaneMediaBar;
 
 /// How long the selection stays on a recording before its player starts:
@@ -47,34 +49,34 @@ fn desktop_player(
     }
 }
 
-/// A player with the app's compact bar (#43): the video's picture on
-/// black, or the art, over [`PaneMediaBar`].
+/// A player with the app's compact bar (#43): the video's picture `height`
+/// tall, or the `song`, over [`PaneMediaBar`].
 fn player_with_bar(
     stream: &crate::media_player::PlayerStream,
-    is_video: bool,
-    art: Art,
+    song: Option<&AudioCard>,
     height: i32,
 ) -> (gtk::Widget, Rc<PaneMediaBar>) {
     let bar = PaneMediaBar::new(stream);
     let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(if is_video { 0 } else { 6 })
         .hexpand(true)
         .build();
-    if is_video {
+    if let Some(song) = song {
+        song.widget().set_vexpand(true);
+        column.append(song.widget());
+    } else {
         let picture = gtk::Picture::builder()
             .paintable(stream)
             .content_fit(gtk::ContentFit::Contain)
             .can_shrink(true)
             .height_request(height)
+            .vexpand(true)
             .css_classes([PANE_VIDEO])
             .build();
         picture.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
             "Preview",
         ))]);
         column.append(&picture);
-    } else {
-        column.append(&ArtImage::new(art, AUDIO_ART_SIZE));
     }
     column.append(bar.widget());
     (column.upcast(), bar)
@@ -85,7 +87,7 @@ impl DetailsPane {
     /// app's file operations know as `source` (a share's own URI when
     /// `path` is its local path), once the selection has stayed on it for
     /// [`PLAYER_DELAY`]; the item keeps its art until then.
-    pub(super) fn show_player(&self, path: &std::path::Path, source: String, is_video: bool, art: Art) {
+    pub(super) fn show_player(&self, path: &std::path::Path, source: String) {
         let generation = self.imp().media_generation.get();
         let path = PathBuf::from(path);
         let pane = self.downgrade();
@@ -95,7 +97,7 @@ impl DetailsPane {
                 return;
             };
             if pane.imp().media_generation.get() == generation {
-                pane.start_player(&path, &source, is_video, art);
+                pane.start_player(&path, &source);
             }
         });
     }
@@ -105,8 +107,19 @@ impl DetailsPane {
     /// Properties once the stream knows it. A player that fails or dies
     /// leaves the item's art, as does one the app stops before changing
     /// its file.
-    fn start_player(&self, path: &std::path::Path, source: &str, is_video: bool, art: Art) {
+    fn start_player(&self, path: &std::path::Path, source: &str) {
         let imp = self.imp();
+        let shown = imp.shown_media.borrow().clone();
+        let Some(MediaPreview::Recording {
+            is_video,
+            art,
+            name,
+            cover,
+            ..
+        }) = shown
+        else {
+            return;
+        };
         let scale = u32::try_from(self.scale_factor().max(1)).unwrap_or(1);
         let kind = if is_video {
             crate::media_player::Kind::Video
@@ -114,21 +127,26 @@ impl DetailsPane {
             crate::media_player::Kind::Audio
         };
         let size = |pixels: i32| u32::try_from(pixels).unwrap_or(1) * scale;
-        let height = self.video_height();
         let stream = crate::media_player::PlayerStream::new(
             path,
             source,
             kind,
-            size(PREVIEW_WIDTH),
-            size(height.max(PREVIEW_HEIGHT)),
+            size(self.picture_width()),
+            size(self.video_room()),
         );
+        imp.player.replace(Some(stream.clone()));
         let (player, bar) = if self.has_pane_controls() {
-            let (player, bar) = player_with_bar(&stream, is_video, art, height);
+            let song = (!is_video).then(|| AudioCard::compact(art, &name));
+            if let Some(song) = &song {
+                song.show_cover(cover);
+            }
+            let (player, bar) = player_with_bar(&stream, song.as_ref(), self.video_height());
+            imp.song.replace(song);
+            self.show_song_texts();
             (player, Some(bar))
         } else {
-            (desktop_player(&stream, is_video, art, height), None)
+            (desktop_player(&stream, is_video, art, self.video_height()), None)
         };
-        imp.player.replace(Some(stream.clone()));
         imp.media_bar.replace(bar);
         self.set_preview_widget(Some(&player));
         // Dolphin's "auto-play": off unless the user turned it on, and
@@ -150,6 +168,14 @@ impl DetailsPane {
                 pane.imp().auto_play_withheld.set(false);
             }
         });
+        // The video's own shape is known with its first frame.
+        if is_video {
+            stream.connect_invalidate_size(glib::clone!(
+                #[weak(rename_to = pane)]
+                self,
+                move |_| pane.fit_preview_later()
+            ));
+        }
         let generation = imp.media_generation.get();
         let pane = self.downgrade();
         stream.connect_prepared_notify(move |stream| {
@@ -186,6 +212,28 @@ impl DetailsPane {
             }
             None
         });
+    }
+
+    /// Shows the song's own title, artists and album over its bar, once the
+    /// reader of the rows ([`super::metadata`]) has found them.
+    pub(super) fn show_song_texts(&self) {
+        let imp = self.imp();
+        if let Some(song) = &*imp.song.borrow() {
+            let rows = imp.metadata.rows();
+            let text = |key: &str| {
+                rows.iter()
+                    .find(|(name, ..)| *name == key)
+                    .map(|(.., value)| value.as_str())
+            };
+            song.set_texts(text("Title"), text("Contributing artists"), text("Album"));
+        }
+    }
+
+    /// The song's texts over its bar and whether its cover shows, for
+    /// tests.
+    #[cfg(test)]
+    pub(in crate::window) fn song_shown(&self) -> Option<(Vec<String>, bool)> {
+        self.imp().song.borrow().as_ref().map(AudioCard::shown)
     }
 
     /// Keeps the pane's auto-play from starting a player while `held`: the
@@ -239,6 +287,7 @@ impl DetailsPane {
     /// Stops the player shown, if any: paused, its pipeline set to NULL,
     /// then let go.
     pub(super) fn stop_player(&self) {
+        self.imp().song.take();
         self.imp().auto_play_withheld.set(false);
         if let Some(player) = self.imp().player.take() {
             player.end();

@@ -41,6 +41,7 @@ pub(super) fn summary(listing: &ArchiveListing) -> String {
 /// The list of `listing`'s members: each one's icon, name and size.
 pub(super) fn archive_view(listing: &ArchiveListing) -> gtk::Widget {
     let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    column.add_css_class("quick-preview-scrolled");
     let heading = gtk::Label::builder()
         .label(summary(listing))
         .xalign(0.0)

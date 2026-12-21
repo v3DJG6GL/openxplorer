@@ -111,6 +111,7 @@ impl DetailsPane {
                     .rows
                     .replace(crate::properties::pane_media_rows(request.kind, &media));
                 pane.redraw_properties();
+                pane.show_song_texts();
             });
         });
     }

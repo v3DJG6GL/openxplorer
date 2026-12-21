@@ -255,7 +255,7 @@ fn the_subtitle_gives_a_pictures_size_and_codes_language() {
         test.window.quick_preview_shows() == Some(Shows::Code)
     });
     assert!(
-        test.window.quick_preview_subtitle().ends_with("Rust"),
+        test.window.quick_preview_subtitle().ends_with("Rust · UTF-8"),
         "{}",
         test.window.quick_preview_subtitle()
     );

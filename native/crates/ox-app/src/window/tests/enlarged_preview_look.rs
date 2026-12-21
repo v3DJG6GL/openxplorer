@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! What Quick preview shows around and over its preview, as on its approved
+//! mockup (#39 to #43): a song's cover and texts, the header's second line,
+//! the Details strip beside the preview or over it, and in Fill window the
+//! preview to the window's edges, its end clear of the bars, and a video's
+//! progress line. Every file is one the test writes.
+
+use std::time::Duration;
+
+use gtk::gdk;
+use gtk::prelude::*;
+
+use super::details_preview::write_thumbnail;
+use super::enlarged_preview::press;
+use super::geometry::laid_out_with_details_pane;
+use super::preview_zoom::write_picture;
+use crate::icons::ArtImage;
+use crate::media_details::tests::{gstreamer_lock, write_song, write_video};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::window::quick_preview::Shows;
+
+/// Resizes the window to about `width` and `height`, its shadow in them.
+pub(super) fn resize(test: &TestWindow, width: i32, height: i32) {
+    test.window.set_default_size(width, height);
+    wait_until("resized", || {
+        (test.window.width() - width).abs() <= 16 && (test.window.height() - height).abs() <= 16
+    });
+}
+
+/// Where `widget` lies on Quick preview's layer: left, top, right and
+/// bottom.
+fn edges(test: &TestWindow, widget: &impl IsA<gtk::Widget>) -> [f32; 4] {
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let place = widget.as_ref().compute_bounds(&layer).expect("laid out");
+    [
+        place.x(),
+        place.y(),
+        place.x() + place.width(),
+        place.y() + place.height(),
+    ]
+}
+
+/// A song shows its title, artist and album, in the card and in the pane,
+/// with its cover from the thumbnails kept, or without one.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_song_shows_its_cover_and_texts() {
+    let fixture = Fixture::empty();
+    {
+        let _gstreamer = gstreamer_lock();
+        for name in ["A song.ogg", "B song.ogg"] {
+            write_song(&fixture.path(name));
+        }
+    }
+    let covered = fixture.path("A song.ogg");
+    write_thumbnail(&gtk::gio::File::for_path(&covered).uri(), &covered);
+    // The card asks for a larger one than the pane.
+    let kept = gtk::glib::user_cache_dir().join("thumbnails");
+    std::fs::create_dir_all(kept.join("large")).expect("the thumbnail cache");
+    for thumbnail in std::fs::read_dir(kept.join("normal")).expect("the thumbnails") {
+        let thumbnail = thumbnail.expect("a thumbnail");
+        std::fs::copy(thumbnail.path(), kept.join("large").join(thumbnail.file_name())).expect("a copy");
+    }
+    let test = laid_out_with_details_pane(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let pane = test.window.details_pane().clone();
+    for (name, cover) in [("A song.ogg", true), ("B song.ogg", false)] {
+        test.select_named(name);
+        let shown = |song: Option<(Vec<String>, bool)>| {
+            song.is_some_and(|(texts, has_cover)| {
+                texts == ["Lighthouse Waltz", "The Example Quartet", "Coastal Sketches"] && has_cover == cover
+            })
+        };
+        wait_until("the pane's song", || shown(pane.song_shown()));
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        wait_until("the card's song", || shown(test.window.quick_preview_song()));
+        assert!(press(&test, gdk::Key::Escape));
+    }
+}
+
+/// The header's second line has the type, the size and what is known of
+/// the kind: a video's length and frame size, a text's encoding.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_header_says_what_is_known_of_the_file() {
+    let fixture = Fixture::empty();
+    {
+        let _gstreamer = gstreamer_lock();
+        write_video(&fixture.path("Harbor.ogv"));
+    }
+    std::fs::write(fixture.path("Notes.txt"), "Synthetic test data\n").expect("a text");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("Notes.txt")));
+    wait_until("the text's encoding", || {
+        test.window.quick_preview_subtitle().ends_with(" · UTF-8")
+    });
+    assert!(press(&test, gdk::Key::Escape));
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.ogv")));
+    wait_until("the video's length and size", || {
+        test.window
+            .quick_preview_subtitle()
+            .ends_with(" · 0:02 · 320 × 240")
+    });
+}
+
+/// The Details strip is beside the preview from 760 px on, and over its
+/// right side in a narrower card and in Fill window.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_details_strip_lies_over_a_narrow_preview() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    resize(&test, 1100, 700);
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    assert!(press(&test, gdk::Key::i));
+    let (_, strip) = test.window.quick_preview_strip().expect("the strip");
+    let room = test.window.quick_preview_room().expect("the room");
+    let beside = || strip.width() > 0 && edges(&test, &room)[2] <= edges(&test, &strip)[0] + 1.0;
+    let over = || room.width() > 0 && edges(&test, &room)[2] >= edges(&test, &strip)[2];
+    wait_until("beside the preview", beside);
+    resize(&test, 700, 700);
+    wait_until("over the preview", over);
+    resize(&test, 1100, 700);
+    wait_until("beside it again", beside);
+    assert!(press(&test, gdk::Key::f));
+    wait_until("over it in Fill window", over);
+}
+
+/// In Fill window a text, code and a table run to the window's bottom
+/// edge, under the bars, and scrolled to their end the last line is just
+/// clear of them.
+///
+/// parity: PROP-012
+#[gtk::test]
+#[expect(clippy::cast_precision_loss, reason = "places on the screen")]
+fn fill_windows_texts_and_tables_end_clear_of_the_bars() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let fixture = Fixture::empty();
+    for (name, line) in [
+        ("A notes.txt", "Synthetic test data\n"),
+        ("B code.rs", "fn main() {}\n"),
+        ("C table.csv", "one,two\n"),
+    ] {
+        std::fs::write(fixture.path(name), line.repeat(200)).expect("a file");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    for (name, shows) in [
+        ("A notes.txt", Shows::Pane),
+        ("B code.rs", Shows::Code),
+        ("C table.csv", Shows::Table),
+    ] {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        let (.., fill) = test.window.quick_preview_header().expect("the header");
+        fill.set_active(true);
+        wait_until("the preview", || test.window.quick_preview_shows() == Some(shows));
+        wait_for_frames(&test.window, 4);
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        let body = test.window.quick_preview_body().expect("the body");
+        let scrolls = || {
+            descendants::<gtk::ScrolledWindow>(&body)
+                .into_iter()
+                .find(|scroller| {
+                    let down = scroller.vadjustment();
+                    scroller.is_mapped() && down.upper() > down.page_size() + 1.0
+                })
+        };
+        wait_until("it scrolls", || scrolls().is_some());
+        let scroller = scrolls().expect("it scrolls");
+        let bottom = edges(&test, &scroller)[3];
+        assert!(
+            (bottom - layer.height() as f32).abs() < 1.0,
+            "{name} ends at the window's edge: {bottom}"
+        );
+        let down = scroller.vadjustment();
+        down.set_value(down.upper());
+        wait_for_frames(&test.window, 3);
+        let top = test.window.quick_controls_place().expect("the bar").1 as f32;
+        let end = end_of_content(&test, &scroller);
+        assert!(
+            (top - 60.0..=top).contains(&end),
+            "{name} ends at {end}, just over the bar at {top}"
+        );
+        assert!(press(&test, gdk::Key::Escape));
+    }
+}
+
+/// Where the last line of what `scroller` shows ends on the layer.
+#[expect(clippy::cast_precision_loss, reason = "places on the screen")]
+fn end_of_content(test: &TestWindow, scroller: &gtk::ScrolledWindow) -> f32 {
+    if let Some(text) = descendants::<gtk::TextView>(scroller).first() {
+        let last = text.buffer().iter_at_line(199).expect("its last line");
+        let line = text.iter_location(&last);
+        let below = line.y() + line.height();
+        let (_, y) = text.buffer_to_window_coords(gtk::TextWindowType::Widget, 0, below);
+        return edges(test, text)[1] + y as f32;
+    }
+    descendants::<gtk::Label>(scroller)
+        .into_iter()
+        .filter(WidgetExt::is_mapped)
+        .map(|label| edges(test, &label)[3])
+        .fold(0.0, f32::max)
+}
+
+/// In Fill window the title bar shows the file's type icon before its
+/// name, and another file's after a step; a playing video whose bars hid
+/// shows how far it is on a thin line along the bottom, which goes as the
+/// bars come back.
+///
+/// parity: PROP-012
+#[gtk::test]
+#[expect(clippy::cast_precision_loss, reason = "a size on the screen")]
+fn fill_window_shows_the_type_icon_and_a_videos_progress_line() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let fixture = Fixture::empty();
+    super::preview_player::write_clip(&fixture.path("A harbor.ogv"), 30);
+    std::fs::write(fixture.path("B notes.txt"), "Synthetic test data\n").expect("a text");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("A harbor.ogv")));
+    assert!(press(&test, gdk::Key::f));
+    let player = || {
+        test.window
+            .quick_preview_player_of_test()
+            .map(|(player, _)| player)
+    };
+    wait_until("it plays", || {
+        player().is_some_and(|player| player.is_playing() && player.duration() > 0)
+    });
+    wait_for_frames(&test.window, 3);
+    let (header, ..) = test.window.quick_preview_chrome().expect("the title bar");
+    // The first picture and the name of the title bar.
+    let icon = || {
+        descendants::<ArtImage>(&header)
+            .into_iter()
+            .find(WidgetExt::is_mapped)
+            .expect("the type icon")
+    };
+    let name = descendants::<gtk::Label>(&header)
+        .into_iter()
+        .find(|label| label.is_mapped() && label.text() == "A harbor.ogv")
+        .expect("the name");
+    assert!(
+        edges(&test, &icon())[2] <= edges(&test, &name)[0],
+        "before the name"
+    );
+    let face = || icon().art();
+    let video = face();
+
+    let line = test.window.quick_progress_line().expect("the line");
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let middle = (f64::from(layer.width()) / 2.0, f64::from(layer.height()) / 2.0);
+    player().expect("the player").seek(15_000_000);
+    test.window.quick_pointer_moved(middle.0, middle.1);
+    wait_for(Duration::from_millis(600));
+    wait_until("the bars hidden", || test.window.rest_quick_controls_now().1);
+    wait_until("half the window's width", || {
+        let share = f64::from(line.width()) / f64::from(layer.width());
+        line.is_mapped() && line.height() == 2 && (0.45..0.8).contains(&share)
+    });
+    let bottom = edges(&test, &line)[3];
+    assert!((bottom - layer.height() as f32).abs() < 1.0, "along the bottom");
+    test.window
+        .quick_pointer_moved(middle.0, f64::from(layer.height()) - 10.0);
+    wait_until("gone with the bars back", || !line.is_mapped());
+
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("another file's icon", || face() != video);
+}

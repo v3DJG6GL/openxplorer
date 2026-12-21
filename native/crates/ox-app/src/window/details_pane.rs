@@ -49,10 +49,13 @@ use crate::icons::{self, Art, ArtImage, Icon};
 
 use super::window_action::WindowAction;
 
+pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
 pub(super) use content::{describe_tiles, pane_content, PaneFacts};
 use content::{MediaPreview, PaneContent, Preview};
+pub(super) use contents::{lay_out_text, PageRoom};
 #[cfg(test)]
 pub(super) use enlarge::EXPAND_LABEL;
+pub(super) use enlarge::{FRAME_SIZE, PAGES};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
 pub(super) use preview_page::{PreviewPage, PreviewRules};
@@ -213,6 +216,8 @@ mod imp {
         /// Quick preview's pages two side by side, and fitted to their
         /// height (`contents.rs`, #43): the panes' are neither.
         pub(super) page_layout: Cell<(bool, bool)>,
+        /// The room around a text and the pages (`contents.rs`).
+        pub(super) page_room: Cell<super::contents::PageRoom>,
         /// The zoomed pages drawn sharp and the batch asked for, so
         /// zoomed pages scrolled to are drawn too (`zooming.rs`).
         pub(super) pages_drawn: RefCell<super::zooming::ZoomedPages>,
@@ -394,6 +399,8 @@ mod imp {
         pub(super) pane_controls: Cell<bool>,
         /// The compact bar of the recording shown, while it has one.
         pub(super) media_bar: RefCell<Option<std::rc::Rc<crate::window::preview_controls::PaneMediaBar>>>,
+        /// The song over that bar, whose texts the rows' reader finds.
+        pub(super) song: RefCell<Option<crate::window::audio_card::AudioCard>>,
         /// The pane's width at its last layout, which the pills follow.
         pub(super) laid_out_width: Cell<i32>,
         /// Where the press of a click on the preview was.
@@ -892,6 +899,13 @@ impl DetailsPane {
         while let Some(child) = grid.first_child() {
             grid.remove(&child);
         }
+        if imp.rows_only.get() {
+            for (key, name, value) in self.strip_rows() {
+                self.add_stacked_property(key, &name, &value);
+            }
+            self.show_heading();
+            return;
+        }
         let mut shown: Vec<&str> = Vec::new();
         for property in imp.base_rows.borrow().iter().chain(&self.shown_drive_rows()) {
             self.add_property(property.key, &property.name, &property.value);
@@ -934,12 +948,31 @@ impl DetailsPane {
         }
         let name_label = property_name(name);
         let value_label = property_value(value);
-        value_label.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
-            "{name}: {value}",
-            &[("name", name), ("value", value)],
-        ))]);
+        name_the_value(&value_label, name, value);
         grid.attach(&name_label, NAME_COLUMN, row, 1, 1);
         grid.attach(&value_label, VALUE_COLUMN, row, 1, 1);
+    }
+
+    /// Adds the row `name` with `value` under it, all of it, below the
+    /// others: the enlarged preview's strip.
+    fn add_stacked_property(&self, key: &str, name: &str, value: &str) {
+        if !self.options().shows(key) {
+            return;
+        }
+        let grid = &*self.imp().properties;
+        let mut row = 0;
+        while grid.child_at(NAME_COLUMN, row).is_some() {
+            row += 1;
+        }
+        let value_label = property_value(value);
+        value_label.set_xalign(0.0);
+        value_label.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        value_label.set_single_line_mode(false);
+        value_label.set_wrap(true);
+        value_label.set_tooltip_text(None);
+        name_the_value(&value_label, name, value);
+        grid.attach(&property_name(name), NAME_COLUMN, row, 1, 1);
+        grid.attach(&value_label, NAME_COLUMN, row + 1, 1, 1);
     }
 
     /// The name shown under the preview, for tests.
@@ -979,9 +1012,17 @@ impl DetailsPane {
     #[cfg(test)]
     pub(super) fn shown_properties(&self) -> Vec<ShownProperty> {
         let mut shown = Vec::new();
+        let stacked = self.imp().rows_only.get();
         for row in 0.. {
-            let name = self.property_text(NAME_COLUMN, row);
-            let value = self.property_text(VALUE_COLUMN, row);
+            let (name, value) = if stacked {
+                let text = |row| self.property_text(NAME_COLUMN, row);
+                (text(2 * row), text(2 * row + 1))
+            } else {
+                (
+                    self.property_text(NAME_COLUMN, row),
+                    self.property_text(VALUE_COLUMN, row),
+                )
+            };
             let (Some(name), Some(value)) = (name, value) else {
                 break;
             };
@@ -1042,6 +1083,14 @@ fn property_label(text: &str, css_class: &str) -> gtk::Label {
         .max_width_chars(10)
         .css_classes([css_class])
         .build()
+}
+
+/// Names `label`, which shows `value`, "`name`: `value`" to screen readers.
+fn name_the_value(label: &gtk::Label, name: &str, value: &str) {
+    label.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
+        "{name}: {value}",
+        &[("name", name), ("value", value)],
+    ))]);
 }
 
 /// A property's name in the left column, on one line: the column is as

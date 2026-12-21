@@ -103,7 +103,7 @@ pub(super) fn table_view(table: Table) -> gtk::Widget {
         .show_column_separators(true)
         .show_row_separators(true)
         .reorderable(false)
-        .css_classes(["quick-preview-table"])
+        .css_classes(["quick-preview-table", "quick-preview-scrolled"])
         .build();
     for index in 0..table.columns {
         let factory = gtk::SignalListItemFactory::new();

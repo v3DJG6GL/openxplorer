@@ -142,6 +142,9 @@ pub(super) fn line_ending(text: &str) -> &'static str {
     }
 }
 
+/// How the text and code shown are encoded: nothing else is read as text.
+pub(super) const ENCODING: &str = "UTF-8";
+
 /// The bar's caption of a text or code, as Notepad's status bar says it:
 /// "UTF-8 · LF · 23 lines" (V1).
 pub(super) fn caption(text: &str) -> String {
@@ -150,7 +153,7 @@ pub(super) fn caption(text: &str) -> String {
         &ox_core::i18n::ngettext("{count} line", "{count} lines", lines),
         &[("count", &lines.to_string())],
     );
-    format!("UTF-8 · {} · {count}", line_ending(text))
+    format!("{ENCODING} · {} · {count}", line_ending(text))
 }
 
 /// `text` coloured as `key`'s grammar, until `cancelled` says to stop.

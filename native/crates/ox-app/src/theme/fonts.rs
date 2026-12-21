@@ -93,6 +93,11 @@ const FONT_SIZES: &[FontSize] = &[
     // (#43).
     font("ox-quick-preview", 14.0),
     font("ox-quick-preview .quick-preview-subtitle", 12.0),
+    font("ox-quick-preview .detail-section", 14.0),
+    font("ox-quick-preview .audio-title", 20.0),
+    font(".details .audio-title", 14.0),
+    font(".details .audio-text", 12.0),
+    font("ox-quick-preview .detail-value", 13.0),
     font(".preview-controls .preview-time", 12.0),
     font(".online-only-message", 16.0),
     font(".statusbar", 11.0),

@@ -323,7 +323,7 @@ impl DetailsPane {
     /// (or two side by side) is as tall as the room, centred (#43).
     pub(super) fn size_zoomed_pages(&self, level: f64) {
         let contents = self.contents();
-        let margin = super::contents::MARGIN;
+        let margin = self.imp().page_room.get().side;
         let room = (contents.pdf_scroller.width() - 2 * margin).max(1);
         let fitted = self.fitted_pages_width(room);
         let width = if level <= 1.0 {
@@ -358,8 +358,8 @@ impl DetailsPane {
             return room;
         }
         let contents = self.contents();
-        let margin = super::contents::MARGIN;
-        let height = f64::from((contents.pdf_scroller.height() - 2 * margin).max(1));
+        let around = self.imp().page_room.get();
+        let height = f64::from((contents.pdf_scroller.height() - around.top - around.bottom).max(1));
         let aspect = self
             .shown_pages()
             .next()
@@ -371,7 +371,7 @@ impl DetailsPane {
         };
         let columns = if two_pages { 2.0 } else { 1.0 };
         #[expect(clippy::cast_possible_truncation, reason = "a width on the screen")]
-        let width = (height * aspect * columns + (columns - 1.0) * f64::from(margin)).round() as i32;
+        let width = (height * aspect * columns + (columns - 1.0) * f64::from(around.gap)).round() as i32;
         width.clamp(1, room)
     }
 

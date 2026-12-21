@@ -82,12 +82,15 @@ pub(in crate::window) enum MediaPreview {
     /// item stands for (a Recent files row's target), on this computer
     /// or an SMB share; its path is found, and with `local_only`
     /// (network previews off) checked to be on no network file system,
-    /// off the main thread before the player opens it.
+    /// off the main thread before the player opens it. A song named
+    /// `name` shows the `cover` the views' previews allow it.
     Recording {
         uri: String,
         local_only: bool,
         is_video: bool,
         art: Art,
+        name: String,
+        cover: Option<crate::thumbnails::PreviewRequest>,
     },
     /// Another local document, shown by its cached thumbnail if it has
     /// one, else by the thumbnail made by `thumbnail`'s request where the
@@ -187,6 +190,23 @@ impl MediaPreview {
                 uri,
                 chosen,
             },
+            Self::Recording {
+                uri,
+                local_only,
+                is_video,
+                art,
+                name,
+                ..
+            } => Self::Recording {
+                cover: previews
+                    .request(item.entry(), super::media::PREVIEW_WIDTH)
+                    .filter(|_| !is_video),
+                uri,
+                local_only,
+                is_video,
+                art,
+                name,
+            },
             other => other,
         }
     }
@@ -215,6 +235,8 @@ impl MediaPreview {
             local_only: !rules.remote_previews,
             is_video: content_type.starts_with("video/"),
             art: item.art(),
+            name: entry.name.clone(),
+            cover: None,
         })
     }
 }

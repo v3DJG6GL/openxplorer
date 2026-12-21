@@ -405,6 +405,17 @@ impl PlayerStream {
         self.scale_to(first.0, first.1);
     }
 
+    /// Has the player scale its frames to fit `width` by `height` device
+    /// pixels wherever its own pane shows it: from now on, or, while it is
+    /// shown enlarged, once it is back ([`Self::scale_back`]).
+    pub(crate) fn set_own_size(&self, width: u32, height: u32) {
+        let (first, now) = self.imp().sizes.get();
+        self.imp().sizes.set(((width, height), now));
+        if now == first {
+            self.scale_to(width, height);
+        }
+    }
+
     /// Whether the stream was stopped ([`Self::stop`]): it plays no more.
     pub(crate) fn is_stopped(&self) -> bool {
         self.imp().stopped.get()

@@ -37,7 +37,6 @@ use ox_core::entry::{thumbnail_path, ThumbnailFlavor, THUMBNAIL_ATTRIBUTES};
 use super::content::MediaPreview;
 use super::DetailsPane;
 use crate::folder_view::cells::CUSTOM_ICON;
-use crate::icons::Art;
 use crate::picture_guard::{self, Limits, Refusal};
 use crate::window::preview_zoom::ZoomPaintable;
 
@@ -60,7 +59,7 @@ struct PictureRequest {
 
 /// Images larger than this are not decoded for the pane.
 const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
-/// The art above the controls of an audio file.
+/// The art above the desktop's controls of an audio file.
 pub(super) const AUDIO_ART_SIZE: i32 = 64;
 /// The largest picture or player the preview area holds: the width of
 /// the widest pane inside its padding, and a height that leaves room for
@@ -160,12 +159,9 @@ impl DetailsPane {
             MediaPreview::Folder { uri, chosen } => {
                 self.load_folder_picture(generation, uri.clone(), chosen.clone(), cancellation.clone());
             }
-            MediaPreview::Recording {
-                uri,
-                local_only,
-                is_video,
-                art,
-            } => self.load_player(generation, uri.clone(), *local_only, *is_video, *art),
+            MediaPreview::Recording { uri, local_only, .. } => {
+                self.load_player(generation, uri.clone(), *local_only);
+            }
         }
     }
 
@@ -299,6 +295,12 @@ impl DetailsPane {
         // art keeps the area's own height.
         let is_picture = widget.is::<gtk::Picture>();
         crate::window::widget_tree::toggle_class(&*imp.preview_area, "has-picture", is_picture);
+        // A recording over its bar fills the box, as tall as it needs.
+        let has_bar = imp.media_bar.borrow().is_some();
+        crate::window::widget_tree::toggle_class(&*imp.preview_area, "has-player", has_bar);
+        if has_bar {
+            widget.set_valign(gtk::Align::Fill);
+        }
     }
 
     /// Reads the picture of the folder at `uri` ([`folder_picture`]) and
@@ -660,7 +662,7 @@ impl DetailsPane {
     /// and with `local_only` none on a network file system), and shows its
     /// player if the selection is still `generation`'s; the item keeps its
     /// art without one.
-    fn load_player(&self, generation: u64, uri: String, local_only: bool, is_video: bool, art: Art) {
+    fn load_player(&self, generation: u64, uri: String, local_only: bool) {
         let pane = self.downgrade();
         glib::spawn_future_local(async move {
             let source = uri.clone();
@@ -674,7 +676,7 @@ impl DetailsPane {
                 return;
             };
             if let Some(path) = path.filter(|_| pane.imp().media_generation.get() == generation) {
-                pane.show_player(&path, source, is_video, art);
+                pane.show_player(&path, source);
             }
         });
     }
@@ -683,7 +685,7 @@ impl DetailsPane {
 impl DetailsPane {
     /// Adds the row `name` that the media shown says, unless the reader
     /// gave it already, and keeps it for when the rows are drawn again.
-    pub(super) fn add_media_property(&self, name: &'static str, value: String) {
+    pub(in crate::window) fn add_media_property(&self, name: &'static str, value: String) {
         {
             let mut rows = self.imp().media_rows.borrow_mut();
             // A picture read again at another size names its size again.
@@ -758,7 +760,7 @@ fn preview_height(width: i32, height: i32) -> i32 {
 
 /// The height of a picture `width` by `height` pixels shown `shown`
 /// pixels wide, at most `room`.
-fn preview_height_at(shown: i32, width: i32, height: i32, room: i32) -> i32 {
+pub(super) fn preview_height_at(shown: i32, width: i32, height: i32, room: i32) -> i32 {
     if width <= 0 || height <= 0 {
         return room;
     }

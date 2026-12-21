@@ -25,8 +25,10 @@
 //!   ([`super::layer::Glide`]), at once with reduced motion.
 //! * While a video plays, the pointer hides after 3 s at rest.
 //!
-//! Pages, text and code keep room under the controls and the pinned
-//! title bar, so their ends can be read.
+//! Everything shown has the whole window, under the bars. Pages, text and
+//! code keep room inside what scrolls for the controls and the pinned
+//! title bar, so their ends can be read. While a video's controls are
+//! away, a 2 px line along the bottom shows how much of it has played.
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -36,8 +38,9 @@ use gtk::prelude::*;
 use ox_core::i18n::gettext;
 
 use super::layer::{self, Glide};
-use super::{BrowserWindow, QuickPreview, Shows, CONTROLS_HEIGHT, HEADER_HEIGHT};
+use super::{BrowserWindow, QuickPreview, Shows, CONTROLS_HEIGHT, MARGIN, PAGE_GAP, PAGE_MARGIN};
 use crate::icons::{self, Icon};
+use crate::window::details_pane::{lay_out_text, PageRoom};
 use crate::window::widget_tree::show_bar;
 
 /// How long a bar stays after the pointer leaves its band, and the
@@ -75,8 +78,12 @@ const PIN_OUT: i32 = 4;
 /// How long the controls glide to a new width or place.
 const GLIDE: Duration = Duration::from_millis(220);
 
-/// The room pages and text keep under the controls, over their height.
-const BELOW_TEXT: i32 = 24;
+/// The floating title bar's height.
+const TITLE_HEIGHT: i32 = 50;
+
+/// The progress line's height, and the least of the Details strip's.
+const PROGRESS_HEIGHT: i32 = 2;
+const LEAST_DETAILS: i32 = 200;
 
 /// A band the pointer rests in before its bar shows: the title bar's and
 /// the filmstrip's.
@@ -315,6 +322,7 @@ impl BrowserWindow {
         }
         self.show_quick_filmstrip();
         self.keep_room_under_quick_bars();
+        self.place_quick_details();
         preview.fit_player(self.scale_factor().max(1));
         self.refresh_quick_chrome();
     }
@@ -332,6 +340,7 @@ impl BrowserWindow {
             show_bar(bar, true);
             show_bar(&preview.header, true);
             show_bar(strip, true);
+            preview.progress.set_visible(false);
             return;
         }
         let controls = chrome.controls_pin.is_active()
@@ -355,6 +364,8 @@ impl BrowserWindow {
         show_bar(&chrome.title_pin, title);
         show_bar(strip, filmstrip);
         show_bar(&chrome.strip_pin, filmstrip);
+        let is_video = preview.controls.shown_tools() == super::Tools::Video;
+        preview.progress.set_visible(is_video && !controls);
         preview.stage.queue_allocate();
     }
 
@@ -593,6 +604,13 @@ impl BrowserWindow {
                 PIN,
             ));
         }
+        if child == preview.progress.upcast_ref::<gtk::Widget>() {
+            return Some(preview.progress_place(stage));
+        }
+        if child == preview.strip.upcast_ref::<gtk::Widget>() {
+            // In a narrow card, its own size at the right.
+            return preview.layer.fills().then(|| preview.details_place(stage));
+        }
         if child == chrome.title_pin.upcast_ref::<gtk::Widget>() {
             let right = stage.width() - EDGE;
             return Some(gtk::Allocation::new(
@@ -675,37 +693,113 @@ impl BrowserWindow {
 }
 
 impl QuickPreview {
-    /// Keeps room under the floating controls and the pinned title bar for
-    /// pages, text, code, tables and archives, whose ends must be read;
-    /// none docked.
+    /// Keeps the room around the contents: a picture a margin in the card
+    /// and none in Fill window, a player none, and a text's, code's and
+    /// pages' own room inside what scrolls, so they run to the card's
+    /// edges and Fill window's, and yet are read to their ends past the
+    /// floating controls, the pinned title bar and the pinned filmstrip.
     pub(super) fn keep_room_under_bars(&self) {
         let fills = self.layer.fills();
-        let scrolls = matches!(
-            self.state.borrow().shows,
-            Some(Shows::Pane | Shows::Code | Shows::Table | Shows::Archive)
-        );
-        // A pinned filmstrip stays over the end too.
-        let strip = if self.chrome.strip_pin.is_active() && self.filmstrip.widget().is_visible() {
-            super::filmstrip::HEIGHT + ABOVE_STRIP
-        } else {
-            0
+        let Some(shows) = self.state.borrow().shows else {
+            return;
         };
-        let bottom = if fills && scrolls {
-            CONTROLS_HEIGHT + EDGE + BELOW_TEXT + strip
+        let mut strip = 0;
+        let (covered, top, bottom) = if fills {
+            let title = if self.chrome.title_pin.is_active() {
+                TITLE_HEIGHT + EDGE
+            } else {
+                0
+            };
+            if self.chrome.strip_pin.is_active() && self.filmstrip.widget().is_visible() {
+                strip = super::filmstrip::HEIGHT + ABOVE_STRIP;
+            }
+            (
+                title,
+                (title + EDGE).max(PAGE_MARGIN),
+                CONTROLS_HEIGHT + 2 * EDGE + strip,
+            )
         } else {
-            0
+            (0, PAGE_MARGIN, PAGE_MARGIN)
         };
-        let top = if fills && self.chrome.title_pin.is_active() {
-            HEADER_HEIGHT + EDGE
-        } else {
-            0
+        let page_room = PageRoom {
+            top,
+            bottom,
+            side: PAGE_MARGIN,
+            gap: PAGE_GAP,
+            covered,
         };
-        if self.middle.margin_bottom() != bottom {
-            self.middle.set_margin_bottom(bottom);
+        self.pane.set_page_room(page_room);
+        let code = crate::window::widget_tree::descendants::<gtk::TextView>(&self.room)
+            .into_iter()
+            .find(|view| view.has_css_class("quick-preview-code"));
+        if let Some(code) = code {
+            lay_out_text(&code, page_room);
         }
-        if self.middle.margin_top() != top {
-            self.middle.set_margin_top(top);
+        // Around the rest: a list's and a specimen's room is their own,
+        // inside what scrolls, so they too run under the bars. A list's
+        // end is kept clear of them by its style (quick-preview.css).
+        crate::window::widget_tree::toggle_class(&self.body, "under-strip", strip > 0);
+        let scrolled = crate::window::widget_tree::descendants::<gtk::Widget>(&self.room)
+            .into_iter()
+            .find(|widget| widget.has_css_class("quick-preview-scrolled"));
+        if let Some(scrolled) = scrolled {
+            scrolled.set_margin_start(MARGIN);
+            scrolled.set_margin_end(MARGIN);
+            scrolled.set_margin_top(if fills { top } else { MARGIN });
+            if shows == Shows::Font {
+                scrolled.set_margin_bottom(if fills { bottom } else { MARGIN });
+            }
         }
+        let around = if shows == Shows::Picture && !fills {
+            MARGIN
+        } else {
+            0
+        };
+        for set_margin in [
+            gtk::Widget::set_margin_start,
+            gtk::Widget::set_margin_end,
+            gtk::Widget::set_margin_top,
+            gtk::Widget::set_margin_bottom,
+        ] {
+            set_margin(self.room.upcast_ref(), around);
+        }
+    }
+
+    /// Where the Details strip lies in Fill window: under the title bar,
+    /// down to the controls and the filmstrip over them.
+    fn details_place(&self, stage: &gtk::Overlay) -> gtk::Allocation {
+        let width = self.strip.measure(gtk::Orientation::Horizontal, -1).1;
+        let over_strip = self
+            .chrome
+            .strip_place
+            .get()
+            .filter(|_| self.filmstrip.widget().is_visible())
+            .map(|(_, top, _, _)| top);
+        let bottom = over_strip
+            .or_else(|| self.chrome.controls_place.get().map(|(_, top, _, _)| top))
+            .unwrap_or_else(|| stage.height() - CONTROLS_HEIGHT - EDGE);
+        let top = TITLE_HEIGHT + 2 * EDGE;
+        let height = (bottom - EDGE - top).max(LEAST_DETAILS);
+        gtk::Allocation::new(stage.width() - EDGE - width, top, width, height)
+    }
+
+    /// Where the progress line lies: along the bottom, as long as the
+    /// share of the video played.
+    fn progress_place(&self, stage: &gtk::Overlay) -> gtk::Allocation {
+        let share = self.state.borrow().player.as_ref().map_or(0.0, |player| {
+            #[expect(clippy::cast_precision_loss, reason = "microseconds of a recording")]
+            let share = player.timestamp() as f64 / player.duration().max(1) as f64;
+            share.clamp(0.0, 1.0)
+        });
+        #[expect(clippy::cast_possible_truncation, reason = "a width on the screen")]
+        let width = (f64::from(stage.width()) * share).round() as i32;
+        gtk::Allocation::new(0, stage.height() - PROGRESS_HEIGHT, width, PROGRESS_HEIGHT)
+    }
+
+    /// The progress line, for tests.
+    #[cfg(test)]
+    pub(super) fn progress_line(&self) -> gtk::Box {
+        self.progress.clone()
     }
 
     /// The pins, for tests: the controls' and the title bar's.

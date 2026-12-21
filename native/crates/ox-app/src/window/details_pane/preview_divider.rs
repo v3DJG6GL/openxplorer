@@ -62,6 +62,12 @@ pub(super) const PICTURE_BAND_BELOW: i32 = 16;
 /// the 220 pixel box until the user chooses a height.
 const VIDEO_BAND: i32 = 20;
 
+/// The shape a video is given until its first frame says its own.
+const USUAL_VIDEO: (i32, i32) = (16, 9);
+
+/// The compact media bar's height before it is made.
+const MEDIA_BAR: i32 = 33;
+
 /// How far an arrow key moves the divider, and with Shift held, as the
 /// column resizers' keys do.
 const KEY_STEP: i32 = 10;
@@ -429,12 +435,42 @@ impl DetailsPane {
         }
     }
 
-    /// The height of a video's player: 180 pixels while the preview is as
-    /// tall as its content needs, else the chosen height less a band
-    /// above and below.
+    /// The height of a video's player. Over the app's bar it is as tall as
+    /// the video's own shape needs across the pane, or what a chosen height
+    /// leaves over the bar; the desktop's player is 180 pixels, or the
+    /// chosen height less a band above and below.
     pub(super) fn video_height(&self) -> i32 {
-        self.preview_height()
-            .map_or(PREVIEW_HEIGHT, |height| (height - 2 * VIDEO_BAND).max(1))
+        let imp = self.imp();
+        if !self.has_pane_controls() {
+            return self
+                .preview_height()
+                .map_or(PREVIEW_HEIGHT, |height| (height - 2 * VIDEO_BAND).max(1));
+        }
+        let room = self.video_room();
+        if self.preview_height().is_some() {
+            return room;
+        }
+        let shape = imp
+            .player
+            .borrow()
+            .as_ref()
+            .map(|player| (player.intrinsic_width(), player.intrinsic_height()))
+            .filter(|(width, height)| *width > 0 && *height > 0)
+            .unwrap_or(USUAL_VIDEO);
+        super::media::preview_height_at(self.picture_width(), shape.0, shape.1, room)
+    }
+
+    /// The most height a video takes, which its frames are decoded for: a
+    /// square across the pane, so a phone's upright clip leaves the Details
+    /// their room, or what a chosen height leaves over the bar.
+    pub(super) fn video_room(&self) -> i32 {
+        let bar = self.imp().media_bar.borrow().as_ref().map_or(MEDIA_BAR, |bar| {
+            bar.widget().measure(gtk::Orientation::Vertical, -1).1
+        });
+        match self.preview_height() {
+            Some(height) => (height - bar).max(1),
+            None => self.picture_width().min(self.tallest_preview() - bar).max(1),
+        }
     }
 
     /// The height of a full preview in the Details pane: the one the user
@@ -466,6 +502,12 @@ impl DetailsPane {
             } else if let Some(video) = video_of(&shown) {
                 if video.height_request() != self.video_height() {
                     video.set_size_request(-1, self.video_height());
+                }
+                // Its frames as large as they are drawn.
+                if let Some(player) = &*imp.player.borrow() {
+                    let scale = self.scale_factor().max(1);
+                    let pixels = |side: i32| u32::try_from(side * scale).unwrap_or(1);
+                    player.set_own_size(pixels(self.picture_width()), pixels(self.video_room()));
                 }
             }
         }

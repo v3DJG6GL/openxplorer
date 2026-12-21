@@ -23,7 +23,9 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
+use ox_core::i18n::gettext;
 
+use super::content::keys;
 use super::DetailsPane;
 use crate::folder_view::item::FileItem;
 use crate::icons::{self, Icon};
@@ -42,6 +44,26 @@ const EXPAND_CLASS: &str = "preview-expand";
 /// pane's picture or thumbnail, the Preview pane's picture, and a
 /// document's pages.
 const ENLARGING_PICTURES: [&str; 3] = ["detail-picture", "preview-picture", "preview-page"];
+
+/// The enlarged preview's Details rows, top to bottom (V1's Details).
+const STRIP_ROWS: [&str; 11] = [
+    keys::TYPE,
+    keys::DIMENSIONS,
+    keys::LENGTH,
+    FRAME_SIZE,
+    "Contributing artists",
+    "Album",
+    PAGES,
+    keys::SIZE,
+    "Date taken",
+    keys::MODIFIED,
+    keys::LOCATION,
+];
+
+/// The rows only the enlarged preview's strip has: a video's size and a
+/// document's pages.
+pub(in crate::window) const FRAME_SIZE: &str = crate::i18n::message_id("Frame size");
+pub(in crate::window) const PAGES: &str = crate::i18n::message_id("Pages");
 
 /// What a click on the pane's preview lands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,16 +370,58 @@ impl DetailsPane {
     pub(in crate::window) fn set_rows_only(&self, rows_only: bool) {
         let imp = self.imp();
         imp.rows_only.set(rows_only);
+        // The stacked rows' space is their own (quick-preview.css).
+        imp.properties.set_row_spacing(if rows_only { 0 } else { 8 });
         imp.width_handle.set_visible(!rows_only);
         imp.preview_room.set_visible(!rows_only);
         self.show_expand_buttons();
+    }
+
+    /// Shows `content`'s rows alone, with what the enlarged preview knows
+    /// of the file, `facts`, said as its header says it.
+    pub(in crate::window) fn describe_alone(
+        &self,
+        content: &super::content::PaneContent,
+        facts: &[(&'static str, String)],
+    ) {
+        self.imp().media_rows.replace(facts.to_vec());
+        self.set_content(content);
+    }
+
+    /// The rows of the enlarged preview's Details strip: what it knows of
+    /// the file, the file's own rows and what the reader found, of
+    /// [`STRIP_ROWS`] and in their order.
+    pub(super) fn strip_rows(&self) -> Vec<super::metadata::MetadataRow> {
+        let imp = self.imp();
+        let facts = imp.media_rows.borrow();
+        let mut found: Vec<super::metadata::MetadataRow> = facts
+            .iter()
+            .map(|(key, value)| (*key, gettext(key), value.clone()))
+            .collect();
+        for property in imp.base_rows.borrow().iter() {
+            let name = if property.key == keys::LOCATION {
+                gettext("Folder")
+            } else {
+                property.name.clone()
+            };
+            found.push((property.key, name, property.value.clone()));
+        }
+        found.extend(imp.metadata.rows());
+        let has = |key: &str| found.iter().any(|(known, ..)| *known == key);
+        // A photo is dated by when it was taken; a recording is not dated.
+        let undated = has("Date taken") || has(keys::LENGTH);
+        STRIP_ROWS
+            .iter()
+            .filter(|key| !(undated && **key == keys::MODIFIED))
+            .filter_map(|key| found.iter().find(|(known, ..)| known == key).cloned())
+            .collect()
     }
 }
 
 /// An Expand button: the glyph, its tooltip and accessible name, a target
 /// of 32 pixels, for the corner of what it lies over ([`super::pill`]).
 fn expand_button() -> gtk::Button {
-    let label = ox_core::i18n::gettext(EXPAND_LABEL);
+    let label = gettext(EXPAND_LABEL);
     let button = gtk::Button::builder()
         .child(&icons::image(Icon::ExpandUpRight, EXPAND_GLYPH))
         .tooltip_text(&label)

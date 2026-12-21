@@ -207,7 +207,7 @@ fn a_document_shows_its_cached_thumbnail() {
 
 /// Writes a valid normal-size thumbnail of the file at `path`, `uri`, to
 /// the thumbnail cache.
-fn write_thumbnail(uri: &str, path: &std::path::Path) {
+pub(super) fn write_thumbnail(uri: &str, path: &std::path::Path) {
     let folder = glib::user_cache_dir().join("thumbnails").join("normal");
     fs::create_dir_all(&folder).expect("the thumbnail cache");
     let hash = glib::compute_checksum_for_string(glib::ChecksumType::Md5, uri).expect("a hash");

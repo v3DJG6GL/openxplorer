@@ -104,6 +104,39 @@ pub(super) const MARGIN: i32 = 12;
 /// Windows 11's text preview leaves it.
 const TEXT_PADDING: i32 = 6;
 
+/// Quick preview's text sits this much further in than its pages, and its
+/// lines this much further apart, in pixels.
+const TEXT_INSET: i32 = 4;
+const TEXT_LEADING: i32 = 3;
+
+/// The room kept around a text or a document's pages inside what scrolls,
+/// so they run to the edges of the view: the panes', or Quick preview's,
+/// which is wider and leaves room for Fill window's floating bars (#43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) struct PageRoom {
+    pub(in crate::window) top: i32,
+    pub(in crate::window) bottom: i32,
+    /// Left and right of the pages.
+    pub(in crate::window) side: i32,
+    /// Between two pages.
+    pub(in crate::window) gap: i32,
+    /// How much of the view's top a bar covers, under which no page's top
+    /// goes.
+    pub(in crate::window) covered: i32,
+}
+
+impl Default for PageRoom {
+    fn default() -> Self {
+        Self {
+            top: MARGIN,
+            bottom: MARGIN,
+            side: MARGIN,
+            gap: MARGIN,
+            covered: 0,
+        }
+    }
+}
+
 /// The pages of the Preview pane's stack.
 const MESSAGE: &str = "message";
 const TEXT: &str = "text";
@@ -861,13 +894,15 @@ impl DetailsPane {
     /// The index (from 0) of the first PDF or document page in view.
     pub(super) fn first_page_in_view(&self) -> usize {
         let contents = self.contents();
-        let top = contents.pdf_scroller.vadjustment().value();
+        let room = self.imp().page_room.get();
+        let top = contents.pdf_scroller.vadjustment().value() + f64::from(room.covered);
         self.shown_pages()
             .take_while(|page| {
                 // Where the page ends in the scrolled pages, whose own
                 // margin is above the first.
-                page.compute_bounds(&contents.pdf_pages)
-                    .is_some_and(|bounds| f64::from(bounds.y() + bounds.height()) + f64::from(MARGIN) <= top)
+                page.compute_bounds(&contents.pdf_pages).is_some_and(|bounds| {
+                    f64::from(bounds.y() + bounds.height()) + f64::from(room.top) <= top
+                })
             })
             .count()
     }
@@ -903,7 +938,8 @@ impl DetailsPane {
         // its edge was moved; a pane in Quick Preview is laid out wider
         // than it asks.
         let inside = self.width().max(self.picture_width() + 1);
-        let width = (inside - 2 * MARGIN).max(super::PANE_WIDTH - 2 * MARGIN);
+        let side = self.imp().page_room.get().side;
+        let width = (inside - 2 * side).max(super::PANE_WIDTH - 2 * MARGIN);
         let height = (self.height() - 2 * MARGIN).max(width);
         (width, height)
     }
@@ -1027,7 +1063,8 @@ impl DetailsPane {
         };
         let scrolling = self.contents().pdf_scroller.vadjustment();
         // The pages' own margin is above the first.
-        let value = top + f64::from(MARGIN);
+        let room = self.imp().page_room.get();
+        let value = top + f64::from(room.top - room.covered);
         scrolling.set_value(value.clamp(
             scrolling.lower(),
             (scrolling.upper() - scrolling.page_size()).max(scrolling.lower()),
@@ -1060,6 +1097,31 @@ impl DetailsPane {
         if self.zooms_pages() {
             self.size_zoomed_pages(imp.zoom.level());
         }
+    }
+
+    /// Keeps `room` around the text and the pages inside what scrolls, in
+    /// place of the panes' own: Quick preview's (#43).
+    pub(in crate::window) fn set_page_room(&self, room: PageRoom) {
+        let imp = self.imp();
+        if imp.page_room.replace(room) == room {
+            return;
+        }
+        let contents = self.contents();
+        for set_margin in [
+            WidgetExt::set_margin_start,
+            WidgetExt::set_margin_end,
+            WidgetExt::set_margin_top,
+            WidgetExt::set_margin_bottom,
+        ] {
+            set_margin(&contents.text_scroller, 0);
+        }
+        lay_out_text(&contents.text, room);
+        let pages = &contents.pdf_pages;
+        pages.set_margin_top(room.top);
+        pages.set_margin_bottom(room.bottom);
+        pages.set_row_spacing(room.gap.unsigned_abs());
+        pages.set_column_spacing(room.gap.unsigned_abs());
+        self.size_zoomed_pages(imp.zoom.level());
     }
 
     /// Calls `shown` with the text page's text each time one shows.
@@ -1318,6 +1380,17 @@ thread_local! {
     /// from here.
     static DOCUMENT_PAGES: std::cell::RefCell<Vec<KeptPages>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Lays `view`'s text out in Quick preview's `room`, its lines a little
+/// apart (#43).
+pub(in crate::window) fn lay_out_text(view: &gtk::TextView, room: PageRoom) {
+    view.set_top_margin(room.top);
+    view.set_bottom_margin(room.bottom);
+    view.set_left_margin(room.side + TEXT_INSET);
+    view.set_right_margin(room.side + TEXT_INSET);
+    view.set_pixels_below_lines(TEXT_LEADING);
+    view.set_pixels_inside_wrap(TEXT_LEADING);
 }
 
 /// The row and column of the page at `index` (from 0) in the pages'

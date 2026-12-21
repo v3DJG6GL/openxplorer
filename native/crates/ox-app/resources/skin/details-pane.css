@@ -29,6 +29,9 @@
    holds, and a picture keeps Windows' bands as its own margins. */
 .details .detail-preview.chosen-height,
 .details .detail-preview.chosen-height.has-picture { min-height: 0; padding: 0; }
+/* A recording over the app's bar: the box is as tall as they are. */
+.details .detail-preview.has-player { min-height: 0; padding: 0; }
+.details .audio-card { padding: 16px; border-spacing: 12px; }
 /* The divider under the preview: a 6px band over the preview's bottom
    edge that shows nothing at rest, so the pane looks as Windows' does,
    and a 2px line on that edge while the pointer is over it, and in the

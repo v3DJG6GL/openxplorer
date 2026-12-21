@@ -9,7 +9,7 @@
 //! It is also the Preview and Details panes' enlarged preview (#40): a
 //! click on the pane's preview, or its Expand button, opens it on the item
 //! the pane shows ([`BrowserWindow::open_quick_preview_of`]), as Settings'
-//! "Click the pane's preview to enlarge it" allows (off in Pure Windows
+//! "Show an enlarge button on previews in the panes" allows (off in Pure Windows
 //! mode). A recording the pane plays goes on playing in it, the same
 //! playback shown larger, and a picture the pane shows shows at once while
 //! its larger picture is decoded.
@@ -92,9 +92,12 @@ use ox_core::settings::EnlargedPreviewSpace;
 
 use crate::folder_view::item::FileItem;
 use crate::icons::{self, Art, ArtImage, Icon};
+use crate::media_details::{self, MediaKind, ReaderProcess};
 use crate::picture_guard::{self, Limits};
 
+use super::audio_card::AudioCard;
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
+use super::details_pane::{DIMENSIONS, FRAME_SIZE, LENGTH, PAGES, SIZE};
 use super::folder_pane::{FolderView, PanePage};
 use super::menu_popover::{MenuEntry, NamedKey};
 use super::preview_controls::{clock_text, rule, set_tip, PageMove, PreviewControls, Tools};
@@ -141,6 +144,10 @@ const MOST_SHARPENED: i32 = 8192;
 /// The room around the contents, in logical pixels.
 const MARGIN: i32 = 12;
 
+/// The room around a text and pages in the card, and between two pages.
+const PAGE_MARGIN: i32 = 24;
+const PAGE_GAP: i32 = 16;
+
 /// The header's and the controls' heights, as laid out, for the room a
 /// player is asked to fill before the card is laid out.
 const HEADER_HEIGHT: i32 = 64;
@@ -155,6 +162,10 @@ const FLOATING_MOST: i32 = 720;
 
 /// The Details strip's width.
 const STRIP_WIDTH: i32 = 280;
+
+/// The narrowest card that has the Details strip beside the preview; in a
+/// narrower one, and in Fill window, it lies over the preview's right.
+const STRIP_BESIDE: i32 = 760;
 
 /// How far Shift+← and Shift+→ seek, in microseconds.
 const SEEK_STEP: i64 = 5_000_000;
@@ -232,6 +243,9 @@ pub(super) struct QuickPreview {
     heights: Cell<(i32, i32)>,
     /// Fill window's floating bars and their pins.
     chrome: fill::Chrome,
+    /// How much of a video has played, along the bottom of Fill window
+    /// while its controls are away.
+    progress: gtk::Box,
     state: RefCell<State>,
     current_changed: RefCell<Vec<CurrentChanged>>,
 }
@@ -264,8 +278,16 @@ struct State {
     shows: Option<Shows>,
     /// The pane shows a plain text, whose caption counts its lines.
     plain_text: bool,
-    /// The type and size, which a read adds to.
+    /// The header's second line: the type and size, then the length and
+    /// what else a read adds.
     subtitle: String,
+    file_line: String,
+    length: String,
+    detail: String,
+    /// The song shown over the controls, if it is one.
+    song: Option<AudioCard>,
+    /// What the header says of the file that its Details name too.
+    facts: Vec<(&'static str, String)>,
     /// Counts the items shown, so a read for an earlier one is dropped.
     generation: u64,
     /// Cancels the read of the item shown.
@@ -571,6 +593,8 @@ fn details_strip() -> (gtk::Revealer, DetailsPane) {
         .transition_type(gtk::RevealerTransitionType::SlideLeft)
         .transition_duration(STRIP_SLIDE)
         .child(&strip_room)
+        .halign(gtk::Align::End)
+        .css_classes(["quick-preview-details"])
         .reveal_child(false)
         .build();
     (strip, strip_pane)
@@ -647,6 +671,13 @@ impl QuickPreview {
         let stage = gtk::Overlay::builder().child(&middle).vexpand(true).build();
         // What floats over the preview in Fill window clips to the card.
         stage.set_overflow(gtk::Overflow::Hidden);
+        let progress = gtk::Box::builder()
+            .can_target(false)
+            .visible(false)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["quick-preview-progress"])
+            .build();
+        stage.add_overlay(&progress);
         card.append(&stage);
 
         let controls = PreviewControls::new();
@@ -684,6 +715,7 @@ impl QuickPreview {
             filmstrip,
             heights: Cell::new((0, 0)),
             chrome: fill::Chrome::new(),
+            progress,
             state: RefCell::default(),
             current_changed: RefCell::default(),
         }
@@ -703,7 +735,16 @@ impl QuickPreview {
         if let Some(room) = self.room.parent() {
             super::widget_tree::toggle_class(&room, "quick-preview-canvas", shows == Shows::Picture);
         }
+        let is_video = widget.as_ref().has_css_class("quick-preview-video-room");
+        self.has_words(shows != Shows::Picture && !is_video);
         self.keep_room_under_bars();
+    }
+
+    /// Whether the body shows words of the card's own colour, which Fill
+    /// window's dark smoke must leave readable in the light theme, or only
+    /// a picture, a video or pages.
+    fn has_words(&self, words: bool) {
+        super::widget_tree::toggle_class(&self.body, "has-words", words);
     }
 
     /// Shows `art` large in the room, with `message` under it, if any.
@@ -731,20 +772,33 @@ impl QuickPreview {
         self.controls.show_tools(Tools::None, None);
     }
 
-    /// The room's size in logical pixels, once laid out; before that, the
-    /// card's own size less its header, controls and Details strip.
-    fn room_size(&self) -> (i32, i32) {
-        let (width, height) = (self.room.width(), self.room.height());
-        if width > 1 && height > 1 {
-            return (width, height);
-        }
-        self.planned_room_size()
+    /// The body's size in logical pixels, less `margin` all around, once
+    /// laid out; before that, as [`Self::planned_body_size`] has it.
+    fn room_size(&self, margin: i32) -> (i32, i32) {
+        let laid_out = (self.body.width(), self.body.height());
+        let (width, height) = if laid_out.0 > 1 && laid_out.1 > 1 {
+            laid_out
+        } else {
+            self.planned_body_size()
+        };
+        ((width - 2 * margin).max(1), (height - 2 * margin).max(1))
     }
 
-    /// The room's size as the card is about to lay it out: the card's size
-    /// on the layer, less the header, the controls, the Details strip
-    /// while it shows, and the margins.
-    fn planned_room_size(&self) -> (i32, i32) {
+    /// Whether the Details strip lies over the preview in a card
+    /// `card_width` wide, rather than beside it.
+    fn strip_lies_over(&self, card_width: i32) -> bool {
+        self.layer.fills() || card_width < STRIP_BESIDE
+    }
+
+    /// Whether the Details strip lies over the preview now.
+    fn strip_is_over(&self) -> bool {
+        self.strip.parent().as_ref() == Some(self.stage.upcast_ref())
+    }
+
+    /// The body's size as the card is about to lay it out: the card's size
+    /// on the layer, less the header, the controls, the filmstrip and the
+    /// Details strip while it shows beside it; in Fill window all of it.
+    fn planned_body_size(&self) -> (i32, i32) {
         // The layer takes the size of the window's content, which is laid
         // out before the layer is first shown.
         let room = self
@@ -752,15 +806,22 @@ impl QuickPreview {
             .parent()
             .map_or((0, 0), |parent| (parent.width(), parent.height()));
         let (width, height) = layer::card_size(room.0, room.1, self.layer.fills());
-        let strip = if self.details.is_active() { STRIP_WIDTH } else { 0 };
-        let filmstrip = if self.filmstrip.widget().is_visible() && !self.layer.fills() {
+        if self.layer.fills() {
+            return (width.max(1), height.max(1));
+        }
+        let strip = if self.details.is_active() && !self.strip_lies_over(width) {
+            STRIP_WIDTH
+        } else {
+            0
+        };
+        let filmstrip = if self.filmstrip.widget().is_visible() {
             filmstrip::HEIGHT
         } else {
             0
         };
         (
-            (width - strip - 2 * MARGIN).max(1),
-            (height - HEADER_HEIGHT - CONTROLS_HEIGHT - filmstrip - 2 * MARGIN).max(1),
+            (width - strip).max(1),
+            (height - HEADER_HEIGHT - CONTROLS_HEIGHT - filmstrip).max(1),
         )
     }
 
@@ -806,19 +867,52 @@ impl QuickPreview {
         (byte(colour.red()), byte(colour.green()), byte(colour.blue()))
     }
 
-    /// Adds `detail` to the subtitle, after the type and size.
+    /// Says `detail` in the header's second line, after the type, the size
+    /// and a recording's length.
     fn add_detail(&self, detail: &str) {
-        let mut state = self.state.borrow_mut();
-        if detail.is_empty() {
-            return;
+        detail.clone_into(&mut self.state.borrow_mut().detail);
+        self.show_subtitle();
+    }
+
+    /// Says a recording's length, in microseconds, in the header's second
+    /// line and the Details strip.
+    fn add_length(&self, micros: i64) {
+        let length = clock_text(micros);
+        self.state.borrow_mut().length.clone_from(&length);
+        self.show_subtitle();
+        self.add_fact(LENGTH, length);
+    }
+
+    /// Says `value` as the file's `name` in the Details strip.
+    fn add_fact(&self, name: &'static str, value: String) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.facts.retain(|(known, _)| *known != name);
+            state.facts.push((name, value.clone()));
         }
-        state.subtitle = format!("{} · {detail}", state.subtitle);
-        self.subtitle.set_text(&state.subtitle);
+        if self.details.is_active() {
+            self.strip_pane.add_media_property(name, value);
+        }
+    }
+
+    /// Puts the header's second line together.
+    fn show_subtitle(&self) {
+        let mut state = self.state.borrow_mut();
+        let parts = [&state.file_line, &state.length, &state.detail];
+        let line = parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        self.subtitle.set_text(&line);
+        state.subtitle = line;
     }
 
     /// Stops reading and playing what is shown. The pane's player shown
     /// larger is only let go: its owner, the pane, ends it.
     fn stop(&self) {
+        self.progress.set_visible(false);
         // Taken out first: a player's and a read's ends call back here.
         let (timer, cancellable, listing, player, borrowed, handlers) = {
             let mut state = self.state.borrow_mut();
@@ -871,7 +965,7 @@ impl QuickPreview {
             player.scale_to(most, most);
             return;
         }
-        let (width, height) = self.planned_room_size();
+        let (width, height) = self.planned_body_size();
         let pixels = |side: i32| u32::try_from((side * scale).max(1)).unwrap_or(1);
         player.scale_to(pixels(width), pixels(height));
     }
@@ -1118,6 +1212,39 @@ impl BrowserWindow {
             super::widget_tree::toggle_class(&card, "short", card_height < SHORT_CARD);
         }
         self.show_quick_header_lines();
+        // Not while the card is being laid out.
+        glib::idle_add_local_once(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || {
+                window.place_quick_details();
+                if let Some(preview) = window.quick_preview() {
+                    preview.fit_player(window.scale_factor().max(1));
+                }
+            }
+        ));
+    }
+
+    /// Lays the Details strip over the preview's right, raised, or puts it
+    /// beside the preview, as the card's width and Fill window have it.
+    pub(super) fn place_quick_details(&self) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let card_width = preview.layer.card().map_or(0, |card| card.width());
+        let over = preview.strip_lies_over(card_width);
+        if over == preview.strip_is_over() {
+            return;
+        }
+        if over {
+            preview.middle.remove(&preview.strip);
+            preview.stage.add_overlay(&preview.strip);
+        } else {
+            preview.stage.remove_overlay(&preview.strip);
+            preview.middle.append(&preview.strip);
+        }
+        super::widget_tree::toggle_class(&preview.strip, "raised", over);
+        preview.fit_player(self.scale_factor().max(1));
     }
 
     /// The header's second line, the type and size, shows unless the card
@@ -1130,9 +1257,7 @@ impl BrowserWindow {
             .layer
             .card()
             .is_some_and(|card| card.has_css_class("short"));
-        let fills = preview.layer.fills();
-        preview.subtitle.set_visible(!short && !fills);
-        preview.art.set_visible(!fills);
+        preview.subtitle.set_visible(!short && !preview.layer.fills());
     }
 
     /// Moves through a document's pages as the bar's buttons or field
@@ -1628,7 +1753,8 @@ impl BrowserWindow {
             preview_rules: rules,
             previews: crate::thumbnails::PreviewPolicy::default(),
         });
-        preview.strip_pane.set_content(&content);
+        let facts = preview.state.borrow().facts.clone();
+        preview.strip_pane.describe_alone(&content, &facts);
     }
 
     /// Whether the control with keyboard focus inside the card takes `key`
@@ -2535,20 +2661,19 @@ impl BrowserWindow {
         let target = entry.meta.recent_target.as_deref().unwrap_or(&entry.uri);
         let withheld = !rules.remote_previews && (rules.remote || is_smb_location(target));
         let kind = kind::kind_of(entry, withheld);
-        let subtitle = if entry.is_dir {
+        let mut facts = Vec::new();
+        let file_line = if entry.is_dir {
             entry.type_label.clone()
         } else {
-            format!(
-                "{} · {}",
-                entry.type_label,
-                ox_core::format::size_text(entry.size)
-            )
+            let size = ox_core::format::size_text(entry.size);
+            let line = format!("{} · {size}", entry.type_label);
+            facts.push((SIZE, size));
+            line
         };
         // Each item starts unzoomed.
         preview.zoom.set_subject(Some(&entry.uri));
         preview.art.set_art(item.art(), HEADER_ICON);
         preview.title.set_text(&entry.name);
-        preview.subtitle.set_text(&subtitle);
         // A trashed file and a ZIP's member are read through a stand-in,
         // which no application should open in their place.
         preview
@@ -2566,7 +2691,11 @@ impl BrowserWindow {
             }
             state.item = Some(item.clone());
             state.kind = Some(kind.clone());
-            state.subtitle.clone_from(&subtitle);
+            state.file_line = file_line;
+            state.length.clear();
+            state.detail.clear();
+            state.song = None;
+            state.facts = facts;
             // A ZIP member's copy goes once another item shows.
             if state
                 .member_copy
@@ -2577,6 +2706,7 @@ impl BrowserWindow {
             }
             state.generation
         };
+        preview.show_subtitle();
         // The dialog is named by the file, and described by its type, size
         // and place among the files ← and → go through.
         // "n of m" and the filmstrip follow through `current_changed`.
@@ -2723,7 +2853,7 @@ impl BrowserWindow {
         match kind {
             Kind::Video | Kind::Audio => match pane.player_of(target) {
                 Some(player) => {
-                    self.show_quick_stream(&player, *kind == Kind::Video, item.art(), true);
+                    self.show_quick_stream(&player, *kind == Kind::Video, item, true);
                     true
                 }
                 None => false,
@@ -2780,6 +2910,7 @@ impl BrowserWindow {
         column.set_hexpand(true);
         column.set_vexpand(true);
         preview.fill_room(&column, Shows::OnlineOnly);
+        preview.add_detail(&gettext(crate::online_only::ONLINE_ONLY));
         preview.controls.show_tools(Tools::None, None);
     }
 
@@ -2836,8 +2967,12 @@ impl BrowserWindow {
             state.shows = Some(Shows::Pane);
             state.plain_text = matches!(content.page, details_pane::PreviewPage::Text(_));
         }
+        preview.has_words(tools != Tools::Document);
         preview.keep_room_under_bars();
         preview.controls.show_tools(tools, None);
+        if matches!(content.page, details_pane::PreviewPage::OnlineOnly(_)) {
+            preview.add_detail(&gettext(crate::online_only::ONLINE_ONLY));
+        }
         drop(locations);
         self.wrap_quick_preview_lines();
         self.show_quick_page();
@@ -2855,6 +2990,7 @@ impl BrowserWindow {
         };
         if plain {
             preview.controls.set_caption(&code::caption(text));
+            preview.add_detail(code::ENCODING);
         }
     }
 
@@ -2863,7 +2999,17 @@ impl BrowserWindow {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        preview.controls.set_page(preview.pane.document_page());
+        let page = preview.pane.document_page();
+        preview.controls.set_page(page);
+        // The pages are counted as they are drawn.
+        if let Some(count) = page.and_then(|(_, count)| u64::try_from(count).ok()) {
+            let pages = ox_core::i18n::ngettext("{count} page", "{count} pages", count)
+                .replace("{count}", &ox_core::format::group_digits(count));
+            if preview.state.borrow().detail != pages {
+                preview.add_detail(&pages);
+                preview.add_fact(PAGES, ox_core::format::group_digits(count));
+            }
+        }
     }
 
     /// Wraps the lines of the text or code shown, or lets them run on, as
@@ -2951,7 +3097,13 @@ impl BrowserWindow {
             let Some(preview) = window.quick_preview() else {
                 return;
             };
-            let (width, height) = preview.room_size();
+            // A player fills the body to its edges.
+            let margin = if matches!(kind, Kind::Video | Kind::Audio) {
+                0
+            } else {
+                MARGIN
+            };
+            let (width, height) = preview.room_size(margin);
             let scale = window.scale_factor().max(1);
             match kind {
                 Kind::Picture => {
@@ -2970,7 +3122,7 @@ impl BrowserWindow {
                         &path,
                         &uri,
                         kind == Kind::Video,
-                        art,
+                        &item,
                         (width * scale, height * scale),
                     );
                 }
@@ -3037,7 +3189,9 @@ impl BrowserWindow {
         }
         preview.controls.set_natural_size(own_width, size);
         if let Some((width, height)) = size {
-            preview.add_detail(&format!("{width} × {height}"));
+            let size = format!("{width} × {height}");
+            preview.add_detail(&size);
+            preview.add_fact(DIMENSIONS, size);
         }
     }
 
@@ -3066,7 +3220,14 @@ impl BrowserWindow {
     /// Plays the recording at `path`, which the app's file operations know
     /// as `source`, in a player process of its own, within `size` device
     /// pixels; one that fails shows its icon.
-    fn show_quick_player(&self, path: &Path, source: &str, is_video: bool, art: Art, size: (i32, i32)) {
+    fn show_quick_player(
+        &self,
+        path: &Path,
+        source: &str,
+        is_video: bool,
+        item: &FileItem,
+        size: (i32, i32),
+    ) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
@@ -3079,26 +3240,69 @@ impl BrowserWindow {
         let stream =
             crate::media_player::PlayerStream::new(path, source, kind, pixels(size.0), pixels(size.1));
         if stream.error().is_some() {
-            preview.show_icon(art, Some("No preview available."));
+            preview.show_icon(item.art(), Some("No preview available."));
             return;
         }
-        self.show_quick_stream(&stream, is_video, art, false);
+        self.show_quick_stream(&stream, is_video, item, false);
     }
 
-    /// Shows `stream`'s recording: a video in GTK's player, audio as its
-    /// art above the controls. The pane's own player (`borrowed`) goes on
-    /// as it was, at the same moment, its frames now scaled to the room; a
-    /// player of the card's own starts playing, as a previewer's does.
+    /// Reads what the recording `item`, of `generation`, says of itself, as
+    /// the panes' rows are read: a video's size for the header and the
+    /// Details strip, a song's title, artists and album.
+    fn read_quick_recording(&self, generation: u64, item: &FileItem, is_video: bool) {
+        let entry = item.entry();
+        let uri = entry
+            .meta
+            .recent_target
+            .clone()
+            .unwrap_or_else(|| entry.uri.clone());
+        let size = entry.size;
+        let kind = if is_video {
+            MediaKind::Video
+        } else {
+            MediaKind::Audio
+        };
+        let weak = self.downgrade();
+        glib::spawn_future_local(async move {
+            let details = media_details::read_in_reader(&uri, kind, size, &ReaderProcess::default()).await;
+            let Some((details, window)) = details.zip(still_showing(&weak, generation)) else {
+                return;
+            };
+            let Some(preview) = window.quick_preview() else {
+                return;
+            };
+            if let (Some(width), Some(height)) = (details.frame_width, details.frame_height) {
+                let size = format!("{width} × {height}");
+                preview.add_detail(&size);
+                preview.add_fact(FRAME_SIZE, size);
+            }
+            let song = preview.state.borrow().song.clone();
+            if let Some(song) = song {
+                song.set_texts(
+                    details.title.as_deref(),
+                    details.artists.as_deref(),
+                    details.album.as_deref(),
+                );
+            }
+        });
+    }
+
+    /// Shows `item`, `stream`'s recording: a video in GTK's player, audio
+    /// as its cover, title, artists and album. The pane's own player
+    /// (`borrowed`) goes on as it was, at the same moment, its frames now
+    /// scaled to the room; a player of the card's own starts playing, as a
+    /// previewer's does.
     fn show_quick_stream(
         &self,
         stream: &crate::media_player::PlayerStream,
         is_video: bool,
-        art: Art,
+        item: &FileItem,
         borrowed: bool,
     ) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
+        let art = item.art();
         if is_video {
             let video = self.quick_video(stream);
             preview.fill_room(&video, Shows::Player);
@@ -3106,15 +3310,13 @@ impl BrowserWindow {
                 .controls
                 .show_tools(Tools::Video, Some(stream.upcast_ref::<gtk::MediaStream>()));
         } else {
-            let column = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(MARGIN)
-                .valign(gtk::Align::Center)
-                .hexpand(true)
-                .vexpand(true)
-                .build();
-            column.append(&ArtImage::new(art, LARGE_ICON));
-            preview.fill_room(&column, Shows::Player);
+            let song = AudioCard::large(art, &item.entry().name);
+            song.show_cover(thumbnail_request(
+                self.folder_pane().owners().previews(),
+                item.entry(),
+            ));
+            preview.fill_room(song.widget(), Shows::Player);
+            preview.state.borrow_mut().song = Some(song);
             preview
                 .controls
                 .show_tools(Tools::Media, Some(stream.upcast_ref::<gtk::MediaStream>()));
@@ -3125,10 +3327,11 @@ impl BrowserWindow {
             state.borrowed = borrowed;
             state.generation
         };
+        self.read_quick_recording(generation, item, is_video);
         if borrowed {
             preview.fit_player(self.scale_factor().max(1));
             if stream.is_prepared() && stream.duration() > 0 {
-                preview.add_detail(&clock_text(stream.duration()));
+                preview.add_length(stream.duration());
             }
         }
         // Paused, the controls show and stay; playing, they may rest.
@@ -3143,6 +3346,14 @@ impl BrowserWindow {
                 window.refresh_quick_chrome();
             }
         }));
+        if is_video {
+            let progress = preview.progress.downgrade();
+            handlers.push(stream.connect_timestamp_notify(move |_| {
+                if let Some(progress) = progress.upgrade().filter(WidgetExt::is_visible) {
+                    progress.queue_resize();
+                }
+            }));
+        }
         let window = self.downgrade();
         handlers.push(stream.connect_prepared_notify(move |stream| {
             let Some(window) = window.upgrade() else {
@@ -3156,7 +3367,7 @@ impl BrowserWindow {
             };
             let micros = stream.duration();
             if stream.is_prepared() && micros > 0 {
-                preview.add_detail(&clock_text(micros));
+                preview.add_length(micros);
             }
         }));
         let window = self.downgrade();
@@ -3343,10 +3554,6 @@ impl BrowserWindow {
             .cursor_visible(false)
             .monospace(true)
             .wrap_mode(gtk::WrapMode::None)
-            .left_margin(MARGIN)
-            .right_margin(MARGIN)
-            .top_margin(MARGIN / 2)
-            .bottom_margin(MARGIN / 2)
             .css_classes(["quick-preview-code"])
             .build();
         view.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
@@ -3365,7 +3572,7 @@ impl BrowserWindow {
             .show(preview_zoom::Target::text(&view, &zoom_tag), preview_zoom::TEXT);
         preview.controls.show_tools(Tools::Text, None);
         preview.controls.set_caption(&code::caption(&code.text));
-        preview.add_detail(&code.syntax);
+        preview.add_detail(&format!("{} · {}", code.syntax, code::ENCODING));
         self.wrap_quick_preview_lines();
     }
 
@@ -3416,6 +3623,7 @@ impl BrowserWindow {
             .valign(gtk::Align::Start)
             .width_request(width / scale.max(1))
             .height_request(height / scale.max(1))
+            .css_classes(["quick-preview-scrolled"])
             .build();
         picture.update_property(&[gtk::accessible::Property::Label(&specimen.name)]);
         let scroller = gtk::ScrolledWindow::builder()
@@ -3502,6 +3710,21 @@ impl BrowserWindow {
         let preview = self.quick_preview()?;
         let state = preview.state.borrow();
         state.member_copy.as_ref().map(|copy| copy.copy.path.clone())
+    }
+
+    /// The song's texts in the quick preview and whether its cover shows,
+    /// for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_song(&self) -> Option<(Vec<String>, bool)> {
+        let preview = self.quick_preview()?;
+        let state = preview.state.borrow();
+        state.song.as_ref().map(AudioCard::shown)
+    }
+
+    /// Fill window's progress line, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_progress_line(&self) -> Option<gtk::Box> {
+        self.quick_preview().map(QuickPreview::progress_line)
     }
 
     /// The quick preview's subtitle, for tests.
