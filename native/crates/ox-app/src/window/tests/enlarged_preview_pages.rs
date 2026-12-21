@@ -315,6 +315,62 @@ fn the_page_field_says_and_takes_pairs() {
     });
 }
 
+/// Two pages, turned on and off, and Fit page and Fit width keep the page
+/// being read in view, as the first or only one, in a document of twelve
+/// pages.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn two_pages_and_fit_keep_the_page_being_read() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    pdfs::write(&fixture.path("Report.pdf"), &[COLOURS[0]; 12]);
+    let test = TestWindow::open(&fixture.uri());
+    open(&test, 0, 12);
+    let (_, _, down, two_pages) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    let (_, fit) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::level_and_fit)
+        .expect("the controls");
+    let laid_out = || {
+        wait_for_frames(&test.window, 4);
+        wait_for(TRANSITION_TIME);
+        says(&test)
+    };
+    for (page, two, fit_page) in [(3, true, false), (7, false, true), (11, true, true)] {
+        while laid_out() != format!("{page} of 12") {
+            down.emit_clicked();
+        }
+        let pair = format!("{page}+{} of 12", page + 1);
+        let alone = format!("{page} of 12");
+        for on in [true, false] {
+            two_pages.set_active(on);
+            assert_eq!(&laid_out(), if on { &pair } else { &alone }, "Two pages {on}");
+        }
+        two_pages.set_active(two);
+        let shown = if two { &pair } else { &alone };
+        for _ in 0..2 {
+            fit.emit_clicked();
+            assert_eq!(laid_out(), *shown, "Fit, Two pages {two}");
+        }
+        if fit_page {
+            fit.emit_clicked();
+            assert_eq!(laid_out(), *shown, "Fit page, Two pages {two}");
+        }
+        two_pages.set_active(false);
+        assert_eq!(laid_out(), alone, "back to one page");
+        if fit_page {
+            fit.emit_clicked();
+            assert_eq!(laid_out(), alone, "Fit width again");
+        }
+    }
+}
+
 /// Two pages changes nothing of a document of one page: it keeps its size
 /// at Fit width, at Fit page and zoomed in from there, and the button is
 /// disabled, not pressed. The choice holds for the documents before and

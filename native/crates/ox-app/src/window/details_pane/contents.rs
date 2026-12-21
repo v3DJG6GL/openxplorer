@@ -389,6 +389,7 @@ impl DetailsPane {
         for (adjustment, handler) in self.imp().contents_handlers.take() {
             adjustment.disconnect(handler);
         }
+        self.keep_no_page();
     }
 
     /// Notes where the user scrolled the pages to ([`Self::keep_pages_scrolled`]);
@@ -1079,15 +1080,52 @@ impl DetailsPane {
         ));
     }
 
+    /// Shows the page at `index` (from 0) at the top again once the pages
+    /// are laid out anew ([`Self::set_page_layout`]): in the frame's
+    /// layout, after GTK placed them and before they are drawn. The
+    /// scroller learns their new height before it places them, so it
+    /// cannot tell where the page went.
+    fn keep_page(&self, index: usize) {
+        self.keep_no_page();
+        let Some(clock) = self.contents().pdf_pages.frame_clock() else {
+            return;
+        };
+        let pane = self.downgrade();
+        let laid_out = clock.connect_layout(move |_| {
+            if let Some(pane) = pane.upgrade() {
+                if let Some(index) = pane.keep_no_page() {
+                    pane.show_document_page(index);
+                }
+            }
+        });
+        self.imp().kept_page.replace(Some((index, clock, laid_out)));
+    }
+
+    /// Lets go of the page kept across a new layout, if any: returns it.
+    fn keep_no_page(&self) -> Option<usize> {
+        let (index, clock, laid_out) = self.imp().kept_page.take()?;
+        clock.disconnect(laid_out);
+        Some(index)
+    }
+
     /// Lays the pages out two side by side (1-2, 3-4), or one under the
     /// other, and fits the page's (or the pair's) height rather than its
     /// width at the fitted zoom: Quick preview's Two pages and Fit page
-    /// (#43). The panes keep one page, fitted to their width.
+    /// (#43). The panes keep one page, fitted to their width. The page
+    /// being read stays in view, at the top.
     pub(in crate::window) fn set_page_layout(&self, two_pages: bool, fit_page: bool) {
         let imp = self.imp();
-        if imp.page_layout.replace((two_pages, fit_page)) == (two_pages, fit_page) {
+        let (were_two, was_fit) = imp.page_layout.get();
+        if (were_two, was_fit) == (two_pages, fit_page) {
             return;
         }
+        // The page "Page n of m" says, the first of a pair; scrolled to
+        // the end, the last may not reach the top.
+        if let Some((page, _)) = self.document_page() {
+            let index = page - 1;
+            self.keep_page(if were_two { index - index % 2 } else { index });
+        }
+        imp.page_layout.set((two_pages, fit_page));
         let contents = self.contents();
         let layout = contents.pdf_pages.layout_manager();
         for (index, page) in self.shown_pages().enumerate() {
@@ -1193,6 +1231,7 @@ impl DetailsPane {
         if contents.stack.visible_child_name().as_deref() != Some(PDF) {
             // Another document's pages, from their top.
             self.imp().pages_scrolled.set((0.0, 0.0, 0.0));
+            self.keep_no_page();
             contents.pdf_scroller.vadjustment().set_value(0.0);
             contents.stack.set_visible_child_name(PDF);
             self.zoom_pages();
