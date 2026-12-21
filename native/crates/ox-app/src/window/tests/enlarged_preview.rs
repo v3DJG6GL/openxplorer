@@ -1750,3 +1750,71 @@ fn the_plain_wheel_zooms_a_picture_and_scrolls_a_text() {
     turn(&mut pointer, Button::WheelDown, 3);
     wait_until("the text scrolled", || scroller().is_some_and(|(at, _)| at > 0.0));
 }
+
+/// The text on `test`'s clipboard.
+fn copied_text(test: &TestWindow) -> String {
+    gtk::glib::MainContext::default()
+        .block_on(test.window.clipboard().read_text_future())
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Ctrl+A and Ctrl+C select and copy the text shown, plain or code, with
+/// the real keyboard, as the card opens and after selecting with the
+/// mouse; the folder's files stay out of it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn ctrl_a_and_ctrl_c_copy_the_text_shown() {
+    let fixture = Fixture::empty();
+    let lines = "Synthetic test data\n".repeat(40);
+    std::fs::write(fixture.path("Notes.txt"), &lines).unwrap();
+    std::fs::write(fixture.path("main.rs"), &lines).unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let mut pointer = Pointer::connect();
+    let control = |pointer: &mut Pointer, key: gdk::Key| {
+        pointer.hold_key(gdk::Key::Control_L);
+        pointer.tap_key(key);
+        pointer.let_go_key(gdk::Key::Control_L);
+        wait_for(std::time::Duration::from_millis(150));
+    };
+    let mut wrong = Vec::new();
+    for (name, shows) in [("Notes.txt", Shows::Pane), ("main.rs", Shows::Code)] {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        wait_until(name, || test.window.quick_preview_shows() == Some(shows));
+        wait_for(std::time::Duration::from_millis(500));
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        let from = on_screen(&mut pointer, &layer, (0.3, 0.4));
+        pointer.move_to(from.0, from.1);
+        test.window.clipboard().set_text("before");
+        control(&mut pointer, gdk::Key::a);
+        control(&mut pointer, gdk::Key::c);
+        let copied = copied_text(&test);
+        if copied.trim_end() != lines.trim_end() {
+            wrong.push(format!("{name}, all: {} letters, {copied:.20}", copied.len()));
+        }
+
+        test.window.clipboard().set_text("before");
+        pointer.tap(Button::Primary);
+        wait_for(std::time::Duration::from_millis(500));
+        let to = (from.0 + 10, from.1 + 60);
+        pointer.press(Button::Primary);
+        pointer.glide(from, to, 8);
+        pointer.release(Button::Primary);
+        control(&mut pointer, gdk::Key::c);
+        let copied = copied_text(&test);
+        if copied == "before" || copied.is_empty() || !lines.contains(&copied) || copied.len() >= lines.len()
+        {
+            wrong.push(format!(
+                "{name}, by mouse: {} letters, {copied:.20}",
+                copied.len()
+            ));
+        }
+        pointer.tap_key(gdk::Key::Escape);
+        wait_until("closed", || !test.window.shows_quick_preview());
+    }
+    assert!(wrong.is_empty(), "not copied:\n{}", wrong.join("\n"));
+}

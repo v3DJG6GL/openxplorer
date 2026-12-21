@@ -1436,6 +1436,10 @@ impl BrowserWindow {
             }
             return glib::Propagation::Stop;
         }
+        // Ctrl+C and Ctrl+A copy and select the text shown.
+        if !self.focus_is_in_text_field() && self.quick_text_key(key, modifiers) {
+            return glib::Propagation::Stop;
+        }
         // Alt+← and Alt+→ always step, also from text, a slider or the
         // strip of the items before and after, as Peek's do.
         if only(gdk::ModifierType::ALT_MASK) && (left || right) {
@@ -1753,10 +1757,37 @@ impl BrowserWindow {
 
     /// The scroller of what the card shows, if any.
     fn quick_preview_scroller(&self) -> Option<gtk::ScrolledWindow> {
+        self.quick_preview_shown()
+    }
+
+    /// The first widget of a kind that the card's content shows.
+    fn quick_preview_shown<W: IsA<gtk::Widget>>(&self) -> Option<W> {
         let shown = self.quick_preview()?.body.visible_child()?;
-        super::widget_tree::descendants::<gtk::ScrolledWindow>(&shown)
+        super::widget_tree::descendants::<W>(&shown)
             .into_iter()
             .find(WidgetExt::is_mapped)
+    }
+
+    /// Ctrl+C or Ctrl+Insert copies what is selected in the plain text or
+    /// code shown, Ctrl+A selects all of it, wherever the keyboard is in
+    /// the card; whether `key` was one of them.
+    fn quick_text_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+        let held = gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::SHIFT_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SUPER_MASK;
+        if modifiers & held != gdk::ModifierType::CONTROL_MASK {
+            return false;
+        }
+        let Some(text) = self.quick_preview_shown::<gtk::TextView>() else {
+            return false;
+        };
+        match key.to_lower() {
+            gdk::Key::c | gdk::Key::Insert | gdk::Key::KP_Insert => text.emit_copy_clipboard(),
+            gdk::Key::a => text.emit_select_all(true),
+            _ => return false,
+        }
+        true
     }
 
     /// Page Up, Page Down, Home, End, ↑ and ↓ scroll what the card shows: a
