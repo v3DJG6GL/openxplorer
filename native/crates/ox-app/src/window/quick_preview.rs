@@ -2099,6 +2099,7 @@ impl BrowserWindow {
         // The card plays recordings itself: the pane's auto-play waits.
         self.details_pane().hold_auto_play_for_viewer(true);
         preview.layer.set_shown(true);
+        self.show_quick_bars_at_first();
         self.watch_quick_place();
         self.show_quick_preview_item(position, item);
         // The content takes the keyboard, as Peek's does, so the card's

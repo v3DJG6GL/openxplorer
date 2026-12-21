@@ -869,3 +869,55 @@ fn only_tab_draws_the_border_round_the_content() {
         wait_until("closed", || !test.window.shows_quick_preview());
     }
 }
+
+/// Fill window opens with its three bars, pinned or not, both as it is
+/// switched on and as Quick preview opens in it; those not pinned fade 3
+/// seconds later, but not the one the real pointer rests on, unmoved.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_window_opens_with_its_bars_shown() {
+    let fixture = Fixture::empty();
+    let test = kinds_window(&fixture);
+    let mut pointer = Pointer::connect();
+    let middle = on_screen(&mut pointer, &test.window, (0.5, 0.45));
+    pointer.move_to(middle.0, middle.1);
+    assert!(test.window.open_quick_preview(1));
+    wait_for_frames(&test.window, 6);
+    let (header, _, title_pin) = test.window.quick_preview_chrome().expect("the chrome");
+    let bar = test
+        .window
+        .with_quick_preview_controls(|controls| controls.widget().clone())
+        .expect("the bar");
+    let strip = test.window.quick_filmstrip().expect("the filmstrip").root;
+    let bars: [&gtk::Widget; 3] = [header.upcast_ref(), bar.upcast_ref(), &strip.clone().upcast()];
+    let shown = || bars.map(|bar| !bar.has_css_class("idle"));
+
+    let watch = |context: &str| {
+        wait_for_frames(&test.window, 6);
+        assert_eq!(shown(), [true; 3], "{context}: all at first");
+        wait_for(Duration::from_millis(2000));
+        assert_eq!(shown(), [true; 3], "{context}: for 3 seconds");
+        wait_until("they fade", || !shown()[1]);
+        wait_for(Duration::from_millis(100));
+    };
+    pointer.tap_key(gdk::Key::f);
+    watch("switched on");
+    assert_eq!(shown(), [true, false, false], "the title bar is pinned");
+    title_pin.set_active(false);
+    pointer.tap_key(gdk::Key::Escape);
+    wait_until("closed", || !test.window.shows_quick_preview());
+
+    assert!(test.window.open_quick_preview(2));
+    watch("opened in it");
+    assert_eq!(shown(), [false; 3], "none is pinned");
+    let on_strip = on_screen(&mut pointer, &strip, (0.4, 0.5));
+    pointer.tap_key(gdk::Key::Escape);
+    wait_until("closed", || !test.window.shows_quick_preview());
+
+    pointer.move_to(on_strip.0, on_strip.1);
+    wait_for(Duration::from_millis(100));
+    assert!(test.window.open_quick_preview(1));
+    wait_for(Duration::from_millis(4000));
+    assert_eq!(shown(), [false, false, true], "the pointer is on the filmstrip");
+}

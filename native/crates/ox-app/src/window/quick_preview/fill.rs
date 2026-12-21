@@ -7,8 +7,10 @@
 //!   above them to the bottom, or the keyboard is in them (focus drawn,
 //!   not a button merely clicked), or a popup of theirs is open, and fade
 //!   3 s after it leaves, for every kind of file. Moving the pointer
-//!   elsewhere never brings them back. Entering Fill window shows them
-//!   for those 3 s.
+//!   elsewhere never brings them back.
+//! * As the card fills the window, and as it opens so, all three bars
+//!   show, pinned or not; those not pinned fade after the same 3 s,
+//!   unless the pointer or the keyboard is on them.
 //! * The title bar shows likewise once the pointer has rested 300 ms in
 //!   the top 74 px, and the filmstrip's pill (#42), 8 px above the
 //!   controls, once it has rested 300 ms on the pill or 12 px around it;
@@ -38,6 +40,7 @@ use ox_core::i18n::gettext;
 use super::layer::{self, Glide};
 use super::{BrowserWindow, QuickPreview, Shows, CONTROLS_HEIGHT, HEADER_HEIGHT};
 use crate::icons::{self, Icon};
+use crate::window::single_click::held_now;
 use crate::window::widget_tree::show_bar;
 
 /// How long a bar stays after the pointer leaves its band, and the
@@ -309,10 +312,7 @@ impl BrowserWindow {
         }
         preview.place_label.set_visible(fills);
         self.show_quick_header_lines();
-        if fills {
-            // Shown as it fills the window, then left to fade.
-            self.wait_to_hide_quick_controls();
-        }
+        self.show_quick_bars_at_first();
         self.show_quick_filmstrip();
         self.keep_room_under_quick_bars();
         preview.fit_player(self.scale_factor().max(1));
@@ -358,6 +358,19 @@ impl BrowserWindow {
         preview.stage.queue_allocate();
     }
 
+    /// Shows every bar as the card starts to fill the window, or opens
+    /// so, then leaves those not pinned to fade.
+    pub(super) fn show_quick_bars_at_first(&self) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        if preview.layer.fills() {
+            self.wait_to_hide_quick_controls();
+            self.wait_in_resting_band(|chrome| &chrome.top, false);
+            self.wait_in_resting_band(|chrome| &chrome.strip, false);
+        }
+    }
+
     /// Lets the controls show [`HIDE_AFTER`] more, then fade unless still
     /// wanted.
     fn wait_to_hide_quick_controls(&self) {
@@ -372,6 +385,7 @@ impl BrowserWindow {
             if let Some(preview) = window.quick_preview() {
                 preview.chrome.controls_wait.replace(None);
             }
+            window.find_quick_pointer();
             window.refresh_quick_chrome();
         });
         if let Some(before) = preview.chrome.controls_wait.replace(Some(wait)) {
@@ -381,18 +395,48 @@ impl BrowserWindow {
 
     /// The pointer moved to (`x`, `y`) on the layer: into or out of a
     /// bar's band; over a playing video it shows again.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a point in the window, well inside f32"
-    )]
     pub(in crate::window) fn quick_pointer_moved(&self, x: f64, y: f64) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
         preview.layer.set_cursor(None);
-        if !preview.layer.fills() {
-            return;
+        if preview.layer.fills() {
+            self.note_quick_pointer(x, y);
+            self.hide_quick_pointer_later();
         }
+    }
+
+    /// Finds the pointer where it rests as the bars first shown are to
+    /// fade: it need not have moved since the card filled the window. A
+    /// bar under it stays.
+    fn find_quick_pointer(&self) {
+        let Some(preview) = self.quick_preview().filter(|preview| preview.layer.fills()) else {
+            return;
+        };
+        let resting = held_now(preview.layer.upcast_ref())
+            .and_then(|(_, point)| point)
+            .filter(|(x, y)| preview.layer.contains(*x, *y));
+        let Some((x, y)) = resting else {
+            return;
+        };
+        self.note_quick_pointer(x, y);
+        for band in [&preview.chrome.top, &preview.chrome.strip] {
+            if let Some(rest) = band.rest_wait.take() {
+                rest.remove();
+                band.rested.set(true);
+            }
+        }
+    }
+
+    /// Notes which bars' bands the point (`x`, `y`) of the layer is in.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a point in the window, well inside f32"
+    )]
+    fn note_quick_pointer(&self, x: f64, y: f64) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
         let point = preview
             .layer
             .compute_point(&preview.stage, &gtk::graphene::Point::new(x as f32, y as f32))
@@ -416,7 +460,6 @@ impl BrowserWindow {
             point.1 < TOP_BAND,
             in_strip,
         );
-        self.hide_quick_pointer_later();
     }
 
     /// The pointer left the layer: out of every band.
@@ -446,19 +489,31 @@ impl BrowserWindow {
             return;
         };
         let band = pick(&preview.chrome);
-        let was = band.inside.replace(inside);
-        let (wait, after): (&RefCell<Option<glib::SourceId>>, _) = if inside && !was {
-            (&band.rest_wait, REST)
-        } else if !inside && was {
+        if band.inside.replace(inside) == inside {
+            return;
+        }
+        if !inside {
             if let Some(rest) = band.rest_wait.take() {
                 rest.remove();
             }
             if !band.rested.replace(false) {
                 return;
             }
-            (&band.hide_wait, HIDE_AFTER)
-        } else {
+        }
+        self.wait_in_resting_band(pick, inside);
+    }
+
+    /// Waits [`REST`] for the pointer to have rested in the band `pick`
+    /// names, or, not `inside`, [`HIDE_AFTER`] before its bar fades.
+    fn wait_in_resting_band(&self, pick: PickBand, inside: bool) {
+        let Some(preview) = self.quick_preview() else {
             return;
+        };
+        let band = pick(&preview.chrome);
+        let (wait, after) = if inside {
+            (&band.rest_wait, REST)
+        } else {
+            (&band.hide_wait, HIDE_AFTER)
         };
         let window = self.downgrade();
         let source = glib::timeout_add_local_once(after, move || {
