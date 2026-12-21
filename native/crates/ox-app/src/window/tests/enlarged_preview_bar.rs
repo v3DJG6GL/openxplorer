@@ -703,10 +703,7 @@ fn a_documents_pages_step_lie_two_side_by_side_and_fit_the_page() {
 
     let level = || {
         test.window
-            .with_quick_preview_controls(|controls| {
-                controls.level_and_fit().0.label().map(|label| label.to_string())
-            })
-            .flatten()
+            .with_quick_preview_controls(|controls| controls.level_and_fit().0.label().to_string())
             .unwrap_or_default()
     };
     assert_eq!(level(), "Fit width");

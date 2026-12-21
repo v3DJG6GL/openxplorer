@@ -158,6 +158,7 @@ struct ZoomControls {
     group: gtk::Box,
     zoom_out: gtk::Button,
     level: gtk::MenuButton,
+    level_label: gtk::Label,
     zoom_in: gtk::Button,
     /// Fit ⇄ 1:1 (a picture), Fit width ⇄ Fit page (pages).
     fit_group: gtk::Box,
@@ -258,11 +259,10 @@ impl ZoomControls {
         set_tip(&self.zoom_out, &out_tip);
         set_tip(&self.zoom_in, &in_tip);
         let text = self.level_text(&zoom);
-        if self.level.label().as_deref() != Some(text.as_str()) {
-            self.level.set_label(&text);
+        if self.level_label.label() != text {
+            self.level_label.set_label(&text);
             let name = format_message("Zoom level, {level}", &[("level", &text)]);
-            self.level
-                .update_property(&[gtk::accessible::Property::Label(&name)]);
+            crate::accessible_names::name_menu_button(&self.level, &name);
         }
         let (label, tip, sensitive) = match kind {
             Some(ZoomKind::Picture) if Self::picture_fits(&zoom) => (
@@ -912,8 +912,9 @@ impl PreviewControls {
             .build();
 
         let zoom_out = icon_button(Icon::Subtract, GLYPH, &gettext("Zoom out (Ctrl+Minus)"));
+        let level_label = gtk::Label::new(Some("100%"));
         let level = gtk::MenuButton::builder()
-            .label("100%")
+            .child(&super::drop_down_content(&level_label))
             .width_request(64)
             .valign(gtk::Align::Center)
             .popover(&MenuPopover::new(Vec::new()))
@@ -938,6 +939,7 @@ impl PreviewControls {
             group: zoom_group,
             zoom_out: zoom_out.clone(),
             level: level.clone(),
+            level_label,
             zoom_in: zoom_in.clone(),
             fit_group,
             fit: fit.clone(),
@@ -1563,10 +1565,10 @@ impl PreviewControls {
         ))
     }
 
-    /// The zoom's level button and Fit, for tests.
+    /// The words of the zoom's level button, and Fit, for tests.
     #[cfg(test)]
-    pub(super) fn level_and_fit(&self) -> (gtk::MenuButton, gtk::Button) {
-        (self.zoom.level.clone(), self.zoom.fit.clone())
+    pub(super) fn level_and_fit(&self) -> (gtk::Label, gtk::Button) {
+        (self.zoom.level_label.clone(), self.zoom.fit.clone())
     }
 
     /// Whether any zoom control shows, for tests.

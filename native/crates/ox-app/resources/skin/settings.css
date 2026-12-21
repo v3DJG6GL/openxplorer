@@ -169,13 +169,6 @@ window.ox .settings button.accent:disabled {
 }
 window.ox button.setting-button,
 window.ox menubutton.setting-button > button { min-height: 30px; padding: 0 14px; border-radius: 5px; }
-window.ox menubutton.bordered > button {
-  border: 1px solid @ox_control_stroke;
-  border-top-color: @ox_control_stroke_top;
-  border-bottom-color: @ox_control_stroke_bottom;
-  background-color: @ox_control_fill;
-}
-window.ox menubutton.bordered > button:hover { background-color: @ox_control_fill_hover; }
 window.ox .settings entry {
   min-height: 30px;
   padding: 0 10px;

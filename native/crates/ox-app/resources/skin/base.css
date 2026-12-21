@@ -107,14 +107,17 @@ window.ox scrolledwindow.keyboard-on-itself { outline: 2px solid @ox_focus_outer
 /* Bordered buttons: the details pane's action, the empty state's action,
    secondary buttons on landing pages (E06, §4.14 "Bordered button"). The
    stronger edge is at the bottom in light and at the top in dark. */
-window.ox button.bordered {
+window.ox button.bordered,
+window.ox menubutton.bordered > button {
   border: 1px solid @ox_control_stroke;
   border-top-color: @ox_control_stroke_top;
   border-bottom-color: @ox_control_stroke_bottom;
   background-color: @ox_control_fill;
 }
-window.ox button.bordered:hover { background-color: @ox_control_fill_hover; }
-window.ox button.bordered:active {
+window.ox button.bordered:hover,
+window.ox menubutton.bordered > button:hover { background-color: @ox_control_fill_hover; }
+window.ox button.bordered:active,
+window.ox menubutton.bordered > button:active {
   background-color: @ox_control_fill_pressed;
   border-color: @ox_control_stroke;
   color: @ox_muted;

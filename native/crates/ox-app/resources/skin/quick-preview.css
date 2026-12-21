@@ -43,8 +43,10 @@ window.text-preview-paper ox-quick-preview columnview.quick-preview-table > list
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table > listview > row,
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table > header > button { background-color: @ox_text_paper_bg; color: @ox_text_paper_fg; }
 window.text-preview-paper ox-quick-preview textview.quick-preview-code text selection { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
-/* Open: a bordered button 30 px tall, as the details pane's Share. */
-ox-quick-preview .quick-preview-header button.bordered { min-height: 30px; padding: 0 14px; }
+/* Open and Open with: bordered buttons 30 px tall, as the details pane's
+   Share. */
+ox-quick-preview .quick-preview-header button.bordered,
+ox-quick-preview .quick-preview-header menubutton.bordered > button { min-height: 30px; padding: 0 14px; }
 /* The enlarged preview (#40, the "Peek sheet"): the card 32 px from the
    sides and 24 px from the top and bottom (quick_preview/layer.rs), on a
    40% smoke; Fill window (F) takes the whole layer, with square corners,

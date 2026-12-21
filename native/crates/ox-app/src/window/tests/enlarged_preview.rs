@@ -264,7 +264,7 @@ fn level_and_fit(test: &TestWindow) -> (String, String) {
         .with_quick_preview_controls(PreviewControls::level_and_fit)
         .expect("the controls");
     let words = |label: Option<glib::GString>| label.unwrap_or_default().to_string();
-    (words(level.label()), words(fit.label()))
+    (level.label().to_string(), words(fit.label()))
 }
 
 /// While only the pane's decode shows, enlarged from either pane, it is
@@ -1529,4 +1529,56 @@ fn reduced_motion_shows_the_card_and_its_strip_at_once() {
     assert!(press(&test, gdk::Key::Escape));
     assert!(!layer.is_visible(), "gone at once");
     assert!(!layer.has_css_class("leaving"));
+}
+
+/// "Open with" is drawn as Open beside it, in the card and in Fill window:
+/// as tall, with the same padding, and the app's own chevron, not GTK's
+/// arrow, as the zoom level has.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn open_with_is_as_tall_and_padded_as_open() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (640, 400));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    let (open, open_with, _, fill) = test.window.quick_preview_header().expect("the header");
+    let inner = crate::accessible_names::menu_button_toggle(&open_with).expect("its button");
+    let side = |button: &gtk::Widget| {
+        let content = button.first_child().expect("its words");
+        let bounds = content.compute_bounds(button).expect("laid out");
+        (bounds.x(), button.height())
+    };
+    for fills in [false, true] {
+        fill.set_active(fills);
+        wait_for_frames(&test.window, 3);
+        assert_eq!(open.height(), 30, "30 px and its border: {fills}");
+        assert_eq!(
+            side(inner.upcast_ref()),
+            side(open.upcast_ref()),
+            "in Fill window: {fills}"
+        );
+        assert_eq!(
+            inner.height(),
+            open_with.height() - 2,
+            "its button fills it: {fills}"
+        );
+        let (one, other) = (
+            open.compute_bounds(&test.window).expect("laid out"),
+            inner.compute_bounds(&test.window).expect("laid out"),
+        );
+        assert_eq!(
+            (one.y(), one.height()),
+            (other.y(), other.height()),
+            "in line: {fills}"
+        );
+    }
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    for button in descendants::<gtk::MenuButton>(&layer) {
+        assert!(
+            button.child().is_some(),
+            "GTK's own arrow on {:?}",
+            button.label()
+        );
+    }
 }

@@ -28,15 +28,13 @@ use super::{SettingsPage, MESSAGE};
 use crate::folder_view::icon_texture;
 use crate::icons::file_icons::{ChosenIcon, ART_CHOICES};
 use crate::icons::{self, Art, ArtImage, FileType, Icon};
-use crate::window::ButtonStyle;
+use crate::window::{drop_down_content, ButtonStyle};
 
 /// Names the kind a chooser saves its choice for, when there is one.
 type KindOf = Rc<dyn Fn() -> Option<String>>;
 
 /// The size the rows and the chooser show icons at.
 const ICON_SIZE: i32 = 32;
-/// The chevron of Change... (`.select .ico{width:12px}` in the mockup).
-const CHEVRON_GLYPH: i32 = 12;
 
 /// A kind of item the list offers: its `fileIcons` name, the art its
 /// items show when no icon is chosen, and its row's words.
@@ -413,13 +411,8 @@ fn art_name(art: Art) -> String {
 /// Browse for a picture...; a choice is saved for the kind `kind` names
 /// then, if any.
 fn chooser(page: &SettingsPage, label: &str, kind: KindOf) -> gtk::MenuButton {
-    // The bundled chevron, as the settings drop-downs show it: GTK's own
-    // arrow comes from the desktop's icon theme.
-    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    content.append(&gtk::Label::new(Some(label)));
-    content.append(&icons::image(Icon::ChevronDown16, CHEVRON_GLYPH));
     let button = gtk::MenuButton::builder()
-        .child(&content)
+        .child(&drop_down_content(&gtk::Label::new(Some(label))))
         .valign(gtk::Align::Center)
         .css_classes([
             "setting-button",

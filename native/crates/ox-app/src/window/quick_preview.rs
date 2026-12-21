@@ -482,11 +482,15 @@ impl Header {
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
+        let open_with_label = gettext("Open with");
         let open_with = gtk::MenuButton::builder()
-            .label(gettext("Open with"))
+            .child(&super::drop_down_content(&gtk::Label::new(Some(
+                &open_with_label,
+            ))))
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
+        crate::accessible_names::describe_menu_button(&open_with, Some(&open_with_label));
         let separator = gtk::Separator::builder()
             .orientation(gtk::Orientation::Vertical)
             .margin_top(16)

@@ -7,6 +7,24 @@
 //! §4.14 draw them; `resources/skin/base.css` and `dialogs.css` style the
 //! classes.
 
+use gtk::prelude::*;
+
+use crate::icons::{self, Icon};
+
+/// The chevron of a button that opens a menu or a list
+/// (`.select .ico{width:12px}` in the mockup).
+const CHEVRON_GLYPH: i32 = 12;
+
+/// The inside of a button that opens a menu or a list: `label`, then the
+/// bundled chevron, as GTK's own arrow comes from the desktop's icon
+/// theme.
+pub(crate) fn drop_down_content(label: &gtk::Label) -> gtk::Box {
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    content.append(label);
+    content.append(&icons::image(Icon::ChevronDown16, CHEVRON_GLYPH));
+    content
+}
+
 /// How a button that stands on its own is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ButtonStyle {
