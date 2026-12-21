@@ -12,6 +12,7 @@ use ox_core::transfer::TransferResult;
 use super::{LocationPanel, Tone};
 use crate::dialog::ask_yes_no;
 use crate::integration::BraveDialog;
+use crate::properties::window::CANCELLED;
 use crate::properties::PropertiesWindow;
 use crate::window::BrowserWindow;
 
@@ -25,12 +26,38 @@ const UPDATED: &str = crate::i18n::message_id("Location updated. Configuration b
 const FILES_MOVED: &str =
     crate::i18n::message_id("Location updated. Configuration backed up. Files moved to the new location.");
 
+/// What the Create Folder question of Check location came to.
+enum CreateAnswer {
+    /// The folder may not be made, so nothing was asked.
+    NotAsked,
+    /// The user said No, or changed the field meanwhile.
+    No,
+    /// Yes: the new folder, checked.
+    Yes(Result<CheckedLocation, RelocationError>),
+}
+
 impl LocationPanel {
     /// Check location: validates the field's destination and, if it still
     /// holds the same text afterwards, shows the real path.
     pub(super) fn check_location(&self) {
         let check_button = self.imp().check_button.get().expect("build adds Check location");
         check_button.set_sensitive(false);
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            #[weak]
+            check_button,
+            async move {
+                panel.check_field().await;
+                check_button.set_sensitive(true);
+            }
+        ));
+    }
+
+    /// Checks the field's destination, offering to create a missing
+    /// folder, and shows what the check found. True when the user said No
+    /// to creating it.
+    async fn check_field(&self) -> bool {
         self.forget_check();
         let requested = self.field().text().to_string();
         self.set_status(
@@ -39,27 +66,49 @@ impl LocationPanel {
         );
         let folder = self.folder();
         let relocation = self.relocation();
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            #[weak]
-            check_button,
-            async move {
-                let value = requested.clone();
-                let checked = gio::spawn_blocking(move || relocation.check(folder, &value)).await;
-                let Ok(mut checked) = checked else {
-                    check_button.set_sensitive(true);
-                    return;
-                };
-                if matches!(checked, Err(RelocationError::NotAFolder)) {
-                    if let Some(created) = panel.offer_to_create(&requested).await {
-                        checked = created;
-                    }
-                }
-                check_button.set_sensitive(true);
-                panel.show_check(&requested, checked);
+        let value = requested.clone();
+        let Ok(mut checked) = gio::spawn_blocking(move || relocation.check(folder, &value)).await else {
+            return false;
+        };
+        let mut declined = false;
+        if matches!(checked, Err(RelocationError::NotAFolder)) {
+            match self.offer_to_create(&requested).await {
+                CreateAnswer::Yes(created) => checked = created,
+                CreateAnswer::No => declined = true,
+                CreateAnswer::NotAsked => {}
             }
-        ));
+        }
+        self.show_check(&requested, checked);
+        declined
+    }
+
+    /// The window's OK and Apply on a typed destination, as Windows applies
+    /// a typed Location on OK: the consent box is asked for, the
+    /// destination checked when it is not yet, then the change made.
+    ///
+    /// # Errors
+    ///
+    /// What stopped the change, which the window shows.
+    pub(super) async fn apply_typed_location(&self) -> Result<(), String> {
+        if !self.consent().is_active() {
+            let tick = ox_core::i18n::format_message(
+                "Tick ‘{consent}’ to apply the new location.",
+                &[("consent", ox_core::i18n::gettext_static(super::CONSENT))],
+            );
+            self.set_status(&tick, Tone::Plain);
+            return Err(tick);
+        }
+        if !self.is_field_checked() {
+            let declined = self.check_field().await;
+            if declined {
+                // The user's No ends it quietly; the status line says why.
+                return Err(CANCELLED.to_owned());
+            }
+            if !self.is_field_checked() {
+                return Err(self.imp().status.text().to_string());
+            }
+        }
+        self.apply_checked_location().await
     }
 
     /// When the folder `requested` names is not there but may be made
@@ -67,28 +116,29 @@ impl LocationPanel {
     /// folder, say), asks to create it, as Windows asks for a Location
     /// tab's missing target. Yes marks it to be created when the change
     /// applies, as Windows creates it only on OK or Apply: nothing is made
-    /// here. `None` when it may not be made, or the user said No.
-    async fn offer_to_create(&self, requested: &str) -> Option<Result<CheckedLocation, RelocationError>> {
+    /// here.
+    async fn offer_to_create(&self, requested: &str) -> CreateAnswer {
         let relocation = self.relocation();
         let value = requested.to_owned();
-        let missing = gio::spawn_blocking(move || relocation.missing_folder(&value))
-            .await
-            .ok()??;
-        let parent = PropertiesWindow::of(self)?;
+        let missing = gio::spawn_blocking(move || relocation.missing_folder(&value)).await;
+        let (Ok(Some(missing)), Some(parent)) = (missing, PropertiesWindow::of(self)) else {
+            return CreateAnswer::NotAsked;
+        };
         let question = ox_core::i18n::format_message(
             "The folder {path} does not exist. Would you like to create it?",
             &[("path", &missing.to_string_lossy())],
         );
         let yes = ask_yes_no(&parent, ox_core::i18n::gettext_static(CREATE_TITLE), &question).await;
         if !yes || self.field().text() != requested {
-            return None;
+            return CreateAnswer::No;
         }
         let relocation = self.relocation();
         let folder = self.folder();
         let value = requested.to_owned();
-        gio::spawn_blocking(move || relocation.check_new_folder(folder, &value))
-            .await
-            .ok()
+        match gio::spawn_blocking(move || relocation.check_new_folder(folder, &value)).await {
+            Ok(checked) => CreateAnswer::Yes(checked),
+            Err(_) => CreateAnswer::NotAsked,
+        }
     }
 
     fn show_check(&self, requested: &str, checked: Result<CheckedLocation, RelocationError>) {
@@ -195,6 +245,8 @@ impl LocationPanel {
         self.consent().set_active(false);
         self.imp().checked.replace(None);
         self.set_status(ox_core::i18n::gettext_static(UPDATED), Tone::Valid);
+        // GTK's own file chooser reads GLib's copy of the folders.
+        glib::reload_user_special_dirs_cache();
         // The browser window that opened the Properties window asks about
         // moving the files and moves them.
         let Some(window) = PropertiesWindow::of(self).and_then(|properties| properties.opener()) else {

@@ -13,7 +13,7 @@ use ox_core::location::file_uri;
 use ox_core::places::{FolderLocations, KnownFolder};
 
 use super::file_ops_support::{open_dialog, press_accelerator};
-use super::item_dialogs::{check, general, message_over, press};
+use super::item_dialogs::{check, dialog_over_properties, general, message_over, press};
 use crate::integration::BraveDialog;
 use crate::properties::{LocationPanel, PropertiesWindow};
 use crate::test_support::harness::{descendants, wait_until, TestWindow};
@@ -169,7 +169,10 @@ fn ok_applies_a_checked_and_consented_location() {
     field.set_text(&folders.destination.to_string_lossy());
     press(&panel, "Check location");
     wait_until("the check", || panel.status_text().starts_with("Local folder"));
-    assert!(!window.apply_button().is_sensitive(), "Apply waits for consent");
+    assert!(
+        window.apply_button().is_sensitive(),
+        "Apply takes a typed location"
+    );
     panel.set_consent(true);
     assert!(window.apply_button().is_sensitive());
 
@@ -181,6 +184,205 @@ fn ok_applies_a_checked_and_consented_location() {
     let user_dirs = fs::read_to_string(folders.config.join("user-dirs.dirs")).expect("the new setting");
     assert!(user_dirs.contains(&folders.destination.display().to_string()));
     wait_until("the window to close", || window.is_closed());
+}
+
+/// A typed location, never checked, is checked and applied by the
+/// window's OK when the consent box is ticked, as Windows applies a
+/// typed Location on OK.
+///
+/// parity: PROP-017
+#[gtk::test]
+fn ok_checks_and_applies_a_typed_location() {
+    let folders = Folders::new();
+    let state = folders.home.join(".config-state");
+    let test = open_documents(&folders, &state);
+    let (window, panel) = typed_destination(&test, &folders);
+    panel.set_consent(true);
+
+    window.ok_button().emit_clicked();
+
+    let question = open_dialog(&test);
+    assert_eq!(question.title_text(), "Move files");
+    question.press("Don't move");
+    assert_eq!(
+        folders.locations().read_paths().path(KnownFolder::Documents),
+        folders.destination
+    );
+    wait_until("the window to close", || window.is_closed());
+}
+
+/// Without the consent box, the window's OK says to tick it and keeps the
+/// window open, changing nothing; Cancel then drops the typed location,
+/// as Windows' Cancel does.
+///
+/// parity: PROP-017
+#[gtk::test]
+fn ok_without_consent_says_so_and_cancel_drops_the_typed_location() {
+    let folders = Folders::new();
+    let state = folders.home.join(".config-state");
+    let test = open_documents(&folders, &state);
+    let (window, _panel) = typed_destination(&test, &folders);
+
+    window.ok_button().emit_clicked();
+
+    let message = message_over(&window);
+    assert_eq!(
+        message.message_text(),
+        "Tick ‘Change the system folder location; leave existing files in place.’ to apply the new location."
+    );
+    message.press("OK");
+    assert!(!window.is_closed(), "the window stays open");
+    window.press("Cancel");
+    wait_until("the window to close", || window.is_closed());
+    assert_eq!(
+        folders.locations().read_paths().path(KnownFolder::Documents),
+        folders.documents
+    );
+}
+
+/// The current location written another way, with a trailing `/` or as
+/// `~/Documents`, is no change for the window's Apply; another folder is.
+///
+/// parity: PROP-017
+#[gtk::test]
+fn the_current_location_written_another_way_is_no_change() {
+    let folders = Folders::new();
+    let state = folders.home.join(".config-state");
+    let test = open_documents(&folders, &state);
+    let (window, panel) = typed_destination(&test, &folders);
+    assert!(window.apply_button().is_sensitive(), "another folder");
+    let field = panel.location_field();
+    for same in [
+        format!("{}/", folders.documents.display()),
+        "~/Documents".to_owned(),
+    ] {
+        field.set_text(&same);
+        assert!(
+            !window.apply_button().is_sensitive(),
+            "{same} is where Documents is"
+        );
+    }
+}
+
+/// OK on a typed folder that fails its check says why and keeps the
+/// window open, writing nothing.
+///
+/// parity: PROP-017
+#[gtk::test]
+fn ok_on_a_failed_check_keeps_the_window_and_the_setting() {
+    let folders = Folders::new();
+    let state = folders.home.join(".config-state");
+    let test = open_documents(&folders, &state);
+    let (window, panel) = typed_destination(&test, &folders);
+    let nowhere = folders.home.join("Gone").join("Deeper");
+    panel.location_field().set_text(&nowhere.to_string_lossy());
+    panel.set_consent(true);
+
+    window.ok_button().emit_clicked();
+
+    let message = message_over(&window);
+    assert_ne!(panel.status_text(), "");
+    assert_eq!(message.message_text(), panel.status_text());
+    message.press("OK");
+    assert!(!window.is_closed(), "the window stays open");
+    assert_eq!(
+        folders.locations().read_paths().path(KnownFolder::Documents),
+        folders.documents
+    );
+}
+
+/// OK's own check of a missing folder asks Create Folder: Yes creates
+/// it and applies it; No writes nothing, keeps the window open and shows
+/// no second message.
+///
+/// parity: PROP-017
+#[gtk::test]
+fn ok_offers_to_create_a_missing_typed_folder() {
+    let folders = Folders::new();
+    let state = folders.home.join(".config-state");
+    let test = open_documents(&folders, &state);
+    let (window, panel) = typed_destination(&test, &folders);
+    let records = folders.home.join("Records");
+    panel.location_field().set_text(&records.to_string_lossy());
+    panel.set_consent(true);
+
+    window.ok_button().emit_clicked();
+    let question = message_over(&window);
+    assert_eq!(question.title_text(), "Create Folder");
+    question.press("No");
+    wait_until("OK to finish", || window.ok_button().is_sensitive());
+    assert!(dialog_over_properties(&window).is_none(), "no second message");
+    assert!(!window.is_closed(), "the window stays open");
+    assert!(!records.exists());
+    assert_eq!(
+        folders.locations().read_paths().path(KnownFolder::Documents),
+        folders.documents
+    );
+
+    window.ok_button().emit_clicked();
+    message_over(&window).press("Yes");
+    open_dialog(&test).press("Don't move");
+    wait_until("the window to close", || window.is_closed());
+    assert!(records.is_dir(), "OK created the folder");
+    assert_eq!(
+        folders.locations().read_paths().path(KnownFolder::Documents),
+        records
+    );
+}
+
+/// Apply, then OK, changes the location once.
+///
+/// parity: PROP-017
+#[gtk::test]
+fn apply_then_ok_changes_the_location_once() {
+    let folders = Folders::new();
+    let state = folders.home.join(".config-state");
+    let test = open_documents(&folders, &state);
+    let (window, panel) = typed_destination(&test, &folders);
+    panel.set_consent(true);
+    let backups = || fs::read_dir(state.join("location-backups")).map_or(0, Iterator::count);
+
+    window.apply_button().emit_clicked();
+    open_dialog(&test).press("Don't move");
+    wait_until("the change", || {
+        panel.status_text().starts_with("Location updated")
+    });
+    assert!(!window.apply_button().is_sensitive(), "nothing left to apply");
+    assert_eq!(backups(), 1);
+    window.ok_button().emit_clicked();
+    wait_until("the window to close", || window.is_closed());
+
+    assert!(
+        super::file_ops_support::dialog_over(&test).is_none(),
+        "no second question"
+    );
+    assert_eq!(backups(), 1, "one change only");
+    assert_eq!(
+        folders.locations().read_paths().path(KnownFolder::Documents),
+        folders.destination
+    );
+}
+
+/// A window over `folders`' home whose standard folders move through
+/// their relocation, with state in `state`.
+fn open_documents(folders: &Folders, state: &Path) -> TestWindow {
+    TestWindow::open_with_standard_folders(&file_uri(&folders.home), folders.locations(), |context| {
+        context.use_folder_relocation(folders.relocation(state));
+    })
+}
+
+/// Documents' Properties with the new destination typed in, unchecked.
+fn typed_destination(test: &TestWindow, folders: &Folders) -> (PropertiesWindow, LocationPanel) {
+    test.activate("properties-of", Some(&file_uri(&folders.documents)));
+    let panel = location_panel(test);
+    let window = test.window.properties_windows().remove(0);
+    let field = panel.location_field();
+    wait_until("the current location", || {
+        field.text() == folders.documents.to_string_lossy().as_ref()
+    });
+    assert!(!window.apply_button().is_sensitive(), "nothing typed yet");
+    field.set_text(&folders.destination.to_string_lossy());
+    (window, panel)
 }
 
 /// Read-only on General, applied with a new location by the same OK,
@@ -395,7 +597,8 @@ fn a_standard_folder_set_to_home_keeps_its_location_tab(line: &str) {
     assert_eq!(
         panel.status_text(),
         format!(
-            "Documents is set to your home folder. Restore default sets it back to {}.",
+            "Documents is set to your home folder. Restore default sets it back to {}. \
+             Linux sets a standard folder to your home folder when its folder is missing at login.",
             default.display()
         )
     );

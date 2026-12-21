@@ -13,6 +13,9 @@
 //! Safety rule "explicit consent, for the checked folder": Apply location
 //! stays disabled until the consent box is ticked and the field still
 //! holds the path the last check returned; any edit needs a new check.
+//! The window's OK and Apply take a typed destination, as Windows' do:
+//! they check it when it is not yet, and without the consent box they
+//! say so and keep the window open; Cancel drops it.
 //!
 //! | Module | Responsibility |
 //! |---|---|
@@ -27,6 +30,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::folder_locations::{FolderCondition, FolderRelocation, StandardFolderLocation};
 use ox_core::integration::BraveIntegration;
+use ox_core::location::normalise_location;
 use ox_core::network::{read_mount_table, MountEntry};
 use ox_core::places::KnownFolder;
 
@@ -45,6 +49,10 @@ const FILES_STAY: &str = crate::i18n::message_id(
 /// The consent box.
 const CONSENT: &str =
     crate::i18n::message_id("Change the system folder location; leave existing files in place.");
+/// Why a standard folder may be the home folder.
+const MISSING_AT_LOGIN: &str = crate::i18n::message_id(
+    "Linux sets a standard folder to your home folder when its folder is missing at login.",
+);
 /// Brave's follow-up box, for Downloads only.
 const SYNC_BRAVE: &str =
     crate::i18n::message_id("Also update Brave’s download directory (choose profiles after Apply).");
@@ -418,10 +426,24 @@ impl LocationPanel {
         !self.imp().is_applying.get() && self.consent().is_active() && self.is_field_checked()
     }
 
-    /// The change the tab holds for the window's OK and Apply: the checked
-    /// destination the user consented to, as Apply location makes it.
+    /// Whether the field holds another destination than where the folder
+    /// is, which the window's OK and Apply check and apply.
+    /// Both are compared as the check reads them, so `~/Documents` or a
+    /// trailing `/` is no change.
+    fn has_typed_change(&self) -> bool {
+        let location = self.imp().location.borrow();
+        let Some(location) = location.as_ref().filter(|_| !self.imp().is_applying.get()) else {
+            return false;
+        };
+        let relocation = self.relocation();
+        let read = |text: &str| normalise_location(text, None, relocation.home()).ok();
+        read(&self.field().text()) != read(&location.path.to_string_lossy())
+    }
+
+    /// The change the tab holds for the window's OK and Apply: the typed
+    /// destination, checked and consented to, as Apply location makes it.
     pub(super) fn pending(&self) -> std::rc::Rc<dyn super::window::Pending> {
-        std::rc::Rc::new(CheckedLocationChange(self.downgrade()))
+        std::rc::Rc::new(TypedLocationChange(self.downgrade()))
     }
 
     /// Whether the field holds the path the last check returned.
@@ -477,18 +499,18 @@ impl LocationPanel {
     }
 }
 
-/// A checked and consented destination, for the window's OK and Apply.
-struct CheckedLocationChange(glib::WeakRef<LocationPanel>);
+/// A typed destination, for the window's OK and Apply.
+struct TypedLocationChange(glib::WeakRef<LocationPanel>);
 
-impl super::window::Pending for CheckedLocationChange {
+impl super::window::Pending for TypedLocationChange {
     fn has_changes(&self) -> bool {
-        self.0.upgrade().is_some_and(|panel| panel.has_change())
+        self.0.upgrade().is_some_and(|panel| panel.has_typed_change())
     }
 
     fn apply(self: std::rc::Rc<Self>) -> super::window::ApplyFuture {
         Box::pin(async move {
             match self.0.upgrade() {
-                Some(panel) => panel.apply_checked_location().await,
+                Some(panel) => panel.apply_typed_location().await,
                 None => Ok(()),
             }
         })
@@ -504,9 +526,13 @@ fn condition_text(location: &StandardFolderLocation) -> Option<String> {
     let default = location.default_path.to_string_lossy();
     match location.condition {
         FolderCondition::Folder => None,
-        FolderCondition::HomeFolder => Some(ox_core::i18n::format_message(
-            "{label} is set to your home folder. Restore default sets it back to {default}.",
-            &[("label", label), ("default", &default)],
+        FolderCondition::HomeFolder => Some(format!(
+            "{} {}",
+            ox_core::i18n::format_message(
+                "{label} is set to your home folder. Restore default sets it back to {default}.",
+                &[("label", label), ("default", &default)],
+            ),
+            ox_core::i18n::gettext_static(MISSING_AT_LOGIN)
         )),
         FolderCondition::Missing => Some(ox_core::i18n::format_message(
             "{label} is set to a folder that does not exist. Restore default sets it back to {default}.",

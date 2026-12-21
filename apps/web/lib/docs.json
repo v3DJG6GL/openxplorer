@@ -365,7 +365,7 @@
         "id": "location",
         "title": "Set a standard folder location",
         "paragraphs": [
-          "Right-click Downloads or Documents → Properties → Location. Choose a folder you can write to, check the destination, and confirm before applying. A folder that does not exist yet can be created: Check location asks, and the folder is made when you apply. The previous user-directory setting is backed up. Existing files are not moved unless you choose to move them afterwards, and nothing is merged or deleted."
+          "Right-click Downloads or Documents → Properties → Location. Choose a folder you can write to, check the destination, and confirm before applying. OK or Apply in the Properties window also takes a typed folder: it checks the folder if you have not, offering to create a missing one, and asks you to tick the confirmation box if it is not ticked; Cancel drops it. A folder that does not exist yet can be created: Check location asks, and the folder is made when you apply. The previous user-directory setting is backed up. Existing files are not moved unless you choose to move them afterwards, and nothing is merged or deleted."
         ]
       },
       {

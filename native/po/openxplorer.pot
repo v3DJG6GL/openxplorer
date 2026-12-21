@@ -2595,6 +2595,10 @@ msgid "Folder location"
 msgstr ""
 
 #: crates/ox-app/src/properties/location_panel.rs
+msgid "Linux sets a standard folder to your home folder when its folder is missing at login."
+msgstr ""
+
+#: crates/ox-app/src/properties/location_panel.rs
 msgid "Mounted network drives"
 msgstr ""
 
@@ -2668,6 +2672,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/location_panel/applying.rs
 msgid "The folder {path} does not exist. Would you like to create it?"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/properties/location_panel/applying.rs
+msgid "Tick ‘{consent}’ to apply the new location."
 msgstr ""
 
 #: crates/ox-app/src/properties/mount_assistant.rs

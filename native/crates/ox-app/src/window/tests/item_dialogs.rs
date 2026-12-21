@@ -167,7 +167,7 @@ fn name_field(window: &PropertiesWindow) -> gtk::Entry {
 }
 
 /// The message box or dialog shown over `window`, if any.
-fn dialog_over_properties(window: &PropertiesWindow) -> Option<Dialog> {
+pub(super) fn dialog_over_properties(window: &PropertiesWindow) -> Option<Dialog> {
     gtk::Window::list_toplevels()
         .into_iter()
         .filter_map(|toplevel| toplevel.downcast::<Dialog>().ok())
