@@ -451,6 +451,10 @@ fn the_pointer_hides_over_a_playing_video_and_comes_back() {
     assert!(press(&test, gdk::Key::f));
     wait_for_frames(&test.window, 4);
     let layer = test.window.quick_preview_layer().expect("the layer");
+    // The real one too, as the card looks for it when its bars first fade.
+    let mut real = Pointer::connect();
+    let at = on_screen(&mut real, &layer, (0.5, 0.5));
+    real.move_to(at.0, at.1);
     let (middle, low) = (
         (f64::from(layer.width()) / 2.0, f64::from(layer.height()) / 2.0),
         (f64::from(layer.width()) / 2.0, f64::from(layer.height()) - 10.0),
