@@ -126,11 +126,7 @@ impl Pointer {
     /// before the window handles the press, so nothing the window does
     /// after the press, such as an idle callback, comes before the release.
     pub(crate) fn tap(&mut self, button: Button) {
-        let mut requests = self.fake_request(BUTTON_PRESS, button as u8, 0, 0);
-        requests.extend(self.fake_request(BUTTON_RELEASE, button as u8, 0, 0));
-        self.send(&requests);
-        self.sync();
-        wait_for(STEP_SETTLE);
+        self.fake_at_once(button as u8, BUTTON_PRESS, BUTTON_RELEASE);
     }
 
     /// Two quick clicks of `button` where the pointer is, in one go: the X
@@ -148,11 +144,11 @@ impl Pointer {
         wait_for(STEP_SETTLE);
     }
 
-    /// Presses and releases `key` on the private display's keyboard.
+    /// Presses and releases `key` on the private display's keyboard in one
+    /// go: with the release sent only once the window handled the press,
+    /// the X server repeated the key while a busy machine took its time.
     pub(crate) fn tap_key(&mut self, key: gdk::Key) {
-        let keycode = keycode_of(key);
-        self.fake(KEY_PRESS, keycode, 0, 0);
-        self.fake(KEY_RELEASE, keycode, 0, 0);
+        self.fake_at_once(keycode_of(key), KEY_PRESS, KEY_RELEASE);
     }
 
     /// Holds `key` down on the private display's keyboard until
@@ -243,6 +239,16 @@ impl Pointer {
     fn fake(&mut self, kind: u8, detail: u8, x: i32, y: i32) {
         let request = self.fake_request(kind, detail, x, y);
         self.send(&request);
+        self.sync();
+        wait_for(STEP_SETTLE);
+    }
+
+    /// Sends the press and the release of `detail`, a button or a key, in
+    /// one go, then lets the window handle both.
+    fn fake_at_once(&mut self, detail: u8, press: u8, release: u8) {
+        let mut requests = self.fake_request(press, detail, 0, 0);
+        requests.extend(self.fake_request(release, detail, 0, 0));
+        self.send(&requests);
         self.sync();
         wait_for(STEP_SETTLE);
     }
