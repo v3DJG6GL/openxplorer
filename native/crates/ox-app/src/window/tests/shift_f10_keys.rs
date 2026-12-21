@@ -386,14 +386,6 @@ fn shift_right_click_still_opens_the_classic_menu() {
     pointer.move_to(720, 500);
 }
 
-/// The key text the row labelled `label` of `menu` shows, if any.
-fn shortcut_text_of(menu: &MenuPopover, label: &str) -> Option<String> {
-    crate::test_support::harness::descendants::<gtk::Label>(&menu.row(label))
-        .into_iter()
-        .find(|text| text.has_css_class("shortcut"))
-        .map(|text| text.text().to_string())
-}
-
 /// Windows 11's menu shows no key beside "Show more options" (checked on
 /// a Windows 11 VM), and Shift+F10 opens this same menu as it comes, so
 /// the row shows no key on the file list or the navigation pane. With
@@ -414,7 +406,7 @@ fn show_more_options_shows_shift_f10_only_when_it_opens_the_classic_menu() {
         let menu = test.window.context_menu();
         wait_until("the item's menu", || menu.is_visible());
         assert_eq!(
-            shortcut_text_of(&menu, "Show more options"),
+            menu.shortcut_text_of("Show more options"),
             expected,
             "an item, setting {on}"
         );
@@ -424,7 +416,7 @@ fn show_more_options_shows_shift_f10_only_when_it_opens_the_classic_menu() {
         let menu = test.window.context_menu();
         wait_until("the folder's menu", || menu.is_visible());
         assert_eq!(
-            shortcut_text_of(&menu, "Show more options"),
+            menu.shortcut_text_of("Show more options"),
             expected,
             "the folder, setting {on}"
         );
@@ -434,7 +426,7 @@ fn show_more_options_shows_shift_f10_only_when_it_opens_the_classic_menu() {
         menu.popup();
         wait_until("the row's menu", || menu.is_visible());
         assert_eq!(
-            shortcut_text_of(&menu, "Show more options"),
+            menu.shortcut_text_of("Show more options"),
             expected,
             "This PC's row, setting {on}"
         );

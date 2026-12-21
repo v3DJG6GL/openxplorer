@@ -1140,9 +1140,8 @@ pub(crate) fn windows_10_look(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
 }
 
 /// `item` without shortcut text, nor its submenu's rows.
-fn without_shortcut(item: MenuItem) -> MenuItem {
-    let submenu = item
-        .submenu
+fn without_shortcut(mut item: MenuItem) -> MenuItem {
+    let submenu = std::mem::take(&mut item.submenu)
         .into_iter()
         .map(|entry| match entry {
             MenuEntry::Item(inner) => MenuEntry::Item(without_shortcut(inner)),
@@ -1150,9 +1149,8 @@ fn without_shortcut(item: MenuItem) -> MenuItem {
         })
         .collect();
     MenuItem {
-        shortcut: None,
         submenu,
-        ..item
+        ..item.without_shortcut_text()
     }
 }
 

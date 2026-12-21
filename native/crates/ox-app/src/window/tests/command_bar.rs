@@ -640,14 +640,6 @@ fn the_more_view_and_show_menus_can_show_no_shortcut_text_as_in_windows() {
     view.popdown();
 }
 
-/// The shortcut text the row labelled `label` of `menu` shows, if any.
-fn row_shortcut(menu: &MenuPopover, label: &str) -> Option<String> {
-    descendants::<gtk::Label>(&menu.row(label))
-        .into_iter()
-        .find(|text| text.has_css_class("shortcut"))
-        .map(|text| text.text().to_string())
-}
-
 /// Opens "…" from its button, as a click does, and returns its menu.
 fn open_more(test: &TestWindow) -> MenuPopover {
     let more = menu_of(test, "See more");
@@ -669,7 +661,7 @@ fn assert_rows_show_their_bound_keys(more: &MenuPopover) {
             None
         };
         without_key += usize::from(bound.is_none());
-        assert_eq!(row_shortcut(more, &item.label), bound, "{}", item.label);
+        assert_eq!(more.shortcut_text_of(&item.label), bound, "{}", item.label);
     }
     assert!(without_key > 0, "a command without a key shows none");
 }
@@ -697,9 +689,9 @@ fn the_more_menu_shows_each_commands_key_from_the_bindings() {
             .contains(&"Undo".to_owned())
     });
     let more = open_more(&test);
-    assert_eq!(row_shortcut(&more, "Undo").as_deref(), Some("Ctrl+Z"));
-    assert_eq!(row_shortcut(&more, "Select all").as_deref(), Some("Ctrl+A"));
-    assert_eq!(row_shortcut(&more, "Properties").as_deref(), Some("Alt+Enter"));
+    assert_eq!(more.shortcut_text_of("Undo").as_deref(), Some("Ctrl+Z"));
+    assert_eq!(more.shortcut_text_of("Select all").as_deref(), Some("Ctrl+A"));
+    assert_eq!(more.shortcut_text_of("Properties").as_deref(), Some("Alt+Enter"));
     assert_rows_show_their_bound_keys(&more);
     more.popdown();
 
@@ -709,14 +701,14 @@ fn the_more_menu_shows_each_commands_key_from_the_bindings() {
         &[("win.select-all", &["<Control><Alt>a"]), ("win.properties", &[])],
     );
     let more = open_more(&test);
-    assert_eq!(row_shortcut(&more, "Select all").as_deref(), Some("Ctrl+Alt+A"));
-    assert_eq!(row_shortcut(&more, "Properties"), None, "its keys were cleared");
+    assert_eq!(more.shortcut_text_of("Select all").as_deref(), Some("Ctrl+Alt+A"));
+    assert_eq!(more.shortcut_text_of("Properties"), None, "its keys were cleared");
     more.popdown();
 
     drop(custom);
     let more = open_more(&test);
-    assert_eq!(row_shortcut(&more, "Select all").as_deref(), Some("Ctrl+A"));
-    assert_eq!(row_shortcut(&more, "Properties").as_deref(), Some("Alt+Enter"));
+    assert_eq!(more.shortcut_text_of("Select all").as_deref(), Some("Ctrl+A"));
+    assert_eq!(more.shortcut_text_of("Properties").as_deref(), Some("Alt+Enter"));
     more.popdown();
 }
 

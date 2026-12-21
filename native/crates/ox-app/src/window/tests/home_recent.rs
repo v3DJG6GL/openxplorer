@@ -438,14 +438,6 @@ fn rows_without_share(menu: &MenuPopover) -> Vec<String> {
         .collect()
 }
 
-/// The shortcut text shown on the row labelled `label`.
-fn shortcut_of(menu: &MenuPopover, label: &str) -> Option<String> {
-    descendants::<gtk::Label>(&menu.row(label))
-        .into_iter()
-        .find(|text| text.has_css_class("shortcut"))
-        .map(|text| text.text().to_string())
-}
-
 /// Right-clicks the Recent row named `name` with the real pointer and
 /// returns its menu.
 fn recent_row_menu(pointer: &mut Pointer, test: &TestWindow, name: &str) -> MenuPopover {
@@ -495,7 +487,7 @@ fn a_recent_text_files_menu_is_windows_11s() {
             "Show more options"
         ]
     );
-    assert_eq!(shortcut_of(&menu, "Open").as_deref(), Some("Enter"));
+    assert_eq!(menu.shortcut_text_of("Open").as_deref(), Some("Enter"));
     assert!(menu.row("Open with").is_sensitive());
     assert!(menu.row(&edit_in).is_sensitive());
 }
@@ -512,7 +504,7 @@ fn a_recent_file_without_a_type_starts_with_open_with() {
 
     let rows = rows_without_share(&menu);
     assert_eq!(rows.first().map(String::as_str), Some("Open with"), "{rows:?}");
-    assert_eq!(shortcut_of(&menu, "Open with").as_deref(), Some("Enter"));
+    assert_eq!(menu.shortcut_text_of("Open with").as_deref(), Some("Enter"));
     assert!(!rows.contains(&"Open".to_owned()), "{rows:?}");
 }
 

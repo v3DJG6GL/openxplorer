@@ -294,6 +294,14 @@ impl MenuPopover {
             .collect()
     }
 
+    /// The shortcut text the row labelled `label` shows, if any, for tests.
+    pub(crate) fn shortcut_text_of(&self, label: &str) -> Option<String> {
+        crate::window::widget_tree::descendants::<gtk::Label>(&self.row(label))
+            .into_iter()
+            .find(|text| text.has_css_class("shortcut"))
+            .map(|text| text.text().to_string())
+    }
+
     /// The labels of a legacy menu's rows that draw a glyph (not an empty
     /// column or a check mark), for tests.
     pub(crate) fn legacy_glyph_labels(&self) -> Vec<String> {
