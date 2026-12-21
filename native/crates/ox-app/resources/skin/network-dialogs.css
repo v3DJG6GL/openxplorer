@@ -15,18 +15,23 @@ window.ox.ox-dialog.solid-csd { box-shadow: inset 0 0 0 3px @ox_border; }
 .ox-dialog .dialog-message { color: @ox_muted; line-height: 1.3; }
 .ox-dialog .dialog-fields { margin-top: 3px; }
 .ox-dialog .field-label { margin: 17px 0 7px 0; }
-/* A dialog text input (§4.11 "Text input", C28). */
+/* A dialog text input (§4.11 "Text input", C28), and the page field of the
+   previews' bars, whose size and ground are its own (quick-preview.css). */
 .ox-dialog entry {
   min-height: 33px;
   padding: 0 11px;
   background-color: @ox_chrome;
+}
+.ox-dialog entry,
+.preview-controls entry.preview-page-entry {
   border: 1px solid @ox_border;
   border-bottom-color: @ox_input_bottom;
   border-radius: 4px;
   box-shadow: none;
   outline: none;
 }
-.ox-dialog entry:focus-within { border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent; }
+.ox-dialog entry:focus-within,
+.preview-controls entry.preview-page-entry:focus-within { border-bottom-color: @ox_accent; box-shadow: inset 0 -1px @ox_accent; }
 .ox-dialog checkbutton.checkbox-row { margin-top: 15px; }
 .ox-dialog checkbutton check:checked { background-color: @ox_accent; border-color: @ox_accent; color: @ox_on_accent; }
 /* .modal-note (R10: 4px corners). */

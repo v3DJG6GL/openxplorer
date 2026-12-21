@@ -96,6 +96,9 @@ window.ox .settings switch { border-color: @ox_text; }
 ox-quick-preview .preview-controls.floating,
 ox-quick-preview .quick-preview-header.floating,
 ox-quick-preview .quick-preview-filmstrip.floating { background-color: @ox_flyout; border-color: @ox_text; }
+/* The page field's frame, as strong as the bar's own. */
+.preview-controls entry.preview-page-entry { border-color: @ox_text; }
+.preview-controls entry.preview-page-entry:focus-within { border-bottom-color: @ox_accent; }
 /* The Details strip over the preview has an outline in place of a shadow. */
 ox-quick-preview .quick-preview-details.raised { border: 1px solid @ox_text; }
 /* The filmstrip has no fades, and every tile shows in full (#42). */

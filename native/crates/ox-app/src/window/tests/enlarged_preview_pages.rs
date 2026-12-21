@@ -8,7 +8,9 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use super::enlarged_preview::{on_screen, press, press_with};
-use super::icons::{assert_same_colour, css_colour, painted, pixel_rows, ContrastGuard, TRANSITION_TIME};
+use super::icons::{
+    assert_same_colour, css_colour, painted, pixel_rows, unpremultiplied_rgb, ContrastGuard, TRANSITION_TIME,
+};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard};
 use crate::test_support::office_documents::{self, Kind};
 use crate::test_support::pdfs;
@@ -505,6 +507,45 @@ pub(super) fn assert_dimmed_once(button: &gtk::Button, disabled: gdk::RGBA, cont
     let pixels = pixel_rows(&painted(button)).concat();
     let empty = pixels.iter().filter(|pixel| pixel[3] == 0).count();
     assert!(empty * 4 > pixels.len(), "{what} looks pressed");
+}
+
+/// The page field has the board's ground and its stronger bottom line, and
+/// "of m" the board's grey, lighter than the app's muted text in dark.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_page_field_and_its_count_have_the_boards_colours() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let _theme = ThemeGuard::keep();
+    let fixture = documents();
+    let test = TestWindow::open(&fixture.uri());
+    for (theme, grey, line, ground) in [
+        ("light", "#5d5d5d", "#8d8d8d", 0.35),
+        ("dark", "#c5c5c5", "#9a9a9a", 0.06),
+    ] {
+        test.activate("theme", Some(theme));
+        open(&test, 1, 2);
+        wait_for(TRANSITION_TIME);
+        let (bar, (_, entry, ..)) = test
+            .window
+            .with_quick_preview_controls(|controls| (controls.widget().clone(), controls.page_controls()))
+            .expect("the bar");
+        let count = descendants::<gtk::Label>(&bar)
+            .into_iter()
+            .find(|label| label.is_mapped() && label.has_css_class("preview-page-count"))
+            .expect("of 2");
+        assert_same_colour(count.color(), css_colour(grey), &format!("{theme}: of 2"));
+        let rows = pixel_rows(&painted(&entry));
+        let middle = rows[0].len() / 2;
+        let bottom = unpremultiplied_rgb(rows[rows.len() - 1][middle]);
+        let bottom = gdk::RGBA::new(bottom[0], bottom[1], bottom[2], 1.0);
+        assert_same_colour(bottom, css_colour(line), &format!("{theme}: the line"));
+        let strength = f32::from(rows[rows.len() / 2][4][3]) / 255.0;
+        assert!((strength - ground).abs() < 0.02, "{theme}: the ground {strength}");
+        test.window.close_quick_preview();
+    }
 }
 
 /// The disabled colour in light and in dark.

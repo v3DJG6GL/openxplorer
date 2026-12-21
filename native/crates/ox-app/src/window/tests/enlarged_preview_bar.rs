@@ -607,6 +607,53 @@ fn fill_windows_controls_keep_their_right_end_while_in_use() {
     );
 }
 
+/// With no controls of the file's own, here for a table, Fill window's bar
+/// is as wide as ‹ n of m ›, with the same room at both ends; a kind with
+/// controls keeps its least width.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_windows_bar_fits_the_counter_alone() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("A Stops.csv"), "one,two\n").expect("a table");
+    write_picture(&fixture, "B Pebble.png", (64, 48));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("A Stops.csv")));
+    assert!(press(&test, gdk::Key::f));
+    wait_until("the table", || {
+        test.window.quick_preview_shows() == Some(Shows::Table)
+    });
+    wait_for_frames(&test.window, 3);
+    let place = || test.window.quick_controls_place().expect("placed");
+    let (bar, (previous, next)) = test
+        .window
+        .with_quick_preview_controls(|controls| (controls.widget().clone(), controls.step_buttons()))
+        .expect("the controls");
+    let room = || {
+        let left = previous.compute_bounds(&bar).expect("laid out").x();
+        let end = next.compute_bounds(&bar).expect("laid out");
+        #[expect(clippy::cast_precision_loss, reason = "a width on the screen")]
+        let right = bar.width() as f32 - end.x() - end.width();
+        (left, right)
+    };
+    let (left, right) = room();
+    assert!((left - right).abs() < 1.0, "{left} before ‹, {right} after ›");
+    let (x, _, width, _) = place();
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    assert!((x - (layer.width() - width) / 2).abs() <= 1, "centred");
+    assert!(width < 296, "{width}");
+
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+    wait_for_frames(&test.window, 3);
+    let (wide_x, _, wide, _) = place();
+    assert!(wide >= 296, "{wide}");
+    assert_eq!(wide_x + wide, x + width, "the arrows stay after a step");
+}
+
 /// With reduced motion the card fills the window at once, with no glide.
 ///
 /// parity: PROP-012

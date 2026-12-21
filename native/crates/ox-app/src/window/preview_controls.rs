@@ -1321,6 +1321,7 @@ impl PreviewControls {
         self.wrap_group.set_visible(tools == Tools::Text);
         // A rule before ‹ whenever anything stands to its left.
         self.items_rule.set_visible(tools != Tools::None);
+        super::widget_tree::toggle_class(&self.bar, "items-only", tools == Tools::None);
         settle_roving(&self.bar, false);
     }
 

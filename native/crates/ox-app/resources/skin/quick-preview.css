@@ -20,8 +20,8 @@ ox-quick-preview .quick-preview-header {
   border-bottom: 1px solid @ox_border;
 }
 ox-quick-preview .quick-preview-title { font-weight: 600; }
-ox-quick-preview .quick-preview-subtitle { color: @ox_muted; }
-ox-quick-preview .quick-preview-note { color: @ox_muted; }
+ox-quick-preview .quick-preview-subtitle { color: @ox_flyout_muted; }
+ox-quick-preview .quick-preview-note { color: @ox_flyout_muted; }
 /* The contents sit on the card's surface, the Preview pane's page too. */
 ox-quick-preview .quick-preview-body .details { background-color: transparent; border-left: none; }
 ox-quick-preview textview.quick-preview-code,
@@ -84,7 +84,7 @@ ox-quick-preview .audio-card { border-spacing: 16px; }
 ox-quick-preview .audio-cover { box-shadow: 0 8px 16px @ox_shadow_key; }
 .audio-cover { border-radius: 4px; }
 .audio-title { font-weight: 600; }
-.audio-text { color: @ox_muted; }
+.audio-text { color: @ox_flyout_muted; }
 /* How much of a video has played, in Fill window (fill.rs). */
 ox-quick-preview .quick-preview-progress { background-color: @ox_accent; min-height: 2px; }
 ox-quick-preview .quick-preview-strip .details { background-color: transparent; border-left: none; }
@@ -137,11 +137,23 @@ ox-quick-preview .quick-preview-header .preview-rule { margin: 0 4px; }
 .preview-controls .preview-caption { font-feature-settings: "tnum"; }
 .preview-controls .preview-page-count { font-feature-settings: "tnum"; }
 .preview-controls .preview-time,
-.preview-controls .preview-caption { color: @ox_muted; }
+.preview-controls .preview-caption { color: @ox_flyout_muted; }
 .preview-controls .preview-position { min-width: 76px; }
-.preview-controls button.preview-time { color: @ox_muted; padding: 0 4px; border-width: 4px 0; }
-.preview-controls entry.preview-page-entry { min-height: 26px; min-width: 38px; padding: 0; font-feature-settings: "tnum"; }
-.preview-controls .preview-page-count { color: @ox_muted; margin: 0 4px; }
+.preview-controls button.preview-time { color: @ox_flyout_muted; padding: 0 4px; border-width: 4px 0; }
+/* The page field: a dialog's text input (skin/network-dialogs.css) on a
+   button's ground, 40 x 28 px. */
+.preview-controls entry.preview-page-entry {
+  min-height: 26px;
+  min-width: 38px;
+  padding: 0;
+  background-color: @ox_flyout_control_fill;
+  border-top-color: @ox_control_stroke;
+  border-left-color: @ox_control_stroke;
+  border-right-color: @ox_control_stroke;
+  font-feature-settings: "tnum";
+}
+.preview-controls entry.preview-page-entry:focus-within { background-color: @ox_field_bg; }
+.preview-controls .preview-page-count { color: @ox_flyout_muted; margin: 0 4px; }
 /* The position: a 4 px track, the time played in the accent, the rest a
    strong fill, an 18 px thumb; 32 px to point at. */
 .preview-controls scale.preview-seek { min-height: 32px; padding: 0 8px; }
@@ -225,7 +237,7 @@ ox-quick-preview .quick-preview-filmstrip-fade.start { background-image: linear-
 ox-quick-preview .quick-preview-filmstrip-fade.end { background-image: linear-gradient(to left, @ox_flyout, alpha(@ox_flyout, 0)); }
 /* A short card's header is 48 px (§4). */
 ox-quick-preview .quick-preview-card.short .quick-preview-header { min-height: 47px; }
-ox-quick-preview .quick-preview-place { color: @ox_muted; font-feature-settings: "tnum"; }
+ox-quick-preview .quick-preview-place { color: @ox_flyout_muted; font-feature-settings: "tnum"; }
 /* It comes in over 167 ms on Fluent's decelerate curve and goes in 83 ms;
    with reduced motion, layer.rs adds neither class. Two names, as the
    menus have, so each opening runs the animation afresh. */
@@ -265,6 +277,8 @@ ox-quick-preview .quick-preview-filmstrip.floating {
 }
 ox-quick-preview .quick-preview-card .quick-preview-header.floating { margin: 12px; min-height: 40px; padding: 4px 4px 4px 16px; }
 ox-quick-preview .preview-controls.floating { padding: 4px 4px 4px 12px; }
+/* With only ‹ n of m › in it, the same room at both ends. */
+ox-quick-preview .preview-controls.floating.items-only { padding: 4px; }
 ox-quick-preview .preview-controls.floating .preview-caption { margin-right: 16px; }
 /* A recording's: the position across the top, the times right under it at
    the track's ends (8 px in, as the track is), then the buttons; 98 px. */

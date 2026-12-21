@@ -46,7 +46,7 @@ use ox_core::i18n::gettext;
 
 use super::layer::{self, Glide};
 use super::{
-    BrowserWindow, QuickPreview, Shows, CONTROLS_HEIGHT, MARGIN, PAGE_GAP, PAGE_MARGIN, STRIP_WIDTH,
+    BrowserWindow, QuickPreview, Shows, Tools, CONTROLS_HEIGHT, MARGIN, PAGE_GAP, PAGE_MARGIN, STRIP_WIDTH,
 };
 use crate::icons::{self, Icon};
 use crate::window::details_pane::{lay_out_text, PageRoom};
@@ -78,7 +78,7 @@ const AFTER_STEP: Duration = Duration::from_millis(1500);
 /// The bars' distance from the window's edges.
 const EDGE: i32 = 12;
 
-/// The narrowest floating controls (§3.1).
+/// The narrowest floating controls with any of the file's own (§3.1).
 const LEAST_WIDTH: i32 = 296;
 
 /// A pin's size, and how far it stands outside its bar's corner.
@@ -434,7 +434,7 @@ impl BrowserWindow {
         show_bar(&chrome.title_pin, title);
         show_bar(strip, filmstrip);
         show_bar(&chrome.strip_pin, filmstrip);
-        let is_video = preview.controls.shown_tools() == super::Tools::Video;
+        let is_video = preview.controls.shown_tools() == Tools::Video;
         preview.progress.set_visible(is_video && !controls);
         preview.stage.queue_allocate();
     }
@@ -673,7 +673,7 @@ impl BrowserWindow {
             && !preview.chrome.top.inside.get()
             && !preview.chrome.strip.inside.get()
             && state.shows == Some(Shows::Player)
-            && preview.controls.shown_tools() == super::Tools::Video
+            && preview.controls.shown_tools() == Tools::Video
             && state.player.as_ref().is_some_and(MediaStreamExt::is_playing)
     }
 
@@ -788,13 +788,14 @@ impl BrowserWindow {
         let chrome = &preview.chrome;
         let room = (stage.width() - 2 * EDGE).max(1);
         let (least, natural) = preview.controls.width_wanted();
-        // A recording's position runs as wide as the panel may be (§3.2).
-        let wanted = if preview.controls.shown_tools().plays() {
-            super::FLOATING_MOST
-        } else {
-            natural
+        let wanted = match preview.controls.shown_tools() {
+            // Only ‹ n of m ›: no wider than that.
+            Tools::None => natural,
+            // A recording's position runs as wide as the panel may be (§3.2).
+            tools if tools.plays() => super::FLOATING_MOST,
+            _ => natural.max(LEAST_WIDTH),
         };
-        let mut width = wanted.max(LEAST_WIDTH.min(room)).min(room).max(least);
+        let mut width = wanted.min(room).max(least);
         let in_use = chrome.in_bottom.get() || keyboard_in(self, bar) || chrome.stepped_lately();
         let place = chrome.controls_place.get().filter(|_| in_use);
         let x = if let Some((x, _, before, _)) = place {
