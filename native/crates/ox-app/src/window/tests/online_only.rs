@@ -94,7 +94,8 @@ fn the_preview_pane_reads_a_file_kept_online_only_only_when_asked() {
 
     test.select_named("Minutes.txt");
     let button = pane.online_only_button().expect("Download and preview");
-    assert_eq!(button.label().as_deref(), Some("Download and preview"));
+    let label = crate::window::widget_tree::descendants::<gtk::Label>(&button);
+    assert_eq!(label[0].text(), "Download and preview");
     let _client = crate::online_only::tests_client::marks_downloads();
     button.emit_clicked();
 

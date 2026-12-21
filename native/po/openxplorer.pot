@@ -863,7 +863,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/disk_usage.rs crates/ox-app/src/window/preview_zoom.rs
+#: crates/ox-app/src/disk_usage.rs
 msgid "{percent}%"
 msgstr ""
 
@@ -9874,14 +9874,6 @@ msgid "Fit page"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Hide filmstrip"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Hide filmstrip (Ctrl+B)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr ""
 
@@ -9903,14 +9895,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Previous (←)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Show filmstrip (Ctrl+B)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Show filmstrip (needs a taller window)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -10001,10 +9985,6 @@ msgstr ""
 msgid "Playback position"
 msgstr ""
 
-#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
-msgid "Show filmstrip"
-msgstr ""
-
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Show time remaining"
 msgstr ""
@@ -10046,6 +10026,11 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/preview_zoom.rs
 msgid "Zoom {percent}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "{percent} %"
 msgstr ""
 
 #: crates/ox-app/src/window/progress_window.rs
@@ -10112,6 +10097,10 @@ msgstr ""
 msgid "First {rows}"
 msgstr ""
 
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Hide filmstrip (Ctrl+B)"
+msgstr ""
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Items in {folder}"
@@ -10119,6 +10108,18 @@ msgstr ""
 
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Selected items"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (Ctrl+B)"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (needs a taller window)"
 msgstr ""
 
 #: crates/ox-app/src/window/quick_preview.rs

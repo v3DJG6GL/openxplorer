@@ -31,7 +31,8 @@ use ox_core::entry::Entry;
 use ox_core::i18n::gettext;
 
 use crate::i18n::message_id;
-use crate::icons::{Art, ArtImage};
+use crate::icons::{self, Art, ArtImage, Icon};
+use crate::settings_page::parts::styled_button_with_glyph;
 use crate::window::{BrowserWindow, ButtonStyle};
 
 /// What the Preview pane and Quick preview say of a file kept online
@@ -53,18 +54,43 @@ pub(crate) fn say(message: &gtk::Label, words: &str) {
 /// preview available.".
 const PAGE_ICON_SIZE: i32 = 96;
 
+/// The size of the cloud on a small and a large [`cloud_chip`].
+const CHIP_CLOUD: i32 = 14;
+const LARGE_CHIP_CLOUD: i32 = 24;
+
+/// A white round chip with a cloud, which marks the icon or thumbnail of a
+/// file kept online only it is laid over, at its bottom right; `large` on
+/// the file's page, else on a filmstrip's tile.
+pub(crate) fn cloud_chip(large: bool) -> gtk::Box {
+    let cloud = icons::image(Icon::Cloud, if large { LARGE_CHIP_CLOUD } else { CHIP_CLOUD });
+    cloud.set_hexpand(true);
+    cloud.set_halign(gtk::Align::Center);
+    let chip = gtk::Box::builder()
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::End)
+        .can_target(false)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .css_classes(["cloud-chip"])
+        .build();
+    if large {
+        chip.add_css_class("large");
+    }
+    chip.append(&cloud);
+    chip
+}
+
 /// The room between the page's parts, in pixels.
 const PAGE_SPACING: i32 = 12;
 
 /// The page the Preview pane and Quick preview show of the file at `uri`,
-/// kept online only: its icon `art`, "Available when online" in a label
-/// of `message_class` at most `max_width_chars` wide (-1: as wide as its
-/// room), and "Download and preview". Nothing of the file is read before
-/// the button is pressed: then `start` gives the cancellable that stops
-/// the download, or `None` once the page is no longer shown, and the
-/// button waits, keeping the keyboard focus and doing nothing when
-/// pressed again, while the label says how it goes, to screen readers
-/// too. Once the download ended, `downloaded` is told whether it
+/// kept online only: its icon `art` with a cloud, "Available when online"
+/// in a semibold label of `message_class` at most `max_width_chars` wide
+/// (-1: as wide as its room), and "Download and preview". Nothing of the
+/// file is read before the button is pressed: then `start` gives the
+/// cancellable that stops the download, or `None` once the page is no
+/// longer shown, and the button waits, keeping the keyboard focus and doing
+/// nothing when pressed again, while the label says how it goes, to screen
+/// readers too. Once the download ended, `downloaded` is told whether it
 /// succeeded and gives the window while the page is still shown, having
 /// shown the file's own preview if it did; the views then draw its
 /// thumbnail and the details pane reads what it can of it. Otherwise the
@@ -83,20 +109,27 @@ pub(crate) fn download_page(
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
         .build();
-    page.append(&ArtImage::new(art, PAGE_ICON_SIZE));
+    let icon = gtk::Overlay::builder()
+        .child(&ArtImage::new(art, PAGE_ICON_SIZE))
+        .halign(gtk::Align::Center)
+        .build();
+    icon.add_overlay(&cloud_chip(true));
+    page.append(&icon);
     let message = gtk::Label::builder()
         .label(gettext(ONLINE_ONLY))
         .justify(gtk::Justification::Center)
         .wrap(true)
         .max_width_chars(max_width_chars)
-        .css_classes([message_class])
+        .css_classes([message_class, "online-only-message"])
         .build();
     page.append(&message);
-    let button = gtk::Button::builder()
-        .label(gettext(DOWNLOAD_AND_PREVIEW))
-        .halign(gtk::Align::Center)
-        .css_classes([ButtonStyle::Bordered.css_class()])
-        .build();
+    let button = styled_button_with_glyph(
+        &gettext(DOWNLOAD_AND_PREVIEW),
+        Icon::ArrowDownload,
+        ButtonStyle::Accent,
+    );
+    button.set_halign(gtk::Align::Center);
+    button.set_margin_top(4);
     page.append(&button);
     let busy = Rc::new(Cell::new(false));
     let downloaded = Rc::new(downloaded);

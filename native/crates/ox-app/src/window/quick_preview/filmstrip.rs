@@ -3,7 +3,7 @@
 //! through, as Photos' and Gwenview's filmstrips show them, docked under
 //! the card's controls and floating as a pill above them in Fill window
 //! ([`super::fill`]). Settings' "Show a filmstrip in Quick preview"
-//! (`quickPreviewFilmstrip`) shows it; the bar's toggle and Ctrl+B write
+//! (`quickPreviewFilmstrip`) shows it; the title bar's toggle and Ctrl+B write
 //! that setting. Pure Windows mode turns it off.
 //!
 //! * The items are the card's scope ([`Scope`]): the whole list, or the
@@ -153,16 +153,16 @@ struct Tile {
     task: RefCell<Option<glib::JoinHandle<()>>>,
 }
 
-/// A small round chip holding `icon`, laid over a tile.
-fn chip(icon: Icon, class: &str, halign: gtk::Align, valign: gtk::Align) -> gtk::Box {
+/// The round play mark in the middle of a video's or a song's tile.
+fn play_mark() -> gtk::Box {
     let chip = gtk::Box::builder()
-        .halign(halign)
-        .valign(valign)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
         .visible(false)
         .can_target(false)
-        .css_classes([class])
+        .css_classes(["quick-preview-tile-play"])
         .build();
-    let glyph = icons::image(icon, MARK);
+    let glyph = icons::image(Icon::Play12Filled, MARK);
     glyph.set_hexpand(true);
     glyph.set_halign(gtk::Align::Center);
     chip.append(&glyph);
@@ -191,18 +191,9 @@ impl Tile {
             .css_classes(["quick-preview-tile"])
             .child(&icon)
             .build();
-        let play = chip(
-            Icon::Play12Filled,
-            "quick-preview-tile-play",
-            gtk::Align::Center,
-            gtk::Align::Center,
-        );
-        let cloud = chip(
-            Icon::Cloud,
-            "quick-preview-tile-cloud",
-            gtk::Align::End,
-            gtk::Align::End,
-        );
+        let play = play_mark();
+        let cloud = crate::online_only::cloud_chip(false);
+        cloud.set_visible(false);
         for over in [
             picture.upcast_ref::<gtk::Widget>(),
             badge.upcast_ref(),
@@ -949,7 +940,7 @@ impl BrowserWindow {
     }
 
     /// Shows or hides the filmstrip as Settings, the card's height and the
-    /// items have it, and its toggle in the bar: docked under the controls
+    /// items have it, and its toggle in the title bar: docked under the controls
     /// in a card at least [`TALL_CARD`] tall, floating in Fill window at
     /// least [`TALL_LAYER`] tall, and only with several items.
     pub(super) fn show_quick_filmstrip(&self) {
@@ -959,7 +950,7 @@ impl BrowserWindow {
         let on = self.context().settings_data().preferences.quick_preview_filmstrip;
         let room = preview.controls_filmstrip_room();
         let several = preview.filmstrip.model.n_items() > 1;
-        preview.controls.show_filmstrip(on, room);
+        preview.show_strip_toggle(on, room);
         preview
             .filmstrip
             .root
@@ -994,7 +985,7 @@ impl BrowserWindow {
         true
     }
 
-    /// Ctrl+B and the bar's toggle: shows or hides the filmstrip, for this
+    /// Ctrl+B and the title bar's toggle: shows or hides the filmstrip, for this
     /// and every later card, and saves the choice.
     pub(super) fn toggle_quick_filmstrip(&self) {
         let on = !self.context().settings_data().preferences.quick_preview_filmstrip;
@@ -1006,9 +997,7 @@ impl BrowserWindow {
             .update_preferences(update, self.preference_failure_reply());
         // Shown at once; the saved choice follows in every window.
         if let Some(preview) = self.quick_preview() {
-            preview
-                .controls
-                .show_filmstrip(on, preview.controls_filmstrip_room());
+            preview.show_strip_toggle(on, preview.controls_filmstrip_room());
         }
     }
 

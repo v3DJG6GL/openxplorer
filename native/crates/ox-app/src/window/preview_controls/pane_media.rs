@@ -45,11 +45,12 @@ pub(in crate::window) struct PaneMediaBar {
 impl PaneMediaBar {
     /// A bar driving `stream`.
     pub(in crate::window) fn new(stream: &impl IsA<gtk::MediaStream>) -> Rc<Self> {
-        let media = MediaControls::new();
+        let media = MediaControls::new(super::GLYPH);
         // No 1:1 in a pane, and no rules: one compact group.
         media.video_fit.set_visible(false);
         media.seek_rule.set_visible(false);
         media.tail_rule.set_visible(false);
+        media.more_rule.set_visible(false);
         let spacer = gtk::Box::builder().hexpand(true).visible(false).build();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         for widget in [

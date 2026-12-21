@@ -5,6 +5,7 @@
 //! and Fit page, and Pure Windows mode and reduced motion. Every file is a
 //! fictional one the test writes.
 
+use std::fs;
 use std::time::Duration;
 
 use gtk::prelude::*;
@@ -12,7 +13,7 @@ use gtk::{gdk, glib};
 
 use super::enlarged_preview::{press, press_with};
 use super::preview_zoom::write_picture;
-use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::preview_controls::{Band, PreviewControls, Tools};
 use crate::window::quick_preview::Shows;
 
@@ -159,7 +160,7 @@ fn a_videos_bar_plays_skips_sets_the_volume_and_shows_it_at_its_own_size() {
 }
 
 /// The bar drops ±10 s and the counter's words below 720 px, and the times
-/// and the filmstrip's toggle below 480 (§3.2); the card's width sets it.
+/// below 480 (§3.2); the card's width sets it.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -211,14 +212,13 @@ fn the_bar_drops_controls_as_it_narrows() {
             800 => assert_eq!(rows, [copy]),
             600 => assert_eq!(rows, [back, forward, copy]),
             _ => {
-                // The filmstrip's toggle moves in too (#42).
-                assert_eq!(rows.len(), 5, "the times folded in first: {rows:?}");
+                assert_eq!(rows.len(), 4, "the times folded in first: {rows:?}");
                 assert!(
                     rows[0].starts_with("0:") && rows[0].ends_with(" / 0:30"),
                     "{:?}",
                     rows[0]
                 );
-                assert_eq!(rows[1..], [back, forward, "Hide filmstrip", copy]);
+                assert_eq!(rows[1..], [back, forward, copy]);
             }
         }
     }
@@ -645,6 +645,80 @@ fn reduced_motion_places_the_floating_controls_at_once() {
         wait_for_frames(&test.window, 1);
         let (glides, _) = test.window.quick_motion_of_test().expect("the card");
         assert!(!glides, "no glide");
+    }
+}
+
+/// The popups of the bar, the zoom level, Volume and "…", open upward,
+/// over the preview, in the card and in Fill window: under the bar they
+/// would leave the window.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_bars_popups_open_upward() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Alpha.png", (900, 600));
+    let (test, _) = playing_card(&fixture);
+    let opens_upward = |context: &str| {
+        let bar = test
+            .window
+            .with_quick_preview_controls(|controls| controls.widget().clone())
+            .expect("the controls");
+        let buttons: Vec<gtk::MenuButton> = descendants(&bar);
+        let mut opened = 0;
+        for button in buttons.into_iter().filter(WidgetExt::is_mapped) {
+            assert_eq!(button.direction(), gtk::ArrowType::Up, "{context}");
+            let popup = button.popover().expect("its popup");
+            assert_eq!(popup.position(), gtk::PositionType::Top, "{context}");
+            button.popup();
+            wait_until("it opens", || popup.is_mapped());
+            button.popdown();
+            wait_until("it closes", || !popup.is_mapped());
+            opened += 1;
+        }
+        assert_eq!(opened, 2, "{context}");
+    };
+    opens_upward("Volume and … of a video");
+    assert!(press(&test, gdk::Key::f));
+    wait_for_frames(&test.window, 3);
+    opens_upward("the same in Fill window");
+    assert!(press(&test, gdk::Key::f));
+    assert!(test.window.open_quick_preview(test.position_of("Alpha.png")));
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+    wait_for_frames(&test.window, 3);
+    opens_upward("the zoom level and … of a picture");
+}
+
+/// A line parts "‹ n of m ›" from what stands to its left in every bar,
+/// and none stands alone at the bar's start (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_line_stands_before_the_position_in_every_bar() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Alpha.png", (900, 600));
+    fixture.write("Bravo.txt");
+    fs::create_dir(fixture.path("Folder")).expect("a folder");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let line_before = |test: &TestWindow| {
+        let (previous, _) = test
+            .window
+            .with_quick_preview_controls(PreviewControls::step_buttons)
+            .expect("the controls");
+        previous
+            .prev_sibling()
+            .is_some_and(|line| line.is::<gtk::Separator>() && line.is_mapped())
+    };
+    for (name, line) in [("Alpha.png", true), ("Bravo.txt", true), ("Folder", false)] {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        let right = || line_before(&test) == line;
+        wait_until(&format!("the bar of {name}"), right);
+        assert!(press(&test, gdk::Key::f));
+        wait_for_frames(&test.window, 3);
+        assert_eq!(line_before(&test), line, "{name} in Fill window");
+        assert!(press(&test, gdk::Key::f));
     }
 }
 

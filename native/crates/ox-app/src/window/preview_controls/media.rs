@@ -16,8 +16,8 @@ use ox_core::i18n::{format_message, gettext};
 use crate::icons::{self, Icon};
 
 use super::{
-    icon_button, more_button, rule, set_tip, small_menu, small_menu_row, small_popup, text_button, Band,
-    AFTER_DIVIDER, TRANSPORT_GLYPH,
+    icon_button, more_button, popup_button, rule, set_tip, small_menu, small_menu_row, small_popup,
+    text_button, Band, AFTER_DIVIDER,
 };
 
 /// How far ← and → on the position move, in seconds (§7).
@@ -50,12 +50,11 @@ fn time_left(now: i64, length: i64) -> i64 {
     (length / 1_000_000 - now.max(0) / 1_000_000).max(0) * 1_000_000
 }
 
-/// A recording's "…" and its rows: the times, ±10 s, the filmstrip's
-/// toggle and Copy timestamp.
-fn more_menu() -> (gtk::MenuButton, MoreRows) {
-    let more = more_button();
+/// A recording's "…", its glyph at `glyph` px, and its rows: the times,
+/// ±10 s and Copy timestamp.
+fn more_menu(glyph: i32) -> (gtk::MenuButton, MoreRows) {
     let (list, popover) = small_menu();
-    more.set_popover(Some(&popover));
+    let more = more_button(glyph, &popover);
     let times = small_menu_row("");
     // The times are read, not chosen.
     times.set_activatable(false);
@@ -63,7 +62,6 @@ fn more_menu() -> (gtk::MenuButton, MoreRows) {
         times,
         back: small_menu_row(&gettext("Back 10 seconds")),
         forward: small_menu_row(&gettext("Forward 10 seconds")),
-        filmstrip: small_menu_row(&gettext("Show filmstrip")),
         copy: small_menu_row(&gettext("Copy timestamp")),
         list,
     };
@@ -71,7 +69,6 @@ fn more_menu() -> (gtk::MenuButton, MoreRows) {
         (&more_rows.times, TIMES_ROW),
         (&more_rows.back, BACK_ROW),
         (&more_rows.forward, FORWARD_ROW),
-        (&more_rows.filmstrip, FILMSTRIP_ROW),
         (&more_rows.copy, ""),
     ] {
         row.set_widget_name(name);
@@ -84,17 +81,14 @@ fn more_menu() -> (gtk::MenuButton, MoreRows) {
 const TIMES_ROW: &str = "times";
 const BACK_ROW: &str = "back";
 const FORWARD_ROW: &str = "forward";
-const FILMSTRIP_ROW: &str = "filmstrip";
 
 /// Whether "…"'s row `name` shows in a bar of `band`: the times only
-/// below 480 px, unless the bar has them `inline`, ±10 s below 720 px,
-/// the filmstrip's toggle below 480 px while `filmstrip` offers it (§3.2's
-/// drop order), the rest always.
-fn in_more(name: &str, band: Band, inline: bool, filmstrip: bool) -> bool {
+/// below 480 px, unless the bar has them `inline`, ±10 s below 720 px
+/// (§3.2's drop order), the rest always.
+fn in_more(name: &str, band: Band, inline: bool) -> bool {
     match name {
         TIMES_ROW => band == Band::Small && !inline,
         BACK_ROW | FORWARD_ROW => band != Band::Large,
-        FILMSTRIP_ROW => band == Band::Small && filmstrip,
         _ => true,
     }
 }
@@ -104,6 +98,8 @@ type VideoFitChosen = Rc<dyn Fn(bool)>;
 
 /// The controls of a recording, and the stream they drive.
 pub(super) struct MediaControls {
+    /// The size of the buttons' glyphs.
+    glyph: i32,
     /// Play / Pause, back and forward 10 seconds.
     pub(super) transport: gtk::Box,
     pub(super) play: gtk::Button,
@@ -128,6 +124,8 @@ pub(super) struct MediaControls {
     volume_value: gtk::Label,
     mute: gtk::Button,
     pub(super) video_fit: gtk::Button,
+    /// The rule before "…".
+    pub(super) more_rule: gtk::Separator,
     pub(super) more: gtk::MenuButton,
     /// "…"'s rows: the times folded into one (a narrow bar), ±10 s moved
     /// in (a bar below 720 px) and Copy timestamp (§3.2).
@@ -146,9 +144,6 @@ pub(super) struct MediaControls {
     actual_size: Cell<bool>,
     /// Told when 1:1 ⇄ Fit is chosen, with whether 1:1 is.
     video_fit_chosen: RefCell<Option<VideoFitChosen>>,
-    /// "…" offers the filmstrip's toggle, and is told when it is chosen.
-    offers_filmstrip: Rc<Cell<bool>>,
-    filmstrip_chosen: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 /// The rows of a recording's "…".
@@ -158,7 +153,6 @@ struct MoreRows {
     times: gtk::ListBoxRow,
     back: gtk::ListBoxRow,
     forward: gtk::ListBoxRow,
-    filmstrip: gtk::ListBoxRow,
     copy: gtk::ListBoxRow,
 }
 
@@ -173,15 +167,12 @@ impl std::fmt::Debug for MediaControls {
 }
 
 impl MediaControls {
-    /// The controls, hidden until a recording shows.
-    pub(super) fn new() -> Rc<Self> {
-        let play = icon_button(Icon::Play20, TRANSPORT_GLYPH, &gettext("Play (K)"));
-        let back = icon_button(Icon::SkipBack10, TRANSPORT_GLYPH, &gettext("Back 10 seconds (J)"));
-        let forward = icon_button(
-            Icon::SkipForward10,
-            TRANSPORT_GLYPH,
-            &gettext("Forward 10 seconds (L)"),
-        );
+    /// The controls, their glyphs at `glyph` px, hidden until a recording
+    /// shows.
+    pub(super) fn new(glyph: i32) -> Rc<Self> {
+        let play = icon_button(Icon::Play20, glyph, &gettext("Play (K)"));
+        let back = icon_button(Icon::SkipBack10, glyph, &gettext("Back 10 seconds (J)"));
+        let forward = icon_button(Icon::SkipForward10, glyph, &gettext("Forward 10 seconds (L)"));
         let transport = super::group(&[back.upcast_ref(), play.upcast_ref(), forward.upcast_ref()]);
         transport.add_css_class("preview-transport");
 
@@ -222,18 +213,21 @@ impl MediaControls {
         seek.attach(&position, 2, 0, 1, 1);
         seek.attach(&remaining, 3, 0, 1, 1);
 
-        let (volume, volume_slider, volume_value, mute) = volume_button();
+        let (volume, volume_slider, volume_value, mute) = volume_button(glyph);
         let video_fit = text_button("1:1", &gettext("Actual size (Ctrl+1)"));
-        let (more, more_rows) = more_menu();
+        let (more, more_rows) = more_menu(glyph);
         let tail_rule = rule();
+        let more_rule = rule();
         let tail = super::group(&[
             tail_rule.upcast_ref(),
             volume.upcast_ref(),
             video_fit.upcast_ref(),
+            more_rule.upcast_ref(),
             more.upcast_ref(),
         ]);
 
         let controls = Rc::new(Self {
+            glyph,
             transport,
             play,
             back,
@@ -252,6 +246,7 @@ impl MediaControls {
             volume_value,
             mute,
             video_fit,
+            more_rule,
             more,
             more_rows,
             band: Rc::default(),
@@ -261,30 +256,19 @@ impl MediaControls {
             shows_remaining: Cell::new(true),
             actual_size: Cell::new(false),
             video_fit_chosen: RefCell::default(),
-            offers_filmstrip: Rc::default(),
-            filmstrip_chosen: RefCell::default(),
         });
         controls.filter_more();
         controls.connect();
         controls
     }
 
-    /// Shows only the rows of "…" the bar's width and the filmstrip leave
-    /// to it ([`in_more`]).
+    /// Shows only the rows of "…" the bar's width leaves to it
+    /// ([`in_more`]).
     fn filter_more(&self) {
-        let (band, inline, filmstrip) = (
-            Rc::clone(&self.band),
-            Rc::clone(&self.times_inline),
-            Rc::clone(&self.offers_filmstrip),
-        );
-        self.more_rows.list.set_filter_func(move |row| {
-            in_more(
-                row.widget_name().as_str(),
-                band.get(),
-                inline.get(),
-                filmstrip.get(),
-            )
-        });
+        let (band, inline) = (Rc::clone(&self.band), Rc::clone(&self.times_inline));
+        self.more_rows
+            .list
+            .set_filter_func(move |row| in_more(row.widget_name().as_str(), band.get(), inline.get()));
     }
 
     /// Has each control drive the stream shown.
@@ -378,32 +362,8 @@ impl MediaControls {
                 controls.skip(SKIP);
             } else if row == &rows.copy {
                 controls.copy_timestamp();
-            } else if row == &rows.filmstrip {
-                let chosen = controls.filmstrip_chosen.borrow().clone();
-                if let Some(chosen) = chosen {
-                    chosen();
-                }
             }
         });
-    }
-
-    /// Offers the filmstrip's toggle in "…" while the bar is narrow
-    /// (`offered`), named `label`: "Show filmstrip" or "Hide filmstrip".
-    pub(super) fn offer_filmstrip(&self, offered: bool, label: &str) {
-        if let Some(text) = self.more_rows.filmstrip.child().and_downcast::<gtk::Label>() {
-            if text.text() != label {
-                text.set_text(label);
-            }
-        }
-        if self.offers_filmstrip.replace(offered) != offered {
-            self.more_rows.list.invalidate_filter();
-            self.more_rows.list.invalidate_headers();
-        }
-    }
-
-    /// Calls `chosen` when "…"'s filmstrip row is chosen.
-    pub(super) fn connect_filmstrip(&self, chosen: impl Fn() + 'static) {
-        self.filmstrip_chosen.replace(Some(Rc::new(chosen)));
     }
 
     /// Shows what a bar of `band` has room for: ±10 s from 720 px, else
@@ -494,7 +454,7 @@ impl MediaControls {
             (Icon::Play20, gettext("Play (K)"))
         };
         if self.play.tooltip_text().as_deref() != Some(tip.as_str()) {
-            self.play.set_child(Some(&icons::image(icon, TRANSPORT_GLYPH)));
+            self.play.set_child(Some(&icons::image(icon, self.glyph)));
             self.play.set_tooltip_text(Some(&tip));
             let name = if playing {
                 gettext("Pause")
@@ -597,18 +557,19 @@ impl MediaControls {
         #[expect(clippy::cast_possible_truncation, reason = "a percentage")]
         let percent = (volume * 100.0).round() as i64;
         self.volume_value.set_text(&percent.to_string());
+        let percent = super::percent_text(volume);
         self.volume_slider
-            .update_property(&[gtk::accessible::Property::ValueText(&format!("{percent}%"))]);
+            .update_property(&[gtk::accessible::Property::ValueText(&percent)]);
         let icon = if muted || volume <= 0.0 {
             Icon::SpeakerMute
         } else {
             Icon::Speaker
         };
-        self.volume.set_child(Some(&icons::image(icon, super::GLYPH)));
+        self.volume.set_child(Some(&icons::image(icon, self.glyph)));
         let name = if muted {
             gettext("Volume, muted")
         } else {
-            format_message("Volume, {percent}", &[("percent", &format!("{percent}%"))])
+            format_message("Volume, {percent}", &[("percent", &percent)])
         };
         self.volume
             .update_property(&[gtk::accessible::Property::Label(&name)]);
@@ -617,7 +578,7 @@ impl MediaControls {
         } else {
             (Icon::Speaker, gettext("Mute (M)"))
         };
-        self.mute.set_child(Some(&icons::image(mute_icon, super::GLYPH)));
+        self.mute.set_child(Some(&icons::image(mute_icon, self.glyph)));
         self.mute.set_tooltip_text(Some(&mute_tip));
         self.mute.update_property(&[gtk::accessible::Property::Label(
             &(if muted { gettext("Unmute") } else { gettext("Mute") }),
@@ -696,25 +657,18 @@ impl MediaControls {
     #[cfg(test)]
     pub(super) fn more_rows(&self) -> Vec<String> {
         let rows = &self.more_rows;
-        [
-            &rows.times,
-            &rows.back,
-            &rows.forward,
-            &rows.filmstrip,
-            &rows.copy,
-        ]
-        .into_iter()
-        .filter(|row| {
-            in_more(
-                row.widget_name().as_str(),
-                self.band.get(),
-                self.times_inline.get(),
-                self.offers_filmstrip.get(),
-            )
-        })
-        .filter_map(|row| row.child().and_downcast::<gtk::Label>())
-        .map(|label| label.text().to_string())
-        .collect()
+        [&rows.times, &rows.back, &rows.forward, &rows.copy]
+            .into_iter()
+            .filter(|row| {
+                in_more(
+                    row.widget_name().as_str(),
+                    self.band.get(),
+                    self.times_inline.get(),
+                )
+            })
+            .filter_map(|row| row.child().and_downcast::<gtk::Label>())
+            .map(|label| label.text().to_string())
+            .collect()
     }
 
     /// The volume popup's slider, for tests.
@@ -725,15 +679,17 @@ impl MediaControls {
 }
 
 /// Volume: a button showing the speaker, whose small popup holds Mute,
-/// a 190 px slider and the value (§3.2); its slider, value and Mute.
-fn volume_button() -> (gtk::MenuButton, gtk::Scale, gtk::Label, gtk::Button) {
-    let mute = icon_button(Icon::Speaker, super::GLYPH, &gettext("Mute (M)"));
+/// a 190 px slider and the value (§3.2), its glyphs at `glyph` px; its
+/// slider, value and Mute.
+fn volume_button(glyph: i32) -> (gtk::MenuButton, gtk::Scale, gtk::Label, gtk::Button) {
+    let mute = icon_button(Icon::Speaker, glyph, &gettext("Mute (M)"));
     let slider = gtk::Scale::builder()
         .orientation(gtk::Orientation::Horizontal)
         .adjustment(&gtk::Adjustment::new(1.0, 0.0, 1.0, VOLUME_STEP, 0.1, 0.0))
         .draw_value(false)
         .width_request(VOLUME_WIDTH)
         .valign(gtk::Align::Center)
+        .css_classes(["preview-seek"])
         .build();
     slider.update_property(&[gtk::accessible::Property::Label(&gettext("Volume"))]);
     let value = gtk::Label::builder()
@@ -749,15 +705,7 @@ fn volume_button() -> (gtk::MenuButton, gtk::Scale, gtk::Label, gtk::Button) {
     row.append(&mute);
     row.append(&slider);
     row.append(&value);
-    let popover = small_popup(&row, gtk::PositionType::Top);
-    let button = gtk::MenuButton::builder()
-        .child(&icons::image(Icon::Speaker, super::GLYPH))
-        .tooltip_text(gettext("Volume"))
-        .valign(gtk::Align::Center)
-        .popover(&popover)
-        .css_classes(["flat", "preview-tool"])
-        .build();
-    button.update_property(&[gtk::accessible::Property::Label(&gettext("Volume"))]);
+    let button = popup_button(Icon::Speaker, glyph, &gettext("Volume"), &small_popup(&row));
     (button, slider, value, mute)
 }
 

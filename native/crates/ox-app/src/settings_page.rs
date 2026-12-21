@@ -43,7 +43,7 @@ mod keyboard_shortcuts;
 mod menus_shortcuts;
 mod navigation;
 mod pages;
-mod parts;
+pub(crate) mod parts;
 mod radio_cards;
 mod row;
 mod search;

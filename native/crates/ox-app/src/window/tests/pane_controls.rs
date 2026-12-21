@@ -112,7 +112,7 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
                 "Reset text size".to_owned(),
                 "Open enlarged preview".to_owned(),
             ],
-            Some("100%".to_owned())
+            Some("100\u{a0}%".to_owned())
         )
     );
 
@@ -120,7 +120,10 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
     wait_until("the narrow pill", || pill_of(&pane).0.len() == 1);
     assert_eq!(
         pill_of(&pane),
-        (vec!["Open enlarged preview".to_owned()], Some("100%".to_owned())),
+        (
+            vec!["Open enlarged preview".to_owned()],
+            Some("100\u{a0}%".to_owned())
+        ),
         "the level and Expand"
     );
 }
@@ -386,7 +389,11 @@ fn without_the_panes_controls_there_is_no_pill_or_compact_bar() {
     assert_eq!(corner.valign(), gtk::Align::Start, "at the top right, as before");
     wait_until("the picture", || pane.preview_picture_size().is_some());
     assert!(pane.zoom().zoom_in());
-    assert_eq!(pane.zoom_badge().as_deref(), Some("125%"), "the badge says so");
+    assert_eq!(
+        pane.zoom_badge().as_deref(),
+        Some("125\u{a0}%"),
+        "the badge says so"
+    );
 
     test.activate("details-pane", None);
     test.select_named("Quay.ogv");

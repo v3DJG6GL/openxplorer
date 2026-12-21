@@ -3,7 +3,7 @@
 //! shows under the file, docked in the card and floating in Fill window.
 //! The kind of file shown ([`Tools`]) and a small state feed it; it knows
 //! nothing of where it is shown. Each control is 40 px, its plate 32, its
-//! glyph 16 (Play and ±10 s 20), as `native/docs/ui-spec.md` has it.
+//! glyph 20 (a chevron 16), as `native/docs/ui-spec.md` has it.
 //!
 //! * A picture: its size, − / level ▾ / + and Fit ⇄ 1:1. A small picture
 //!   opens at its own size; Fit enlarges it to the room (at most 4×).
@@ -14,15 +14,18 @@
 //!   left, Volume, a video's 1:1 ⇄ Fit and "…" ([`media`]). In Fill
 //!   window the position goes on a row of its own above, with Play and
 //!   ±10 s in the middle.
-//! * ▭ ‹ "n of m" › at the right end: the filmstrip's toggle (#42), then
-//!   the steps through the files.
+//! * ‹ "n of m" › at the right end: the steps through the files.
+//!
+//! A rule stands between any two groups, also before ‹ (owner,
+//! 2026-12-21). The filmstrip's toggle is in the title bar, not here, as
+//! it is about Quick preview's own layout (owner, 2026-12-21).
 //!
 //! The zoom controls only call the [`Zoom`]s they follow (VIEW-078,
 //! [`super::preview_zoom`]), and show while one of them zooms what the
 //! bar's kind of file shows: hidden with zooming off in Settings, as in
 //! Pure Windows mode. Narrower bars drop the caption and the counter's
 //! words and move ±10 s into "…" (below 720 px), then fold the times into
-//! "…" too, and a recording's filmstrip toggle (below 480 px).
+//! "…" too (below 480 px).
 //!
 //! The bar is one toolbar: its buttons are one Tab stop, ← → Home and End
 //! go between them (§7); the position and the page field are Tab stops of
@@ -42,13 +45,13 @@ use gtk::prelude::*;
 use ox_core::i18n::{format_message, gettext};
 
 use super::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuPopover};
-use super::preview_zoom::{Zoom, ZoomKind};
+use super::preview_zoom::{percent_text, Zoom, ZoomKind};
 use super::window_action::WindowAction;
 use crate::icons::{self, Icon};
 
 pub(super) use media::{clock_text, SKIP as SKIP_BY};
 
-/// The glyphs of the bar's buttons.
+/// The glyphs of the panes' buttons, and of every chevron.
 pub(super) const GLYPH: i32 = 16;
 
 /// Told of Two pages and Fit page, as they change.
@@ -60,8 +63,8 @@ type PageMoved = Rc<dyn Fn(PageMove)>;
 /// Told when "Copy picture" is chosen.
 type CopyPicture = Rc<dyn Fn()>;
 
-/// The glyphs of Play and ±10 s.
-const TRANSPORT_GLYPH: i32 = 20;
+/// The glyphs of the bar's buttons, a chevron's aside.
+const BAR_GLYPH: i32 = 20;
 
 /// The least size of each control, a pointer's target.
 const TARGET: i32 = 40;
@@ -213,17 +216,17 @@ impl ZoomControls {
             .is_none_or(|fill| (zoom.level() - fill).abs() < SAME)
     }
 
-    /// The level's words: "Fit", "Fit width", "Fit page" or "150%".
+    /// The level's words: "Fit", "Fit width", "Fit page" or "150 %".
     fn level_text(&self, zoom: &Zoom) -> String {
         let level = zoom.level();
         match zoom.kind() {
             Some(ZoomKind::Picture) if Self::picture_fits(zoom) => gettext("Fit"),
             // Said of the picture's own size, as viewers say it.
             Some(ZoomKind::Picture) => {
-                percent(self.actual_level(zoom).map_or(level, |actual| level / actual))
+                percent_text(self.actual_level(zoom).map_or(level, |actual| level / actual))
             }
             Some(ZoomKind::Pages) if (level - 1.0).abs() < SAME => Self::fit_name(self.fit_page.get()),
-            _ => percent(level),
+            _ => percent_text(level),
         }
     }
 
@@ -413,7 +416,7 @@ impl ZoomControls {
         };
         let percent_item = |share: f64, base: f64, key: Option<&'static str>| {
             item(
-                percent(share),
+                percent_text(share),
                 &share.to_string(),
                 (level - share * base).abs() < SAME,
                 key,
@@ -457,13 +460,6 @@ impl ZoomControls {
     }
 }
 
-/// `level` as a percentage: "125%".
-fn percent(level: f64) -> String {
-    #[expect(clippy::cast_possible_truncation, reason = "a zoom's percentage")]
-    let percent = (level * 100.0).round() as i64;
-    format!("{percent}%")
-}
-
 /// A tooltip's words without its key in brackets: the accessible name.
 fn without_key(tip: &str) -> String {
     match tip.rfind(" (") {
@@ -487,6 +483,7 @@ pub(super) fn set_tip(widget: &impl IsA<gtk::Widget>, tip: &str) {
 pub(super) fn text_button(label: &str, tip: &str) -> gtk::Button {
     let button = gtk::Button::builder()
         .label(label)
+        .width_request(TARGET)
         .height_request(TARGET)
         .valign(gtk::Align::Center)
         .css_classes(["flat", "preview-tool", "preview-text-tool"])
@@ -511,7 +508,7 @@ pub(super) fn icon_button(icon: Icon, size: i32, tip: &str) -> gtk::Button {
 /// A flat toggle showing `icon`, pressed while on, with the tooltip `tip`.
 fn icon_toggle(icon: Icon, tip: &str) -> gtk::ToggleButton {
     let button = gtk::ToggleButton::builder()
-        .child(&icons::image(icon, GLYPH))
+        .child(&icons::image(icon, BAR_GLYPH))
         .width_request(TARGET)
         .height_request(TARGET)
         .valign(gtk::Align::Center)
@@ -543,34 +540,40 @@ pub(super) fn group(widgets: &[&gtk::Widget]) -> gtk::Box {
     row
 }
 
-/// A small popup holding `child`, opening `position` from its button,
-/// drawn as the app's menus ([`SMALL_MENU_CLASSES`]).
-pub(super) fn small_popup(child: &impl IsA<gtk::Widget>, position: gtk::PositionType) -> gtk::Popover {
-    let popover = gtk::Popover::builder()
-        .has_arrow(false)
-        .position(position)
-        .child(child)
-        .build();
+/// A small popup holding `child`, drawn as the app's menus
+/// ([`SMALL_MENU_CLASSES`]); its button says which way it opens.
+pub(super) fn small_popup(child: &impl IsA<gtk::Widget>) -> gtk::Popover {
+    let popover = gtk::Popover::builder().has_arrow(false).child(child).build();
     for class in SMALL_MENU_CLASSES {
         popover.add_css_class(class);
     }
     popover
 }
 
-/// "…", a See more button, its popup still to give.
-fn more_button() -> gtk::MenuButton {
-    let more = gtk::MenuButton::builder()
-        .child(&icons::image(Icon::MoreHorizontal, GLYPH))
-        .tooltip_text(gettext("See more"))
+/// A flat button showing `icon` at `size` whose `popup` opens above it,
+/// as every popup of the bar does: a menu button's own direction places
+/// its popup, whatever the popup's position says.
+fn popup_button(icon: Icon, size: i32, tip: &str, popup: &gtk::Popover) -> gtk::MenuButton {
+    let button = gtk::MenuButton::builder()
+        .child(&icons::image(icon, size))
+        .width_request(TARGET)
+        .height_request(TARGET)
         .valign(gtk::Align::Center)
+        .direction(gtk::ArrowType::Up)
+        .popover(popup)
         .css_classes(["flat", "preview-tool"])
         .build();
-    more.update_property(&[gtk::accessible::Property::Label(&gettext("See more"))]);
-    more
+    set_tip(&button, tip);
+    button
+}
+
+/// "…", a See more button at `size` with its `popup`.
+fn more_button(size: i32, popup: &gtk::Popover) -> gtk::MenuButton {
+    popup_button(Icon::MoreHorizontal, size, &gettext("See more"), popup)
 }
 
 /// A small menu of rows, the look of "Open with" and "…": its list and
-/// its popup, opening downwards from its button. No mark or glyph column:
+/// its popup. No mark or glyph column:
 /// the rows' words start at the menu's side (owner, 2026-12-20).
 pub(super) fn small_menu() -> (gtk::ListBox, gtk::Popover) {
     let list = gtk::ListBox::builder()
@@ -586,7 +589,7 @@ pub(super) fn small_menu() -> (gtk::ListBox, gtk::Popover) {
             .then(|| gtk::Separator::new(gtk::Orientation::Horizontal));
         row.set_header(divider.as_ref());
     });
-    let popover = small_popup(&list, gtk::PositionType::Bottom);
+    let popover = small_popup(&list);
     (list, popover)
 }
 
@@ -600,19 +603,19 @@ pub(super) fn small_menu_row(label: &str) -> gtk::ListBoxRow {
     row
 }
 
-/// The bar's right end, in every kind's bar: ▭ ‹ "n of m" ›.
+/// The bar's right end, in every kind's bar: a rule, then ‹ "n of m" ›.
 struct ItemControls {
     items: gtk::Box,
-    filmstrip: gtk::ToggleButton,
+    rule: gtk::Separator,
     previous: gtk::Button,
     position: gtk::Label,
     next: gtk::Button,
 }
 
 impl ItemControls {
-    /// The filmstrip's toggle (#42) and the steps through the files.
+    /// The steps through the files.
     fn new() -> Self {
-        let filmstrip = icon_toggle(Icon::Filmstrip, &gettext("Show filmstrip (Ctrl+B)"));
+        let rule = rule();
         let previous = icon_button(Icon::ChevronLeft16, GLYPH, &gettext("Previous (←)"));
         let position = gtk::Label::builder().css_classes(["preview-position"]).build();
         // As wide as the widest count, so the arrows never move (owner,
@@ -621,14 +624,14 @@ impl ItemControls {
         position.set_width_chars(i32::try_from(widest.chars().count()).unwrap_or(10));
         let next = icon_button(Icon::ChevronRight16, GLYPH, &gettext("Next (→)"));
         let items = group(&[
-            filmstrip.upcast_ref(),
+            rule.upcast_ref(),
             previous.upcast_ref(),
             position.upcast_ref(),
             next.upcast_ref(),
         ]);
         Self {
             items,
-            filmstrip,
+            rule,
             previous,
             position,
             next,
@@ -638,10 +641,9 @@ impl ItemControls {
 
 /// A picture's "…" with Copy picture, and where its chosen hook goes.
 fn picture_more() -> (gtk::Box, Rc<RefCell<Option<CopyPicture>>>) {
-    let more = more_button();
     let (menu, popup) = small_menu();
     menu.append(&small_menu_row(&gettext("Copy picture")));
-    more.set_popover(Some(&popup));
+    let more = more_button(BAR_GLYPH, &popup);
     let copy_picture: Rc<RefCell<Option<CopyPicture>>> = Rc::default();
     let copy = Rc::clone(&copy_picture);
     menu.connect_row_activated(move |_, _| {
@@ -804,17 +806,16 @@ impl PageField {
     fn new() -> Self {
         let up = icon_button(Icon::ChevronUp16, GLYPH, &gettext("Previous page (Page Up)"));
         let entry = gtk::Entry::builder()
-            .width_chars(3)
-            .max_width_chars(4)
+            // 40 px, by its style: room for the digits of any page.
+            .width_chars(1)
+            .max_width_chars(1)
             .xalign(0.5)
             .input_purpose(gtk::InputPurpose::Digits)
             .valign(gtk::Align::Center)
             .css_classes(["preview-page-entry"])
             .build();
         entry.update_property(&[gtk::accessible::Property::Label(&gettext("Page"))]);
-        let count = gtk::Label::builder()
-            .css_classes(["preview-time", "preview-page-count"])
-            .build();
+        let count = gtk::Label::builder().css_classes(["preview-page-count"]).build();
         let down = icon_button(Icon::ChevronDown16, GLYPH, &gettext("Next page (Page Down)"));
         let group = group(&[
             up.upcast_ref(),
@@ -850,11 +851,11 @@ pub(super) struct PreviewControls {
     picture_more: gtk::Box,
     copy_picture: Rc<RefCell<Option<CopyPicture>>>,
     media: Rc<media::MediaControls>,
+    /// The rule before the pages' zoom: the page field is another group.
+    zoom_rule: gtk::Separator,
+    /// ‹ "n of m" ›, and the rule before them.
     items: gtk::Box,
-    /// Show or hide the filmstrip (#42), and whether the bar's state is
-    /// being set to the filmstrip's, not by the user.
-    filmstrip: gtk::ToggleButton,
-    filmstrip_syncing: Rc<Cell<bool>>,
+    items_rule: gtk::Separator,
     previous: gtk::Button,
     position: gtk::Label,
     next: gtk::Button,
@@ -911,16 +912,24 @@ impl PreviewControls {
             .css_classes(["preview-caption"])
             .build();
 
-        let zoom_out = icon_button(Icon::Subtract, GLYPH, &gettext("Zoom out (Ctrl+Minus)"));
+        let zoom_rule = rule();
+        let zoom_out = icon_button(Icon::Subtract, BAR_GLYPH, &gettext("Zoom out (Ctrl+Minus)"));
         let level = gtk::MenuButton::builder()
-            .label("100%")
+            .label(percent_text(1.0))
             .width_request(64)
+            .height_request(TARGET)
             .valign(gtk::Align::Center)
+            .direction(gtk::ArrowType::Up)
             .popover(&MenuPopover::new(Vec::new()))
             .css_classes(["flat", "preview-tool", "preview-level"])
             .build();
-        let zoom_in = icon_button(Icon::Add, GLYPH, &gettext("Zoom in (Ctrl+Plus)"));
-        let zoom_group = group(&[zoom_out.upcast_ref(), level.upcast_ref(), zoom_in.upcast_ref()]);
+        let zoom_in = icon_button(Icon::Add, BAR_GLYPH, &gettext("Zoom in (Ctrl+Plus)"));
+        let zoom_group = group(&[
+            zoom_rule.upcast_ref(),
+            zoom_out.upcast_ref(),
+            level.upcast_ref(),
+            zoom_in.upcast_ref(),
+        ]);
         let fit = text_button(&gettext("Fit"), &gettext("Fit to window (Ctrl+0)"));
         let two_pages = icon_toggle(Icon::BookOpen, &gettext("Two pages"));
         // A document's Two pages comes before its fit (V1).
@@ -930,7 +939,7 @@ impl PreviewControls {
         let pages = PageField::new();
         let wrap = icon_toggle(Icon::TextWrap, &gettext("Wrap lines"));
         let wrap_group = group(&[rule().upcast_ref(), wrap.upcast_ref()]);
-        let media = media::MediaControls::new();
+        let media = media::MediaControls::new(BAR_GLYPH);
 
         let item_controls = ItemControls::new();
 
@@ -962,9 +971,9 @@ impl PreviewControls {
             picture_more,
             copy_picture,
             media,
+            zoom_rule,
             items: item_controls.items,
-            filmstrip: item_controls.filmstrip,
-            filmstrip_syncing: Rc::default(),
+            items_rule: item_controls.rule,
             previous: item_controls.previous,
             position: item_controls.position,
             next: item_controls.next,
@@ -1146,6 +1155,7 @@ impl PreviewControls {
         // nothing is centred; on two rows ⟲10 ▶ ⟳10 sit in the middle.
         let after_play: Option<&gtk::Widget> = two_rows.then(|| media.back.upcast_ref());
         media.transport.reorder_child_after(&media.play, after_play);
+        super::widget_tree::toggle_class(&self.bar, "two-rows", two_rows);
         self.centre.set_visible(two_rows);
         self.seek_row.set_visible(two_rows);
         media.seek_rule.set_visible(!two_rows);
@@ -1165,16 +1175,6 @@ impl PreviewControls {
         media.video_fit.set_visible(tools == Tools::Video);
         // ±10 s move into "…", then the times fold into it (§3.2).
         media.show_band(band);
-        // A recording's narrow bar moves the filmstrip's toggle into "…".
-        let into_more = plays && band == Band::Small;
-        self.filmstrip.set_visible(!into_more);
-        let label = if self.filmstrip.is_active() {
-            gettext("Hide filmstrip")
-        } else {
-            gettext("Show filmstrip")
-        };
-        let offered = into_more && self.items.is_visible() && self.filmstrip.is_sensitive();
-        media.offer_filmstrip(offered, &label);
         self.position
             .set_visible(band == Band::Large && !self.position.text().is_empty());
         self.caption
@@ -1183,6 +1183,9 @@ impl PreviewControls {
         self.zoom.two_pages.set_visible(tools == Tools::Document);
         self.picture_more.set_visible(tools == Tools::Picture);
         self.wrap_group.set_visible(tools == Tools::Text);
+        self.zoom_rule.set_visible(tools == Tools::Document);
+        // A rule before ‹ whenever anything stands to its left.
+        self.items_rule.set_visible(tools != Tools::None);
         settle_roving(&self.bar, false);
     }
 
@@ -1455,44 +1458,6 @@ impl PreviewControls {
             &tip(previous, "Previous: {name} (←)", "Previous (←)"),
         );
         set_tip(&self.next, &tip(next, "Next: {name} (→)", "Next (→)"));
-    }
-
-    /// Shows whether the filmstrip is on, and whether the card has room
-    /// for it (§4): without, the toggle cannot be pressed and says why.
-    pub(super) fn show_filmstrip(&self, on: bool, room: bool) {
-        self.filmstrip_syncing.set(true);
-        self.filmstrip.set_active(on);
-        self.filmstrip_syncing.set(false);
-        self.filmstrip.set_sensitive(room);
-        let tip = if !room {
-            gettext("Show filmstrip (needs a taller window)")
-        } else if on {
-            gettext("Hide filmstrip (Ctrl+B)")
-        } else {
-            gettext("Show filmstrip (Ctrl+B)")
-        };
-        set_tip(&self.filmstrip, &tip);
-        self.show_by_band();
-    }
-
-    /// Calls `toggled` when the user shows or hides the filmstrip from the
-    /// bar: its toggle, or its row of a recording's "…".
-    pub(super) fn connect_filmstrip(&self, toggled: impl Fn() + 'static) {
-        let toggled = Rc::new(toggled);
-        let syncing = Rc::clone(&self.filmstrip_syncing);
-        let by_toggle = Rc::clone(&toggled);
-        self.filmstrip.connect_toggled(move |_| {
-            if !syncing.get() {
-                by_toggle();
-            }
-        });
-        self.media.connect_filmstrip(move || toggled());
-    }
-
-    /// The filmstrip's toggle, for tests.
-    #[cfg(test)]
-    pub(super) fn filmstrip_toggle(&self) -> gtk::ToggleButton {
-        self.filmstrip.clone()
     }
 
     /// Calls `step` with -1 for ‹ and 1 for ›.

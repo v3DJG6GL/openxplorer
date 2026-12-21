@@ -97,7 +97,7 @@ use crate::picture_guard::{self, Limits};
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
 use super::folder_pane::{FolderView, PanePage};
 use super::menu_popover::{MenuEntry, NamedKey};
-use super::preview_controls::{clock_text, PageMove, PreviewControls, Tools};
+use super::preview_controls::{clock_text, rule, set_tip, PageMove, PreviewControls, Tools};
 use super::preview_zoom::{self, Zoom, ZoomPaintable};
 use super::session::TabId;
 use super::window_action::WindowAction;
@@ -125,10 +125,10 @@ const HEADER_ICON: i32 = 32;
 const LARGE_ICON: i32 = 96;
 
 /// The header's buttons' glyphs.
-const GLYPH: i32 = 16;
+const GLYPH: i32 = 20;
 
 /// The least size of the header's icon buttons, a pointer's target.
-const TARGET: i32 = 36;
+const TARGET: i32 = 40;
 
 /// The edge the thumbnailer's picture is asked at, in device pixels:
 /// freedesktop's largest thumbnail size.
@@ -201,10 +201,11 @@ pub(super) struct QuickPreview {
     place_label: gtk::Label,
     open: gtk::Button,
     open_with: gtk::MenuButton,
-    /// "Show only files with a preview" (#42), and whether it is being set
-    /// to the setting, not by the user.
+    /// "Show only files with a preview" and "Show filmstrip" (#42), and
+    /// whether one is being set to its setting, not by the user.
     only_previewable: gtk::ToggleButton,
-    syncing_only: Cell<bool>,
+    strip_toggle: gtk::ToggleButton,
+    syncing_toggles: Cell<bool>,
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
@@ -426,7 +427,9 @@ fn header_button<B: IsA<gtk::Button>>(button: B, icon: Icon, name: &str, tip: &s
 }
 
 /// The card's header: the item's icon, name and details, Open, Open with,
-/// Details, Fill window and Close.
+/// a rule, then what is about Quick preview itself: with several files
+/// "only files with a preview" and the filmstrip's toggle (owner,
+/// 2026-12-21), Details, Fill window and Close.
 struct Header {
     row: gtk::Box,
     art: ArtImage,
@@ -436,6 +439,7 @@ struct Header {
     open: gtk::Button,
     open_with: gtk::MenuButton,
     only_previewable: gtk::ToggleButton,
+    strip_toggle: gtk::ToggleButton,
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
@@ -487,11 +491,6 @@ impl Header {
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
-        let separator = gtk::Separator::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .margin_top(16)
-            .margin_bottom(16)
-            .build();
         // With several files, the filter of those with a preview (#42).
         let only_previewable = header_button(
             gtk::ToggleButton::new(),
@@ -500,6 +499,13 @@ impl Header {
             &gettext("Show only files with a preview"),
         );
         only_previewable.set_visible(false);
+        let strip_toggle = header_button(
+            gtk::ToggleButton::new(),
+            Icon::Filmstrip,
+            &gettext("Show filmstrip"),
+            &gettext("Show filmstrip (Ctrl+B)"),
+        );
+        strip_toggle.set_visible(false);
         let details = header_button(
             gtk::ToggleButton::new(),
             Icon::Info,
@@ -523,8 +529,9 @@ impl Header {
         header.append(&words);
         header.append(&open);
         header.append(&open_with);
-        header.append(&separator);
+        header.append(&rule());
         header.append(&only_previewable);
+        header.append(&strip_toggle);
         header.append(&details);
         header.append(&fill);
         header.append(&close);
@@ -537,6 +544,7 @@ impl Header {
             open,
             open_with,
             only_previewable,
+            strip_toggle,
             details,
             fill,
             close,
@@ -586,6 +594,7 @@ impl QuickPreview {
             open,
             open_with,
             only_previewable,
+            strip_toggle,
             details,
             fill,
             close,
@@ -657,7 +666,8 @@ impl QuickPreview {
             open,
             open_with,
             only_previewable,
-            syncing_only: Cell::new(false),
+            strip_toggle,
+            syncing_toggles: Cell::new(false),
             details,
             fill,
             close,
@@ -754,11 +764,32 @@ impl QuickPreview {
         )
     }
 
+    /// Shows `toggle`, one of the header's that write a setting, pressed
+    /// as the setting has it.
+    fn show_toggled(&self, toggle: &gtk::ToggleButton, on: bool) {
+        self.syncing_toggles.set(true);
+        toggle.set_active(on);
+        self.syncing_toggles.set(false);
+    }
+
     /// Shows "Show only files with a preview" pressed while it is on.
     fn show_only_previewable(&self, only: bool) {
-        self.syncing_only.set(true);
-        self.only_previewable.set_active(only);
-        self.syncing_only.set(false);
+        self.show_toggled(&self.only_previewable, only);
+    }
+
+    /// Shows whether the filmstrip is on, and whether the card has `room`
+    /// for it (§4): without, its toggle cannot be pressed and says why.
+    fn show_strip_toggle(&self, on: bool, room: bool) {
+        self.show_toggled(&self.strip_toggle, on);
+        self.strip_toggle.set_sensitive(room);
+        let tip = if !room {
+            gettext("Show filmstrip (needs a taller window)")
+        } else if on {
+            gettext("Hide filmstrip (Ctrl+B)")
+        } else {
+            gettext("Show filmstrip (Ctrl+B)")
+        };
+        set_tip(&self.strip_toggle, &tip);
     }
 
     /// Whether the window is dark: its text is light.
@@ -1024,32 +1055,34 @@ impl BrowserWindow {
             });
     }
 
-    /// Connects the filmstrip: a tile chosen shows its file, the bar's
-    /// toggle shows or hides it, and the title bar's filter goes through
-    /// only the files with a preview (#42).
+    /// Connects the filmstrip: a tile chosen shows its file, the title
+    /// bar's toggle shows or hides it, and its filter goes through only
+    /// the files with a preview (#42).
     fn connect_quick_filmstrip(&self, preview: &QuickPreview) {
         preview.filmstrip.connect_chosen(glib::clone!(
             #[weak(rename_to = window)]
             self,
             move |position, choice| window.show_quick_tile(position, choice)
         ));
-        preview.controls.connect_filmstrip(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move || window.toggle_quick_filmstrip()
-        ));
-        preview.only_previewable.connect_toggled(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |toggle| {
-                let syncing = window
-                    .quick_preview()
-                    .is_some_and(|preview| preview.syncing_only.get());
-                if !syncing {
-                    window.toggle_quick_only_previewable(toggle.is_active());
+        let on_toggled = |toggle: &gtk::ToggleButton, chosen: fn(&BrowserWindow, bool)| {
+            toggle.connect_toggled(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |toggle| {
+                    let syncing = window
+                        .quick_preview()
+                        .is_some_and(|preview| preview.syncing_toggles.get());
+                    if !syncing {
+                        chosen(&window, toggle.is_active());
+                    }
                 }
-            }
-        ));
+            ));
+        };
+        on_toggled(
+            &preview.only_previewable,
+            BrowserWindow::toggle_quick_only_previewable,
+        );
+        on_toggled(&preview.strip_toggle, |window, _| window.toggle_quick_filmstrip());
         // Tab into the filmstrip lands on the current tile.
         let focus = gtk::EventControllerFocus::new();
         focus.connect_enter(glib::clone!(
@@ -2240,9 +2273,9 @@ impl BrowserWindow {
         preview
             .filmstrip
             .show_current(current, preview.state.borrow().stepped);
-        preview
-            .only_previewable
-            .set_visible(preview.filmstrip.unfiltered_count() > 1);
+        let several = preview.filmstrip.unfiltered_count() > 1;
+        preview.only_previewable.set_visible(several);
+        preview.strip_toggle.set_visible(several);
         self.show_quick_filmstrip();
     }
 
@@ -3630,6 +3663,12 @@ impl BrowserWindow {
     #[cfg(test)]
     pub(super) fn quick_filmstrip_described(&self) -> String {
         self.quick_filmstrip_description()
+    }
+
+    /// The title bar's "Show filmstrip", for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_strip_toggle(&self) -> Option<gtk::ToggleButton> {
+        self.quick_preview().map(|preview| preview.strip_toggle.clone())
     }
 
     /// The title bar's "Show only files with a preview", for tests.

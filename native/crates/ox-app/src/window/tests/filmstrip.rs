@@ -328,7 +328,7 @@ fn the_wheel_scrolls_the_strip_and_shows_nothing_new() {
     assert_eq!(shown(&test), "Note 01.txt", "the file shown stays");
 }
 
-/// Ctrl+B and the bar's toggle hide and show the filmstrip, and save the
+/// Ctrl+B and the title bar's toggle hide and show the filmstrip, and save the
 /// choice; Ctrl+Home and Ctrl+End go to the first and the last item.
 ///
 /// parity: PROP-012
@@ -342,10 +342,7 @@ fn ctrl_b_hides_the_filmstrip_and_ctrl_home_and_end_go_to_the_ends() {
         test.window.quick_filmstrip().is_some_and(|strip| !strip.shown)
     });
     wait_until("saved", || !saved(&test));
-    let toggle = test
-        .window
-        .with_quick_preview_controls(PreviewControls::filmstrip_toggle)
-        .expect("the toggle");
+    let toggle = test.window.quick_preview_strip_toggle().expect("the toggle");
     assert!(!toggle.is_active());
     assert_eq!(toggle.tooltip_text().as_deref(), Some("Show filmstrip (Ctrl+B)"));
     toggle.set_active(true);
@@ -360,6 +357,42 @@ fn ctrl_b_hides_the_filmstrip_and_ctrl_home_and_end_go_to_the_ends() {
     wait_until("the first item", || current(&test) == Some(0));
 }
 
+/// The filmstrip's toggle sits in the title bar between "only files with
+/// a preview" and Details, in the card and in Fill window, pressed while
+/// the strip shows; with a single file neither shows (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_filmstrips_toggle_is_in_the_title_bar() {
+    let fixture = Fixture::empty();
+    let test = strip_window(&fixture);
+    let toggle = test.window.quick_preview_strip_toggle().expect("the toggle");
+    let filter = test.window.quick_preview_only_previewable().expect("the filter");
+    for context in ["the card", "Fill window"] {
+        assert!(toggle.is_mapped() && toggle.is_active(), "{context}");
+        assert_eq!(
+            toggle.prev_sibling().as_ref(),
+            Some(filter.upcast_ref()),
+            "{context}"
+        );
+        assert!(toggle.has_css_class("quick-preview-icon-button"), "{context}");
+        assert!(press_with(&test, gdk::Key::f, gdk::ModifierType::empty()));
+        wait_for(Duration::from_millis(300));
+    }
+
+    let single = Fixture::empty();
+    single.write("Alone.txt");
+    let test = TestWindow::open(&single.uri());
+    assert!(test.window.open_quick_preview(0));
+    wait_for(Duration::from_millis(300));
+    for toggle in [
+        test.window.quick_preview_strip_toggle(),
+        test.window.quick_preview_only_previewable(),
+    ] {
+        assert!(!toggle.expect("the toggle").is_visible(), "one file");
+    }
+}
+
 /// In a card shorter than 560 px the filmstrip folds away and its toggle,
 /// off, says it needs a taller window.
 ///
@@ -372,10 +405,7 @@ fn a_short_card_folds_the_filmstrip_and_its_toggle_says_why() {
     wait_until("folded", || {
         test.window.quick_filmstrip().is_some_and(|strip| !strip.shown)
     });
-    let toggle = test
-        .window
-        .with_quick_preview_controls(PreviewControls::filmstrip_toggle)
-        .expect("the toggle");
+    let toggle = test.window.quick_preview_strip_toggle().expect("the toggle");
     assert!(!toggle.is_sensitive());
     assert_eq!(
         toggle.tooltip_text().as_deref(),
@@ -497,10 +527,7 @@ fn without_the_setting_there_is_no_filmstrip() {
     wait_until("no filmstrip", || {
         test.window.quick_filmstrip().is_some_and(|strip| !strip.shown)
     });
-    let toggle = test
-        .window
-        .with_quick_preview_controls(PreviewControls::filmstrip_toggle)
-        .expect("the toggle");
+    let toggle = test.window.quick_preview_strip_toggle().expect("the toggle");
     assert!(!toggle.is_active());
     assert!(
         !test

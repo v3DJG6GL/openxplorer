@@ -54,13 +54,19 @@ pub(crate) fn button(label: &str, style: ButtonStyle) -> gtk::Button {
 
 /// A bordered button with `glyph` before `label`, such as "Reset".
 pub(crate) fn button_with_glyph(label: &str, glyph: Icon) -> gtk::Button {
+    styled_button_with_glyph(label, glyph, ButtonStyle::Bordered)
+}
+
+/// A button in `style` with `glyph` before `label`, such as the online-only
+/// page's "Download and preview".
+pub(crate) fn styled_button_with_glyph(label: &str, glyph: Icon, style: ButtonStyle) -> gtk::Button {
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     content.append(&icons::image(glyph, BUTTON_GLYPH));
     content.append(&gtk::Label::new(Some(label)));
     let button = gtk::Button::builder()
         .child(&content)
         .valign(gtk::Align::Center)
-        .css_classes(["setting-button", ButtonStyle::Bordered.css_class()])
+        .css_classes(["setting-button", style.css_class()])
         .build();
     button.update_property(&[gtk::accessible::Property::Label(label)]);
     button

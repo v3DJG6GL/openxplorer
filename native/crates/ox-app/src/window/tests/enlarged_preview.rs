@@ -441,7 +441,7 @@ fn a_photo_turned_by_its_exif_shows_at_its_own_size() {
             (shown - 1.0).abs() < 0.01,
             "shown at {shown} of its size, {context}"
         );
-        assert_eq!(level_and_fit(&test).0, "100%", "{context}");
+        assert_eq!(level_and_fit(&test).0, "100\u{a0}%", "{context}");
         assert!(press(&test, gdk::Key::Escape));
     }
 }
@@ -742,7 +742,7 @@ fn stepping_in_a_selection_goes_through_it_alone_and_keeps_it() {
 
 /// The controls under a picture zoom it through the zoom of VIEW-078: +
 /// zooms in; a large picture opens fitted, "Fit" and 1:1 ⇄ Fit, which
-/// shows its own pixels, "100%"; the level menu offers Fit, Actual size,
+/// shows its own pixels, "100 %"; the level menu offers Fit, Actual size,
 /// 200% and 400%, the level checked; Ctrl+0 and Ctrl+1 do as Fit and 1:1;
 /// with zooming off there are none of them (#43).
 ///
@@ -794,11 +794,11 @@ fn the_controls_zoom_a_picture() {
 
     fit.emit_clicked();
     assert!(zoom.level() > 1.5, "1:1 shows its own pixels");
-    assert_eq!(controls(&test).1, "100%");
+    assert_eq!(controls(&test).1, "100\u{a0}%");
     assert!(press_with(&test, gdk::Key::_0, gdk::ModifierType::CONTROL_MASK));
     assert!((zoom.level() - 1.0).abs() < 0.01, "Ctrl+0 fits");
     assert!(press_with(&test, gdk::Key::_1, gdk::ModifierType::CONTROL_MASK));
-    assert_eq!(controls(&test).1, "100%", "Ctrl+1 is its own size");
+    assert_eq!(controls(&test).1, "100\u{a0}%", "Ctrl+1 is its own size");
     assert!(test.window.shows_quick_preview(), "Ctrl+1 is no tab here");
 
     let menu = test
@@ -806,10 +806,10 @@ fn the_controls_zoom_a_picture() {
         .with_quick_preview_controls(PreviewControls::level_menu)
         .expect("the level menu");
     let labels: Vec<&str> = menu.iter().map(|(label, _)| label.as_str()).collect();
-    assert_eq!(labels, ["Fit", "Actual size", "200%", "400%"]);
+    assert_eq!(labels, ["Fit", "Actual size", "200\u{a0}%", "400\u{a0}%"]);
     assert!(menu[1].1 && !menu[0].1, "the level checked");
     test.activate("quick-preview-level", Some("2"));
-    assert_eq!(controls(&test).1, "200%", "the menu's level");
+    assert_eq!(controls(&test).1, "200\u{a0}%", "the menu's level");
     test.activate("quick-preview-level", Some("fit"));
     assert_eq!(controls(&test).1, "Fit");
 
@@ -831,7 +831,7 @@ fn the_controls_zoom_a_picture() {
     );
 }
 
-/// A small picture opens at its own size, "100%", on the canvas; Fit
+/// A small picture opens at its own size, "100 %", on the canvas; Fit
 /// enlarges it to the room, at most four times, where the arrows still
 /// step rather than pan; 1:1 goes back (owner, 2026-12-20).
 ///
@@ -852,7 +852,7 @@ fn a_small_picture_opens_at_its_own_size_and_fit_enlarges_it() {
             .flatten()
             .expect("a picture's zoom controls")
     };
-    wait_until("its own size", || controls(&test).1 == "100%");
+    wait_until("its own size", || controls(&test).1 == "100\u{a0}%");
     let (buttons, _) = controls(&test);
     let fit = &buttons[2];
     assert_eq!(fit.label().as_deref(), Some("Fit"));
@@ -874,7 +874,7 @@ fn a_small_picture_opens_at_its_own_size_and_fit_enlarges_it() {
     assert!(!zoom.pan_notches(1.0, 0.0), "nothing out of sight to pan to");
     fit.emit_clicked();
     assert!((zoom.level() - 1.0).abs() < 0.01, "1:1 goes back");
-    assert_eq!(controls(&test).1, "100%");
+    assert_eq!(controls(&test).1, "100\u{a0}%");
 }
 
 /// Pure Windows mode turns "Click the pane's preview to enlarge it" off:

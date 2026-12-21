@@ -287,7 +287,7 @@ fn ctrl_scroll_and_a_pinch_change_a_texts_size() {
 
     wheel(&zoom, &surface, CTRL, 1.0);
     assert!(same(pane.text_zoom(), 1.1), "{}", pane.text_zoom());
-    assert_eq!(pill_level(&pane).as_deref(), Some("110%"));
+    assert_eq!(pill_level(&pane).as_deref(), Some("110\u{a0}%"));
     // A touchpad's 30 pixels make less than a step; 60 more make one.
     zoom.scrolled(&surface, CTRL, (0.0, -30.0), gdk::ScrollUnit::Surface);
     assert!(same(pane.text_zoom(), 1.1));

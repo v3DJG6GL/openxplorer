@@ -1106,11 +1106,12 @@ impl super::BrowserWindow {
 /// The signal of a [`ZoomPaintable`] drawn fitted to another size.
 const FITTED: &str = "fitted";
 
-/// `level` as the badge shows it, such as "150%".
+/// `level` as the badge, the pill and the bar show it: "150 %", with a
+/// space that never breaks.
 pub(super) fn percent_text(level: f64) -> String {
     #[expect(clippy::cast_possible_truncation, reason = "a percentage from 50 to 800")]
     let percent = (level * 100.0).round() as i64;
-    ox_core::i18n::format_message("{percent}%", &[("percent", &percent.to_string())])
+    ox_core::i18n::format_message("{percent}\u{a0}%", &[("percent", &percent.to_string())])
 }
 
 /// A picture's pan `offset` zoomed from `before` to `level` with the point

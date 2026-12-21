@@ -15,13 +15,13 @@ ox-quick-preview .quick-preview-card {
 /* The header: the item's icon, name and type, Open and Close, over a
    1 px line. */
 ox-quick-preview .quick-preview-header {
-  padding: 10px 10px 10px 16px;
+  min-height: 63px;
+  padding: 0 12px 0 16px;
   border-bottom: 1px solid @ox_border;
 }
 ox-quick-preview .quick-preview-title { font-weight: 600; }
 ox-quick-preview .quick-preview-subtitle { color: @ox_muted; }
 ox-quick-preview .quick-preview-note { color: @ox_muted; }
-ox-quick-preview .quick-preview-close { min-width: 32px; min-height: 32px; padding: 0; }
 /* The contents sit on the card's surface, the Preview pane's page too. */
 ox-quick-preview .quick-preview-body .details { background-color: transparent; border-left: none; }
 ox-quick-preview textview.quick-preview-code,
@@ -43,70 +43,93 @@ window.text-preview-paper ox-quick-preview columnview.quick-preview-table > list
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table > listview > row,
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table > header > button { background-color: @ox_text_paper_bg; color: @ox_text_paper_fg; }
 window.text-preview-paper ox-quick-preview textview.quick-preview-code text selection { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
-/* Open: a bordered button 30 px tall, as the details pane's Share. */
+/* Open: a bordered button 30 px tall, as the details pane's Share, on a
+   fill lighter than the card, as Settings' buttons are than their cards. */
 ox-quick-preview .quick-preview-header button.bordered { min-height: 30px; padding: 0 14px; }
+ox-quick-preview .quick-preview-header button.bordered:not(:hover):not(:active),
+ox-quick-preview .quick-preview-header menubutton.bordered > button:not(:hover):not(:active) { background-color: @ox_flyout_control_fill; }
 /* The enlarged preview (#40, the "Peek sheet"): the card 32 px from the
    sides and 24 px from the top and bottom (quick_preview/layer.rs), on a
    40% smoke; Fill window (F) takes the whole layer, with square corners,
    on an 88% smoke. */
 ox-quick-preview.fills { background-color: @ox_smoke_fill; }
 ox-quick-preview.fills .quick-preview-card { border-radius: 0; border: none; box-shadow: none; }
-/* Its header's icon buttons: Details, Fill window and Close, targets of
-   36 px; a toggled one shows as pressed. */
-ox-quick-preview .quick-preview-icon-button { min-width: 36px; min-height: 36px; padding: 0; }
 ox-quick-preview .quick-preview-body:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* The Details strip at the body's right: the Details pane's rows. */
 ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; }
 ox-quick-preview .quick-preview-strip .details { background-color: transparent; border-left: none; }
 /* The controls under the preview (window/preview_controls.rs, #43): a
-   bar of 40 px targets with 32 px plates (radius 4) and 16 px glyphs, 4 px
+   bar of 40 px targets with 32 px plates (radius 4) and 20 px glyphs, 4 px
    apart, 1 x 20 px rules with 8 px beside them, 4 px above and below and
-   12 px at the sides, over a 1 px line. */
+   12 px at the sides, over a 1 px line. The header's icon buttons are the
+   same. A clear border around the plate belongs to the target, so a press
+   beside the plate counts. */
 ox-quick-preview .preview-controls {
   padding: 4px 12px;
   border-top: 1px solid @ox_border;
 }
+ox-quick-preview button.quick-preview-icon-button,
 .preview-controls button.preview-tool,
 .preview-controls menubutton.preview-tool > button {
   min-width: 32px;
   min-height: 32px;
-  margin: 4px 0;
+  margin: 0;
   padding: 0;
-  border-radius: 4px;
+  border: 4px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
 }
+ox-quick-preview button.quick-preview-icon-button:focus-visible,
+.preview-controls button.preview-tool:focus-visible,
+.preview-controls menubutton.preview-tool > button:focus-visible { outline-offset: -5px; }
+/* Fit, 1:1 and Fit page, and the zoom level: a plate as wide as the
+   button. */
 .preview-controls button.preview-text-tool,
-.preview-controls menubutton.preview-level > button { padding: 0 8px; }
-.preview-controls button.preview-tool:checked { background-color: @ox_hover; color: @ox_accent; }
+.preview-controls menubutton.preview-level > button { padding: 0 8px; border-width: 4px 0; }
+.preview-controls button.preview-text-tool { font-weight: 600; }
+/* A button whose popup is open keeps its plate. */
+.preview-controls menubutton.preview-tool > button:checked { background-color: @ox_hover; }
+/* A toggle that is on: a plate and the accent's glyph. */
+ox-quick-preview button.quick-preview-icon-button:checked,
+.preview-controls button.preview-tool:checked { background-color: @ox_control_fill_secondary; color: @ox_accent; }
+/* Dimmed once: the glyph keeps the text's color, not the disabled one. */
+ox-quick-preview button.quick-preview-icon-button:disabled,
 .preview-controls button.preview-tool:disabled { opacity: .4; }
-.preview-controls .preview-rule { min-height: 20px; min-width: 1px; margin: 0 8px; background-color: @ox_border; }
+ox-quick-preview button.quick-preview-icon-button:disabled image,
+.preview-controls button.preview-tool:disabled,
+.preview-controls button.preview-tool:disabled image { color: @ox_text; }
+ox-quick-preview .preview-rule { min-height: 20px; min-width: 1px; margin: 0 8px; background-color: @ox_rule; }
+ox-quick-preview .quick-preview-header .preview-rule { margin: 0 4px; }
 .preview-controls .preview-level,
 .preview-controls .preview-position,
 .preview-controls .preview-time,
 .preview-controls .preview-caption { font-feature-settings: "tnum"; }
-.preview-controls .preview-position,
+.preview-controls .preview-page-count { font-feature-settings: "tnum"; }
 .preview-controls .preview-time,
-.preview-controls .preview-caption { color: @ox_muted; font-size: 12px; }
-.preview-controls .preview-position { margin: 0 4px; }
-.preview-controls button.preview-time { color: @ox_muted; padding: 0 4px; }
-.preview-controls entry.preview-page-entry { min-height: 28px; min-width: 40px; font-feature-settings: "tnum"; }
+.preview-controls .preview-caption { color: @ox_muted; }
+.preview-controls .preview-position { min-width: 76px; }
+.preview-controls button.preview-time { color: @ox_muted; padding: 0 4px; border-width: 4px 0; }
+.preview-controls entry.preview-page-entry { min-height: 26px; min-width: 38px; padding: 0; font-feature-settings: "tnum"; }
+.preview-controls .preview-page-count { color: @ox_muted; margin: 0 4px; }
 /* The position: a 4 px track, the time played in the accent, the rest a
    strong fill, an 18 px thumb; 32 px to point at. */
 .preview-controls scale.preview-seek { min-height: 32px; padding: 0 8px; }
-.preview-controls scale.preview-seek trough { min-height: 4px; border-radius: 2px; background-color: @ox_control_strong; }
-.preview-controls scale.preview-seek highlight { background-color: @ox_accent; border-radius: 2px; }
+.preview-controls scale.preview-seek trough { min-height: 4px; border: none; border-radius: 2px; background-color: @ox_control_strong; }
+.preview-controls scale.preview-seek highlight { min-height: 4px; border: none; background-color: @ox_accent; border-radius: 2px; }
 .preview-controls scale.preview-seek slider {
   min-width: 18px;
   min-height: 18px;
-  margin: -7px;
-  border-radius: 9px;
+  margin: -8px;
+  border-radius: 10px;
   border: 1px solid @ox_flyout_stroke;
   box-shadow: none;
-  background-color: @ox_flyout;
-  background-image: radial-gradient(circle closest-side, @ox_accent 70%, transparent 76%);
+  background-color: @ox_control_solid;
+  background-image: radial-gradient(circle closest-side, @ox_accent 62%, transparent 68%);
 }
 .preview-controls scale.preview-seek:focus-visible slider { outline: 2px solid @ox_focus_outer; outline-offset: 1px; }
 /* The volume popup: Mute, the slider and the value. */
-popover.ox-menu .preview-volume { padding: 0 8px; }
+.preview-controls .preview-volume scale.preview-seek { margin: 0 4px 0 8px; }
+.preview-controls .preview-volume .preview-time { margin-right: 16px; color: @ox_text; }
 /* A video plays on black, as players show it. */
 ox-quick-preview .quick-preview-video-room { background-color: @ox_video_backdrop; }
 /* A picture sits on a viewer's canvas (§8). */
@@ -131,11 +154,13 @@ ox-quick-preview .quick-preview-filmstrip listview > row {
   background: none;
   outline: none;
 }
-ox-quick-preview .quick-preview-tile { border-radius: 4px; background-color: @ox_canvas; opacity: .85; }
+/* A plate behind an icon, a shade lighter than the card (darker in light). */
+ox-quick-preview .quick-preview-tile { border-radius: 4px; background-color: alpha(@ox_text, .05); opacity: .85; }
 ox-quick-preview .quick-preview-filmstrip row:hover .quick-preview-tile,
 ox-quick-preview .quick-preview-filmstrip row:selected .quick-preview-tile { opacity: 1; }
 ox-quick-preview .quick-preview-filmstrip row:selected .quick-preview-tile {
-  box-shadow: 0 0 0 2px @ox_flyout, 0 0 0 4px @ox_accent;
+  /* The gap over the ring: GTK paints a later shadow over an earlier. */
+  box-shadow: 0 0 0 4px @ox_accent, 0 0 0 2px @ox_flyout;
 }
 ox-quick-preview .quick-preview-filmstrip row:focus-visible .quick-preview-tile {
   outline: 2px solid @ox_focus_outer;
@@ -151,20 +176,24 @@ ox-quick-preview .quick-preview-tile-play {
   background-color: alpha(@ox_video_backdrop, .6);
   color: @ox_on_critical;
 }
-ox-quick-preview .quick-preview-tile-cloud {
-  min-width: 16px;
-  min-height: 16px;
+/* A cloud on a round white chip, in both themes, as Windows draws it: on
+   a tile and, larger, on the page of a file kept online only. */
+.cloud-chip {
+  min-width: 18px;
+  min-height: 18px;
   margin: 3px;
-  border-radius: 8px;
-  background-color: @ox_flyout;
-  color: @ox_text;
+  border-radius: 9px;
+  box-shadow: 0 0 0 1px @ox_shadow_ambient;
+  background-color: @ox_cloud_chip;
+  color: @ox_cloud_chip_glyph;
 }
+.cloud-chip.large { min-width: 36px; min-height: 36px; margin: 0 2px 6px 0; border-radius: 18px; }
 ox-quick-preview .quick-preview-filmstrip-divider { min-width: 1px; margin: 8px 4px 8px 0; background-color: @ox_border; }
 ox-quick-preview .quick-preview-filmstrip-fade { min-width: 24px; }
 ox-quick-preview .quick-preview-filmstrip-fade.start { background-image: linear-gradient(to right, @ox_flyout, alpha(@ox_flyout, 0)); }
 ox-quick-preview .quick-preview-filmstrip-fade.end { background-image: linear-gradient(to left, @ox_flyout, alpha(@ox_flyout, 0)); }
 /* A short card's header is 48 px (§4). */
-ox-quick-preview .quick-preview-card.short .quick-preview-header { padding-top: 2px; padding-bottom: 2px; }
+ox-quick-preview .quick-preview-card.short .quick-preview-header { min-height: 47px; }
 ox-quick-preview .quick-preview-place { color: @ox_muted; font-feature-settings: "tnum"; }
 /* It comes in over 167 ms on Fluent's decelerate curve and goes in 83 ms;
    with reduced motion, layer.rs adds neither class. Two names, as the
@@ -203,8 +232,13 @@ ox-quick-preview .quick-preview-filmstrip.floating {
   box-shadow: 0 0 8px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
   transition: opacity 200ms cubic-bezier(0, 0, 0, 1);
 }
-ox-quick-preview .quick-preview-header.floating { margin: 12px; padding: 4px 8px 4px 12px; }
-ox-quick-preview .preview-seek-row { padding-top: 4px; }
+ox-quick-preview .quick-preview-card .quick-preview-header.floating { margin: 12px; min-height: 40px; padding: 4px 4px 4px 16px; }
+ox-quick-preview .preview-controls.floating { padding: 4px 4px 4px 12px; }
+/* A recording's: the position across the top, the times right under it at
+   the track's ends (8 px in, as the track is), then the buttons; 98 px. */
+ox-quick-preview .preview-controls.floating.two-rows { padding: 4px; }
+ox-quick-preview .two-rows .preview-seek-row { padding: 0 4px; }
+ox-quick-preview .two-rows .preview-seek-group .preview-time { min-height: 16px; margin: 0 8px; padding: 0; border-width: 0; border-radius: 4px; }
 ox-quick-preview .preview-controls.floating.idle,
 ox-quick-preview .quick-preview-header.floating.idle,
 ox-quick-preview .quick-preview-filmstrip.floating.idle,

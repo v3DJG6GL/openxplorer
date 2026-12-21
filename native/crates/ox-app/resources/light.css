@@ -161,8 +161,14 @@
 @define-color ox_smoke alpha(black, .3);           /* C36 modal scrim */
 @define-color ox_smoke_preview alpha(black, .4);   /* the enlarged preview's smoke (#40) */
 @define-color ox_smoke_fill alpha(black, .88);     /* the same, filling the window */
-@define-color ox_canvas shade(@ox_flyout, .96);       /* Quick preview's picture canvas (#43) */
+@define-color ox_canvas shade(@ox_flyout, .95);       /* Quick preview's picture canvas (#43) */
+@define-color ox_flyout_control_fill alpha(white, .35);  /* a button on a flyout: ox_control_fill is as dark as the flyout itself (#43) */
+@define-color ox_control_fill_secondary alpha(black, .06);  /* a toggle that is on (#43) */
+@define-color ox_rule alpha(black, .1);   /* between two groups of controls on a flyout (#43) */
+@define-color ox_cloud_chip #ffffff;               /* the cloud mark's chip and glyph, the same in both themes (#42, DEV-016) */
+@define-color ox_cloud_chip_glyph #0f6cbd;
 @define-color ox_control_strong alpha(black, .45);    /* ControlStrongFillColorDefault: a seek bar's rest (#43) */
+@define-color ox_control_solid #ffffff;          /* ControlSolidFillColorDefault: the ring of a seek bar's thumb (#43) */
 @define-color ox_video_backdrop #000000;          /* behind a video in Quick preview, as players draw it (#43) */
 @define-color ox_dialog_stroke alpha(#757575, .4); /* C43 */
 @define-color ox_error #b32323;                    /* --error: dialog errors */

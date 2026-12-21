@@ -84,6 +84,9 @@
    Windows 11's text preview stays when Explorer is dark, with the
    system's blue selection (dark.css, light.css). */
 .details .preview-message { color: @ox_text; }
+/* "Available when online", on the panes' and Quick preview's page of a file
+   kept online only (src/online_only.rs): the page's title. */
+.online-only-message { color: @ox_text; font-weight: 600; }
 .details textview.preview-text,
 .details textview.preview-text text { background-color: @ox_text_preview_bg; color: @ox_text_preview_fg; font-family: monospace; }
 .details textview.preview-text text selection { background-color: @ox_text_preview_selection_bg; color: @ox_text_preview_selection_fg; }

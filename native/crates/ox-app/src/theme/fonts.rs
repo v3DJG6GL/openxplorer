@@ -89,6 +89,12 @@ const FONT_SIZES: &[FontSize] = &[
     font(".details .detail-section", 13.0),
     font(".details .detail-key", 12.0),
     font(".details .detail-value", 12.0),
+    // Quick preview and the panes' controls, at their mockup's sizes
+    // (#43).
+    font("ox-quick-preview", 14.0),
+    font("ox-quick-preview .quick-preview-subtitle", 12.0),
+    font(".preview-controls .preview-time", 12.0),
+    font(".online-only-message", 16.0),
     font(".statusbar", 11.0),
     font(".statusbar .status-mode", 10.0),
     font(".toast", 12.0),
