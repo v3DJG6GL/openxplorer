@@ -291,7 +291,7 @@ impl ProgressRing {
         if let Some(picture) = imp.picture.borrow().as_ref() {
             picture.allocate(width, height, -1, None);
         }
-        let side = (f64::from(width.min(height)) * self.device_scale()).ceil() as i32;
+        let side = (f64::from(width.min(height)) * crate::device_texture::device_scale(self)).ceil() as i32;
         let color = self.ring_color();
         let key = (side, color);
         if imp.drawn.get() == Some(key) || side <= 0 {
@@ -317,13 +317,6 @@ impl ProgressRing {
     /// The skin's color for the ring.
     fn ring_color(&self) -> Rgba {
         bytes_of(&WidgetExt::color(self))
-    }
-
-    /// The pixels per logical pixel of the surface the ring shows on.
-    fn device_scale(&self) -> f64 {
-        self.native()
-            .and_then(|native| native.surface())
-            .map_or_else(|| f64::from(self.scale_factor()), |surface| surface.scale())
     }
 }
 

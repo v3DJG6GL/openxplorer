@@ -113,6 +113,12 @@ pub(crate) fn device_scale(widget: &impl IsA<gtk::Widget>) -> f64 {
         .unwrap_or_else(|| f64::from(widget.scale_factor().max(1)))
 }
 
+/// Whether `widget` is drawn at another scale ([`device_scale`]) than
+/// `read`, the one its picture was read for.
+pub(crate) fn scale_changed(widget: &impl IsA<gtk::Widget>, read: f64) -> bool {
+    (read - device_scale(widget)).abs() >= f64::EPSILON
+}
+
 /// Calls `changed` with `widget` whenever the scale of the surface it is
 /// drawn on changes, fractional ones included (125 % to 150 %, which
 /// leave its whole scale factor at 2), and once it is realized on a

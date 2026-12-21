@@ -474,8 +474,7 @@ impl DetailsPane {
             .is_some_and(|shown| shown.has_css_class("detail-picture"));
         // The window moved to a display of another scale: decoded again for
         // its pixels.
-        let same_scale = (imp.decoded_scale.get() - device_texture::device_scale(self)).abs() < f64::EPSILON;
-        let same_room = same_scale
+        let same_room = !device_texture::scale_changed(self, imp.decoded_scale.get())
             && imp.decoded_room.get() == self.picture_room()
             && imp.decoded_width.get() >= self.picture_width();
         if !shows_picture || same_room || imp.width_drag.get().is_some() {

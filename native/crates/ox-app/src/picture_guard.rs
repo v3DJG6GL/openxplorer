@@ -608,49 +608,11 @@ fn jpeg_turns_sideways(bytes: &[u8]) -> bool {
                 .get(code_at + 3..end)
                 .and_then(|data| data.strip_prefix(b"Exif\0\0"))
             {
-                return matches!(tiff_orientation(tiff), Some(5..=8));
+                return matches!(crate::photo_rotate::tiff_orientation(tiff), Some(5..=8));
             }
         }
         at = end;
     }
-}
-
-/// The orientation (tag 0x0112) in a TIFF block's first directory, when
-/// it is one SHORT (type 3), as gdk-pixbuf and glycin read it: one stored
-/// as another type is not taken.
-fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
-    let big_endian = match tiff.get(..4)? {
-        b"MM\0*" => true,
-        b"II*\0" => false,
-        _ => return None,
-    };
-    let short = |at: usize| {
-        field(tiff, at).map(|pair| {
-            if big_endian {
-                u16::from_be_bytes(pair)
-            } else {
-                u16::from_le_bytes(pair)
-            }
-        })
-    };
-    let long = |at: usize| {
-        field(tiff, at).map(|quad| {
-            if big_endian {
-                u32::from_be_bytes(quad)
-            } else {
-                u32::from_le_bytes(quad)
-            }
-        })
-    };
-    let directory = usize::try_from(long(4)?).ok()?;
-    let count = short(directory)?;
-    (0..usize::from(count)).find_map(|index| {
-        let entry = directory.checked_add(2)?.checked_add(12 * index)?;
-        let one_short = short(entry + 2)? == 3 && long(entry + 4)? == 1;
-        (short(entry)? == 0x0112 && one_short)
-            .then(|| short(entry + 8))
-            .flatten()
-    })
 }
 
 /// A PNG of one transparent pixel.
@@ -2143,9 +2105,7 @@ mod tests {
     fn a_photo_turned_by_its_orientation_fits_the_box_upright() {
         let folder = tempfile::tempdir().expect("a temporary folder");
         let turned = |name: &str, width: i32, height: i32| {
-            let pixbuf = Pixbuf::new(Colorspace::Rgb, false, 8, width, height).expect("a picture");
-            pixbuf.fill(0x3366_99ff);
-            let plain = pixbuf.save_to_bufferv("jpeg", &[]).expect("JPEG bytes");
+            let plain = crate::test_support::pictures::jpeg_sized(width, height, 0x0033_6699);
             let bytes = crate::photo_rotate::turn_jpeg(&plain, 1).expect("orientation 6");
             assert!(jpeg_turns_sideways(&bytes));
             assert!(!jpeg_turns_sideways(&plain));

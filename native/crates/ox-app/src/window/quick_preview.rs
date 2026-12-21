@@ -797,7 +797,7 @@ impl BrowserWindow {
         let (Some(item), Some(read_scale)) = (item, read_scale) else {
             return;
         };
-        if (read_scale - device_texture::device_scale(self)).abs() < f64::EPSILON {
+        if !device_texture::scale_changed(self, read_scale) {
             return;
         }
         preview.stop();

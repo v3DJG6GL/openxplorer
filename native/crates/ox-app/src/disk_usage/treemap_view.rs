@@ -654,7 +654,7 @@ impl TreemapView {
         let Some((width, height)) = imp.laid_out.get() else {
             return;
         };
-        let scale = self.device_scale();
+        let scale = crate::device_texture::device_scale(self);
         let pixels_wide = (f64::from(width) * scale).ceil() as i32;
         let pixels_high = (f64::from(height) * scale).ceil() as i32;
         if pixels_wide <= 0 || pixels_high <= 0 {
@@ -729,13 +729,6 @@ impl TreemapView {
                 }
             });
         }
-    }
-
-    /// The pixels per logical pixel of the surface the treemap shows on.
-    fn device_scale(&self) -> f64 {
-        self.native()
-            .and_then(|native| native.surface())
-            .map_or_else(|| f64::from(self.scale_factor()), |surface| surface.scale())
     }
 }
 

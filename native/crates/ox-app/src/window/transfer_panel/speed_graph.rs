@@ -409,7 +409,7 @@ impl SpeedGraph {
             let at = gsk::Transform::new().translate(&graphene::Point::new(x.max(0) as f32, y as f32));
             label.allocate(label_width, label_height, -1, Some(at));
         }
-        let scale = self.device_scale();
+        let scale = crate::device_texture::device_scale(self);
         let size = (
             (f64::from(width) * scale).ceil() as i32,
             (f64::from(height) * scale).ceil() as i32,
@@ -473,13 +473,6 @@ impl SpeedGraph {
             }
         ));
         imp.recolour.replace(Some(source));
-    }
-
-    /// The pixels per logical pixel of the surface the graph shows on.
-    fn device_scale(&self) -> f64 {
-        self.native()
-            .and_then(|native| native.surface())
-            .map_or_else(|| f64::from(self.scale_factor()), |surface| surface.scale())
     }
 
     /// The size of the drawn texture in pixels, for tests.

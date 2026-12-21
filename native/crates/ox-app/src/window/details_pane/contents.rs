@@ -437,8 +437,7 @@ impl DetailsPane {
     pub(super) fn read_page_again_for_scale(&self) {
         let imp = self.imp();
         let is_picture = matches!(*imp.shown_page.borrow(), Some(PreviewPage::Picture(_)));
-        let same = (imp.page_read_scale.get() - device_texture::device_scale(self)).abs() < f64::EPSILON;
-        if !is_picture || same {
+        if !is_picture || !device_texture::scale_changed(self, imp.page_read_scale.get()) {
             return;
         }
         let wanted = imp.wanted_page.borrow().clone();

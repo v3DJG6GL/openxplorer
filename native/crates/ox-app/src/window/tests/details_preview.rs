@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib};
 
+use super::details_pane::value;
 use crate::device_texture::DeviceTexture;
 use crate::test_support::harness::{descendants, wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::window::details_pane::ShownProperty;
 
 /// Opens a window on `fixture` with the details pane shown.
 fn window_with_pane(fixture: &Fixture) -> TestWindow {
@@ -157,13 +157,6 @@ fn arrowing_through_photos_reads_only_the_one_the_selection_stops_on() {
     assert!(pane.shows_media_of(&last), "the last photo is shown");
 }
 
-/// The value of the row `name` of `rows`.
-fn row_value<'a>(rows: &'a [ShownProperty], name: &str) -> Option<&'a str> {
-    rows.iter()
-        .find(|row| row.name == name)
-        .map(|row| row.value.as_str())
-}
-
 /// A picture smaller than the preview is shown at its own size, in the
 /// middle, as Windows shows a small picture, rather than enlarged across
 /// the pane and blurred; the preview stays as tall as a photo's.
@@ -253,6 +246,6 @@ fn a_small_svg_is_drawn_at_the_previews_size() {
         "drawn to fit, not at an own size"
     );
     wait_until("its own size listed", || {
-        row_value(&pane.shown_properties(), "Dimensions") == Some("32 × 32 pixels")
+        value(&pane.shown_properties(), "Dimensions") == Some("32 × 32 pixels")
     });
 }

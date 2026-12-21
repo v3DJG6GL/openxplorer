@@ -8,6 +8,7 @@ use gtk::subclass::prelude::*;
 
 use super::geometry::laid_out_with_details_pane;
 use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pictures::png_sized;
 use crate::window::menu_popover::MenuPopover;
 use crate::window::window_action::WindowAction;
 
@@ -304,10 +305,7 @@ fn the_preview_pane_draws_a_small_svg_to_fit_and_keeps_a_small_pictures_size() {
          <circle cx=\"16\" cy=\"16\" r=\"14\" fill=\"#3a7\"/></svg>",
     )
     .expect("an icon");
-    let stamp =
-        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 40, 30).expect("a picture");
-    stamp.fill(0x3366_99ff);
-    stamp.savev(fixture.path("Stamp.png"), "png", &[]).expect("png");
+    std::fs::write(fixture.path("Stamp.png"), png_sized(40, 30, 0x0033_6699)).expect("png");
     let test = preview_window(&fixture);
     let pane = test.window.imp().details_pane.get();
 

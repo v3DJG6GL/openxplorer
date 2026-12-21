@@ -260,6 +260,15 @@ fn orientation_only_tiff(orientation: u16) -> Vec<u8> {
 struct Order(bool);
 
 impl Order {
+    /// The byte order a TIFF block's header names.
+    fn of(tiff: &[u8]) -> Option<Self> {
+        match tiff.get(..4)? {
+            b"II*\0" => Some(Order(true)),
+            b"MM\0*" => Some(Order(false)),
+            _ => None,
+        }
+    }
+
     fn u16(self, bytes: &[u8], at: usize) -> Option<u16> {
         let pair: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
         Some(if self.0 {
@@ -295,13 +304,25 @@ impl Order {
     }
 }
 
+/// The orientation in the TIFF block `tiff`'s IFD0, when it is one
+/// SHORT, as gdk-pixbuf and glycin read it: one stored as another type is
+/// not taken.
+pub(crate) fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
+    let order = Order::of(tiff)?;
+    let ifd = usize::try_from(order.u32(tiff, 4)?).ok()?;
+    let count = usize::from(order.u16(tiff, ifd)?);
+    (0..count).find_map(|index| {
+        let entry = ifd + 2 + index * 12;
+        let one_short = order.u16(tiff, entry + 2)? == SHORT && order.u32(tiff, entry + 4)? == 1;
+        (order.u16(tiff, entry)? == ORIENTATION && one_short)
+            .then(|| order.u16(tiff, entry + 8))
+            .flatten()
+    })
+}
+
 /// The TIFF block `tiff` with IFD0's orientation turned `quarters`.
 fn turn_tiff(tiff: &[u8], quarters: u8) -> Option<Vec<u8>> {
-    let order = match tiff.get(..4)? {
-        b"II*\0" => Order(true),
-        b"MM\0*" => Order(false),
-        _ => return None,
-    };
+    let order = Order::of(tiff)?;
     let ifd = usize::try_from(order.u32(tiff, 4)?).ok()?;
     let count = usize::from(order.u16(tiff, ifd)?);
     let entries = ifd + 2;
