@@ -10,9 +10,10 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::enlarged_preview::{press, press_with};
+use super::enlarged_preview::{on_screen, press, press_with};
 use super::preview_zoom::write_picture;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::Pointer;
 use crate::window::preview_controls::{Band, PreviewControls, Tools};
 use crate::window::quick_preview::Shows;
 
@@ -27,9 +28,15 @@ fn tools(test: &TestWindow) -> Tools {
 /// Quick preview once it plays.
 fn playing_card(fixture: &Fixture) -> (TestWindow, gtk::MediaStream) {
     super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    playing(fixture, "Harbor.ogv")
+}
+
+/// A window on `fixture` with its recording `name` shown in Quick preview
+/// once it plays.
+fn playing(fixture: &Fixture, name: &str) -> (TestWindow, gtk::MediaStream) {
     let test = TestWindow::open(&fixture.uri());
     super::support::show_file_name_extensions(&test);
-    assert!(test.window.open_quick_preview(test.position_of("Harbor.ogv")));
+    assert!(test.window.open_quick_preview(test.position_of(name)));
     wait_until("the card's player", || {
         test.window.quick_preview_player_of_test().is_some()
     });
@@ -807,5 +814,122 @@ fn the_bar_is_captured_light_and_dark() {
         test.window.set_default_size(700, 760);
         wait_for_frames(&test.window, 4);
         capture_in_both_themes(&test.window, "bar-pages-narrow");
+    }
+}
+
+/// Skipping adds up, also while paused, by ↑ and ↓, J and L, and the ±10 s
+/// buttons: the time shown, the position and the picture are at the moment
+/// asked for at once, no further than the start and the end, and playing
+/// goes on from there; at its end a recording skips back still paused.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn skipping_adds_up_while_paused() {
+    let fixture = Fixture::empty();
+    super::preview_player::write_colours(&fixture.path("Colours.ogv"));
+    std::fs::write(fixture.path("Song.wav"), super::filmstrip::silence(40)).unwrap();
+    let mut wrong = Vec::new();
+    for name in ["Colours.ogv", "Song.wav"] {
+        let (test, stream) = playing(&fixture, name);
+        let mut pointer = Pointer::connect();
+        let over = on_screen(&mut pointer, &test.window, (0.5, 0.4));
+        pointer.move_to(over.0, over.1);
+        let media = test
+            .window
+            .with_quick_preview_controls(PreviewControls::media_controls)
+            .expect("the controls");
+        let mut at = |what: &str, seconds: u32| {
+            wait_for(Duration::from_millis(700));
+            let time = format!("0:{seconds:02}");
+            let (slider, picture) = (media.position.value(), colour(&stream));
+            let colours = ["red", "green", "blue", "white", "white"];
+            let wanted = colours[seconds as usize / 10];
+            if media.elapsed.text() != time
+                || (slider - f64::from(seconds)).abs() > 0.5
+                || (name == "Colours.ogv" && picture != wanted)
+            {
+                wrong.push(format!(
+                    "{name}, {what}: {time} {wanted}, not {} {slider} {picture}",
+                    media.elapsed.text()
+                ));
+            }
+        };
+        let mut tap = |key: gdk::Key, times: u32| {
+            for _ in 0..times {
+                pointer.tap_key(key);
+            }
+        };
+        // Playing too, however fast the keys come; it may land a little
+        // before, on a whole picture.
+        let pressed = std::time::Instant::now();
+        tap(gdk::Key::Up, 2);
+        wait_until("20 seconds on", || stream.timestamp() >= 15_000_000);
+        wait_for(Duration::from_millis(500));
+        assert!(stream.timestamp() >= 15_000_000, "{name}: it stays there");
+        assert!(pressed.elapsed().as_secs() < 4, "{name}: not by playing there");
+
+        tap(gdk::Key::k, 1);
+        wait_until("paused", || !stream.is_playing());
+        tap(gdk::Key::Down, 3);
+        at("↓ to the start", 0);
+        tap(gdk::Key::Up, 3);
+        at("↑ three times", 30);
+        tap(gdk::Key::Down, 1);
+        at("↓", 20);
+        tap(gdk::Key::j, 1);
+        at("J", 10);
+        tap(gdk::Key::l, 2);
+        at("L twice", 30);
+        media.back.emit_clicked();
+        media.back.emit_clicked();
+        at("−10 s twice", 10);
+        media.forward.emit_clicked();
+        at("+10 s", 20);
+        media.position.set_value(40.0);
+        at("the position to the end", 40);
+        tap(gdk::Key::Down, 5);
+        at("↓ past the start", 0);
+        tap(gdk::Key::Up, 6);
+        at("↑ past the end", 40);
+        tap(gdk::Key::Down, 1);
+        at("↓ from the end", 30);
+
+        tap(gdk::Key::k, 1);
+        wait_until("it plays on", || stream.timestamp() > 31_000_000);
+        assert!(stream.timestamp() < 33_000_000, "{name}: from there");
+        tap(gdk::Key::Up, 1);
+        wait_until("its end", || !stream.is_playing());
+        // It ended up to a frame before its length.
+        let end = stream.timestamp();
+        tap(gdk::Key::Down, 2);
+        wait_for(Duration::from_millis(700));
+        assert_eq!(
+            stream.timestamp(),
+            end - 20_000_000,
+            "{name}: ↓ twice after its end"
+        );
+        assert!(!stream.is_playing());
+        assert!(press(&test, gdk::Key::Escape));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The colour in the middle of the frame `stream` shows.
+fn colour(stream: &gtk::MediaStream) -> &'static str {
+    let Ok(frame) = stream.current_image().downcast::<gdk::Texture>() else {
+        return "none";
+    };
+    let stride = frame.width() as usize * 4;
+    let mut pixels = vec![0; stride * frame.height() as usize];
+    frame.download(&mut pixels, stride);
+    let middle = stride * (frame.height() as usize / 2) + stride / 8 * 4;
+    // B8G8R8A8, as gdk_texture_download writes on a little-endian machine.
+    let bright = |channel: usize| pixels[middle + channel] > 127;
+    match (bright(2), bright(1), bright(0)) {
+        (true, true, true) => "white",
+        (true, _, _) => "red",
+        (_, true, _) => "green",
+        (_, _, true) => "blue",
+        _ => "dark",
     }
 }

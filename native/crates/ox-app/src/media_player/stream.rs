@@ -59,6 +59,8 @@ mod imp {
         /// The size the frames were first asked to fit, in device pixels,
         /// and the size they are asked to fit now ([`super::PlayerStream::scale_to`]).
         pub(super) sizes: Cell<((u32, u32), (u32, u32))>,
+        /// The time last sought, until the player is there.
+        pub(super) sought: Cell<Option<i64>>,
     }
 
     #[glib::object_subclass]
@@ -98,7 +100,13 @@ mod imp {
         }
 
         fn seek(&self, timestamp: i64) {
-            if !self.send(Command::Seek(timestamp.max(0))) {
+            let to = timestamp.max(0);
+            if self.send(Command::Seek(to)) {
+                // The stream is there at once, for the next skip to go on
+                // from: a paused player tells no position.
+                self.sought.set(Some(to));
+                self.obj().update(to);
+            } else {
                 self.obj().seek_failed();
             }
         }
@@ -288,9 +296,23 @@ impl PlayerStream {
                 has_audio,
                 has_video,
             }) => self.stream_prepared(has_audio, has_video, seekable, duration),
-            Message::Event(Event::Position(micros)) => self.update(micros),
-            Message::Event(Event::Seeked) => self.seek_success(),
-            Message::Event(Event::SeekFailed) => self.seek_failed(),
+            Message::Event(Event::Position(micros)) => {
+                // One from before a seek is out of date.
+                if imp.sought.get().is_none() {
+                    self.update(micros);
+                }
+            }
+            Message::Event(Event::Seeked(to)) => {
+                if imp.sought.get() == Some(to) {
+                    imp.sought.set(None);
+                    self.seek_success();
+                }
+            }
+            Message::Event(Event::SeekFailed) => {
+                if imp.sought.take().is_some() {
+                    self.seek_failed();
+                }
+            }
             Message::Event(Event::Ended) => self.stream_ended(),
             Message::Event(Event::Failed(text)) => {
                 self.fail(&text);

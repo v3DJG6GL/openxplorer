@@ -31,9 +31,7 @@ use crate::window::details_pane::DetailsPane;
 /// with a mono Vorbis track: long enough to be still playing while a test
 /// renames it.
 pub(super) fn write_clip(path: &Path, seconds: u32) {
-    let _gstreamer = gstreamer_lock();
-    gst::init().expect("GStreamer");
-    let description = format!(
+    encode(&format!(
         "videotestsrc num-buffers={frames} pattern=ball ! video/x-raw,width=160,height=120,framerate=10/1 ! \
          videoconvert ! theoraenc ! oggmux name=mux ! filesink location=\"{path}\" \
          audiotestsrc num-buffers={blocks} samplesperbuffer=1024 ! audio/x-raw,rate=48000,channels=1 ! \
@@ -41,8 +39,30 @@ pub(super) fn write_clip(path: &Path, seconds: u32) {
         frames = seconds * 10,
         blocks = seconds * 47,
         path = path.display(),
-    );
-    let pipeline = gst::parse::launch(&description).expect("the encoder");
+    ));
+}
+
+/// A video without sound, red, green, blue and white for 10 seconds each.
+pub(super) fn write_colours(path: &Path) {
+    let colours: String = ["red", "green", "blue", "white"]
+        .map(|colour| {
+            format!(
+                " videotestsrc num-buffers=100 pattern={colour} ! \
+                 video/x-raw,width=160,height=120,framerate=10/1 ! colours."
+            )
+        })
+        .concat();
+    encode(&format!(
+        "concat name=colours ! videoconvert ! theoraenc ! oggmux ! filesink location=\"{}\"{colours}",
+        path.display()
+    ));
+}
+
+/// Runs the encoder `description` names to its end.
+fn encode(description: &str) {
+    let _gstreamer = gstreamer_lock();
+    gst::init().expect("GStreamer");
+    let pipeline = gst::parse::launch(description).expect("the encoder");
     pipeline.set_state(gst::State::Playing).expect("encoding");
     let bus = pipeline.bus().expect("a bus");
     let finished = bus.timed_pop_filtered(

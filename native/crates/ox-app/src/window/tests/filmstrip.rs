@@ -673,7 +673,7 @@ fn fill_windows_pill_follows_the_window_the_files_and_its_toggle() {
 }
 
 /// A WAV recording of `seconds` of silence: 8 kHz, one 8-bit channel.
-fn silence(seconds: u32) -> Vec<u8> {
+pub(super) fn silence(seconds: u32) -> Vec<u8> {
     let length = 8000 * seconds;
     let mut wav = b"RIFF".to_vec();
     wav.extend((36 + length).to_le_bytes());

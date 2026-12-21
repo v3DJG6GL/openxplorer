@@ -93,7 +93,8 @@ pub(crate) enum Event {
     },
     /// Where playback is, in microseconds.
     Position(i64),
-    Seeked,
+    /// The seek to this time, in microseconds, is done.
+    Seeked(i64),
     SeekFailed,
     Ended,
     /// The recording cannot be played; the text is `GStreamer`'s.
@@ -121,7 +122,7 @@ impl Event {
                 u8::from(*has_video)
             ),
             Self::Position(micros) => format!("position {micros}\n"),
-            Self::Seeked => "seeked\n".to_owned(),
+            Self::Seeked(micros) => format!("seeked {micros}\n"),
             Self::SeekFailed => "seek-failed\n".to_owned(),
             Self::Ended => "ended\n".to_owned(),
             // One line, however GStreamer worded it.
@@ -151,7 +152,7 @@ impl Event {
                 has_video: flag(words.next()?)?,
             },
             "position" => Self::Position(words.next()?.parse().ok().filter(|micros| *micros >= 0)?),
-            "seeked" => Self::Seeked,
+            "seeked" => Self::Seeked(words.next()?.parse().ok().filter(|micros| *micros >= 0)?),
             "seek-failed" => Self::SeekFailed,
             "ended" => Self::Ended,
             "frame" => Self::Frame {
@@ -213,7 +214,7 @@ mod tests {
                 has_video: false,
             },
             Event::Position(42),
-            Event::Seeked,
+            Event::Seeked(1_500_000),
             Event::SeekFailed,
             Event::Ended,
             Event::Failed("Could not demultiplex stream.".to_owned()),
