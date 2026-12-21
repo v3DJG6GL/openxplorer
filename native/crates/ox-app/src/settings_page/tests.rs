@@ -2009,7 +2009,9 @@ fn the_explorer_icons_folder_row_says_what_the_folder_draws() {
     wait_until("the folder to be forgotten", || {
         settings.saved_preferences().explorer_icons.is_none()
     });
-    assert_eq!(explorer_icons::status(), explorer_icons::Status::Off);
+    wait_until("the icons to go off", || {
+        explorer_icons::status() == explorer_icons::Status::Off
+    });
     settings
         .page
         .save_preferences(ox_core::settings::PreferencesUpdate {
