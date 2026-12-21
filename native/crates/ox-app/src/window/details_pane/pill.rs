@@ -5,7 +5,7 @@
 //! (`previewPaneControls`; off in Pure Windows mode, as Windows' panes
 //! have no such bar). Each part shows only while its own setting is on:
 //!
-//! * a document's ˄ n/m ˅;
+//! * a document's ˄ n/m ˅, without ˄ and ˅ for one page;
 //! * − · level · +, with "Zoom previews with Ctrl+scroll or pinch"
 //!   (`previewZoom`); a document's leaves out the level. While something is
 //!   zoomed, Fit stands first in the pill, whose right end stays where it
@@ -35,8 +35,8 @@ use ox_core::i18n::{format_message, gettext};
 use super::DetailsPane;
 use crate::icons::Icon;
 use crate::window::preview_controls::{
-    connect_roving, group, icon_button, rule, set_tip, settle_roving, show_page_buttons, text_button,
-    toolbar_name, FitAction, Tools, GLYPH, PANE_TARGET,
+    connect_roving, group, icon_button, rule, set_tip, settle_roving, text_button, toolbar_name, FitAction,
+    PagesInView, Tools, GLYPH, PANE_TARGET,
 };
 use crate::window::preview_zoom::{percent_text, Zoom, ZoomKind};
 use crate::window::widget_tree::{show_bar, toggle_class};
@@ -231,15 +231,13 @@ impl PanePill {
         let buttons = zoom && !narrow;
         self.pages.set_visible(pages);
         if let Some((n, m)) = view.page.filter(|_| pages) {
+            let in_view = PagesInView::new((n, m), false);
             let (n, m) = (n.to_string(), m.to_string());
             self.page
                 .set_text(&format_message("{n}/{m}", &[("n", &n), ("m", &m)]));
             self.page
-                .update_property(&[gtk::accessible::Property::Label(&format_message(
-                    "Page {n} of {m}",
-                    &[("n", &n), ("m", &m)],
-                ))]);
-            show_page_buttons(&self.up, &self.down, view.page, false);
+                .update_property(&[gtk::accessible::Property::Label(&in_view.spoken())]);
+            in_view.show_buttons(&self.up, &self.down);
         }
         self.pages_rule.set_visible(pages && zoom);
         self.zoom.set_visible(zoom);

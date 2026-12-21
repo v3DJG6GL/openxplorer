@@ -57,6 +57,7 @@ mod enlarged_preview;
 mod enlarged_preview_bar;
 mod enlarged_preview_fit;
 mod enlarged_preview_look;
+mod enlarged_preview_pages;
 mod environment;
 mod expand_arrows;
 mod explorer_keys;

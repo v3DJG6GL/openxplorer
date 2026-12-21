@@ -14,8 +14,8 @@ use super::enlarged_preview::press;
 use super::icons::painted_colour;
 use super::preview_zoom::preview_window;
 use crate::test_support::harness::{
-    capture_dialog, capture_in_both_themes, capture_with_menus, wait_for, wait_for_frames, wait_until,
-    Fixture, TestWindow,
+    capture_dialog, capture_in_both_themes, capture_with_menus, descendants, wait_for, wait_for_frames,
+    wait_until, Fixture, TestWindow,
 };
 use crate::test_support::office_documents::{self, Kind};
 use crate::test_support::pdfs;
@@ -468,6 +468,48 @@ fn turned_pages_select_and_scans_have_nothing_to_select() {
     assert_eq!(cursor(&pane), None);
     ctrl(&mut pointer, gdk::Key::a);
     assert_eq!(copied(&test, &mut pointer), "before");
+}
+
+/// With the Details strip beside or over the pages their words are
+/// selected as without it, in the card and in Fill window; Ctrl+C copies
+/// what was selected last, a value of the strip's or the words.
+///
+/// parity: VIEW-079
+#[gtk::test]
+fn words_are_selected_beside_the_details_strip() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    pdfs::write_text(&fixture.path("Harbour.pdf"), 0, &harbour());
+    let mut pointer = Pointer::connect();
+    let (test, pane) = open_quick(&fixture, "Harbour.pdf", 2);
+    let (_, _, details, fill) = test.window.quick_preview_header().expect("the header");
+    details.set_active(true);
+    for fills in [false, true] {
+        fill.set_active(fills);
+        wait_for(Duration::from_millis(700));
+        read_page(&mut pointer, &pane, 0);
+        let harbour = word_on_screen(&mut pointer, &pane, 0, "Harbour");
+        let lindenfeld = word_on_screen(&mut pointer, &pane, 0, "Lindenfeld");
+        drag(&mut pointer, harbour, lindenfeld);
+        assert_eq!(copied(&test, &mut pointer), "Harbour of Lindenfeld", "{fills}");
+
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        let value = descendants::<gtk::Label>(&layer)
+            .into_iter()
+            .find(|label| label.has_css_class("detail-value") && label.is_mapped())
+            .expect("a value");
+        let width = value.layout().pixel_extents().1.width();
+        let from = screen_point(&mut pointer, &value, (1.0, 8.0), (700, 500));
+        drag(&mut pointer, from, (from.0 + width + 6, from.1));
+        assert_eq!(pane.document_selection(), [], "{fills}");
+        assert_eq!(copied(&test, &mut pointer), value.label(), "{fills}");
+
+        wait_for(Duration::from_millis(600));
+        drag(&mut pointer, harbour, lindenfeld);
+        assert_eq!(copied(&test, &mut pointer), "Harbour of Lindenfeld", "{fills}");
+    }
 }
 
 /// In the Preview pane a page's words are selected too, and a click on

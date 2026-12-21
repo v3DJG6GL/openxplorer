@@ -5160,7 +5160,7 @@ msgid "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and f
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "The button at the corner of the Preview or Details pane's preview opens it enlarged in Quick preview, where the arrow keys go to the next item. It shows while the pointer is over its corner. Off, as in Windows."
+msgid "The button at the corner of the Preview or Details pane's preview opens it enlarged in Quick preview, where ← and → go to the previous and the next item. It shows while the pointer is over its corner. Off, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -7768,11 +7768,6 @@ msgstr ""
 msgid "Next page (Page Down)"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/pill.rs
-msgid "Page {n} of {m}"
-msgstr ""
-
 #: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
 msgid "Previous page (Page Up)"
 msgstr ""
@@ -9887,6 +9882,16 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Page controls"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page {n} of {m}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Pages {first} and {last} of {count}"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs

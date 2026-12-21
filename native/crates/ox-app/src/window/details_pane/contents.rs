@@ -1042,12 +1042,13 @@ impl DetailsPane {
 
     /// The page of a document shown, from 1, and how many pages are drawn,
     /// while the contents show a PDF's or an office document's pages: the
-    /// enlarged preview's "Page n of m" and the pill's "n/m". Scrolled to
+    /// enlarged preview's "Page n of m" and the pill's "n/m"; none while
+    /// they still show the document before. Scrolled to
     /// the end, the last page, which may never reach the top of a tall
     /// view.
     pub(in crate::window) fn document_page(&self) -> Option<(usize, usize)> {
         let contents = self.contents();
-        if contents.stack.visible_child_name().as_deref() != Some(PDF) {
+        if self.imp().page_outdated.get() || contents.stack.visible_child_name().as_deref() != Some(PDF) {
             return None;
         }
         let count = self.shown_pages().count();
@@ -1142,8 +1143,8 @@ impl DetailsPane {
         });
     }
 
-    /// Calls `changed` whenever the document's pages scroll or are laid
-    /// out again, so "Page n of m" follows them.
+    /// Calls `changed` whenever the document's pages scroll, are laid out
+    /// again or get one more, so "Page n of m" follows them.
     pub(in crate::window) fn connect_document_scrolled(&self, changed: impl Fn() + 'static) {
         let scrolling = self.contents().pdf_scroller.vadjustment();
         let changed = std::rc::Rc::new(changed);
@@ -1195,7 +1196,22 @@ impl DetailsPane {
             contents.pdf_scroller.vadjustment().set_value(0.0);
             contents.stack.set_visible_child_name(PDF);
             self.zoom_pages();
+            // The place the zoom kept is one in the document before.
+            self.imp().zoom_pages_anchor.take();
         }
+    }
+
+    /// Tells those that follow the pages ([`Self::connect_document_scrolled`])
+    /// of the batch just shown: pages laid out just as those before them, a
+    /// document's shown again, change nothing of the scrolling themselves.
+    /// One batch tells whether a document has one, two or more pages, so
+    /// how wide the first fits is known only now.
+    fn pages_shown(&self) {
+        if self.zooms_pages() {
+            self.size_zoomed_pages(self.imp().zoom.level());
+        }
+        let scrolling = self.contents().pdf_scroller.vadjustment();
+        scrolling.emit_by_name::<()>("changed", &[]);
     }
 
     /// Notes whether all pages of the document shown, now read, are wide.
@@ -1636,6 +1652,7 @@ async fn pdf_pages(
             pixels += texture_pixels(page);
         }
         pane.contents().pdf_pages.set_source(source.clone());
+        pane.pages_shown();
         #[cfg(test)]
         if redraw {
             REDRAWN_BATCHES.with_borrow_mut(|batches| batches.push(first));

@@ -268,8 +268,7 @@ impl DocumentPages {
         imp.source.replace(None);
         imp.texts.borrow_mut().clear();
         imp.wanted.borrow_mut().clear();
-        imp.anchor.set(None);
-        self.select(None);
+        self.deselect();
     }
 
     /// Reads the pointer over the pages.
@@ -347,8 +346,7 @@ impl DocumentPages {
             imp.anchor.set(Some(span));
             self.select((presses > 1).then_some(span));
         } else {
-            imp.anchor.set(None);
-            self.select(None);
+            self.deselect();
             imp.drag.set(self.pan().or(Some(Drag::Wait)));
             return;
         }
@@ -602,6 +600,12 @@ impl DocumentPages {
             .and_then(|text| Some(text.place_at(self.drawn(&page, text)?.on_page(point))))
             .unwrap_or(0..0);
         Some(((index, words.start), (index, words.end)))
+    }
+
+    /// Selects nothing.
+    fn deselect(&self) {
+        self.imp().anchor.set(None);
+        self.select(None);
     }
 
     /// Selects from the word the selection began at to `focus`, or
@@ -879,6 +883,11 @@ impl DetailsPane {
             }
         ));
         contents.pdf_pages.add_controller(click);
+    }
+
+    /// Selects none of the document's text, as other text is selected.
+    pub(in crate::window) fn deselect_document(&self) {
+        self.contents().pdf_pages.deselect();
     }
 
     /// A key pressed with the document's pages shown: whether it copied

@@ -29,6 +29,9 @@ const TICK: Duration = Duration::from_millis(40);
 /// How many ticks after its preroll a recording whose length is unknown
 /// waits before it is ready all the same.
 const READY_TICKS: u32 = 25;
+/// How long before its end a paused recording is sought to its end: there
+/// is still a picture to show there.
+const LAST_PICTURE: gst::ClockTime = gst::ClockTime::from_mseconds(100);
 
 /// The events the player writes, shared by its threads.
 type Events = Arc<Mutex<File>>;
@@ -154,6 +157,24 @@ fn scale(playbin: &gst::Element, size: Option<&gst::Element>, width: u32, height
     }
 }
 
+/// Seeks to `micros`; whether it is on its way. Paused, the picture is the
+/// one at that very moment, which the app shows as the time, or the last
+/// one; playing, the nearest whole picture is quicker.
+fn seek(playbin: &gst::Element, micros: i64, playing: bool) -> bool {
+    let mut target = gst::ClockTime::from_useconds(micros.unsigned_abs());
+    let precision = if playing {
+        gst::SeekFlags::KEY_UNIT
+    } else {
+        if let Some(length) = playbin.query_duration::<gst::ClockTime>() {
+            target = target.min(length.saturating_sub(LAST_PICTURE));
+        }
+        gst::SeekFlags::ACCURATE
+    };
+    playbin
+        .seek_simple(gst::SeekFlags::FLUSH | precision, target)
+        .is_ok()
+}
+
 /// The sound output: the first of the usual outputs that opens, or, on a
 /// computer without one (no sound card, no sound server, or `GStreamer`
 /// without the plugin), a silent output that keeps time, so the recording
@@ -196,7 +217,7 @@ fn play(
     // Ticks since the first preroll, while the length is not yet known.
     let mut prerolled: Option<u32> = None;
     let mut playing = false;
-    let mut seeking = false;
+    let mut seeking = None;
     let mut position = -1;
     loop {
         match commands.recv_timeout(TICK) {
@@ -213,11 +234,8 @@ fn play(
                 let _ = playbin.set_state(gst::State::Paused);
             }
             Ok(Command::Seek(micros)) => {
-                let target = gst::ClockTime::from_useconds(micros.unsigned_abs());
-                seeking = playbin
-                    .seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, target)
-                    .is_ok();
-                if !seeking && !send(events, &Event::SeekFailed) {
+                seeking = seek(playbin, micros, playing).then_some(micros);
+                if seeking.is_none() && !send(events, &Event::SeekFailed) {
                     return glib::ExitCode::SUCCESS;
                 }
             }
@@ -241,12 +259,14 @@ fn play(
             let event = match message.view() {
                 gst::MessageView::Eos(_) => {
                     playing = false;
+                    // A seek from the end stays paused, as the app shows it.
+                    let _ = playbin.set_state(gst::State::Paused);
                     Some(Event::Ended)
                 }
                 gst::MessageView::Error(error) => Some(Event::Failed(error.error().to_string())),
                 gst::MessageView::AsyncDone(_) if message.src() == Some(playbin.upcast_ref()) => {
                     prerolled.get_or_insert(0);
-                    std::mem::take(&mut seeking).then_some(Event::Seeked)
+                    seeking.take().map(Event::Seeked)
                 }
                 _ => None,
             };

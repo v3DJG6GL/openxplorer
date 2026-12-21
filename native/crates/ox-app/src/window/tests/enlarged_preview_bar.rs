@@ -11,9 +11,10 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use super::enlarged_preview::{press, press_with};
+use super::enlarged_preview::{copied_text, on_screen, press, press_with};
 use super::preview_zoom::write_picture;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pointer::{Button, Pointer};
 use crate::window::preview_controls::{face_of, Band, PreviewControls, Tools};
 use crate::window::quick_preview::Shows;
 
@@ -28,9 +29,15 @@ fn tools(test: &TestWindow) -> Tools {
 /// Quick preview once it plays.
 fn playing_card(fixture: &Fixture) -> (TestWindow, gtk::MediaStream) {
     super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
+    playing(fixture, "Harbor.ogv")
+}
+
+/// A window on `fixture` with its recording `name` shown in Quick preview
+/// once it plays.
+fn playing(fixture: &Fixture, name: &str) -> (TestWindow, gtk::MediaStream) {
     let test = TestWindow::open(&fixture.uri());
     super::support::show_file_name_extensions(&test);
-    assert!(test.window.open_quick_preview(test.position_of("Harbor.ogv")));
+    assert!(test.window.open_quick_preview(test.position_of(name)));
     wait_until("the card's player", || {
         test.window.quick_preview_player_of_test().is_some()
     });
@@ -440,6 +447,10 @@ fn the_pointer_hides_over_a_playing_video_and_comes_back() {
     assert!(press(&test, gdk::Key::f));
     wait_for_frames(&test.window, 4);
     let layer = test.window.quick_preview_layer().expect("the layer");
+    // The real one too, as the card looks for it when its bars first fade.
+    let mut real = Pointer::connect();
+    let at = on_screen(&mut real, &layer, (0.5, 0.5));
+    real.move_to(at.0, at.1);
     let (middle, low) = (
         (f64::from(layer.width()) / 2.0, f64::from(layer.height()) / 2.0),
         (f64::from(layer.width()) / 2.0, f64::from(layer.height()) - 10.0),
@@ -767,16 +778,13 @@ fn a_documents_pages_step_lie_two_side_by_side_and_fit_the_page() {
     assert!(top(2) > top(0), "3-4 under them");
     assert!(press(&test, gdk::Key::Home));
     assert!(press(&test, gdk::Key::Page_Down));
-    wait_until("two at a time", || page() == "3 of 4");
+    wait_until("two at a time", || page() == "3+4 of 4");
     assert!(!down.is_sensitive(), "˅ is off on the last pair");
     assert!(up.is_sensitive());
 
     let level = || {
         test.window
-            .with_quick_preview_controls(|controls| {
-                controls.level_and_fit().0.label().map(|label| label.to_string())
-            })
-            .flatten()
+            .with_quick_preview_controls(|controls| controls.level_and_fit().0.label().to_string())
             .unwrap_or_default()
     };
     assert_eq!(level(), "Fit width");
@@ -881,4 +889,333 @@ fn the_bar_is_captured_light_and_dark() {
         wait_for_frames(&test.window, 4);
         capture_in_both_themes(&test.window, "bar-pages-narrow");
     }
+}
+
+/// Skipping adds up, also while paused, by ↑ and ↓, J and L, and the ±10 s
+/// buttons: the time shown, the position and the picture are at the moment
+/// asked for at once, no further than the start and the end, and playing
+/// goes on from there; at its end a recording skips back still paused.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn skipping_adds_up_while_paused() {
+    let fixture = Fixture::empty();
+    super::preview_player::write_colours(&fixture.path("Colours.ogv"));
+    std::fs::write(fixture.path("Song.wav"), super::filmstrip::silence(40)).unwrap();
+    let mut wrong = Vec::new();
+    for name in ["Colours.ogv", "Song.wav"] {
+        let (test, stream) = playing(&fixture, name);
+        let mut pointer = Pointer::connect();
+        let over = on_screen(&mut pointer, &test.window, (0.5, 0.4));
+        pointer.move_to(over.0, over.1);
+        let media = test
+            .window
+            .with_quick_preview_controls(PreviewControls::media_controls)
+            .expect("the controls");
+        let mut at = |what: &str, seconds: u32| {
+            wait_for(Duration::from_millis(700));
+            let time = format!("0:{seconds:02}");
+            let (slider, picture) = (media.position.value(), colour(&stream));
+            let colours = ["red", "green", "blue", "white", "white"];
+            let wanted = colours[seconds as usize / 10];
+            if media.elapsed.text() != time
+                || (slider - f64::from(seconds)).abs() > 0.5
+                || (name == "Colours.ogv" && picture != wanted)
+            {
+                wrong.push(format!(
+                    "{name}, {what}: {time} {wanted}, not {} {slider} {picture}",
+                    media.elapsed.text()
+                ));
+            }
+        };
+        let mut tap = |key: gdk::Key, times: u32| {
+            for _ in 0..times {
+                pointer.tap_key(key);
+            }
+        };
+        // Playing too, however fast the keys come; it may land a little
+        // before, on a whole picture.
+        let pressed = std::time::Instant::now();
+        tap(gdk::Key::Up, 2);
+        wait_until("20 seconds on", || stream.timestamp() >= 15_000_000);
+        wait_for(Duration::from_millis(500));
+        assert!(stream.timestamp() >= 15_000_000, "{name}: it stays there");
+        assert!(pressed.elapsed().as_secs() < 4, "{name}: not by playing there");
+
+        tap(gdk::Key::k, 1);
+        wait_until("paused", || !stream.is_playing());
+        tap(gdk::Key::Down, 3);
+        at("↓ to the start", 0);
+        tap(gdk::Key::Up, 3);
+        at("↑ three times", 30);
+        tap(gdk::Key::Down, 1);
+        at("↓", 20);
+        tap(gdk::Key::j, 1);
+        at("J", 10);
+        tap(gdk::Key::l, 2);
+        at("L twice", 30);
+        media.back.emit_clicked();
+        media.back.emit_clicked();
+        at("−10 s twice", 10);
+        media.forward.emit_clicked();
+        at("+10 s", 20);
+        media.position.set_value(40.0);
+        at("the position to the end", 40);
+        tap(gdk::Key::Down, 5);
+        at("↓ past the start", 0);
+        tap(gdk::Key::Up, 6);
+        at("↑ past the end", 40);
+        tap(gdk::Key::Down, 1);
+        at("↓ from the end", 30);
+
+        tap(gdk::Key::k, 1);
+        wait_until("it plays on", || stream.timestamp() > 31_000_000);
+        assert!(stream.timestamp() < 33_000_000, "{name}: from there");
+        tap(gdk::Key::Up, 1);
+        wait_until("its end", || !stream.is_playing());
+        // It ended up to a frame before its length.
+        let end = stream.timestamp();
+        tap(gdk::Key::Down, 2);
+        wait_for(Duration::from_millis(700));
+        assert_eq!(
+            stream.timestamp(),
+            end - 20_000_000,
+            "{name}: ↓ twice after its end"
+        );
+        assert!(!stream.is_playing());
+        assert!(press(&test, gdk::Key::Escape));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The colour in the middle of the frame `stream` shows.
+fn colour(stream: &gtk::MediaStream) -> &'static str {
+    let Ok(frame) = stream.current_image().downcast::<gdk::Texture>() else {
+        return "none";
+    };
+    let side = |side: i32| usize::try_from(side).expect("a size");
+    let (stride, height) = (side(frame.width()) * 4, side(frame.height()));
+    let mut pixels = vec![0; stride * height];
+    frame.download(&mut pixels, stride);
+    let middle = stride * (height / 2) + stride / 8 * 4;
+    // B8G8R8A8, as gdk_texture_download writes on a little-endian machine.
+    let bright = |channel: usize| pixels[middle + channel] > 127;
+    match (bright(2), bright(1), bright(0)) {
+        (true, true, true) => "white",
+        (true, _, _) => "red",
+        (_, true, _) => "green",
+        (_, _, true) => "blue",
+        _ => "dark",
+    }
+}
+
+/// The page field takes Ctrl+A, Ctrl+C, Ctrl+X and Ctrl+V as any text
+/// field, with the real keyboard; the file in the list stays out of it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_page_field_copies_cuts_and_pastes() {
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    let colours = [(200, 40, 40), (40, 200, 40), (40, 40, 200)];
+    crate::test_support::pdfs::write(&fixture.path("Report.pdf"), &colours);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    wait_until("the pages", || pane.preview_page_count() == 3);
+    wait_for_frames(&test.window, 6);
+    let (_, entry, _, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    let mut pointer = Pointer::connect();
+    let at = on_screen(&mut pointer, &entry, (0.5, 0.5));
+    pointer.move_to(at.0, at.1);
+    pointer.tap(Button::Primary);
+    wait_until("the keyboard in the field", || {
+        GtkWindowExt::focus(&test.window).is_some_and(|focus| focus.is_ancestor(&entry))
+    });
+    let mut control = |key: gdk::Key| {
+        pointer.hold_key(gdk::Key::Control_L);
+        pointer.tap_key(key);
+        pointer.let_go_key(gdk::Key::Control_L);
+        wait_for(Duration::from_millis(150));
+    };
+    entry.set_text("23");
+    test.window.clipboard().set_text("before");
+    let mut seen = Vec::new();
+    control(gdk::Key::a);
+    seen.push(format!("a {:?}", entry.selection_bounds()));
+    control(gdk::Key::c);
+    seen.push(format!("c {}", copied_text(&test)));
+    test.window.clipboard().set_text("before");
+    control(gdk::Key::x);
+    seen.push(format!("x {} [{}]", copied_text(&test), entry.text()));
+    test.window.clipboard().set_text("3");
+    control(gdk::Key::v);
+    seen.push(format!("v [{}]", entry.text()));
+    assert_eq!(seen, ["a Some((0, 2))", "c 23", "x 23 []", "v [3]"]);
+    assert_eq!(test.names(), ["Report.pdf"], "no file was pasted");
+    assert!(test.window.shows_quick_preview());
+    pointer.tap_key(gdk::Key::Return);
+    wait_until("page 3", || {
+        test.window
+            .with_quick_preview_controls(PreviewControls::page_text)
+            .is_some_and(|text| text == "3 of 3")
+    });
+}
+
+/// The page field says the page and "of m" each time a document shows: a
+/// PDF closed with Space, Esc or Close and opened again, stepped away from
+/// and back to, and one after another of the same size, with one page and
+/// with several, in the card and in Fill window.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_page_field_is_filled_in_each_time_a_document_shows() {
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    let colours = [(200, 40, 40), (40, 200, 40), (40, 40, 200)];
+    crate::test_support::pdfs::write(&fixture.path("A Leaflet.pdf"), &colours[..1]);
+    crate::test_support::pdfs::write(&fixture.path("B Notice.pdf"), &colours[..1]);
+    crate::test_support::pdfs::write(&fixture.path("C Report.pdf"), &colours);
+    let test = TestWindow::open(&fixture.uri());
+    let mut wrong = Vec::new();
+    let mut check = |position: u32, context: &str| {
+        let pages = if position == 2 { 3 } else { 1 };
+        let pane = test.window.quick_preview_pane().expect("the pages");
+        wait_until(context, || {
+            pane.document_page().is_some_and(|(_, count)| count == pages)
+        });
+        wait_for(Duration::from_millis(200));
+        let text = test
+            .window
+            .with_quick_preview_controls(|controls| {
+                let (_, entry, _, _) = controls.page_controls();
+                format!("{}, {}", entry.text(), controls.page_text())
+            })
+            .expect("the controls");
+        if text != format!("1, 1 of {pages}") {
+            wrong.push(format!("{context}, file {position}: {text:?}"));
+        }
+    };
+    for fills in [false, true] {
+        for position in [0, 2] {
+            for closing in ["first", "Space", "Escape", "Close"] {
+                assert!(test.window.open_quick_preview(position));
+                let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+                fill.set_active(fills);
+                check(position, &format!("again after {closing}, Fill window: {fills}"));
+                match closing {
+                    "first" => assert!(press(&test, gdk::Key::space)),
+                    "Space" => assert!(press(&test, gdk::Key::Escape)),
+                    _ => test.window.close_quick_preview(),
+                }
+                assert!(!test.window.shows_quick_preview());
+            }
+        }
+        assert!(test.window.open_quick_preview(0));
+        check(0, "opened");
+        for (key, position) in [
+            (gdk::Key::Right, 1),
+            (gdk::Key::Right, 2),
+            (gdk::Key::Left, 1),
+            (gdk::Key::Left, 0),
+        ] {
+            assert!(press(&test, key));
+            check(position, &format!("stepped to, Fill window: {fills}"));
+        }
+        test.window.close_quick_preview();
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// After a click on a recording's position, or on its volume, ← and → go
+/// to another file and ↑ and ↓ skip 10 seconds, as anywhere in the card;
+/// reached with Tab the position keeps the arrows and seeks. A video and a
+/// song, in the card and in Fill window, with the real pointer and keys
+/// (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_clicked_slider_leaves_the_arrows_to_the_card() {
+    let fixture = Fixture::empty();
+    let test = super::filmstrip::kinds_window(&fixture);
+    let mut pointer = Pointer::connect();
+    let mut wrong = Vec::new();
+    let name = || test.window.quick_preview_name().unwrap_or_default();
+    for fills in [false, true] {
+        for (file, next) in [("D Ferry.ogv", "E Song.wav"), ("E Song.wav", "F Pier.png")] {
+            for on in ["position", "volume", "Tab"] {
+                let context = format!("{file}, {on}, Fill window {fills}");
+                assert!(test.window.open_quick_preview(test.position_of(file)));
+                let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+                fill.set_active(fills);
+                wait_until(&context, || {
+                    test.window
+                        .quick_preview_player_of_test()
+                        .is_some_and(|(player, _)| player.is_seekable() && player.is_playing())
+                });
+                let (player, _) = test.window.quick_preview_player_of_test().expect("the player");
+                assert!(press(&test, gdk::Key::k));
+                wait_until("paused", || !player.is_playing());
+                wait_for(Duration::from_millis(500));
+                let media = test
+                    .window
+                    .with_quick_preview_controls(PreviewControls::media_controls)
+                    .expect("the controls");
+                let mut click = |widget: &gtk::Widget, x: f64| {
+                    let at = on_screen(&mut pointer, widget, (x, 0.5));
+                    pointer.move_to(at.0, at.1);
+                    wait_for(Duration::from_millis(100));
+                    pointer.tap(Button::Primary);
+                    wait_for(Duration::from_millis(400));
+                };
+                let seconds = || player.timestamp() / 1_000_000;
+                match on {
+                    "position" => click(media.position.upcast_ref(), 0.4),
+                    "volume" => {
+                        click(media.volume.upcast_ref(), 0.5);
+                        click(media.volume_slider.upcast_ref(), 0.5);
+                    }
+                    _ => {
+                        for _ in 0..30 {
+                            if media.position.is_focus() {
+                                break;
+                            }
+                            pointer.tap_key(gdk::Key::Tab);
+                            wait_for(Duration::from_millis(30));
+                        }
+                        assert!(media.position.is_focus(), "{context}: Tab reaches it");
+                    }
+                }
+                let (volume, before) = (player.volume(), seconds());
+                pointer.tap_key(gdk::Key::Up);
+                wait_for(Duration::from_millis(300));
+                let step = if on == "Tab" { 5 } else { 10 };
+                if (seconds() - before - step).abs() > 1 {
+                    wrong.push(format!("{context}: ↑ {before} to {}", seconds()));
+                }
+                pointer.tap_key(gdk::Key::Right);
+                wait_for(Duration::from_millis(300));
+                let wanted = if on == "Tab" { file } else { next };
+                if name() != wanted {
+                    wrong.push(format!("{context}: → {}", name()));
+                }
+                if (player.volume() - volume).abs() > 0.001 {
+                    wrong.push(format!("{context}: the volume moved"));
+                }
+                if media.volume.is_active() {
+                    wrong.push(format!("{context}: the volume stays open"));
+                }
+                test.window.close_quick_preview();
+                wait_for(Duration::from_millis(200));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

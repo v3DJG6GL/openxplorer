@@ -18,8 +18,6 @@ use gtk::subclass::prelude::*;
 
 use crate::icons::{self, Icon};
 
-/// The button's chevron (`.select .ico{width:12px}` in the mockup).
-const CHEVRON_GLYPH: i32 = 12;
 /// The check mark before the chosen option.
 const CHECK_GLYPH: i32 = 16;
 /// The class of the chosen option's row.
@@ -154,9 +152,7 @@ impl ChoiceList {
             .hexpand(true)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        content.append(&label);
-        content.append(&icons::image(Icon::ChevronDown16, CHEVRON_GLYPH));
+        let content = crate::window::drop_down_content(&label);
         self.imp()
             .button_label
             .set(label)

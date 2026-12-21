@@ -248,7 +248,7 @@ pub(crate) use actions::install_accelerators;
 pub(crate) use actions::set_command_palette;
 pub(crate) use actions::set_extra_keys;
 pub(crate) use actions::set_text_size_keys;
-pub(crate) use button_style::ButtonStyle;
+pub(crate) use button_style::{drop_down_content, ButtonStyle};
 #[cfg(feature = "fuzzing")]
 pub(crate) use caller_window::fuzz_parent;
 pub(crate) use closing::{QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};

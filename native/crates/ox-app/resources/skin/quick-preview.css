@@ -48,9 +48,11 @@ window.text-preview-paper ox-quick-preview columnview.quick-preview-table > list
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table > listview > row,
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table > header > button { background-color: @ox_text_paper_bg; color: @ox_text_paper_fg; }
 window.text-preview-paper ox-quick-preview textview.quick-preview-code text selection { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
-/* Open: a bordered button 30 px tall, as the details pane's Share, on a
-   fill lighter than the card, as Settings' buttons are than their cards. */
-ox-quick-preview .quick-preview-header button.bordered { min-height: 30px; padding: 0 14px; }
+/* Open and Open with: bordered buttons 30 px tall, as the details pane's
+   Share, on a fill lighter than the card, as Settings' buttons are than
+   their cards. */
+ox-quick-preview .quick-preview-header button.bordered,
+ox-quick-preview .quick-preview-header menubutton.bordered > button { min-height: 30px; padding: 0 14px; }
 ox-quick-preview .quick-preview-header button.bordered:not(:hover):not(:active),
 ox-quick-preview .quick-preview-header menubutton.bordered > button:not(:hover):not(:active) { background-color: @ox_flyout_control_fill; }
 /* The enlarged preview (#40, the "Peek sheet"): the card 32 px from the
@@ -64,7 +66,8 @@ ox-quick-preview.fills .quick-preview-video-room { background-color: transparent
 /* Words are read on a sheet of the window's color, not on the smoke, which
    the files under it shine through. */
 ox-quick-preview.fills .quick-preview-body.has-words { background-color: @ox_bg; }
-ox-quick-preview .quick-preview-body:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
+/* Only once Tab brought the keyboard to the content. */
+ox-quick-preview .quick-preview-body.tabbed:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* The Details strip at the body's right: the Details pane's rows. */
 ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; background-color: mix(@ox_flyout, @ox_canvas, 0.5); }
 window.ox ox-quick-preview .quick-preview-strip .details-inner { padding: 16px; }
@@ -116,9 +119,11 @@ ox-quick-preview button.quick-preview-icon-button:focus-visible,
 .preview-controls button.preview-text-tool { font-weight: 600; }
 /* A button whose popup is open keeps its plate. */
 .preview-controls menubutton.preview-tool > button:checked { background-color: @ox_hover; }
-/* A toggle that is on: a plate and the accent's glyph. */
+/* A toggle that is on: a plate and the accent's glyph; one that does
+   nothing now does not look pressed. */
 ox-quick-preview button.quick-preview-icon-button:checked,
 .preview-controls button.preview-tool:checked { background-color: @ox_control_fill_secondary; color: @ox_accent; }
+.preview-controls button.preview-tool:checked:disabled { background-color: transparent; color: @ox_text_disabled; }
 /* GTK's theme draws a disabled image at half strength, which over the
    disabled text color would all but hide it. The panes' pill too. */
 ox-quick-preview button.quick-preview-icon-button:disabled image,

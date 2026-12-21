@@ -342,6 +342,8 @@ impl MediaControls {
                 controls.choose_actual_size(!controls.actual_size.get());
             }
         });
+        note_clicks(&self.position);
+        note_clicks(&self.volume_slider);
         self.connect_more();
     }
 
@@ -683,11 +685,37 @@ impl MediaControls {
             .collect()
     }
 
-    /// The volume popup's slider, for tests.
-    #[cfg(test)]
+    /// The volume popup's slider.
     pub(super) fn volume_slider(&self) -> gtk::Scale {
         self.volume_slider.clone()
     }
+}
+
+/// Marks `slider` with [`CLICKED`](super::CLICKED) from a click on it until
+/// the keyboard goes to another control, not another window.
+fn note_clicks(slider: &gtk::Scale) {
+    let click = gtk::GestureClick::builder()
+        .button(0)
+        // Before its own, which takes the keyboard.
+        .propagation_phase(gtk::PropagationPhase::Capture)
+        .build();
+    click.connect_pressed(|click, _, _, _| {
+        if let Some(slider) = click.widget() {
+            slider.add_css_class(super::CLICKED);
+        }
+    });
+    let keyboard = gtk::EventControllerFocus::new();
+    keyboard.connect_leave(|keyboard| {
+        let active = |slider: &gtk::Widget| {
+            let window = slider.root().and_downcast::<gtk::Window>();
+            window.is_some_and(|window| window.is_active())
+        };
+        if let Some(slider) = keyboard.widget().filter(active) {
+            slider.remove_css_class(super::CLICKED);
+        }
+    });
+    slider.add_controller(click);
+    slider.add_controller(keyboard);
 }
 
 /// Volume: a button showing the speaker, whose small popup holds Mute,

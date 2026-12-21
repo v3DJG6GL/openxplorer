@@ -32,17 +32,19 @@
 //! * ← and → show the item before or after, selecting it in the list as
 //!   the list's own arrows do; with several items selected they go through
 //!   those alone and keep the selection. Alt+← and Alt+→ always step, also
-//!   from a focused control. ↑ and ↓ scroll what scrolls, else step too;
-//!   the arrows pan a picture zoomed past Fit instead.
+//!   from a focused control. ↑ and ↓ never step: they zoom a picture in
+//!   and out, go 10 seconds on and back in a recording, and scroll what
+//!   scrolls. Shift with the arrows pans a picture zoomed past Fit.
 //! * Enter opens the item and closes it. F or F11 fills the window, I
 //!   shows the Details strip, K or the Play/Pause key plays and pauses, M
 //!   mutes, Shift+← and Shift+→ seek 5 seconds and J and L 10 (#43).
 //! * Ctrl+0 fits what shows: a picture (a small one enlarged to the room),
 //!   a video, or a document's pages, whose fit it turns between Fit width
 //!   and Fit page once fitted; Ctrl+1 shows a picture or a video at its
-//!   own size, a text at its own. Page Up and Page Down go a page, or two
-//!   side by side, through a document's pages. In the window Ctrl+1 is
-//!   the first tab, as Windows has it.
+//!   own size, a text at its own. The wheel over a picture zooms it at
+//!   the pointer; over what scrolls it scrolls. Page Up and Page Down go
+//!   a page, or two side by side, through a document's pages. In the
+//!   window Ctrl+1 is the first tab, as Windows has it.
 //!
 //! The card ("Peek sheet"): a header with the item's icon, name and type,
 //! Open, Open with, "Show only files with a preview" (with several files),
@@ -174,6 +176,33 @@ const SEEK_STEP: i64 = 5_000_000;
 /// The pages of the body.
 const PANE: &str = "pane";
 const ROOM: &str = "room";
+
+/// Whether `key` moves a slider: the arrows, Home, End and the pages.
+fn moves_slider(key: gdk::Key) -> bool {
+    matches!(
+        key,
+        gdk::Key::Left
+            | gdk::Key::Right
+            | gdk::Key::Up
+            | gdk::Key::Down
+            | gdk::Key::KP_Left
+            | gdk::Key::KP_Right
+            | gdk::Key::KP_Up
+            | gdk::Key::KP_Down
+            | gdk::Key::Page_Up
+            | gdk::Key::Page_Down
+            | gdk::Key::Home
+            | gdk::Key::End
+            | gdk::Key::KP_Page_Up
+            | gdk::Key::KP_Page_Down
+            | gdk::Key::KP_Home
+            | gdk::Key::KP_End
+    )
+}
+
+/// The content's class while Tab brought the keyboard to it: its border
+/// shows then alone (resources/skin/quick-preview.css).
+const TABBED: &str = "tabbed";
 
 /// What the body's room shows, for tests and the accessible description.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -507,11 +536,14 @@ impl Header {
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
+        let open_with_label = gettext("Open with");
+        let open_with_words = gtk::Label::new(Some(&open_with_label));
         let open_with = gtk::MenuButton::builder()
-            .label(gettext("Open with"))
+            .child(&super::drop_down_content(&open_with_words))
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
+        crate::accessible_names::describe_menu_button(&open_with, Some(&open_with_label));
         // With several files, the filter of those with a preview (#42).
         let only_previewable = header_button(
             gtk::ToggleButton::new(),
@@ -599,6 +631,20 @@ fn details_strip() -> (gtk::Revealer, DetailsPane) {
 }
 
 impl QuickPreview {
+    /// Has a press in the Details strip let go of the document's text
+    /// selected before it: Ctrl+C copies a value selected there then.
+    fn connect_details_values(&self) {
+        let press = gtk::GestureClick::new();
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let pane = self.pane.downgrade();
+        press.connect_pressed(move |_, _, _, _| {
+            if let Some(pane) = pane.upgrade() {
+                pane.deselect_document();
+            }
+        });
+        self.strip.add_controller(press);
+    }
+
     /// The card and its layer over `overlay`'s content.
     fn new(overlay: &gtk::Overlay) -> Self {
         let card = gtk::Box::builder()
@@ -657,7 +703,7 @@ impl QuickPreview {
             .margin_top(MARGIN)
             .margin_bottom(MARGIN)
             .build();
-        let zoom = Zoom::new();
+        let zoom = Zoom::with_plain_wheel();
         zoom.attach(&room);
         let room_overlay = gtk::Overlay::builder().child(&room).build();
         zoom.add_badge(&room_overlay);
@@ -995,6 +1041,37 @@ impl BrowserWindow {
         self.imp().quick_preview.get()
     }
 
+    /// Has the volume's `slider`, once clicked, leave the arrows to the
+    /// card, as the position does: its popup closes. A popup keeps its keys
+    /// from the card's own controller.
+    fn leave_clicked_volume_to_card(&self, slider: &gtk::Scale) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |keys, key, _, modifiers| {
+                let clicked = keys
+                    .widget()
+                    .filter(|slider| slider.has_css_class(super::preview_controls::CLICKED));
+                let Some(slider) = clicked.filter(|_| moves_slider(key)) else {
+                    return glib::Propagation::Proceed;
+                };
+                if let Some(popup) = slider
+                    .ancestor(gtk::Popover::static_type())
+                    .and_downcast::<gtk::Popover>()
+                {
+                    popup.popdown();
+                }
+                window.focus_quick_content();
+                window.quick_preview_key(key, modifiers)
+            }
+        ));
+        slider.add_controller(keys);
+    }
+
     /// Connects the card's keys, buttons and the click around it.
     fn connect_quick_preview(&self, preview: &QuickPreview) {
         let keys = gtk::EventControllerKey::new();
@@ -1007,19 +1084,8 @@ impl BrowserWindow {
             move |_, key, _, modifiers| window.quick_preview_key(key, modifiers)
         ));
         preview.layer.add_controller(keys);
-        // In Fill window the pointer in a bar's band shows it (`fill.rs`).
-        let motion = gtk::EventControllerMotion::new();
-        motion.connect_motion(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_, x, y| window.quick_pointer_moved(x, y)
-        ));
-        motion.connect_leave(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.quick_pointer_left()
-        ));
-        preview.layer.add_controller(motion);
+        self.leave_clicked_volume_to_card(&preview.controls.volume_slider());
+        preview.connect_details_values();
         self.connect_quick_chrome(preview);
         self.connect_quick_smoke(preview);
         preview.close.connect_clicked(glib::clone!(
@@ -1077,11 +1143,16 @@ impl BrowserWindow {
             move |moved| window.move_quick_page(moved)
         ));
         let pane = preview.pane.downgrade();
-        preview.controls.connect_page_layout(move |two_pages, fit_page| {
-            if let Some(pane) = pane.upgrade() {
-                pane.set_page_layout(two_pages, fit_page);
+        preview.controls.connect_page_layout(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |two_pages, fit_page| {
+                if let Some(pane) = pane.upgrade() {
+                    pane.set_page_layout(two_pages, fit_page);
+                    window.show_quick_page();
+                }
             }
-        });
+        ));
         preview.controls.connect_video_fit(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1104,6 +1175,19 @@ impl BrowserWindow {
     /// Connects Fill window's bars: their places, pins and keyboard, and
     /// the bands the card's size sets.
     fn connect_quick_chrome(&self, preview: &QuickPreview) {
+        // The pointer in a bar's band shows it (`fill.rs`).
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, x, y| window.quick_pointer_moved(x, y)
+        ));
+        motion.connect_leave(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.quick_pointer_left()
+        ));
+        preview.layer.add_controller(motion);
         preview.stage.connect_get_child_position(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1178,6 +1262,17 @@ impl BrowserWindow {
             BrowserWindow::toggle_quick_only_previewable,
         );
         on_toggled(&preview.strip_toggle, |window, _| window.toggle_quick_filmstrip());
+        if let Some(row) = preview.filmstrip.list().hadjustment() {
+            row.connect_page_size_notify(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| {
+                    if let Some(preview) = window.quick_preview() {
+                        preview.filmstrip.keep_centred();
+                    }
+                }
+            ));
+        }
         // Tab into the filmstrip lands on the current tile.
         let focus = gtk::EventControllerFocus::new();
         focus.connect_enter(glib::clone!(
@@ -1574,8 +1669,11 @@ impl BrowserWindow {
             }
             return glib::Propagation::Stop;
         }
-        // Ctrl+C and Ctrl+A copy and select a document's text (VIEW-079).
-        if !self.focus_is_in_text_field() && self.text_pane().document_text_key(key, modifiers) {
+        // Ctrl+C and Ctrl+A copy and select a document's text (VIEW-079) or
+        // the text or code shown.
+        if !self.focus_is_in_text_field()
+            && (self.text_pane().document_text_key(key, modifiers) || self.quick_text_key(key, modifiers))
+        {
             return glib::Propagation::Stop;
         }
         // Alt+← and Alt+→ always step, also from text, a slider or the
@@ -1589,38 +1687,37 @@ impl BrowserWindow {
             return glib::Propagation::Stop;
         }
         if modifiers.intersects(held) {
-            return glib::Propagation::Stop;
+            // The page field cuts, copies and pastes as any text field.
+            let edits = only(gdk::ModifierType::CONTROL_MASK)
+                && self.focus_is_in_text_field()
+                && matches!(
+                    key.to_lower(),
+                    gdk::Key::a | gdk::Key::c | gdk::Key::v | gdk::Key::x
+                );
+            return if edits {
+                glib::Propagation::Proceed
+            } else {
+                glib::Propagation::Stop
+            };
         }
         if self.quick_preview_control_takes(key) {
             return glib::Propagation::Proceed;
         }
-        if modifiers.contains(gdk::ModifierType::SHIFT_MASK) && (left || right) {
-            self.seek_quick_preview(if left { -SEEK_STEP } else { SEEK_STEP });
+        let up = matches!(key, gdk::Key::Up | gdk::Key::KP_Up);
+        let down = matches!(key, gdk::Key::Down | gdk::Key::KP_Down);
+        if modifiers.contains(gdk::ModifierType::SHIFT_MASK) && (left || right || up || down) {
+            self.shift_arrow_quick_preview((left, right), (up, down));
             return glib::Propagation::Stop;
         }
         match key {
+            // Leaves the page field, which says the page in view again.
+            gdk::Key::Escape if self.focus_is_in_text_field() => self.focus_quick_content(),
             gdk::Key::Escape => self.close_quick_preview(),
             gdk::Key::space | gdk::Key::KP_Space => self.quick_preview_space(),
-            // A picture zoomed past Fit pans instead, as Gwenview's does.
-            gdk::Key::Left | gdk::Key::KP_Left => {
-                if !self.pan_quick_preview(-1.0, 0.0) {
-                    self.step_quick_preview(-1);
-                }
-            }
-            gdk::Key::Right | gdk::Key::KP_Right => {
-                if !self.pan_quick_preview(1.0, 0.0) {
-                    self.step_quick_preview(1);
-                }
-            }
-            gdk::Key::Up | gdk::Key::KP_Up => {
-                if !self.pan_quick_preview(0.0, -1.0) && !self.scroll_quick_preview(key) {
-                    self.step_quick_preview(-1);
-                }
-            }
-            gdk::Key::Down | gdk::Key::KP_Down => {
-                if !self.pan_quick_preview(0.0, 1.0) && !self.scroll_quick_preview(key) {
-                    self.step_quick_preview(1);
-                }
+            gdk::Key::Left | gdk::Key::KP_Left => self.step_quick_preview(-1),
+            gdk::Key::Right | gdk::Key::KP_Right => self.step_quick_preview(1),
+            gdk::Key::Up | gdk::Key::KP_Up | gdk::Key::Down | gdk::Key::KP_Down => {
+                self.up_or_down_quick_preview(key, up);
             }
             gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => self.open_quick_previewed(),
             gdk::Key::Page_Up
@@ -1650,6 +1747,43 @@ impl BrowserWindow {
         glib::Propagation::Stop
     }
 
+    /// ↑ and ↓ act on the file shown and never step to another (owner,
+    /// 2026-12-21): a picture zooms in and out, a recording goes 10
+    /// seconds on and back, and what scrolls scrolls, to its ends.
+    fn up_or_down_quick_preview(&self, key: gdk::Key, up: bool) {
+        let Some(shows) = self.quick_preview().map(|preview| preview.state.borrow().shows) else {
+            return;
+        };
+        match shows {
+            Some(Shows::Picture) => {
+                self.zoom_quick_preview_key(if up {
+                    preview_zoom::KeyStep::In
+                } else {
+                    preview_zoom::KeyStep::Out
+                });
+            }
+            Some(Shows::Player) => {
+                let by = super::preview_controls::SKIP_BY;
+                self.seek_quick_preview(if up { by } else { -by });
+            }
+            _ => {
+                self.scroll_quick_preview(key);
+            }
+        }
+    }
+
+    /// Shift+arrows: pan a picture zoomed past Fit; Shift+← and Shift+→
+    /// seek a recording 5 seconds.
+    fn shift_arrow_quick_preview(&self, (left, right): (bool, bool), (up, down): (bool, bool)) {
+        let notches = |back: bool, on: bool| f64::from(i8::from(on) - i8::from(back));
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        if !preview.zoom.pan_notches(notches(left, right), notches(up, down)) && (left || right) {
+            self.seek_quick_preview(if left { -SEEK_STEP } else { SEEK_STEP });
+        }
+    }
+
     /// Page Up and Page Down go through a document's pages (#43); else
     /// they, Home and End scroll.
     fn page_or_scroll_quick_preview(&self, key: gdk::Key) {
@@ -1675,7 +1809,7 @@ impl BrowserWindow {
 
     /// Space inside the card: closes it, or with Settings' "Space in the
     /// enlarged preview" on playing, plays or pauses a recording.
-    fn quick_preview_space(&self) {
+    pub(super) fn quick_preview_space(&self) {
         let plays = self.context().settings_data().preferences.enlarged_preview_space
             == EnlargedPreviewSpace::PlaysMedia;
         let has_player = self
@@ -1789,8 +1923,14 @@ impl BrowserWindow {
         if popup.is_some_and(|popup| popup.is_visible()) {
             return true;
         }
+        // A slider merely clicked leaves the keys to the card: ← and →
+        // always go to another file (owner, 2026-12-21).
+        if focus.has_css_class(super::preview_controls::CLICKED) {
+            self.focus_quick_content();
+            return false;
+        }
         // The page field takes what is typed in it, and its arrows; Esc
-        // still closes the card.
+        // leaves it.
         if is_a(gtk::Text::static_type()) {
             return key != gdk::Key::Escape;
         }
@@ -1802,25 +1942,7 @@ impl BrowserWindow {
                 | gdk::Key::space
                 | gdk::Key::KP_Space
         );
-        let moves = matches!(
-            key,
-            gdk::Key::Left
-                | gdk::Key::Right
-                | gdk::Key::Up
-                | gdk::Key::Down
-                | gdk::Key::KP_Left
-                | gdk::Key::KP_Right
-                | gdk::Key::KP_Up
-                | gdk::Key::KP_Down
-                | gdk::Key::Page_Up
-                | gdk::Key::Page_Down
-                | gdk::Key::Home
-                | gdk::Key::End
-                | gdk::Key::KP_Page_Up
-                | gdk::Key::KP_Page_Down
-                | gdk::Key::KP_Home
-                | gdk::Key::KP_End
-        );
+        let moves = moves_slider(key);
         let button = is_a(gtk::Button::static_type())
             || is_a(gtk::ScaleButton::static_type())
             || is_a(gtk::MenuButton::static_type());
@@ -1882,24 +2004,67 @@ impl BrowserWindow {
 
     /// The scroller of what the card shows, if any.
     fn quick_preview_scroller(&self) -> Option<gtk::ScrolledWindow> {
+        self.quick_preview_shown()
+    }
+
+    /// The first widget of a kind that the card's content shows.
+    fn quick_preview_shown<W: IsA<gtk::Widget>>(&self) -> Option<W> {
         let shown = self.quick_preview()?.body.visible_child()?;
-        super::widget_tree::descendants::<gtk::ScrolledWindow>(&shown)
+        super::widget_tree::descendants::<W>(&shown)
             .into_iter()
             .find(WidgetExt::is_mapped)
     }
 
-    /// Page Up, Page Down, Home, End, ↑ and ↓ scroll what the card shows: a
-    /// long text, code, table, archive or document. Whether it scrolled: ↑
-    /// and ↓ step through the files where nothing scrolls.
-    fn scroll_quick_preview(&self, key: gdk::Key) -> bool {
-        let Some(scroller) = self.quick_preview_scroller() else {
+    /// Ctrl+C or Ctrl+Insert copies the value selected in the Details
+    /// strip, else what is selected in the plain text or code shown; Ctrl+A
+    /// selects all of that text; wherever the keyboard is in the card.
+    /// Whether `key` was one of them.
+    fn quick_text_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+        let held = gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::SHIFT_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SUPER_MASK;
+        if modifiers & held != gdk::ModifierType::CONTROL_MASK {
             return false;
+        }
+        let copies = matches!(
+            key.to_lower(),
+            gdk::Key::c | gdk::Key::Insert | gdk::Key::KP_Insert
+        );
+        // The values take no keyboard, so the key does not reach them.
+        let value = self.quick_preview().filter(|_| copies).and_then(|preview| {
+            super::widget_tree::descendants::<gtk::Label>(&preview.strip)
+                .into_iter()
+                .find(|value| value.is_mapped() && value.selection_bounds().is_some())
+        });
+        if let Some(value) = value {
+            value.emit_copy_clipboard();
+            return true;
+        }
+        let Some(text) = self.quick_preview_shown::<gtk::TextView>() else {
+            return false;
+        };
+        if copies {
+            text.emit_copy_clipboard();
+        } else if key.to_lower() == gdk::Key::a {
+            text.emit_select_all(true);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Page Up, Page Down, Home, End, ↑ and ↓ scroll what the card shows: a
+    /// long text, code, table, archive or document.
+    fn scroll_quick_preview(&self, key: gdk::Key) {
+        let Some(scroller) = self.quick_preview_scroller() else {
+            return;
         };
         let adjustment = scroller.vadjustment();
         let page = adjustment.page_size();
         // Not laid out yet, or all of it in view: nothing scrolls.
         if page <= 0.0 || adjustment.upper() - adjustment.lower() <= page {
-            return false;
+            return;
         }
         let line = (page / 10.0).max(24.0);
         let value = match key {
@@ -1914,14 +2079,6 @@ impl BrowserWindow {
             adjustment.lower(),
             (adjustment.upper() - page).max(adjustment.lower()),
         ));
-        true
-    }
-
-    /// Pans the picture shown, while it is zoomed past Fit, `across` and
-    /// `down` notches: the arrows' first job then. Whether it panned.
-    fn pan_quick_preview(&self, across: f64, down: f64) -> bool {
-        self.quick_preview()
-            .is_some_and(|preview| preview.zoom.pan_notches(across, down))
     }
 
     /// Tab and Shift+Tab while the quick preview is shown go round the
@@ -1950,6 +2107,10 @@ impl BrowserWindow {
             }
         }
         card.set_focusable(true);
+        // Reached with Tab, the content shows where the keyboard is.
+        if let Some(preview) = self.quick_preview() {
+            super::widget_tree::toggle_class(&preview.body, TABBED, preview.body.is_focus());
+        }
         true
     }
 
@@ -2202,16 +2363,28 @@ impl BrowserWindow {
         // The card plays recordings itself: the pane's auto-play waits.
         self.details_pane().hold_auto_play_for_viewer(true);
         preview.layer.set_shown(true);
+        self.show_quick_bars_at_first();
         self.watch_quick_place();
         self.show_quick_preview_item(position, item);
         // The content takes the keyboard, as Peek's does, so the card's
         // keys reach it and no header button is pressed by a second Space.
+        self.focus_quick_content();
+        true
+    }
+
+    /// Puts the keyboard on the content, or else on the card, as Quick
+    /// preview opens or shows another file: no border is drawn round it,
+    /// which only Tab shows (owner, 2026-12-21).
+    fn focus_quick_content(&self) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        preview.body.remove_css_class(TABBED);
         if !preview.body.grab_focus() {
             if let Some(card) = preview.layer.card() {
                 card.grab_focus();
             }
         }
-        true
     }
 
     /// Whether the quick preview is shown: the items behind it take no
@@ -2534,8 +2707,7 @@ impl BrowserWindow {
         };
         // A step from ‹ or › keeps the keyboard there, so a second Enter
         // steps again rather than opening the file.
-        let bar = preview.controls.widget();
-        let on_bar = GtkWindowExt::focus(self).filter(|focus| focus.is_ancestor(bar));
+        let on_bar = self.focused_quick_control();
         let in_strip = preview.filmstrip.has_keyboard(self);
         if in_selection {
             self.folder_pane().scroll_into_view(position);
@@ -2543,23 +2715,18 @@ impl BrowserWindow {
             self.folder_pane().select_and_reveal(position);
         }
         self.show_quick_preview_item(Some(position), &item);
-        match on_bar {
+        // Not on a control the other file has not: the page field.
+        match on_bar.filter(WidgetExt::is_mapped) {
             Some(control) => {
                 // At either end its button is disabled: the other one
                 // takes the keyboard.
-                if !control.is_sensitive() || !control.is_visible() {
+                if !control.is_sensitive() {
                     self.keep_keyboard_on_quick_controls();
                 }
             }
             // A step from the filmstrip keeps the keyboard on its tiles.
             None if in_strip => {}
-            None => {
-                if !preview.body.grab_focus() {
-                    if let Some(card) = preview.layer.card() {
-                        card.grab_focus();
-                    }
-                }
-            }
+            None => self.focus_quick_content(),
         }
         // Said to screen readers: "photo.jpg, JPEG image, 3 of 12"; not
         // from the filmstrip, whose list already reads the tile (§7).
@@ -2579,6 +2746,12 @@ impl BrowserWindow {
         preview.state.borrow_mut().announced = words;
     }
 
+    /// The bar's control with the keyboard, if it has it.
+    fn focused_quick_control(&self) -> Option<gtk::Widget> {
+        let preview = self.quick_preview()?;
+        GtkWindowExt::focus(self).filter(|focus| focus.is_ancestor(preview.controls.widget()))
+    }
+
     /// Puts the keyboard on the step button that can still be pressed, or
     /// on the content when neither can.
     fn keep_keyboard_on_quick_controls(&self) {
@@ -2590,10 +2763,8 @@ impl BrowserWindow {
             .into_iter()
             .find(|button| button.is_sensitive() && button.is_visible());
         let took = target.is_some_and(|button| preview.controls.focus_tool(&button));
-        if !took && !preview.body.grab_focus() {
-            if let Some(card) = preview.layer.card() {
-                card.grab_focus();
-            }
+        if !took {
+            self.focus_quick_content();
         }
     }
 
@@ -3009,13 +3180,21 @@ impl BrowserWindow {
         }
     }
 
-    /// Says which of a document's pages is in view: "Page n of m".
+    /// Says which of a document's pages is in view: "Page n of m". The
+    /// keyboard goes from a page control that hides to the content, and
+    /// from one that is disabled to the bar's Tab stop.
     fn show_quick_page(&self) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
+        let on_bar = self.focused_quick_control();
         let page = preview.pane.document_page();
         preview.controls.set_page(page);
+        match on_bar {
+            Some(control) if !control.is_mapped() => self.focus_quick_content(),
+            Some(control) if !control.is_sensitive() => preview.controls.focus_stop(),
+            _ => {}
+        }
         // The pages are counted as they are drawn.
         if let Some(count) = page.and_then(|(_, count)| u64::try_from(count).ok()) {
             let pages = ox_core::i18n::ngettext("{count} page", "{count} pages", count)
@@ -3861,6 +4040,22 @@ impl BrowserWindow {
     pub(super) fn quick_preview_layer(&self) -> Option<QuickPreviewLayer> {
         self.quick_preview().map(|preview| preview.layer.clone())
     }
+    /// How far what the card shows is scrolled down, and how far it goes,
+    /// for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_scrolled(&self) -> Option<(f64, f64)> {
+        let down = self.quick_preview_scroller()?.vadjustment();
+        Some((down.value(), down.upper() - down.page_size()))
+    }
+
+    /// Whether the border round the content is drawn, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_ring(&self) -> bool {
+        self.quick_preview().is_some_and(|preview| {
+            preview.body.has_css_class(TABBED) && preview.body.is_focus() && self.gets_focus_visible()
+        })
+    }
+
     /// The quick preview's header buttons and toggles, for tests: Open,
     /// Open with, Details and Fill window.
     #[cfg(test)]

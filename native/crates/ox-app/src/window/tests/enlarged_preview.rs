@@ -252,8 +252,7 @@ fn level_and_fit(test: &TestWindow) -> (String, String) {
         .window
         .with_quick_preview_controls(PreviewControls::level_and_fit)
         .expect("the controls");
-    let words = |label: Option<glib::GString>| label.unwrap_or_default().to_string();
-    (words(level.label()), face_of(&fit))
+    (level.label().to_string(), face_of(&fit))
 }
 
 /// While only the pane's decode shows, enlarged from either pane, it is
@@ -1041,39 +1040,152 @@ fn the_controls_float_and_rest_only_in_fill_window() {
     );
 }
 
-/// The arrows pan a picture zoomed past Fit instead of stepping; fitted,
-/// they step again.
+/// Shift with the arrows pans a picture zoomed past Fit, each its way, as
+/// a drag does; ← and → step however far it is zoomed.
 ///
 /// parity: PROP-012
 #[gtk::test]
-fn the_arrows_pan_a_zoomed_picture() {
-    let fixture = Fixture::standard();
+fn the_arrows_step_and_shift_pans_a_zoomed_picture() {
+    let fixture = Fixture::empty();
     write_picture(&fixture, "Harbor.png", (1600, 1200));
+    write_picture(&fixture, "Pier.png", (1600, 1200));
     let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let zoom_in = |name: &str| {
+        let zoom = test.window.quick_preview_zoom().expect("the zoom");
+        wait_until(name, || {
+            test.window.quick_preview_name().as_deref() == Some(name) && zoom.has_target()
+        });
+        wait_for_frames(&test.window, 3);
+        assert!(zoom.zoom_in() && zoom.zoom_in());
+        zoom
+    };
     assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
-    wait_until("the picture", || {
-        test.window.quick_preview_subtitle().contains("1600 × 1200")
+    let zoom = zoom_in("Harbor.png");
+    let mut pointer = Pointer::connect();
+    let middle = on_screen(&mut pointer, &test.window, (0.5, 0.5));
+    pointer.move_to(middle.0, middle.1);
+    pointer.hold_key(gdk::Key::Shift_L);
+    let mut press_and_see = |key: gdk::Key| {
+        let before = zoom.offset();
+        pointer.tap_key(key);
+        wait_until(&format!("Shift+{key:?} to pan"), || zoom.offset() != before);
+        let after = zoom.offset();
+        (after.0 - before.0, after.1 - before.1)
+    };
+    let (across, down) = press_and_see(gdk::Key::Right);
+    assert!(across < 0.0 && same(down, 0.0), "→ shows more at the right");
+    assert!(press_and_see(gdk::Key::Left).0 > 0.0, "←");
+    let (across, down) = press_and_see(gdk::Key::Down);
+    assert!(down < 0.0 && same(across, 0.0), "↓ shows more below");
+    assert!(press_and_see(gdk::Key::Up).1 > 0.0, "↑");
+    pointer.let_go_key(gdk::Key::Shift_L);
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
+
+    pointer.tap_key(gdk::Key::Right);
+    zoom_in("Pier.png");
+    pointer.tap_key(gdk::Key::Left);
+    wait_until("← to step", || {
+        test.window.quick_preview_name().as_deref() == Some("Harbor.png")
     });
-    wait_for_frames(&test.window, 3);
+}
+
+/// ↑ and ↓ act on the file shown and never step, with the real keyboard
+/// (#62): they zoom a picture by the steps Ctrl+plus and Ctrl+minus take,
+/// scroll a text and pages to their ends, go 10 seconds on and back in a
+/// video and a song, and do nothing on a folder.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn up_and_down_act_on_the_file_shown_and_never_step() {
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    std::fs::create_dir(fixture.path("Albums")).unwrap();
+    let test = super::filmstrip::kinds_window(&fixture);
+    let mut pointer = Pointer::connect();
+    let middle = on_screen(&mut pointer, &test.window, (0.5, 0.5));
+    pointer.move_to(middle.0, middle.1);
+    let name = || test.window.quick_preview_name().unwrap_or_default();
+    let mut press_many = |key: gdk::Key, times: u32, on: &str| {
+        for _ in 0..times {
+            pointer.tap_key(key);
+        }
+        wait_for(std::time::Duration::from_millis(80));
+        assert_eq!(name(), on, "{key:?} never steps");
+    };
+    assert!(test.window.open_quick_preview(test.position_of("Albums")));
+    press_many(gdk::Key::Down, 2, "Albums");
+    press_many(gdk::Key::Up, 2, "Albums");
+
+    assert!(press(&test, gdk::Key::Right));
     let zoom = test.window.quick_preview_zoom().expect("the zoom");
-    assert!(zoom.zoom_in() && zoom.zoom_in());
-    let before = zoom.offset();
+    wait_until("the picture", || zoom.has_target());
+    wait_for_frames(&test.window, 3);
+    let fitted = zoom.level();
+    assert!(press_with(&test, gdk::Key::plus, gdk::ModifierType::CONTROL_MASK));
+    let step = zoom.level();
+    assert!(press_with(
+        &test,
+        gdk::Key::minus,
+        gdk::ModifierType::CONTROL_MASK
+    ));
+    assert!(step > fitted && same(zoom.level(), fitted));
+    press_many(gdk::Key::Up, 1, "A Harbor.png");
+    assert!(same(zoom.level(), step), "↑ zooms in, as Ctrl+plus");
+    press_many(gdk::Key::Down, 1, "A Harbor.png");
+    assert!(same(zoom.level(), fitted), "↓ zooms out, as Ctrl+minus");
 
-    assert!(press(&test, gdk::Key::Right));
+    let pane = test.window.quick_preview_pane().expect("the Preview pane's page");
+    for name in ["B Notes.txt", "C Report.pdf"] {
+        assert!(press(&test, gdk::Key::Right));
+        let scrolled = || test.window.quick_preview_scrolled().unwrap_or_default();
+        wait_until(name, || {
+            let pages = pane.document_page().map(|(_, count)| count);
+            let read = if name == "B Notes.txt" {
+                pane.preview_text().is_some()
+            } else {
+                pages == Some(3)
+            };
+            test.window.quick_preview_name().as_deref() == Some(name) && read && scrolled().1 > 0.0
+        });
+        wait_for(std::time::Duration::from_millis(400));
+        press_many(gdk::Key::Down, 1, name);
+        assert!(scrolled().0 > 0.0, "↓ scrolls {name}");
+        press_many(gdk::Key::Down, 120, name);
+        let (at, most) = scrolled();
+        assert!(same(at, most), "{name} to its end: {at} of {most}");
+        press_many(gdk::Key::Up, 125, name);
+        assert!(same(scrolled().0, 0.0), "{name} to its start");
+    }
 
-    assert_eq!(
-        test.window.quick_preview_name().as_deref(),
-        Some("Harbor.png"),
-        "it pans"
-    );
-    assert_ne!(zoom.offset(), before, "across");
-    assert!(zoom.fit());
-    assert!(press(&test, gdk::Key::Right));
-    assert_ne!(
-        test.window.quick_preview_name().as_deref(),
-        Some("Harbor.png"),
-        "it steps"
-    );
+    for name in ["D Ferry.ogv", "E Song.wav"] {
+        assert!(press(&test, gdk::Key::Right));
+        let player = || {
+            test.window
+                .quick_preview_player_of_test()
+                .map(|(player, _)| player)
+        };
+        wait_until(name, || {
+            test.window.quick_preview_name().as_deref() == Some(name)
+                && player().is_some_and(|player| player.is_prepared() && player.duration() > 0)
+        });
+        // The player tells its position while it plays.
+        let player = player().expect("the player");
+        player.play();
+        wait_until("playing", || player.is_playing() && player.timestamp() > 0);
+        let pressed = std::time::Instant::now();
+        press_many(gdk::Key::Up, 1, name);
+        wait_until(&format!("10 seconds on in {name}"), || {
+            player.timestamp() >= 9_000_000
+        });
+        assert!(pressed.elapsed().as_secs() < 6, "not by playing there");
+        press_many(gdk::Key::Down, 1, name);
+        wait_until(&format!("10 seconds back in {name}"), || {
+            player.timestamp() < 5_000_000
+        });
+    }
 }
 
 /// The address of `name` in `fixture`.
@@ -1506,4 +1618,269 @@ fn reduced_motion_shows_the_card_and_its_strip_at_once() {
     assert!(press(&test, gdk::Key::Escape));
     assert!(!layer.is_visible(), "gone at once");
     assert!(!layer.has_css_class("leaving"));
+}
+
+/// "Open with" is drawn as Open beside it, in the card and in Fill window:
+/// as tall, with the same padding, and the app's own chevron, not GTK's
+/// arrow, as the zoom level has.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn open_with_is_as_tall_and_padded_as_open() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (640, 400));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    let (open, open_with, _, fill) = test.window.quick_preview_header().expect("the header");
+    let inner = crate::accessible_names::menu_button_toggle(&open_with).expect("its button");
+    let side = |button: &gtk::Widget| {
+        let content = button.first_child().expect("its words");
+        let bounds = content.compute_bounds(button).expect("laid out");
+        (bounds.x(), button.height())
+    };
+    for fills in [false, true] {
+        fill.set_active(fills);
+        wait_for_frames(&test.window, 3);
+        assert_eq!(open.height(), 30, "30 px and its border: {fills}");
+        assert_eq!(
+            side(inner.upcast_ref()),
+            side(open.upcast_ref()),
+            "in Fill window: {fills}"
+        );
+        assert_eq!(
+            inner.height(),
+            open_with.height() - 2,
+            "its button fills it: {fills}"
+        );
+        let (one, other) = (
+            open.compute_bounds(&test.window).expect("laid out"),
+            inner.compute_bounds(&test.window).expect("laid out"),
+        );
+        assert_eq!(
+            (one.y(), one.height()),
+            (other.y(), other.height()),
+            "in line: {fills}"
+        );
+    }
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    for button in descendants::<gtk::MenuButton>(&layer) {
+        assert!(
+            button.child().is_some(),
+            "GTK's own arrow on {:?}",
+            button.label()
+        );
+    }
+}
+
+/// The plain wheel over a picture zooms it at the pointer, by the steps
+/// Ctrl+wheel takes, within its limits, and a drag still pans it; over a
+/// text it scrolls the text (#61, owner, 2026-12-21).
+///
+/// parity: PROP-012, VIEW-078
+#[gtk::test]
+fn the_plain_wheel_zooms_a_picture_and_scrolls_a_text() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1600, 1200));
+    std::fs::write(fixture.path("Notes.txt"), "Synthetic test data\n".repeat(300)).unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    let zoom = test.window.quick_preview_zoom().expect("the zoom");
+    wait_until("the picture", || zoom.has_target());
+    wait_for_frames(&test.window, 3);
+    let room = test.window.quick_preview_room().expect("the room");
+    let mut pointer = Pointer::connect();
+    let aside = on_screen(&mut pointer, &room, (0.6, 0.5));
+    let turn = |pointer: &mut Pointer, button: Button, notches: u32| {
+        for _ in 0..notches {
+            pointer.tap(button);
+        }
+        wait_for(std::time::Duration::from_millis(80));
+    };
+    pointer.move_to(aside.0, aside.1);
+    pointer.hold_key(gdk::Key::Control_L);
+    turn(&mut pointer, Button::WheelUp, 1);
+    pointer.let_go_key(gdk::Key::Control_L);
+    let step = zoom.level();
+    assert!(step > 1.0, "Ctrl+wheel zooms: {step}");
+    assert!(zoom.fit());
+
+    // Caps Lock and Num Lock are no keys held.
+    for lock in [None, Some(gdk::Key::Caps_Lock), Some(gdk::Key::Num_Lock)] {
+        zoom.fit();
+        if let Some(lock) = lock {
+            pointer.tap_key(lock);
+        }
+        turn(&mut pointer, Button::WheelUp, 1);
+        if let Some(lock) = lock {
+            pointer.tap_key(lock);
+        }
+        assert!(
+            same(zoom.level(), step),
+            "{lock:?}: {} as with Ctrl, {step}",
+            zoom.level()
+        );
+    }
+    turn(&mut pointer, Button::WheelUp, 2);
+    let (left, _) = zoom.offset();
+    let level = zoom.level();
+    assert!(level > step, "each notch");
+    // Zoomed round the pointer, right of the middle, not round the middle.
+    assert!(
+        left < (1.0 - level) / 2.0 - 0.01,
+        "at the pointer: {left} at {level}"
+    );
+    pointer.press(Button::Primary);
+    pointer.glide(aside, (aside.0 + 60, aside.1), 6);
+    pointer.release(Button::Primary);
+    assert!(zoom.offset().0 > left, "a drag pans it");
+    turn(&mut pointer, Button::WheelUp, 40);
+    let most = zoom.level();
+    turn(&mut pointer, Button::WheelUp, 1);
+    assert!(same(zoom.level(), most), "to its limit");
+    turn(&mut pointer, Button::WheelDown, 60);
+    let least = zoom.level();
+    assert!(least <= 1.0, "and out: {least}");
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
+
+    assert!(press(&test, gdk::Key::Right));
+    let scroller = || test.window.quick_preview_scrolled();
+    wait_until("the text", || scroller().is_some_and(|(_, most)| most > 0.0));
+    turn(&mut pointer, Button::WheelDown, 3);
+    wait_until("the text scrolled", || scroller().is_some_and(|(at, _)| at > 0.0));
+}
+
+/// The text on `test`'s clipboard.
+pub(super) fn copied_text(test: &TestWindow) -> String {
+    gtk::glib::MainContext::default()
+        .block_on(test.window.clipboard().read_text_future())
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Ctrl+A and Ctrl+C select and copy the text shown, plain or code, with
+/// the real keyboard, as the card opens and after selecting with the
+/// mouse; the folder's files stay out of it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn ctrl_a_and_ctrl_c_copy_the_text_shown() {
+    let fixture = Fixture::empty();
+    let lines = "Synthetic test data\n".repeat(40);
+    std::fs::write(fixture.path("Notes.txt"), &lines).unwrap();
+    std::fs::write(fixture.path("main.rs"), &lines).unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let mut pointer = Pointer::connect();
+    let control = |pointer: &mut Pointer, key: gdk::Key| {
+        pointer.hold_key(gdk::Key::Control_L);
+        pointer.tap_key(key);
+        pointer.let_go_key(gdk::Key::Control_L);
+        wait_for(std::time::Duration::from_millis(150));
+    };
+    let mut wrong = Vec::new();
+    for (name, shows) in [("Notes.txt", Shows::Pane), ("main.rs", Shows::Code)] {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        wait_until(name, || test.window.quick_preview_shows() == Some(shows));
+        wait_for(std::time::Duration::from_millis(500));
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        let from = on_screen(&mut pointer, &layer, (0.3, 0.4));
+        pointer.move_to(from.0, from.1);
+        test.window.clipboard().set_text("before");
+        control(&mut pointer, gdk::Key::a);
+        control(&mut pointer, gdk::Key::c);
+        let copied = copied_text(&test);
+        if copied.trim_end() != lines.trim_end() {
+            wrong.push(format!("{name}, all: {} letters, {copied:.20}", copied.len()));
+        }
+
+        test.window.clipboard().set_text("before");
+        pointer.tap(Button::Primary);
+        wait_for(std::time::Duration::from_millis(500));
+        let to = (from.0 + 10, from.1 + 60);
+        pointer.press(Button::Primary);
+        pointer.glide(from, to, 8);
+        pointer.release(Button::Primary);
+        control(&mut pointer, gdk::Key::c);
+        let copied = copied_text(&test);
+        if copied == "before" || copied.is_empty() || !lines.contains(&copied) || copied.len() >= lines.len()
+        {
+            wrong.push(format!(
+                "{name}, by mouse: {} letters, {copied:.20}",
+                copied.len()
+            ));
+        }
+        pointer.tap_key(gdk::Key::Escape);
+        wait_until("closed", || !test.window.shows_quick_preview());
+    }
+    assert!(wrong.is_empty(), "not copied:\n{}", wrong.join("\n"));
+}
+
+/// Ctrl+C copies a value selected with the mouse in the Details strip,
+/// beside a picture and beside a text; with the text selected after it,
+/// the text.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn ctrl_c_copies_a_value_selected_in_the_details_strip() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1600, 1200));
+    let lines = "Synthetic test data\n".repeat(40);
+    std::fs::write(fixture.path("Notes.txt"), &lines).unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let mut pointer = Pointer::connect();
+    let control = |pointer: &mut Pointer, key: gdk::Key| {
+        pointer.hold_key(gdk::Key::Control_L);
+        pointer.tap_key(key);
+        pointer.let_go_key(gdk::Key::Control_L);
+        wait_for(std::time::Duration::from_millis(150));
+    };
+    let mut copied = Vec::new();
+    for name in ["Harbor.png", "Notes.txt"] {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        let (_, _, details, _) = test.window.quick_preview_header().expect("the header");
+        details.set_active(true);
+        wait_for(std::time::Duration::from_millis(700));
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        let value = descendants::<gtk::Label>(&layer)
+            .into_iter()
+            .find(|label| label.has_css_class("detail-value") && label.is_mapped())
+            .expect("a value");
+        let words = value.layout().pixel_extents().1;
+        let left = value.layout_offsets().0 + words.x();
+        let across = |x: i32| f64::from(x) / f64::from(value.width());
+        let (start, end) = (across(left + 1), across(left + words.width() - 1));
+        let (from, to) = (
+            on_screen(&mut pointer, &value, (start, 0.5)),
+            on_screen(&mut pointer, &value, (end, 0.5)),
+        );
+        pointer.move_to(from.0, from.1);
+        pointer.press(Button::Primary);
+        pointer.glide(from, (to.0 + 6, to.1), 8);
+        pointer.release(Button::Primary);
+        wait_for(std::time::Duration::from_millis(150));
+        assert!(value.selection_bounds().is_some(), "{name}: selected");
+        test.window.clipboard().set_text("before");
+        control(&mut pointer, gdk::Key::c);
+        copied.push((name, value.label().to_string(), copied_text(&test)));
+        if name == "Notes.txt" {
+            control(&mut pointer, gdk::Key::a);
+            control(&mut pointer, gdk::Key::c);
+            assert_eq!(
+                copied_text(&test).trim_end(),
+                lines.trim_end(),
+                "the text after it"
+            );
+        }
+        test.window.close_quick_preview();
+    }
+    assert!(
+        copied
+            .iter()
+            .all(|(_, value, copied)| copied.len() > 2 && value.contains(copied)),
+        "{copied:?}"
+    );
 }

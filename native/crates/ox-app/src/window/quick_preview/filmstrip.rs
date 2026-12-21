@@ -212,6 +212,14 @@ impl Tile {
             .build();
         row.append(&divider);
         row.append(&frame);
+        // A click leaves the keyboard where it was, as on the bars'
+        // buttons, so Space goes on closing the card (#59). Its list item,
+        // GTK's own widget, is still being made until it is mapped.
+        row.connect_map(|row| {
+            if let Some(item) = row.parent() {
+                item.set_focus_on_click(false);
+            }
+        });
         list_item.set_child(Some(&row));
         // The row's own click never selects: the strip says which tile is
         // current, and a click shows its file ([`Filmstrip::connect_drag`]).
@@ -339,9 +347,12 @@ impl Filmstrip {
             .css_classes(["quick-preview-filmstrip-list"])
             .build();
         list.update_property(&[gtk::accessible::Property::Label(&gettext("Filmstrip"))]);
+        // As wide as its tiles, which Fill window's pill is; without it a
+        // scrolled row asks for next to nothing.
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::External)
             .vscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_width(true)
             .child(&list)
             .build();
         let root = gtk::Overlay::builder()
@@ -456,7 +467,8 @@ impl Filmstrip {
                 Key::Return | Key::KP_Enter | Key::ISO_Enter => Choice::Enter,
                 _ => return glib::Propagation::Proceed,
             };
-            if !modifiers.is_empty() {
+            // Caps Lock and Num Lock are not held.
+            if modifiers.intersects(gtk::accelerator_get_default_mod_mask()) {
                 return glib::Propagation::Proceed;
             }
             let focused = controller
@@ -661,6 +673,15 @@ impl Filmstrip {
         let glides = glides && !layer::reduces_motion(&self.list) && !self.dragging.get();
         self.centring.set(Some((index, glides, 0)));
         self.keep_ticking();
+    }
+
+    /// Brings the current tile to the middle again once the row is another
+    /// width: in Fill window's pill, docked again, or as the window grows
+    /// or shrinks.
+    pub(super) fn keep_centred(&self) {
+        if self.centring.get().is_none() {
+            self.show_current(Some(self.selection.selected()), false);
+        }
     }
 
     /// Runs a tick on the row while a tile waits to be centred or the
@@ -922,8 +943,9 @@ fn bind_tile(
 
 impl BrowserWindow {
     /// Shows a tile's file as ‹ and › do, keeping the keyboard on the
-    /// tile chosen with Space; Enter opens it and closes, as Enter on
-    /// the file shown does (§9).
+    /// tile chosen with Space, which on the file shown closes the card as
+    /// Space does elsewhere; Enter opens it and closes, as Enter on the
+    /// file shown does (§9).
     pub(super) fn show_quick_tile(&self, position: u32, choice: Choice) {
         let Some(preview) = self.quick_preview() else {
             return;
@@ -931,6 +953,9 @@ impl BrowserWindow {
         let index = position as usize;
         if self.quick_preview_place().map(|(shown, _)| shown) != Some(index) {
             self.show_quick_preview_at(index);
+        } else if choice == Choice::Space {
+            self.quick_preview_space();
+            return;
         }
         match choice {
             Choice::Click => {}
@@ -1046,6 +1071,7 @@ impl BrowserWindow {
         Some(QuickFilmstrip {
             pin,
             place,
+            moves: preview.strip_glide(),
             shown: strip.root.is_visible(),
             docked: strip
                 .root
@@ -1078,6 +1104,8 @@ pub(in crate::window) struct QuickFilmstrip {
     /// Fill window's "Keep the filmstrip shown", and where its pill is.
     pub(in crate::window) pin: gtk::ToggleButton,
     pub(in crate::window) place: Option<(i32, i32, i32, i32)>,
+    /// Whether it glides to another place in Fill window.
+    pub(in crate::window) moves: bool,
     pub(in crate::window) shown: bool,
     pub(in crate::window) docked: bool,
     pub(in crate::window) tiles: Vec<(u32, ShownTile)>,

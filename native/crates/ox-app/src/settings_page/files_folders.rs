@@ -289,8 +289,8 @@ const DETAILS_FULL_PREVIEW: RowText = RowText {
 const PREVIEW_PANE_ENLARGE: RowText = RowText {
     title: "Show an enlarge button on previews in the panes",
     description: "The button at the corner of the Preview or Details pane's preview opens it \
-                  enlarged in Quick preview, where the arrow keys go to the next item. It shows \
-                  while the pointer is over its corner. Off, as in Windows.",
+                  enlarged in Quick preview, where ← and → go to the previous and the next item. \
+                  It shows while the pointer is over its corner. Off, as in Windows.",
     keywords: "enlarge expand button preview pane details pane larger bigger full window viewer \
                peek quick preview picture page video windows",
 };

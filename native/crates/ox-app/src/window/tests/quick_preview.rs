@@ -35,7 +35,7 @@ fn press_in_preview(test: &TestWindow, key: gdk::Key) -> bool {
 }
 
 /// Puts keyboard focus on the item at `position`, selected alone.
-fn focus_item(test: &TestWindow, position: u32) {
+pub(super) fn focus_item(test: &TestWindow, position: u32) {
     test.window.folder_pane().focus_view();
     test.window.folder_pane().select_and_reveal(position);
     wait_until("the item has keyboard focus", || {
@@ -190,12 +190,7 @@ fn the_arrows_step_through_a_mixed_folder_and_enter_opens() {
     ]);
     for (index, (name, kind, shows)) in expected.iter().enumerate() {
         if index > 0 {
-            let key = if index % 2 == 0 {
-                gdk::Key::Right
-            } else {
-                gdk::Key::Down
-            };
-            assert!(press_in_preview(&test, key));
+            assert!(press_in_preview(&test, gdk::Key::Right));
         }
         assert_eq!(test.window.quick_preview_name().as_deref(), Some(*name));
         assert_eq!(test.window.quick_preview_kind(), Some(*kind), "{name}");
@@ -206,7 +201,7 @@ fn the_arrows_step_through_a_mixed_folder_and_enter_opens() {
     }
     assert!(test.window.quick_preview_subtitle().contains(" · "));
 
-    assert!(press_in_preview(&test, gdk::Key::Up));
+    assert!(press_in_preview(&test, gdk::Key::Left));
     assert!(press_in_preview(&test, gdk::Key::Left));
     let back = expected[expected.len() - 3].0;
     assert_eq!(test.window.quick_preview_name().as_deref(), Some(back));

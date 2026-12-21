@@ -79,6 +79,11 @@ fn sidebar_glyph(test: &TestWindow, tint_class: &str) -> gtk::Image {
 /// What `widget` looks like on its window, rendered by the window's own
 /// renderer.
 pub(super) fn painted(widget: &impl IsA<gtk::Widget>) -> gdk::Texture {
+    try_painted(widget).expect("the widget paints something")
+}
+
+/// [`painted`], `None` while the widget is still to be drawn again.
+pub(super) fn try_painted(widget: &impl IsA<gtk::Widget>) -> Option<gdk::Texture> {
     let renderer = widget
         .native()
         .and_then(|native| native.renderer())
@@ -88,8 +93,8 @@ pub(super) fn painted(widget: &impl IsA<gtk::Widget>) -> gdk::Texture {
     let width = f64::from(paintable.intrinsic_width());
     let height = f64::from(paintable.intrinsic_height());
     paintable.snapshot(&snapshot, width, height);
-    let node = snapshot.to_node().expect("the widget paints something");
-    renderer.render_texture(&node, None::<&graphene::Rect>)
+    let node = snapshot.to_node()?;
+    Some(renderer.render_texture(&node, None::<&graphene::Rect>))
 }
 
 /// The pixels of `texture`, row by row from the top.

@@ -654,12 +654,18 @@ mod tests {
         let chosen = with(&mine, "quickPreviewOnlyPreviewable", &json!(true));
         let on = after(&chosen, &turn_on(&chosen));
         assert!(!on.quick_preview_filmstrip, "no filmstrip");
-        assert!(!on.quick_preview_only_previewable, "every file, as stepping through a folder");
+        assert!(
+            !on.quick_preview_only_previewable,
+            "every file, as stepping through a folder"
+        );
         assert!(on.space_quick_preview, "Space keeps its quick preview");
         assert_eq!(windows_mode(&on), WindowsMode::On);
 
         let off = after(&on, &turn_off(&on));
-        assert!(off.quick_preview_filmstrip && off.quick_preview_only_previewable, "off puts both back");
+        assert!(
+            off.quick_preview_filmstrip && off.quick_preview_only_previewable,
+            "off puts both back"
+        );
     }
 
     /// Custom keyboard shortcuts are no line of the registry, as an object
