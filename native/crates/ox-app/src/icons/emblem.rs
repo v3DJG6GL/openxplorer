@@ -63,7 +63,7 @@ pub(crate) fn follow_git_badges(shown: bool) {
 }
 
 /// Whether Git badges are drawn.
-pub(super) fn git_badges_shown() -> bool {
+pub(crate) fn git_badges_shown() -> bool {
     GIT_BADGES_SHOWN.get()
 }
 

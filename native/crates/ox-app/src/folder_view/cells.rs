@@ -668,7 +668,7 @@ impl FileCell {
     }
 
     /// Puts the dots of the item's colour tags after the name of a row,
-    /// or in the bottom right corner of a tile's icon.
+    /// or in a corner of a tile's icon ([`Self::follow_tag_dots_corner`]).
     fn place_tag_dots(&self, layout: CellLayout) {
         let imp = self.imp();
         let dots = crate::folder_view::tag_dots_box();
@@ -677,12 +677,31 @@ impl FileCell {
                 self.append(&dots);
             }
             CellLayout::IconTile | CellLayout::Tile | CellLayout::ContentRow => {
-                dots.set_halign(gtk::Align::End);
-                dots.set_valign(gtk::Align::End);
                 imp.icon_frame.add_overlay(&dots);
             }
         }
         imp.tag_dots_slot.replace(Some(dots));
+    }
+
+    /// Puts the dots on an icon in its bottom right corner, or in the top
+    /// left one while Settings shows Git badges, which take the first: the
+    /// lock and the link have the other two. The setting decides, not the
+    /// item, so a folder's dots are all in one corner.
+    fn follow_tag_dots_corner(&self) {
+        let on_icon = |dots: &gtk::Box| {
+            let frame = self.imp().icon_frame.upcast_ref::<gtk::Widget>();
+            dots.parent().as_ref() == Some(frame)
+        };
+        let Some(dots) = self.tag_dots().filter(on_icon) else {
+            return;
+        };
+        let corner = if crate::icons::git_badges_shown() {
+            gtk::Align::Start
+        } else {
+            gtk::Align::End
+        };
+        dots.set_halign(corner);
+        dots.set_valign(corner);
     }
 
     /// The dots of the item's colour tags, once placed.
@@ -1277,6 +1296,7 @@ impl FileCell {
         let imp = self.imp();
         let icon_size = imp.icon_size.get();
         imp.image.set_art(item.art(), icon_size);
+        self.follow_tag_dots_corner();
         let emblems = item.emblems();
         if emblems.is_empty() && imp.emblems.get().is_none() {
             // Nothing to hide if no emblem was ever shown.

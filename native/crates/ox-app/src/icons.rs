@@ -55,7 +55,7 @@ use gtk::{gdk, glib};
 pub(crate) use art::{Art, Connection, Medium, Storage};
 pub(crate) use art_image::ArtImage;
 pub(crate) use emblem::{
-    follow_git_badges, follow_lock_emblems, git_status_icon, show_git_status_class, Emblems,
+    follow_git_badges, follow_lock_emblems, git_badges_shown, git_status_icon, show_git_status_class, Emblems,
 };
 pub(crate) use file_type::FileType;
 pub(crate) use icon::Icon;

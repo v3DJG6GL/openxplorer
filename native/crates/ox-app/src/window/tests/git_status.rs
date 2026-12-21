@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use gtk::prelude::*;
 use ox_core::git::GitStatus;
 use ox_core::settings::{GitColumnStyle, GitStatusDisplay, PreferencesUpdate};
+use ox_core::tags::{self, TagColour};
 
 use super::tiles_and_content::show;
 use super::tooltip_hiding::{hover, shown_tooltip};
@@ -17,6 +18,7 @@ use crate::folder_view::cells::FileCell;
 use crate::folder_view::details::GIT_STATUS_CELL_CLASS;
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::SortColumn;
+use crate::folder_view::TAG_DOTS_CLASS;
 use crate::icons::Icon;
 use crate::test_support::harness::{
     descendants, drawn, settle, wait_for_frames, wait_until, Drawn, Fixture, TestWindow,
@@ -500,6 +502,68 @@ fn a_tall_photo_is_as_high_as_an_icon_in_every_row() {
         let badge = badge.compute_bounds(&cell).expect("a shown badge");
         let under = bottom(&badge) - bottom(&icon);
         assert!((under - 2.0).abs() < 1.0, "{place}: {under} under the photo");
+    }
+}
+
+/// The dots of colour tags stand in the bottom right corner of an icon,
+/// and in the free top left one while Settings shows Git badges, on every
+/// item: also one that carries no badge. Right to left, the corners swap
+/// sides.
+///
+/// parity: VIEW-065
+#[gtk::test]
+fn tag_dots_leave_their_corner_to_the_git_badges() {
+    let Some(fixture) = repository() else { return };
+    let names = ["Edited.txt", "Unchanged.txt"];
+    for name in names {
+        if let Err(error) = tags::set_colour(&fixture.path(name), TagColour::Red, true) {
+            eprintln!("skipped: the test folder keeps no colour tags ({error})");
+            return;
+        }
+    }
+    let test = TestWindow::open(&fixture.uri());
+    let medium = FolderView::Icons(IconSize::MEDIUM);
+    for (display, badges) in [
+        (GitStatusDisplay::Badges, true),
+        (GitStatusDisplay::Column, false),
+        (GitStatusDisplay::Both, true),
+    ] {
+        test.change_preferences(&PreferencesUpdate {
+            show_git_status: Some(display),
+            colour_tags: Some(true),
+            ..Default::default()
+        });
+        for view in [FolderView::Tiles, FolderView::Content, medium] {
+            let place = format!("{} with {display:?}", view.as_str());
+            show(&test, view);
+            let widget = test.window.folder_pane().view_widget();
+            let dots = |name: &str| {
+                let cell = cell_of::<FileCell>(&test, &widget, name, |_| true);
+                let boxes = descendants::<gtk::Box>(&cell).into_iter();
+                let mut dots = boxes.filter(|widget| widget.has_css_class(TAG_DOTS_CLASS));
+                dots.next().expect("a cell has room for dots")
+            };
+            wait_until(&format!("the dots in {place}"), || {
+                names.iter().all(|name| dots(name).is_visible())
+                    && badge_of(&test, "Edited.txt").is_some() == badges
+            });
+            wait_for_frames(&test.window, 2);
+            for name in names {
+                let dots = dots(name);
+                let frame = dots.parent().expect("the icon's frame");
+                let corner = || {
+                    let dots = dots.compute_bounds(&frame).expect("shown dots").center();
+                    let middle = |length: i32| logical(length) / 2.0;
+                    let (across, down) = (middle(frame.width()), middle(frame.height()));
+                    (dots.x() < across, dots.y() < down)
+                };
+                assert_eq!(corner(), (badges, badges), "{name} in {place}");
+                dots.set_direction(gtk::TextDirection::Rtl);
+                wait_for_frames(&test.window, 2);
+                assert_eq!(corner(), (!badges, badges), "{name} in {place}, right to left");
+                dots.set_direction(gtk::TextDirection::None);
+            }
+        }
     }
 }
 

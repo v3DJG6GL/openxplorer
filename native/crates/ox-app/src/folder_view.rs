@@ -35,6 +35,8 @@ pub(crate) mod model;
 pub(crate) mod recent_locations;
 pub(crate) mod reconcile;
 mod tag_dots;
+#[cfg(test)]
+pub(crate) use tag_dots::TAG_DOTS_CLASS;
 pub(crate) use tag_dots::{show_tag_dots, tag_dot, tag_dots_box, tag_option_labels};
 pub(crate) mod shown_name;
 pub(crate) mod sort_roles;
