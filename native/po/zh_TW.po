@@ -1733,6 +1733,22 @@ msgstr "Avahi (DNS-SD) 未執行，且未安裝 wsdd (WS-Discovery)。"
 msgid "The GVfs network browser is not installed."
 msgstr "未安裝 GVfs 網路瀏覽器。"
 
+#: crates/ox-app/src/online_only.rs crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Available when online"
+msgstr "連線時可用"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Download and preview"
+msgstr "下載並預覽"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Downloading…"
+msgstr "正在下載…"
+
+#: crates/ox-app/src/online_only.rs
+msgid "The file is not on this computer."
+msgstr "此檔案不在這部電腦上。"
+
 #: crates/ox-app/src/properties.rs
 msgid "Customize"
 msgstr "自訂"
@@ -3504,6 +3520,10 @@ msgid "Icons from Windows icon files"
 msgstr "使用 Windows 圖示檔案中的圖示"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "In the dark theme, text in the Preview pane and Quick preview is light on dark. Off, it is black on white, as in Windows 11. PDF and Office pages stay white."
+msgstr "在深色佈景主題中，預覽窗格和快速預覽中的文字為深底淺字。關閉時為白底黑字，與 Windows 11 相同。PDF 和 Office 頁面維持白色。"
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "In the details view, Name starts 256 pixels wide, so the rows and their selection end after the last column, as in Windows 11. Off: Name fills the room the other columns leave."
 msgstr "在詳細資料檢視中，「名稱」欄的起始寬度為 256 像素，因此各列及其選取範圍會在最後一欄之後結束，與 Windows 11 相同。關閉：「名稱」會填滿其他欄留下的空間。"
 
@@ -3652,6 +3672,10 @@ msgstr "側邊欄與欄寬"
 msgid "System"
 msgstr "系統"
 
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Text previews follow the theme"
+msgstr "文字預覽依照佈景主題"
+
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Text size"
 msgstr "文字大小"
@@ -3792,6 +3816,10 @@ msgstr "瀏覽窗格 側邊欄 最近使用的檔案 位置 資源回收筒 垃�
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
 msgstr "位置 按鈕 瀏覽窗格 側邊欄 隱藏 關閉 f9 資料夾清單 功能表 工具列 places button navigation pane sidebar hidden off folder list menu toolbar windows"
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "preview pane quick preview text file log txt csv black white paper colour color windows"
+msgstr "預覽窗格 快速預覽 文字檔 log txt csv 黑色 白色 紙張 色彩 windows"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "previous version versions snapshot snapshots tab badge banner amber read-only restore backup windows"
@@ -4622,6 +4650,26 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr "每部影片的一個畫面，由桌面的縮圖產生器製作。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "A row of the previous and next items under the preview. Press Ctrl+B to show or hide it."
+msgstr "預覽下方的一列前後項目。按 Ctrl+B 可顯示或隱藏。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Above the file's details, the Details pane shows what the Preview pane shows: a text file's text and a PDF's or an office document's pages, which scroll. Off, it shows the file's thumbnail or icon, as in Windows."
+msgstr "在檔案的詳細資料上方，詳細資料窗格會顯示與預覽窗格相同的內容：文字檔的文字，以及 PDF 或 Office 文件的頁面，可以捲動。關閉時顯示檔案的縮圖或圖示，與 Windows 相同。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 1 second"
+msgstr "1 秒後"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 250 ms (default)"
+msgstr "250 毫秒後 (預設)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 500 ms"
+msgstr "500 毫秒後"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
 msgstr "重新命名時允許使用 Linux 檔案名稱字元"
 
@@ -4636,6 +4684,10 @@ msgstr "在每個複製的檔案取用其名稱之前先進行檢查。「快速
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
 msgstr "剪貼簿"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Closes it (default)"
+msgstr "關閉預覽 (預設)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4731,6 +4783,10 @@ msgid "In a folder of a Git repository on this computer, the Details view adds a
 msgstr "在這台電腦上 Git 存放庫的資料夾中，「詳細資料」檢視會新增「Git 狀態」欄（已修改、已新增、未追蹤、已刪除、已重新命名、衝突或已忽略），而狀態列會顯示分支；按一下分支即可複製其名稱。使用已安裝的 git 程式。關閉時，與 Windows 相同，絕不會執行 git。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a touchpad pinch, and Ctrl+plus, Ctrl+minus and Ctrl+0 while the preview has the keyboard, zoom a picture or a document's pages and make a text larger or smaller. Off, as in Windows."
+msgstr "在預覽窗格、詳細資料窗格的預覽和快速預覽中，Ctrl+捲動、觸控板捏合，以及預覽具有鍵盤焦點時的 Ctrl+加號、Ctrl+減號和 Ctrl+0，可縮放圖片或文件頁面，並放大或縮小文字。關閉時與 Windows 相同。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
 msgstr "在詳細資料檢視中，資料夾的箭號會在其下方列出其內容。"
 
@@ -4759,8 +4815,16 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "就地重新命名、在「重新命名」對話方塊中與在「內容」中，您輸入的名稱都可以包含 : * ? \" < > |，因為 Linux 允許這些字元。這種名稱無法照原樣複製到 Windows 共用或 USB 磁碟機。關閉時，會與 Windows 一樣拒絕這些字元。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off"
+msgstr "關閉"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
 msgstr "關閉 (預設)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off while Folder Options → View → Show preview handlers in preview pane is off."
+msgstr "[資料夾選項] → [檢視] → [在預覽窗格中顯示預覽處理常式] 關閉時，此項也會關閉。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4771,8 +4835,16 @@ msgid "Offer Bulk Rename for multiple selected items"
 msgstr "為多個選取的項目提供「大量重新命名」"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Offer Quick preview in the right-click menu and the … menu for one selected item, with Space beside it while Space opens it. Off: the menus are Windows', and Space still works."
+msgstr "在單一所選項目的右鍵功能表和 […] 功能表中提供快速預覽；空格鍵可開啟它時，旁邊會顯示「空格鍵」。關閉時，功能表與 Windows 相同，空格鍵仍然有效。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections."
 msgstr "預設為開啟，與 Windows 相同。關閉後，會為共用、伺服器、手機與相機上的檔案顯示類型圖示，在緩慢的連線上速度較快。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Once the pointer rests on a file or folder this long, the panes describe it, and the selection again once the pointer rests off the items; moving across the items changes nothing. Off, they follow only the selection, as in Windows."
+msgstr "指標在檔案或資料夾上停留這麼久後，窗格會描述該項目；指標停在項目之外時，會再次描述選取的項目；只是從項目上移過不會有任何變更。關閉時只依照選取項目，與 Windows 相同。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Open Folder Options"
@@ -4801,6 +4873,10 @@ msgstr "大於 50 MB 的圖片與文件會保留其圖示。影片一律會顯�
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "圖片、影片與文件會顯示其內容，而非圖示。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Plays and pauses video and audio; closes other files"
+msgstr "播放和暫停影片與音訊；關閉其他檔案"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4859,20 +4935,52 @@ msgid "Show Git status and branch in repositories"
 msgstr "在存放庫中顯示 Git 狀態與分支"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show Quick preview in menus"
+msgstr "在功能表中顯示快速預覽"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a filmstrip in Quick preview"
+msgstr "在快速預覽中顯示底片列"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a full preview in the Details pane"
+msgstr "在詳細資料窗格中顯示完整預覽"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show an enlarge button on previews in the panes"
+msgstr "在窗格的預覽上顯示放大按鈕"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
 msgstr "只在按住 Ctrl 時顯示核取方塊"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show controls on previews in the panes"
+msgstr "在窗格的預覽上顯示控制項"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr "顯示隱藏的檔案、資料夾及磁碟機"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show only files with a preview in Quick preview"
+msgstr "在快速預覽中只顯示有預覽的檔案"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show previews"
 msgstr "顯示預覽"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the item under the pointer in the Details and Preview panes"
+msgstr "在詳細資料窗格和預覽窗格中顯示指標下的項目"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "顯示資料夾中的項目數"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show thumbnails in Details, List and Small icons"
+msgstr "在詳細資料、清單和小圖示檢視中顯示縮圖"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show thumbnails in network folders"
@@ -4887,12 +4995,32 @@ msgid "Skip very large files"
 msgstr "略過非常大的檔案"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Small items show their previews too. Off, they show type icons there, as in Windows; Medium icons and larger still show thumbnails."
+msgstr "小項目也會顯示其預覽。關閉時在該處顯示類型圖示，與 Windows 相同；中圖示及更大的圖示仍會顯示縮圖。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space in the enlarged preview"
+msgstr "放大預覽中的空格鍵"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgstr "空格鍵會在視窗上方顯示具有焦點的項目：圖片、影片、文字、程式碼、表格、字型、PDF 和壓縮檔。按 Esc 關閉；除非在下方另行設定，空格鍵也會關閉它；方向鍵會移至下一個項目。關閉時空格鍵只用於選取，與 Windows 相同。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "空格鍵會在視窗上方顯示具有焦點的項目：圖片、影片、文字、程式碼、表格、字型、PDF 與封存檔。按空格鍵或 Esc 可將其關閉，方向鍵可移至下一個項目。關閉：與 Windows 相同，空格鍵只會選取。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
 msgstr "「大小」欄會顯示這台電腦上的資料夾包含多少個項目。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and files that have no preview. The file you open it on still shows."
+msgstr "方向鍵、底片列和「n/m」會略過資料夾、壓縮檔和沒有預覽的檔案。您在其上開啟預覽的檔案仍會顯示。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The button at the corner of the Preview or Details pane's preview opens it enlarged in Quick preview, where ← and → go to the previous and the next item. It shows while the pointer is over its corner. Off, as in Windows."
+msgstr "預覽窗格或詳細資料窗格的預覽角落中的按鈕可在快速預覽中將其放大開啟，在那裡按 ← 和 → 可移至上一個和下一個項目。指標位於該角落上方時顯示。關閉時與 Windows 相同。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The rest of File Explorer's folder options: browsing folders in one window or several, privacy, the status bar, pop-up descriptions, typing into the search box, and Apply to Folders. Also in … > Options."
@@ -4907,12 +5035,24 @@ msgid "Verify copied files"
 msgstr "驗證複製的檔案"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
+msgstr "快速預覽或窗格的放大預覽開啟時空格鍵的作用：像 Esc 一樣關閉它，或播放和暫停影片或歌曲，並關閉任何其他檔案。K 在兩種情況下都可播放和暫停。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
 msgstr "取代檔案時，將舊檔案移至資源回收筒"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "While the pointer is over the bottom right of the Preview or Details pane's preview, a small bar there has a document's page buttons and the zoom; a video or song plays with OpenXplorer's own compact controls, and a click on it plays or pauses it. Off, as in Windows."
+msgstr "指標位於預覽窗格或詳細資料窗格的預覽右下方時，該處會出現一個小列，包含文件的頁面按鈕和縮放；影片或歌曲會使用 OpenXplorer 自己的精簡控制項播放，按一下即可播放或暫停。關閉時與 Windows 相同。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "With several items selected, the right-click menu and … offer Bulk rename…, and Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with regular expressions, a case change and a live preview. F2 still gives them one numbered name, as in Windows. Off, Bulk rename is gone, as in Windows."
 msgstr "選取多個項目時，右鍵功能表與「…」會提供「大量重新命名…」，按 Ctrl+Shift+F2 也可以開啟：包含數字與日期的範本、使用規則運算式的尋找與取代、大小寫變更以及即時預覽。與 Windows 相同，F2 仍會為它們指定同一個加上編號的名稱。關閉時，與 Windows 相同，沒有「大量重新命名」。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Zoom previews with Ctrl+scroll or pinch"
+msgstr "使用 Ctrl+捲動或捏合縮放預覽"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -4935,6 +5075,10 @@ msgid "colour color tags tag label labels mark dot red orange yellow green blue 
 msgstr "色彩 標籤 標示 圓點 紅色 橘色 黃色 綠色 藍色 紫色 灰色 進階工具 colour color tags tag label labels mark dot red orange yellow green blue purple gray grey xattr baloo power tools"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "controls bar pill toolbar preview pane details pane page zoom expand video audio player play volume windows"
+msgstr "控制項 列 工具列 預覽窗格 詳細資料窗格 頁面 縮放 放大 影片 音訊 播放器 播放 音量 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "copy cut paths text clipboard terminal editor plain ctrl+c paste location"
 msgstr "複製 剪下 路徑 文字 剪貼簿 終端機 編輯器 純文字 貼上 位置 copy cut paths text clipboard terminal editor plain ctrl+c paste location"
 
@@ -4955,6 +5099,14 @@ msgid "details folder size count items contents"
 msgstr "詳細資料 資料夾大小 計數 項目 內容 details folder size count items contents"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane full preview contents text pdf office document pages thumbnail icon scroll windows"
+msgstr "詳細資料窗格 預覽窗格 完整預覽 內容 文字 pdf office 文件 頁面 縮圖 圖示 捲動 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane hover pointer mouse over rest delay follow item under the pointer flicker information panel windows"
+msgstr "詳細資料窗格 預覽窗格 暫留 指標 滑鼠 停留 延遲 跟隨 指標下的項目 閃爍 資訊面板 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 msgstr "詳細資料窗格 預覽窗格 右鍵功能表 選項 欄位 暫留 指標 精簡日期 自動播放 音訊 影片 details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 
@@ -4963,8 +5115,20 @@ msgid "disk usage analyzer analyse space treemap biggest largest files folders d
 msgstr "磁碟使用量 分析工具 分析 空間 樹狀圖 最大 檔案 資料夾 disk usage analyzer analyse space treemap biggest largest files folders du baobab filelight"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "enlarge expand button preview pane details pane larger bigger full window viewer peek quick preview picture page video windows"
+msgstr "放大 展開 按鈕 預覽窗格 詳細資料窗格 更大 整個視窗 檢視器 peek 快速預覽 圖片 頁面 影片 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "expandable folders tree expand collapse arrow chevron details subfolders nested"
 msgstr "可展開 資料夾 樹狀結構 展開 摺疊 箭號 詳細資料 子資料夾 巢狀 expandable folders tree expand collapse arrow chevron details subfolders nested"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filmstrip film strip thumbnails row neighbours previous next items quick preview peek ctrl+b"
+msgstr "底片列 底片 縮圖 列 相鄰 上一個 下一個 項目 快速預覽 peek ctrl+b"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filter skip folders archives previewable files only quick preview peek filmstrip"
+msgstr "篩選 略過 資料夾 壓縮檔 只有可預覽的檔案 快速預覽 peek 底片列"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "folder options file explorer options folder and search options open each folder in its own window single-click double-click show recently used files frequently used folders status bar pop-up description infotips tooltips preview handlers preview pane always show icons never thumbnails check boxes when typing into list view search box always search file names and contents clear file explorer history apply to folders reset folders restore defaults"
@@ -5003,6 +5167,10 @@ msgid "previous versions restore snapshot shadow copy overwrite original replace
 msgstr "以前的版本 還原 快照 陰影複製 覆寫 原始 取代 previous versions restore snapshot shadow copy overwrite original replace windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "quick look quicklook preview menu right-click context see more peek space"
+msgstr "quick look quicklook 快速預覽 功能表 按右鍵 快顯 顯示更多 peek 空格鍵"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 msgstr "快速查看 預覽 空格鍵 瞥視 檢視器 重疊 快顯 quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 
@@ -5035,8 +5203,16 @@ msgid "show previews in network folders thumbnails remote network smb nas sftp p
 msgstr "在網路資料夾中顯示預覽 縮圖 遠端 網路 手機 相機 圖示 緩慢連線 show previews in network folders thumbnails remote network smb nas sftp phone camera also icons slow connection"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "show previews thumbnails small icons details list rows type icons windows"
+msgstr "顯示 預覽 縮圖 小圖示 詳細資料 清單 列 類型圖示 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "skip previews of large files thumbnails size limit big files"
 msgstr "略過 大型檔案 預覽 縮圖 大小限制 大檔案 skip previews of large files thumbnails size limit big files"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "space bar spacebar quick preview enlarged preview close play pause video audio music media peek"
+msgstr "空格鍵 快速預覽 放大預覽 關閉 播放 暫停 影片 音訊 音樂 媒體 peek"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "thumbnails thumbnail image photo preview icons cache"
@@ -5045,6 +5221,10 @@ msgstr "縮圖 影像 相片 預覽 圖示 快取 thumbnails thumbnail image pho
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
 msgstr "驗證 檢查 總和檢查碼 雜湊 完整性 比較 讀回 損毀 複製 移動 貼上 大小 日期 內容 verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "zoom preview pane details pane enlarge pinch ctrl scroll wheel touchpad picture pdf document pages text font size larger smaller windows"
+msgstr "縮放 預覽窗格 詳細資料窗格 放大 捏合 ctrl 捲動 滾輪 觸控板 圖片 pdf 文件 頁面 文字 字型大小 更大 更小 windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "“Notes.txt” shows as “Notes”, as in Windows. View > Show > File name extensions and Folder Options change it too."
@@ -7143,6 +7323,10 @@ msgstr "以 {name} 開啟"
 msgid "Pin this folder"
 msgstr "釘選此資料夾"
 
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Quick preview"
+msgstr "快速預覽"
+
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Refresh"
 msgstr "重新整理"
@@ -7287,6 +7471,26 @@ msgstr "已選取 {selected} 個項目"
 msgid "Preview"
 msgstr "預覽"
 
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text copied"
+msgstr "已複製文字"
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text selected"
+msgstr "已選取文字"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Frame size"
+msgstr "畫面大小"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Open enlarged preview (Space)"
+msgstr "開啟放大預覽 (空格鍵)"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Pages"
+msgstr "頁數"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/details_pane/media.rs
 msgid "{width} × {height} pixels"
@@ -7303,6 +7507,43 @@ msgstr "自動播放音訊與影片"
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Show the item under the pointer"
 msgstr "顯示指標下的項目"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit"
+msgstr "符合"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit width"
+msgstr "符合寬度"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Larger text (Ctrl+Plus)"
+msgstr "放大文字 (Ctrl+加號)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Next page (Page Down)"
+msgstr "下一頁 (Page Down)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Previous page (Page Up)"
+msgstr "上一頁 (Page Up)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Smaller text (Ctrl+Minus)"
+msgstr "縮小文字 (Ctrl+減號)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom in (Ctrl+Plus)"
+msgstr "放大 (Ctrl+加號)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom out (Ctrl+Minus)"
+msgstr "縮小 (Ctrl+減號)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "{n}/{m}"
+msgstr "{n}/{m}"
 
 #: crates/ox-app/src/window/details_pane/preview_divider.rs
 msgid "Resize preview"
@@ -8815,6 +9056,16 @@ msgid "File actions"
 msgstr "檔案動作"
 
 #: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Enter"
+msgstr "Enter"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Space"
+msgstr "空格鍵"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
 msgid "Windows 10 style menu"
 msgstr "Windows 10 樣式功能表"
 
@@ -9339,6 +9590,127 @@ msgstr "移除已儲存的位置"
 msgid "Text size changed for this window, but could not be saved: {error}"
 msgstr "已針對此視窗變更文字大小，但無法儲存：{error}"
 
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Actual size"
+msgstr "實際大小"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Copy picture"
+msgstr "複製圖片"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit page"
+msgstr "符合頁面"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Next (→)"
+msgstr "下一個 (→)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page"
+msgstr "頁面"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page controls"
+msgstr "頁面控制項"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page {n} of {m}"
+msgstr "第 {n} 頁，共 {m} 頁"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Pages {first} and {last} of {count}"
+msgstr "第 {first} 頁和第 {last} 頁，共 {count} 頁"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Picture controls"
+msgstr "圖片控制項"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Preview controls"
+msgstr "預覽控制項"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Previous (←)"
+msgstr "上一個 (←)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Text controls"
+msgstr "文字控制項"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Two pages"
+msgstr "雙頁"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Wrap lines"
+msgstr "自動換行"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom level, {level}"
+msgstr "縮放層級，{level}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "of {m}"
+msgstr "/ {m}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview.rs
+msgid "{n} of {m}"
+msgstr "{n} / {m}"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Actual size (Ctrl+1)"
+msgstr "實際大小 (Ctrl+1)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit (Ctrl+0)"
+msgstr "符合 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit page (Ctrl+0)"
+msgstr "符合頁面 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit width (Ctrl+0)"
+msgstr "符合寬度 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Reset text size (Ctrl+0)"
+msgstr "重設文字大小 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds"
+msgstr "倒退 10 秒"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds (J)"
+msgstr "倒退 10 秒 (J)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Copy timestamp"
+msgstr "複製時間戳記"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds"
+msgstr "前進 10 秒"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds (L)"
+msgstr "前進 10 秒 (L)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute"
+msgstr "靜音"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute (M)"
+msgstr "靜音 (M)"
+
 #: crates/ox-app/src/window/progress_window.rs
 msgid "Fewer details"
 msgstr "較少詳細資料"
@@ -9384,10 +9756,57 @@ msgstr "已取消釘選。資料夾並未刪除。"
 msgid "Close (Esc)"
 msgstr "關閉 (Esc)"
 
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details"
+msgstr "詳細資料"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details (I)"
+msgstr "詳細資料 (I)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Fill window"
+msgstr "填滿視窗"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "First {rows}"
 msgstr "前 {rows} 列"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Hide filmstrip (Ctrl+B)"
+msgstr "隱藏底片列 (Ctrl+B)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Items in {folder}"
+msgstr "{folder} 中的項目"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Selected items"
+msgstr "選取的項目"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip"
+msgstr "顯示底片列"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (Ctrl+B)"
+msgstr "顯示底片列 (Ctrl+B)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (needs a taller window)"
+msgstr "顯示底片列 (需要更高的視窗)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show only files with a preview"
+msgstr "只顯示有預覽的檔案"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "{count} page"
+msgid_plural "{count} pages"
+msgstr[0] "{count} 頁"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
@@ -9398,6 +9817,48 @@ msgstr[0] "{count} 列"
 #: crates/ox-app/src/window/quick_preview/archive.rs
 msgid "Only the first items are shown."
 msgstr "只會顯示前面的項目。"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/code.rs
+msgid "{count} line"
+msgid_plural "{count} lines"
+msgstr[0] "{count} 行"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Exit fill window (F)"
+msgstr "結束填滿視窗 (F)"
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Fill window (F)"
+msgstr "填滿視窗 (F)"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the controls shown"
+msgstr "保持顯示控制項"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the filmstrip shown"
+msgstr "保持顯示底片列"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the title bar shown"
+msgstr "保持顯示標題列"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the controls hide"
+msgstr "允許控制項隱藏"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the filmstrip hide"
+msgstr "允許底片列隱藏"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the title bar hide"
+msgstr "允許標題列隱藏"
+
+#: crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Filmstrip"
+msgstr "底片列"
 
 #: crates/ox-app/src/window/relocated_files.rs
 msgid "Do you want to move all of the files from the old location to the new location?"
@@ -10323,6 +10784,70 @@ msgstr "名稱：{name}"
 #: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/transfer_panel.rs
 msgid "Pause"
 msgstr "暫停"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Pause (K)"
+msgstr "暫停 (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play"
+msgstr "播放"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play (K)"
+msgstr "播放 (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Playback position"
+msgstr "播放位置"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show time remaining"
+msgstr "顯示剩餘時間"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show total length"
+msgstr "顯示總長度"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute"
+msgstr "取消靜音"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute (M)"
+msgstr "取消靜音 (M)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume"
+msgstr "音量"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, muted"
+msgstr "音量，已靜音"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, {percent}"
+msgstr "音量，{percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "{time} of {length}"
+msgstr "{time} / {length}"
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/pane_media.rs
+msgid "Playback controls"
+msgstr "播放控制項"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "Zoom {percent}"
+msgstr "縮放 {percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "{percent} %"
+msgstr "{percent}%"
 
 #: crates/ox-app/src/window/transfer_panel.rs
 msgid "Verifying…"

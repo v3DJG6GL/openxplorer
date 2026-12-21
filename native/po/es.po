@@ -1718,6 +1718,22 @@ msgstr "Avahi (DNS-SD) no se está ejecutando y wsdd (WS-Discovery) no está ins
 msgid "The GVfs network browser is not installed."
 msgstr "El explorador de red de GVfs no está instalado."
 
+#: crates/ox-app/src/online_only.rs crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Available when online"
+msgstr "Disponible con conexión"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Download and preview"
+msgstr "Descargar y obtener vista previa"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Downloading…"
+msgstr "Descargando…"
+
+#: crates/ox-app/src/online_only.rs
+msgid "The file is not on this computer."
+msgstr "El archivo no está en este equipo."
+
 #: crates/ox-app/src/properties.rs
 msgid "Customize"
 msgstr "Personalizar"
@@ -3494,6 +3510,10 @@ msgid "Icons from Windows icon files"
 msgstr "Iconos de archivos de iconos de Windows"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "In the dark theme, text in the Preview pane and Quick preview is light on dark. Off, it is black on white, as in Windows 11. PDF and Office pages stay white."
+msgstr "Con el tema oscuro, el texto del panel de vista previa y de la vista previa rápida es claro sobre fondo oscuro. Si se desactiva, es negro sobre blanco, como en Windows 11. Las páginas de PDF y de Office siguen siendo blancas."
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "In the details view, Name starts 256 pixels wide, so the rows and their selection end after the last column, as in Windows 11. Off: Name fills the room the other columns leave."
 msgstr "En la vista Detalles, Nombre empieza con 256 píxeles de ancho, así que las filas y su selección terminan después de la última columna, como en Windows 11. Desactivado: Nombre ocupa el espacio que dejan las demás columnas."
 
@@ -3645,6 +3665,10 @@ msgstr "Amplio (clásico 2.0)"
 msgid "System"
 msgstr "Sistema"
 
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Text previews follow the theme"
+msgstr "Las vistas previas de texto siguen el tema"
+
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Text size"
 msgstr "Tamaño del texto"
@@ -3792,6 +3816,10 @@ msgstr "panel de navegación barra lateral archivos recientes ubicaciones papele
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
 msgstr "lugares botón panel de navegación barra lateral oculto desactivado f9 carpetas lista menú barra de herramientas windows"
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "preview pane quick preview text file log txt csv black white paper colour color windows"
+msgstr "panel de vista previa rápida archivo de texto log txt csv negro blanco papel color windows"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "previous version versions snapshot snapshots tab badge banner amber read-only restore backup windows"
@@ -4618,8 +4646,28 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr "Un fotograma de cada vídeo, creado por el generador de miniaturas del escritorio."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "A row of the previous and next items under the preview. Press Ctrl+B to show or hide it."
+msgstr "Una fila con los elementos anteriores y siguientes bajo la vista previa. Presiona Ctrl+B para mostrarla u ocultarla."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Above the file's details, the Details pane shows what the Preview pane shows: a text file's text and a PDF's or an office document's pages, which scroll. Off, it shows the file's thumbnail or icon, as in Windows."
+msgstr "Sobre los detalles del archivo, el panel de detalles muestra lo mismo que el panel de vista previa: el texto de un archivo de texto y las páginas de un PDF o un documento de Office, por las que puedes desplazarte. Si se desactiva, muestra la miniatura o el icono del archivo, como en Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Add “ - Shortcut” to new shortcuts"
 msgstr "Agregar “ - Acceso directo” a los accesos directos nuevos"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 1 second"
+msgstr "Después de 1 segundo"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 250 ms (default)"
+msgstr "Después de 250 ms (predeterminado)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 500 ms"
+msgstr "Después de 500 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
@@ -4636,6 +4684,10 @@ msgstr "Comprueba cada archivo copiado antes de que tome su nombre. Rápida comp
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
 msgstr "Portapapeles"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Closes it (default)"
+msgstr "La cierra (predeterminado)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4747,6 +4799,10 @@ msgid "In a folder of a Git repository on this computer, the Details view adds a
 msgstr "En una carpeta de un repositorio Git de este equipo, la vista Detalles agrega una columna Estado de Git (Modificado, Agregado, Sin seguimiento, Eliminado, Cambiado de nombre, En conflicto u Omitido) y la barra de estado muestra la rama; haz clic en la rama para copiar su nombre. Usa el programa git instalado. Desactivado, como en Windows, git nunca se ejecuta."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a touchpad pinch, and Ctrl+plus, Ctrl+minus and Ctrl+0 while the preview has the keyboard, zoom a picture or a document's pages and make a text larger or smaller. Off, as in Windows."
+msgstr "En el panel de vista previa, en la vista previa del panel de detalles y en la vista previa rápida, Ctrl+desplazamiento, pellizcar en el panel táctil y Ctrl+más, Ctrl+menos y Ctrl+0 mientras la vista previa tiene el foco del teclado amplían o reducen una imagen o las páginas de un documento y agrandan o achican el texto. Desactivado, como en Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
 msgstr "En la vista Detalles, la flecha de una carpeta muestra su contenido debajo de ella."
 
@@ -4775,8 +4831,16 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "Los nombres que escribas pueden contener : * ? \" < > | como permite Linux, tanto al cambiar el nombre en el mismo lugar como en el cuadro de diálogo Cambiar nombre y en Propiedades. Un nombre así no se puede copiar tal cual a un recurso compartido de Windows ni a una unidad USB. Si se desactiva, se rechazan como en Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off"
+msgstr "Desactivado"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
 msgstr "Desactivado (predeterminado)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off while Folder Options → View → Show preview handlers in preview pane is off."
+msgstr "Desactivado mientras Opciones de carpeta → Ver → Mostrar controladores de vista previa en el panel de vista previa está desactivado."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4787,8 +4851,16 @@ msgid "Offer Bulk Rename for multiple selected items"
 msgstr "Ofrecer Cambio de nombre masivo para varios elementos seleccionados"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Offer Quick preview in the right-click menu and the … menu for one selected item, with Space beside it while Space opens it. Off: the menus are Windows', and Space still works."
+msgstr "Ofrece la vista previa rápida en el menú contextual y en el menú … para un solo elemento seleccionado, con Espacio al lado mientras Espacio la abra. Si se desactiva, los menús son los de Windows y Espacio sigue funcionando."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections."
 msgstr "Activado de forma predeterminada, como en Windows. Desactívalo para mostrar iconos de tipo para los archivos de recursos compartidos, servidores, teléfonos y cámaras, lo que es más rápido en conexiones lentas."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Once the pointer rests on a file or folder this long, the panes describe it, and the selection again once the pointer rests off the items; moving across the items changes nothing. Off, they follow only the selection, as in Windows."
+msgstr "Cuando el puntero permanece este tiempo sobre un archivo o una carpeta, los paneles lo describen, y vuelven a la selección cuando el puntero descansa fuera de los elementos; pasar sobre los elementos no cambia nada. Si se desactiva, solo siguen la selección, como en Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Open Folder Options"
@@ -4817,6 +4889,10 @@ msgstr "Las imágenes y los documentos de más de 50 MB conservan su icono. Los 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Las imágenes, los vídeos y los documentos muestran su contenido en lugar de un icono."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Plays and pauses video and audio; closes other files"
+msgstr "Reproduce y pausa vídeo y audio; cierra los demás archivos"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4887,20 +4963,52 @@ msgid "Show Git status and branch in repositories"
 msgstr "Mostrar el estado y la rama de Git en los repositorios"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show Quick preview in menus"
+msgstr "Mostrar la vista previa rápida en los menús"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a filmstrip in Quick preview"
+msgstr "Mostrar una tira de imágenes en la vista previa rápida"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a full preview in the Details pane"
+msgstr "Mostrar una vista previa completa en el panel de detalles"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show an enlarge button on previews in the panes"
+msgstr "Mostrar un botón para ampliar en las vistas previas de los paneles"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
 msgstr "Mostrar las casillas solo mientras se mantiene presionada Ctrl"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show controls on previews in the panes"
+msgstr "Mostrar controles en las vistas previas de los paneles"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr "Mostrar archivos, carpetas y unidades ocultos"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show only files with a preview in Quick preview"
+msgstr "Mostrar solo archivos con vista previa en la vista previa rápida"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show previews"
 msgstr "Mostrar vistas previas"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the item under the pointer in the Details and Preview panes"
+msgstr "Mostrar el elemento bajo el puntero en los paneles de detalles y de vista previa"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "Mostrar el número de elementos de las carpetas"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show thumbnails in Details, List and Small icons"
+msgstr "Mostrar miniaturas en Detalles, Lista e Iconos pequeños"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show thumbnails in network folders"
@@ -4915,8 +5023,20 @@ msgid "Skip very large files"
 msgstr "Omitir archivos muy grandes"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Small items show their previews too. Off, they show type icons there, as in Windows; Medium icons and larger still show thumbnails."
+msgstr "Los elementos pequeños también muestran su vista previa. Si se desactiva, muestran ahí iconos de tipo, como en Windows; los iconos medianos y mayores siguen mostrando miniaturas."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Sort folder shortcuts with folders"
 msgstr "Ordenar los accesos directos a carpetas con las carpetas"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space in the enlarged preview"
+msgstr "Espacio en la vista previa ampliada"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgstr "Espacio muestra sobre la ventana el elemento que tiene el foco: imágenes, vídeos, texto, código, tablas, fuentes, PDF y archivos comprimidos. Esc la cierra, igual que Espacio salvo que se indique otra cosa más abajo; las teclas de dirección pasan al elemento siguiente. Si se desactiva, Espacio solo selecciona, como en Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
@@ -4931,6 +5051,14 @@ msgid "The Size column says how many items a folder on this computer holds."
 msgstr "La columna Tamaño indica cuántos elementos contiene una carpeta de este equipo."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and files that have no preview. The file you open it on still shows."
+msgstr "Las teclas de dirección, la tira de imágenes y “n de m” omiten las carpetas, los archivos comprimidos y los archivos sin vista previa. El archivo sobre el que la abres se muestra igualmente."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The button at the corner of the Preview or Details pane's preview opens it enlarged in Quick preview, where ← and → go to the previous and the next item. It shows while the pointer is over its corner. Off, as in Windows."
+msgstr "El botón de la esquina de la vista previa del panel de vista previa o de detalles la abre ampliada en la vista previa rápida, donde ← y → van al elemento anterior y al siguiente. Aparece mientras el puntero está sobre su esquina. Desactivado, como en Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The rest of File Explorer's folder options: browsing folders in one window or several, privacy, the status bar, pop-up descriptions, typing into the search box, and Apply to Folders. Also in … > Options."
 msgstr "El resto de las opciones de carpeta del Explorador de archivos: examinar carpetas en una ventana o en varias, privacidad, la barra de estado, las descripciones emergentes, escribir en el cuadro de búsqueda y Aplicar a las carpetas. También en … > Opciones."
 
@@ -4943,6 +5071,10 @@ msgid "Verify copied files"
 msgstr "Comprobar los archivos copiados"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
+msgstr "Qué hace Espacio mientras la vista previa rápida o la vista previa ampliada del panel está abierta: cerrarla, como Esc, o reproducir y pausar un vídeo o una canción y cerrar cualquier otro archivo. K reproduce y pausa en ambos casos."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "What a double-click on the empty space of a folder or search results does: go up one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does nothing."
 msgstr "Qué hace un doble clic en el espacio vacío de una carpeta o de los resultados de búsqueda: subir una carpeta, como Subir (Alt+Flecha arriba), o seleccionar todo, como Ctrl+A. Windows no hace nada."
 
@@ -4951,8 +5083,16 @@ msgid "When replacing a file, move the old one to the Recycle Bin"
 msgstr "Al reemplazar un archivo, mover el antiguo a la Papelera de reciclaje"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "While the pointer is over the bottom right of the Preview or Details pane's preview, a small bar there has a document's page buttons and the zoom; a video or song plays with OpenXplorer's own compact controls, and a click on it plays or pauses it. Off, as in Windows."
+msgstr "Mientras el puntero está sobre la parte inferior derecha de la vista previa del panel de vista previa o de detalles, una pequeña barra muestra ahí los botones de página de un documento y el zoom; un vídeo o una canción se reproduce con los controles compactos de OpenXplorer, y un clic lo reproduce o lo pausa. Desactivado, como en Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "With several items selected, the right-click menu and … offer Bulk rename…, and Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with regular expressions, a case change and a live preview. F2 still gives them one numbered name, as in Windows. Off, Bulk rename is gone, as in Windows."
 msgstr "Con varios elementos seleccionados, el menú contextual y … ofrecen Cambiar nombre en bloque…, y Ctrl+Mayús+F2 lo abre: una plantilla con números y fechas, buscar y reemplazar con expresiones regulares, un cambio de mayúsculas y minúsculas y una vista previa en directo. F2 sigue dándoles un nombre numerado, como en Windows. Desactivado, Cambiar nombre en bloque desaparece, como en Windows."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Zoom previews with Ctrl+scroll or pinch"
+msgstr "Ampliar las vistas previas con Ctrl+desplazamiento o pellizcando"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -4975,6 +5115,10 @@ msgid "colour color tags tag label labels mark dot red orange yellow green blue 
 msgstr "color colores etiqueta etiquetas marcar punto rojo naranja amarillo verde azul morado gris xattr baloo herramientas avanzadas"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "controls bar pill toolbar preview pane details pane page zoom expand video audio player play volume windows"
+msgstr "controles barra herramientas panel de vista previa panel de detalles página zoom ampliar vídeo audio reproductor reproducir volumen windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "copy cut paths text clipboard terminal editor plain ctrl+c paste location"
 msgstr "copiar cortar rutas texto portapapeles terminal editor sin formato ctrl+c pegar ubicación"
 
@@ -4995,6 +5139,14 @@ msgid "details folder size count items contents"
 msgstr "detalles tamaño carpeta recuento elementos contenido"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane full preview contents text pdf office document pages thumbnail icon scroll windows"
+msgstr "panel de detalles panel de vista previa completa contenido texto pdf office documento páginas miniatura icono desplazar windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane hover pointer mouse over rest delay follow item under the pointer flicker information panel windows"
+msgstr "panel de detalles panel de vista previa pasar puntero ratón reposo retraso seguir elemento bajo el puntero parpadeo panel de información windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 msgstr "panel de detalles panel de vista previa menú contextual clic derecho opciones campos pasar puntero fechas condensadas reproducción automática audio vídeo windows"
 
@@ -5007,8 +5159,20 @@ msgid "double-click double click empty space blank area background go up parent 
 msgstr "doble clic espacio vacío área en blanco fondo subir carpeta superior seleccionar todo ratón mouse windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "enlarge expand button preview pane details pane larger bigger full window viewer peek quick preview picture page video windows"
+msgstr "ampliar expandir botón panel de vista previa panel de detalles más grande ventana completa visor peek vista previa rápida imagen página vídeo windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "expandable folders tree expand collapse arrow chevron details subfolders nested"
 msgstr "carpetas expandibles árbol expandir contraer flecha chevron detalles subcarpetas anidadas"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filmstrip film strip thumbnails row neighbours previous next items quick preview peek ctrl+b"
+msgstr "tira de imágenes miniaturas fila vecinos anteriores siguientes elementos vista previa rápida peek ctrl+b"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filter skip folders archives previewable files only quick preview peek filmstrip"
+msgstr "filtro omitir carpetas archivos comprimidos solo archivos con vista previa rápida peek tira de imágenes"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "folder options file explorer options folder and search options open each folder in its own window single-click double-click show recently used files frequently used folders status bar pop-up description infotips tooltips preview handlers preview pane always show icons never thumbnails check boxes when typing into list view search box always search file names and contents clear file explorer history apply to folders reset folders restore defaults"
@@ -5047,6 +5211,10 @@ msgid "previous versions restore snapshot shadow copy overwrite original replace
 msgstr "versiones anteriores restaurar instantánea instantáneas instantánea de volumen copia sombra sobrescribir original reemplazar windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "quick look quicklook preview menu right-click context see more peek space"
+msgstr "quick look quicklook vista previa rápida menú clic derecho contextual ver más peek espacio"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 msgstr "vista rápida quick look vista previa espacio barra espaciadora ojear vistazo visor superposición emergente"
 
@@ -5083,6 +5251,10 @@ msgid "show previews in network folders thumbnails remote network smb nas sftp p
 msgstr "mostrar vistas previas en carpetas de red miniaturas remoto red smb nas sftp teléfono cámara también iconos conexión lenta"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "show previews thumbnails small icons details list rows type icons windows"
+msgstr "mostrar vistas previas miniaturas iconos pequeños detalles lista filas iconos de tipo windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "skip previews of large files thumbnails size limit big files"
 msgstr "omitir vistas previas de archivos grandes miniaturas límite de tamaño archivos grandes"
 
@@ -5091,12 +5263,20 @@ msgid "sort folder shortcuts symbolic links symlinks folders first above files o
 msgstr "ordenar accesos directos a carpetas vínculos simbólicos symlinks carpetas primero encima de archivos orden windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "space bar spacebar quick preview enlarged preview close play pause video audio music media peek"
+msgstr "barra espaciadora espacio vista previa rápida ampliada cerrar reproducir pausa vídeo audio música multimedia peek"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "thumbnails thumbnail image photo preview icons cache"
 msgstr "miniaturas miniatura imagen foto vista previa iconos caché"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
 msgstr "comprobar verificar suma de comprobación hash blake3 integridad comparar releer dañado daños copiar mover pegar tamaño fecha contenido"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "zoom preview pane details pane enlarge pinch ctrl scroll wheel touchpad picture pdf document pages text font size larger smaller windows"
+msgstr "zoom panel de vista previa panel de detalles ampliar pellizcar ctrl desplazar rueda panel táctil imagen pdf documento páginas tamaño del texto fuente mayor menor windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "“Notes.txt” shows as “Notes”, as in Windows. View > Show > File name extensions and Folder Options change it too."
@@ -7216,6 +7396,10 @@ msgstr "Abrir con {name}"
 msgid "Pin this folder"
 msgstr "Anclar esta carpeta"
 
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Quick preview"
+msgstr "Vista previa rápida"
+
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Refresh"
 msgstr "Actualizar"
@@ -7358,6 +7542,26 @@ msgstr "{selected} elementos seleccionados"
 msgid "Preview"
 msgstr "Vista previa"
 
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text copied"
+msgstr "Texto copiado"
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text selected"
+msgstr "Texto seleccionado"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Frame size"
+msgstr "Tamaño del fotograma"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Open enlarged preview (Space)"
+msgstr "Abrir vista previa ampliada (Espacio)"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Pages"
+msgstr "Páginas"
+
 #: crates/ox-app/src/window/details_pane/media.rs
 msgid "{width} × {height} pixels"
 msgstr "{width} × {height} píxeles"
@@ -7373,6 +7577,43 @@ msgstr "Reproducir audio y vídeo automáticamente"
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Show the item under the pointer"
 msgstr "Mostrar el elemento bajo el puntero"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit"
+msgstr "Ajustar"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit width"
+msgstr "Ajustar al ancho"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Larger text (Ctrl+Plus)"
+msgstr "Texto más grande (Ctrl+Más)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Next page (Page Down)"
+msgstr "Página siguiente (Av Pág)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Previous page (Page Up)"
+msgstr "Página anterior (Re Pág)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Smaller text (Ctrl+Minus)"
+msgstr "Texto más pequeño (Ctrl+Menos)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom in (Ctrl+Plus)"
+msgstr "Acercar (Ctrl+Más)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom out (Ctrl+Minus)"
+msgstr "Alejar (Ctrl+Menos)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "{n}/{m}"
+msgstr "{n}/{m}"
 
 #: crates/ox-app/src/window/details_pane/preview_divider.rs
 msgid "Resize preview"
@@ -8834,6 +9075,16 @@ msgid "File actions"
 msgstr "Acciones de archivo"
 
 #: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Enter"
+msgstr "Entrar"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Space"
+msgstr "Espacio"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
 msgid "Windows 10 style menu"
 msgstr "Menú de estilo Windows 10"
 
@@ -9355,6 +9606,127 @@ msgstr "Quitar la ubicación guardada"
 msgid "Text size changed for this window, but could not be saved: {error}"
 msgstr "Se cambió el tamaño del texto de esta ventana, pero no se pudo guardar: {error}"
 
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Actual size"
+msgstr "Tamaño real"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Copy picture"
+msgstr "Copiar imagen"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit page"
+msgstr "Ajustar a la página"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Next (→)"
+msgstr "Siguiente (→)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page"
+msgstr "Página"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page controls"
+msgstr "Controles de página"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page {n} of {m}"
+msgstr "Página {n} de {m}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Pages {first} and {last} of {count}"
+msgstr "Páginas {first} y {last} de {count}"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Picture controls"
+msgstr "Controles de imagen"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Preview controls"
+msgstr "Controles de vista previa"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Previous (←)"
+msgstr "Anterior (←)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Text controls"
+msgstr "Controles de texto"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Two pages"
+msgstr "Dos páginas"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Wrap lines"
+msgstr "Ajustar líneas"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom level, {level}"
+msgstr "Nivel de zoom, {level}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "of {m}"
+msgstr "de {m}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview.rs
+msgid "{n} of {m}"
+msgstr "{n} de {m}"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Actual size (Ctrl+1)"
+msgstr "Tamaño real (Ctrl+1)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit (Ctrl+0)"
+msgstr "Ajustar (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit page (Ctrl+0)"
+msgstr "Ajustar a la página (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit width (Ctrl+0)"
+msgstr "Ajustar al ancho (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Reset text size (Ctrl+0)"
+msgstr "Restablecer el tamaño del texto (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds"
+msgstr "Retroceder 10 segundos"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds (J)"
+msgstr "Retroceder 10 segundos (J)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Copy timestamp"
+msgstr "Copiar marca de tiempo"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds"
+msgstr "Avanzar 10 segundos"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds (L)"
+msgstr "Avanzar 10 segundos (L)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute"
+msgstr "Silenciar"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute (M)"
+msgstr "Silenciar (M)"
+
 #: crates/ox-app/src/window/progress_window.rs
 msgid "Fewer details"
 msgstr "Menos detalles"
@@ -9400,8 +9772,56 @@ msgid "Close (Esc)"
 msgstr "Cerrar (Esc)"
 
 #: crates/ox-app/src/window/quick_preview.rs
+msgid "Details"
+msgstr "Detalles"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details (I)"
+msgstr "Detalles (I)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Fill window"
+msgstr "Llenar la ventana"
+
+#: crates/ox-app/src/window/quick_preview.rs
 msgid "First {rows}"
 msgstr "Primeras {rows}"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Hide filmstrip (Ctrl+B)"
+msgstr "Ocultar la tira de imágenes (Ctrl+B)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Items in {folder}"
+msgstr "Elementos de {folder}"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Selected items"
+msgstr "Elementos seleccionados"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip"
+msgstr "Mostrar la tira de imágenes"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (Ctrl+B)"
+msgstr "Mostrar la tira de imágenes (Ctrl+B)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (needs a taller window)"
+msgstr "Mostrar la tira de imágenes (necesita una ventana más alta)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show only files with a preview"
+msgstr "Mostrar solo archivos con vista previa"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "{count} page"
+msgid_plural "{count} pages"
+msgstr[0] "{count} página"
+msgstr[1] "{count} páginas"
 
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "{count} row"
@@ -9412,6 +9832,49 @@ msgstr[1] "{count} filas"
 #: crates/ox-app/src/window/quick_preview/archive.rs
 msgid "Only the first items are shown."
 msgstr "Solo se muestran los primeros elementos."
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/code.rs
+msgid "{count} line"
+msgid_plural "{count} lines"
+msgstr[0] "{count} línea"
+msgstr[1] "{count} líneas"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Exit fill window (F)"
+msgstr "Dejar de llenar la ventana (F)"
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Fill window (F)"
+msgstr "Llenar la ventana (F)"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the controls shown"
+msgstr "Mantener visibles los controles"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the filmstrip shown"
+msgstr "Mantener visible la tira de imágenes"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the title bar shown"
+msgstr "Mantener visible la barra de título"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the controls hide"
+msgstr "Permitir que se oculten los controles"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the filmstrip hide"
+msgstr "Permitir que se oculte la tira de imágenes"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the title bar hide"
+msgstr "Permitir que se oculte la barra de título"
+
+#: crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Filmstrip"
+msgstr "Tira de imágenes"
 
 #: crates/ox-app/src/window/relocated_files.rs
 msgid "Do you want to move all of the files from the old location to the new location?"
@@ -10315,6 +10778,70 @@ msgstr "Nombre: {name}"
 #: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/transfer_panel.rs
 msgid "Pause"
 msgstr "Pausar"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Pause (K)"
+msgstr "Pausar (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play"
+msgstr "Reproducir"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play (K)"
+msgstr "Reproducir (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Playback position"
+msgstr "Posición de reproducción"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show time remaining"
+msgstr "Mostrar el tiempo restante"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show total length"
+msgstr "Mostrar la duración total"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute"
+msgstr "Activar sonido"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute (M)"
+msgstr "Activar sonido (M)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume"
+msgstr "Volumen"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, muted"
+msgstr "Volumen, silenciado"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, {percent}"
+msgstr "Volumen, {percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "{time} of {length}"
+msgstr "{time} de {length}"
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/pane_media.rs
+msgid "Playback controls"
+msgstr "Controles de reproducción"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "Zoom {percent}"
+msgstr "Zoom {percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "{percent} %"
+msgstr "{percent} %"
 
 #: crates/ox-app/src/window/transfer_panel.rs
 msgid "Verifying…"

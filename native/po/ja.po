@@ -1733,6 +1733,22 @@ msgstr "Avahi (DNS-SD) が実行されておらず、wsdd (WS-Discovery) がイ�
 msgid "The GVfs network browser is not installed."
 msgstr "GVfs ネットワーク ブラウザーがインストールされていません。"
 
+#: crates/ox-app/src/online_only.rs crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Available when online"
+msgstr "オンライン時に使用可能"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Download and preview"
+msgstr "ダウンロードしてプレビュー"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Downloading…"
+msgstr "ダウンロードしています…"
+
+#: crates/ox-app/src/online_only.rs
+msgid "The file is not on this computer."
+msgstr "このファイルはこのコンピューターにありません。"
+
 #: crates/ox-app/src/properties.rs
 msgid "Customize"
 msgstr "カスタマイズ"
@@ -3504,6 +3520,10 @@ msgid "Icons from Windows icon files"
 msgstr "Windows のアイコン ファイルのアイコン"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "In the dark theme, text in the Preview pane and Quick preview is light on dark. Off, it is black on white, as in Windows 11. PDF and Office pages stay white."
+msgstr "ダーク テーマでは、プレビュー ウィンドウとクイック プレビューのテキストは暗い背景に明るい文字で表示されます。オフにすると、Windows 11 と同じく白い背景に黒い文字になります。PDF と Office のページは白のままです。"
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "In the details view, Name starts 256 pixels wide, so the rows and their selection end after the last column, as in Windows 11. Off: Name fills the room the other columns leave."
 msgstr "「詳細」表示では、「名前」列の初期幅が 256 ピクセルになり、Windows 11 と同様に、行とその選択範囲が最後の列で終わります。オフ: 「名前」列がほかの列の残りの幅をすべて使います。"
 
@@ -3652,6 +3672,10 @@ msgstr "サイドバーと列の幅"
 msgid "System"
 msgstr "システム"
 
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Text previews follow the theme"
+msgstr "テキストのプレビューをテーマに合わせる"
+
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Text size"
 msgstr "文字サイズ"
@@ -3792,6 +3816,10 @@ msgstr "ナビゲーション ウィンドウ サイドバー 最近使用した
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
 msgstr "場所 ボタン ナビゲーション ウィンドウ サイドバー 非表示 オフ フォルダー 一覧 メニュー ツール バー places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "preview pane quick preview text file log txt csv black white paper colour color windows"
+msgstr "プレビュー ウィンドウ クイック プレビュー テキスト ファイル log txt csv 黒 白 紙 色 windows"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "previous version versions snapshot snapshots tab badge banner amber read-only restore backup windows"
@@ -4622,6 +4650,26 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr "デスクトップのサムネイル作成ツールで作成された、各ビデオの 1 フレーム。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "A row of the previous and next items under the preview. Press Ctrl+B to show or hide it."
+msgstr "プレビューの下に前後の項目を 1 列に並べて表示します。Ctrl+B キーを押すと表示と非表示が切り替わります。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Above the file's details, the Details pane shows what the Preview pane shows: a text file's text and a PDF's or an office document's pages, which scroll. Off, it shows the file's thumbnail or icon, as in Windows."
+msgstr "詳細ウィンドウは、ファイルの詳細の上にプレビュー ウィンドウと同じ内容を表示します。テキスト ファイルのテキストや、PDF または Office ドキュメントのページで、スクロールできます。オフにすると、Windows と同じくファイルのサムネイルまたはアイコンを表示します。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 1 second"
+msgstr "1 秒後"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 250 ms (default)"
+msgstr "250 ミリ秒後 (既定)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 500 ms"
+msgstr "500 ミリ秒後"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
 msgstr "名前の変更時に Linux のファイル名の文字を許可する"
 
@@ -4636,6 +4684,10 @@ msgstr "コピーした各ファイルを、名前が付けられる前に確認
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
 msgstr "クリップボード"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Closes it (default)"
+msgstr "閉じる (既定)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4731,6 +4783,10 @@ msgid "In a folder of a Git repository on this computer, the Details view adds a
 msgstr "このコンピューター上の Git リポジトリのフォルダーでは、「詳細」表示に「Git の状態」列 (変更済み、追加、未追跡、削除済み、名前変更済み、競合、無視) が追加され、ステータス バーにブランチが表示されます。ブランチをクリックすると、その名前がコピーされます。インストールされている git プログラムを使用します。オフにすると、Windows と同様に git は一切実行されません。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a touchpad pinch, and Ctrl+plus, Ctrl+minus and Ctrl+0 while the preview has the keyboard, zoom a picture or a document's pages and make a text larger or smaller. Off, as in Windows."
+msgstr "プレビュー ウィンドウ、詳細ウィンドウのプレビュー、クイック プレビューでは、Ctrl+スクロール、タッチパッドのピンチ、およびプレビューにキーボード フォーカスがあるときの Ctrl+プラス、Ctrl+マイナス、Ctrl+0 で、画像やドキュメントのページを拡大縮小し、テキストの大きさを変えます。オフにすると Windows と同じです。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
 msgstr "「詳細」表示で、フォルダーの矢印をクリックすると、その下に内容が一覧表示されます。"
 
@@ -4759,8 +4815,16 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "その場での名前の変更、「名前の変更」ダイアログ、プロパティのいずれでも、Linux で許可されている : * ? \" < > | を名前に含めることができます。そのような名前は、Windows 共有や USB ドライブにはそのままではコピーできません。オフにすると、Windows と同様に拒否されます。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off"
+msgstr "オフ"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
 msgstr "オフ (既定)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off while Folder Options → View → Show preview handlers in preview pane is off."
+msgstr "[フォルダー オプション] → [表示] → [プレビュー ウィンドウにプレビュー ハンドラーを表示する] がオフの間はオフになります。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4771,8 +4835,16 @@ msgid "Offer Bulk Rename for multiple selected items"
 msgstr "複数の項目を選択したときに「一括名前変更」を表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Offer Quick preview in the right-click menu and the … menu for one selected item, with Space beside it while Space opens it. Off: the menus are Windows', and Space still works."
+msgstr "選択した 1 つの項目の右クリック メニューと […] メニューにクイック プレビューを表示します。Space キーで開く設定の間は、横に Space と表示されます。オフにすると、メニューは Windows と同じになり、Space キーは引き続き使えます。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections."
 msgstr "Windows と同様に既定でオンです。オフにすると、共有、サーバー、スマートフォン、カメラ上のファイルに種類のアイコンが表示されます。低速な接続ではこのほうが高速です。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Once the pointer rests on a file or folder this long, the panes describe it, and the selection again once the pointer rests off the items; moving across the items changes nothing. Off, they follow only the selection, as in Windows."
+msgstr "ポインターがファイルやフォルダーの上でこの時間止まると、ウィンドウにその項目の説明が表示され、項目の外で止まると選択した項目に戻ります。項目の上を通過しても何も変わりません。オフにすると、Windows と同じく選択だけに従います。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Open Folder Options"
@@ -4801,6 +4873,10 @@ msgstr "50 MB を超える画像とドキュメントはアイコンのままで
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "画像、ビデオ、ドキュメントで、アイコンの代わりに内容を表示します。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Plays and pauses video and audio; closes other files"
+msgstr "ビデオとオーディオを再生および一時停止し、ほかのファイルは閉じる"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4859,20 +4935,52 @@ msgid "Show Git status and branch in repositories"
 msgstr "リポジトリで Git の状態とブランチを表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show Quick preview in menus"
+msgstr "メニューにクイック プレビューを表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a filmstrip in Quick preview"
+msgstr "クイック プレビューにフィルムストリップを表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a full preview in the Details pane"
+msgstr "詳細ウィンドウに完全なプレビューを表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show an enlarge button on previews in the panes"
+msgstr "ウィンドウのプレビューに拡大ボタンを表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
 msgstr "Ctrl キーを押している間だけチェック ボックスを表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show controls on previews in the panes"
+msgstr "ウィンドウのプレビューにコントロールを表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr "隠しファイル、隠しフォルダー、および隠しドライブを表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show only files with a preview in Quick preview"
+msgstr "クイック プレビューでプレビューのあるファイルだけを表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show previews"
 msgstr "プレビューを表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the item under the pointer in the Details and Preview panes"
+msgstr "ポインターの下の項目を詳細ウィンドウとプレビュー ウィンドウに表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "フォルダー内の項目数を表示する"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show thumbnails in Details, List and Small icons"
+msgstr "[詳細]、[一覧]、[小アイコン] でサムネイルを表示する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show thumbnails in network folders"
@@ -4887,12 +4995,32 @@ msgid "Skip very large files"
 msgstr "非常に大きなファイルをスキップする"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Small items show their previews too. Off, they show type icons there, as in Windows; Medium icons and larger still show thumbnails."
+msgstr "小さい項目にもプレビューを表示します。オフにすると、Windows と同じく種類のアイコンを表示します。中アイコン以上では引き続きサムネイルを表示します。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space in the enlarged preview"
+msgstr "拡大プレビューでの Space キー"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgstr "Space キーを押すと、フォーカスのある項目をウィンドウの上に表示します。画像、ビデオ、テキスト、コード、表、フォント、PDF、アーカイブに対応します。Esc キーで閉じます。下で別の設定をしていなければ Space キーでも閉じます。方向キーで次の項目に移動します。オフにすると、Windows と同じく Space キーは選択だけを行います。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Space キーで、フォーカスがある項目 (画像、ビデオ、テキスト、コード、表、フォント、PDF、アーカイブ) をウィンドウの上に表示します。Space キーまたは Esc キーで閉じ、方向キーで次の項目に移動します。オフ: Windows と同様に、Space キーは選択のみを行います。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
 msgstr "このコンピューター上のフォルダーについて、「サイズ」列に含まれている項目数を表示します。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and files that have no preview. The file you open it on still shows."
+msgstr "方向キー、フィルムストリップ、「n/m」は、フォルダー、アーカイブ、プレビューのないファイルを飛ばします。プレビューを開いたファイル自体は表示されます。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The button at the corner of the Preview or Details pane's preview opens it enlarged in Quick preview, where ← and → go to the previous and the next item. It shows while the pointer is over its corner. Off, as in Windows."
+msgstr "プレビュー ウィンドウまたは詳細ウィンドウのプレビューの隅にあるボタンを押すと、クイック プレビューで拡大して開きます。そこでは ← と → で前後の項目に移動します。ポインターがその隅の上にある間だけ表示されます。オフにすると Windows と同じです。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The rest of File Explorer's folder options: browsing folders in one window or several, privacy, the status bar, pop-up descriptions, typing into the search box, and Apply to Folders. Also in … > Options."
@@ -4907,12 +5035,24 @@ msgid "Verify copied files"
 msgstr "コピーしたファイルを検証する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
+msgstr "クイック プレビューまたはウィンドウの拡大プレビューが開いているときの Space キーの動作です。Esc キーと同じく閉じるか、ビデオや曲を再生および一時停止し、ほかのファイルでは閉じます。K キーはどちらの場合も再生と一時停止を行います。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
 msgstr "ファイルを置き換えるとき、古いファイルをごみ箱に移動する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "While the pointer is over the bottom right of the Preview or Details pane's preview, a small bar there has a document's page buttons and the zoom; a video or song plays with OpenXplorer's own compact controls, and a click on it plays or pauses it. Off, as in Windows."
+msgstr "ポインターがプレビュー ウィンドウまたは詳細ウィンドウのプレビューの右下にある間、そこに小さなバーが表示され、ドキュメントのページ ボタンとズームを使えます。ビデオや曲は OpenXplorer のコンパクトなコントロールで再生され、クリックすると再生または一時停止します。オフにすると Windows と同じです。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "With several items selected, the right-click menu and … offer Bulk rename…, and Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with regular expressions, a case change and a live preview. F2 still gives them one numbered name, as in Windows. Off, Bulk rename is gone, as in Windows."
 msgstr "複数の項目を選択しているとき、右クリック メニューと「…」に「一括名前変更…」が表示され、Ctrl+Shift+F2 キーでも開きます: 番号と日付を使ったテンプレート、正規表現による検索と置換、大文字と小文字の変換、リアルタイムのプレビューが使えます。F2 キーでは、Windows と同様に引き続き番号付きの 1 つの名前が付けられます。オフにすると、Windows と同様に「一括名前変更」は表示されません。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Zoom previews with Ctrl+scroll or pinch"
+msgstr "Ctrl+スクロールまたはピンチでプレビューを拡大縮小する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -4935,6 +5075,10 @@ msgid "colour color tags tag label labels mark dot red orange yellow green blue 
 msgstr "カラー 色 タグ ラベル マーク 点 赤 オレンジ 黄 緑 青 紫 灰色 パワー ツール colour color tags tag label labels mark dot red orange yellow green blue purple gray grey xattr baloo power tools"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "controls bar pill toolbar preview pane details pane page zoom expand video audio player play volume windows"
+msgstr "コントロール バー ツール バー プレビュー ウィンドウ 詳細ウィンドウ ページ ズーム 拡大 ビデオ オーディオ プレーヤー 再生 音量 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "copy cut paths text clipboard terminal editor plain ctrl+c paste location"
 msgstr "コピー 切り取り パス テキスト クリップボード ターミナル エディター プレーン 貼り付け 場所 copy cut paths text clipboard terminal editor plain ctrl+c paste location"
 
@@ -4955,6 +5099,14 @@ msgid "details folder size count items contents"
 msgstr "詳細 フォルダー サイズ 数 項目 内容 details folder size count items contents"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane full preview contents text pdf office document pages thumbnail icon scroll windows"
+msgstr "詳細ウィンドウ プレビュー ウィンドウ 完全なプレビュー 内容 テキスト pdf office ドキュメント ページ サムネイル アイコン スクロール windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane hover pointer mouse over rest delay follow item under the pointer flicker information panel windows"
+msgstr "詳細ウィンドウ プレビュー ウィンドウ ホバー ポインター マウス 静止 遅延 追従 ポインターの下の項目 ちらつき 情報パネル windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 msgstr "詳細ウィンドウ プレビュー ウィンドウ 右クリック メニュー オプション フィールド ホバー ポインター 日付の簡略表示 自動再生 オーディオ ビデオ details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 
@@ -4963,8 +5115,20 @@ msgid "disk usage analyzer analyse space treemap biggest largest files folders d
 msgstr "ディスク使用量 アナライザー 分析 領域 ツリーマップ 最大 ファイル フォルダー disk usage analyzer analyse space treemap biggest largest files folders du baobab filelight"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "enlarge expand button preview pane details pane larger bigger full window viewer peek quick preview picture page video windows"
+msgstr "拡大 展開 ボタン プレビュー ウィンドウ 詳細ウィンドウ 大きく 全画面 ビューアー peek クイック プレビュー 画像 ページ ビデオ windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "expandable folders tree expand collapse arrow chevron details subfolders nested"
 msgstr "展開可能 フォルダー ツリー 展開 折りたたみ 矢印 詳細 サブフォルダー 入れ子 expandable folders tree expand collapse arrow chevron details subfolders nested"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filmstrip film strip thumbnails row neighbours previous next items quick preview peek ctrl+b"
+msgstr "フィルムストリップ フィルム サムネイル 列 前後 前 次 項目 クイック プレビュー peek ctrl+b"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filter skip folders archives previewable files only quick preview peek filmstrip"
+msgstr "フィルター スキップ フォルダー アーカイブ プレビューのあるファイルのみ クイック プレビュー peek フィルムストリップ"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "folder options file explorer options folder and search options open each folder in its own window single-click double-click show recently used files frequently used folders status bar pop-up description infotips tooltips preview handlers preview pane always show icons never thumbnails check boxes when typing into list view search box always search file names and contents clear file explorer history apply to folders reset folders restore defaults"
@@ -5003,6 +5167,10 @@ msgid "previous versions restore snapshot shadow copy overwrite original replace
 msgstr "以前のバージョン 復元 スナップショット シャドウ コピー 上書き 元のファイル 置き換え previous versions restore snapshot shadow copy overwrite original replace windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "quick look quicklook preview menu right-click context see more peek space"
+msgstr "quick look quicklook クイック プレビュー メニュー 右クリック コンテキスト その他 peek space"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 msgstr "クイック ルック プレビュー Space スペース キー のぞき見 ビューアー オーバーレイ ポップアップ quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 
@@ -5035,8 +5203,16 @@ msgid "show previews in network folders thumbnails remote network smb nas sftp p
 msgstr "ネットワーク フォルダー プレビュー サムネイル リモート ネットワーク スマートフォン カメラ アイコン 低速 接続 show previews in network folders thumbnails remote network smb nas sftp phone camera also icons slow connection"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "show previews thumbnails small icons details list rows type icons windows"
+msgstr "プレビュー サムネイル 表示 小アイコン 詳細 一覧 行 種類のアイコン windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "skip previews of large files thumbnails size limit big files"
 msgstr "大きなファイル プレビュー スキップ サムネイル サイズ 制限 skip previews of large files thumbnails size limit big files"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "space bar spacebar quick preview enlarged preview close play pause video audio music media peek"
+msgstr "space スペース キー クイック プレビュー 拡大プレビュー 閉じる 再生 一時停止 ビデオ オーディオ 音楽 メディア peek"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "thumbnails thumbnail image photo preview icons cache"
@@ -5045,6 +5221,10 @@ msgstr "サムネイル 画像 写真 プレビュー アイコン キャッシ�
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
 msgstr "検証 確認 チェックサム ハッシュ 整合性 比較 読み戻し 破損 コピー 移動 貼り付け サイズ 日付 内容 verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "zoom preview pane details pane enlarge pinch ctrl scroll wheel touchpad picture pdf document pages text font size larger smaller windows"
+msgstr "ズーム プレビュー ウィンドウ 詳細ウィンドウ 拡大 ピンチ ctrl スクロール ホイール タッチパッド 画像 pdf ドキュメント ページ テキスト フォント サイズ 大きく 小さく windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "“Notes.txt” shows as “Notes”, as in Windows. View > Show > File name extensions and Folder Options change it too."
@@ -7143,6 +7323,10 @@ msgstr "{name} で開く"
 msgid "Pin this folder"
 msgstr "このフォルダーをピン留めする"
 
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Quick preview"
+msgstr "クイック プレビュー"
+
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Refresh"
 msgstr "最新の情報に更新"
@@ -7287,6 +7471,26 @@ msgstr "{selected} 個の項目を選択"
 msgid "Preview"
 msgstr "プレビュー"
 
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text copied"
+msgstr "テキストをコピーしました"
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text selected"
+msgstr "テキストを選択しました"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Frame size"
+msgstr "フレーム サイズ"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Open enlarged preview (Space)"
+msgstr "拡大プレビューを開く (Space)"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Pages"
+msgstr "ページ数"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/details_pane/media.rs
 msgid "{width} × {height} pixels"
@@ -7303,6 +7507,43 @@ msgstr "オーディオとビデオを自動的に再生する"
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Show the item under the pointer"
 msgstr "ポインターの下の項目を表示する"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit"
+msgstr "合わせる"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit width"
+msgstr "幅に合わせる"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Larger text (Ctrl+Plus)"
+msgstr "文字を大きくする (Ctrl+プラス)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Next page (Page Down)"
+msgstr "次のページ (Page Down)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Previous page (Page Up)"
+msgstr "前のページ (Page Up)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Smaller text (Ctrl+Minus)"
+msgstr "文字を小さくする (Ctrl+マイナス)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom in (Ctrl+Plus)"
+msgstr "拡大 (Ctrl+プラス)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom out (Ctrl+Minus)"
+msgstr "縮小 (Ctrl+マイナス)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "{n}/{m}"
+msgstr "{n}/{m}"
 
 #: crates/ox-app/src/window/details_pane/preview_divider.rs
 msgid "Resize preview"
@@ -8815,6 +9056,16 @@ msgid "File actions"
 msgstr "ファイル操作"
 
 #: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Enter"
+msgstr "Enter"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Space"
+msgstr "Space"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
 msgid "Windows 10 style menu"
 msgstr "Windows 10 スタイルのメニュー"
 
@@ -9339,6 +9590,127 @@ msgstr "保存した場所を削除"
 msgid "Text size changed for this window, but could not be saved: {error}"
 msgstr "このウィンドウの文字サイズは変更されましたが、保存できませんでした: {error}"
 
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Actual size"
+msgstr "実際のサイズ"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Copy picture"
+msgstr "画像をコピー"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit page"
+msgstr "ページに合わせる"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Next (→)"
+msgstr "次へ (→)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page"
+msgstr "ページ"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page controls"
+msgstr "ページのコントロール"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page {n} of {m}"
+msgstr "{m} ページ中 {n} ページ"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Pages {first} and {last} of {count}"
+msgstr "{count} ページ中 {first} ページと {last} ページ"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Picture controls"
+msgstr "画像のコントロール"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Preview controls"
+msgstr "プレビューのコントロール"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Previous (←)"
+msgstr "前へ (←)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Text controls"
+msgstr "テキストのコントロール"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Two pages"
+msgstr "2 ページ"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Wrap lines"
+msgstr "行を折り返す"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom level, {level}"
+msgstr "ズーム レベル、{level}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "of {m}"
+msgstr "/ {m}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview.rs
+msgid "{n} of {m}"
+msgstr "{n} / {m}"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Actual size (Ctrl+1)"
+msgstr "実際のサイズ (Ctrl+1)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit (Ctrl+0)"
+msgstr "合わせる (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit page (Ctrl+0)"
+msgstr "ページに合わせる (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit width (Ctrl+0)"
+msgstr "幅に合わせる (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Reset text size (Ctrl+0)"
+msgstr "文字サイズをリセット (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds"
+msgstr "10 秒戻る"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds (J)"
+msgstr "10 秒戻る (J)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Copy timestamp"
+msgstr "タイムスタンプをコピー"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds"
+msgstr "10 秒進む"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds (L)"
+msgstr "10 秒進む (L)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute"
+msgstr "ミュート"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute (M)"
+msgstr "ミュート (M)"
+
 #: crates/ox-app/src/window/progress_window.rs
 msgid "Fewer details"
 msgstr "簡易表示"
@@ -9384,10 +9756,57 @@ msgstr "ピン留めを外しました。フォルダーは削除されていま
 msgid "Close (Esc)"
 msgstr "閉じる (Esc)"
 
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details"
+msgstr "詳細"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details (I)"
+msgstr "詳細 (I)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Fill window"
+msgstr "ウィンドウ全体に表示"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "First {rows}"
 msgstr "最初の {rows}"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Hide filmstrip (Ctrl+B)"
+msgstr "フィルムストリップを非表示にする (Ctrl+B)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Items in {folder}"
+msgstr "{folder} の項目"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Selected items"
+msgstr "選択した項目"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip"
+msgstr "フィルムストリップを表示する"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (Ctrl+B)"
+msgstr "フィルムストリップを表示する (Ctrl+B)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (needs a taller window)"
+msgstr "フィルムストリップを表示する (ウィンドウの高さが足りません)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show only files with a preview"
+msgstr "プレビューのあるファイルだけを表示する"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "{count} page"
+msgid_plural "{count} pages"
+msgstr[0] "{count} ページ"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
@@ -9398,6 +9817,48 @@ msgstr[0] "{count} 行"
 #: crates/ox-app/src/window/quick_preview/archive.rs
 msgid "Only the first items are shown."
 msgstr "最初の項目だけが表示されています。"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/code.rs
+msgid "{count} line"
+msgid_plural "{count} lines"
+msgstr[0] "{count} 行"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Exit fill window (F)"
+msgstr "ウィンドウ全体の表示を終了 (F)"
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Fill window (F)"
+msgstr "ウィンドウ全体に表示 (F)"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the controls shown"
+msgstr "コントロールを表示したままにする"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the filmstrip shown"
+msgstr "フィルムストリップを表示したままにする"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the title bar shown"
+msgstr "タイトル バーを表示したままにする"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the controls hide"
+msgstr "コントロールを自動的に隠す"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the filmstrip hide"
+msgstr "フィルムストリップを自動的に隠す"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the title bar hide"
+msgstr "タイトル バーを自動的に隠す"
+
+#: crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Filmstrip"
+msgstr "フィルムストリップ"
 
 #: crates/ox-app/src/window/relocated_files.rs
 msgid "Do you want to move all of the files from the old location to the new location?"
@@ -10323,6 +10784,70 @@ msgstr "名前: {name}"
 #: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/transfer_panel.rs
 msgid "Pause"
 msgstr "一時停止"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Pause (K)"
+msgstr "一時停止 (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play"
+msgstr "再生"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play (K)"
+msgstr "再生 (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Playback position"
+msgstr "再生位置"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show time remaining"
+msgstr "残り時間を表示"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show total length"
+msgstr "全体の長さを表示"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute"
+msgstr "ミュート解除"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute (M)"
+msgstr "ミュート解除 (M)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume"
+msgstr "音量"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, muted"
+msgstr "音量、ミュート中"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, {percent}"
+msgstr "音量、{percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "{time} of {length}"
+msgstr "{time} / {length}"
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/pane_media.rs
+msgid "Playback controls"
+msgstr "再生のコントロール"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "Zoom {percent}"
+msgstr "ズーム {percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "{percent} %"
+msgstr "{percent}%"
 
 #: crates/ox-app/src/window/transfer_panel.rs
 msgid "Verifying…"

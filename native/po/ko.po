@@ -1733,6 +1733,22 @@ msgstr "Avahi(DNS-SD)가 실행되고 있지 않고 wsdd(WS-Discovery)가 설치
 msgid "The GVfs network browser is not installed."
 msgstr "GVfs 네트워크 브라우저가 설치되어 있지 않습니다."
 
+#: crates/ox-app/src/online_only.rs crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Available when online"
+msgstr "온라인일 때 사용 가능"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Download and preview"
+msgstr "다운로드하여 미리 보기"
+
+#: crates/ox-app/src/online_only.rs
+msgid "Downloading…"
+msgstr "다운로드하는 중…"
+
+#: crates/ox-app/src/online_only.rs
+msgid "The file is not on this computer."
+msgstr "파일이 이 컴퓨터에 없습니다."
+
 #: crates/ox-app/src/properties.rs
 msgid "Customize"
 msgstr "사용자 지정"
@@ -3504,6 +3520,10 @@ msgid "Icons from Windows icon files"
 msgstr "Windows 아이콘 파일의 아이콘"
 
 #: crates/ox-app/src/settings_page/appearance.rs
+msgid "In the dark theme, text in the Preview pane and Quick preview is light on dark. Off, it is black on white, as in Windows 11. PDF and Office pages stay white."
+msgstr "어두운 테마에서는 미리 보기 창과 빠른 미리 보기의 텍스트가 어두운 배경에 밝게 표시됩니다. 끄면 Windows 11처럼 흰 배경에 검은 글자로 표시됩니다. PDF 및 Office 페이지는 흰색으로 유지됩니다."
+
+#: crates/ox-app/src/settings_page/appearance.rs
 msgid "In the details view, Name starts 256 pixels wide, so the rows and their selection end after the last column, as in Windows 11. Off: Name fills the room the other columns leave."
 msgstr "자세히 보기에서 이름 열이 256픽셀 너비로 시작되어, Windows 11과 마찬가지로 행과 선택 영역이 마지막 열 뒤에서 끝납니다. 끄기: 이름 열이 다른 열이 남긴 공간을 채웁니다."
 
@@ -3652,6 +3672,10 @@ msgstr "사이드바 및 열 너비"
 msgid "System"
 msgstr "시스템"
 
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "Text previews follow the theme"
+msgstr "텍스트 미리 보기에 테마 적용"
+
 #: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Text size"
 msgstr "텍스트 크기"
@@ -3792,6 +3816,10 @@ msgstr "탐색 창 사이드바 최근에 사용한 파일 위치 휴지통 드�
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "places button navigation pane sidebar hidden off f9 folder list menu toolbar windows"
 msgstr "위치 단추 탐색 창 사이드바 숨김 끄기 f9 폴더 목록 메뉴 도구 모음 Windows places button navigation pane sidebar hidden off folder list menu toolbar windows"
+
+#: crates/ox-app/src/settings_page/appearance.rs
+msgid "preview pane quick preview text file log txt csv black white paper colour color windows"
+msgstr "미리 보기 창 빠른 미리 보기 텍스트 파일 log txt csv 검정 흰색 종이 색 windows"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "previous version versions snapshot snapshots tab badge banner amber read-only restore backup windows"
@@ -4622,6 +4650,26 @@ msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr "데스크톱의 썸네일 생성기가 만든 각 동영상의 프레임."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "A row of the previous and next items under the preview. Press Ctrl+B to show or hide it."
+msgstr "미리 보기 아래에 이전 및 다음 항목을 한 줄로 표시합니다. Ctrl+B를 눌러 표시하거나 숨길 수 있습니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Above the file's details, the Details pane shows what the Preview pane shows: a text file's text and a PDF's or an office document's pages, which scroll. Off, it shows the file's thumbnail or icon, as in Windows."
+msgstr "세부 정보 창은 파일의 세부 정보 위에 미리 보기 창과 같은 내용을 표시합니다. 텍스트 파일의 텍스트와 PDF 또는 Office 문서의 페이지이며 스크롤할 수 있습니다. 끄면 Windows처럼 파일의 썸네일이나 아이콘을 표시합니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 1 second"
+msgstr "1초 후"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 250 ms (default)"
+msgstr "250밀리초 후(기본값)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 500 ms"
+msgstr "500밀리초 후"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
 msgstr "이름을 바꿀 때 Linux 파일 이름 문자 허용"
 
@@ -4636,6 +4684,10 @@ msgstr "복사한 각 파일이 이름을 갖기 전에 확인합니다. 빠른 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
 msgstr "클립보드"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Closes it (default)"
+msgstr "닫기(기본값)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4731,6 +4783,10 @@ msgid "In a folder of a Git repository on this computer, the Details view adds a
 msgstr "이 컴퓨터에 있는 Git 리포지토리의 폴더에서는 자세히 보기에 Git 상태 열(수정됨, 추가됨, 추적되지 않음, 삭제됨, 이름 바뀜, 충돌 또는 무시됨)이 추가되고 상태 표시줄에 분기가 표시됩니다. 분기를 클릭하면 이름이 복사됩니다. 설치된 git 프로그램을 사용합니다. 끄면 Windows와 마찬가지로 git이 실행되지 않습니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a touchpad pinch, and Ctrl+plus, Ctrl+minus and Ctrl+0 while the preview has the keyboard, zoom a picture or a document's pages and make a text larger or smaller. Off, as in Windows."
+msgstr "미리 보기 창, 세부 정보 창의 미리 보기 및 빠른 미리 보기에서 Ctrl+스크롤, 터치패드 손가락 모으기, 그리고 미리 보기에 키보드 포커스가 있을 때 Ctrl+더하기, Ctrl+빼기 및 Ctrl+0으로 사진이나 문서 페이지를 확대/축소하고 텍스트를 크게 또는 작게 합니다. 끄면 Windows와 같습니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In the details view, a folder's arrow lists its contents beneath it."
 msgstr "자세히 보기에서 폴더의 화살표를 누르면 그 아래에 내용이 표시됩니다."
 
@@ -4759,8 +4815,16 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "그 자리에서 이름을 바꿀 때, 이름 바꾸기 대화 상자와 속성에서 모두 Linux가 허용하는 대로 이름에 : * ? \" < > |를 입력할 수 있습니다. 이러한 이름은 그대로 Windows 공유나 USB 드라이브에 복사할 수 없습니다. 끄면 Windows와 마찬가지로 이러한 문자가 거부됩니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off"
+msgstr "끄기"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
 msgstr "끄기(기본값)"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Off while Folder Options → View → Show preview handlers in preview pane is off."
+msgstr "폴더 옵션 → 보기 → 미리 보기 창에 미리 보기 처리기 표시가 꺼져 있는 동안에는 꺼집니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4771,8 +4835,16 @@ msgid "Offer Bulk Rename for multiple selected items"
 msgstr "여러 항목을 선택하면 일괄 이름 바꾸기 제공"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Offer Quick preview in the right-click menu and the … menu for one selected item, with Space beside it while Space opens it. Off: the menus are Windows', and Space still works."
+msgstr "선택한 한 항목의 오른쪽 클릭 메뉴와 … 메뉴에 빠른 미리 보기를 표시하며, Space 키로 여는 동안에는 옆에 Space를 표시합니다. 끄면 메뉴가 Windows와 같아지고 Space 키는 계속 작동합니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "On by default, as in Windows. Turn off to show type icons for files on shares, servers, phones and cameras, which is faster on slow connections."
 msgstr "Windows와 마찬가지로 기본적으로 켜져 있습니다. 공유, 서버, 휴대폰 및 카메라의 파일에 형식 아이콘을 표시하려면 끄세요. 느린 연결에서 더 빠릅니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Once the pointer rests on a file or folder this long, the panes describe it, and the selection again once the pointer rests off the items; moving across the items changes nothing. Off, they follow only the selection, as in Windows."
+msgstr "포인터가 파일이나 폴더 위에 이 시간만큼 머물면 창에 해당 항목이 설명되고, 항목 밖에 머물면 다시 선택 항목이 설명됩니다. 항목 위를 지나가는 것은 아무것도 바꾸지 않습니다. 끄면 Windows처럼 선택만 따릅니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Open Folder Options"
@@ -4801,6 +4873,10 @@ msgstr "50MB보다 큰 사진과 문서는 아이콘을 유지합니다. 동영�
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "사진, 동영상 및 문서에 아이콘 대신 내용을 표시합니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Plays and pauses video and audio; closes other files"
+msgstr "비디오와 오디오를 재생 및 일시 중지하고 다른 파일은 닫기"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4859,20 +4935,52 @@ msgid "Show Git status and branch in repositories"
 msgstr "리포지토리에서 Git 상태 및 분기 표시"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show Quick preview in menus"
+msgstr "메뉴에 빠른 미리 보기 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a filmstrip in Quick preview"
+msgstr "빠른 미리 보기에 필름 스트립 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show a full preview in the Details pane"
+msgstr "세부 정보 창에 전체 미리 보기 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show an enlarge button on previews in the panes"
+msgstr "창의 미리 보기에 확대 단추 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
 msgstr "Ctrl 키를 누르고 있을 때만 확인란 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show controls on previews in the panes"
+msgstr "창의 미리 보기에 컨트롤 표시"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Show hidden files, folders, and drives"
 msgstr "숨김 파일, 폴더 및 드라이브 표시"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show only files with a preview in Quick preview"
+msgstr "빠른 미리 보기에서 미리 보기가 있는 파일만 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show previews"
 msgstr "미리 보기 표시"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the item under the pointer in the Details and Preview panes"
+msgstr "세부 정보 창과 미리 보기 창에 포인터 아래의 항목 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr "폴더의 항목 수 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show thumbnails in Details, List and Small icons"
+msgstr "자세히, 목록 및 작은 아이콘에서 썸네일 표시"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show thumbnails in network folders"
@@ -4887,12 +4995,32 @@ msgid "Skip very large files"
 msgstr "매우 큰 파일 건너뛰기"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Small items show their previews too. Off, they show type icons there, as in Windows; Medium icons and larger still show thumbnails."
+msgstr "작은 항목도 미리 보기를 표시합니다. 끄면 Windows처럼 유형 아이콘을 표시하며, 보통 아이콘 이상은 계속 썸네일을 표시합니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space in the enlarged preview"
+msgstr "확대된 미리 보기의 Space 키"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Esc closes it, as Space does unless set below; the arrow keys go to the next item. Off: Space only selects, as in Windows."
+msgstr "Space 키를 누르면 포커스가 있는 항목을 창 위에 표시합니다. 사진, 비디오, 텍스트, 코드, 표, 글꼴, PDF 및 압축 파일을 지원합니다. Esc 키로 닫으며, 아래에서 다르게 설정하지 않으면 Space 키로도 닫습니다. 화살표 키로 다음 항목으로 이동합니다. 끄면 Windows처럼 Space 키는 선택만 합니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Space 키를 누르면 포커스가 있는 항목을 창 위에 표시합니다. 사진, 동영상, 텍스트, 코드, 표, 글꼴, PDF 및 보관 파일을 볼 수 있습니다. Space 또는 Esc 키로 닫고, 화살표 키로 다음 항목으로 이동합니다. 끄기: Windows와 마찬가지로 Space 키는 선택만 합니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
 msgstr "크기 열에 이 컴퓨터에 있는 폴더의 항목 수가 표시됩니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and files that have no preview. The file you open it on still shows."
+msgstr "화살표 키, 필름 스트립 및 “n/m”은 폴더, 압축 파일 및 미리 보기가 없는 파일을 건너뜁니다. 미리 보기를 연 파일은 그대로 표시됩니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The button at the corner of the Preview or Details pane's preview opens it enlarged in Quick preview, where ← and → go to the previous and the next item. It shows while the pointer is over its corner. Off, as in Windows."
+msgstr "미리 보기 창 또는 세부 정보 창의 미리 보기 모서리에 있는 단추는 미리 보기를 빠른 미리 보기에서 확대하여 엽니다. 거기서 ←와 →는 이전 및 다음 항목으로 이동합니다. 포인터가 해당 모서리 위에 있는 동안 표시됩니다. 끄면 Windows와 같습니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The rest of File Explorer's folder options: browsing folders in one window or several, privacy, the status bar, pop-up descriptions, typing into the search box, and Apply to Folders. Also in … > Options."
@@ -4907,12 +5035,24 @@ msgid "Verify copied files"
 msgstr "복사한 파일 확인"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
+msgstr "빠른 미리 보기 또는 창의 확대된 미리 보기가 열려 있을 때 Space 키의 동작입니다. Esc처럼 닫거나, 비디오 또는 노래를 재생 및 일시 중지하고 다른 파일은 닫습니다. K 키는 두 경우 모두 재생하고 일시 중지합니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
 msgstr "파일을 바꿀 때 이전 파일을 휴지통으로 이동"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "While the pointer is over the bottom right of the Preview or Details pane's preview, a small bar there has a document's page buttons and the zoom; a video or song plays with OpenXplorer's own compact controls, and a click on it plays or pauses it. Off, as in Windows."
+msgstr "포인터가 미리 보기 창 또는 세부 정보 창의 미리 보기 오른쪽 아래에 있는 동안 작은 막대에 문서의 페이지 단추와 확대/축소가 표시됩니다. 비디오나 노래는 OpenXplorer의 간결한 컨트롤로 재생되며, 클릭하면 재생되거나 일시 중지됩니다. 끄면 Windows와 같습니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "With several items selected, the right-click menu and … offer Bulk rename…, and Ctrl+Shift+F2 opens it: a template with numbers and dates, find and replace with regular expressions, a case change and a live preview. F2 still gives them one numbered name, as in Windows. Off, Bulk rename is gone, as in Windows."
 msgstr "여러 항목을 선택하면 바로 가기 메뉴와 …에 일괄 이름 바꾸기…가 표시되며, Ctrl+Shift+F2로 열 수 있습니다. 숫자와 날짜가 포함된 템플릿, 정규식을 사용한 찾기 및 바꾸기, 대/소문자 변경 및 실시간 미리 보기를 제공합니다. F2 키를 누르면 Windows와 마찬가지로 여전히 번호가 매겨진 하나의 이름을 지정합니다. 끄면 Windows와 마찬가지로 일괄 이름 바꾸기가 없어집니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Zoom previews with Ctrl+scroll or pinch"
+msgstr "Ctrl+스크롤 또는 손가락 모으기로 미리 보기 확대/축소"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -4935,6 +5075,10 @@ msgid "colour color tags tag label labels mark dot red orange yellow green blue 
 msgstr "색 태그 태그 레이블 표시 점 빨간색 주황색 노란색 녹색 파란색 보라색 회색 xattr baloo 고급 도구 colour color tags tag label labels mark dot red orange yellow green blue purple gray grey power tools"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "controls bar pill toolbar preview pane details pane page zoom expand video audio player play volume windows"
+msgstr "컨트롤 막대 도구 모음 미리 보기 창 세부 정보 창 페이지 확대 축소 비디오 오디오 플레이어 재생 볼륨 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "copy cut paths text clipboard terminal editor plain ctrl+c paste location"
 msgstr "복사 잘라내기 경로 텍스트 클립보드 터미널 편집기 일반 텍스트 ctrl+c 붙여넣기 위치 copy cut paths text clipboard terminal editor plain paste location"
 
@@ -4955,6 +5099,14 @@ msgid "details folder size count items contents"
 msgstr "자세히 폴더 크기 개수 항목 내용 details folder size count items contents"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane full preview contents text pdf office document pages thumbnail icon scroll windows"
+msgstr "세부 정보 창 미리 보기 창 전체 미리 보기 내용 텍스트 pdf office 문서 페이지 썸네일 아이콘 스크롤 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane hover pointer mouse over rest delay follow item under the pointer flicker information panel windows"
+msgstr "세부 정보 창 미리 보기 창 가리키기 포인터 마우스 머무름 지연 따라가기 포인터 아래 항목 깜박임 정보 패널 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 msgstr "세부 정보 창 미리 보기 창 마우스 오른쪽 단추 메뉴 옵션 필드 마우스 오버 포인터 줄인 날짜 자동 재생 오디오 동영상 Windows details pane preview pane right-click menu options fields hover pointer condensed dates auto play audio video windows"
 
@@ -4963,8 +5115,20 @@ msgid "disk usage analyzer analyse space treemap biggest largest files folders d
 msgstr "디스크 사용량 분석기 분석 공간 트리맵 가장 큰 파일 폴더 du baobab filelight disk usage analyzer analyse space treemap biggest largest files folders"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "enlarge expand button preview pane details pane larger bigger full window viewer peek quick preview picture page video windows"
+msgstr "확대 확장 단추 미리 보기 창 세부 정보 창 크게 전체 창 뷰어 peek 빠른 미리 보기 사진 페이지 비디오 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "expandable folders tree expand collapse arrow chevron details subfolders nested"
 msgstr "확장 가능한 폴더 트리 확장 축소 화살표 갈매기형 자세히 하위 폴더 중첩 expandable folders tree expand collapse arrow chevron details subfolders nested"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filmstrip film strip thumbnails row neighbours previous next items quick preview peek ctrl+b"
+msgstr "필름 스트립 필름 썸네일 줄 이웃 이전 다음 항목 빠른 미리 보기 peek ctrl+b"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "filter skip folders archives previewable files only quick preview peek filmstrip"
+msgstr "필터 건너뛰기 폴더 압축 파일 미리 보기 가능한 파일만 빠른 미리 보기 peek 필름 스트립"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "folder options file explorer options folder and search options open each folder in its own window single-click double-click show recently used files frequently used folders status bar pop-up description infotips tooltips preview handlers preview pane always show icons never thumbnails check boxes when typing into list view search box always search file names and contents clear file explorer history apply to folders reset folders restore defaults"
@@ -5003,6 +5167,10 @@ msgid "previous versions restore snapshot shadow copy overwrite original replace
 msgstr "이전 버전 복원 스냅샷 섀도 복사본 덮어쓰기 원본 바꾸기 Windows previous versions restore snapshot shadow copy overwrite original replace windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "quick look quicklook preview menu right-click context see more peek space"
+msgstr "quick look quicklook 빠른 미리 보기 메뉴 오른쪽 클릭 상황에 맞는 더 보기 peek space"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 msgstr "빠른 보기 미리 보기 스페이스 바 엿보기 훑어보기 뷰어 오버레이 팝업 quick look quicklook preview space bar spacebar peek glance viewer overlay popup"
 
@@ -5035,8 +5203,16 @@ msgid "show previews in network folders thumbnails remote network smb nas sftp p
 msgstr "네트워크 폴더에 미리 보기 표시 썸네일 원격 네트워크 smb nas sftp 휴대폰 카메라 아이콘 느린 연결 show previews in network folders thumbnails remote network phone camera also icons slow connection"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "show previews thumbnails small icons details list rows type icons windows"
+msgstr "미리 보기 썸네일 표시 작은 아이콘 자세히 목록 행 유형 아이콘 windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "skip previews of large files thumbnails size limit big files"
 msgstr "큰 파일 미리 보기 건너뛰기 썸네일 크기 제한 큰 파일 skip previews of large files thumbnails size limit big files"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "space bar spacebar quick preview enlarged preview close play pause video audio music media peek"
+msgstr "스페이스바 space 빠른 미리 보기 확대된 미리 보기 닫기 재생 일시 중지 비디오 오디오 음악 미디어 peek"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "thumbnails thumbnail image photo preview icons cache"
@@ -5045,6 +5221,10 @@ msgstr "썸네일 미리 보기 사진 이미지 미리 보기 아이콘 캐시 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "verify check checksum hash blake3 integrity compare read back corrupt corruption copy move paste size date contents"
 msgstr "확인 검사 체크섬 해시 blake3 무결성 비교 다시 읽기 손상 복사 이동 붙여넣기 크기 날짜 내용 verify check checksum hash integrity compare read back corrupt corruption copy move paste size date contents"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "zoom preview pane details pane enlarge pinch ctrl scroll wheel touchpad picture pdf document pages text font size larger smaller windows"
+msgstr "확대 축소 미리 보기 창 세부 정보 창 손가락 모으기 ctrl 스크롤 휠 터치패드 사진 pdf 문서 페이지 텍스트 글꼴 크기 크게 작게 windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "“Notes.txt” shows as “Notes”, as in Windows. View > Show > File name extensions and Folder Options change it too."
@@ -7143,6 +7323,10 @@ msgstr "{name}(으)로 열기"
 msgid "Pin this folder"
 msgstr "이 폴더 고정"
 
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Quick preview"
+msgstr "빠른 미리 보기"
+
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/navigation_buttons.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Refresh"
 msgstr "새로 고침"
@@ -7287,6 +7471,26 @@ msgstr "{selected}개 항목 선택함"
 msgid "Preview"
 msgstr "미리 보기"
 
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text copied"
+msgstr "텍스트를 복사했습니다"
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text selected"
+msgstr "텍스트를 선택했습니다"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Frame size"
+msgstr "프레임 크기"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Open enlarged preview (Space)"
+msgstr "확대된 미리 보기 열기 (Space)"
+
+#: crates/ox-app/src/window/details_pane/enlarge.rs
+msgid "Pages"
+msgstr "페이지"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/details_pane/media.rs
 msgid "{width} × {height} pixels"
@@ -7303,6 +7507,43 @@ msgstr "오디오 및 동영상 자동 재생"
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Show the item under the pointer"
 msgstr "포인터 아래의 항목 표시"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit"
+msgstr "맞춤"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Fit width"
+msgstr "너비에 맞춤"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Larger text (Ctrl+Plus)"
+msgstr "텍스트 크게 (Ctrl+더하기)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Next page (Page Down)"
+msgstr "다음 페이지 (Page Down)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Previous page (Page Up)"
+msgstr "이전 페이지 (Page Up)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Smaller text (Ctrl+Minus)"
+msgstr "텍스트 작게 (Ctrl+빼기)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom in (Ctrl+Plus)"
+msgstr "확대 (Ctrl+더하기)"
+
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom out (Ctrl+Minus)"
+msgstr "축소 (Ctrl+빼기)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/details_pane/pill.rs
+msgid "{n}/{m}"
+msgstr "{n}/{m}"
 
 #: crates/ox-app/src/window/details_pane/preview_divider.rs
 msgid "Resize preview"
@@ -8815,6 +9056,16 @@ msgid "File actions"
 msgstr "파일 작업"
 
 #: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Enter"
+msgstr "Enter"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
+msgctxt "keyboard key"
+msgid "Space"
+msgstr "Space"
+
+#: crates/ox-app/src/window/menu_popover/items.rs
 msgid "Windows 10 style menu"
 msgstr "Windows 10 스타일 메뉴"
 
@@ -9339,6 +9590,127 @@ msgstr "저장된 위치 제거"
 msgid "Text size changed for this window, but could not be saved: {error}"
 msgstr "이 창의 텍스트 크기는 변경되었지만 저장할 수 없습니다: {error}"
 
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Actual size"
+msgstr "실제 크기"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Copy picture"
+msgstr "사진 복사"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Fit page"
+msgstr "페이지에 맞춤"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Next (→)"
+msgstr "다음 (→)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page"
+msgstr "페이지"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page controls"
+msgstr "페이지 컨트롤"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page {n} of {m}"
+msgstr "{m}페이지 중 {n}페이지"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Pages {first} and {last} of {count}"
+msgstr "{count}페이지 중 {first}페이지 및 {last}페이지"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Picture controls"
+msgstr "사진 컨트롤"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Preview controls"
+msgstr "미리 보기 컨트롤"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Previous (←)"
+msgstr "이전 (←)"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Text controls"
+msgstr "텍스트 컨트롤"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Two pages"
+msgstr "두 페이지"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Wrap lines"
+msgstr "줄 바꿈"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom level, {level}"
+msgstr "확대/축소 수준, {level}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "of {m}"
+msgstr "/ {m}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview.rs
+msgid "{n} of {m}"
+msgstr "{n} / {m}"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Actual size (Ctrl+1)"
+msgstr "실제 크기 (Ctrl+1)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit (Ctrl+0)"
+msgstr "맞춤 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit page (Ctrl+0)"
+msgstr "페이지에 맞춤 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit width (Ctrl+0)"
+msgstr "너비에 맞춤 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Reset text size (Ctrl+0)"
+msgstr "텍스트 크기 초기화 (Ctrl+0)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds"
+msgstr "10초 뒤로"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds (J)"
+msgstr "10초 뒤로 (J)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Copy timestamp"
+msgstr "타임스탬프 복사"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds"
+msgstr "10초 앞으로"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds (L)"
+msgstr "10초 앞으로 (L)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute"
+msgstr "음소거"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute (M)"
+msgstr "음소거 (M)"
+
 #: crates/ox-app/src/window/progress_window.rs
 msgid "Fewer details"
 msgstr "간단히"
@@ -9384,10 +9756,57 @@ msgstr "고정을 해제했습니다. 폴더는 삭제되지 않았습니다."
 msgid "Close (Esc)"
 msgstr "닫기(Esc)"
 
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details"
+msgstr "세부 정보"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Details (I)"
+msgstr "세부 정보 (I)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Fill window"
+msgstr "창 채우기"
+
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "First {rows}"
 msgstr "처음 {rows}"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Hide filmstrip (Ctrl+B)"
+msgstr "필름 스트립 숨기기 (Ctrl+B)"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Items in {folder}"
+msgstr "{folder}의 항목"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Selected items"
+msgstr "선택한 항목"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip"
+msgstr "필름 스트립 표시"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (Ctrl+B)"
+msgstr "필름 스트립 표시 (Ctrl+B)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show filmstrip (needs a taller window)"
+msgstr "필름 스트립 표시 (더 높은 창 필요)"
+
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "Show only files with a preview"
+msgstr "미리 보기가 있는 파일만 표시"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview.rs
+msgid "{count} page"
+msgid_plural "{count} pages"
+msgstr[0] "{count}페이지"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
@@ -9398,6 +9817,48 @@ msgstr[0] "{count}행"
 #: crates/ox-app/src/window/quick_preview/archive.rs
 msgid "Only the first items are shown."
 msgstr "처음 항목만 표시됩니다."
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/code.rs
+msgid "{count} line"
+msgid_plural "{count} lines"
+msgstr[0] "{count}줄"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Exit fill window (F)"
+msgstr "창 채우기 끝내기 (F)"
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Fill window (F)"
+msgstr "창 채우기 (F)"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the controls shown"
+msgstr "컨트롤 계속 표시"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the filmstrip shown"
+msgstr "필름 스트립 계속 표시"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the title bar shown"
+msgstr "제목 표시줄 계속 표시"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the controls hide"
+msgstr "컨트롤 자동으로 숨기기"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the filmstrip hide"
+msgstr "필름 스트립 자동으로 숨기기"
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the title bar hide"
+msgstr "제목 표시줄 자동으로 숨기기"
+
+#: crates/ox-app/src/window/quick_preview/filmstrip.rs
+msgid "Filmstrip"
+msgstr "필름 스트립"
 
 #: crates/ox-app/src/window/relocated_files.rs
 msgid "Do you want to move all of the files from the old location to the new location?"
@@ -10323,6 +10784,70 @@ msgstr "이름: {name}"
 #: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/transfer_panel.rs
 msgid "Pause"
 msgstr "일시 중지"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Pause (K)"
+msgstr "일시 중지 (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play"
+msgstr "재생"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play (K)"
+msgstr "재생 (K)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Playback position"
+msgstr "재생 위치"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show time remaining"
+msgstr "남은 시간 표시"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show total length"
+msgstr "전체 길이 표시"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute"
+msgstr "음소거 해제"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute (M)"
+msgstr "음소거 해제 (M)"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume"
+msgstr "볼륨"
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, muted"
+msgstr "볼륨, 음소거됨"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, {percent}"
+msgstr "볼륨, {percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "{time} of {length}"
+msgstr "{time} / {length}"
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/pane_media.rs
+msgid "Playback controls"
+msgstr "재생 컨트롤"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "Zoom {percent}"
+msgstr "확대/축소 {percent}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_zoom.rs
+msgid "{percent} %"
+msgstr "{percent}%"
 
 #: crates/ox-app/src/window/transfer_panel.rs
 msgid "Verifying…"
