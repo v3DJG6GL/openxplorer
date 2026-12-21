@@ -18,6 +18,9 @@ use crate::test_support::harness::{descendants, wait_for, wait_until};
 /// changes its layout.
 const WIDTHS: [i32; 5] = [670, 760, 960, 961, 1200];
 
+/// Wide enough for more than a page of the greatest width.
+const WIDE: i32 = 1260;
+
 /// Whether `control` stays beside its title at every width.
 fn is_small(control: &gtk::Widget) -> bool {
     control.is::<gtk::Switch>() || control.has_css_class("page-chevron")
@@ -85,4 +88,32 @@ fn no_settings_title_is_cut_and_small_controls_stay_beside_it() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Search results in a window wider than a page: each page's part is as
+/// tall as its rows take at the page's own width, so its last card shows
+/// whole.
+///
+/// parity: SET-019
+#[gtk::test]
+fn search_results_in_a_wide_window_show_their_last_card_whole() {
+    let settings = SettingsTest::open();
+    let window = &settings.test.window;
+    window.set_default_size(WIDE + 8, 800);
+    wait_until("the window's width", || window.width() == WIDE);
+    settings.page.imp().search_entry.set_text("menu");
+    wait_for(Duration::from_millis(80));
+    let sections = settings.shown_sections();
+    assert!(sections.len() > 1, "several pages have matches");
+    for section in sections {
+        // The section's own margins count in what it asks for, not here.
+        let rows = section.first_child().expect("a page has its column");
+        let needed = rows.measure(gtk::Orientation::Vertical, rows.width()).1;
+        assert!(
+            rows.height() >= needed,
+            "{} of {needed} px at {} wide",
+            rows.height(),
+            rows.width()
+        );
+    }
 }

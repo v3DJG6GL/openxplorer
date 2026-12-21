@@ -100,18 +100,20 @@ mod imp {
         /// less where it has not, but never stretches its rows further.
         /// The width never depends on a height: asked for one, the wrapped
         /// labels would answer with their text on a single line. Without a
-        /// width, the height is the one at the natural width: rows that
-        /// put their controls elsewhere at another width would else ask
-        /// for more than they get, a gap under the last one.
+        /// width, or for more than it takes, the height is the one at the
+        /// natural width: rows that put their controls elsewhere at another
+        /// width would else ask for more than they get, a gap under the last
+        /// one, or for less, which cuts it.
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let (minimum, ..) = self.column().measure(gtk::Orientation::Horizontal, -1);
+            let widest = super::WIDEST_PAGE.max(minimum);
             if orientation == gtk::Orientation::Horizontal {
-                let (minimum, ..) = self.column().measure(orientation, -1);
-                return (minimum, super::WIDEST_PAGE.max(minimum), -1, -1);
+                return (minimum, widest, -1, -1);
             }
             let width = if for_size < 0 {
-                super::WIDEST_PAGE
+                widest
             } else {
-                for_size
+                for_size.min(widest)
             };
             self.column().measure(orientation, width)
         }
