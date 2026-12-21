@@ -238,8 +238,9 @@ pub(super) fn crumb_buttons(
 
 /// The folder at `uri` by the names of its crumbs in the address bar,
 /// "Pictures › Trips 2026": without Home before a folder inside it, and
-/// from the top anywhere else. Each name is isolated, so names written
-/// right to left keep their order in the line.
+/// from the top anywhere else. A name written right to left is isolated,
+/// so it keeps its place in the line; the others go without the marks,
+/// which a copy of the line would carry.
 pub(super) fn folder_names(
     locations: &LocationContext,
     uri: &str,
@@ -252,7 +253,14 @@ pub(super) fn folder_names(
     let skipped = usize::from(is_way && crumbs.len() > 1);
     let names: Vec<String> = crumbs[skipped..]
         .iter()
-        .map(|button| format!("\u{2068}{}\u{2069}", button.crumb.label))
+        .map(|button| {
+            let name = &button.crumb.label;
+            if gtk::pango::find_base_dir(name) == gtk::pango::Direction::Rtl {
+                format!("\u{2068}{name}\u{2069}")
+            } else {
+                name.clone()
+            }
+        })
         .collect();
     names.join(" › ")
 }
@@ -837,10 +845,14 @@ mod tests {
                 "Network › studio-nas › projects › Trips",
             ),
             (TRASH_URI, "Recycle Bin"),
+            (
+                "file:///home/demo/Projects/%D7%98%D7%99%D7%95%D7%9C%D7%99%D7%9D",
+                "Projects › \u{2068}טיולים\u{2069}",
+            ),
             (&archive, "Projects › Maps.zip › Lakes"),
         ] {
             let shown = folder_names(&locations, uri, std::slice::from_ref(&pictures), &drives);
-            assert_eq!(shown.replace(['\u{2068}', '\u{2069}'], ""), names, "{uri}");
+            assert_eq!(shown, names, "{uri}");
         }
     }
 

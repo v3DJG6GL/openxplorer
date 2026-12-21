@@ -246,7 +246,7 @@ fn the_details_strip_names_the_folder_and_copies_its_path() {
         };
         wait_until("the folder", || value().is_some());
         let shown = value().expect("the folder");
-        let names = shown.text().replace(['\u{2068}', '\u{2069}'], "");
+        let names = shown.text().to_string();
         if inside {
             assert_eq!(names, "Pictures › Trips 2026");
         } else {
@@ -279,6 +279,12 @@ fn the_details_strip_names_the_folder_and_copies_its_path() {
                 "{way}: {names}"
             );
         }
+        // A middle click pastes the names as shown, without marks.
+        let selected = value().expect("the folder");
+        selected.select_region(0, -1);
+        let primary = selected.primary_clipboard();
+        let pasted = gtk::glib::MainContext::default().block_on(primary.read_text_future());
+        assert_eq!(pasted.ok().flatten().as_deref(), Some(names.as_str()));
         test.window.close_quick_preview();
     }
 }

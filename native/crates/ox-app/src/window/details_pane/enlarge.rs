@@ -52,7 +52,9 @@ pub(in crate::window) const PAGES: &str = crate::i18n::message_id("Pages");
 
 /// How the enlarged preview's strip shows the folder a file is in: by its
 /// names alone, as the address bar has them, on a value that keeps the
-/// address in its tooltip, to screen readers and for Copy.
+/// address in its tooltip and for Copy; the strip names the value with the
+/// address for screen readers. A middle click pastes the names: GTK
+/// unselects a label whose primary selection is replaced.
 #[derive(Debug, Clone, Default)]
 pub(in crate::window) struct FolderLine {
     /// The names, "Pictures › Trips 2026".
