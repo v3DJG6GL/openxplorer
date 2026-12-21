@@ -83,6 +83,9 @@ const PIN_OUT: i32 = 4;
 /// How long the controls glide to a new width or place.
 const GLIDE: Duration = Duration::from_millis(220);
 
+/// How long a bar fades (resources/skin/quick-preview.css).
+const FADE: Duration = Duration::from_millis(300);
+
 /// The room pages and text keep under the controls, over their height.
 const BELOW_TEXT: i32 = 24;
 
@@ -155,6 +158,9 @@ pub(super) struct Chrome {
     /// How far above the window's bottom the pill ends over the controls,
     /// which it keeps under the pointer.
     strip_rise: Cell<Option<i32>>,
+    /// The wait while the pill fades at the hidden controls' place, before
+    /// it goes back above them unseen.
+    strip_fade: RefCell<Option<glib::SourceId>>,
 }
 
 /// A pin: a small round button, its pin filled in the accent while on.
@@ -220,12 +226,18 @@ impl Chrome {
             strip_low: Cell::new(false),
             strip_glide: Glide::default(),
             strip_rise: Cell::new(None),
+            strip_fade: RefCell::default(),
         }
     }
 
     /// Stops every wait, as the card closes or leaves Fill window.
     pub(super) fn stop_waiting(&self) {
-        for wait in [&self.controls_wait, &self.pointer_wait, &self.step_wait] {
+        for wait in [
+            &self.controls_wait,
+            &self.pointer_wait,
+            &self.step_wait,
+            &self.strip_fade,
+        ] {
             if let Some(source) = wait.take() {
                 source.remove();
             }
@@ -250,15 +262,10 @@ impl Chrome {
 
     /// Whether the filmstrip belongs at the hidden controls' place. Under
     /// the pointer it stays where it is; unpinned there, it stays until it
-    /// fades.
-    fn strip_goes_low(&self, controls: bool, filmstrip: bool) -> bool {
-        let low = self.strip_low.get();
-        !controls
-            && if self.strip.inside.get() {
-                low
-            } else {
-                self.strip_pin.is_active() || (low && filmstrip)
-            }
+    /// has faded.
+    fn strip_goes_low(&self, controls: bool) -> bool {
+        let pinned = self.strip_pin.is_active() && !self.strip.inside.get();
+        !controls && (pinned || self.strip_low.get())
     }
 
     /// Whether `point` is on the filmstrip at the controls' place, or
@@ -404,11 +411,12 @@ impl BrowserWindow {
         chrome.controls_shown.set(controls);
         chrome
             .strip_low
-            .set(strip.is_visible() && chrome.strip_goes_low(controls, filmstrip));
+            .set(strip.is_visible() && chrome.strip_goes_low(controls));
         if !strip.is_visible() {
             // Not placed any more, it would never arrive.
             chrome.strip_glide.forget();
         }
+        self.lift_faded_strip_later(chrome.strip_low.get() && !filmstrip);
         show_bar(bar, controls);
         show_bar(&chrome.controls_pin, controls);
         show_bar(&preview.header, title);
@@ -416,6 +424,33 @@ impl BrowserWindow {
         show_bar(strip, filmstrip);
         show_bar(&chrome.strip_pin, filmstrip);
         preview.stage.queue_allocate();
+    }
+
+    /// While the pill `fades` at the hidden controls' place, waits until
+    /// it is gone, then puts it above them unseen, where it shows next.
+    fn lift_faded_strip_later(&self, fades: bool) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let waits = &preview.chrome.strip_fade;
+        if !fades {
+            if let Some(wait) = waits.take() {
+                wait.remove();
+            }
+        } else if waits.borrow().is_none() {
+            let window = self.downgrade();
+            waits.replace(Some(glib::timeout_add_local_once(FADE, move || {
+                let Some(window) = window.upgrade() else {
+                    return;
+                };
+                if let Some(preview) = window.quick_preview() {
+                    preview.chrome.strip_fade.replace(None);
+                    preview.chrome.strip_low.set(false);
+                    preview.chrome.strip_glide.forget();
+                }
+                window.refresh_quick_chrome();
+            })));
+        }
     }
 
     /// Shows every bar as the card starts to fill the window, or opens

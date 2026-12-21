@@ -1213,3 +1213,38 @@ fn a_bar_waits_for_the_pointer_to_rest_as_the_controls_fade() {
     }
     wait_until("rested", || !header.has_css_class("idle"));
 }
+
+/// An unpinned pill at the hidden controls' place fades there, without
+/// gliding up; it shows above them the next time.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn an_unpinned_pill_fades_where_it_is() {
+    let fixture = Fixture::empty();
+    let test = filled_window(&fixture, 40, 20);
+    let mut pointer = Pointer::connect();
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    let from_bottom = || {
+        let pill = strip.root.compute_bounds(&layer).expect("placed");
+        f64::from(layer.height()) - f64::from(pill.y() + pill.height())
+    };
+    let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+    pointer.move_to(middle.0, middle.1);
+    strip.pin.set_active(true);
+    wait_until("at the bottom", || (from_bottom() - 12.0).abs() < 0.5);
+    let pin = on_screen(&mut pointer, &strip.pin, (0.5, 0.5));
+    pointer.move_to(pin.0, pin.1);
+    wait_for(Duration::from_millis(500));
+    pointer.tap(Button::Primary);
+    wait_until("unpinned", || !strip.pin.is_active());
+    pointer.move_to(middle.0, middle.1);
+    wait_until("it fades", || strip.root.has_css_class("idle"));
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_millis(200) {
+        assert!((from_bottom() - 12.0).abs() < 0.5, "{} up", from_bottom());
+        wait_for(Duration::from_millis(16));
+    }
+    wait_until("its place above, unseen", || from_bottom() > 60.0);
+    assert!(strip.root.has_css_class("idle"));
+}
