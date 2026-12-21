@@ -3876,16 +3876,16 @@ async fn read_quick_picture(
             picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading)).ok()?;
         Some((
             gdk::Texture::for_pixbuf(&decoded.pixbuf),
-            decoded.width,
-            decoded.height,
+            decoded.upright_width(),
+            (decoded.width, decoded.height),
         ))
     })
     .await
     .ok()
     .flatten();
-    if let Some((texture, width, height)) = decoded {
+    if let Some((texture, own_width, size)) = decoded {
         if let Some(window) = still_showing(&weak, generation) {
-            window.show_quick_picture(&texture, width, Some((width, height)));
+            window.show_quick_picture(&texture, own_width, Some(size));
             if let Some(preview) = window.quick_preview() {
                 preview.state.borrow_mut().picture_source = Some(PictureSource {
                     path: source,

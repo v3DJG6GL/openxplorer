@@ -396,6 +396,56 @@ fn fit_on_a_decode_of_unknown_size_leaves_the_larger_one_fitted() {
     assert_eq!(level_and_fit(&test), ("Fit".to_owned(), "1:1".to_owned()));
 }
 
+/// Actual size shows a photo its EXIF turns on its side at one of its
+/// pixels to one of the screen's, by its width as it is shown, opened from
+/// the list or enlarged from the pane, where it is laid out as before.
+///
+/// parity: PROP-012, VIEW-078
+#[gtk::test]
+fn a_photo_turned_by_its_exif_shows_at_its_own_size() {
+    let _later = LaterReads::new();
+    let fixture = Fixture::standard();
+    let photo = crate::test_support::pictures::jpeg_sized(1600, 1200, 0x33_6699);
+    let turned = crate::photo_rotate::turn_jpeg(&photo, 1).expect("turned");
+    std::fs::write(fixture.path("Mast.jpg"), turned).unwrap();
+    let test = preview_window(&fixture);
+    for from_pane in [false, true] {
+        let context = format!("from the pane: {from_pane}");
+        let mut meanwhile = None;
+        if from_pane {
+            test.select_named("Mast.jpg");
+            pane_picture(test.window.details_pane());
+            expand(&test);
+            let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
+            wait_until("the picture laid out", || zoom.fitted_share(1200.0).is_some());
+            wait_for_frames(&test.window, 3);
+            meanwhile = zoom.fitted_share(1200.0);
+        } else {
+            assert!(test.window.open_quick_preview(test.position_of("Mast.jpg")));
+        }
+        wait_until("the photo", || {
+            test.window.quick_preview_subtitle().contains("1600 × 1200")
+        });
+        wait_for_frames(&test.window, 3);
+        let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
+        let share = zoom.fitted_share(1200.0).expect("laid out");
+        assert!(share < 0.9, "larger than the room: {share}");
+        if let Some(meanwhile) = meanwhile {
+            assert!((meanwhile - share).abs() < 0.005, "{meanwhile} then {share}");
+        }
+
+        assert!(press_with(&test, gdk::Key::_1, gdk::ModifierType::CONTROL_MASK));
+
+        let shown = zoom.level() * share;
+        assert!(
+            (shown - 1.0).abs() < 0.01,
+            "shown at {shown} of its size, {context}"
+        );
+        assert_eq!(level_and_fit(&test).0, "100%", "{context}");
+        assert!(press(&test, gdk::Key::Escape));
+    }
+}
+
 /// The window's Details pane with a recording that plays by itself.
 fn playing_window(fixture: &Fixture) -> TestWindow {
     let test = laid_out_with_details_pane(&fixture.uri());
