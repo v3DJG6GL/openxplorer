@@ -18,7 +18,9 @@ use crate::folder_view::details::GIT_STATUS_CELL_CLASS;
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::SortColumn;
 use crate::icons::Icon;
-use crate::test_support::harness::{descendants, drawn, settle, wait_until, Drawn, Fixture, TestWindow};
+use crate::test_support::harness::{
+    descendants, drawn, settle, wait_for_frames, wait_until, Drawn, Fixture, TestWindow,
+};
 use crate::test_support::pictures::png_sized;
 use crate::test_support::pointer::Pointer;
 use crate::window::folder_pane::FolderView;
@@ -451,6 +453,54 @@ fn no_view_covers_a_folders_marks() {
     wait_until("the lock and the link alone", || emblems().git.is_none());
     assert!(emblems().link && emblems().read_only);
     mode(0o755).expect("a folder the fixture can remove");
+}
+
+/// Regression: a tall photo's preview filled its row, so its marks stood
+/// in the middle of it. It is as high as an icon, and the Git badge ends
+/// just under it.
+///
+/// parity: VIEW-065, LOOK-017
+#[gtk::test]
+fn a_tall_photo_is_as_high_as_an_icon_in_every_row() {
+    let Some(fixture) = repository() else { return };
+    let photo = png_sized(90, 195, 0x20_60a0);
+    fs::write(fixture.root().join("Tall.png"), photo).expect("a picture");
+    let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&PreferencesUpdate {
+        show_extensions: Some(true),
+        show_git_status: Some(GitStatusDisplay::Badges),
+        ..Default::default()
+    });
+    let small = FolderView::Icons(IconSize::SMALL);
+    for view in [FolderView::Details, FolderView::Compact, small] {
+        let place = view.as_str();
+        show(&test, view);
+        let widget = test.window.folder_pane().view_widget();
+        let cell = || cell_of::<FileCell>(&test, &widget, "Tall.png", |_| true);
+        wait_until(&format!("the preview and its badge in {place}"), || {
+            cell().shows_custom_icon() && cell().emblems().git.is_some()
+        });
+        wait_for_frames(&test.window, 3);
+        let cell = cell();
+        let pictures = descendants::<gtk::Picture>(&cell).into_iter();
+        let mut pictures = pictures.filter(gtk::Picture::is_visible);
+        let picture = pictures.next().expect("the preview");
+        let picture = picture.compute_bounds(&cell).expect("a shown preview");
+        let icon = cell.icon_bounds().expect("the icon's place");
+        let bottom = |bounds: &gtk::graphene::Rect| bounds.y() + bounds.height();
+        let beyond = [icon.y() - picture.y(), bottom(&picture) - bottom(&icon)];
+        assert!(
+            beyond.iter().all(|beyond| (0.0..=1.0).contains(beyond)),
+            "{place}: {beyond:?} beyond the icon"
+        );
+        let marks = descendants::<gtk::Image>(&cell).into_iter();
+        let untracked = Icon::QuestionCircle12.name();
+        let mut badges = marks.filter(|mark| mark.icon_name().as_deref() == Some(untracked));
+        let badge = badges.next().expect("the badge");
+        let badge = badge.compute_bounds(&cell).expect("a shown badge");
+        let under = bottom(&badge) - bottom(&icon);
+        assert!((under - 2.0).abs() < 1.0, "{place}: {under} under the photo");
+    }
 }
 
 /// With Badges chosen in a folder outside any repository, a repository

@@ -605,6 +605,9 @@ mod imp {
             self.folder_contents.set_halign(gtk::Align::Center);
             self.folder_contents.set_valign(gtk::Align::Center);
             self.icon_frame.add_overlay(&self.folder_contents);
+            // As high as the icon, not as its row: a tall preview would fill
+            // the row, off the corners its emblems sit on.
+            self.icon_frame.set_valign(gtk::Align::Center);
             cell.append(&self.icon_frame);
             // Underlined in Folder Options' single-click mode (SEL-018).
             self.label.add_css_class(super::ITEM_NAME_CLASS);
@@ -980,7 +983,6 @@ impl FileCell {
         self.set_orientation(gtk::Orientation::Horizontal);
         self.set_spacing(if content { CONTENT_ICON_GAP } else { LINES_ICON_GAP });
         self.put_check_before_icon();
-        imp.icon_frame.set_valign(gtk::Align::Center);
         // The name moves into the lines beside the icon.
         self.remove(&imp.label);
         let lines = &widgets.lines;
