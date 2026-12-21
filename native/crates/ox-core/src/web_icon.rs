@@ -31,20 +31,28 @@
 //! - nothing but the address the user typed and the icons its page names
 //!   is contacted: no third-party icon service;
 //! - a site on the internet cannot send the app to the user's own network
-//!   ([`Reach`]). Whether the address typed is on the user's own network
-//!   is told from the address alone, never from what a name server
-//!   answers: an IP address on it ([`reach_of`]), or a name that only
-//!   exists there ([`is_local_name`]), such as `nas.lan`. When it is not,
-//!   every address the download goes on to (the page itself, a redirect,
-//!   an icon the page names, `/favicon.ico`) must lead to public
-//!   addresses only. Each one's name is resolved once, every address it
+//!   ([`Reach`]). The address typed is on the user's own network when it
+//!   is an IP address on it ([`reach_of`]), a name that only exists there
+//!   ([`is_local_name`]), such as `nas.lan`, or, connecting directly, a
+//!   name whose addresses, resolved for its first request, are all there,
+//!   such as a server of the user's own that their name server gives a
+//!   home address (split DNS). That is decided once, before any redirect;
+//!   a name with public and local addresses counts as on the internet,
+//!   and so is refused. When it is not on the user's own network, every
+//!   address the download goes on to (the page itself, a redirect, an
+//!   icon the page names, `/favicon.ico`) must lead to public addresses
+//!   only, and so must the rest of any chain of requests, redirects and
+//!   the icons of the page it ends at, that has passed an address on the
+//!   internet. Each one's name is resolved once, every address it
 //!   gives is checked, and the connection is made to those addresses and
 //!   no others (the session is given the resolved address as its only
 //!   destination), so a name that resolves to a public address first and
 //!   a local one next (DNS rebinding) cannot lead anywhere else. The
 //!   address each connection is about to be made to is checked again as
-//!   a second guard. An address the user typed on their own network (a
-//!   NAS's page, say) may be fetched with its own icons;
+//!   a second guard, and for a name typed that its addresses put on the
+//!   user's own network, it must be there. An address the user typed on
+//!   their own network (a NAS's page, say) may be fetched with its own
+//!   icons;
 //! - behind a proxy, which the desktop's proxy settings choose, no name is
 //!   resolved here: the proxy connects, and it is the boundary the user
 //!   trusts. An IP address, or a name that only exists on the user's own
@@ -489,6 +497,16 @@ pub fn may_connect(typed: Reach, target: Reach) -> bool {
 /// Tells where a socket address leads: [`reach_of`], or a test's own.
 type Classify = Arc<dyn Fn(SocketAddr) -> Reach + Send + Sync>;
 
+/// Gives the address a direct request resolves and connects to:
+/// [`resolve_name`], or a test's own.
+type Resolve = Arc<dyn Fn(&WebAddress) -> Option<gio::NetworkAddress> + Send + Sync>;
+
+/// The address a direct request to `target` resolves and connects to: its
+/// own name, or IP address, and port.
+fn resolve_name(target: &WebAddress) -> Option<gio::NetworkAddress> {
+    gio::NetworkAddress::parse_uri(&target.as_str(), target.port()).ok()
+}
+
 /// One answer, read whole.
 #[derive(Debug)]
 struct Response {
@@ -615,6 +633,7 @@ pub struct WebIconClient {
     time_limit: Duration,
     max_bytes: usize,
     classify: Classify,
+    resolve: Resolve,
     proxies: Proxies,
     /// The `http` addresses a test's client contacts; none otherwise.
     #[cfg(any(test, feature = "plain-http-for-tests"))]
@@ -652,6 +671,7 @@ impl WebIconClient {
             time_limit,
             max_bytes,
             classify: Arc::new(|address: SocketAddr| reach_of(address.ip())),
+            resolve: Arc::new(resolve_name),
             proxies: Arc::new(gio::ProxyResolver::default),
             #[cfg(any(test, feature = "plain-http-for-tests"))]
             plain_http: Arc::new(|_: &WebAddress| false),
@@ -696,6 +716,17 @@ impl WebIconClient {
     #[cfg(test)]
     fn classifying_with(mut self, classify: impl Fn(SocketAddr) -> Reach + Send + Sync + 'static) -> Self {
         self.classify = Arc::new(classify);
+        self
+    }
+
+    /// This client, resolving each address it connects to directly with
+    /// `resolve`: tests give a name the address of a server on 127.0.0.1.
+    #[cfg(test)]
+    fn resolving_with(
+        mut self,
+        resolve: impl Fn(&WebAddress) -> Option<gio::NetworkAddress> + Send + Sync + 'static,
+    ) -> Self {
+        self.resolve = Arc::new(resolve);
         self
     }
 
@@ -768,19 +799,22 @@ impl WebIconClient {
         }
         let deadline = Deadline::start(cancellable, self.time_limit);
         let fetching = Fetching {
-            typed_reach: self.typed_reach(&address),
+            reach: Cell::new(self.typed_reach(&address)),
             deadline: &deadline,
         };
         let first = self.fetch(&fetching, &address, ACCEPT_ANY)?;
         if !first.is_page() {
             return decode(first.body, &deadline.cancellable).map_err(|error| deadline.or(error));
         }
+        // Each icon's chain starts where the page's ended.
+        let page_reach = fetching.reach.get();
         let candidates = icon_links(&first.body, &first.address, Some(&deadline.cancellable));
         let secure = candidates.iter().filter(|candidate| self.is_secure(candidate));
         for candidate in secure.take(MAX_CANDIDATES) {
             if deadline.is_over() {
                 break;
             }
+            fetching.reach.set(page_reach);
             let Ok(answer) = self.fetch(&fetching, candidate, ACCEPT_IMAGE) else {
                 continue;
             };
@@ -794,24 +828,26 @@ impl WebIconClient {
         Err(deadline.or(WebIconError::NoIconFound))
     }
 
-    /// Where the address the user typed leads, told from the address
-    /// alone and never from a name server's answer, which a site's owner
-    /// controls: an IP address, written in full or as a number
-    /// ([`numeric_ipv4`]), leads where it does, a name that only
-    /// exists on the user's own network ([`is_local_name`]) there, and
-    /// any other name to the internet.
-    fn typed_reach(&self, typed: &WebAddress) -> Reach {
+    /// Where the address the user typed leads, as far as the address
+    /// tells: an IP address, written in full or as a number
+    /// ([`numeric_ipv4`]), leads where it does, and a name that only
+    /// exists on the user's own network ([`is_local_name`]) there. Any
+    /// other name is `None`: its first request decides
+    /// ([`WebIconClient::route`]).
+    fn typed_reach(&self, typed: &WebAddress) -> Option<Reach> {
         match typed.ip() {
-            Some(ip) => (self.classify)(SocketAddr::new(ip, typed.port())),
-            None if is_local_name(&typed.host()) => Reach::Local,
-            None => Reach::Public,
+            Some(ip) => Some((self.classify)(SocketAddr::new(ip, typed.port()))),
+            None if is_local_name(&typed.host()) => Some(Reach::Local),
+            None => None,
         }
     }
 
     /// How `target` is reached: through the proxy the desktop names for
     /// it, without resolving its name here, or directly, at the addresses
     /// its name resolves to now, each checked, which the connection is
-    /// then made to and to no others.
+    /// then made to and to no others. A request leads to the user's own
+    /// network when all the addresses it resolves to directly are there,
+    /// else, or through a proxy, to the internet ([`Fetching::pass`]).
     fn route(&self, fetching: &Fetching<'_>, target: &WebAddress) -> Result<Route, WebIconError> {
         let deadline = fetching.deadline;
         let proxies = (self.proxies)();
@@ -819,18 +855,19 @@ impl WebIconClient {
             if target.ip().is_some() || is_local_name(&target.host()) {
                 return Err(WebIconError::ThroughProxy);
             }
+            fetching.pass(Reach::Public);
             return Ok(Route {
                 proxies,
                 destination: None,
+                connect_to: None,
             });
         }
         // Resolved through the address the session connects to, which
         // keeps what it resolved: the connection goes to the addresses
         // checked here.
-        let destination = gio::NetworkAddress::parse_uri(&target.as_str(), target.port())
-            .map_err(|_| WebIconError::NotWebAddress)?;
+        let destination = (self.resolve)(target).ok_or(WebIconError::NotWebAddress)?;
         let addresses = destination.enumerate();
-        let mut found = false;
+        let mut reaches = Vec::new();
         while let Some(address) = addresses
             .next(Some(&deadline.cancellable))
             .map_err(|_| deadline.or(WebIconError::Unreachable))?
@@ -838,18 +875,24 @@ impl WebIconClient {
             let Ok(address) = address.downcast::<gio::InetSocketAddress>() else {
                 return Err(WebIconError::Unreachable);
             };
-            let address = SocketAddr::new(IpAddr::from(address.address()), address.port());
-            if !may_connect(fetching.typed_reach, (self.classify)(address)) {
-                return Err(WebIconError::LocalAddress);
-            }
-            found = true;
+            reaches.push((self.classify)(SocketAddr::new(
+                IpAddr::from(address.address()),
+                address.port(),
+            )));
         }
-        if !found {
+        if reaches.is_empty() {
             return Err(deadline.or(WebIconError::Unreachable));
+        }
+        let all_local = reaches.iter().all(|reach| *reach == Reach::Local);
+        let settled_here = fetching.reach.get().is_none();
+        let reach = fetching.pass(if all_local { Reach::Local } else { Reach::Public });
+        if !reaches.iter().all(|target| may_connect(reach, *target)) {
+            return Err(WebIconError::LocalAddress);
         }
         Ok(Route {
             proxies,
             destination: Some(destination),
+            connect_to: (reach == Reach::Public || settled_here).then_some(reach),
         })
     }
 
@@ -878,8 +921,7 @@ impl WebIconClient {
             let route = self.route(fetching, &target)?;
             let session = self.session(&route.proxies, route.destination.as_ref());
             let message = get_request(&target.uri, accept);
-            let guarded = fetching.typed_reach == Reach::Public && route.destination.is_some();
-            let stream = self.send(&session, fetching, &message, guarded)?;
+            let stream = self.send(&session, fetching, &message, route.connect_to)?;
             let status = message.status_code();
             if REDIRECT_STATUSES.contains(&status) {
                 let _ = stream.close(Some(&deadline.cancellable));
@@ -914,17 +956,17 @@ impl WebIconClient {
         Err(WebIconError::TooManyRedirects)
     }
 
-    /// Sends `message` in `session`. When `guarded`, for a download that
-    /// may reach only public addresses and connects directly, the address
+    /// Sends `message` in `session`. When `connect_to` names where the
+    /// address connected to must lead ([`Route::connect_to`]), the address
     /// each connection is about to be made to is checked again, as a
     /// second guard behind [`WebIconClient::route`], and the request is
-    /// stopped before it connects to one it may not reach.
+    /// stopped before it connects to one that leads elsewhere.
     fn send(
         &self,
         session: &soup::Session,
         fetching: &Fetching<'_>,
         message: &soup::Message,
-        guarded: bool,
+        connect_to: Option<Reach>,
     ) -> Result<gio::InputStream, WebIconError> {
         let deadline = fetching.deadline;
         let request = gio::Cancellable::new();
@@ -933,7 +975,7 @@ impl WebIconClient {
             .cancellable
             .connect_cancelled(move |_| passed_on.cancel());
         let refused = Rc::new(Cell::new(false));
-        if guarded {
+        if let Some(required) = connect_to {
             let (refusing, stopping, classify) =
                 (Rc::clone(&refused), request.clone(), Arc::clone(&self.classify));
             // Connected by name: soup3's typed `connect_network_event`
@@ -953,7 +995,7 @@ impl WebIconClient {
                     .and_then(|connection| connection.remote_address().ok())
                     .and_then(|address| address.downcast::<gio::InetSocketAddress>().ok())
                     .map(|address| SocketAddr::new(IpAddr::from(address.address()), address.port()));
-                let allowed = address.is_some_and(|address| may_connect(Reach::Public, classify(address)));
+                let allowed = address.is_some_and(|address| classify(address) == required);
                 if !allowed {
                     refusing.set(true);
                     stopping.cancel();
@@ -996,9 +1038,24 @@ impl WebIconClient {
 
 /// What one download's fetches share.
 struct Fetching<'a> {
-    /// Where the address the user typed leads.
-    typed_reach: Reach,
+    /// Where the chain of requests under way may lead: that of the address
+    /// typed, `None` for a name until its first request decides, and
+    /// public once the chain has passed a public request.
+    reach: Cell<Option<Reach>>,
     deadline: &'a Deadline,
+}
+
+impl Fetching<'_> {
+    /// Takes a request that leads to `request` into the chain, and gives
+    /// where the chain may lead as it is checked: as decided so far, or,
+    /// for the first request of a name typed, `request` itself. From then
+    /// on, a chain that a public request has passed counts as public.
+    fn pass(&self, request: Reach) -> Reach {
+        let reach = self.reach.get().unwrap_or(request);
+        self.reach
+            .set(Some(if request == Reach::Public { request } else { reach }));
+        reach
+    }
 }
 
 /// How one request reaches its address.
@@ -1008,6 +1065,11 @@ struct Route {
     /// For a direct connection, the address whose resolved addresses were
     /// checked, which the session connects to; `None` through a proxy.
     destination: Option<gio::NetworkAddress>,
+    /// Where the address a direct connection is made to must lead, checked
+    /// again as it connects: public for a public chain, local for a name
+    /// typed that this request put on the user's own network; `None`
+    /// unchecked, for a chain on the user's own network or a proxy.
+    connect_to: Option<Reach>,
 }
 
 /// Whether `target` is connected to directly, without a proxy, whose

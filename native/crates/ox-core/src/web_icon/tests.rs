@@ -656,6 +656,210 @@ fn a_local_address_typed_reaches_its_own_icons() {
     assert_eq!(download(&client(), &dashboard.url("/")), Ok("nas".to_owned()));
 }
 
+/// This client, resolving every name under `example.test` to 127.0.0.1,
+/// as the user's own name server may answer for a server of theirs with
+/// a name on the internet (split DNS), and any other address as usual.
+fn resolving_example_test(client: WebIconClient) -> WebIconClient {
+    client.resolving_with(|target| {
+        if target.host().ends_with(".example.test") {
+            Some(gio::NetworkAddress::new("127.0.0.1", target.port()))
+        } else {
+            resolve_name(target)
+        }
+    })
+}
+
+/// `url` of a test server, with the name `host` in place of 127.0.0.1.
+fn named(url: &str, host: &str) -> String {
+    url.replacen("127.0.0.1", host, 1)
+}
+
+/// A name typed whose own addresses are all on the user's network, such
+/// as a server of theirs that their name server gives a home address, is
+/// fetched with its own icons, as an address on it typed is.
+#[test]
+fn a_name_typed_that_resolves_to_the_users_network_is_fetched() {
+    let server = Server::start(|path| match path {
+        "/" => page("<link rel=icon href=\"/logo.png\">"),
+        "/logo.png" => Answer::Body("image/png", png("forge")),
+        _ => Answer::Status(404),
+    });
+    let client = resolving_example_test(client());
+    assert_eq!(
+        download(&client, &named(&server.url("/"), "git.example.test")),
+        Ok("forge".to_owned())
+    );
+    assert_eq!(server.paths(), ["/", "/logo.png"]);
+}
+
+/// A name typed that resolves to the internet stays there: a redirect to
+/// a name that resolves to the user's network is refused, and nothing
+/// reaches it. Only the name typed, before any redirect, decides.
+#[test]
+fn a_public_name_typed_cannot_redirect_to_a_local_name() {
+    let local = Server::start(|_| Answer::Body("image/png", png("router")));
+    let target = named(&local.url("/logo.png"), "router.example.test");
+    let site = Server::start(move |_| Answer::Redirect(302, target.clone()));
+    let client = resolving_example_test(public_server(&site));
+    assert_eq!(
+        download(&client, &named(&site.url("/icon.png"), "shop.example.test")),
+        Err(WebIconError::LocalAddress)
+    );
+    assert_eq!(site.paths(), ["/icon.png"]);
+    assert_eq!(
+        local.paths(),
+        Vec::<String>::new(),
+        "the local server is never asked"
+    );
+}
+
+/// A page whose name typed resolves to the internet cannot name an icon
+/// on the user's own network: the local server is never asked, and the
+/// site's own `/favicon.ico` is tried instead.
+#[test]
+fn a_public_name_typed_cannot_name_a_local_icon() {
+    let local = Server::start(|_| Answer::Body("image/png", png("router")));
+    let icon = named(&local.url("/admin/logo.png"), "router.example.test");
+    let site = Server::start(move |path| match path {
+        "/" => page(&format!("<link rel=\"icon\" href=\"{icon}\">")),
+        "/favicon.ico" => Answer::Body("image/x-icon", png("site")),
+        _ => Answer::Status(404),
+    });
+    let client = resolving_example_test(public_server(&site));
+    assert_eq!(
+        download(&client, &named(&site.url("/"), "shop.example.test")),
+        Ok("site".to_owned())
+    );
+    assert_eq!(
+        local.paths(),
+        Vec::<String>::new(),
+        "the local server is never asked"
+    );
+    assert_eq!(site.paths(), ["/", "/favicon.ico"]);
+}
+
+/// A name typed that resolves to the user's own network may redirect to
+/// the internet, as an address on it typed may.
+#[test]
+fn a_local_name_typed_may_redirect_to_the_internet() {
+    let public = Server::start(|_| Answer::Body("image/png", png("cdn")));
+    let target = named(&public.url("/logo.png"), "cdn.example.test");
+    let local = Server::start(move |_| Answer::Redirect(302, target.clone()));
+    let client = resolving_example_test(public_server(&public));
+    assert_eq!(
+        download(&client, &named(&local.url("/icon.png"), "git.example.test")),
+        Ok("cdn".to_owned())
+    );
+    assert_eq!(local.paths(), ["/icon.png"]);
+    assert_eq!(public.paths(), ["/logo.png"]);
+}
+
+/// A name typed with both public and local addresses counts as on the
+/// internet, so its own local address is refused when it is resolved, and
+/// nothing is asked.
+#[test]
+fn a_name_typed_with_public_and_local_addresses_is_refused() {
+    let server = Server::start(|_| Answer::Body("image/png", png("mixed")));
+    let classified_v6 = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counting = Arc::clone(&classified_v6);
+    // A loopback address gives ::1 and 127.0.0.1 without asking the
+    // machine's resolver; ::1 stands for a public address here.
+    let client = client()
+        .resolving_with(|target| Some(gio::NetworkAddress::new_loopback(target.port())))
+        .classifying_with(move |address| {
+            if address.is_ipv6() {
+                counting.fetch_add(1, Ordering::SeqCst);
+                Reach::Public
+            } else {
+                reach_of(address.ip())
+            }
+        });
+    assert_eq!(
+        download(&client, &named(&server.url("/icon.png"), "mixed.example.test")),
+        Err(WebIconError::LocalAddress)
+    );
+    assert_eq!(
+        classified_v6.load(Ordering::SeqCst),
+        1,
+        "a public address was among them, refused when resolved, before connecting"
+    );
+    assert_eq!(server.paths(), Vec::<String>::new(), "nothing was asked");
+}
+
+/// A name typed that its addresses put on the user's own network is
+/// checked again as it connects: an address that leads elsewhere by then
+/// (DNS rebinding) is refused before anything reaches it.
+#[test]
+fn a_name_typed_on_the_network_is_checked_again_as_it_connects() {
+    let server = Server::start(|_| Answer::Body("image/png", png("rebound")));
+    let port = server.port();
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counting = Arc::clone(&asked);
+    let client = resolving_example_test(client().classifying_with(move |address| {
+        if address.port() != port {
+            return reach_of(address.ip());
+        }
+        // Local when its name is resolved, public when connecting.
+        if counting.fetch_add(1, Ordering::SeqCst) == 0 {
+            Reach::Local
+        } else {
+            Reach::Public
+        }
+    }));
+    assert_eq!(
+        download(&client, &named(&server.url("/icon.png"), "git.example.test")),
+        Err(WebIconError::LocalAddress)
+    );
+    assert!(
+        asked.load(Ordering::SeqCst) >= 2,
+        "checked when resolved and when connecting"
+    );
+    assert_eq!(server.paths(), Vec::<String>::new(), "nothing reached the server");
+}
+
+/// Once a chain has passed the internet, the rest of it counts as public:
+/// a name typed on the user's own network that redirects to a public
+/// site cannot be led back into the network from there.
+#[test]
+fn a_chain_that_passed_the_internet_cannot_return_to_the_network() {
+    let router = Server::start(|_| Answer::Body("image/png", png("router")));
+    let back = named(&router.url("/logo.png"), "router.example.test");
+    let public = Server::start(move |_| Answer::Redirect(302, back.clone()));
+    let onward = named(&public.url("/logo.png"), "cdn.example.test");
+    let local = Server::start(move |_| Answer::Redirect(302, onward.clone()));
+    let client = resolving_example_test(public_server(&public));
+    assert_eq!(
+        download(&client, &named(&local.url("/icon.png"), "git.example.test")),
+        Err(WebIconError::LocalAddress)
+    );
+    assert_eq!(public.paths(), ["/logo.png"]);
+    assert_eq!(
+        router.paths(),
+        Vec::<String>::new(),
+        "the network is not entered again"
+    );
+}
+
+/// Each icon's chain starts from the page: a public icon a page on the
+/// user's own network names does not bar the page's own `/favicon.ico`.
+#[test]
+fn a_public_icon_does_not_bar_a_local_pages_own_favicon() {
+    let public = Server::start(|_| Answer::Status(404));
+    let icon = named(&public.url("/missing.png"), "cdn.example.test");
+    let local = Server::start(move |path| match path {
+        "/" => page(&format!("<link rel=icon href=\"{icon}\">")),
+        "/favicon.ico" => Answer::Body("image/x-icon", png("nas")),
+        _ => Answer::Status(404),
+    });
+    let client = resolving_example_test(public_server(&public));
+    assert_eq!(
+        download(&client, &named(&local.url("/"), "nas.example.test")),
+        Ok("nas".to_owned())
+    );
+    assert_eq!(public.paths(), ["/missing.png"]);
+    assert_eq!(local.paths(), ["/", "/favicon.ico"]);
+}
+
 /// Only an icon of the store, never written into a folder and named by
 /// no file of the metadata store, may be removed; what cannot be read
 /// counts as naming it.
@@ -736,10 +940,11 @@ fn a_kept_list_past_its_limit_keeps_every_icon() {
 }
 
 /// Whether the address typed is on the user's own network is told from
-/// its form alone: an IP address by where it leads, a name by whether it
-/// only exists there, never by what a name server answers.
+/// its form first: an IP address by where it leads, a name that only
+/// exists there as local, and any other name not yet, before anything is
+/// resolved.
 #[test]
-fn the_address_typed_is_told_local_by_its_form_alone() {
+fn the_address_typed_is_told_by_its_form_before_any_name_is_resolved() {
     for local in [
         "nas",
         "NAS.",
@@ -764,19 +969,19 @@ fn the_address_typed_is_told_local_by_its_form_alone() {
     }
     let client = WebIconClient::new();
     let reach = |typed: &str| client.typed_reach(&WebAddress::from_typed(typed).unwrap());
-    assert_eq!(reach("https://192.168.1.10/"), Reach::Local);
-    assert_eq!(reach("https://[fd00::1]/"), Reach::Local);
-    assert_eq!(reach("nas.lan"), Reach::Local);
-    assert_eq!(reach("https://93.184.215.14/"), Reach::Public);
-    assert_eq!(reach("https://www.example.com/"), Reach::Public);
+    assert_eq!(reach("https://192.168.1.10/"), Some(Reach::Local));
+    assert_eq!(reach("https://[fd00::1]/"), Some(Reach::Local));
+    assert_eq!(reach("nas.lan"), Some(Reach::Local));
+    assert_eq!(reach("https://93.184.215.14/"), Some(Reach::Public));
+    assert_eq!(reach("https://www.example.com/"), None);
     // A host written as a number is an address, however short: what it
     // stands for decides, never its lack of dots.
-    assert_eq!(reach("https://134744072/"), Reach::Public);
-    assert_eq!(reach("https://0x08080808/"), Reach::Public);
-    assert_eq!(reach("https://8.8.2056/"), Reach::Public);
-    assert_eq!(reach("https://2130706433/"), Reach::Local);
-    assert_eq!(reach("https://0x7f.1/"), Reach::Local);
-    assert_eq!(reach("https://012.0.0.1/"), Reach::Local);
+    assert_eq!(reach("https://134744072/"), Some(Reach::Public));
+    assert_eq!(reach("https://0x08080808/"), Some(Reach::Public));
+    assert_eq!(reach("https://8.8.2056/"), Some(Reach::Public));
+    assert_eq!(reach("https://2130706433/"), Some(Reach::Local));
+    assert_eq!(reach("https://0x7f.1/"), Some(Reach::Local));
+    assert_eq!(reach("https://012.0.0.1/"), Some(Reach::Local));
     for (written, address) in [
         ("134744072", Ipv4Addr::new(8, 8, 8, 8)),
         ("0x08080808", Ipv4Addr::new(8, 8, 8, 8)),
@@ -803,9 +1008,8 @@ fn the_address_typed_is_told_local_by_its_form_alone() {
     ] {
         assert_eq!(numeric_ipv4(name), None, "{name}");
     }
-    // A name is never looked up to tell: whatever its addresses, here all
-    // local, as a name server a site's owner runs may answer, it is
-    // public, and nothing is asked where it leads.
+    // Any other name is left to its first request, whatever its addresses,
+    // here all local: nothing is looked up or asked where it leads yet.
     let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counting = Arc::clone(&asked);
     let all_local = WebIconClient::new().classifying_with(move |_| {
@@ -813,7 +1017,7 @@ fn the_address_typed_is_told_local_by_its_form_alone() {
         Reach::Local
     });
     let address = WebAddress::from_typed("https://first-local.example.invalid/").unwrap();
-    assert_eq!(all_local.typed_reach(&address), Reach::Public);
+    assert_eq!(all_local.typed_reach(&address), None);
     assert_eq!(asked.load(Ordering::SeqCst), 0, "nothing looked up or classified");
 }
 
@@ -941,6 +1145,28 @@ fn behind_a_proxy_no_name_is_resolved_here() {
         );
     }
     assert_eq!(proxy.paths(), [wanted]);
+}
+
+/// A name typed and fetched through a proxy counts as on the internet: a
+/// redirect to a name the proxy leaves to a direct connection, which
+/// resolves to the user's own network, is refused, and nothing reaches it.
+#[test]
+fn a_name_fetched_through_a_proxy_cannot_redirect_to_the_network() {
+    let local = Server::start(|_| Answer::Body("image/png", png("router")));
+    let target = named(&local.url("/logo.png"), "router.example.test");
+    let proxy = Server::start(move |_| Answer::Redirect(302, target.clone()));
+    let through = proxy.url("");
+    let client = resolving_example_test(client().proxying_with(move || {
+        gio::SimpleProxyResolver::new(Some(&through), &["router.example.test"] as &[&str])
+    }));
+    let wanted = "http://shop.example.test/icon.png";
+    assert_eq!(download(&client, wanted), Err(WebIconError::LocalAddress));
+    assert_eq!(proxy.paths(), [wanted]);
+    assert_eq!(
+        local.paths(),
+        Vec::<String>::new(),
+        "the local server is never asked"
+    );
 }
 
 /// A symbolic link planted in the store is never followed: not as an
