@@ -99,13 +99,21 @@ mod imp {
         /// at the left and takes that much where the window has room, and
         /// less where it has not, but never stretches its rows further.
         /// The width never depends on a height: asked for one, the wrapped
-        /// labels would answer with their text on a single line.
+        /// labels would answer with their text on a single line. Without a
+        /// width, the height is the one at the natural width: rows that
+        /// put their controls elsewhere at another width would else ask
+        /// for more than they get, a gap under the last one.
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
             if orientation == gtk::Orientation::Horizontal {
                 let (minimum, ..) = self.column().measure(orientation, -1);
                 return (minimum, super::WIDEST_PAGE.max(minimum), -1, -1);
             }
-            self.column().measure(orientation, for_size)
+            let width = if for_size < 0 {
+                super::WIDEST_PAGE
+            } else {
+                for_size
+            };
+            self.column().measure(orientation, width)
         }
 
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {

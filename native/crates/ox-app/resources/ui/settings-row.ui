@@ -5,6 +5,7 @@
   that opens its details, and under it a live status line where the
   setting has one (such as the app that opens ZIP files), on the left;
   its compact controls on the right, or below the text in a narrow window.
+  Settings that say what they do under their title have no ⓘ.
 -->
 <interface>
   <requires lib="gtk" version="4.14"/>
@@ -19,27 +20,17 @@
         <property name="hexpand">true</property>
         <property name="valign">center</property>
         <child>
-          <!-- A grid, not a box: a box lines the title and the ⓘ up by
-               their baselines for one width and not for another, and GTK
-               refuses a height that changes so. -->
-          <object class="GtkGrid" id="title_line">
-            <property name="column-spacing">4</property>
+          <!-- Laid out by wrap_layout.rs: the title wraps, never cut
+               short, and the ⓘ stays after it. -->
+          <object class="GtkBox" id="title_line">
             <child>
-              <!-- One line that ends in "…" when the row is too narrow: a
-                   label that wraps beside the ⓘ is asked, by some GTK
-                   versions, how tall it is at its narrowest, one word a
-                   line, and the row takes that much room. -->
               <object class="GtkLabel" id="title_label">
                 <property name="xalign">0</property>
                 <property name="valign">center</property>
-                <property name="ellipsize">end</property>
+                <property name="wrap">true</property>
                 <style>
                   <class name="setting-title"/>
                 </style>
-                <layout>
-                  <property name="column">0</property>
-                  <property name="row">0</property>
-                </layout>
               </object>
             </child>
           </object>

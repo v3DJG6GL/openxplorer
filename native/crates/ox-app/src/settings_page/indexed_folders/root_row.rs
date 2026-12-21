@@ -16,6 +16,7 @@ use ox_core::search::{IndexRoot, RootOrigin, RootStatus};
 
 use super::commands::IndexCommand;
 use crate::icons::{self, Art, ArtImage, Icon};
+use crate::settings_page::wrap_layout::{flow_children_of, Flow};
 use crate::settings_page::{parts, SettingsPage};
 
 /// A folder's picture in the list (`folderIcon(24)` in app.js).
@@ -90,7 +91,6 @@ pub(crate) fn status_tooltip(root: &IndexRoot) -> String {
 /// hand their command to `page`.
 pub(super) fn root_row(root: &IndexRoot, path: &str, is_network: bool, page: &SettingsPage) -> gtk::Box {
     let row = gtk::Box::builder()
-        .spacing(14)
         .css_classes(["setting-row", "folder-row", "indexed-folder"])
         .build();
     let art = if is_network { Art::SHARE } else { Art::Folder };
@@ -100,9 +100,20 @@ pub(super) fn root_row(root: &IndexRoot, path: &str, is_network: bool, page: &Se
     meta.set_tooltip_text(Some(&status_tooltip(root)));
     row.append(&meta);
     row.append(&status_chip(root));
+    let buttons = gtk::Box::builder().spacing(8).build();
     for button in root_buttons(root, page) {
-        row.append(&button);
+        buttons.append(&button);
     }
+    row.append(&buttons);
+    // In a narrow page its state and buttons go under the name.
+    flow_children_of(
+        &row,
+        Flow {
+            gap: 14,
+            basis: Some(160),
+            ..Flow::default()
+        },
+    );
     row
 }
 
@@ -132,7 +143,7 @@ fn folder_texts(root: &IndexRoot, path: &str) -> gtk::Box {
         .valign(gtk::Align::Center)
         .build();
     texts.append(&title);
-    texts.append(&parts::wrapped_label(path, "setting-description"));
+    texts.append(&parts::path_label(path));
     texts
 }
 

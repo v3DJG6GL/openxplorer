@@ -395,7 +395,7 @@ fn address_group(page: &SettingsPage) -> SettingsGroup {
 fn dragging_group() -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Dragging tabs and files"));
     for text in [MOVE_TABS, DRAG_TO_APPS, DROP_ON_FOLDERS] {
-        let row = SettingRow::new_help(text);
+        let row = SettingRow::described(text);
         if text == MOVE_TABS {
             row.add_details(ox_core::i18n::gettext_static(DRAGGING_NOTE));
         }

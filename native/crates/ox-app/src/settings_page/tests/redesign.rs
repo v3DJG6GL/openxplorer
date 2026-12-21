@@ -416,7 +416,7 @@ fn each_setting_is_one_line_with_its_details_in_the_info_bubble() {
     for row in every_row(&settings) {
         let text = row.text();
         // A help row, with nothing to change, shows its text under its
-        // title instead (SettingRow::new_help).
+        // title instead (SettingRow::described).
         if row.shown_description() == ox_core::i18n::gettext(text.description) {
             continue;
         }
@@ -602,9 +602,8 @@ fn the_search_shows_results_from_every_page() {
     }
 }
 
-/// A row is one line high however long its title, with room to spare:
-/// a title too long for the row ends in "…" rather than taking a line a
-/// word.
+/// A row is one line high however long its title, with room to spare,
+/// and no title ends in "…": one too long for the row takes another line.
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -624,7 +623,12 @@ fn a_row_is_one_line_high_whatever_its_title() {
             .iter()
             .find(|label| label.has_css_class("setting-title"))
             .expect("a row has a title");
-        assert!(!title.wraps(), "{} stays on one line", row.text().title);
+        assert_eq!(
+            title.ellipsize(),
+            gtk::pango::EllipsizeMode::None,
+            "{} is shown whole",
+            row.text().title
+        );
     }
 }
 

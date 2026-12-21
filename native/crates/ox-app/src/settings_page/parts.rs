@@ -103,6 +103,14 @@ pub(crate) fn wrapped_label(text: &str, css_class: &str) -> gtk::Label {
         .build()
 }
 
+/// A folder's path on as many lines as it needs. A long name breaks
+/// inside, rather than widening the page.
+pub(crate) fn path_label(path: &str) -> gtk::Label {
+    let label = wrapped_label(path, "setting-description");
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    label
+}
+
 /// A standalone button labelled `label`, in `style`.
 pub(crate) fn button(label: &str, style: ButtonStyle) -> gtk::Button {
     gtk::Button::builder()

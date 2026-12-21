@@ -7,7 +7,8 @@
 //! the settings mockup, each row is one short line; what it used to say
 //! under its name is in the ⓘ's bubble ([`InfoBubble`]). A row whose line
 //! states something read later, such as the app that opens ZIP files,
-//! still shows that status under its name. The static layout is the
+//! still shows that status under its name, and a row may say what it does
+//! there instead ([`SettingRow::described`]). The static layout is the
 //! template `resources/ui/settings-row.ui`.
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -19,6 +20,7 @@ use ox_core::i18n::gettext;
 
 use super::info_bubble::InfoBubble;
 use super::search::{jump_to, shown_text, RowText, SearchQuery};
+use super::wrap_layout::{flow_children_of, Flow};
 use crate::window::children;
 
 /// What a screen reader calls a control put on a row.
@@ -51,7 +53,7 @@ pub(crate) enum RowLayout {
 }
 
 mod imp {
-    use super::{Cell, InfoBubble, OnceCell, RefCell, RowLayout, RowText};
+    use super::{flow_children_of, Cell, Flow, InfoBubble, OnceCell, RefCell, RowLayout, RowText};
     use gtk::glib;
     use gtk::subclass::prelude::*;
 
@@ -61,7 +63,7 @@ mod imp {
     pub(crate) struct SettingRow {
         /// The name and the ⓘ after it.
         #[template_child]
-        pub(super) title_line: TemplateChild<gtk::Grid>,
+        pub(super) title_line: TemplateChild<gtk::Box>,
         /// The row's name.
         #[template_child]
         pub(super) title_label: TemplateChild<gtk::Label>,
@@ -102,6 +104,14 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             crate::i18n::translate_template(&*self.obj(), "settings-row.ui");
+            flow_children_of(
+                &*self.title_line,
+                Flow {
+                    gap: 4,
+                    one_line: true,
+                    ..Flow::default()
+                },
+            );
             // Controls wider than the row together, at a large text size
             // in a narrow window, go onto further lines.
             super::super::wrap_layout::wrap_children_of(&*self.control_slot);
@@ -133,16 +143,26 @@ impl SettingRow {
         row
     }
 
-    /// A row of help with nothing to change, such as how dragging works:
-    /// `text`'s description shows under its title, where it reads as help
-    /// rather than a setting whose control is missing, and it has no ⓘ.
-    pub(crate) fn new_help(text: RowText) -> Self {
+    /// A row whose description shows under its title, and which has no ⓘ:
+    /// help with nothing to change, such as how dragging works, and the
+    /// rows whose mockup says what they do in view.
+    pub(crate) fn described(text: RowText) -> Self {
         let row: Self = glib::Object::new();
         let imp = row.imp();
         imp.title_label.set_text(&gettext(text.title));
         imp.text.set(text).expect("a new row has no text yet");
-        row.set_description(&gettext(text.description));
+        if text.description.is_empty() {
+            row.set_description("");
+        } else {
+            row.set_description(&gettext(text.description));
+        }
         row
+    }
+
+    /// The title's label.
+    #[cfg(test)]
+    pub(crate) fn title_label(&self) -> gtk::Label {
+        self.imp().title_label.get()
     }
 
     /// Adds `details` to the ⓘ's bubble, opening one if the row has none
@@ -159,7 +179,7 @@ impl SettingRow {
         }
         let title = imp.title_label.text();
         let info = InfoBubble::new(&title, details);
-        imp.title_line.attach(info.widget(), 1, 0, 1, 1);
+        imp.title_line.append(info.widget());
         let _ = imp.info.set(info);
     }
 
@@ -270,11 +290,17 @@ impl SettingRow {
     }
 
     /// Puts the controls below the text in a narrow window, and back where
-    /// they belong in a roomy one. A switch is small enough to stay beside.
+    /// they belong in a roomy one. A switch and the chevron that opens a
+    /// page are small enough to stay beside.
     pub(crate) fn fit_to_width(&self, width: PageWidth) {
-        let only_switches = self.controls().iter().all(ObjectExt::is::<gtk::Switch>);
+        let controls = self.controls();
+        // A word before a switch, such as "Custom", stays with it.
+        let only_small = controls.iter().any(stays_beside)
+            && controls
+                .iter()
+                .all(|control| stays_beside(control) || control.is::<gtk::Label>());
         let layout = match width {
-            PageWidth::Narrow if !only_switches => RowLayout::ControlsBelow,
+            PageWidth::Narrow if !only_small => RowLayout::ControlsBelow,
             PageWidth::Roomy | PageWidth::Narrow => self.imp().roomy_layout.get(),
         };
         self.apply_layout(layout);
@@ -295,4 +321,10 @@ impl SettingRow {
             }
         }
     }
+}
+
+/// Whether `control` is small enough to stay at the right of its title in
+/// any width: a switch, or the chevron that opens a page.
+fn stays_beside(control: &gtk::Widget) -> bool {
+    control.is::<gtk::Switch>() || control.has_css_class("page-chevron")
 }

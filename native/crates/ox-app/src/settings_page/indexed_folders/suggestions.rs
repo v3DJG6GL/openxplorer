@@ -103,7 +103,7 @@ impl IndexSuggestions {
         self.set_orientation(gtk::Orientation::Vertical);
         self.add_css_class("index-suggestions");
         let imp = self.imp();
-        imp.grid.set_column_spacing(16);
+        imp.grid.set_column_spacing(12);
         imp.grid.set_row_spacing(8);
         imp.grid.add_css_class("suggestion-grid");
         self.append(&imp.grid);
@@ -174,6 +174,7 @@ impl IndexSuggestions {
             let heading = gtk::Label::builder()
                 .label(ox_core::i18n::gettext_static(title))
                 .xalign(0.0)
+                .wrap(true)
                 .css_classes(["suggestion-heading"])
                 .build();
             grid.attach(&heading, column, 0, 1, 1);
@@ -306,7 +307,7 @@ fn folder_cell(candidate: &IndexCandidate) -> gtk::Box {
     cell.append(&ArtImage::new(art, FOLDER_ART));
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 0);
     texts.append(&parts::wrapped_label(&candidate.label, "setting-title"));
-    texts.append(&parts::wrapped_label(&candidate.path, "setting-description"));
+    texts.append(&parts::path_label(&candidate.path));
     cell.append(&texts);
     cell
 }
@@ -316,6 +317,7 @@ fn muted_label(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
         .xalign(0.0)
+        .wrap(true)
         .valign(gtk::Align::Center)
         .css_classes(["setting-description"])
         .build()

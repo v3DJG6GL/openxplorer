@@ -32,6 +32,7 @@ mod moved_from_more;
 mod passwordless;
 mod redesign;
 mod segments;
+mod widths;
 mod window_decorations;
 mod windows_mode;
 
