@@ -6,16 +6,36 @@
 //! controls and keys; and Pure Windows mode, which turns the pane's way in
 //! off. Every file is a fictional one the test writes.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use gtk::gdk;
 use gtk::prelude::*;
 
 use super::geometry::laid_out_with_details_pane;
-use super::preview_zoom::{preview_window, write_picture};
+use super::preview_zoom::{preview_window, same, write_picture};
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::details_pane::{DetailsPane, EXPAND_LABEL};
 use crate::window::preview_controls::PreviewControls;
-use crate::window::quick_preview::Shows;
+use crate::window::quick_preview::{Shows, READ_LATER};
+
+/// The card's items are read a second later while this lives, so what
+/// shows meanwhile can be seen.
+struct LaterReads;
+
+impl LaterReads {
+    fn new() -> Self {
+        READ_LATER.set(std::time::Duration::from_secs(1));
+        Self
+    }
+}
+
+impl Drop for LaterReads {
+    fn drop(&mut self) {
+        READ_LATER.set(std::time::Duration::ZERO);
+    }
+}
 
 /// Presses `key` with `modifiers` on the quick preview, as its own key
 /// handling takes it; whether it took it.
@@ -134,9 +154,9 @@ fn the_expand_button_enlarges_the_preview_and_has_the_keyboard_again_after() {
     assert_eq!(test.selected_names(), ["Harbor.png"]);
 }
 
-/// A click on the pane's picture enlarges it, at once with the pane's own
-/// picture and then sharper; a press that drags past the drag threshold
-/// before it is let go enlarges nothing, as a click in text does.
+/// A click on the pane's picture enlarges it; a press that drags past the
+/// drag threshold before it is let go enlarges nothing, as a click in text
+/// does.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -149,7 +169,6 @@ fn a_click_on_the_panes_picture_enlarges_it_and_a_drag_or_text_does_not() {
     test.select_named("Harbor.png");
     let pane = test.window.details_pane();
     let picture = pane_picture(pane);
-    let seen = picture.paintable().and_downcast::<gdk::Texture>();
 
     let middle = on_screen(&mut pointer, &picture, (0.5, 0.5));
     pointer.move_to(middle.0, middle.1);
@@ -162,15 +181,6 @@ fn a_click_on_the_panes_picture_enlarges_it_and_a_drag_or_text_does_not() {
     click_at(&mut pointer, middle);
     wait_until("the enlarged preview", || test.window.shows_quick_preview());
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
-    if let Some(seen) = seen {
-        assert!(
-            test.window
-                .quick_preview_texture()
-                .is_some_and(|shown| shown == seen)
-                || test.window.quick_preview_subtitle().contains("1200 × 800"),
-            "the pane's picture shows at once, until the larger one"
-        );
-    }
     wait_until("the larger picture", || {
         test.window.quick_preview_subtitle().contains("1200 × 800")
     });
@@ -191,6 +201,199 @@ fn a_click_on_the_panes_picture_enlarges_it_and_a_drag_or_text_does_not() {
         pane.expand_button().is_some(),
         "text enlarges by the button alone"
     );
+}
+
+/// Enlarged from the Details pane's preview or the Preview pane's page, a
+/// picture shows the pane's own decode in the card at once, then the
+/// larger one. Opened by the button, not a real click, which runs the main
+/// loop long enough for the larger one to come first.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_panes_decode_shows_at_once_in_the_card_from_either_pane() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    write_picture(&fixture, "Pier.png", (1000, 1600));
+    let test = laid_out_with_details_pane(&fixture.uri());
+    let pane = test.window.details_pane();
+    for preview_pane in [false, true] {
+        if preview_pane {
+            test.activate("preview-pane", None);
+            wait_for_frames(&test.window, 2);
+        }
+        for (name, size, wide) in [
+            ("Harbor.png", "1200 × 800", true),
+            ("Pier.png", "1000 × 1600", false),
+        ] {
+            let context = format!("{name}, Preview pane: {preview_pane}");
+            test.select_named(name);
+            let decode = || {
+                pane.zoom()
+                    .shown_texture()
+                    .filter(|picture| (picture.width() > picture.height()) == wide)
+            };
+            wait_until("the pane's picture", || decode().is_some());
+            let seen = decode().expect("the pane's decode");
+
+            expand(&test);
+
+            assert_eq!(
+                test.window.quick_preview_shows(),
+                Some(Shows::Picture),
+                "{context}"
+            );
+            assert_eq!(
+                test.window.quick_preview_texture().as_ref(),
+                Some(&seen),
+                "{context}"
+            );
+            wait_until("the larger picture", || {
+                test.window.quick_preview_subtitle().contains(size)
+            });
+            let larger = test.window.quick_preview_texture().expect("the larger one");
+            assert!(larger.width() > seen.width(), "{context}");
+            assert!(press(&test, gdk::Key::Escape));
+        }
+    }
+}
+
+/// The words of the card's zoom level and of the button beside it.
+fn level_and_fit(test: &TestWindow) -> (String, String) {
+    let (level, fit) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::level_and_fit)
+        .expect("the controls");
+    let words = |label: Option<glib::GString>| label.unwrap_or_default().to_string();
+    (words(level.label()), words(fit.label()))
+}
+
+/// While only the pane's decode shows, enlarged from either pane, it is
+/// drawn as large as the larger one will be and the level says the same;
+/// Ctrl+0 then leaves the larger one fitted too, and at no moment is the
+/// picture said to be at 100%.
+///
+/// parity: PROP-012, VIEW-078
+#[gtk::test]
+fn the_panes_decode_is_laid_out_as_the_larger_one() {
+    let _later = LaterReads::new();
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (4800, 3200));
+    let test = laid_out_with_details_pane(&fixture.uri());
+    let pane = test.window.details_pane();
+    for preview_pane in [false, true] {
+        if preview_pane {
+            test.activate("preview-pane", None);
+            wait_for_frames(&test.window, 2);
+        }
+        for press_fit in [false, true] {
+            let context = format!("Preview pane: {preview_pane}, Ctrl+0: {press_fit}");
+            test.select_named("Notes 2.txt");
+            wait_until("the picture gone", || pane.zoom().shown_texture().is_none());
+            test.select_named("Harbor.png");
+            wait_until("the pane's picture", || pane.zoom().shown_texture().is_some());
+            let seen = pane.zoom().shown_texture().expect("the pane's decode");
+
+            expand(&test);
+
+            let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
+            let fitted = ("Fit".to_owned(), "1:1".to_owned());
+            assert_eq!(level_and_fit(&test), fitted, "before a frame: {context}");
+            let (level, actual_size) = test
+                .window
+                .with_quick_preview_controls(PreviewControls::level_and_fit)
+                .expect("the controls");
+            let said = Rc::new(RefCell::new(Vec::new()));
+            let heard = Rc::clone(&said);
+            let watch = level.connect_label_notify(move |level| heard.borrow_mut().push(level.label()));
+            wait_until("the picture laid out", || zoom.fitted_share(4800.0).is_some());
+            wait_for_frames(&test.window, 3);
+            if press_fit {
+                assert!(press_with(&test, gdk::Key::_0, gdk::ModifierType::CONTROL_MASK));
+            }
+            assert_eq!(
+                test.window.quick_preview_texture().as_ref(),
+                Some(&seen),
+                "{context}"
+            );
+            let meanwhile = zoom.fitted_share(4800.0).expect("laid out");
+            assert_eq!(level_and_fit(&test), fitted, "{context}");
+            assert!(actual_size.is_sensitive(), "its own size is known: {context}");
+
+            wait_until("the larger picture", || {
+                test.window.quick_preview_subtitle().contains("4800 × 3200")
+            });
+            wait_for_frames(&test.window, 3);
+            let larger = test.window.quick_preview_texture().expect("the larger one");
+            assert!(larger.width() > seen.width(), "{context}");
+            let share = zoom.fitted_share(4800.0).expect("laid out");
+            assert!(
+                (meanwhile - share).abs() < 0.005,
+                "{meanwhile} then {share}: {context}"
+            );
+            assert!(same(zoom.level(), 1.0), "{}: {context}", zoom.level());
+            assert_eq!(level_and_fit(&test), fitted, "{context}");
+            assert!(said.borrow().is_empty(), "always Fit, not {said:?}: {context}");
+            level.disconnect(watch);
+            assert!(press(&test, gdk::Key::Escape));
+        }
+    }
+}
+
+/// Zoomed while only the pane's decode shows, the larger one keeps the
+/// zoom and is drawn as sharp as it asks for.
+///
+/// parity: PROP-012, VIEW-078
+#[gtk::test]
+fn a_zoom_on_the_panes_decode_stays_and_is_sharpened() {
+    let _later = LaterReads::new();
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (4800, 3200));
+    let test = preview_window(&fixture);
+    test.select_named("Harbor.png");
+    pane_picture(test.window.details_pane());
+
+    expand(&test);
+
+    let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
+    wait_until("the picture laid out", || zoom.fitted_share(4800.0).is_some());
+    assert!(zoom.set_level(2.0));
+    wait_until("the larger picture", || {
+        test.window.quick_preview_subtitle().contains("4800 × 3200")
+    });
+    assert!(same(zoom.level(), 2.0), "{}", zoom.level());
+    wait_until("a picture as sharp as the zoom", || {
+        test.window
+            .quick_preview_sharpening()
+            .is_some_and(|(fitted, (width, _), _)| width >= fitted * 2 - 2)
+    });
+}
+
+/// Ctrl+0 on a pane's decode of an image whose size it does not know
+/// enlarges it; the larger one that follows is fitted, not zoomed.
+///
+/// parity: PROP-012, VIEW-078
+#[gtk::test]
+fn fit_on_a_decode_of_unknown_size_leaves_the_larger_one_fitted() {
+    let _later = LaterReads::new();
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Harbor.png", (4800, 3200));
+    let test = preview_window(&fixture);
+    test.select_named("Harbor.png");
+    pane_picture(test.window.details_pane());
+    test.window.details_pane().forget_own_width();
+
+    expand(&test);
+
+    let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
+    wait_until("the picture laid out", || zoom.fill_level().is_some());
+    assert!(press_with(&test, gdk::Key::_0, gdk::ModifierType::CONTROL_MASK));
+    assert!(zoom.level() > 1.01, "the small decode enlarged: {}", zoom.level());
+    wait_until("the larger picture", || {
+        test.window.quick_preview_subtitle().contains("4800 × 3200")
+    });
+    wait_for_frames(&test.window, 3);
+    assert!(same(zoom.level(), 1.0), "{}", zoom.level());
+    assert_eq!(level_and_fit(&test), ("Fit".to_owned(), "1:1".to_owned()));
 }
 
 /// The window's Details pane with a recording that plays by itself.

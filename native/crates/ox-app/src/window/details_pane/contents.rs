@@ -993,7 +993,8 @@ impl DetailsPane {
                     .or_else(|| child.first_child().and_downcast::<gtk::Picture>())
             })
             .and_then(|picture| picture.paintable())
-            .and_downcast::<gdk::Texture>()
+            .and_downcast::<ZoomPaintable>()
+            .and_then(|paintable| paintable.texture())
     }
 
     /// The page of a document shown, from 1, and how many pages are drawn,

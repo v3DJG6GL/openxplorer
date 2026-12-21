@@ -52,7 +52,7 @@ fn wheel(
 }
 
 /// Whether `a` and `b` are the same level.
-fn same(a: f64, b: f64) -> bool {
+pub(super) fn same(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.001
 }
 

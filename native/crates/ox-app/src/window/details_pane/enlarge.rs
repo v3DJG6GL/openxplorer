@@ -27,6 +27,7 @@ use gtk::{gdk, glib};
 use super::DetailsPane;
 use crate::folder_view::item::FileItem;
 use crate::icons::{self, Icon};
+use crate::window::preview_zoom::ZoomPaintable;
 
 /// The Expand button's accessible name and tooltip.
 pub(in crate::window) const EXPAND_LABEL: &str = crate::i18n::message_id("Open enlarged preview");
@@ -301,9 +302,22 @@ impl DetailsPane {
     }
 
     /// The picture of the image at `uri` the pane shows now, as decoded
-    /// for it, which the enlarged preview shows at once while it decodes
-    /// its own.
-    pub(in crate::window) fn picture_of(&self, uri: &str) -> Option<gdk::Texture> {
+    /// for it, and how many pixels wide the image is (0 unknown), which
+    /// the enlarged preview shows at once while it decodes its own.
+    pub(in crate::window) fn picture_of(&self, uri: &str) -> Option<(gdk::Texture, i32)> {
+        let texture = self.picture_drawn_of(uri)?;
+        Some((texture, self.imp().own_width.get()))
+    }
+
+    /// Forgets how wide the image shown is, as when a thumbnailer made its
+    /// picture, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn forget_own_width(&self) {
+        self.imp().own_width.set(0);
+    }
+
+    /// The picture alone, for [`Self::picture_of`].
+    fn picture_drawn_of(&self, uri: &str) -> Option<gdk::Texture> {
         if !self.is_visible() {
             return None;
         }
@@ -319,7 +333,8 @@ impl DetailsPane {
                 .filter(|picture| picture.has_css_class("detail-picture"));
             if let Some(texture) = shown
                 .and_then(|picture| picture.paintable())
-                .and_downcast::<gdk::Texture>()
+                .and_downcast::<ZoomPaintable>()
+                .and_then(|paintable| paintable.texture())
             {
                 return Some(texture);
             }

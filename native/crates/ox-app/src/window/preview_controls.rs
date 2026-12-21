@@ -207,10 +207,10 @@ impl ZoomControls {
     }
 
     /// Whether a picture shows fitted: as large as the room allows, a
-    /// small one enlarged to it.
+    /// small one enlarged to it; also until it is laid out.
     fn picture_fits(zoom: &Zoom) -> bool {
         zoom.fill_level()
-            .is_some_and(|fill| (zoom.level() - fill).abs() < SAME)
+            .is_none_or(|fill| (zoom.level() - fill).abs() < SAME)
     }
 
     /// The level's words: "Fit", "Fit width", "Fit page" or "150%".
@@ -1251,16 +1251,22 @@ impl PreviewControls {
         self.show_by_band();
     }
 
-    /// Takes the size of the picture shown as its file has it: its width
-    /// for 1:1, both for the caption "4032 × 3024".
-    pub(super) fn set_natural_size(&self, size: Option<(i32, i32)>) {
+    /// Takes the size of the picture shown: `own_width`, its width, for 1:1
+    /// (0 unknown), and `size`, as its file has it, for the caption
+    /// "4032 × 3024".
+    pub(super) fn set_natural_size(&self, own_width: i32, size: Option<(i32, i32)>) {
         self.zoom
             .natural_width
-            .set(size.map(|(width, _)| f64::from(width)));
+            .set((own_width > 0).then(|| f64::from(own_width)));
         if let Some((width, height)) = size {
             self.set_caption(&format!("{width} × {height}"));
         }
         self.zoom.refresh();
+    }
+
+    /// Whether the size of the picture shown is known.
+    pub(super) fn knows_natural_size(&self) -> bool {
+        self.zoom.natural_width.get().is_some()
     }
 
     /// Shows the zoom's level again: once a picture is laid out, its own

@@ -613,9 +613,21 @@ impl Zoom {
 
     /// The picture shown, as decoded: what "Copy picture" copies (#43).
     pub(super) fn shown_texture(&self) -> Option<gdk::Texture> {
-        let (_, paintable) = self.zoomed_picture()?;
-        let inner = paintable.imp().inner.borrow().clone();
-        inner.and_downcast::<gdk::Texture>()
+        self.zoomed_picture()?.1.texture()
+    }
+
+    /// Draws `texture`, a larger decode of the picture shown, in its place,
+    /// laid out as the image `own_width` pixels wide it is of (0 unknown).
+    /// The level stays; one of a picture whose size was not known (`fits`)
+    /// goes back to fitted, as it said nothing of this one's.
+    pub(super) fn replace_picture(&self, texture: &gdk::Texture, own_width: i32, fits: bool) {
+        if fits {
+            self.reset_quietly();
+        }
+        if let Some((_, paintable)) = self.zoomed_picture() {
+            paintable.set_sharper(texture);
+            paintable.lay_out_as(texture, own_width);
+        }
     }
 
     /// Names the file shown: another one than before starts unzoomed.
@@ -1251,10 +1263,6 @@ mod paintable {
             snapshot.restore();
         }
 
-        fn flags(&self) -> gdk::PaintableFlags {
-            gdk::PaintableFlags::STATIC_SIZE
-        }
-
         fn intrinsic_width(&self) -> i32 {
             self.size.get().0
         }
@@ -1282,15 +1290,38 @@ glib::wrapper! {
 impl ZoomPaintable {
     /// Draws `inner`.
     pub(crate) fn new(inner: &impl IsA<gdk::Paintable>) -> Self {
+        Self::with_own_width(inner, 0)
+    }
+
+    /// Draws `inner`, laid out as the image `own_width` pixels wide it was
+    /// decoded from, or at its own size with 0.
+    pub(super) fn with_own_width(inner: &impl IsA<gdk::Paintable>, own_width: i32) -> Self {
         let paintable: Self = glib::Object::new();
-        let inner = inner.as_ref();
-        paintable.imp().size.set((
-            inner.intrinsic_width(),
-            inner.intrinsic_height(),
-            inner.intrinsic_aspect_ratio(),
-        ));
-        paintable.imp().inner.replace(Some(inner.clone()));
+        paintable.imp().inner.replace(Some(inner.as_ref().clone()));
+        paintable.lay_out_as(inner, own_width);
         paintable
+    }
+
+    /// Takes its size and shape from `picture`, as wide as `own_width`
+    /// unless that is 0.
+    fn lay_out_as(&self, picture: &impl IsA<gdk::Paintable>, own_width: i32) {
+        let picture = picture.as_ref();
+        let aspect = picture.intrinsic_aspect_ratio();
+        let size = if own_width > 0 && aspect > 0.0 {
+            #[expect(clippy::cast_possible_truncation, reason = "a picture's side in pixels")]
+            let height = (f64::from(own_width) / aspect).round() as i32;
+            (own_width, height.max(1))
+        } else {
+            (picture.intrinsic_width(), picture.intrinsic_height())
+        };
+        self.imp().size.set((size.0, size.1, aspect));
+        self.invalidate_size();
+    }
+
+    /// The picture drawn, as decoded: a preview's `gtk::Picture` has this
+    /// paintable, never the texture itself.
+    pub(super) fn texture(&self) -> Option<gdk::Texture> {
+        self.imp().inner.borrow().clone().and_downcast::<gdk::Texture>()
     }
 
     /// The size of the picture drawn, sharper or not, for tests.

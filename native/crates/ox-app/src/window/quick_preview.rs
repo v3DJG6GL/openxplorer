@@ -111,6 +111,13 @@ pub(super) use layer::{reduces_motion, QuickPreviewLayer};
 /// through a folder reads only the item it stops on.
 const SETTLE: Duration = Duration::from_millis(90);
 
+#[cfg(test)]
+thread_local! {
+    /// How much longer than [`SETTLE`] tests have an item wait to be read,
+    /// to see what shows meanwhile.
+    pub(super) static READ_LATER: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+}
+
 /// The icon in the header.
 const HEADER_ICON: i32 = 32;
 
@@ -2594,7 +2601,10 @@ impl BrowserWindow {
             return;
         };
         let window = self.downgrade();
-        let timer = glib::timeout_add_local_once(SETTLE, move || {
+        let settle = SETTLE;
+        #[cfg(test)]
+        let settle = settle + READ_LATER.get();
+        let timer = glib::timeout_add_local_once(settle, move || {
             let Some(window) = window.upgrade() else {
                 return;
             };
@@ -2688,18 +2698,10 @@ impl BrowserWindow {
             Kind::Picture => {
                 let entry = item.entry();
                 let seen = pane.picture_of(&entry.uri).or_else(|| pane.picture_of(target));
-                match (seen, self.quick_preview()) {
-                    (Some(texture), Some(preview)) => {
-                        let picture = quick_picture(&texture);
-                        preview.fill_room(&picture, Shows::Picture);
-                        preview
-                            .zoom
-                            .show(preview_zoom::Target::picture(&picture), preview_zoom::PICTURES);
-                        preview.controls.show_tools(Tools::Picture, None);
-                        true
-                    }
-                    _ => false,
+                if let Some((texture, own_width)) = &seen {
+                    self.put_quick_picture(texture, *own_width);
                 }
+                seen.is_some()
             }
             _ => false,
         }
@@ -2985,19 +2987,40 @@ impl BrowserWindow {
         });
     }
 
-    /// Shows `texture`, as large as the room allows and never larger than
-    /// it is; `size`, the picture's own size, joins the subtitle.
-    fn show_quick_picture(&self, texture: &gdk::Texture, size: Option<(i32, i32)>) {
+    /// Shows `texture`, the picture read for the card, of an image
+    /// `own_width` pixels wide (0 unknown); `size`, as the file has it,
+    /// joins the subtitle. The pane's decode shown meanwhile gives way to
+    /// it in place, laid out as before.
+    fn show_quick_picture(&self, texture: &gdk::Texture, own_width: i32, size: Option<(i32, i32)>) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        let picture = quick_picture(texture);
+        let meanwhile = preview.state.borrow().shows == Some(Shows::Picture);
+        if meanwhile {
+            let fits = !preview.controls.knows_natural_size();
+            preview.zoom.replace_picture(texture, own_width, fits);
+        } else {
+            self.put_quick_picture(texture, own_width);
+        }
+        preview.controls.set_natural_size(own_width, size);
+        if let Some((width, height)) = size {
+            preview.add_detail(&format!("{width} × {height}"));
+        }
+    }
+
+    /// Puts `texture` in the room, as large as it allows and never larger
+    /// than the image, `own_width` pixels wide (0: than the texture), is.
+    fn put_quick_picture(&self, texture: &gdk::Texture, own_width: i32) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let picture = quick_picture(texture, own_width);
         preview.fill_room(&picture, Shows::Picture);
         preview
             .zoom
             .show(preview_zoom::Target::picture(&picture), preview_zoom::PICTURES);
         preview.controls.show_tools(Tools::Picture, None);
-        preview.controls.set_natural_size(size);
+        preview.controls.set_natural_size(own_width, None);
         // Its level of its own size is known once it is laid out.
         let window = self.downgrade();
         glib::timeout_add_local_once(Duration::from_millis(100), move || {
@@ -3005,9 +3028,6 @@ impl BrowserWindow {
                 preview.controls.refresh_zoom();
             }
         });
-        if let Some((width, height)) = size {
-            preview.add_detail(&format!("{width} × {height}"));
-        }
     }
 
     /// Plays the recording at `path`, which the app's file operations know
@@ -3631,10 +3651,7 @@ impl BrowserWindow {
     /// The picture the quick preview shows, for tests.
     #[cfg(test)]
     pub(super) fn quick_preview_texture(&self) -> Option<gdk::Texture> {
-        let preview = self.quick_preview()?;
-        super::widget_tree::descendants::<gtk::Picture>(&preview.room)
-            .into_iter()
-            .find_map(|picture| picture.paintable().and_downcast::<gdk::Texture>())
+        self.quick_preview()?.zoom.shown_texture()
     }
 
     /// What was last said to screen readers on a step, for tests.
@@ -3646,10 +3663,11 @@ impl BrowserWindow {
     }
 }
 
-/// A picture as large as the room allows and never larger than it is.
-fn quick_picture(texture: &gdk::Texture) -> gtk::Picture {
+/// A picture as large as the room allows and never larger than the image
+/// it is of, `own_width` pixels wide (0: than `texture`).
+fn quick_picture(texture: &gdk::Texture, own_width: i32) -> gtk::Picture {
     let picture = gtk::Picture::builder()
-        .paintable(&ZoomPaintable::new(texture))
+        .paintable(&ZoomPaintable::with_own_width(texture, own_width))
         .content_fit(gtk::ContentFit::ScaleDown)
         .can_shrink(true)
         .hexpand(true)
@@ -3867,7 +3885,7 @@ async fn read_quick_picture(
     .flatten();
     if let Some((texture, width, height)) = decoded {
         if let Some(window) = still_showing(&weak, generation) {
-            window.show_quick_picture(&texture, Some((width, height)));
+            window.show_quick_picture(&texture, width, Some((width, height)));
             if let Some(preview) = window.quick_preview() {
                 preview.state.borrow_mut().picture_source = Some(PictureSource {
                     path: source,
@@ -3875,6 +3893,8 @@ async fn read_quick_picture(
                     fitted: edge,
                     drawn: edge,
                 });
+                // Zoomed while the pane's decode showed.
+                window.sharpen_quick_picture(preview.zoom.level());
             }
         }
         return;
@@ -3891,7 +3911,7 @@ async fn read_quick_picture(
         return;
     };
     match (thumbnail, window.quick_preview()) {
-        (Some(texture), _) => window.show_quick_picture(&texture, None),
+        (Some(texture), _) => window.show_quick_picture(&texture, 0, None),
         (None, Some(preview)) => preview.show_icon(art, Some("No preview available.")),
         (None, None) => {}
     }
