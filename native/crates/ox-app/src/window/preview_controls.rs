@@ -1557,11 +1557,7 @@ impl PreviewControls {
                 self.zoom.zoom_in.clone(),
                 self.zoom.fit.clone(),
             ],
-            self.zoom
-                .level
-                .label()
-                .map(|label| label.to_string())
-                .unwrap_or_default(),
+            self.zoom.level_label.label().to_string(),
         ))
     }
 
