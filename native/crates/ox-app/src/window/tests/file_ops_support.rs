@@ -372,6 +372,25 @@ pub(super) fn press_shortcut_where_focused(
     action.activate(gtk::ShortcutActionFlags::empty(), &test.window, None)
 }
 
+/// Runs the shortcut of `widget` for `accelerator`, as GTK runs it for
+/// the widget that has the keyboard; whether one ran.
+pub(super) fn press_shortcut_of(widget: &impl IsA<gtk::Widget>, accelerator: &str) -> bool {
+    let (key, modifiers) = gtk::accelerator_parse(accelerator).expect("a valid accelerator");
+    let widget = widget.upcast_ref::<gtk::Widget>();
+    shortcuts_of(widget, gtk::PropagationPhase::Bubble)
+        .into_iter()
+        .filter(|shortcut| {
+            shortcut
+                .trigger()
+                .is_some_and(|trigger| is_triggered_by(&trigger, key, modifiers))
+        })
+        .any(|shortcut| {
+            shortcut
+                .action()
+                .is_some_and(|action| action.activate(gtk::ShortcutActionFlags::empty(), widget, None))
+        })
+}
+
 /// Every shortcut of the window's own shortcut controllers.
 pub(in crate::window) fn window_shortcuts(test: &TestWindow) -> Vec<gtk::Shortcut> {
     let window = test.window.upcast_ref::<gtk::Widget>();

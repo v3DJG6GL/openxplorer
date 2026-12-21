@@ -72,9 +72,7 @@ pub(in crate::window) fn pin_menu(
     templates: Vec<MenuEntry>,
 ) -> Vec<MenuEntry> {
     let own = facts.own_commands;
-    let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
-        MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
-    };
+    let target = |label, glyph, action| location_item(uri, label, glyph, action);
     let mut entries = pin_menu_start(uri, at, own);
     entries.extend([
         target(
@@ -144,19 +142,11 @@ pub(in crate::window) fn pin_menu(
         .into(),
         MenuEntry::Divider,
     ]);
-    if !is_smb_share_root(uri) {
-        entries.push(target(message_id("Copy"), Icon::Copy, WindowAction::CopyFolder).into());
-    }
-    if facts.can_paste {
-        entries.push(
-            target(
-                message_id("Paste"),
-                Icon::ClipboardPaste,
-                WindowAction::PasteIntoFolder,
-            )
-            .into(),
-        );
-    }
+    entries.extend(
+        copy_paste_items(uri, facts.can_paste)
+            .into_iter()
+            .map(MenuEntry::from),
+    );
     entries.extend([
         new_in_item(uri, templates).into(),
         MenuEntry::Divider,
@@ -170,9 +160,7 @@ pub(in crate::window) fn pin_menu(
 /// app's own commands (`own`); on Home Open, Windows' default command
 /// there, in bold.
 fn pin_menu_start(uri: &str, at: PinMenuAt, own: bool) -> Vec<MenuEntry> {
-    let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
-        MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
-    };
+    let target = |label, glyph, action| location_item(uri, label, glyph, action);
     let open = || target(message_id("Open"), Icon::Folder, WindowAction::GoTo);
     match at {
         PinMenuAt::NavigationPane => {
@@ -185,6 +173,34 @@ fn pin_menu_start(uri: &str, at: PinMenuAt, own: bool) -> Vec<MenuEntry> {
         }
         PinMenuAt::Home => vec![open().emphasised().into()],
     }
+}
+
+/// The item that runs `action` on the location `uri`, labelled with the
+/// message id `label`, translated here.
+pub(in crate::window) fn location_item(
+    uri: &str,
+    label: &str,
+    glyph: Icon,
+    action: WindowAction,
+) -> MenuItem {
+    MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
+}
+
+/// Copy, acting on the folder at `uri` (not on a share's root), and
+/// Paste into it, only while `can_paste`: a pin's and a folder row's, as
+/// Windows 11's pinned folders have them.
+fn copy_paste_items(uri: &str, can_paste: bool) -> Vec<MenuItem> {
+    let copy = (!is_smb_share_root(uri))
+        .then(|| location_item(uri, message_id("Copy"), Icon::Copy, WindowAction::CopyFolder));
+    let paste = can_paste.then(|| {
+        location_item(
+            uri,
+            message_id("Paste"),
+            Icon::ClipboardPaste,
+            WindowAction::PasteIntoFolder,
+        )
+    });
+    copy.into_iter().chain(paste).collect()
 }
 
 /// New, the command bar's New menu with the Templates folder's
@@ -469,39 +485,17 @@ impl Sidebar {
         let RowTarget::Location(uri) = &entry.target else {
             return Vec::new();
         };
-        let item = |label: &str, glyph: Icon, action: WindowAction, allowed: bool| {
-            MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
-                .disabled_when(!allowed)
-        };
         let fixed_place = entry.level == RowLevel::Group
             || matches!(entry.section, Section::Home | Section::RecentAndBin)
             || is_virtual_location(uri);
         if fixed_place {
             return vec![
-                item("Rename", Icon::Rename, WindowAction::RenameFolder, false),
-                item("Delete", Icon::Delete, WindowAction::TrashFolder, false),
+                location_item(uri, "Rename", Icon::Rename, WindowAction::RenameFolder).disabled_when(true),
+                location_item(uri, "Delete", Icon::Delete, WindowAction::TrashFolder).disabled_when(true),
             ];
         }
         let window = self.root().and_downcast::<BrowserWindow>();
-        let can_paste = window.as_ref().is_some_and(|window| window.can_paste_into(uri));
-        [
-            (
-                "Copy",
-                Icon::Copy,
-                WindowAction::CopyFolder,
-                !is_smb_share_root(uri),
-            ),
-            (
-                "Paste",
-                Icon::ClipboardPaste,
-                WindowAction::PasteIntoFolder,
-                can_paste,
-            ),
-        ]
-        .into_iter()
-        .filter(|(_, _, _, allowed)| *allowed)
-        .map(|(label, glyph, action, allowed)| item(label, glyph, action, allowed))
-        .collect()
+        copy_paste_items(uri, window.is_some_and(|window| window.can_paste_into(uri)))
     }
 
     /// A pinned folder's compact menu, in Windows 11's order: Open in new
@@ -518,9 +512,7 @@ impl Sidebar {
             .as_ref()
             .filter(|window| window.own_menu_commands() && is_own_pin(window, uri))
             .map(|_| edit_pin_item(uri));
-        let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
-            MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
-        };
+        let target = |label, glyph, action| location_item(uri, label, glyph, action);
         let compress = compress_to_item(uri);
         let new = new_in_item(uri, window_templates(window.as_ref()));
         vec![

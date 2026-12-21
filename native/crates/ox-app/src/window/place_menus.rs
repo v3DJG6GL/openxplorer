@@ -35,7 +35,9 @@ use super::cache_folder::cache_item;
 use super::context_menu::{classic_look, more_options_item};
 use super::folder_pane::FolderPane;
 use super::menu_popover::{MenuEntry, MenuItem, MenuPopover, MenuStyle};
-use super::sidebar::menu::{compress_to_item, edit_pin_item, pin_menu, window_templates, PinMenuAt};
+use super::sidebar::menu::{
+    compress_to_item, edit_pin_item, location_item, pin_menu, window_templates, PinMenuAt,
+};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 
@@ -375,9 +377,7 @@ fn quick_access_pin_menu(
     style: MenuStyle,
     templates: Vec<MenuEntry>,
 ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
-    let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
-        MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri)
-    };
+    let target = |label, glyph, action| location_item(uri, label, glyph, action);
     let copy: Vec<MenuItem> = (!is_smb_share_root(uri))
         .then(|| target("Copy", Icon::Copy, WindowAction::CopyFolder).with_shortcut("Ctrl+C"))
         .into_iter()

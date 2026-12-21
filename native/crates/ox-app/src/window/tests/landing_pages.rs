@@ -9,7 +9,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::places::NetworkKind;
 
-use super::file_ops_support::{is_enabled, is_triggered_by, press_shortcut_where_focused, shortcuts_of};
+use super::file_ops_support::{is_enabled, press_shortcut_of, press_shortcut_where_focused};
 use super::geometry::{bounds, laid_out, Bounds};
 use super::support::{art_image_showing, arts_in, menu_button_with_class};
 use crate::icons::{Art, Connection, Icon};
@@ -76,25 +76,6 @@ fn press_key(widget: &impl IsA<gtk::Widget>, key: gtk::gdk::Key) -> bool {
         "key-pressed",
         &[&key.into_glib(), &no_keycode, &gtk::gdk::ModifierType::empty()],
     )
-}
-
-/// Runs the shortcut of `widget` for `accelerator`, as GTK runs it for the
-/// focused tile; whether one ran.
-fn press_shortcut(widget: &impl IsA<gtk::Widget>, accelerator: &str) -> bool {
-    let (key, modifiers) = gtk::accelerator_parse(accelerator).expect("a valid accelerator");
-    let widget = widget.upcast_ref::<gtk::Widget>();
-    shortcuts_of(widget, gtk::PropagationPhase::Bubble)
-        .into_iter()
-        .filter(|shortcut| {
-            shortcut
-                .trigger()
-                .is_some_and(|trigger| is_triggered_by(&trigger, key, modifiers))
-        })
-        .any(|shortcut| {
-            shortcut
-                .action()
-                .is_some_and(|action| action.activate(gtk::ShortcutActionFlags::empty(), widget, None))
-        })
 }
 
 /// Pinned folders stay in the navigation pane: This PC shows no heading,
@@ -780,7 +761,7 @@ fn a_drive_tile_has_the_drive_menu_and_its_properties() {
     // and This PC is drawn again for each, keeping the selected tile: the
     // keys go to the tiles shown now.
     let (flow, _) = drive_tile(&test, "Backup");
-    assert!(press_shortcut(&flow, "Menu"), "the Menu key opens the menu");
+    assert!(press_shortcut_of(&flow, "Menu"), "the Menu key opens the menu");
     let menu = descendants::<MenuPopover>(test.window.folder_pane())
         .into_iter()
         .find(gtk::prelude::WidgetExt::is_visible)
@@ -788,7 +769,7 @@ fn a_drive_tile_has_the_drive_menu_and_its_properties() {
     close_menu(&menu);
 
     let (flow, _) = drive_tile(&test, "Backup");
-    assert!(press_shortcut(&flow, "<Alt>Return"));
+    assert!(press_shortcut_of(&flow, "<Alt>Return"));
     wait_until("the drive's Properties", || {
         !test.window.properties_windows().is_empty()
     });

@@ -19,9 +19,8 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use gtk::subclass::prelude::*;
 
-use super::entries::RowTarget;
+use super::entries::{RowTarget, SidebarEntry};
 use super::Sidebar;
 use crate::window::shortcut_registry::{add_live_shortcuts, command_keys};
 use crate::window::window_action::WindowAction;
@@ -96,14 +95,6 @@ fn pin_allows(action: WindowAction, uri: &str, window: Option<&BrowserWindow>) -
     }
 }
 
-/// What a focused row of the navigation pane is, for its keys.
-enum FocusedRow {
-    /// A Quick access pin, by its folder's location.
-    Pin(String),
-    /// Any other row.
-    Other,
-}
-
 impl Sidebar {
     /// Has the file keys on a row of `list` that has the keyboard do what
     /// [`PIN_KEYS`] says on a pin, and Cut, Rename and Delete's keys do
@@ -119,13 +110,17 @@ impl Sidebar {
                 #[upgrade_or]
                 glib::Propagation::Proceed,
                 move |_, _| {
-                    let uri = match sidebar.focused_row() {
+                    let uri = match sidebar.focused_entry() {
                         None => return glib::Propagation::Proceed,
-                        Some(FocusedRow::Pin(uri)) => uri,
+                        Some(SidebarEntry {
+                            pinned: true,
+                            target: RowTarget::Location(uri),
+                            ..
+                        }) => uri,
                         // Cut, Rename and Delete stop here; Copy and
                         // Paste act as they did.
-                        Some(FocusedRow::Other) if action.is_some() => return glib::Propagation::Proceed,
-                        Some(FocusedRow::Other) => return glib::Propagation::Stop,
+                        Some(_) if action.is_some() => return glib::Propagation::Proceed,
+                        Some(_) => return glib::Propagation::Stop,
                     };
                     let window = sidebar.root().and_downcast::<BrowserWindow>();
                     if let Some(action) = pin_key_action(command, &uri, window.as_ref()) {
@@ -137,17 +132,5 @@ impl Sidebar {
             add_live_shortcuts(&shortcuts, move || command_keys(command, own), &run);
         }
         list.add_controller(shortcuts);
-    }
-
-    /// The row of the navigation pane that has the keyboard, if one has.
-    fn focused_row(&self) -> Option<FocusedRow> {
-        let row = self.list().focus_child().and_downcast::<gtk::ListBoxRow>()?;
-        let index = usize::try_from(row.index()).ok()?;
-        let entries = self.imp().entries.borrow();
-        let entry = entries.get(index)?;
-        Some(match &entry.target {
-            RowTarget::Location(uri) if entry.pinned => FocusedRow::Pin(uri.clone()),
-            _ => FocusedRow::Other,
-        })
     }
 }

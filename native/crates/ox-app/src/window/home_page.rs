@@ -1401,9 +1401,6 @@ fn connect_item_keys(flow: &gtk::FlowBox, items: &Rc<Vec<Item>>) {
     flow.add_controller(shortcuts);
 }
 
-/// A command, by its detailed name, and its own keys on Home.
-type ItemKeys = (&'static str, &'static [&'static str]);
-
 /// Adds to `shortcuts` an action for `keys`, the keys of a command, that
 /// runs `run` on the item selected among `items`, and lets the key go on
 /// when nothing is selected or `run` declines it. The keys follow those
@@ -1411,7 +1408,7 @@ type ItemKeys = (&'static str, &'static [&'static str]);
 fn add_item_shortcut(
     shortcuts: &gtk::ShortcutController,
     items: &Rc<Vec<Item>>,
-    keys: ItemKeys,
+    keys: super::sidebar::pin_keys::FolderKeys,
     run: impl Fn(&Item) -> bool + 'static,
 ) {
     // Held weakly, as Alt+Enter's action is.

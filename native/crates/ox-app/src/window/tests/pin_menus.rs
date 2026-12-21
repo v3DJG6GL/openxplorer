@@ -13,7 +13,7 @@ use std::fs;
 use gtk::prelude::*;
 use ox_core::settings::PreferencesUpdate;
 
-use super::file_ops_support::{dialog_over, is_renaming_in_place};
+use super::file_ops_support::{dialog_over, is_renaming_in_place, press_shortcut_of};
 use super::home_page::open_quick_access_on_home;
 use super::recent_rows::copied_uris;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
@@ -109,24 +109,7 @@ fn a_pins_strip_has_copy_and_paste_only_with_something_to_paste() {
 /// the keyboard is on its pin `label`; false when none takes it.
 fn press_on_pin(test: &TestWindow, label: &str, accelerator: &str) -> bool {
     super::sidebar::row_named(test, label).grab_focus();
-    let list = test.window.sidebar().list();
-    let (key, modifiers) = gtk::accelerator_parse(accelerator).expect("a valid accelerator");
-    list.observe_controllers()
-        .into_iter()
-        .filter_map(|controller| controller.ok().and_downcast::<gtk::ShortcutController>())
-        .flat_map(|shortcuts| {
-            (0..shortcuts.n_items())
-                .filter_map(move |index| shortcuts.item(index).and_downcast::<gtk::Shortcut>())
-        })
-        .find(|shortcut| {
-            shortcut.trigger().is_some_and(|trigger| {
-                trigger
-                    .downcast_ref::<gtk::KeyvalTrigger>()
-                    .is_some_and(|keys| keys.keyval() == key && keys.modifiers() == modifiers)
-            })
-        })
-        .and_then(|shortcut| shortcut.action())
-        .is_some_and(|action| action.activate(gtk::ShortcutActionFlags::empty(), list, None))
+    press_shortcut_of(test.window.sidebar().list(), accelerator)
 }
 
 /// F2, Delete, Shift+Delete and Ctrl+X on a pin that has the keyboard do
