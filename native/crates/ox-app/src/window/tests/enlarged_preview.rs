@@ -1159,11 +1159,18 @@ fn up_and_down_act_on_the_file_shown_and_never_step() {
     press_many(gdk::Key::Down, 1, "A Harbor.png");
     assert!(same(zoom.level(), fitted), "↓ zooms out, as Ctrl+minus");
 
+    let pane = test.window.quick_preview_pane().expect("the Preview pane's page");
     for name in ["B Notes.txt", "C Report.pdf"] {
         assert!(press(&test, gdk::Key::Right));
         let scrolled = || test.window.quick_preview_scrolled().unwrap_or_default();
         wait_until(name, || {
-            test.window.quick_preview_name().as_deref() == Some(name) && scrolled().1 > 0.0
+            let pages = pane.document_page().map(|(_, count)| count);
+            let read = if name == "B Notes.txt" {
+                pane.preview_text().is_some()
+            } else {
+                pages == Some(3)
+            };
+            test.window.quick_preview_name().as_deref() == Some(name) && read && scrolled().1 > 0.0
         });
         wait_for(std::time::Duration::from_millis(400));
         press_many(gdk::Key::Down, 1, name);
