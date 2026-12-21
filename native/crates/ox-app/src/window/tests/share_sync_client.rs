@@ -491,7 +491,8 @@ fn a_click_right_after_a_late_answer_runs_nothing() {
         let above = drawn_row(test, &menu, "Email").y();
         let at = drawn_row(test, &menu, aimed).center();
         #[expect(clippy::cast_possible_truncation, reason = "screen coordinates are small")]
-        pointer.move_to(left + at.x() as i32, top + at.y() as i32);
+        let (x, y) = (left + at.x() as i32, top + at.y() as i32);
+        pointer.move_to(x, y);
         if opened == Opened::Above {
             assert!(menu.row(aimed).grab_focus());
         }
@@ -501,6 +502,9 @@ fn a_click_right_after_a_late_answer_runs_nothing() {
             ShareClientTest::section(&menu).len() == 3
         });
         wait_for_frames(&test.window, 1);
+        // The row now under the pointer hears a click only once the pointer
+        // moved there.
+        pointer.move_to(x + 3, y);
         pointer.tap(Button::Primary);
         pointer.tap_key(gdk::Key::Return);
         wait_for(Duration::from_millis(100));
