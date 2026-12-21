@@ -257,44 +257,6 @@ fn large_icons_show_a_documents_first_page_from_the_shared_cache() {
     no_office_left_running();
 }
 
-/// While `LibreOffice` crashes on every document, nothing starts it over
-/// and over: a view asks for each document's thumbnail once, however often
-/// it shows it, and the Preview pane once each time it is opened.
-///
-/// parity: VIEW-070, VIEW-057
-#[gtk::test]
-fn a_converter_that_always_crashes_is_not_started_in_a_loop() {
-    let folder = tempfile::tempdir().expect("a folder");
-    let _converter = UsedConverter::new(Some(documents::stand_in_office(folder.path(), "exit 134")));
-    let runs = || documents::stand_in_runs(folder.path());
-    let runs_come_to = |wanted: usize, what: &str| {
-        wait_until(what, || runs() >= wanted);
-        wait_for(Duration::from_secs(1));
-        assert_eq!(runs(), wanted, "{what}");
-    };
-    let fixture = Fixture::empty();
-    for stem in ["Agenda", "Budget", "Minutes"] {
-        office_documents::write(&fixture.path(&name_of(stem, Kind::Docx)), Kind::Docx, stem);
-    }
-    let test = preview_window(&fixture);
-    test.activate("view", Some("large"));
-    runs_come_to(6, "two runs for each thumbnail");
-    test.activate("view", Some("details"));
-    wait_for_frames(&test.window, 2);
-    test.activate("view", Some("large"));
-    test.activate("refresh", None);
-    runs_come_to(6, "none when the documents are shown again");
-
-    test.select_named("Agenda.docx");
-    runs_come_to(8, "two for the Preview pane");
-    test.activate("refresh", None);
-    runs_come_to(8, "none while the document stays selected");
-    test.select_named("Budget.docx");
-    runs_come_to(10, "two for the next document");
-    test.select_named("Agenda.docx");
-    runs_come_to(12, "two when the first is opened again");
-}
-
 /// In Large icons, while a workbook that takes half a minute holds the
 /// conversion of thumbnails, the selected document still shows at once:
 /// the Preview pane stops that conversion and goes first, rather than

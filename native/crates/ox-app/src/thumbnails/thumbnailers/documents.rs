@@ -30,14 +30,12 @@
 //! ([`Version`]), so selecting it again
 //! shows it at once and a changed document is converted again; a
 //! document that could not be converted (damaged, protected by a
-//! password, or too slow twice) is not tried again in this run. One
-//! `LibreOffice` crashed on is tried once more at once, and again the
-//! next time it is opened ([`Failure::Crashed`]).
+//! password, or too slow twice) is not tried again in this run.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -98,15 +96,6 @@ const OUTPUT_FOLDER: &str = "out";
 
 /// The PDF's name: the document's inside the sandbox, as a PDF.
 const OUTPUT_PDF: &str = "openxplorer-item.pdf";
-
-/// The file in the sandbox's folder `LibreOffice`'s messages go to, and
-/// how many of its bytes are read.
-const MESSAGES: &str = "messages";
-const MESSAGES_LIMIT: u64 = 64 * 1024;
-
-/// What `LibreOffice` says, in every language, of a document it cannot
-/// read: one that is damaged, needs a password or is no document.
-const UNREADABLE: &str = "source file could not be loaded";
 
 /// The settings `LibreOffice`'s private profile starts with, in the
 /// profile's own format (`user/registrymodifications.xcu`):
@@ -203,12 +192,6 @@ pub(crate) enum Failure {
     /// `LibreOffice` could not convert it: it is damaged, needs a password,
     /// or is no document after all. Not tried again in this run.
     Failed,
-    /// `LibreOffice` crashed twice in a row, or never got to start. That
-    /// is seldom the document's fault: the task limit it runs within
-    /// counts all of the user's programs, so it cannot start its threads
-    /// while others start many. The Preview pane tries again the next time
-    /// it shows the document; a view keeps its icon for the run.
-    Crashed,
     /// It took longer than [`TIMEOUT`]. Tried once more, as a computer
     /// busy just then may have slowed it, then not again in this run.
     TimedOut,
@@ -506,8 +489,8 @@ impl Converter {
     }
 
     /// Converts the document at `path`, whose cache name is `name`, in its
-    /// turn for `priority`, once more when `LibreOffice` crashed, and
-    /// remembers a failure that is the document's.
+    /// turn for `priority`, and remembers a failure that is the
+    /// document's.
     fn convert_in_turn(
         &self,
         path: &Path,
@@ -520,11 +503,7 @@ impl Converter {
         if let Some(pdf) = self.cache.find(&name) {
             return Ok(pdf);
         }
-        let mut outcome = self.convert(path, &name, cancellation);
-        if outcome == Err(Failure::Crashed) {
-            outcome = self.convert(path, &name, cancellation);
-        }
-        match outcome {
+        match self.convert(path, &name, cancellation) {
             Err(Failure::TimedOut) => {
                 let again = !self
                     .timed_out_once
@@ -602,29 +581,12 @@ impl Converter {
             path,
             workspace.path(),
         );
-        let messages = fs::File::options()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(workspace.path().join(MESSAGES));
-        let Some((messages, heard)) = messages
-            .ok()
-            .and_then(|messages| Some((messages.try_clone().ok()?, messages)))
-        else {
-            return Err(Failure::Cancelled);
-        };
         let started = std::time::Instant::now();
-        let status = run_within(
-            &command,
-            self.sandbox.needs_runtime_dir(),
-            cancellation,
-            TIMEOUT,
-            messages.into(),
-        );
+        let status = run_within(&command, self.sandbox.needs_runtime_dir(), cancellation, TIMEOUT);
         if cancellation.is_cancelled() {
             return Err(Failure::Cancelled);
         }
-        let Some(status) = status else {
+        if status.is_none() {
             // Stopped at its time limit, or never started at all, which
             // is no fault of the document's.
             return Err(if started.elapsed() >= TIMEOUT {
@@ -632,28 +594,12 @@ impl Converter {
             } else {
                 Failure::Cancelled
             });
-        };
-        // The PDF decides, whatever LibreOffice says through its status,
-        // which is 1 for a document it cannot read and also when it could
-        // not start.
-        let pdf = read_pdf(&output.join(OUTPUT_PDF)).ok_or_else(|| {
-            if status.success() || says_unreadable(heard) {
-                Failure::Failed
-            } else {
-                Failure::Crashed
-            }
-        })?;
+        }
+        // LibreOffice says nothing useful through its status: the PDF
+        // alone decides.
+        let pdf = read_pdf(&output.join(OUTPUT_PDF)).ok_or(Failure::Failed)?;
         self.cache.keep(name, &pdf).ok_or(Failure::Cancelled)
     }
-}
-
-/// Whether `messages`, `LibreOffice`'s, say that it cannot read the
-/// document ([`UNREADABLE`]).
-fn says_unreadable(mut messages: fs::File) -> bool {
-    let mut said = Vec::new();
-    messages.rewind().is_ok()
-        && messages.take(MESSAGES_LIMIT).read_to_end(&mut said).is_ok()
-        && String::from_utf8_lossy(&said).contains(UNREADABLE)
 }
 
 /// The first bytes of the documents converted: a ZIP archive (Office's
@@ -1142,13 +1088,7 @@ fn first_page(sandbox: &Sandbox, pdf: &Path, pixels: i32, cancellation: &gio::Ca
         types: Vec::new(),
     };
     let command = sandbox.command(&program, pdf, workspace.path(), 0);
-    run_within(
-        &command,
-        sandbox.needs_runtime_dir(),
-        cancellation,
-        TIMEOUT,
-        std::process::Stdio::null(),
-    )?;
+    run_within(&command, sandbox.needs_runtime_dir(), cancellation, TIMEOUT)?;
     read_picture(&workspace.path().join("first-page.png"), pixels)
 }
 
@@ -1186,42 +1126,6 @@ pub(crate) fn test_office(cache: &Path) -> Option<Arc<Converter>> {
         sandbox,
         Cache::new(cache.to_path_buf()),
     )))
-}
-
-/// A stand-in for `LibreOffice` in its sandbox, for a test: the shell
-/// commands of `run`, with the number of the run in `$run` and the
-/// sandbox's own folder in `$inside`. It keeps its PDFs and the count of its runs
-/// ([`stand_in_runs`]) in `folder`.
-#[cfg(test)]
-pub(crate) fn stand_in_office(folder: &Path, run: &str) -> Arc<Converter> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let program = folder.join("bwrap");
-    let runs = folder.join("runs");
-    let script = format!(
-        "#!/bin/sh\necho run >> '{0}'\nrun=$(wc -l < '{0}')\n\
-         while [ \"$1\" != --bind ]; do shift; done\ninside=$2\n{run}\n",
-        runs.display()
-    );
-    fs::write(&program, script).expect("the script");
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("executable");
-    let sandbox = Sandbox::Bubblewrap {
-        program,
-        proc: true,
-        limits: super::Limits::Unlimited,
-        own_tasks: None,
-    };
-    let office = Program {
-        soffice: PathBuf::from("/nonexistent/program/soffice"),
-        folders: Vec::new(),
-    };
-    Arc::new(Converter::new(office, sandbox, Cache::new(folder.join("cache"))))
-}
-
-/// How often the [`stand_in_office`] of `folder` has run.
-#[cfg(test)]
-pub(crate) fn stand_in_runs(folder: &Path) -> usize {
-    fs::read_to_string(folder.join("runs")).map_or(0, |runs| runs.lines().count())
 }
 
 #[cfg(test)]
@@ -1669,61 +1573,6 @@ mod tests {
             .map(|entry| entry.expect("entry").file_name())
             .collect();
         assert_eq!(left.len(), 4, "nothing was written beside them: {left:?}");
-    }
-
-    /// `LibreOffice` that crashes is started once more at once, and a
-    /// document it crashes on twice is tried again the next time it is
-    /// asked for; one it cannot read, or runs out of time on, is not
-    /// started again.
-    ///
-    /// parity: VIEW-070
-    #[test]
-    fn a_crash_is_tried_once_more_and_never_remembered() {
-        let writes = "printf '%%PDF-1.4\\n%%%%EOF\\n' > \"$inside/out/openxplorer-item.pdf\"";
-        let refuses = "echo 'Error: source file could not be loaded' >&2\nexit 1";
-        let cannot_fork = "echo 'ERROR 4 forking process' >&2; exit 1";
-        let once = |crash: &str, then: &str| format!("[ $run -gt 1 ] || {{ {crash}; }}\n{then}");
-        for (what, run, outcome, runs) in [
-            ("aborts once", once("exit 134", writes), Ok(()), [2, 2]),
-            ("is killed once", once("kill -TERM $$", writes), Ok(()), [2, 2]),
-            ("cannot start once", once(cannot_fork, writes), Ok(()), [2, 2]),
-            (
-                "aborts always",
-                "exit 134".to_owned(),
-                Err(Failure::Crashed),
-                [2, 4],
-            ),
-            (
-                "cannot start",
-                cannot_fork.to_owned(),
-                Err(Failure::Crashed),
-                [2, 4],
-            ),
-            ("cannot read it", refuses.to_owned(), Err(Failure::Failed), [1, 1]),
-            (
-                "aborts, then cannot read it",
-                once("exit 134", refuses),
-                Err(Failure::Failed),
-                [2, 2],
-            ),
-            (
-                "ends without a PDF",
-                "exit 0".to_owned(),
-                Err(Failure::Failed),
-                [1, 1],
-            ),
-            ("hangs", "sleep 60".to_owned(), Err(Failure::TimedOut), [1, 2]),
-        ] {
-            let folder = tempfile::tempdir().expect("a temporary folder");
-            let converter = stand_in_office(folder.path(), &run);
-            let item = folder.path().join("Minutes.docx");
-            office_documents::write(&item, Kind::Docx, "Minutes");
-            for (time, runs) in runs.into_iter().enumerate() {
-                let made = converter.pdf(&item, Priority::Preview, &gio::Cancellable::new());
-                assert_eq!(made.map(|_| ()), outcome, "{what}, asked {time}");
-                assert_eq!(stand_in_runs(folder.path()), runs, "{what}, asked {time}");
-            }
-        }
     }
 
     /// A cancelled conversion stops `LibreOffice` at once and is not
