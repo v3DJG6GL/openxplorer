@@ -9954,7 +9954,7 @@ msgid "Opening your email app…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/share.rs crates/ox-app/src/window/share_window.rs
+#: crates/ox-app/src/window/share.rs
 msgid "Share can attach up to {count} files to one email."
 msgstr ""
 
@@ -10003,6 +10003,11 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/share_window.rs
+msgid "One email takes up to {count} files."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/share_window.rs
 msgid "Share {count} item"
 msgid_plural "Share {count} items"
 msgstr[0] ""
@@ -10011,6 +10016,10 @@ msgstr[1] ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/share_window.rs
 msgid "Share “{name}”"
+msgstr ""
+
+#: crates/ox-app/src/window/share_window.rs
+msgid "This desktop can't email files."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

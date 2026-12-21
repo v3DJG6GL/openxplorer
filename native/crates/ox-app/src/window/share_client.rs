@@ -56,7 +56,7 @@ use super::cloud_menu::{client_title, AskedMenu, ClientQuestions};
 use super::context_menu::client_menu::{is_client_row, parse_command_target, Grayed, Place};
 use super::menu_popover::{MenuItem, MenuPopover, Replacement};
 use super::share_window::{
-    centre_share_window, client_share_items, share_window_entries, ClientOffer, ClientShare, ShareFacts,
+    client_share_items, place_share_window, share_window_entries, ClientOffer, ClientShare, ShareFacts,
     CLIENT_SHARE_COMMANDS,
 };
 use super::window_action::WindowAction;
@@ -251,7 +251,7 @@ impl BrowserWindow {
         };
         if waits {
             popover.set_entries(share_window_entries(&facts));
-            centre_share_window(&popover);
+            place_share_window(&popover);
             self.popup_share_window(id);
             return;
         }
@@ -266,7 +266,7 @@ impl BrowserWindow {
             .chain(rows)
             .collect();
         match popover.replace_item_with_items(is_client_row, &rows) {
-            Replacement::Replaced => centre_share_window(&popover),
+            Replacement::Replaced => place_share_window(&popover),
             // The share window opens no submenu, so this is a window whose
             // rows are others now: the answer drawn nowhere runs nothing.
             Replacement::SubmenuOpen | Replacement::NoSuchItem => {

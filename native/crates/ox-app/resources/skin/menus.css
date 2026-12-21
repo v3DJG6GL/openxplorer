@@ -95,9 +95,16 @@ popover.ox-menu list > row.submenu-open { background-color: @ox_hover; }
    icon, as Windows 11's share window heads it (src/window/share_window.rs);
    and the headings of its sections, Devices and Apps, in the muted text
    colour over their first row, a divider above every one but the first. */
-popover.ox-menu .menu-heading { padding: 8px 12px 10px 12px; }
+/* 7px less than the rows' 12px at the left: the 32px art is centred over
+   their 18px icons and the name starts where their labels do
+   (HEADING_OVERHANG in src/window/menu_popover.rs). */
+popover.ox-menu .menu-heading { padding: 8px 12px 10px 5px; }
 popover.ox-menu .menu-heading-title { font-weight: 600; }
 popover.ox-menu list > .menu-section > .menu-section-title { color: @ox_muted; font-size: 0.85em; padding: 6px 12px 2px 12px; }
+/* Why a grayed row cannot be chosen, under its label, in the share
+   window: readable, in the muted text colour, not the grayed one. */
+popover.ox-menu list > row .menu-row-lines { padding: 6px 0 7px 0; }
+popover.ox-menu list > row .menu-reason { color: @ox_muted; font-size: 0.85em; }
 /* A submenu's chevron, at the far right. */
 popover.ox-menu list > row .submenu-arrow { color: @ox_muted; margin-left: 12px; }
 popover.ox-menu list > row:disabled .submenu-arrow { color: @ox_text_disabled; }

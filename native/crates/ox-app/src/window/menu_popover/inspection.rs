@@ -123,6 +123,15 @@ impl MenuPopover {
         super::disabled_reason(self, &item)
     }
 
+    /// The reason drawn under the label of the row labelled `label`
+    /// ([`MenuPopover::set_shows_reasons`]), for tests.
+    pub(crate) fn shown_reason_of(&self, label: &str) -> Option<String> {
+        crate::window::widget_tree::descendants::<gtk::Label>(&self.row(label))
+            .into_iter()
+            .find(|label| label.has_css_class("menu-reason") && label.is_drawable())
+            .map(|label| label.text().to_string())
+    }
+
     /// Middle-clicks the row labelled `label`, for tests.
     pub(crate) fn middle_click_row(&self, label: &str) {
         let row = self.row(label);
@@ -332,16 +341,15 @@ impl MenuPopover {
 /// The label widget of `row`, for tests.
 fn row_label_widget(row: &gtk::ListBoxRow) -> Option<gtk::Label> {
     let content = row.child()?;
-    crate::window::widget_tree::children(&content).find_map(|child| child.downcast::<gtk::Label>().ok())
+    crate::window::widget_tree::descendants::<gtk::Label>(&content)
+        .into_iter()
+        .next()
 }
 
 /// The label of `row`, for tests: the first label after its mark and
 /// glyph.
 pub(crate) fn row_label(row: &gtk::ListBoxRow) -> Option<String> {
-    let content = row.child()?;
-    let label = crate::window::widget_tree::children(&content)
-        .find_map(|child| child.downcast::<gtk::Label>().ok())?;
-    Some(label.text().to_string())
+    Some(row_label_widget(row)?.text().to_string())
 }
 
 /// How a checked row draws its check mark, for tests.

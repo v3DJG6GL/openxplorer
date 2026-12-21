@@ -20,8 +20,8 @@
 //!   device as Send to's does.
 //! - **Apps**: Email, through the desktop's Email portal, as Windows lists
 //!   the mail apps under "Share using". It is there also where the
-//!   desktop has no Email portal, and then says why, as Share always did;
-//!   more files than one email takes gray it out with the reason.
+//!   desktop's Email portal cannot take files, grayed, and for more files
+//!   than one email takes.
 //! - **The sync client**, headed with its name (such as "Nextcloud"),
 //!   where every file is in a folder a connected sync client of the
 //!   ownCloud family syncs (Windows 11's share window lists `OneDrive`'s
@@ -32,6 +32,9 @@
 //!   client offers them for one item only, so for several they are
 //!   grayed with the reason. The app keeps it in every mode, Pure
 //!   Windows mode included, by the owner's decision (2026-12-20).
+//!
+//! A row that cannot run is grayed and says why under its label
+//! ([`MenuPopover::set_shows_reasons`]).
 //!
 //! "Copy as path" ends it while the menus show the app's own commands
 //! (CMD-041), which Pure Windows mode turns off, as Windows' share window
@@ -77,6 +80,10 @@ const SHARE_WINDOW: &str = "share-window";
 /// The least room kept between the file list's top and the share window
 /// opened over it.
 const CENTRED_MARGIN: i32 = 8;
+
+/// The room between a button and the share window it opens, as every
+/// menu keeps it.
+const ANCHOR_GAP: i32 = 4;
 
 /// How long a noted anchor stands for the Share that is running: a click
 /// whose action did not run (Share was disabled) leaves one behind, which
@@ -175,9 +182,9 @@ impl ShareTarget {
         }
     }
 
-    /// Its row in the share window, for `files` files: "Bluetooth
-    /// device…", which asks for the device, Email, the phone's name.
-    fn window_item(&self, files: usize) -> MenuItem {
+    /// Its row in the share window for `facts`: "Bluetooth device…",
+    /// which asks for the device, Email, the phone's name.
+    fn window_item(&self, facts: &ShareFacts) -> MenuItem {
         match self {
             ShareTarget::Bluetooth => MenuItem::new(
                 ox_core::i18n::gettext_static("Bluetooth device…"),
@@ -189,7 +196,11 @@ impl ShareTarget {
                 Icon::MailColor20,
                 WindowAction::ShareByEmail,
             )
-            .disabled_because(files > MAX_ATTACHMENTS, too_many_attachments()),
+            .disabled_because(facts.files > MAX_ATTACHMENTS, too_many_attachments())
+            .disabled_because(
+                !facts.can_email,
+                ox_core::i18n::gettext_static("This desktop can't email files."),
+            ),
             ShareTarget::Phone(phone) => phone_item(phone),
         }
     }
@@ -209,7 +220,7 @@ pub(crate) fn phone_item(phone: &SendToPhone) -> MenuItem {
 /// Why Email is grayed for more files than one email takes.
 fn too_many_attachments() -> String {
     ox_core::i18n::format_message(
-        "Share can attach up to {count} files to one email.",
+        "One email takes up to {count} files.",
         &[("count", &MAX_ATTACHMENTS.to_string())],
     )
 }
@@ -267,6 +278,9 @@ pub(crate) struct ShareFacts {
     pub(crate) targets: Vec<ShareTarget>,
     /// How many files are shared.
     pub(crate) files: usize,
+    /// The desktop's Email portal can attach files; Email is grayed
+    /// where it cannot.
+    pub(crate) can_email: bool,
     /// The menus show the app's own commands (CMD-041), so the window
     /// ends with Copy as path.
     pub(crate) own_commands: bool,
@@ -303,7 +317,7 @@ fn section_group(facts: &ShareFacts, section: ShareSection, order: fn(&ShareTarg
         heading: section.heading().to_owned(),
         items: targets
             .into_iter()
-            .map(|target| target.window_item(facts.files))
+            .map(|target| target.window_item(facts))
             .collect(),
     }
 }
@@ -414,13 +428,14 @@ impl BrowserWindow {
     /// What the share window lists for `files` files: every phone the app
     /// follows, also where the menus show only Windows' commands, as
     /// Windows' share window lists a phone linked with Phone Link; the
-    /// Bluetooth sender as last found; and Email, always, which says why
-    /// where the desktop cannot email.
+    /// Bluetooth sender as last found; and Email, always, grayed where the
+    /// desktop cannot email files.
     fn share_facts(&self, files: usize) -> ShareFacts {
         let bluetooth = self.context().bluetooth_sender().is_some();
         ShareFacts {
             targets: share_targets(bluetooth, true, &self.followed_phones()),
             files,
+            can_email: self.share_portal().is_some(),
             own_commands: self.own_menu_commands(),
             client: None,
         }
@@ -487,23 +502,20 @@ impl BrowserWindow {
         let waits = self.ask_share_client(&menu, &mut facts);
         menu.set_legacy_look(false, false);
         menu.set_windows_10_look(false);
+        menu.set_shows_reasons(true);
         menu.set_entries(share_window_entries(&facts));
         menu.set_style_and_strip(MenuStyle::Classic, Vec::new());
         menu.set_heading(Some(self.share_heading(&sources)));
         menu.set_heading_shown(!anchor.as_ref().is_some_and(|anchor| self.names_the_file(anchor)));
-        menu.set_position(gtk::PositionType::Bottom);
-        let from_anchor = anchor.and_then(|anchor| anchor_area(&anchor, &pane));
-        if let Some(area) = from_anchor {
+        if let Some(area) = anchor.and_then(|anchor| anchor_area(&anchor, &pane)) {
             menu.set_halign(gtk::Align::Start);
-            menu.set_offset(0, 4);
             menu.set_pointing_to(Some(&area));
         } else {
             // Centred over the file list, as Windows centres its share
             // window over the window when no button opened it.
             menu.set_halign(gtk::Align::Center);
-            menu.set_offset(0, 0);
-            centre_share_window(&menu);
         }
+        place_share_window(&menu);
         let window = self.downgrade();
         menu.after_close(move |_| {
             if let Some(window) = window.upgrade() {
@@ -520,6 +532,50 @@ impl BrowserWindow {
         // or after a moment (`super::share_client`).
         if !waits {
             menu.popup();
+        }
+    }
+
+    /// Opens the share window `menu` from `area` of the folder pane without
+    /// leaving the window, as GTK keeps a menu on the monitor only: its
+    /// left edge at the area's, else its right edge at the area's right,
+    /// as at the Details pane's Share, else against the window's right
+    /// edge; below the area, or above it where only that has the room.
+    fn keep_in_window(&self, menu: &MenuPopover, area: &gdk::Rectangle) {
+        // Where a right-click menu was, the menu's own height decides
+        // (`menu_popover/height.rs`).
+        let at_a_point = area.width() <= 1;
+        if !at_a_point {
+            menu.set_position(gtk::PositionType::Bottom);
+        }
+        menu.set_offset(0, ANCHOR_GAP);
+        // The menu without the shadow around it.
+        let (Some(frame), Some(room)) = (
+            menu.first_child(),
+            self.child()
+                .and_then(|content| content.compute_bounds(self.folder_pane())),
+        ) else {
+            return;
+        };
+        #[expect(clippy::cast_possible_truncation, reason = "window coordinates are small")]
+        let [left, top, right, bottom] = [
+            room.x(),
+            room.y(),
+            room.x() + room.width(),
+            room.y() + room.height(),
+        ]
+        .map(|edge| edge.round() as i32);
+        let width = frame.measure(gtk::Orientation::Horizontal, -1).1;
+        let height = frame.measure(gtk::Orientation::Vertical, width).1;
+        let start = [area.x(), area.x() + area.width() - width]
+            .into_iter()
+            .find(|start| *start >= left && start + width <= right)
+            .unwrap_or_else(|| (right - width).max(left));
+        menu.set_offset(start - area.x(), ANCHOR_GAP);
+        let below = area.y() + area.height() + ANCHOR_GAP + height;
+        let above = area.y() - ANCHOR_GAP - height;
+        if !at_a_point && below > bottom && above >= top {
+            menu.set_position(gtk::PositionType::Top);
+            menu.set_offset(start - area.x(), -ANCHOR_GAP);
         }
     }
 
@@ -543,47 +599,51 @@ impl BrowserWindow {
     }
 }
 
-/// Points `menu`, a share window opened over the file list (centred), at
-/// the middle of the pane it hangs from for the rows it has now; again
-/// once a sync client's answer changed them. One opened from a button is
-/// left where it is.
-pub(super) fn centre_share_window(menu: &MenuPopover) {
-    if menu.halign() != gtk::Align::Center {
-        return;
-    }
+/// Places `menu`, a share window, for the rows it has now; again once a
+/// sync client's answer changed them: over the middle of the pane it
+/// hangs from (centred), or by the button it opened from.
+pub(super) fn place_share_window(menu: &MenuPopover) {
     let Some(pane) = menu.parent() else {
         return;
     };
+    if menu.halign() != gtk::Align::Center {
+        let window = pane.root().and_downcast::<BrowserWindow>();
+        if let (Some(window), (true, area)) = (window, menu.pointing_to()) {
+            window.keep_in_window(menu, &area);
+        }
+        return;
+    }
     // The popover measures nothing until it shows; its content does, at
-    // the width it will have, as a name's lines depend on it: its own, or
-    // the menus' least width, which GTK applies around it.
-    let least = pane.root().and_downcast::<BrowserWindow>().map_or(0, |window| {
-        crate::theme::menu_least_width(window.skin().drawn_text_size().scale())
-    });
+    // the width it will have, as a name's lines depend on it.
     let height = menu.child().map_or(0, |content| {
-        let width = content.measure(gtk::Orientation::Horizontal, -1).1.max(least);
-        content.measure(gtk::Orientation::Vertical, width).1
+        content
+            .measure(gtk::Orientation::Vertical, menu.content_width())
+            .1
     });
     let top = ((pane.height() - height) / 2).max(CENTRED_MARGIN);
+    menu.set_position(gtk::PositionType::Bottom);
+    menu.set_offset(0, 0);
     menu.set_pointing_to(Some(&gdk::Rectangle::new(0, top, pane.width().max(1), 1)));
 }
 
-/// The area of `pane` that `anchor` covers, `None` when its widget is gone
-/// or not shown, as Share in a compact window's "…" menu.
+/// The area of `pane` that `anchor` covers, a whole button with its
+/// padding and border, `None` when its widget is gone or not shown, as
+/// Share in a compact window's "…" menu.
 fn anchor_area(anchor: &ShareAnchor, pane: &gtk::Widget) -> Option<gdk::Rectangle> {
     let widget = anchor.widget.upgrade().filter(WidgetExt::is_drawable)?;
-    let area = anchor
-        .area
-        .unwrap_or_else(|| gdk::Rectangle::new(0, 0, widget.width(), widget.height()));
     #[expect(clippy::cast_precision_loss, reason = "widget coordinates are small")]
-    let corner = widget.compute_point(pane, &gtk::graphene::Point::new(area.x() as f32, area.y() as f32))?;
+    let area = match anchor.area {
+        Some(area) => {
+            let corner =
+                widget.compute_point(pane, &gtk::graphene::Point::new(area.x() as f32, area.y() as f32))?;
+            gtk::graphene::Rect::new(corner.x(), corner.y(), area.width() as f32, area.height() as f32)
+        }
+        None => widget.compute_bounds(pane)?,
+    };
     #[expect(clippy::cast_possible_truncation, reason = "widget coordinates are small")]
-    Some(gdk::Rectangle::new(
-        corner.x().round() as i32,
-        corner.y().round() as i32,
-        area.width().max(1),
-        area.height().max(1),
-    ))
+    let [x, y, width, height] =
+        [area.x(), area.y(), area.width(), area.height()].map(|measure| measure.round() as i32);
+    Some(gdk::Rectangle::new(x, y, width.max(1), height.max(1)))
 }
 
 #[cfg(test)]
@@ -624,6 +684,7 @@ mod tests {
         let facts = ShareFacts {
             targets: share_targets(true, true, &[phone("Test phone")]),
             files: 1,
+            can_email: true,
             own_commands: true,
             client: None,
         };
@@ -652,6 +713,7 @@ mod tests {
         let email_only = ShareFacts {
             targets: share_targets(false, true, &[]),
             files: 2,
+            can_email: true,
             own_commands: false,
             client: None,
         };
@@ -659,6 +721,7 @@ mod tests {
         let windows = ShareFacts {
             targets: share_targets(false, true, &[phone("Test phone")]),
             files: 1,
+            can_email: true,
             own_commands: false,
             client: None,
         };
@@ -678,6 +741,7 @@ mod tests {
         let facts = ShareFacts {
             targets: share_targets(true, true, std::slice::from_ref(&test_phone)),
             files: MAX_ATTACHMENTS + 1,
+            can_email: true,
             own_commands: false,
             client: None,
         };
@@ -712,7 +776,7 @@ mod tests {
         );
         assert_eq!(
             email.disabled_reason.as_deref(),
-            Some("Share can attach up to 16 files to one email.")
+            Some("One email takes up to 16 files.")
         );
         assert!(items[..2]
             .iter()
@@ -768,6 +832,7 @@ mod tests {
         let facts = |files, offer| ShareFacts {
             targets: share_targets(false, true, &[]),
             files,
+            can_email: true,
             own_commands: true,
             client: Some(client(offer)),
         };

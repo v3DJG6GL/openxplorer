@@ -28,7 +28,7 @@ pub(crate) struct OpenMenu {
 /// surface has no transform to the window's widgets, so the corner comes
 /// from the surfaces: the popup's position on the window's surface, less
 /// where each surface puts its widget.
-pub(super) fn open_menus(window: &gtk::Window) -> Vec<OpenMenu> {
+pub(crate) fn open_menus(window: &gtk::Window) -> Vec<OpenMenu> {
     let (window_x, window_y) = window.surface_transform();
     descendants::<gtk::Popover>(window)
         .into_iter()
