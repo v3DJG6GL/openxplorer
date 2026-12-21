@@ -52,19 +52,22 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
     let pane = test.window.details_pane().clone();
     test.select_named("Harbor.png");
     wait_until("the pill", || pane.shown_pill().is_some());
-    let (names, level) = pill_of(&pane);
-    assert_eq!(
-        names,
-        ["Zoom out", "Zoom in", "Zoom to fit", "Open enlarged preview"],
-        "a picture's pill"
-    );
     // Its own share of its 1600 pixels, as large as the pane draws it.
     let own = |level: f64| {
         let share = pane.zoom().fitted_share(1600.0).expect("laid out");
         assert!(share < 0.5, "a large photo in a pane: {share}");
         crate::window::preview_zoom::percent_text(level * share)
     };
+    wait_until("the photo laid out", || {
+        pane.zoom().fitted_share(1600.0).is_some()
+    });
     wait_until("the photo's own share", || pill_of(&pane).1 == Some(own(1.0)));
+    let (names, level) = pill_of(&pane);
+    assert_eq!(
+        names,
+        ["Zoom out", "Zoom in", "Zoom to fit", "Open enlarged preview"],
+        "a picture's pill"
+    );
     assert_ne!(level.as_deref(), Some("Fit"), "never Fit beside Fit");
     let pill = pane.shown_pill().expect("a pill");
     let fit = pill.buttons[2].clone();
