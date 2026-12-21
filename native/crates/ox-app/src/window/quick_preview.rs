@@ -165,6 +165,29 @@ const SEEK_STEP: i64 = 5_000_000;
 const PANE: &str = "pane";
 const ROOM: &str = "room";
 
+/// Whether `key` moves a slider: the arrows, Home, End and the pages.
+fn moves_slider(key: gdk::Key) -> bool {
+    matches!(
+        key,
+        gdk::Key::Left
+            | gdk::Key::Right
+            | gdk::Key::Up
+            | gdk::Key::Down
+            | gdk::Key::KP_Left
+            | gdk::Key::KP_Right
+            | gdk::Key::KP_Up
+            | gdk::Key::KP_Down
+            | gdk::Key::Page_Up
+            | gdk::Key::Page_Down
+            | gdk::Key::Home
+            | gdk::Key::End
+            | gdk::Key::KP_Page_Up
+            | gdk::Key::KP_Page_Down
+            | gdk::Key::KP_Home
+            | gdk::Key::KP_End
+    )
+}
+
 /// The content's class while Tab brought the keyboard to it: its border
 /// shows then alone (resources/skin/quick-preview.css).
 const TABBED: &str = "tabbed";
@@ -878,6 +901,37 @@ impl BrowserWindow {
         self.imp().quick_preview.get()
     }
 
+    /// Has the volume's `slider`, once clicked, leave the arrows to the
+    /// card, as the position does: its popup closes. A popup keeps its keys
+    /// from the card's own controller.
+    fn leave_clicked_volume_to_card(&self, slider: &gtk::Scale) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |keys, key, _, modifiers| {
+                let clicked = keys
+                    .widget()
+                    .filter(|slider| slider.has_css_class(super::preview_controls::CLICKED));
+                let Some(slider) = clicked.filter(|_| moves_slider(key)) else {
+                    return glib::Propagation::Proceed;
+                };
+                if let Some(popup) = slider
+                    .ancestor(gtk::Popover::static_type())
+                    .and_downcast::<gtk::Popover>()
+                {
+                    popup.popdown();
+                }
+                window.focus_quick_content();
+                window.quick_preview_key(key, modifiers)
+            }
+        ));
+        slider.add_controller(keys);
+    }
+
     /// Connects the card's keys, buttons and the click around it.
     fn connect_quick_preview(&self, preview: &QuickPreview) {
         let keys = gtk::EventControllerKey::new();
@@ -890,6 +944,7 @@ impl BrowserWindow {
             move |_, key, _, modifiers| window.quick_preview_key(key, modifiers)
         ));
         preview.layer.add_controller(keys);
+        self.leave_clicked_volume_to_card(&preview.controls.volume_slider());
         // In Fill window the pointer in a bar's band shows it (`fill.rs`).
         let motion = gtk::EventControllerMotion::new();
         motion.connect_motion(glib::clone!(
@@ -1688,6 +1743,12 @@ impl BrowserWindow {
         if popup.is_some_and(|popup| popup.is_visible()) {
             return true;
         }
+        // A slider merely clicked leaves the keys to the card: ← and →
+        // always go to another file (owner, 2026-12-21).
+        if focus.has_css_class(super::preview_controls::CLICKED) {
+            self.focus_quick_content();
+            return false;
+        }
         // The page field takes what is typed in it, and its arrows; Esc
         // leaves it.
         if is_a(gtk::Text::static_type()) {
@@ -1701,25 +1762,7 @@ impl BrowserWindow {
                 | gdk::Key::space
                 | gdk::Key::KP_Space
         );
-        let moves = matches!(
-            key,
-            gdk::Key::Left
-                | gdk::Key::Right
-                | gdk::Key::Up
-                | gdk::Key::Down
-                | gdk::Key::KP_Left
-                | gdk::Key::KP_Right
-                | gdk::Key::KP_Up
-                | gdk::Key::KP_Down
-                | gdk::Key::Page_Up
-                | gdk::Key::Page_Down
-                | gdk::Key::Home
-                | gdk::Key::End
-                | gdk::Key::KP_Page_Up
-                | gdk::Key::KP_Page_Down
-                | gdk::Key::KP_Home
-                | gdk::Key::KP_End
-        );
+        let moves = moves_slider(key);
         let button = is_a(gtk::Button::static_type())
             || is_a(gtk::ScaleButton::static_type())
             || is_a(gtk::MenuButton::static_type());

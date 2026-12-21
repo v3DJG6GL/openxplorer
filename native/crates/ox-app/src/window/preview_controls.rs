@@ -77,6 +77,10 @@ const SAME: f64 = 0.01;
 /// The class of a row of a small menu that has a divider above it.
 pub(super) const AFTER_DIVIDER: &str = "after-divider";
 
+/// The class of a slider while a click, not Tab, has brought it the
+/// keyboard: the card's keys are not its own then.
+pub(super) const CLICKED: &str = "clicked";
+
 /// The classes of a small popup of the enlarged preview: the volume
 /// flyout, "…" and "Open with". They draw it as the app's menus are drawn
 /// (resources/skin/menus.css): a 3 px frame and compact rows of 28 px at
@@ -1628,6 +1632,11 @@ impl PreviewControls {
     /// ‹ and ›.
     pub(super) fn step_buttons(&self) -> (gtk::Button, gtk::Button) {
         (self.previous.clone(), self.next.clone())
+    }
+
+    /// The volume popup's slider.
+    pub(super) fn volume_slider(&self) -> gtk::Scale {
+        self.media.volume_slider()
     }
 
     /// Whether a popup of the bar is open: it never hides then.

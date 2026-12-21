@@ -1063,3 +1063,89 @@ fn the_page_field_is_filled_in_each_time_a_document_shows() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// After a click on a recording's position, or on its volume, ← and → go
+/// to another file and ↑ and ↓ skip 10 seconds, as anywhere in the card;
+/// reached with Tab the position keeps the arrows and seeks. A video and a
+/// song, in the card and in Fill window, with the real pointer and keys
+/// (owner, 2026-12-21).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_clicked_slider_leaves_the_arrows_to_the_card() {
+    let fixture = Fixture::empty();
+    let test = super::filmstrip::kinds_window(&fixture);
+    let mut pointer = Pointer::connect();
+    let mut wrong = Vec::new();
+    let name = || test.window.quick_preview_name().unwrap_or_default();
+    for fills in [false, true] {
+        for (file, next) in [("D Ferry.ogv", "E Song.wav"), ("E Song.wav", "F Pier.png")] {
+            for on in ["position", "volume", "Tab"] {
+                let context = format!("{file}, {on}, Fill window {fills}");
+                assert!(test.window.open_quick_preview(test.position_of(file)));
+                let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+                fill.set_active(fills);
+                wait_until(&context, || {
+                    test.window
+                        .quick_preview_player_of_test()
+                        .is_some_and(|(player, _)| player.is_seekable() && player.is_playing())
+                });
+                let (player, _) = test.window.quick_preview_player_of_test().expect("the player");
+                assert!(press(&test, gdk::Key::k));
+                wait_until("paused", || !player.is_playing());
+                wait_for(Duration::from_millis(500));
+                let media = test
+                    .window
+                    .with_quick_preview_controls(PreviewControls::media_controls)
+                    .expect("the controls");
+                let mut click = |widget: &gtk::Widget, x: f64| {
+                    let at = on_screen(&mut pointer, widget, (x, 0.5));
+                    pointer.move_to(at.0, at.1);
+                    wait_for(Duration::from_millis(100));
+                    pointer.tap(Button::Primary);
+                    wait_for(Duration::from_millis(400));
+                };
+                let seconds = || player.timestamp() / 1_000_000;
+                match on {
+                    "position" => click(media.position.upcast_ref(), 0.4),
+                    "volume" => {
+                        click(media.volume.upcast_ref(), 0.5);
+                        click(media.volume_slider.upcast_ref(), 0.5);
+                    }
+                    _ => {
+                        for _ in 0..30 {
+                            if media.position.is_focus() {
+                                break;
+                            }
+                            pointer.tap_key(gdk::Key::Tab);
+                            wait_for(Duration::from_millis(30));
+                        }
+                        assert!(media.position.is_focus(), "{context}: Tab reaches it");
+                    }
+                }
+                let (volume, before) = (player.volume(), seconds());
+                pointer.tap_key(gdk::Key::Up);
+                wait_for(Duration::from_millis(300));
+                let step = if on == "Tab" { 5 } else { 10 };
+                if (seconds() - before - step).abs() > 1 {
+                    wrong.push(format!("{context}: ↑ {before} to {}", seconds()));
+                }
+                pointer.tap_key(gdk::Key::Right);
+                wait_for(Duration::from_millis(300));
+                let wanted = if on == "Tab" { file } else { next };
+                if name() != wanted {
+                    wrong.push(format!("{context}: → {}", name()));
+                }
+                if (player.volume() - volume).abs() > 0.001 {
+                    wrong.push(format!("{context}: the volume moved"));
+                }
+                if media.volume.is_active() {
+                    wrong.push(format!("{context}: the volume stays open"));
+                }
+                test.window.close_quick_preview();
+                wait_for(Duration::from_millis(200));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
