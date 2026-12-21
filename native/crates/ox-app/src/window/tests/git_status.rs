@@ -363,9 +363,13 @@ fn no_view_covers_a_folders_marks() {
             (mark("Shortcut", "emblem", Icon::Link), "Shortcut"),
         ];
         let with = drawn(&test.window);
-        marks.iter().for_each(|(mark, _)| mark.set_opacity(0.0));
+        for (mark, _) in &marks {
+            mark.set_opacity(0.0);
+        }
         let without = drawn(&test.window);
-        marks.iter().for_each(|(mark, _)| mark.set_opacity(1.0));
+        for (mark, _) in &marks {
+            mark.set_opacity(1.0);
+        }
         for (mark, name) in &marks {
             let edge = usize::try_from(mark.pixel_size()).expect("a size");
             let seen = pixels_of(mark, &with, &without);
