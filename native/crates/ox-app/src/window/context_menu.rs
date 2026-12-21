@@ -1158,7 +1158,8 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
     };
     let example = ox_core::i18n::gettext("Convert to PDF");
     let configure = arrangement != Arrangement::Compact && own;
-    let extras = super::service_actions::service_action_entries(&[(&example, "example")], configure);
+    let extras =
+        super::service_actions::service_action_entries(preferences, &[(&example, "example")], configure);
     let windows_10 = style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10;
     let layout = MenuLayout::from_preferences(preferences, arrangement);
     (
@@ -1396,6 +1397,41 @@ mod tests {
             labels(&menu.entries).last().map(String::as_str),
             Some("Properties")
         );
+    }
+
+    /// Pure Windows mode leaves the service actions out of every menu, as
+    /// Windows has none; turned off, they are back.
+    ///
+    /// parity: CMD-047, SET-020
+    #[test]
+    fn pure_windows_mode_offers_no_service_actions() {
+        let subjects = [
+            PreviewSubject::File,
+            PreviewSubject::Folder,
+            PreviewSubject::EmptySpace,
+            PreviewSubject::Drive,
+        ];
+        let offered = |preferences: &Preferences| {
+            subjects.map(|subject| {
+                let rows = labels(&preview_menu(preferences, subject).0.entries);
+                rows.iter().any(|row| row == "Service actions")
+            })
+        };
+        let mut preferences = Preferences::default();
+        assert_eq!(offered(&preferences), [true; 4]);
+        preferences.apply(&ox_core::settings::turn_on(&preferences));
+        assert_eq!(offered(&preferences), [false; 4]);
+        // The classic menu, once the user turned their own commands on again.
+        preferences.context_menu = MenuStyleChoice::Win10;
+        preferences.own_menu_commands = true;
+        for subject in subjects {
+            let rows = labels(&preview_menu(&preferences, subject).0.entries);
+            for left_out in ["Service actions", "Configure service actions…"] {
+                assert!(!rows.iter().any(|row| row == left_out), "{rows:?}");
+            }
+        }
+        preferences.apply(&ox_core::settings::turn_off(&preferences));
+        assert_eq!(offered(&preferences), [true; 4]);
     }
 
     /// The classic menu, Windows 10's, Show more options' and

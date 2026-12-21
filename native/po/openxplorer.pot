@@ -6142,7 +6142,7 @@ msgid "When on, F6 moves only between the tabs, the navigation pane, the file li
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key, as in Windows 11."
+msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs

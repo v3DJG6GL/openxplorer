@@ -239,6 +239,17 @@ pub fn windows_mode(preferences: &Preferences) -> WindowsMode {
     }
 }
 
+/// Whether the switch holds every setting of `keys`, of
+/// [`WINDOWS_SETTINGS`]: it is on, and each is at its Windows value. One the
+/// user changed since stays the user's to change.
+pub fn is_locked(preferences: &Preferences, keys: &[&str]) -> bool {
+    windows_mode(preferences) != WindowsMode::Off
+        && WINDOWS_SETTINGS
+            .iter()
+            .filter(|setting| keys.contains(&setting.key))
+            .all(|setting| setting.is_windows(preferences))
+}
+
 /// How many settings of the registry are not at their Windows value.
 pub fn differing(preferences: &Preferences) -> usize {
     let settings = WINDOWS_SETTINGS.iter();

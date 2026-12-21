@@ -17,7 +17,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::i18n::{gettext, ngettext};
-use ox_core::settings::{differing, windows_mode, Preferences, WindowsMode, WINDOWS_SETTINGS};
+use ox_core::settings::{differing, is_locked, windows_mode, Preferences, WindowsMode};
 
 use super::group::SettingsGroup;
 use super::pages::{Category, SettingsView};
@@ -71,17 +71,6 @@ pub(super) const OFF_IN_WINDOWS_MODE: &str = message_id("Off in Pure Windows mod
 
 /// The pill of a setting that the mode turned on.
 pub(super) const ON_IN_WINDOWS_MODE: &str = message_id("On in Pure Windows mode");
-
-/// Whether Pure Windows mode holds every setting of `keys`, of
-/// [`WINDOWS_SETTINGS`]: it is on, and each is at its Windows value. One the
-/// user changed since stays the user's to change.
-pub(super) fn is_locked(preferences: &Preferences, keys: &[&str]) -> bool {
-    windows_mode(preferences) != WindowsMode::Off
-        && WINDOWS_SETTINGS
-            .iter()
-            .filter(|setting| keys.contains(&setting.key))
-            .all(|setting| setting.is_windows(preferences))
-}
 
 /// Turns the controls of `row` off while Pure Windows mode holds the
 /// setting `key`, with a pill that says so, a message id.

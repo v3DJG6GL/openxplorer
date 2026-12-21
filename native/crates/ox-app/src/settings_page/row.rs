@@ -202,6 +202,13 @@ impl SettingRow {
         self.prepend(&image);
     }
 
+    /// What the pill after the title says, for the tests.
+    #[cfg(test)]
+    pub(crate) fn pill_text(&self) -> Option<String> {
+        let pill = self.imp().pill.get()?;
+        pill.get_visible().then(|| pill.text().into())
+    }
+
     /// Shows `text` in a pill after the title, or none.
     pub(crate) fn set_pill(&self, text: Option<&str>) {
         let imp = self.imp();

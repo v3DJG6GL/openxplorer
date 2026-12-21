@@ -12,7 +12,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::service_actions::{self, AppliesTo, ServiceAction};
-use ox_core::settings::PreferencesUpdate;
+use ox_core::settings::{is_locked, Preferences, PreferencesUpdate};
 
 /// How the Service actions dialog was answered: the actions checked
 /// then, or Cancel.
@@ -96,7 +96,8 @@ impl BrowserWindow {
     }
 
     pub(super) fn append_service_actions(&self, entries: &mut Vec<MenuEntry>, with_configure: bool) {
-        let enabled = self.context().settings_data().preferences.enabled_service_actions;
+        let preferences = self.context().settings_data().preferences;
+        let enabled = &preferences.enabled_service_actions;
         let selection = self.service_selection();
         let actions = self.imp().service_actions.borrow();
         let available: Vec<(&str, &str)> = actions
@@ -104,7 +105,7 @@ impl BrowserWindow {
             .filter(|action| enabled.contains(&action.id) && action.accepts(&selection))
             .map(|action| (action.name.as_str(), action.id.as_str()))
             .collect();
-        entries.extend(service_action_entries(&available, with_configure));
+        entries.extend(service_action_entries(&preferences, &available, with_configure));
     }
 
     async fn manage_service_actions(&self) {
@@ -299,9 +300,19 @@ impl BrowserWindow {
 
 /// The menu's rows for the service actions `available`, by name and id:
 /// "Service actions ›" with them, then "Configure service actions…"
-/// when `with_configure`.
-pub(super) fn service_action_entries(available: &[(&str, &str)], with_configure: bool) -> Vec<MenuEntry> {
+/// when `with_configure`. None while Pure Windows mode pauses the user's
+/// menu changes, as Windows has no such commands; the enabled actions stay
+/// saved. They are no line of `WINDOWS_SETTINGS`, as a settings backup
+/// carries the values the mode remembers, and never which programs run.
+pub(super) fn service_action_entries(
+    preferences: &Preferences,
+    available: &[(&str, &str)],
+    with_configure: bool,
+) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
+    if is_locked(preferences, &["useCustomMenu"]) {
+        return entries;
+    }
     if !available.is_empty() {
         let actions = available
             .iter()

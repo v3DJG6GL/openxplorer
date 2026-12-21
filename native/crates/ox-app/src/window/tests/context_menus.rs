@@ -350,6 +350,63 @@ fn all_commands_opens_from_settings_and_customize_menu_opens_settings() {
     );
 }
 
+/// A right-click offers an enabled service action, not while Pure Windows
+/// mode is on, and again once it is off: the enabled actions stay saved.
+///
+/// parity: CMD-024, SET-020
+#[gtk::test]
+fn pure_windows_mode_leaves_service_actions_out_and_keeps_them() {
+    assert!(
+        glib::user_data_dir().starts_with(std::env::temp_dir()),
+        "runs only with a private XDG_DATA_HOME"
+    );
+    let create = ox_core::service_actions::create(
+        "Count words",
+        "wc -w %F",
+        ox_core::service_actions::AppliesTo::Everything,
+    );
+    let action = glib::MainContext::default()
+        .block_on(create)
+        .expect("the action is saved");
+    let _definition = TestEntries(vec![action.path]);
+    let enabled = vec![action.id];
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the window to find the action", || {
+        let found = test.window.imp().service_actions.borrow();
+        found.iter().any(|found| enabled.contains(&found.id))
+    });
+    let update = PreferencesUpdate {
+        enabled_service_actions: Some(enabled.clone()),
+        ..PreferencesUpdate::default()
+    };
+    save_preferences(&test, &update, |preferences| {
+        preferences.enabled_service_actions == enabled
+    });
+    let offered = || {
+        test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
+        let menu = test.window.context_menu();
+        let rows = menu.row_labels();
+        menu.popdown();
+        assert!(rows.iter().any(|row| row == "Properties"), "{rows:?}");
+        rows.iter().any(|row| row == "Service actions")
+    };
+    assert!(offered());
+    for on in [true, false] {
+        test.context
+            .set_windows_mode(on, |saved| saved.expect("the mode is saved"));
+        wait_until("the mode to change", || {
+            let preferences = test.context.settings_data().preferences;
+            preferences.windows_mode_before.is_some() == on
+        });
+        assert_eq!(offered(), !on);
+        assert_eq!(
+            test.context.settings_data().preferences.enabled_service_actions,
+            enabled
+        );
+    }
+}
+
 /// Removes the desktop entries a test added when it ends.
 struct TestEntries(Vec<std::path::PathBuf>);
 

@@ -79,7 +79,7 @@ pub use shortcuts::{
 };
 pub use view_options::{ViewOptions, DEFAULT_DETAILS_COLUMNS, PREVIEW_SIZE_LIMIT};
 pub use windows_mode::{
-    differing, turn_off, turn_on, windows_mode, WindowsMode, WindowsModeChange, WindowsSetting,
+    differing, is_locked, turn_off, turn_on, windows_mode, WindowsMode, WindowsModeChange, WindowsSetting,
     WINDOWS_SETTINGS,
 };
 

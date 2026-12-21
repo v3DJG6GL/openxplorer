@@ -68,7 +68,7 @@ const MENU_PROPERTIES_AT_BOTTOM: RowText = RowText {
 const SHIFT_F10_CLASSIC: RowText = RowText {
     title: "Shift+F10 opens the classic menu",
     description: "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu \
-                  as a right-click and the Menu key, as in Windows 11.",
+                  as a right-click and the Menu key.",
     keywords: "shift f10 keyboard key context menu right-click classic windows 10 11 compact \
                show more options",
 };
@@ -286,11 +286,13 @@ fn extra_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
 /// "Service actions": Configure… opens the window's Service actions
 /// dialog (`src/window/service_actions.rs`), which the classic menu also
 /// opens while it lists the app's own commands.
-fn service_actions_row() -> SettingRow {
+fn service_actions_row(page: &SettingsPage) -> SettingRow {
     let row = SettingRow::flowing(SERVICE_ACTIONS);
     let configure = parts::button(&gettext("Configure…"), ButtonStyle::Bordered);
     WindowAction::ManageServiceActions.assign_to(&configure);
     row.add_control(&configure, ControlName::OwnLabel);
+    // The mode pauses them with the menu's other changes.
+    lock_while_on(page, &row, "useCustomMenu", OFF_IN_WINDOWS_MODE);
     row
 }
 
@@ -414,7 +416,7 @@ fn right_click_menu_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&shift_f10_row(page));
     group.add_row(&own_menu_commands_row(page));
     group.add_row(&linux_commands_row(page));
-    group.add_row(&service_actions_row());
+    group.add_row(&service_actions_row(page));
     group
 }
 

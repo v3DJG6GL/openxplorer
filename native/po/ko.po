@@ -5779,8 +5779,8 @@ msgid "When on, F6 moves only between the tabs, the navigation pane, the file li
 msgstr "켜면 Windows 11과 마찬가지로 F6 키로 탭, 탐색 창, 파일 목록, 세부 정보 창 및 상태 표시줄 사이만 이동하고, Tab 키로 주소 표시줄, 검색 상자 및 명령 모음에 이동합니다. 끄면 F6 키로 이 세 곳도 방문합니다."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key, as in Windows 11."
-msgstr "켜면 Shift+F10으로 Windows 10 메뉴가 열립니다. 끄면 Windows 11과 마찬가지로 마우스 오른쪽 단추 클릭 및 메뉴 키와 같은 메뉴가 열립니다."
+msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key."
+msgstr "켜면 Shift+F10으로 Windows 10 메뉴가 열립니다. 끄면 마우스 오른쪽 단추 클릭 및 메뉴 키와 같은 메뉴가 열립니다."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."

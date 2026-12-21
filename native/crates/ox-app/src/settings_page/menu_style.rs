@@ -7,14 +7,13 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::i18n::gettext;
-use ox_core::settings::{ContextMenu, MenuUpdate, Preferences, PreferencesUpdate, StripPosition};
+use ox_core::settings::{is_locked, ContextMenu, MenuUpdate, Preferences, PreferencesUpdate, StripPosition};
 
 use super::bindings::{choice_labels, Choice, PreferenceBinding};
 use super::parts;
 use super::radio_cards::{choose_by_card, RadioCards, RADIO_CLASS};
 use super::row::{pill, ControlName, RowLayout, SettingRow};
 use super::search::RowText;
-use super::windows_mode::is_locked;
 use super::wrap_layout::{flow_children_of, Flow};
 use super::SettingsPage;
 use crate::i18n::message_id;

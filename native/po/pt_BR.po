@@ -5664,8 +5664,8 @@ msgid "When on, F6 moves only between the tabs, the navigation pane, the file li
 msgstr "Quando ativado, F6 se move apenas entre as guias, o painel de navegação, a lista de arquivos, o painel de detalhes e a barra de status, como no Windows 11, e Tab alcança a barra de endereços, a caixa de pesquisa e a barra de comandos. Quando desativado, F6 também passa por esses três."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key, as in Windows 11."
-msgstr "Quando ativado, Shift+F10 abre o menu do Windows 10. Quando desativado, ele abre o mesmo menu do clique com o botão direito e da tecla Menu, como no Windows 11."
+msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key."
+msgstr "Quando ativado, Shift+F10 abre o menu do Windows 10. Quando desativado, ele abre o mesmo menu do clique com o botão direito e da tecla Menu."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."

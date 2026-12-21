@@ -5790,8 +5790,8 @@ msgid "When on, F6 moves only between the tabs, the navigation pane, the file li
 msgstr "Açıkken F6, Windows 11'de olduğu gibi yalnızca sekmeler, gezinti bölmesi, dosya listesi, Ayrıntılar bölmesi ve durum çubuğu arasında gezinir; Sekme tuşu ise adres çubuğuna, arama kutusuna ve komut çubuğuna ulaşır. Kapalıyken F6 bu üçünü de ziyaret eder."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key, as in Windows 11."
-msgstr "Açıkken Shift+F10 Windows 10 menüsünü açar. Kapalıyken Windows 11'de olduğu gibi sağ tıklatma ve Menü tuşuyla aynı menüyü açar."
+msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu as a right-click and the Menu key."
+msgstr "Açıkken Shift+F10 Windows 10 menüsünü açar. Kapalıyken sağ tıklatma ve Menü tuşuyla aynı menüyü açar."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."

@@ -427,6 +427,11 @@ fn pure_windows_mode_pauses_the_choices_and_says_so() {
         notices.next().expect("the page has the notice").is_mapped()
     };
     assert!(!notice());
+    let offers_services = || {
+        let rows = drawn_rows(host.preview());
+        rows.iter().any(|row| row == "Service actions")
+    };
+    assert!(offers_services());
 
     switch_of(&settings.row(PURE_WINDOWS_MODE.title)).set_active(true);
     wait_until("the notice", notice);
@@ -441,11 +446,22 @@ fn pure_windows_mode_pauses_the_choices_and_says_so() {
     assert!(!settings.row("Use my right-click menu changes").controls()[0].is_sensitive());
     assert!(switch_of(&command_row(&settings, "Send to")).is_sensitive());
 
+    // Windows has no service actions: the menu offers none.
+    let services = settings.row("Service actions");
+    assert!(!services.controls()[0].is_sensitive(), "Configure…");
+    assert_eq!(services.pill_text().as_deref(), Some("Off in Pure Windows mode"));
+    assert!(!group(&settings, "Where each source goes").is_visible());
+    wait_until("the preview to leave them out", || !offers_services());
+
     switch_of(&settings.row(PURE_WINDOWS_MODE.title)).set_active(false);
     wait_until("the choice to be back", || {
         !switch_of(&command_row(&settings, "Open in new tab")).is_active()
     });
     assert!(!notice());
+    assert!(services.controls()[0].is_sensitive());
+    assert_eq!(services.pill_text(), None);
+    assert!(group(&settings, "Where each source goes").is_visible());
+    wait_until("the preview to offer them again", offers_services);
 }
 
 /// The pointer on a row of the preview's menu shows the row's submenu at

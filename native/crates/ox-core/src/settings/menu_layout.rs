@@ -166,7 +166,8 @@ pub struct MenuPreferences {
     /// "Use my right-click menu changes" (CMD-047): the choices of
     /// [`Self::placements`] and [`Self::sources`] apply. On by default;
     /// off in Pure Windows mode, as Windows has only its own switches, and
-    /// the choices stay saved. Stored only when off.
+    /// the choices stay saved. While the mode holds it off, the menus offer
+    /// no service actions either. Stored only when off.
     #[serde(rename = "useCustomMenu", skip_serializing_if = "is_true")]
     pub use_custom_menu: bool,
     /// Where the user put each command, by its key, such as
