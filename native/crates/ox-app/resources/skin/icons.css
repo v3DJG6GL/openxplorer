@@ -18,19 +18,19 @@ art .badge-plate { background-color: @ox_on_critical; border-radius: 9999px; }
    Windows draws one, and a server in the current app's share blue. */
 art .mapped-drive { color: @ox_mapped_drive; }
 art .server { color: @ox_share_glyph; }
-/* The link and lock emblems of a listed item (src/icons/emblem.rs), on a
-   small plate in the background colour so they read on any artwork. */
+/* The link, the lock and the Git badge of a listed item
+   (src/icons/emblem.rs), each on a rounded plate in the background colour,
+   so they read on any artwork, a little outside its corner of the icon. */
 art .emblem {
+  padding: 2px;
+  margin: -3px;
+  border-radius: 20%;
   color: @ox_text;
   background-color: @ox_bg;
-  border-radius: 2px;
 }
-/* A Git badge's plate is rounder and stands a little outside the icon's
-   corner. */
-art .emblem.git-badge { padding: 2px; margin: 0 -3px -3px 0; border-radius: 20%; }
-art .emblem.git-badge:dir(rtl) { margin: 0 0 -3px -3px; }
-art .emblem.git-badge.small { padding: 1px; margin: 0 -2px -2px 0; }
-art .emblem.git-badge.small:dir(rtl) { margin: 0 0 -2px -2px; }
+art .emblem.small { padding: 1px; margin: -2px; }
+/* Rounder, it would leave the corner of a picture under it bare. */
+art .emblem.large { border-radius: 10px; }
 /* On a hovered, pressed or selected item the plate takes the item's fill
    (folder-views.css), so it does not cut a square into it. */
 columnview.files > listview > row:hover art .emblem,

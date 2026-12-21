@@ -18,8 +18,8 @@
 //! Git status column's icon, in its colour. A clean item carries none.
 //!
 //! An emblem is a real bundled glyph on a small plate in the window's
-//! background colour, so it reads on any artwork; a Git badge's plate is
-//! rounder and stands a little outside the icon. The link sits in the
+//! background colour, a little outside the icon's corner, so it reads on
+//! any artwork; all three are of one size. The link sits in the
 //! bottom-left corner, where Windows draws the shortcut arrow; the lock
 //! in the top-right corner, clear of the zip badge in the bottom-right,
 //! which a Git badge covers.
@@ -102,12 +102,15 @@ pub(crate) fn show_git_status_class(widget: &impl IsA<gtk::Widget>, status: Opti
 
 /// The CSS class of every emblem, for the skin's plate.
 const EMBLEM_CLASS: &str = "emblem";
-/// The CSS class of the Git badge, whose plate is its own.
-const GIT_BADGE_CLASS: &str = "git-badge";
-/// The CSS class of a Git badge under [`FULL_GIT_BADGE`], on a row's icon.
-const SMALL_GIT_BADGE_CLASS: &str = "small";
-/// The edge of the Git badge on icons of 32 to 48 pixels.
-const FULL_GIT_BADGE: i32 = 16;
+/// The CSS class of an emblem under [`FULL_EMBLEM`], on a row's icon.
+const SMALL_EMBLEM_CLASS: &str = "small";
+/// The CSS class of an emblem over [`LARGE_EMBLEM`], on Extra large icons.
+const LARGE_EMBLEM_CLASS: &str = "large";
+/// The largest emblem whose plate, its corners a fifth of its edge, still
+/// covers the corner of the icon.
+const LARGE_EMBLEM: i32 = 48;
+/// The edge of an emblem on icons of 32 to 48 pixels.
+const FULL_EMBLEM: i32 = 16;
 
 /// The emblems an item's icon carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -149,29 +152,12 @@ fn is_launcher(entry: &Entry) -> bool {
     is_file && (by_type || by_name)
 }
 
-/// An emblem's edge for an icon `size` pixels high: half the icon, and
-/// never under 8 pixels, so the glyph stays legible on 16-pixel rows.
-const fn emblem_size(size: i32) -> i32 {
-    let half = (size + 1) / 2;
-    if half < 8 {
-        8
-    } else {
-        half
-    }
-}
-
-/// The Git badge's edge for an icon `size` pixels high: half the icon up to
-/// 32 pixels, then [`FULL_GIT_BADGE`], which on Tiles' and Medium icons'
-/// 48 pixels is a third of the icon, and that third on larger ones.
-const fn git_badge_size(size: i32) -> i32 {
-    let half = emblem_size(size);
-    if half < FULL_GIT_BADGE {
-        half
-    } else if size / 3 < FULL_GIT_BADGE {
-        FULL_GIT_BADGE
-    } else {
-        size / 3
-    }
+/// An emblem's edge for an icon `size` pixels high: half the icon up to 32
+/// pixels, never under 8, so the glyph stays legible on 16-pixel rows; then
+/// [`FULL_EMBLEM`], which on Tiles' and Medium icons' 48 pixels is a third
+/// of the icon, and that third on larger ones.
+fn emblem_size(size: i32) -> i32 {
+    ((size + 1) / 2).clamp(8, FULL_EMBLEM).max(size / 3)
 }
 
 /// The emblem images, laid over an icon once an item needs one.
@@ -187,32 +173,52 @@ pub(super) struct EmblemPieces {
 
 impl EmblemPieces {
     pub(super) fn new() -> Self {
-        let git = emblem_image(Icon::CircleEditFilled, gtk::Align::End, gtk::Align::End);
-        git.add_css_class(GIT_BADGE_CLASS);
         Self {
             link: emblem_image(Icon::Link, gtk::Align::Start, gtk::Align::End),
             lock: emblem_image(Icon::ShieldLock, gtk::Align::End, gtk::Align::Start),
-            git,
+            git: emblem_image(Icon::CircleEditFilled, gtk::Align::End, gtk::Align::End),
         }
     }
 
     /// Shows the emblems of `emblems` over an icon `size` pixels high.
     pub(super) fn show(&self, emblems: Emblems, size: i32) {
         let git = emblems.git.map_or(Icon::CircleEditFilled, git_badge_icon);
-        let (emblem, badge) = (emblem_size(size), git_badge_size(size));
-        self.git.set_icon_name(Some(git.name()));
         show_git_status_class(&self.git, emblems.git);
-        toggle_class(&self.git, SMALL_GIT_BADGE_CLASS, badge < FULL_GIT_BADGE);
+        let edge = emblem_size(size);
+        // At a badge's size the shield round the lock and the chain's thin
+        // lines blur: plain, solid designs take their place.
+        let (link, lock) = if edge <= FULL_EMBLEM {
+            (Icon::Link12Filled, Icon::LockClosed12Filled)
+        } else {
+            (Icon::Link, Icon::ShieldLock)
+        };
         let pieces = [
-            (&self.link, Icon::Link, emblem, emblems.link),
-            (&self.lock, Icon::ShieldLock, emblem, emblems.read_only),
-            (&self.git, git, badge, emblems.git.is_some()),
+            (&self.link, link, emblems.link),
+            (&self.lock, lock, emblems.read_only),
+            (&self.git, git, emblems.git.is_some()),
         ];
-        for (image, icon, edge, is_shown) in pieces {
+        for (image, icon, is_shown) in pieces {
+            image.set_icon_name(Some(icon.name()));
+            toggle_class(image, SMALL_EMBLEM_CLASS, edge < FULL_EMBLEM);
+            toggle_class(image, LARGE_EMBLEM_CLASS, edge > LARGE_EMBLEM);
             image.set_pixel_size(edge);
             super::keep_loaded(image, icon.name(), edge);
             image.set_visible(is_shown);
         }
+    }
+
+    /// The least width and height that keep two emblems shown on the same
+    /// side apart: a preview can be narrower or lower than its icon.
+    pub(super) fn least_room(&self) -> (i32, i32) {
+        let room = |other: &gtk::Image| {
+            let both = other.is_visible() && self.git.is_visible();
+            if both {
+                2 * self.git.pixel_size()
+            } else {
+                0
+            }
+        };
+        (room(&self.link), room(&self.lock))
     }
 }
 
@@ -289,8 +295,9 @@ mod tests {
         let image = ArtImage::new(Art::Folder, 16);
         image.set_emblems(both, 16);
         let pieces = image.emblem_pieces().expect("the emblems were made");
-        assert_eq!(pieces.link.icon_name().as_deref(), Some(Icon::Link.name()));
-        assert_eq!(pieces.lock.icon_name().as_deref(), Some(Icon::ShieldLock.name()));
+        let names = || [&pieces.link, &pieces.lock].map(gtk::Image::icon_name);
+        let small = [Icon::Link12Filled, Icon::LockClosed12Filled].map(|icon| Some(icon.name().into()));
+        assert_eq!(names(), small);
         assert!(pieces.link.is_visible() && pieces.lock.is_visible());
         assert_eq!(pieces.link.pixel_size(), 8);
         assert_eq!(
@@ -305,7 +312,11 @@ mod tests {
 
         image.set_emblems(Emblems::default(), 48);
         assert!(!pieces.link.is_visible() && !pieces.lock.is_visible());
-        assert_eq!(emblem_size(48), 24);
+        assert_eq!(names(), small);
+        image.set_emblems(both, 96);
+        assert_eq!(pieces.lock.pixel_size(), 32);
+        let large = [Icon::Link, Icon::ShieldLock].map(|icon| Some(icon.name().into()));
+        assert_eq!(names(), large);
 
         // Settings can leave the lock out, as Windows 11 draws none; the
         // link stays, as Windows' shortcut arrow does.
@@ -342,7 +353,7 @@ mod tests {
             (gtk::Align::End, gtk::Align::End)
         );
         assert_eq!(pieces.git.pixel_size(), 16);
-        let sizes = [16, 24, 32, 48, 96, 256].map(git_badge_size);
+        let sizes = [16, 24, 32, 48, 96, 256].map(emblem_size);
         assert_eq!(sizes, [8, 12, 16, 16, 32, 85]);
         assert!(pieces.git.has_css_class(EMBLEM_CLASS) && pieces.git.has_css_class("git-conflicted"));
         assert_eq!(image.shown_emblems(), conflicted);

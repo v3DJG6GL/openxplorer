@@ -371,9 +371,13 @@ impl ArtImage {
     }
 
     /// Makes the art at least `width` by `height`, so the emblems of an
-    /// image that shows none sit on the corners of what is under it.
+    /// image that shows none sit on the corners of what is under it, or as
+    /// far beyond a narrow picture as keeps them apart.
     pub(crate) fn set_room(&self, width: i32, height: i32) {
-        self.imp().column.set_size_request(width, height);
+        let imp = self.imp();
+        let least = imp.emblems.get().map_or((0, 0), EmblemPieces::least_room);
+        imp.column
+            .set_size_request(width.max(least.0), height.max(least.1));
     }
 
     /// The emblem images, once an emblem was shown, for tests.

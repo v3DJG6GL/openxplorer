@@ -280,6 +280,12 @@ fn badges_show_only_with_the_badge_choices_in_every_view() {
     assert_eq!(test.window.status_bar().git_branch_text(), None);
 }
 
+/// `pixels` as GTK gives bounds.
+#[expect(clippy::cast_precision_loss, reason = "sizes of icons are small")]
+fn logical(pixels: i32) -> f32 {
+    pixels as f32
+}
+
 /// How many pixels `mark` changes between the pictures `with` it and
 /// `without` it: none while something covers it.
 fn pixels_of(mark: &gtk::Image, with: &Drawn, without: &Drawn) -> usize {
@@ -295,18 +301,28 @@ fn pixels_of(mark: &gtk::Image, with: &Drawn, without: &Drawn) -> usize {
 /// Git badge, the lock and the link are drawn over whatever the icon
 /// shows, the badge just outside the bottom-right corner of it.
 ///
+/// The three are of one size and never on one another.
+///
 /// parity: VIEW-065, VIEW-074, LOOK-017
 #[gtk::test]
 fn no_view_covers_a_folders_marks() {
     use std::os::unix::fs::PermissionsExt;
     let Some(fixture) = repository() else { return };
     let root = fixture.root();
+    // Room for every marked item without scrolling, in Extra large too.
+    for name in ["Edited.txt", "New.txt", "Unchanged.txt"] {
+        fs::remove_file(root.join(name)).expect("a file less");
+    }
+    git(root, &["commit", "-q", "-a", "-m", "Emptied"]);
     for folder in ["Docs", "Locked"] {
         fs::create_dir(root.join(folder)).expect("a folder");
         fs::write(root.join(folder).join("page.txt"), "first").expect("a file in it");
     }
     std::os::unix::fs::symlink("Docs", root.join("Shortcut")).expect("a link");
     fs::write(root.join("Photo.png"), png_sized(120, 160, 0x20_60a0)).expect("a picture");
+    for (target, link) in [("Locked", "Locked link"), ("Photo.png", "Photo link.png")] {
+        std::os::unix::fs::symlink(target, root.join(link)).expect("a link");
+    }
     git(root, &["add", "."]);
     let mode = |mode| fs::set_permissions(root.join("Locked"), fs::Permissions::from_mode(mode));
     mode(0o555).expect("a folder nobody can change");
@@ -332,7 +348,14 @@ fn no_view_covers_a_folders_marks() {
         show(&test, view);
         let widget = test.window.folder_pane().view_widget();
         let cell = |name: &str| cell_of::<FileCell>(&test, &widget, name, |_| true);
-        for name in ["Docs", "Locked", "Shortcut", "Photo.png"] {
+        for name in [
+            "Docs",
+            "Locked",
+            "Shortcut",
+            "Photo.png",
+            "Locked link",
+            "Photo link.png",
+        ] {
             wait_until(&format!("{name}'s badge in {place}"), || {
                 cell(name).emblems().git == Some(GitStatus::Added)
             });
@@ -343,24 +366,36 @@ fn no_view_covers_a_folders_marks() {
                     .iter()
                     .all(|name| cell(name).shown_folder_contents().is_some())
             });
-            wait_until(&format!("the preview in {place}"), || {
-                cell("Photo.png").shows_custom_icon()
+            wait_until(&format!("the previews in {place}"), || {
+                ["Photo.png", "Photo link.png"]
+                    .iter()
+                    .all(|name| cell(name).shows_custom_icon())
             });
         }
-        let mark = |name: &str, class: &str, icon: Icon| {
+        let (link, lock) = if contents_edge > 48 {
+            (Icon::Link, Icon::ShieldLock)
+        } else {
+            (Icon::Link12Filled, Icon::LockClosed12Filled)
+        };
+        let mark = |name: &str, icon: Icon| {
             descendants::<gtk::Image>(&cell(name))
                 .into_iter()
-                .find(|mark| mark.has_css_class(class) && mark.icon_name().as_deref() == Some(icon.name()))
-                .unwrap_or_else(|| panic!("{name}'s {class} in {place}"))
+                .find(|mark| mark.icon_name().as_deref() == Some(icon.name()))
+                .unwrap_or_else(|| panic!("{name}'s {icon:?} in {place}"))
         };
-        let badge = |name: &'static str| (mark(name, "git-badge", Icon::AddCircleFilled), name);
+        let badge = |name: &'static str| (mark(name, Icon::AddCircleFilled), name);
         let marks = [
             badge("Docs"),
             badge("Locked"),
             badge("Shortcut"),
             badge("Photo.png"),
-            (mark("Locked", "emblem", Icon::ShieldLock), "Locked"),
-            (mark("Shortcut", "emblem", Icon::Link), "Shortcut"),
+            badge("Locked link"),
+            badge("Photo link.png"),
+            (mark("Locked", lock), "Locked"),
+            (mark("Locked link", lock), "Locked link"),
+            (mark("Shortcut", link), "Shortcut"),
+            (mark("Locked link", link), "Locked link"),
+            (mark("Photo link.png", link), "Photo link.png"),
         ];
         let with = drawn(&test.window);
         for (mark, _) in &marks {
@@ -379,6 +414,23 @@ fn no_view_covers_a_folders_marks() {
                 "{name}'s {icon:?} in {place}: {seen} pixels"
             );
         }
+        // The marks of one item are of one size and their symbols apart.
+        for (index, (mark, name)) in marks.iter().enumerate() {
+            let symbol = |mark: &gtk::Image| {
+                let bounds = mark.compute_bounds(&widget).expect("a shown mark");
+                assert!(
+                    (bounds.width() - bounds.height()).abs() < 0.1,
+                    "{name} in {place}"
+                );
+                let plate = (bounds.width() - logical(mark.pixel_size())) / 2.0;
+                bounds.inset_r(plate, plate)
+            };
+            for (other, _) in marks[index + 1..].iter().filter(|(_, owner)| owner == name) {
+                assert_eq!(mark.pixel_size(), other.pixel_size(), "{name} in {place}");
+                let meet = symbol(mark).intersection(&symbol(other));
+                assert!(meet.is_none(), "{name} in {place}: {meet:?}");
+            }
+        }
         if contents_edge > 0 {
             for (name, width) in [("Docs", contents_edge), ("Photo.png", contents_edge * 3 / 4)] {
                 let cell = cell(name);
@@ -393,6 +445,11 @@ fn no_view_covers_a_folders_marks() {
             }
         }
     }
+    show_git_status(&test, GitStatusDisplay::Off);
+    let widget = test.window.folder_pane().view_widget();
+    let emblems = || cell_of::<FileCell>(&test, &widget, "Locked link", |_| true).emblems();
+    wait_until("the lock and the link alone", || emblems().git.is_none());
+    assert!(emblems().link && emblems().read_only);
     mode(0o755).expect("a folder the fixture can remove");
 }
 

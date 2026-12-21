@@ -312,6 +312,9 @@ pub(crate) enum Icon {
     /// `link_20_regular`: Copy as path in the context menus, and New ▸
     /// Shortcut.
     Link,
+    /// `link_12_filled`: [`Self::Link`] with heavier lines, for a small
+    /// emblem.
+    Link12Filled,
     /// `mail_20_color`: Send to ▸ Mail recipient, in colour as in Windows.
     MailColor20,
     /// Map network drive in This PC's "…": an original icon
@@ -403,6 +406,8 @@ pub(crate) enum Icon {
     Share,
     /// `shield_lock_20_regular`: the search index's privacy note.
     ShieldLock,
+    /// `lock_closed_12_filled`: the lock of a small emblem.
+    LockClosed12Filled,
     /// `square_multiple_20_regular`: the window's restore button.
     SquareMultiple,
     /// `star_20_regular`: an empty star of the Details tab's Rating.
@@ -597,6 +602,8 @@ impl Icon {
             Icon::Settings => "ox-settings-20-symbolic",
             Icon::Share => "ox-share-20-symbolic",
             Icon::ShieldLock => "ox-shield-lock-20-symbolic",
+            Icon::LockClosed12Filled => "ox-lock-closed-12-filled-symbolic",
+            Icon::Link12Filled => "ox-link-12-filled-symbolic",
             Icon::WarningColor32 => "ox-warning-32-color",
             Icon::SquareMultiple => "ox-square-multiple-20-symbolic",
             Icon::Star => "ox-star-20-symbolic",
@@ -680,7 +687,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 153] = [
+pub(crate) const ALL_ICONS: [Icon; 155] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -775,6 +782,8 @@ pub(crate) const ALL_ICONS: [Icon; 153] = [
     Icon::LaptopColor20,
     Icon::GlobeDesktop,
     Icon::Link,
+    Icon::Link12Filled,
+    Icon::LockClosed12Filled,
     Icon::MailColor20,
     Icon::MapNetworkDrive24,
     Icon::Markdown,
