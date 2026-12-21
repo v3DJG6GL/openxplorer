@@ -95,8 +95,12 @@ impl BrowserWindow {
         if self.imp().changing_model.get() {
             return;
         }
-        // The user chose: a tab's results found again keep that choice.
+        // The user chose: a tab's results found again keep that choice, and
+        // so does the listing still running, whatever it was to select.
         self.forget_results_view();
+        if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+            tab.reveals_selection = false;
+        }
         self.save_selection();
         self.update_selection_state();
     }
@@ -137,8 +141,8 @@ impl BrowserWindow {
     }
 
     /// Remembers the active tab's selection, for a reload or tab switch.
-    /// A selection a Show in folder request asked for is kept until its
-    /// listing shows it.
+    /// A selection a Show in folder request or an operation asked for is
+    /// kept until its listing shows it or the user selects something.
     pub(super) fn save_selection(&self) {
         let selected = self.folder_pane().model().selected_uris();
         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {

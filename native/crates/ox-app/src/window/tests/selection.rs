@@ -1000,6 +1000,48 @@ fn a_created_item_is_selected_and_scrolled_into_view() {
     });
 }
 
+/// A pasted item and one Show in folder asked for, in the tab that shows
+/// its folder or in a new one, are selected and scrolled into view,
+/// though another item was selected before.
+///
+/// parity: SEL-016, INT-014
+#[gtk::test]
+fn pasted_and_shown_items_are_selected_and_scrolled_into_view() {
+    let fixture = Fixture::with_files(LONG_FOLDER);
+    std::fs::create_dir(fixture.path("Documents")).expect("a folder in the fixture");
+    let last = format!("file {:04}.txt", LONG_FOLDER - 1);
+    let shown_whole = |test: &TestWindow, name: &str| {
+        let pane = test.window.folder_pane();
+        let position = pane.model().first_selected();
+        test.selected_names() == [name] && position.is_some_and(|position| pane.shows_whole_item(position))
+    };
+    for way in ["paste", "show", "show in a new tab"] {
+        let other = way == "show in a new tab";
+        let test = TestWindow::open(&if other {
+            fixture.uri_of("Documents")
+        } else {
+            fixture.uri()
+        });
+        let model = test.window.folder_model();
+        if way == "paste" {
+            super::file_ops_support::select_names(&test, &[&last]);
+            test.activate("copy", None);
+        }
+        model.select_only(0);
+        let wanted = if way == "paste" {
+            test.activate("paste", None);
+            last.replace(".txt", " - Copy.txt")
+        } else {
+            test.window.show_item_in_folder(&fixture.uri_of(&last));
+            last.clone()
+        };
+        wait_until(&format!("{way}: {wanted} selected and in view"), || {
+            shown_whole(&test, &wanted)
+        });
+        assert_eq!(test.window.tab_count(), if other { 2 } else { 1 }, "{way}");
+    }
+}
+
 /// parity: SEL-036
 #[gtk::test]
 fn space_selects_the_current_item_and_never_deselects_it() {

@@ -280,7 +280,7 @@ impl BrowserWindow {
 
     /// Whether the item at `uri` is the only one selected in the active
     /// folder view.
-    fn is_only_selected(&self, uri: &str) -> bool {
+    pub(super) fn is_only_selected(&self, uri: &str) -> bool {
         // The count first: a selection of thousands is not listed on
         // every change.
         let model = self.folder_pane().model();

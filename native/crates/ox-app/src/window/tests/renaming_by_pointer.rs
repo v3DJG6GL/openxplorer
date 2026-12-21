@@ -11,9 +11,13 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use super::file_ops_support::{is_renaming_in_place, name_editor, select_names};
+use super::renaming::press_in;
 use crate::folder_view::cells::FileCell;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::held::{self, Hold};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::window::folder_pane::FolderPane;
+use crate::window::session::PaneSide;
 
 /// The views a rename in place is tried in: a list and a grid of tiles.
 const VIEWS: [&str; 3] = ["details", "large", "medium"];
@@ -41,10 +45,15 @@ fn point_in(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>, x: f64, y: f6
     screen_point(pointer, widget, (x, y), (200, 200))
 }
 
-/// The drawn cell of the item called `name`.
+/// The drawn cell of the item called `name` in the active pane.
 fn cell_of(test: &TestWindow, name: &str) -> FileCell {
+    cell_in(test.window.folder_pane(), name)
+}
+
+/// The drawn cell of the item called `name` in `pane`.
+fn cell_in(pane: &FolderPane, name: &str) -> FileCell {
     let find = || {
-        descendants::<FileCell>(&test.window.folder_pane().view_widget())
+        descendants::<FileCell>(&pane.view_widget())
             .into_iter()
             .find(|cell| cell.is_drawable() && cell.width() > 0 && cell.name() == name)
     };
@@ -172,6 +181,215 @@ fn a_click_on_another_item_keeps_the_typed_name_and_selects_that_item() {
             "{view}: the clicked item stays selected"
         );
     }
+}
+
+/// Holds the next listing of the folder shown, as a slow share would.
+fn hold_listing(test: &TestWindow) -> (Hold, String) {
+    let key = held::listing_key(&test.window.current_uri().expect("a folder"));
+    (held::hold(&key), key)
+}
+
+/// The middle of `name`'s text in `pane`, on the screen.
+fn name_point(pointer: &mut Pointer, pane: &FolderPane, name: &str) -> (i32, i32) {
+    let label = name_label(&cell_in(pane, name), name);
+    let (x, y) = text_middle(&label);
+    point_in(pointer, &label, x, y)
+}
+
+/// Lets the held listing end and waits until the folder shows `name`.
+fn end_listing(test: &TestWindow, hold: Hold, name: &str) {
+    drop(hold);
+    wait_until(&format!("the folder to show {name}"), || {
+        test.names().iter().any(|shown| shown == name)
+    });
+    test.wait_for_listing("the listing again");
+    wait_for(Duration::from_millis(300));
+}
+
+/// The mouse button let go while the folder is listed again for the new
+/// name: the list selects the clicked item only then, and the end of that
+/// listing used to select the renamed one again, so the next Delete hit
+/// the wrong file.
+///
+/// parity: OPS-010
+#[gtk::test]
+fn a_click_let_go_while_the_folder_is_listed_again_keeps_its_item_selected() {
+    let mut pointer = Pointer::connect();
+    for view in VIEWS {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        super::support::show_file_name_extensions(&test);
+        type_new_name(&test, &mut pointer, view);
+        let on_other = name_point(&mut pointer, test.window.folder_pane(), "Résumé.txt");
+        let (hold, listing) = hold_listing(&test);
+
+        pointer.move_to(on_other.0, on_other.1);
+        pointer.press(Button::Primary);
+        wait_until(&format!("{view}: the listing again to start"), || {
+            held::waits(&listing) > 0
+        });
+        pointer.release(Button::Primary);
+        wait_until(&format!("{view}: the click to select"), || {
+            test.selected_names() == ["Résumé.txt"]
+        });
+        end_listing(&test, hold, "plan.txt");
+
+        assert_eq!(
+            test.selected_names(),
+            ["Résumé.txt"],
+            "{view}: the clicked item stays selected"
+        );
+    }
+}
+
+/// After Enter or Tab too, what the user selects while the folder is
+/// listed again stays selected, with nothing renamed: a click on another
+/// item, one on blank space, and the Down key.
+///
+/// parity: OPS-010, OPS-012
+#[gtk::test]
+fn a_selection_made_after_enter_or_tab_outlives_the_listing_again() {
+    let mut pointer = Pointer::connect();
+    for (key, then) in [gdk::Key::Return, gdk::Key::Tab]
+        .into_iter()
+        .flat_map(|key| ["item", "blank", "Down"].map(|then| (key, then)))
+    {
+        let case = &format!("{key:?}, then {then}");
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        super::support::show_file_name_extensions(&test);
+        type_new_name(&test, &mut pointer, "details");
+        let pane = test.window.folder_pane();
+        let on_other = name_point(&mut pointer, pane, "Résumé.txt");
+        let list = pane.view_widget();
+        let blank = point_in(
+            &mut pointer,
+            &list,
+            f64::from(list.width()) - 20.0,
+            f64::from(list.height()) - 20.0,
+        );
+        let (hold, listing) = hold_listing(&test);
+        pointer.tap_key(key);
+        wait_until(&format!("{case}: the listing again to start"), || {
+            held::waits(&listing) > 0
+        });
+
+        let chosen: &[&str] = match then {
+            "item" => {
+                click_at(&mut pointer, on_other, false);
+                &["Résumé.txt"]
+            }
+            "blank" => {
+                click_at(&mut pointer, blank, false);
+                &[]
+            }
+            _ => {
+                // From the item Tab went on to, or else the renamed one.
+                pointer.tap_key(gdk::Key::Down);
+                if key == gdk::Key::Tab {
+                    &["Résumé.txt"]
+                } else {
+                    &["Notes 10.txt"]
+                }
+            }
+        };
+        wait_until(&format!("{case}: the selection"), || {
+            test.selected_names() == chosen
+        });
+        end_listing(&test, hold, "plan.txt");
+
+        assert_eq!(
+            test.selected_names(),
+            chosen,
+            "{case}: the user's selection stays"
+        );
+        assert!(!is_renaming_in_place(&test), "{case}: nothing is renamed");
+    }
+}
+
+/// A click on the item just renamed with Tab, still listed under its old
+/// name, does not end with the next item selected: that one is not the
+/// item the user clicked, and the next Delete would hit it.
+///
+/// parity: OPS-012
+#[gtk::test]
+fn a_click_on_the_renamed_item_after_tab_leaves_the_next_one_unselected() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    type_new_name(&test, &mut pointer, "details");
+    let (hold, listing) = hold_listing(&test);
+    pointer.tap_key(gdk::Key::Tab);
+    wait_until("the listing again to start", || held::waits(&listing) > 0);
+    assert_eq!(test.selected_names(), ["Notes 10.txt"], "Tab goes on at once");
+
+    let on_renamed = name_point(&mut pointer, test.window.folder_pane(), "Notes 2.txt");
+    click_at(&mut pointer, on_renamed, false);
+    wait_until("the click to select", || test.selected_names() == ["Notes 2.txt"]);
+    end_listing(&test, hold, "plan.txt");
+
+    assert!(test.selected_names().is_empty(), "the next item is not selected");
+    assert!(!is_renaming_in_place(&test), "nothing more is renamed");
+}
+
+/// Another item selected after Tab but before the rename is done, as on a
+/// slow share, stays selected, and Tab renames nothing more.
+///
+/// parity: OPS-012
+#[gtk::test]
+fn a_selection_made_before_tabs_rename_is_done_is_kept() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let field = type_new_name(&test, &mut pointer, "details");
+
+    // Both before the main loop runs again, and so before the rename ends.
+    press_in(&field, gdk::Key::Tab, gdk::ModifierType::empty());
+    select_names(&test, &["Résumé.txt"]);
+    wait_until("the folder to show plan.txt", || {
+        test.names().iter().any(|name| name == "plan.txt")
+    });
+    test.wait_for_listing("the listing again");
+    wait_for(Duration::from_millis(300));
+
+    assert_eq!(test.selected_names(), ["Résumé.txt"]);
+    assert!(!is_renaming_in_place(&test), "nothing more is renamed");
+}
+
+/// A click on an item in the other pane while a name is edited keeps the
+/// typed name and leaves the clicked item selected there.
+///
+/// parity: OPS-010
+#[gtk::test]
+fn a_click_in_the_other_pane_keeps_the_typed_name_and_selects_there() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    test.activate("split-view", None);
+    test.wait_for_listing("the other pane");
+    test.window.activate_pane(PaneSide::Start);
+    type_new_name(&test, &mut pointer, "details");
+    let renamed = test.window.pane_on(PaneSide::Start).clone();
+    let clicked = test.window.pane_on(PaneSide::End).clone();
+    let on_other = name_point(&mut pointer, &clicked, "Résumé.txt");
+    let (hold, listing) = hold_listing(&test);
+
+    pointer.move_to(on_other.0, on_other.1);
+    pointer.press(Button::Primary);
+    wait_until("the listing again to start", || held::waits(&listing) > 0);
+    pointer.release(Button::Primary);
+    wait_until("the click to select", || test.selected_names() == ["Résumé.txt"]);
+    end_listing(&test, hold, "plan.txt");
+
+    assert!(test.window.is_active_pane(&clicked), "the clicked pane is active");
+    assert_eq!(test.selected_names(), ["Résumé.txt"]);
+    let model = renamed.model();
+    wait_until("the pane renamed in to show the new name", || {
+        (0..model.n_items()).any(|position| model.name_at(position).as_deref() == Some("plan.txt"))
+    });
 }
 
 /// A slow second click on the name of the only selected item renames it

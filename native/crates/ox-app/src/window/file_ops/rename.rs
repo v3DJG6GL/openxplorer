@@ -385,8 +385,11 @@ impl BrowserWindow {
 
     /// Like [`Self::finish_rename`], but selects `next` and starts
     /// renaming it once the folder is listed again: Tab moved on (OPS-012).
+    /// It is selected at once, so a click on the item just renamed changes
+    /// the selection, which then stays as the user left it.
     pub(super) fn finish_rename_and_continue(&self, renamed: &RenamedItem, next: String) {
         self.remember_rename(renamed);
+        self.go_to_renamed_next(next.clone());
         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
             tab.renames_selection = true;
         }

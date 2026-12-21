@@ -280,6 +280,15 @@ impl BrowserWindow {
         self.imp().file_operations.borrow_mut().rename_next.take()
     }
 
+    /// Selects the item at `next`, which Tab chose, and scrolls to it.
+    pub(super) fn go_to_renamed_next(&self, next: String) {
+        let model = self.folder_pane().model();
+        model.select_uris(&[next]);
+        if let Some(position) = model.first_selected() {
+            self.folder_pane().reveal(position);
+        }
+    }
+
     /// Starts renaming the selected item in place once the view has laid
     /// out its rows: the item Tab moved on to.
     pub(in crate::window) fn continue_renaming(&self) {
@@ -314,13 +323,9 @@ impl BrowserWindow {
         if unchanged {
             self.end_rename_in_place(cell);
             if let Some(next) = self.take_rename_next() {
-                let model = self.folder_pane().model();
-                model.select_uris(&[next]);
                 // As after a changed name, the item comes into view first,
                 // so it is renamed in place too.
-                if let Some(position) = model.first_selected() {
-                    self.folder_pane().reveal(position);
-                }
+                self.go_to_renamed_next(next);
                 self.continue_renaming();
             }
             return;
@@ -447,7 +452,12 @@ impl BrowserWindow {
         if let Ok(renamed) = renamed {
             // Before the folder is listed again, which rebinds the cell.
             self.close_name_editor(cell);
-            match self.take_rename_next() {
+            // A click elsewhere before the rename was done ends what Tab
+            // began: the clicked item stays selected.
+            let next = self
+                .take_rename_next()
+                .filter(|_| self.is_only_selected(&target.uri));
+            match next {
                 Some(next) => self.finish_rename_and_continue(&renamed, next),
                 None => self.finish_rename_in_place(&renamed),
             }

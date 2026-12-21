@@ -30,7 +30,7 @@ fn edited_name(test: &TestWindow) -> Option<String> {
 
 /// Presses `key` with `modifiers` in `editor` as far as its own key
 /// handler goes; GTK has no public way to synthesise key events.
-fn press_in(editor: &gtk::Entry, key: gdk::Key, modifiers: gdk::ModifierType) {
+pub(super) fn press_in(editor: &gtk::Entry, key: gdk::Key, modifiers: gdk::ModifierType) {
     let keys = editor
         .observe_controllers()
         .iter::<glib::Object>()
