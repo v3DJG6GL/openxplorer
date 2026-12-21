@@ -1582,3 +1582,67 @@ fn open_with_is_as_tall_and_padded_as_open() {
         );
     }
 }
+
+/// The plain wheel over a picture zooms it at the pointer, by the steps
+/// Ctrl+wheel takes, within its limits, and a drag still pans it; over a
+/// text it scrolls the text (#61, owner, 2026-12-21).
+///
+/// parity: PROP-012, VIEW-078
+#[gtk::test]
+fn the_plain_wheel_zooms_a_picture_and_scrolls_a_text() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1600, 1200));
+    std::fs::write(fixture.path("Notes.txt"), "Synthetic test data\n".repeat(300)).unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    let zoom = test.window.quick_preview_zoom().expect("the zoom");
+    wait_until("the picture", || zoom.has_target());
+    wait_for_frames(&test.window, 3);
+    let room = test.window.quick_preview_room().expect("the room");
+    let mut pointer = Pointer::connect();
+    let aside = on_screen(&mut pointer, &room, (0.6, 0.5));
+    let turn = |pointer: &mut Pointer, button: Button, notches: u32| {
+        for _ in 0..notches {
+            pointer.tap(button);
+        }
+        wait_for(std::time::Duration::from_millis(80));
+    };
+    pointer.move_to(aside.0, aside.1);
+    pointer.hold_key(gdk::Key::Control_L);
+    turn(&mut pointer, Button::WheelUp, 1);
+    pointer.let_go_key(gdk::Key::Control_L);
+    let step = zoom.level();
+    assert!(step > 1.0, "Ctrl+wheel zooms: {step}");
+    assert!(zoom.fit());
+
+    turn(&mut pointer, Button::WheelUp, 1);
+    assert!(same(zoom.level(), step), "{} as with Ctrl, {step}", zoom.level());
+    turn(&mut pointer, Button::WheelUp, 2);
+    let (left, _) = zoom.offset();
+    let level = zoom.level();
+    assert!(level > step, "each notch");
+    // Zoomed round the pointer, right of the middle, not round the middle.
+    assert!(
+        left < (1.0 - level) / 2.0 - 0.01,
+        "at the pointer: {left} at {level}"
+    );
+    pointer.press(Button::Primary);
+    pointer.glide(aside, (aside.0 + 60, aside.1), 6);
+    pointer.release(Button::Primary);
+    assert!(zoom.offset().0 > left, "a drag pans it");
+    turn(&mut pointer, Button::WheelUp, 40);
+    let most = zoom.level();
+    turn(&mut pointer, Button::WheelUp, 1);
+    assert!(same(zoom.level(), most), "to its limit");
+    turn(&mut pointer, Button::WheelDown, 60);
+    let least = zoom.level();
+    assert!(least <= 1.0, "and out: {least}");
+    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
+
+    assert!(press(&test, gdk::Key::Right));
+    let scroller = || test.window.quick_preview_scrolled();
+    wait_until("the text", || scroller().is_some_and(|(_, most)| most > 0.0));
+    turn(&mut pointer, Button::WheelDown, 3);
+    wait_until("the text scrolled", || scroller().is_some_and(|(at, _)| at > 0.0));
+}

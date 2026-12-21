@@ -21,7 +21,9 @@
 //! smooth scroll and a pinch zoom continuously, a text by whole steps, so
 //! it is laid out again only at a new size. The zoom is anchored at the
 //! pointer: the part under it stays there. Without Ctrl, scrolling still
-//! scrolls; over a zoomed picture it pans it, as does a drag. The level
+//! scrolls; over a zoomed picture it pans it, as does a drag. In Quick
+//! preview the plain wheel zooms a picture too ([`Zoom::set_plain_wheel`]),
+//! and only a touchpad's scroll pans it. The level
 //! shows for a moment in a small badge that fades (at once, with the
 //! desktop's animations off), and is read to screen readers once the
 //! gesture settles, when the owner draws the picture or pages again for
@@ -274,6 +276,8 @@ struct Inner {
     off: Cell<bool>,
     /// The widgets zoomed take keyboard focus, so the keys reach them.
     focus_targets: Cell<bool>,
+    /// The plain wheel zooms a picture, as Ctrl+wheel does.
+    plain_wheel: Cell<bool>,
     /// The file shown, whose zoom is kept while it is.
     subject: RefCell<Option<String>>,
     /// The level, 1 when unset.
@@ -327,6 +331,18 @@ impl Zoom {
         self.0.focus_targets.set(focus);
     }
 
+    /// Has the plain wheel zoom a picture as Ctrl+wheel does: Quick
+    /// preview's (owner, 2026-12-21). A touchpad's scroll still pans it.
+    pub(super) fn set_plain_wheel(&self, zooms: bool) {
+        self.0.plain_wheel.set(zooms);
+    }
+
+    /// Whether the plain wheel zooms what is zoomed now: a picture, where
+    /// [`Self::set_plain_wheel`] says so.
+    fn wheel_zooms(&self) -> bool {
+        self.0.plain_wheel.get() && self.kind() == Some(ZoomKind::Picture)
+    }
+
     /// Reads the zoom gestures over `surface`: Ctrl+scroll, a pinch, a
     /// drag and plain scroll over a zoomed picture, and the zoom keys while
     /// a widget in it has the keyboard. They act only while what is zoomed
@@ -344,7 +360,15 @@ impl Zoom {
             let (Some(zoom), Some(surface)) = (zoom(), wheel.widget()) else {
                 return glib::Propagation::Proceed;
             };
-            zoom.scrolled(&surface, wheel.current_event_state(), (dx, dy), wheel.unit())
+            let touchpad = wheel.unit() == gdk::ScrollUnit::Surface
+                || wheel
+                    .current_event_device()
+                    .is_some_and(|device| device.source() == gdk::InputSource::Touchpad);
+            let mut modifiers = wheel.current_event_state();
+            if !touchpad && zoom.wheel_zooms() && modifiers.is_empty() {
+                modifiers = gdk::ModifierType::CONTROL_MASK;
+            }
+            zoom.scrolled(&surface, modifiers, (dx, dy), wheel.unit())
         });
         surface.add_controller(wheel);
 

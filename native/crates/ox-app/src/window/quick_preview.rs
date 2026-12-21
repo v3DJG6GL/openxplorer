@@ -40,7 +40,8 @@
 //! * Ctrl+0 fits what shows: a picture (a small one enlarged to the room),
 //!   a video, or a document's pages, whose fit it turns between Fit width
 //!   and Fit page once fitted; Ctrl+1 shows a picture or a video at its
-//!   own size, a text at its own. Page Up and Page Down go a page, or two
+//!   own size, a text at its own. The wheel over a picture zooms it at
+//!   the pointer; over what scrolls it scrolls. Page Up and Page Down go a page, or two
 //!   side by side, through a document's pages. In the window Ctrl+1 is
 //!   the first tab, as Windows has it.
 //!
@@ -635,6 +636,7 @@ impl QuickPreview {
             .margin_bottom(MARGIN)
             .build();
         let zoom = Zoom::new();
+        zoom.set_plain_wheel(true);
         zoom.attach(&room);
         let room_overlay = gtk::Overlay::builder().child(&room).build();
         zoom.add_badge(&room_overlay);
@@ -3613,6 +3615,14 @@ impl BrowserWindow {
     pub(super) fn quick_preview_layer(&self) -> Option<QuickPreviewLayer> {
         self.quick_preview().map(|preview| preview.layer.clone())
     }
+    /// How far what the card shows is scrolled down, and how far it goes,
+    /// for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_scrolled(&self) -> Option<(f64, f64)> {
+        let down = self.quick_preview_scroller()?.vadjustment();
+        Some((down.value(), down.upper() - down.page_size()))
+    }
+
     /// Whether the border round the content is drawn, for tests.
     #[cfg(test)]
     pub(super) fn quick_preview_ring(&self) -> bool {
