@@ -204,6 +204,35 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Orientable;
 }
 
+/// What a key does to a text that is selected and copied: the pages' and
+/// Quick preview's text and Details strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) enum TextKey {
+    /// Ctrl+C or Ctrl+Insert.
+    Copy,
+    /// Ctrl+A.
+    SelectAll,
+}
+
+impl TextKey {
+    /// The text key `key` with `modifiers` is: none with Shift, Alt or
+    /// Super held too.
+    pub(in crate::window) fn of(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<Self> {
+        let held = gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::SHIFT_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SUPER_MASK;
+        if modifiers & held != gdk::ModifierType::CONTROL_MASK {
+            return None;
+        }
+        match key.to_lower() {
+            gdk::Key::c | gdk::Key::Insert | gdk::Key::KP_Insert => Some(Self::Copy),
+            gdk::Key::a => Some(Self::SelectAll),
+            _ => None,
+        }
+    }
+}
+
 /// Where a page is drawn in the grid, and how large a point of it is.
 #[derive(Debug, Clone, Copy)]
 struct Drawn {
@@ -718,16 +747,12 @@ impl DocumentPages {
     /// Ctrl+C or Ctrl+Insert copies what is selected, Ctrl+A selects all;
     /// whether `key` was one of them.
     pub(super) fn text_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
-        let held = gdk::ModifierType::CONTROL_MASK
-            | gdk::ModifierType::SHIFT_MASK
-            | gdk::ModifierType::ALT_MASK
-            | gdk::ModifierType::SUPER_MASK;
-        if modifiers & held != gdk::ModifierType::CONTROL_MASK || !self.is_mapped() {
+        if !self.is_mapped() {
             return false;
         }
-        match key.to_lower() {
-            gdk::Key::c | gdk::Key::Insert | gdk::Key::KP_Insert if self.has_selection() => self.copy(),
-            gdk::Key::a => self.select_all(),
+        match TextKey::of(key, modifiers) {
+            Some(TextKey::Copy) if self.has_selection() => self.copy(),
+            Some(TextKey::SelectAll) => self.select_all(),
             _ => return false,
         }
         true

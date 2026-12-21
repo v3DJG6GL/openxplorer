@@ -99,7 +99,7 @@ use crate::picture_guard::{self, Limits};
 
 use super::audio_card::AudioCard;
 use super::cut_name::CutName;
-use super::details_pane::{self, DetailsPane, FolderLine, PaneFacts, PaneMode};
+use super::details_pane::{self, DetailsPane, FolderLine, PaneFacts, PaneMode, TextKey};
 use super::details_pane::{DIMENSIONS, FRAME_SIZE, LENGTH, PAGES, SIZE};
 use super::folder_pane::{FolderView, PanePage};
 use super::location_view::{folder_names, DriveCrumb};
@@ -2037,18 +2037,11 @@ impl BrowserWindow {
     /// selects all of that text; wherever the keyboard is in the card.
     /// Whether `key` was one of them.
     fn quick_text_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
-        let held = gdk::ModifierType::CONTROL_MASK
-            | gdk::ModifierType::SHIFT_MASK
-            | gdk::ModifierType::ALT_MASK
-            | gdk::ModifierType::SUPER_MASK;
-        if modifiers & held != gdk::ModifierType::CONTROL_MASK {
+        let Some(command) = TextKey::of(key, modifiers) else {
             return false;
-        }
-        let copies = matches!(
-            key.to_lower(),
-            gdk::Key::c | gdk::Key::Insert | gdk::Key::KP_Insert
-        );
+        };
         // The values take no keyboard, so the key does not reach them.
+        let copies = command == TextKey::Copy;
         let value = self.quick_preview().filter(|_| copies).and_then(|preview| {
             super::widget_tree::descendants::<gtk::Label>(&preview.strip)
                 .into_iter()
@@ -2061,12 +2054,9 @@ impl BrowserWindow {
         let Some(text) = self.quick_preview_shown::<gtk::TextView>() else {
             return false;
         };
-        if copies {
-            text.emit_copy_clipboard();
-        } else if key.to_lower() == gdk::Key::a {
-            text.emit_select_all(true);
-        } else {
-            return false;
+        match command {
+            TextKey::Copy => text.emit_copy_clipboard(),
+            TextKey::SelectAll => text.emit_select_all(true),
         }
         true
     }
