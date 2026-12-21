@@ -70,6 +70,11 @@ const ENTRY_SIZE_LIMIT: u64 = 64 * 1024;
 /// while, an unresponsive program must not hold a slot for ever.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long, in seconds, a sandboxed program lasts when the app does not
+/// end it: longer than [`TIMEOUT`], so the app is always the first to.
+const LIFETIME: u64 = 35;
+const _: () = assert!(LIFETIME > TIMEOUT.as_secs());
+
 /// The most data memory a thumbnailer may use: a frame of an 8K video
 /// many times over, far more than a thumbnail needs, and still a fraction
 /// of a computer's memory.
@@ -88,11 +93,17 @@ const NICENESS: i32 = 10;
 /// few processors at once still finishes a long video.
 const CPU_SECONDS: u64 = 60;
 
-/// How many processes and threads a thumbnailer may start, besides those
-/// its user already runs (`prlimit --nproc` counts every one of the
-/// user's), and the most its scope may hold ([`Limits::Scope`]): a video
-/// decoder's threads, not a program forking without end.
+/// How many processes and threads a thumbnailer may run in its sandbox,
+/// and the most its scope may hold ([`Limits::Scope`]): a video decoder's
+/// threads, not a program forking without end. Where the sandbox's are not
+/// counted by themselves ([`Sandbox::Bubblewrap`]'s `own_tasks`), this
+/// many more than the user runs already.
 const TASKS: u64 = 64;
+
+/// A command that starts another program within a limit of 5 tasks: one
+/// more than its sandbox then runs, fewer than the app's own threads, so
+/// that it fails where the user's other tasks count too.
+const OWN_TASKS_PROBE: [&str; 3] = ["sh", "-c", "exec prlimit --nproc=5 timeout 9 true"];
 
 /// The share of one processor the processes of a thumbnailer's scope may
 /// use together.
@@ -721,6 +732,12 @@ pub(super) enum Sandbox {
         proc: bool,
         /// How the program's resources are limited.
         limits: Limits,
+        /// Whether the tasks are limited inside the sandbox, where the
+        /// kernel counts only the sandbox's own: those of a user
+        /// namespace, since Linux 5.14. Outside, the user's other
+        /// programs count too. The program's [`LIFETIME`] is limited with
+        /// them.
+        own_tasks: bool,
     },
     /// Without a sandbox: only a test's own program, which must see the
     /// files of its test.
@@ -752,11 +769,15 @@ impl Sandbox {
         let found = candidates
             .into_iter()
             .flat_map(|limits| {
-                let program = program.clone();
-                [true, false].into_iter().map(move |proc| Self::Bubblewrap {
-                    program: program.clone(),
-                    proc,
-                    limits: limits.clone(),
+                // Its own tasks first: a trial that counts all of the user's
+                // may fail while other programs start many threads.
+                [(true, true), (true, false), (false, true), (false, false)].map(|(proc, own_tasks)| {
+                    Self::Bubblewrap {
+                        program: program.clone(),
+                        proc,
+                        limits: limits.clone(),
+                        own_tasks,
+                    }
                 })
             })
             .find(Self::works);
@@ -786,8 +807,17 @@ impl Sandbox {
         found
     }
 
-    /// Whether this sandbox runs `true` here.
+    /// Whether this sandbox runs a program here, and counts its own tasks
+    /// alone if it is to ([`OWN_TASKS_PROBE`]): an older kernel does not,
+    /// nor does a bubblewrap that is setuid and makes no user namespace.
     fn works(&self) -> bool {
+        let own_tasks = matches!(self, Self::Bubblewrap { own_tasks: true, .. });
+        let probe: &[&str] = if own_tasks { &OWN_TASKS_PROBE } else { &["true"] };
+        self.runs(probe)
+    }
+
+    /// Whether this sandbox runs `command` here, and it succeeds.
+    fn runs(&self, command: &[&str]) -> bool {
         let Some(workspace) = Workspace::new() else {
             return false;
         };
@@ -796,7 +826,7 @@ impl Sandbox {
             return false;
         }
         let probe = Thumbnailer {
-            command: vec!["true".to_owned()],
+            command: command.iter().map(|word| (*word).to_owned()).collect(),
             types: Vec::new(),
         };
         let command = self.command(&probe, &item, workspace.path(), 0);
@@ -833,6 +863,7 @@ impl Sandbox {
                 program: bwrap,
                 proc,
                 limits,
+                own_tasks,
             } => {
                 let inside = Path::new(INSIDE);
                 let inside_item = inside.join(format!("{INPUT}{}", extension_of(item)));
@@ -849,12 +880,8 @@ impl Sandbox {
                     .as_deref()
                     .map(|program| program_folders(program, &UserFolders::of_session()))
                     .unwrap_or_default();
-                let mut command = limits.words();
-                command.push(bwrap.as_os_str().to_owned());
-                command.extend(sandbox_arguments(workspace, item, &inside_item, &folders, *proc));
-                command.push("--".into());
-                command.extend(program);
-                command
+                let arguments = sandbox_arguments(workspace, item, &inside_item, &folders, *proc);
+                limits.command(bwrap, arguments, *own_tasks, program)
             }
             #[cfg(test)]
             Self::Off => {
@@ -871,7 +898,8 @@ impl Sandbox {
 /// in its own process (`systemd-run --scope`, `env`, `prlimit` and `nice`
 /// all end by executing it), so the limits pass to bubblewrap and
 /// everything it starts, and the process group [`run_with`] stops is still the
-/// thumbnailer's.
+/// thumbnailer's. Only the limit of tasks is set inside the sandbox, where
+/// that works ([`Limits::command`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Limits {
     /// In a systemd user scope of its own, whose limits hold for all of
@@ -893,9 +921,9 @@ pub(super) enum Limits {
     /// With per-process limits from `prlimit` (each process: [`MEMORY_LIMIT`]
     /// of data, which address space merely reserved does not count
     /// towards, [`FILE_SIZE_LIMIT`] for each file, [`CPU_SECONDS`] of
-    /// processor time and no core dump; all of the user's processes:
-    /// [`TASKS`] more than run already) and `nice`'s lower priority, or
-    /// whichever of the two this computer has.
+    /// processor time and no core dump; all of the sandbox's: [`TASKS`])
+    /// and `nice`'s lower priority, or whichever of the two this computer
+    /// has.
     Process {
         /// util-linux's `prlimit`, if this computer has it.
         prlimit: Option<PathBuf>,
@@ -959,10 +987,47 @@ impl Limits {
         matches!(self, Self::Scope { .. })
     }
 
-    /// The words that start the next program within these limits.
-    /// `prlimit --nproc` counts every process and thread of the user's, so
-    /// its limit is what the user runs now plus [`TASKS`].
-    fn words(&self) -> Vec<OsString> {
+    /// The command that runs `program` within these limits in bubblewrap,
+    /// `bwrap` with `arguments`: its tasks are limited inside the sandbox
+    /// with `own_tasks`, else outside. Inside, bubblewrap's first process
+    /// there is limited too, as the program may be able to take it over
+    /// (`ptrace`) and start others from it. `sh`, `prlimit` and `timeout`
+    /// are the system's, from the sandbox's `PATH`: a folder of the user's
+    /// own is not shown there.
+    ///
+    /// `timeout` ends the sandbox after [`LIFETIME`], as it ends with the
+    /// program it was started with. One whose bubblewrap is killed while
+    /// starting, by [`stop`] or with the app, is not tied to it yet
+    /// (`--die-with-parent`), and a `LibreOffice` whose files are gone
+    /// never ends by itself.
+    fn command(
+        &self,
+        bwrap: &Path,
+        arguments: Vec<OsString>,
+        own_tasks: bool,
+        program: Vec<OsString>,
+    ) -> Vec<OsString> {
+        let mut command = self.words(!own_tasks);
+        command.push(bwrap.as_os_str().to_owned());
+        command.extend(arguments);
+        command.push("--".into());
+        if own_tasks {
+            let most = within_inherited(Resource::Nproc, TASKS);
+            let script = format!(
+                "prlimit --pid 1 --nproc={most} && \
+                 exec prlimit --nproc={most} -- timeout -s KILL {LIFETIME} \"$@\""
+            );
+            command.extend(["sh", "-c", script.as_str(), "sh"].map(OsString::from));
+        }
+        command.extend(program);
+        command
+    }
+
+    /// The words that start the next program within these limits, the one
+    /// of its tasks only with `tasks`: outside the sandbox `prlimit
+    /// --nproc` counts every process and thread of the user's, so that
+    /// limit is what the user runs now plus [`TASKS`].
+    fn words(&self, tasks: bool) -> Vec<OsString> {
         let process = |prlimit: &Option<PathBuf>, nice: &Option<PathBuf>| -> Vec<OsString> {
             let mut words: Vec<OsString> = Vec::new();
             if let Some(prlimit) = prlimit {
@@ -971,14 +1036,13 @@ impl Limits {
                     format!("--data={}", within_inherited(Resource::Data, MEMORY_LIMIT)).into(),
                     format!("--fsize={}", within_inherited(Resource::Fsize, FILE_SIZE_LIMIT)).into(),
                     format!("--cpu={}", within_inherited(Resource::Cpu, CPU_SECONDS)).into(),
-                    format!(
-                        "--nproc={}",
-                        within_inherited(Resource::Nproc, user_tasks().saturating_add(TASKS))
-                    )
-                    .into(),
                     "--core=0".into(),
-                    "--".into(),
                 ]);
+                words.extend(tasks.then(|| {
+                    let most = user_tasks().saturating_add(TASKS);
+                    format!("--nproc={}", within_inherited(Resource::Nproc, most)).into()
+                }));
+                words.push("--".into());
             }
             if let Some(nice) = nice {
                 words.extend([
@@ -1612,7 +1676,7 @@ fn run_within(
 /// program may have exited between the last look and this kill — so the
 /// outcome is not reported. In the sandbox, killing bubblewrap ends every
 /// program inside it too (`--die-with-parent` and its own process
-/// namespace).
+/// namespace), except while it is starting ([`Limits::command`]).
 fn stop(child: &mut std::process::Child) {
     let group = i32::try_from(child.id())
         .ok()
@@ -2214,7 +2278,7 @@ mod tests {
             nice: Some(path("nice")),
         };
         let words: Vec<String> = scope
-            .words()
+            .words(true)
             .iter()
             .map(|word| word.to_string_lossy().into_owned())
             .collect();
@@ -2237,7 +2301,7 @@ mod tests {
             nice: Some(path("nice")),
         };
         let words: Vec<String> = process
-            .words()
+            .words(true)
             .iter()
             .map(|word| word.to_string_lossy().into_owned())
             .collect();
@@ -2260,7 +2324,7 @@ mod tests {
         }
         .limit_memory());
         assert!(!Limits::Unlimited.limit_memory());
-        assert!(Limits::Unlimited.words().is_empty());
+        assert!(Limits::Unlimited.words(true).is_empty());
         assert_eq!(Limits::candidates().last(), Some(&Limits::Unlimited));
 
         // The scope's own limits do not need prlimit or nice: without them
@@ -2281,7 +2345,7 @@ mod tests {
             ]
         );
         let words: Vec<String> = candidates[0]
-            .words()
+            .words(true)
             .iter()
             .map(|word| word.to_string_lossy().into_owned())
             .collect();
@@ -2299,7 +2363,7 @@ mod tests {
                 nice: Some(path("nice"))
             }
         );
-        assert_eq!(nice_only[0].words()[0], path("nice").into_os_string());
+        assert_eq!(nice_only[0].words(true)[0], path("nice").into_os_string());
         assert_eq!(Limits::candidates_of(None, None, None), [Limits::Unlimited]);
     }
 
@@ -2430,6 +2494,209 @@ mod tests {
             write_thumbnail(&job, &catalogue, &gio::Cancellable::new()).is_some(),
             "the program saw its limits and wrote its picture"
         );
+    }
+
+    /// A command of `count` processes, each started by the one before.
+    fn nested(count: usize) -> Vec<&'static str> {
+        let mut words = ["timeout", "9"].repeat(count - 1);
+        words.push("true");
+        words
+    }
+
+    /// A sandboxed program may run [`TASKS`] processes and no more, however
+    /// many threads the user's other programs start once its limits are
+    /// set: `LibreOffice` failed on any document when they did.
+    ///
+    /// parity: VIEW-057, VIEW-070
+    #[test]
+    fn a_sandboxed_programs_tasks_are_counted_alone() {
+        let Some(sandbox) = Sandbox::find() else {
+            eprintln!("skipped: bubblewrap cannot make its sandbox here");
+            return;
+        };
+        if glib::find_program_in_path("prlimit").is_none() {
+            eprintln!("skipped: prlimit is missing");
+            return;
+        }
+        assert!(
+            matches!(sandbox, Sandbox::Bubblewrap { own_tasks: true, .. }),
+            "the kernel counts a sandbox's tasks alone"
+        );
+        let most = usize::try_from(TASKS).expect("a count");
+        assert!(sandbox.runs(&nested(most / 2)));
+        assert!(!sandbox.runs(&nested(most + 1)), "no more than its limit");
+        assert!(
+            !sandbox.runs(&["prlimit", "--nproc=65", "--", "true"]),
+            "it cannot raise its limit"
+        );
+        let limited = format!("^Max processes +{TASKS} +{TASKS} ");
+        for process in ["1", "self"] {
+            assert!(
+                sandbox.runs(&["grep", "-Eq", &limited, &format!("/proc/{process}/limits")]),
+                "process {process} of the sandbox is limited"
+            );
+        }
+
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let item = folder.path().join("item");
+        fs::write(&item, b"").expect("the item");
+        let program = Thumbnailer::for_test(&nested(most / 2), &[]);
+        let command = sandbox.command(&program, &item, folder.path(), 0);
+        let done = std::sync::Barrier::new(201);
+        let status = thread::scope(|scope| {
+            for _ in 0..200 {
+                scope.spawn(|| done.wait().is_leader());
+            }
+            let status = run_with(&command, sandbox.needs_runtime_dir(), &gio::Cancellable::new());
+            done.wait();
+            status
+        });
+        assert!(
+            status.is_some_and(|status| status.success()),
+            "the user's other threads count too: {status:?}"
+        );
+    }
+
+    /// The task limit inside the sandbox is set by the system's `prlimit`,
+    /// also when the app's `PATH` names another first, whose folder the
+    /// sandbox does not show.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_prlimit_of_the_users_own_is_not_needed_in_the_sandbox() {
+        let Some(prlimit) = glib::find_program_in_path("prlimit") else {
+            eprintln!("skipped: prlimit is missing");
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        std::os::unix::fs::symlink(prlimit, folder.path().join("prlimit")).expect("the program");
+        let path = std::env::var_os("PATH").expect("the search path");
+        let paths = std::iter::once(folder.path().to_path_buf()).chain(std::env::split_paths(&path));
+
+        // This program again, as `PATH` is the whole process's.
+        let output = std::process::Command::new(std::env::current_exe().expect("this program"))
+            .args([
+                "--exact",
+                "thumbnails::thumbnailers::tests::a_sandboxed_programs_tasks_are_counted_alone",
+            ])
+            .env("PATH", std::env::join_paths(paths).expect("the search path"))
+            .output()
+            .expect("the test ran");
+
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains("1 passed"), "{said}");
+    }
+
+    /// Where the kernel counts all of the user's tasks, as before Linux
+    /// 5.14 or when bubblewrap makes no user namespace, the limit is still
+    /// set outside the sandbox: inside, nothing could start.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_sandbox_that_counts_the_users_tasks_keeps_its_outer_limit() {
+        let Some(prlimit) = glib::find_program_in_path("prlimit") else {
+            eprintln!("skipped: prlimit is missing");
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let script = |name: &str, text: String| {
+            let path = folder.path().join(name);
+            fs::write(&path, format!("#!/bin/sh\n{text}")).expect("the script");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the mode");
+            path
+        };
+        // A sandbox's first process can be limited there too; here it would
+        // be the computer's.
+        let inside = script(
+            "prlimit",
+            format!(
+                "[ \"$1\" = --pid ] && exit 0\nexec {} \"$@\"\n",
+                prlimit.display()
+            ),
+        );
+        let bwrap = script(
+            "bwrap",
+            format!(
+                "while [ \"$1\" != -- ]; do shift; done\nshift\nPATH={}:$PATH exec \"$@\"\n",
+                inside.parent().expect("its folder").display()
+            ),
+        );
+        let sandbox = |own_tasks| Sandbox::Bubblewrap {
+            program: bwrap.clone(),
+            proc: true,
+            limits: Limits::Process {
+                prlimit: Some(prlimit.clone()),
+                nice: None,
+            },
+            own_tasks,
+        };
+        assert!(!sandbox(true).works());
+        let sandbox = sandbox(false);
+        assert!(sandbox.works());
+
+        let program = Thumbnailer::for_test(&["true"], &[]);
+        let command = sandbox.command(&program, Path::new("/item"), folder.path(), 0);
+        let at = |found: &dyn Fn(&str) -> bool| {
+            command
+                .iter()
+                .position(|word| word.to_str().is_some_and(found))
+                .expect("a word")
+        };
+        assert!(at(&|word| word.starts_with("--nproc=")) < at(&|word| word.ends_with("/bwrap")));
+    }
+
+    /// A sandbox that outlives its bubblewrap ends by itself. Without
+    /// `--die-with-parent` it always does, as when bubblewrap is killed
+    /// before its sandbox has asked to die with it.
+    ///
+    /// parity: VIEW-057, VIEW-070
+    #[test]
+    fn a_sandbox_left_running_ends_by_itself() {
+        let Some(sandbox @ Sandbox::Bubblewrap { own_tasks: true, .. }) = Sandbox::find() else {
+            eprintln!("skipped: no sandbox here limits its own tasks and time");
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let item = folder.path().join("item");
+        fs::write(&item, b"").expect("the item");
+        let mut command = sandbox.command(
+            &Thumbnailer::for_test(&["sleep", "60"], &[]),
+            &item,
+            folder.path(),
+            0,
+        );
+        command.retain(|word| word != "--die-with-parent");
+        for word in &mut command {
+            if let Some(script) = word.to_str().filter(|word| word.contains("timeout")) {
+                *word = script.replace(&LIFETIME.to_string(), "2").into();
+            }
+        }
+        // The sandbox's first process keeps bubblewrap's command line.
+        let runs = || {
+            fs::read_dir("/proc")
+                .expect("the processes")
+                .filter_map(|entry| fs::read(entry.ok()?.path().join("cmdline")).ok())
+                .any(|words| {
+                    words
+                        .split(|byte| *byte == 0)
+                        .any(|word| word == item.as_os_str().as_bytes())
+                })
+        };
+
+        let status = run_within(
+            &command,
+            sandbox.needs_runtime_dir(),
+            &gio::Cancellable::new(),
+            Duration::from_millis(500),
+        );
+
+        assert_eq!(status, None, "stopped by the app");
+        assert!(runs(), "the sandbox is left running");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while runs() {
+            assert!(Instant::now() < deadline, "the sandbox never ends");
+            thread::sleep(POLL);
+        }
     }
 
     /// A thumbnailer installed outside the system's folders sees the
