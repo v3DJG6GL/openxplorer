@@ -610,7 +610,11 @@ fn hovering_the_preview_shows_a_submenu_that_stays_and_runs_nothing() {
 fn stays(submenu: &gtk::Popover, submenus: &impl Fn() -> Vec<gtk::Popover>) {
     for _ in 0..30 {
         wait_for(Duration::from_millis(10));
-        assert_eq!(submenus(), [submenu.clone()], "it neither closes nor opens again");
+        assert_eq!(
+            submenus(),
+            std::slice::from_ref(submenu),
+            "it neither closes nor opens again"
+        );
         assert!(submenu.is_mapped());
     }
 }
