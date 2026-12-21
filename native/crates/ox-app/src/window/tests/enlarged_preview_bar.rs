@@ -744,6 +744,57 @@ fn the_bars_popups_open_upward() {
     opens_upward("the zoom level and … of a picture");
 }
 
+/// A line parts a document's ˄ [n] of m ˅ from its zoom, and only while
+/// they show: none before a picture's or a text's zoom, nor before a
+/// document's while its pages are not known yet.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_line_parts_the_page_field_from_the_zoom_only_while_it_shows() {
+    let Some(_pdfs) = crate::thumbnails::documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Alpha.png", (900, 600));
+    fixture.write("Bravo.txt");
+    crate::test_support::pdfs::write(&fixture.path("Charlie.pdf"), &[(200, 40, 40); 3]);
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    // The line before Zoom out, which comes before the level.
+    let (level, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::level_and_fit)
+        .expect("the controls");
+    let line = level
+        .ancestor(gtk::MenuButton::static_type())
+        .and_then(|level| level.prev_sibling())
+        .and_then(|zoom_out| zoom_out.prev_sibling())
+        .and_downcast::<gtk::Separator>()
+        .expect("the zoom's line");
+    let zoom_shows = || {
+        test.window
+            .with_quick_preview_controls(PreviewControls::shows_zoom)
+            .unwrap_or(false)
+    };
+    let (_, entry, _, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    // Each after a document whose page field showed.
+    for name in ["Alpha.png", "Bravo.txt", "Charlie.pdf"] {
+        assert!(test.window.open_quick_preview(test.position_of("Charlie.pdf")));
+        assert!(!line.is_visible(), "the pages not known yet");
+        wait_until("the page field", || line.is_mapped());
+        assert!(entry.is_mapped(), "with the field");
+        if name != "Charlie.pdf" {
+            assert!(test.window.open_quick_preview(test.position_of(name)));
+            wait_until(&format!("the zoom of {name}"), zoom_shows);
+            wait_for_frames(&test.window, 3);
+            assert!(!line.is_visible(), "{name}");
+        }
+    }
+}
+
 /// A line parts "‹ n of m ›" from what stands to its left in every bar,
 /// and none stands alone at the bar's start (owner, 2026-12-21).
 ///

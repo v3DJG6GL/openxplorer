@@ -970,6 +970,50 @@ fn fill_window_opens_with_its_bars_shown() {
     assert_eq!(shown(), [false, false, true], "the pointer is on the filmstrip");
 }
 
+/// In Fill window the Details strip ends 12 px above the pinned pill over
+/// the controls, and keeps that place as the pill glides down to the
+/// hidden controls' place, rather than growing after it (#66).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_details_strip_keeps_its_place_as_the_pinned_pill_glides_down() {
+    let fixture = Fixture::empty();
+    let test = filled_window(&fixture, 40, 20);
+    let mut pointer = Pointer::connect();
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    let (_, controls_pin, _) = test.window.quick_preview_chrome().expect("the chrome");
+    let bar = test
+        .window
+        .with_quick_preview_controls(|controls| controls.widget().clone())
+        .expect("the bar");
+    let bounds = |widget: &gtk::Widget| widget.compute_bounds(&layer).expect("placed");
+    let middle = on_screen(&mut pointer, &layer, (0.4, 0.4));
+    pointer.move_to(middle.0, middle.1);
+    assert!(press(&test, gdk::Key::i));
+    let (_, details) = test.window.quick_preview_strip().expect("the Details strip");
+    strip.pin.set_active(true);
+    controls_pin.set_active(true);
+    let pill = || bounds(strip.root.upcast_ref());
+    let over_controls = || (bounds(bar.upcast_ref()).y() - pill().y() - pill().height() - 8.0).abs() < 0.5;
+    wait_until("the pill over the controls", over_controls);
+    // The strip slides in.
+    wait_for(Duration::from_millis(600));
+    let place = bounds(details.upcast_ref());
+    assert!(
+        (place.y() + place.height() - (pill().y() - 12.0)).abs() < 0.5,
+        "12 above the pill: {place:?}, the pill at {}",
+        pill().y()
+    );
+    controls_pin.set_active(false);
+    wait_until("the pill at the controls' place", || {
+        bar.has_css_class("idle")
+            && (f64::from(layer.height()) - f64::from(pill().y() + pill().height()) - 12.0).abs() < 0.5
+    });
+    wait_for_frames(&test.window, 3);
+    assert_eq!(bounds(details.upcast_ref()), place, "the strip keeps its place");
+}
+
 /// Pinned while the controls are not, Fill window's pill sits at the hidden
 /// controls' place, 12 px from the bottom, and glides above them as they
 /// show and back as they hide, its pin with it; it never moves from under
