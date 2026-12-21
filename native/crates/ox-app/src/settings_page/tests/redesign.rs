@@ -375,27 +375,27 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // mode, as in Windows.
         "Double-click on empty space",
         // Windows 11's own switches of the right-click menu (CMD-046).
-        "Send to",
-        "Create shortcut",
-        "Copy as path",
         "Show app extensions submenu",
-        "Open in Terminal",
-        "Text and code editors",
-        "Share with",
         "Arrange primary actions inline",
         "Show more options",
         "Move Properties to the bottom of the context menu",
-        // Where each command of the right-click menu goes (CMD-047), and
-        // whether the choices work, off in Pure Windows mode.
-        "Customize right-click menu",
+        // Whether the choices of where each command of the right-click
+        // menu goes work, off in Pure Windows mode. The commands' own rows
+        // (CMD-047) are left out of the count below.
         "Use my right-click menu changes",
     ];
     for title in added_since {
         settings.row(title);
     }
+    let commands = crate::window::MenuCommand::ALL.map(crate::window::MenuCommand::label);
+    let sources = ["Service actions", "OpenXplorer's own commands"];
+    let customizes = |title: &str| commands.contains(&title) || sources.contains(&title);
+    let settings_rows = rows.iter().filter(|row| !customizes(row.text().title));
+    let moved = MOVED_ROWS.iter().map(|(_, now)| *now);
+    let expected = moved.chain(added_since).filter(|title| !customizes(title));
     assert_eq!(
-        rows.len(),
-        MOVED_ROWS.len() + added_since.len(),
+        settings_rows.count(),
+        expected.count(),
         "as many rows as before, and the ones added since"
     );
     for (earlier, now) in MOVED_ROWS {

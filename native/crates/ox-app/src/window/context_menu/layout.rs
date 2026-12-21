@@ -111,14 +111,16 @@ impl Source {
             ),
             Source::Services => MenuItem::submenu(
                 ox_core::i18n::gettext_static("Service actions"),
-                Icon::Apps,
+                Icon::Flash,
                 WindowAction::ManageServiceActions,
                 children,
             ),
-            Source::OpenXplorer => {
-                MenuItem::submenu("OpenXplorer", Icon::Apps, WindowAction::CustomizeMenu, children)
-                    .with_application_icon(Some(crate::config::APP_ID))
-            }
+            Source::OpenXplorer => MenuItem::submenu(
+                "OpenXplorer",
+                Icon::Sparkle,
+                WindowAction::CustomizeMenu,
+                children,
+            ),
         }
     }
 
@@ -203,6 +205,18 @@ pub(crate) enum MenuCommand {
     SignOut,
     Tags,
     OpenAsAdministrator,
+}
+
+/// The items a command's row is listed for, which Settings shows under its
+/// name and filters its list by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommandItems {
+    /// Files only.
+    Files,
+    /// Folders only, a drive's and the blank space of one among them.
+    Folders,
+    /// Files and folders.
+    Both,
 }
 
 /// A command's facts: its key, its name in Settings, its group, and the
@@ -426,6 +440,59 @@ impl MenuCommand {
     /// The group it is listed in.
     pub(crate) const fn group(self) -> Group {
         self.facts().group
+    }
+
+    /// Its glyph in Settings' list, the one its menu row has.
+    pub(crate) const fn icon(self) -> Icon {
+        match self {
+            MenuCommand::Cut => Icon::Cut,
+            MenuCommand::Copy => Icon::Copy,
+            MenuCommand::Rename | MenuCommand::RenameItems | MenuCommand::BulkRename => Icon::Rename,
+            MenuCommand::Share | MenuCommand::ShareWith | MenuCommand::SendTo => Icon::Share,
+            MenuCommand::Delete => Icon::Delete,
+            MenuCommand::OpenInNewTab => Icon::OpenInNewTab,
+            MenuCommand::OpenInNewWindow => Icon::OpenInNewWindow,
+            MenuCommand::OpenWith => Icon::OpenWith,
+            MenuCommand::OpenFileLocation => Icon::Folder,
+            MenuCommand::PinToQuickAccess | MenuCommand::PinThisFolder => Icon::Pin,
+            MenuCommand::Favorites => Icon::Star,
+            MenuCommand::CompressTo => Icon::FolderZip,
+            MenuCommand::PreviousVersions => Icon::History,
+            MenuCommand::CreateShortcut => Icon::Link,
+            MenuCommand::CopyAsPath => Icon::CopyAsPath,
+            MenuCommand::Terminal => Icon::WindowConsole,
+            MenuCommand::Editors => Icon::Document,
+            MenuCommand::ServiceActions => Icon::Flash,
+            MenuCommand::ExtractHere => Icon::ExtractAll,
+            MenuCommand::CompareFiles | MenuCommand::Duplicate => Icon::DocumentCopy,
+            MenuCommand::ShowTarget => Icon::Open,
+            MenuCommand::NewFolderWithSelection => Icon::FolderAdd,
+            MenuCommand::CalculateFolderSize | MenuCommand::AnalyzeDiskUsage => Icon::HardDrive,
+            MenuCommand::CacheForSearch => Icon::Search,
+            MenuCommand::SignOut => Icon::ArrowEject,
+            MenuCommand::Tags => Icon::Tag,
+            MenuCommand::OpenAsAdministrator => Icon::ShieldLock,
+        }
+    }
+
+    /// The items its row is listed for.
+    pub(crate) const fn items(self) -> CommandItems {
+        match self {
+            MenuCommand::Favorites
+            | MenuCommand::Share
+            | MenuCommand::ShareWith
+            | MenuCommand::ExtractHere
+            | MenuCommand::CompareFiles => CommandItems::Files,
+            MenuCommand::OpenInNewTab
+            | MenuCommand::OpenInNewWindow
+            | MenuCommand::PinToQuickAccess
+            | MenuCommand::PinThisFolder
+            | MenuCommand::Terminal
+            | MenuCommand::CalculateFolderSize
+            | MenuCommand::AnalyzeDiskUsage
+            | MenuCommand::CacheForSearch => CommandItems::Folders,
+            _ => CommandItems::Both,
+        }
     }
 
     /// Whose it is.

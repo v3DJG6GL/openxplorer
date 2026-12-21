@@ -199,6 +199,8 @@ window.ox menubutton.choice-button > button {
   border-radius: 5px;
   background-color: @ox_control_fill;
 }
+/* Where segments have no room, the drop-down has little either. */
+window.ox .fitting-choice menubutton.choice-button > button { min-width: 110px; }
 window.ox menubutton.choice-button > button:hover { background-color: @ox_control_fill_hover; }
 window.ox menubutton.choice-button image { color: @ox_muted; }
 /* Segments (radio_cards.rs, RadioCards::segments): two to four short
@@ -412,6 +414,130 @@ checkbutton.theme-radio > radio:checked {
   -gtk-icon-size: 6px;
 }
 checkbutton.theme-radio:focus-visible > radio { box-shadow: 0 0 0 2px @ox_focus_outer; }
+
+/* ---- Pills, state words and rows that lay themselves out ---- */
+.settings-pill {
+  padding: 2px 8px;
+  border-radius: 11px;
+  background-color: @ox_hover;
+  color: @ox_text;
+}
+/* What Windows 11's own Settings offers too. */
+.settings-pill.in-windows { background-color: @ox_selected; color: @ox_accent; }
+.settings-pill.caution { background-color: @ox_caution_bg; color: @ox_caution_text; }
+/* "On" or "Off" before a switch. */
+.settings .switch-state { color: @ox_muted; min-width: 26px; }
+/* A command that is not where it goes by default. */
+.settings .setting-changed { color: @ox_accent; font-weight: 600; margin-top: 2px; }
+/* A command whose choice is paused. */
+.setting-row.paused .setting-title,
+.setting-row.paused > image { opacity: .5; }
+window.ox button.setting-button.reset-group { min-height: 26px; padding: 0 10px; }
+.group-rows > .menu-commands-toolbar { padding: 12px 16px; margin: 0; border-top: 1px solid @ox_border; }
+
+/* The card at the top while Pure Windows mode holds the page's settings. */
+.settings-notice-card {
+  padding: 14px 16px;
+  margin-bottom: 22px;
+  border: 1px solid @ox_border;
+  border-radius: 10px;
+  background-color: @ox_card;
+}
+.settings-notice-card > image { color: @ox_accent; margin-top: 1px; }
+.settings-notice-card .settings-paragraph { margin: 0; }
+window.ox .settings-notice-card button.link-button { padding: 0; min-height: 0; }
+window.ox .settings-notice-card button.link-button label { text-decoration: underline; }
+
+/* ---- The right-click menu's style cards (menu_style.rs) ---- */
+.style-card {
+  padding: 12px;
+  border: 1px solid @ox_border;
+  border-radius: 6px;
+  color: @ox_text;
+}
+.style-card:hover { background-color: @ox_title_hover; }
+.style-card.chosen {
+  padding: 11px;
+  border: 2px solid @ox_accent;
+  background-color: @ox_title_hover;
+}
+.style-card:disabled { opacity: .55; }
+.style-card:disabled:hover { background-color: transparent; }
+.style-card .style-name { font-weight: 600; }
+.style-card .style-drawing {
+  border: 1px solid @ox_border;
+  border-radius: 6px;
+  background-color: @ox_bg;
+  color: @ox_text;
+}
+.style-card .style-drawing.square { border-radius: 0; }
+
+/* ---- Radio buttons in a box each, and in a line ---- */
+.settings checkbutton.boxed-option {
+  min-height: 30px;
+  padding: 0 11px 0 8px;
+  border: 1px solid @ox_border;
+  border-radius: 4px;
+  background-color: @ox_control_fill;
+  color: @ox_text;
+  transition: background-color 83ms linear;
+}
+.settings checkbutton.boxed-option:hover { background-color: @ox_control_fill_hover; }
+.settings checkbutton.boxed-option:checked { border-color: @ox_accent; background-color: @ox_selected; }
+/* Smaller rings than the cards', so four options fit the preview's
+   column. */
+.settings checkbutton.boxed-option,
+.settings checkbutton.plain-option { border-spacing: 0; }
+.settings checkbutton.boxed-option > radio,
+.settings checkbutton.plain-option > radio {
+  min-width: 11px;
+  min-height: 11px;
+  margin-right: 6px;
+  -gtk-icon-size: 11px;
+}
+.settings checkbutton.boxed-option > radio:checked,
+.settings checkbutton.plain-option > radio:checked {
+  min-width: 5px;
+  min-height: 5px;
+  border-width: 4px;
+  -gtk-icon-size: 5px;
+}
+
+/* ---- The right-click menu's preview (menu_preview.rs, preview_host.rs) ----
+   A column beside the settings, 400px wide with 28px at its sides, or a
+   card above them that stays at the top while they scroll. */
+.preview-host.two-columns .settings-content { padding-left: 28px; padding-right: 28px; }
+.menu-preview-column { background-color: @ox_title; border-left: 1px solid @ox_border; }
+.menu-preview-column .menu-preview-inside { padding: 36px 28px; }
+.settings .menu-preview-title { font-weight: 600; }
+.menu-preview-column .menu-preview-slot { margin: 16px 0; }
+.settings .menu-preview-switcher { margin-top: 6px; }
+.settings .menu-preview-sample { margin: 16px 0 14px 0; color: @ox_muted; }
+.settings .menu-preview-count { font-weight: 600; margin-bottom: 8px; }
+/* The mark and the words share the pill's own colour. */
+.menu-preview-fit { margin-bottom: 12px; }
+/* Room for the menu's shadow inside what scrolls. */
+.menu-preview-sideways { margin: -16px; }
+.menu-preview-picture { padding: 16px; }
+/* The page's colour behind the card hides the settings that scroll
+   under it. */
+.menu-preview-band { padding: 8px 0 12px 0; background-color: @ox_bg; }
+.menu-preview-card { border: 1px solid @ox_border; border-radius: 10px; background-color: @ox_card; }
+window.ox button.menu-preview-header {
+  min-height: 36px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  box-shadow: none;
+  color: @ox_text;
+}
+window.ox button.menu-preview-header:hover { background-color: @ox_title_hover; }
+window.ox button.menu-preview-header:active { background-color: @ox_title_pressed; }
+window.ox button.menu-preview-header:focus-visible { box-shadow: inset 0 0 0 2px @ox_focus_outer; }
+.settings .menu-preview-name { font-weight: 600; }
+.menu-preview-card .menu-preview-inside { padding: 14px 16px 20px 16px; border-top: 1px solid @ox_border; }
+.menu-preview-card .menu-preview-inside > label { margin-top: 14px; }
 
 /* ---- A narrow window: a narrower list and page padding ---- */
 .settings.narrow .settings-navigation { min-width: 168px; padding: 24px 10px 12px 10px; }

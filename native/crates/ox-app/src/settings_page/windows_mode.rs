@@ -9,17 +9,24 @@
 //! while the switch is on leaves the switch on, marked "Custom", as
 //! Windows marks a partly ticked box, and the line under the title says
 //! how many settings differ.
+//!
+//! Menus & shortcuts says at its top that the mode is on, and its rows
+//! that the mode holds say so in a pill ([`lock_while_on`]), as their
+//! mockup draws them.
 
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::i18n::{gettext, ngettext};
-use ox_core::settings::{differing, windows_mode, Preferences, WindowsMode};
+use ox_core::settings::{differing, windows_mode, Preferences, WindowsMode, WINDOWS_SETTINGS};
 
 use super::group::SettingsGroup;
+use super::pages::{Category, SettingsView};
 use super::parts;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::SettingsPage;
+use crate::i18n::message_id;
+use crate::icons::{self, Icon};
 
 /// The row's text. Its description is the ⓘ's; the line under the title
 /// is [`explanation`].
@@ -35,6 +42,9 @@ pub(super) const PURE_WINDOWS_MODE: RowText = RowText {
 /// The line under the title while the switch is off or fully on.
 const EXPLANATION: &str =
     crate::i18n::message_id("Uses Windows 11 File Explorer's behavior wherever OpenXplorer offers a choice.");
+
+/// The glyph of [`notice`].
+const NOTICE_GLYPH: i32 = 18;
 
 /// The CSS class of the switch while it reads Custom.
 const MIXED: &str = "mixed";
@@ -54,6 +64,82 @@ pub(super) fn explanation(preferences: &Preferences) -> String {
             .replace("{count}", &count.to_string())
         }
     }
+}
+
+/// The pill of a setting that the mode turned off.
+pub(super) const OFF_IN_WINDOWS_MODE: &str = message_id("Off in Pure Windows mode");
+
+/// The pill of a setting that the mode turned on.
+pub(super) const ON_IN_WINDOWS_MODE: &str = message_id("On in Pure Windows mode");
+
+/// Whether Pure Windows mode holds every setting of `keys`, of
+/// [`WINDOWS_SETTINGS`]: it is on, and each is at its Windows value. One the
+/// user changed since stays the user's to change.
+pub(super) fn is_locked(preferences: &Preferences, keys: &[&str]) -> bool {
+    windows_mode(preferences) != WindowsMode::Off
+        && WINDOWS_SETTINGS
+            .iter()
+            .filter(|setting| keys.contains(&setting.key))
+            .all(|setting| setting.is_windows(preferences))
+}
+
+/// Turns the controls of `row` off while Pure Windows mode holds the
+/// setting `key`, with a pill that says so, a message id.
+pub(super) fn lock_while_on(page: &SettingsPage, row: &SettingRow, key: &'static str, pill: &'static str) {
+    page.follow_preferences(glib::clone!(
+        #[weak]
+        row,
+        move |preferences| {
+            let is_locked = is_locked(preferences, &[key]);
+            row.set_pill(is_locked.then(|| gettext(pill)).as_deref());
+            for control in row.controls() {
+                control.set_sensitive(!is_locked);
+            }
+        }
+    ));
+}
+
+/// The card at the top of a page whose settings the mode holds, saying
+/// so, with a link to the switch; hidden while the mode is off.
+pub(super) fn notice(page: &SettingsPage) -> gtk::Box {
+    let text = parts::wrapped_label("", "settings-paragraph");
+    let state = gettext("Pure Windows mode is on.");
+    let details = gettext(
+        "The right-click menu matches Windows 11. OpenXplorer's own menu changes are paused and stay \
+         saved. Windows' own switches below still work, as they do in Windows.",
+    );
+    text.set_markup(&format!(
+        "<b>{}</b> {}",
+        glib::markup_escape_text(&state),
+        glib::markup_escape_text(&details)
+    ));
+    let turn_off = gtk::Button::builder()
+        .label(gettext("Turn it off in General"))
+        .halign(gtk::Align::Start)
+        .css_classes(["link-button"])
+        .build();
+    turn_off.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| page.open(Some(SettingsView::Category(Category::General)))
+    ));
+    let texts = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    texts.append(&text);
+    texts.append(&turn_off);
+    let mark = icons::image(Icon::Info, NOTICE_GLYPH);
+    mark.set_valign(gtk::Align::Start);
+    let card = gtk::Box::builder()
+        .spacing(12)
+        .css_classes(["settings-notice-card"])
+        .build();
+    card.append(&mark);
+    card.append(&texts);
+    page.follow_preferences(glib::clone!(
+        #[weak]
+        card,
+        move |preferences| card.set_visible(windows_mode(preferences) != WindowsMode::Off)
+    ));
+    card
 }
 
 /// The group with the one row, put first on the General page.
@@ -196,7 +282,10 @@ mod tests {
             "add a line to WINDOWS_SETTINGS (ox-core settings/windows_mode.rs), or an exception with \
              its reason here, for: {missing:?}"
         );
-        let titles: Vec<&str> = found.iter().map(|(title, _)| title.as_str()).collect();
+        // The right-click menu's commands name the rows that place them.
+        let commands = crate::window::MenuCommand::ALL.map(crate::window::MenuCommand::label);
+        let written = found.iter().map(|(title, _)| title.as_str());
+        let titles: Vec<&str> = written.chain(commands).collect();
         let stale: Vec<&str> = NOT_SET_BY_THE_SWITCH
             .iter()
             .map(|(name, _)| *name)

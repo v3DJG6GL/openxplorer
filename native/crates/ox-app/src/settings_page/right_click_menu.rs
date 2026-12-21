@@ -1,32 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The Customize right-click menu page (CMD-047): where each command of
-//! the right-click menu goes, and where the commands of each source go
-//! together.
+//! "Customize the right-click menu" on the Menus & shortcuts page
+//! (CMD-047, CMD-046): where each command of the right-click menu goes, and
+//! where the commands of each source go together.
 //!
-//! Settings > Menus & shortcuts > "Customize right-click menu" opens it.
-//! Each command is listed in its group, as the menus group them, with a
-//! drop-down: Windows' own commands are "In the menu" or "Hidden" (Cut,
-//! Copy, Rename, Share and Delete "Shown" or "Hidden"), the others can
-//! also go "In a submenu" of their source. The service actions' and the
-//! app's own commands go "In a submenu", "In their own section" or "Mixed
-//! in" with Windows'. A search field narrows the list, each group has a
-//! Reset, and Reset all puts back every choice. The App extensions follow
-//! Windows' own switches on the Menus & shortcuts page instead.
+//! One card has the switch that turns the user's changes on, and the
+//! list's own search, its All, Files and Folders filter and Reset all. Then
+//! each command is a row of its group, with its glyph, the items it is for
+//! and "Changed" once it is not where it goes by default. Windows' own
+//! commands and the primary actions are switches, on in the menu and off
+//! hidden; the service actions' and the app's own commands go "In the
+//! menu", "In a submenu" of their source or "Hidden", as segments. "Where
+//! each source goes" puts the commands of those two sources in a submenu,
+//! in a section or among Windows'. Each group has a Reset group.
 //!
-//! The choices are `menuPlacements` and `menuSources`, except in Windows
-//! 11 · Compact actions, where Send to, Create shortcut and Copy as path
-//! are Windows' own switches. The classic menu is flat, so there each
-//! command is "Shown" or "Hidden" and the sources' rows are hidden. While
+//! The choices are `menuPlacements` and `menuSources`, except Windows'
+//! own switches: the App extensions, and in Windows 11 · Compact actions
+//! Send to, Create shortcut and Copy as path. The classic menu is flat, so
+//! there every command is a switch and the sources' rows are hidden. While
 //! "Use my right-click menu changes" (`useCustomMenu`) is off, as Pure
-//! Windows mode turns it, the page says so, hides the sources' rows and
-//! changes nothing; the choices stay saved.
-//!
-//! A preview shows the menu as the choices lay it out, for a file, a
-//! folder, blank space or a drive, built by the menu's own code and drawn
-//! with its own rows (`window::right_click_menu_preview`), with its number
-//! of rows. A wide window keeps it in a column beside the list that stays
-//! while the list scrolls; a narrow one folds it into a section above the
-//! list. Menus & shortcuts shows one too, beside Windows' switches.
+//! Windows mode turns it, the choices are paused: the rows show the
+//! default places, Windows' own switches keep working, and the choices
+//! stay saved.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -34,61 +28,44 @@ use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{MenuUpdate, Placement, Preferences, SourcePlacement};
+use gtk::subclass::prelude::*;
+use ox_core::i18n::gettext;
+use ox_core::settings::{
+    windows_mode, MenuPreferences, MenuUpdate, Placement, Preferences, PreferencesUpdate, SourcePlacement,
+    WindowsMode,
+};
 
 use super::bindings::Choice;
 use super::group::SettingsGroup;
-use super::menus_shortcuts::menu_update;
+use super::menus_shortcuts::{in_a_box, menu_switch_row, menu_update};
 use super::parts;
-use super::row::{ControlName, PageWidth, SettingRow};
+use super::radio_cards::RadioCards;
+use super::row::{ControlName, SettingRow};
 use super::search::{RowText, SearchQuery};
-use super::section::{PageKind, SettingsSection};
+use super::section::SettingsSection;
+use super::windows_mode::{lock_while_on, OFF_IN_WINDOWS_MODE};
 use super::SettingsPage;
+use crate::i18n::message_id;
 use crate::window::{
-    compact_leaves_out, right_click_menu_preview, windows_switch, MenuArrangement, MenuCommand, MenuGroup,
-    MenuSource, PreviewSubject, RightClickLayout,
+    compact_leaves_out, windows_switch, CommandItems, MenuArrangement, MenuCommand, MenuGroup, MenuSource,
+    RightClickLayout,
 };
 
-/// The page's line under its title.
-const LEAD: &str = crate::i18n::message_id(
-    "Choose where each command of the right-click menu goes. Reset puts back where Windows 11 and \
-     OpenXplorer put it.",
-);
+const USE_CUSTOM_MENU: RowText = RowText {
+    title: "Use my right-click menu changes",
+    description: "Off, OpenXplorer's own placements are paused and every command goes back to its default \
+                  place. Windows' own switches keep working. Your changes stay saved for when you turn \
+                  this on.",
+    keywords: "context menu right-click customize changes custom pure windows mode suspend primary \
+               actions reset hide show remove commands submenu section order",
+};
 
-/// What the page says while Pure Windows mode turned the changes off.
-const OFF_IN_WINDOWS_MODE: &str =
-    crate::i18n::message_id("Your right-click menu changes are turned off in Pure Windows mode");
-
-/// What the page says while the user turned the changes off.
-const OFF: &str = crate::i18n::message_id(
-    "Your right-click menu changes are turned off. Turn on \u{201c}Use my right-click menu \
-     changes\u{201d} to use and change them.",
-);
-
-/// The choices of Windows' own commands.
-const WINDOWS_CHOICES: [Choice<Placement>; 2] = [
-    Choice {
-        value: Placement::Menu,
-        label: crate::i18n::message_id("In the menu"),
-    },
-    Choice {
-        value: Placement::Hidden,
-        label: crate::i18n::message_id("Hidden"),
-    },
-];
-
-/// The choices of the primary actions, the strip's buttons, and of the
-/// service actions and the app's own commands in the flat classic menu.
-const SHOWN_OR_HIDDEN: [Choice<Placement>; 2] = [
-    Choice {
-        value: Placement::Menu,
-        label: crate::i18n::message_id("Shown"),
-    },
-    Choice {
-        value: Placement::Hidden,
-        label: crate::i18n::message_id("Hidden"),
-    },
-];
+const MENU_APP_EXTENSIONS_SUBMENU: RowText = RowText {
+    title: "Show app extensions submenu",
+    description: "Off, apps set to the submenu are hidden. Windows: on.",
+    keywords: "app extensions submenu terminal editors share with context menu right-click windows \
+               11 customize menu",
+};
 
 /// The choices of the other sources' commands.
 const PLACEMENTS: [Choice<Placement>; 3] = [
@@ -122,319 +99,399 @@ const SOURCE_CHOICES: [Choice<SourcePlacement>; 3] = [
     },
 ];
 
-/// The groups the page lists, with their headings, in the menus' order.
-const GROUPS: [(MenuGroup, &str); 5] = [
-    (MenuGroup::Primary, crate::i18n::message_id("Primary actions")),
-    (MenuGroup::Open, crate::i18n::message_id("Open and pin")),
-    (MenuGroup::FileActions, crate::i18n::message_id("File actions")),
-    (MenuGroup::Services, crate::i18n::message_id("Service actions")),
-    (
-        MenuGroup::Own,
-        crate::i18n::message_id("OpenXplorer's own commands"),
-    ),
+/// A list of the page: its heading, the line under it, and the commands of
+/// the menus' groups it lists.
+struct ListText {
+    title: &'static str,
+    description: &'static str,
+    groups: &'static [MenuGroup],
+}
+
+/// The lists, in the menus' order. The service actions are with the apps'
+/// commands, as other programs add both.
+const LISTS: [ListText; 5] = [
+    ListText {
+        title: message_id("Primary actions"),
+        description: message_id("The menu's icon row. Off, the menu leaves the command out."),
+        groups: &[MenuGroup::Primary],
+    },
+    ListText {
+        title: message_id("Open and pin"),
+        description: message_id("Where the Open commands go. Windows shows these the same way for everyone."),
+        groups: &[MenuGroup::Open],
+    },
+    ListText {
+        title: message_id("File actions"),
+        description: message_id(
+            "Windows 11 has these switches in Settings \u{203a} Personalization \u{203a} Context menu.",
+        ),
+        groups: &[MenuGroup::FileActions],
+    },
+    ListText {
+        title: message_id("App extensions"),
+        description: message_id(
+            "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, \
+             or in the App extensions submenu.",
+        ),
+        groups: &[MenuGroup::Apps, MenuGroup::Services],
+    },
+    ListText {
+        title: message_id("OpenXplorer's own commands"),
+        description: message_id(
+            "Commands Windows doesn't have. OpenXplorer \u{203a} keeps them one click away.",
+        ),
+        groups: &[MenuGroup::Own],
+    },
 ];
 
-/// The preview's subjects, with the switcher's labels and the menu's
-/// name for a screen reader.
-const SUBJECTS: [(PreviewSubject, &str, &str); 4] = [
-    (
-        PreviewSubject::File,
-        crate::i18n::message_id("File"),
-        crate::i18n::message_id("Right-click menu of a file"),
-    ),
-    (
-        PreviewSubject::Folder,
-        crate::i18n::message_id("Folder"),
-        crate::i18n::message_id("Right-click menu of a folder"),
-    ),
-    (
-        PreviewSubject::EmptySpace,
-        crate::i18n::message_id("Empty space"),
-        crate::i18n::message_id("Right-click menu of empty space"),
-    ),
-    (
-        PreviewSubject::Drive,
-        crate::i18n::message_id("Drive"),
-        crate::i18n::message_id("Right-click menu of a drive"),
-    ),
+/// The filter's options: every command, or those for files or folders.
+const FILTERS: [(Option<CommandItems>, &str); 3] = [
+    (None, message_id("All")),
+    (Some(CommandItems::Files), message_id("Files")),
+    (Some(CommandItems::Folders), message_id("Folders")),
 ];
 
-/// The most rows a menu shows in full on a small screen, 768 pixels
-/// high: more, and it scrolls there.
-const ROWS_ON_A_SMALL_SCREEN: usize = 22;
-
-/// The preview of the menu, and where it sits for the window's width.
-#[derive(Clone)]
-pub(super) struct MenuPreview {
-    /// The switcher, the menu's picture and its number of rows.
-    pub(super) column: gtk::Box,
-    /// Its place in a wide window: a column beside the page, which
-    /// scrolls on its own in a short window.
-    side: gtk::ScrolledWindow,
-    /// The column's box, which holds the preview there.
-    side_box: gtk::Box,
-    /// Its place in a narrow window: a folded section above the list.
-    pub(super) expander: gtk::Expander,
+/// The row of one command.
+struct CommandRow {
+    command: MenuCommand,
+    row: SettingRow,
+    control: gtk::Widget,
+    /// For a command with one row in the flat classic menu and another in
+    /// Windows 11's, whether this is the classic menu's.
+    classic: Option<bool>,
+    /// Whether the menu style chosen has the row.
+    in_style: Cell<bool>,
 }
 
-impl MenuPreview {
-    /// The column beside the page, empty in a narrow window.
-    pub(super) fn side(&self) -> &gtk::ScrolledWindow {
-        &self.side
-    }
-
-    /// Puts the preview beside the list for a `width` with room, else
-    /// above it.
-    pub(super) fn fit_to_width(&self, width: PageWidth) {
-        let narrow = width == PageWidth::Narrow;
-        // A folded expander holds its child without parenting it.
-        let in_expander = self.expander.child().as_ref() == Some(self.column.upcast_ref());
-        let in_side = self.column.parent().as_ref() == Some(self.side_box.upcast_ref());
-        if narrow && !in_expander {
-            if in_side {
-                self.side_box.remove(&self.column);
-            }
-            self.expander.set_child(Some(&self.column));
-        } else if !narrow && !in_side {
-            if in_expander {
-                self.expander.set_child(None::<&gtk::Widget>);
-            }
-            self.side_box.append(&self.column);
-        }
-        self.side.set_visible(!narrow);
-        self.expander.set_visible(narrow);
-    }
+/// One of [`LISTS`] on the page.
+struct CommandList {
+    group: SettingsGroup,
+    groups: &'static [MenuGroup],
+    rows: Vec<CommandRow>,
+    /// "Show app extensions submenu", in the App extensions' list.
+    submenu_switch: Option<SettingRow>,
+    reset: gtk::Button,
 }
 
-/// The preview: a switcher of what the menu is for, the menu's picture
-/// and its number of rows, drawn again whenever the preferences change.
-pub(super) fn menu_preview(page: &SettingsPage) -> MenuPreview {
-    let column = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .css_classes(["menu-preview-column"])
-        .build();
-    let switcher = gtk::Box::builder()
-        .css_classes(["linked"])
-        .accessible_role(gtk::AccessibleRole::Group)
-        .build();
-    switcher.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
-        "Show the menu of",
-    ))]);
-    let picture = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let count = parts::wrapped_label("", "setting-description");
-    let subject = Rc::new(Cell::new(PreviewSubject::File));
-    let draw = Rc::new(glib::clone!(
-        #[weak]
-        picture,
-        #[weak]
-        count,
-        #[strong]
-        subject,
-        move |preferences: &Preferences| {
-            while let Some(child) = picture.first_child() {
-                picture.remove(&child);
-            }
-            let (_, _, name) = SUBJECTS
-                .into_iter()
-                .find(|(shown, _, _)| *shown == subject.get())
-                .expect("every subject is listed");
-            let (menu, rows) =
-                right_click_menu_preview(preferences, subject.get(), &ox_core::i18n::gettext(name));
-            picture.append(&menu);
-            let mut text = ox_core::i18n::ngettext("{count} row", "{count} rows", rows as u64)
-                .replace("{count}", &rows.to_string());
-            if rows > ROWS_ON_A_SMALL_SCREEN {
-                text = format!("{text} · {}", ox_core::i18n::gettext("scrolls on small screens"));
-            }
-            count.set_text(&text);
-        }
-    ));
-    let mut first: Option<gtk::ToggleButton> = None;
-    for (shown, label, _) in SUBJECTS {
-        let button = gtk::ToggleButton::with_label(&ox_core::i18n::gettext(label));
-        button.set_group(first.as_ref());
-        button.set_active(first.is_none());
-        button.connect_toggled(glib::clone!(
-            #[weak]
-            page,
-            #[strong]
-            subject,
-            #[strong]
-            draw,
-            move |button| {
-                if button.is_active() {
-                    subject.set(shown);
-                    draw(&page.context().settings_data().preferences);
-                }
-            }
-        ));
-        switcher.append(&button);
-        first.get_or_insert(button);
-    }
-    column.append(&switcher);
-    column.append(&picture);
-    column.append(&count);
-    page.follow_preferences(move |preferences| draw(preferences));
-
-    let side_box = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .width_request(320)
-        .margin_top(24)
-        .margin_end(24)
-        .margin_start(12)
-        .build();
-    side_box.append(&parts::wrapped_label(
-        &ox_core::i18n::gettext("Preview"),
-        "setting-title",
-    ));
-    // Scrolling on its own, so a long menu does not set how short the
-    // window can be.
-    let side = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .child(&side_box)
-        .build();
-    let expander = gtk::Expander::builder()
-        .label(ox_core::i18n::gettext("Preview"))
-        .margin_bottom(12)
-        .build();
-    MenuPreview {
-        column,
-        side,
-        side_box,
-        expander,
-    }
-}
-
-/// The page's parts that follow the preferences.
-struct MenuPage {
-    section: SettingsSection,
-    notice: parts::OffNotice,
-    search: gtk::SearchEntry,
+/// The parts of the page that follow the preferences and the list's own
+/// search.
+struct CustomizeList {
+    lists: Vec<CommandList>,
     sources: SettingsGroup,
-    /// Whether the sources' rows apply: the changes are on and the menu
-    /// is not the flat classic one.
+    /// Whether the sources' rows apply: the changes are on and the menu is
+    /// not the flat classic one.
     sources_apply: Cell<bool>,
+    reset_sources: gtk::Button,
     reset_all: gtk::Button,
-    /// Every choice, made insensitive while the changes are off.
-    choices: Vec<gtk::MenuButton>,
-    /// The rows of the service actions and the app's own commands, each
-    /// with whether it is the classic menu's: one of each command's two
-    /// is offered, for the style chosen.
-    by_style: Vec<(SettingRow, bool)>,
+    search: gtk::SearchEntry,
+    filter: RadioCards,
+    /// "No command matches …".
+    no_match: gtk::Label,
 }
 
-/// The Customize right-click menu page, and its preview of the menu.
-pub(super) fn build(page: &SettingsPage) -> (SettingsSection, MenuPreview) {
-    let section = SettingsSection::new(
-        &ox_core::i18n::gettext("Customize right-click menu"),
-        ox_core::i18n::gettext_static(LEAD),
-        PageKind::Subpage,
-    );
-    let preview = menu_preview(page);
-    section.append_text(&preview.expander);
-    let notice = parts::OffNotice::new();
-    section.append_text(&notice.note);
-    let (toolbar, search, reset_all) = parts::search_toolbar(&ox_core::i18n::gettext("Search commands"));
-    section.append_text(&toolbar);
+/// Adds the list to `section`, and returns the group that heads it.
+pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> SettingsGroup {
+    let head = SettingsGroup::new(&gettext("Customize the right-click menu"));
+    head.set_description(&gettext(
+        "Put each command in the menu, in a submenu, or hide it. One list covers files, folders, empty \
+         space and drives.",
+    ));
+    head.add_row(&use_custom_menu_row(page));
+    let (toolbar, search, reset_all, filter) = toolbar();
+    head.add_plain_row(&toolbar);
+    section.append_group(&head);
 
-    let mut choices = Vec::new();
-    let mut by_style = Vec::new();
-    let sources = SettingsGroup::new(&ox_core::i18n::gettext("Where each source goes"));
-    for source in MenuSource::CHOSEN {
-        let choice = source_choice(page, source);
-        sources.add_row(&choice_row(source_title(source), &choice));
-        choices.push(choice);
+    let lists: Vec<CommandList> = LISTS.iter().map(|text| command_list(page, text)).collect();
+    for list in &lists {
+        section.append_group(&list.group);
     }
+    let (sources, reset_sources) = sources_group(page);
     section.append_group(&sources);
-    for (group, title) in GROUPS {
-        let settings_group = SettingsGroup::new(&ox_core::i18n::gettext(title));
-        let reset = parts::button(
-            &ox_core::i18n::gettext("Reset"),
-            crate::window::ButtonStyle::Bordered,
-        );
-        reset.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
-            "Reset {group}",
-            &[("group", &ox_core::i18n::gettext(title))],
-        ))]);
-        reset.connect_clicked(glib::clone!(
-            #[weak]
-            page,
-            move |_| reset_group(&page, group)
-        ));
-        settings_group.add_heading_action(&reset);
-        for command in MenuCommand::ALL
-            .into_iter()
-            .filter(|command| command.group() == group)
-        {
-            let lists: &[(&'static [Choice<Placement>], Option<bool>)] = match group {
-                MenuGroup::Primary => &[(&SHOWN_OR_HIDDEN, None)],
-                MenuGroup::Open | MenuGroup::FileActions => &[(&WINDOWS_CHOICES, None)],
-                _ => &[(&PLACEMENTS, Some(false)), (&SHOWN_OR_HIDDEN, Some(true))],
-            };
-            for (list, classic) in lists {
-                let choice = command_choice(page, command, list);
-                let row = choice_row(command.label(), &choice);
-                settings_group.add_row(&row);
-                by_style.extend(classic.map(|classic| (row, classic)));
-                choices.push(choice);
-            }
-        }
-        section.append_group(&settings_group);
-    }
+    let no_match = parts::wrapped_label("", "settings-paragraph");
+    no_match.set_accessible_role(gtk::AccessibleRole::Status);
+    section.append_text(&in_a_box(&no_match));
 
-    let shown = Rc::new(MenuPage {
-        section: section.clone(),
-        notice,
-        search: search.clone(),
+    let list = Rc::new(CustomizeList {
+        lists,
         sources,
         sources_apply: Cell::new(true),
-        reset_all: reset_all.clone(),
-        choices,
-        by_style,
+        reset_sources,
+        reset_all,
+        search,
+        filter,
+        no_match,
     });
-    reset_all.connect_clicked(glib::clone!(
+    connect_list(page, &list, &toolbar);
+    head
+}
+
+/// Wires the list's search, filter and Reset all, and shows the
+/// preferences in it.
+fn connect_list(page: &SettingsPage, list: &Rc<CustomizeList>, toolbar: &gtk::Box) {
+    let filter_again = glib::clone!(
+        #[weak]
+        page,
+        #[strong]
+        list,
+        move || filter(&page, &list)
+    );
+    list.search.connect_changed({
+        let filter_again = filter_again.clone();
+        move |_| filter_again()
+    });
+    list.filter.connect_selected_notify(move |_| filter_again());
+    list.reset_all.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| page.change_preferences(|preferences| menu_update(reset_everything(preferences)))
+    ));
+    // The settings search looks through every command, whatever the
+    // list's own search left, and its results have no toolbar.
+    page.imp().search_entry.connect_changed(glib::clone!(
+        #[strong]
+        list,
+        #[weak]
+        toolbar,
+        move |entry| {
+            let is_searching = !entry.text().is_empty();
+            toolbar.set_visible(!is_searching);
+            if is_searching {
+                list.search.set_text("");
+                list.filter.set_selected(0);
+            }
+        }
+    ));
+    page.follow_preferences(glib::clone!(
+        #[weak]
+        page,
+        #[strong]
+        list,
+        move |preferences| show_preferences(&page, &list, preferences)
+    ));
+}
+
+/// "Use my right-click menu changes".
+fn use_custom_menu_row(page: &SettingsPage) -> SettingRow {
+    let row = menu_switch_row(
+        page,
+        USE_CUSTOM_MENU,
+        |menu| menu.use_custom_menu,
+        |on| MenuUpdate {
+            use_custom_menu: Some(on),
+            ..MenuUpdate::default()
+        },
+    );
+    lock_while_on(page, &row, "useCustomMenu", OFF_IN_WINDOWS_MODE);
+    row
+}
+
+/// The list's search, its filter and Reset all.
+fn toolbar() -> (gtk::Box, gtk::SearchEntry, gtk::Button, RadioCards) {
+    let (toolbar, search, reset_all) = parts::search_toolbar(&gettext("Search commands"));
+    let show = parts::wrapped_label(&gettext("Show"), "setting-description");
+    show.set_hexpand(false);
+    let labels = FILTERS.map(|(_, label)| gettext(label));
+    let filter = RadioCards::radios(&labels, "plain-option", 10);
+    filter.update_relation(&[gtk::accessible::Relation::LabelledBy(&[show.upcast_ref()])]);
+    let shown = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    shown.append(&show);
+    shown.append(&filter);
+    toolbar.insert_child_after(&shown, Some(&search));
+    filter.set_valign(gtk::Align::Center);
+    reset_all.set_label(&gettext("Reset all"));
+    toolbar.set_margin_bottom(0);
+    parts::flow_toolbar(&toolbar);
+    toolbar.add_css_class("menu-commands-toolbar");
+    (toolbar, search, reset_all, filter)
+}
+
+/// "Reset group" of the group titled `title`, at the right of its heading.
+fn reset_button(group: &SettingsGroup, title: &'static str) -> gtk::Button {
+    let reset = parts::button(&gettext("Reset group"), crate::window::ButtonStyle::Bordered);
+    reset.add_css_class("reset-group");
+    reset.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::format_message(
+        "Reset {group}",
+        &[("group", &gettext(title))],
+    ))]);
+    group.add_heading_action(&reset);
+    reset
+}
+
+/// The group of `text`: a row for each of its commands.
+fn command_list(page: &SettingsPage, text: &'static ListText) -> CommandList {
+    let group = SettingsGroup::new(&gettext(text.title));
+    group.set_description(&gettext(text.description));
+    let reset = reset_button(&group, text.title);
+    reset.connect_clicked(glib::clone!(
+        #[weak]
+        page,
+        move |_| page.change_preferences(|preferences| menu_update(reset_groups(preferences, text.groups)))
+    ));
+    let submenu_switch = text.groups.contains(&MenuGroup::Apps).then(|| {
+        menu_switch_row(
+            page,
+            MENU_APP_EXTENSIONS_SUBMENU,
+            |menu| menu.app_extensions_submenu,
+            |on| MenuUpdate {
+                app_extensions_submenu: Some(on),
+                ..MenuUpdate::default()
+            },
+        )
+    });
+    if let Some(row) = &submenu_switch {
+        group.add_row(row);
+    }
+    let commands = MenuCommand::ALL
+        .into_iter()
+        .filter(|command| text.groups.contains(&command.group()));
+    let rows: Vec<CommandRow> = commands.flat_map(|command| command_rows(page, command)).collect();
+    for command_row in &rows {
+        group.add_row(&command_row.row);
+    }
+    CommandList {
+        group,
+        groups: text.groups,
+        rows,
+        submenu_switch,
+        reset,
+    }
+}
+
+/// The rows of `command`: a switch, or for a command with a submenu of
+/// its source the three places as segments, and a switch in the classic
+/// menu, which is flat.
+fn command_rows(page: &SettingsPage, command: MenuCommand) -> Vec<CommandRow> {
+    let row = |control: gtk::Widget, classic| {
+        let row = SettingRow::flowing(RowText {
+            title: command.label(),
+            description: "",
+            keywords: keywords(command),
+        });
+        row.set_icon(command.icon());
+        row.set_tag(&gettext(match command.items() {
+            CommandItems::Files => message_id("Files"),
+            CommandItems::Folders => message_id("Folders"),
+            CommandItems::Both => message_id("Both"),
+        }));
+        row.add_control(&control, ControlName::RowTitle);
+        CommandRow {
+            command,
+            row,
+            control,
+            classic,
+            in_style: Cell::new(true),
+        }
+    };
+    match command.group() {
+        MenuGroup::Primary | MenuGroup::Open | MenuGroup::FileActions => {
+            vec![row(command_switch(page, command).upcast(), None)]
+        }
+        MenuGroup::Apps => vec![row(app_switch(page, command.key()).upcast(), None)],
+        MenuGroup::Services | MenuGroup::Own => {
+            let places = page.fitting_choice(
+                &PLACEMENTS,
+                move |preferences| shown_placement(preferences, command),
+                move |preferences, placement| place_command(preferences, command, placement),
+            );
+            vec![
+                row(places.upcast(), Some(false)),
+                row(command_switch(page, command).upcast(), Some(true)),
+            ]
+        }
+    }
+}
+
+/// More words the settings search finds an app extension's row by.
+fn keywords(command: MenuCommand) -> &'static str {
+    match command {
+        MenuCommand::Terminal => "app extensions terminal console main menu submenu context menu right-click",
+        MenuCommand::Editors => {
+            "app extensions editors edit in open in text code main menu submenu context menu right-click"
+        }
+        MenuCommand::ShareWith => {
+            "app extensions share with bluetooth mail phone main menu submenu context menu right-click"
+        }
+        MenuCommand::SendTo | MenuCommand::CreateShortcut | MenuCommand::CopyAsPath => {
+            "file actions context menu right-click windows 11 customize menu"
+        }
+        _ => "",
+    }
+}
+
+/// The switch of `command`: on in the menu, off hidden.
+fn command_switch(page: &SettingsPage, command: MenuCommand) -> gtk::Switch {
+    page.bound_switch(
+        move |preferences| shown_placement(preferences, command) != Placement::Hidden,
+        move |preferences, on| {
+            let placement = if on { Placement::Menu } else { Placement::Hidden };
+            place_command(preferences, command, placement)
+        },
+    )
+}
+
+/// Windows' per-app switch of the app extension `key`: on, its commands
+/// are in the main menu, off in App extensions.
+fn app_switch(page: &SettingsPage, key: &'static str) -> gtk::Switch {
+    page.bound_switch(
+        move |preferences| preferences.menu.app_in_main_menu(key),
+        move |preferences, on| {
+            let mut apps = preferences.menu.main_menu_apps.clone();
+            apps.retain(|app| app != key);
+            if on {
+                apps.push(key.to_owned());
+            }
+            menu_update(MenuUpdate {
+                main_menu_apps: Some(apps),
+                ..MenuUpdate::default()
+            })
+        },
+    )
+}
+
+/// "Where each source goes": the service actions' and the app's own
+/// commands together, and its Reset group.
+fn sources_group(page: &SettingsPage) -> (SettingsGroup, gtk::Button) {
+    const TITLE: &str = message_id("Where each source goes");
+    let group = SettingsGroup::new(&gettext(TITLE));
+    group.set_description(&gettext(
+        "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands.",
+    ));
+    let reset = reset_button(&group, TITLE);
+    reset.connect_clicked(glib::clone!(
         #[weak]
         page,
         move |_| {
             page.save_preferences(menu_update(MenuUpdate {
-                placements: Some(BTreeMap::new()),
                 sources: Some(BTreeMap::new()),
                 ..MenuUpdate::default()
             }));
         }
     ));
-    search.connect_search_changed(glib::clone!(
-        #[strong]
-        shown,
-        move |_| filter(&shown)
-    ));
-    page.follow_preferences(glib::clone!(
-        #[strong]
-        shown,
-        move |preferences| show_preferences(&shown, preferences)
-    ));
-    (section, preview)
-}
-
-/// A row named `title` with the drop-down `choice`.
-fn choice_row(title: &'static str, choice: &gtk::MenuButton) -> SettingRow {
-    let row = SettingRow::new(RowText {
-        title,
-        description: "",
-        keywords: "",
-    });
-    row.add_control(choice, ControlName::RowTitle);
-    row
+    for source in MenuSource::CHOSEN {
+        let row = SettingRow::flowing(RowText {
+            title: source_title(source),
+            description: "",
+            keywords: "",
+        });
+        let choice = page.fitting_choice(
+            &SOURCE_CHOICES,
+            move |preferences| {
+                let chosen = preferences.menu.sources.get(source.key()).copied();
+                chosen.unwrap_or_else(|| source.default_placement(MenuArrangement::chosen(preferences)))
+            },
+            move |preferences, choice| place_source(preferences, source, choice),
+        );
+        row.add_control(&choice, ControlName::RowTitle);
+        group.add_row(&row);
+    }
+    (group, reset)
 }
 
 /// The title of `source`'s row.
 fn source_title(source: MenuSource) -> &'static str {
     match source {
-        MenuSource::Services => crate::i18n::message_id("Service actions"),
-        _ => crate::i18n::message_id("OpenXplorer's own commands"),
+        MenuSource::Services => message_id("Service actions"),
+        _ => message_id("OpenXplorer's own commands"),
     }
 }
 
@@ -477,115 +534,239 @@ fn remember<T: Copy + PartialEq>(
     }
 }
 
-/// The drop-down of `command`, with the options `list`: where it goes
-/// now, and the choice that saves where it goes. Choosing where it goes
-/// by default in every style forgets the choice; in Compact actions, a File action's
-/// choice is Windows' switch of it.
-fn command_choice(
-    page: &SettingsPage,
-    command: MenuCommand,
-    list: &'static [Choice<Placement>],
-) -> gtk::MenuButton {
-    page.bound_choice(
-        list,
-        move |preferences| {
-            let arrangement = MenuArrangement::chosen(preferences);
-            if by_windows_switch(command, arrangement) {
-                return RightClickLayout::from_preferences(preferences, arrangement).placement(command, true);
-            }
-            let chosen = preferences.menu.placements.get(command.key()).copied();
-            chosen.unwrap_or_else(|| default_placement(preferences, command, arrangement))
-        },
-        move |preferences, placement| {
-            let mut placements = preferences.menu.placements.clone();
-            let compact_switch = windows_switch(command)
-                .filter(|_| by_windows_switch(command, MenuArrangement::chosen(preferences)));
-            if let Some((_, switch)) = compact_switch {
-                // The switch alone says, as in Windows 11.
-                placements.remove(command.key());
-                return menu_update(MenuUpdate {
-                    placements: Some(placements),
-                    ..switch(placement == Placement::Menu)
-                });
-            }
-            // The styles whose menu reads the choice.
-            let defaults = MenuArrangement::ALL
-                .into_iter()
-                .filter(|arrangement| !by_windows_switch(command, *arrangement))
-                .map(|arrangement| default_placement(preferences, command, arrangement));
-            remember(&mut placements, command.key(), placement, defaults);
-            menu_update(MenuUpdate {
-                placements: Some(placements),
-                ..MenuUpdate::default()
-            })
-        },
-    )
-}
-
-/// The drop-down of where `source`'s commands go together.
-fn source_choice(page: &SettingsPage, source: MenuSource) -> gtk::MenuButton {
-    page.bound_choice(
-        &SOURCE_CHOICES,
-        move |preferences| {
-            let chosen = preferences.menu.sources.get(source.key()).copied();
-            chosen.unwrap_or_else(|| source.default_placement(MenuArrangement::chosen(preferences)))
-        },
-        move |preferences, choice| {
-            let mut sources = preferences.menu.sources.clone();
-            // The classic menu has no sources' places.
-            let defaults = [MenuArrangement::Compact, MenuArrangement::AllCommands]
-                .map(|arrangement| source.default_placement(arrangement));
-            remember(&mut sources, source.key(), choice, defaults);
-            menu_update(MenuUpdate {
-                sources: Some(sources),
-                ..MenuUpdate::default()
-            })
-        },
-    )
-}
-
-/// Forgets the choices of `group`'s commands. Where their source goes
-/// stays: "Where each source goes" sets it, and Reset all forgets it.
-fn reset_group(page: &SettingsPage, group: MenuGroup) {
-    let preferences = page.context().settings_data().preferences;
-    let mut placements = preferences.menu.placements;
-    for command in MenuCommand::ALL
-        .into_iter()
-        .filter(|command| command.group() == group)
-    {
-        placements.remove(command.key());
+/// Where the menu puts `command` now: where the user chose, unless the
+/// changes are paused, else its default place in the style chosen. In
+/// Compact actions, a File action is where Windows' switch of it says.
+fn shown_placement(preferences: &Preferences, command: MenuCommand) -> Placement {
+    let arrangement = MenuArrangement::chosen(preferences);
+    if by_windows_switch(command, arrangement) {
+        return RightClickLayout::from_preferences(preferences, arrangement).placement(command, true);
     }
-    page.save_preferences(menu_update(MenuUpdate {
+    let chosen = preferences.menu.placements.get(command.key()).copied();
+    chosen
+        .filter(|_| preferences.menu.use_custom_menu)
+        .unwrap_or_else(|| default_placement(preferences, command, arrangement))
+}
+
+/// The change that puts `command` at `placement`. Choosing where it goes
+/// by default in every style forgets the choice; in Compact actions, a File
+/// action's choice is Windows' switch of it.
+fn place_command(preferences: &Preferences, command: MenuCommand, placement: Placement) -> PreferencesUpdate {
+    let mut placements = preferences.menu.placements.clone();
+    let compact_switch =
+        windows_switch(command).filter(|_| by_windows_switch(command, MenuArrangement::chosen(preferences)));
+    if let Some((_, switch)) = compact_switch {
+        // The switch alone says, as in Windows 11.
+        placements.remove(command.key());
+        return menu_update(MenuUpdate {
+            placements: Some(placements),
+            ..switch(placement == Placement::Menu)
+        });
+    }
+    // The styles whose menu reads the choice.
+    let defaults = MenuArrangement::ALL
+        .into_iter()
+        .filter(|arrangement| !by_windows_switch(command, *arrangement))
+        .map(|arrangement| default_placement(preferences, command, arrangement));
+    remember(&mut placements, command.key(), placement, defaults);
+    menu_update(MenuUpdate {
         placements: Some(placements),
         ..MenuUpdate::default()
-    }));
+    })
 }
 
-/// Shows `preferences` on the page: the notice and grayed choices while
-/// the changes are off; the rows of the style chosen; the sources' rows
-/// only while they apply.
-fn show_preferences(page: &MenuPage, preferences: &Preferences) {
-    let on = preferences.menu.use_custom_menu;
+/// The change that puts `source`'s commands at `choice` together.
+fn place_source(preferences: &Preferences, source: MenuSource, choice: SourcePlacement) -> PreferencesUpdate {
+    let mut sources = preferences.menu.sources.clone();
+    // The classic menu has no sources' places.
+    let defaults = [MenuArrangement::Compact, MenuArrangement::AllCommands]
+        .map(|arrangement| source.default_placement(arrangement));
+    remember(&mut sources, source.key(), choice, defaults);
+    menu_update(MenuUpdate {
+        sources: Some(sources),
+        ..MenuUpdate::default()
+    })
+}
+
+/// The menu's settings a reset goes back to: the app's own, or Windows'
+/// while Pure Windows mode is on.
+fn defaults(preferences: &Preferences) -> MenuPreferences {
+    let mut defaults = Preferences::default();
+    if windows_mode(preferences) != WindowsMode::Off {
+        defaults.apply(&ox_core::settings::turn_on(&Preferences::default()));
+    }
+    defaults.menu
+}
+
+/// The change that puts the commands of `groups` back where they go by
+/// default, Windows' own switches of them too. Where their source goes
+/// stays: "Where each source goes" has a Reset group of its own.
+fn reset_groups(preferences: &Preferences, groups: &[MenuGroup]) -> MenuUpdate {
+    let defaults = defaults(preferences);
+    let mut placements = preferences.menu.placements.clone();
+    for command in MenuCommand::ALL {
+        if groups.contains(&command.group()) {
+            placements.remove(command.key());
+        }
+    }
+    let file_actions = groups.contains(&MenuGroup::FileActions);
+    let apps = groups.contains(&MenuGroup::Apps);
+    MenuUpdate {
+        placements: Some(placements),
+        send_to: file_actions.then_some(defaults.send_to),
+        create_shortcut: file_actions.then_some(defaults.create_shortcut),
+        copy_as_path: file_actions.then_some(defaults.copy_as_path),
+        app_extensions_submenu: apps.then_some(defaults.app_extensions_submenu),
+        main_menu_apps: apps.then_some(defaults.main_menu_apps),
+        ..MenuUpdate::default()
+    }
+}
+
+/// The change of Reset all: every command and source back at its default
+/// place, and Windows' own switches, the Additional options among them.
+fn reset_everything(preferences: &Preferences) -> MenuUpdate {
+    let defaults = defaults(preferences);
+    let every_group: Vec<MenuGroup> = LISTS.iter().flat_map(|list| list.groups).copied().collect();
+    MenuUpdate {
+        placements: Some(BTreeMap::new()),
+        sources: Some(BTreeMap::new()),
+        primary_inline: Some(defaults.primary_inline),
+        show_more_options: Some(defaults.show_more_options),
+        properties_at_bottom: Some(defaults.properties_at_bottom),
+        ..reset_groups(preferences, &every_group)
+    }
+}
+
+/// Whether `update` would change the menu's settings.
+fn would_change(preferences: &Preferences, update: MenuUpdate) -> bool {
+    let mut after = preferences.clone();
+    after.apply(&menu_update(update));
+    after.menu != preferences.menu
+}
+
+/// Whether `command` is not where it goes by default.
+fn is_changed(preferences: &Preferences, defaults: &MenuPreferences, command: MenuCommand) -> bool {
+    let arrangement = MenuArrangement::chosen(preferences);
+    if command.group() == MenuGroup::Apps {
+        let key = command.key();
+        return preferences.menu.app_in_main_menu(key) != defaults.app_in_main_menu(key);
+    }
+    if by_windows_switch(command, arrangement) {
+        return windows_switch(command).is_some_and(|(read, _)| read(&preferences.menu) != read(defaults));
+    }
+    shown_placement(preferences, command) != default_placement(preferences, command, arrangement)
+}
+
+/// Whether the user can place `command` now: Windows' own switches always
+/// work, the choices while the changes are on, and the app's own commands
+/// while the menus list them.
+fn can_place(preferences: &Preferences, command: MenuCommand) -> bool {
+    if command.group() == MenuGroup::Apps || by_windows_switch(command, MenuArrangement::chosen(preferences))
+    {
+        return true;
+    }
+    let is_listed = command.group() != MenuGroup::Own || preferences.own_menu_commands;
+    preferences.menu.use_custom_menu && is_listed
+}
+
+/// What the pill of the list of `groups` says, and whether it is Windows'
+/// own Settings' list.
+fn pill(preferences: &Preferences, groups: &[MenuGroup]) -> (Option<&'static str>, bool) {
+    if groups.contains(&MenuGroup::FileActions) || groups.contains(&MenuGroup::Apps) {
+        return (Some(message_id("Also in Windows")), true);
+    }
+    let menu = &preferences.menu;
+    let in_windows_mode = windows_mode(preferences) != WindowsMode::Off;
+    let is_own = groups.contains(&MenuGroup::Own);
+    let text = if is_own && !preferences.own_menu_commands {
+        Some(if in_windows_mode {
+            OFF_IN_WINDOWS_MODE
+        } else {
+            message_id("Hidden while own commands are off")
+        })
+    } else if menu.use_custom_menu {
+        None
+    } else if in_windows_mode && !is_own {
+        Some(message_id("As in Windows in Pure Windows mode"))
+    } else {
+        Some(message_id("Paused"))
+    };
+    (text, false)
+}
+
+/// Shows `preferences` in the list: each group's pill, the rows of the
+/// style chosen, paused and changed rows, the sources' rows only while they
+/// apply, and what can be reset.
+fn show_preferences(page: &SettingsPage, list: &CustomizeList, preferences: &Preferences) {
     let classic = MenuArrangement::chosen(preferences) == MenuArrangement::Classic;
-    page.notice.show(on, preferences, OFF, OFF_IN_WINDOWS_MODE);
-    page.sources_apply.set(on && !classic);
-    for (row, for_classic) in &page.by_style {
-        row.set_offered(*for_classic == classic);
+    let defaults = defaults(preferences);
+    for commands in &list.lists {
+        let (text, windows) = pill(preferences, commands.groups);
+        commands.group.set_pill(text.map(gettext).as_deref(), windows);
+        for row in &commands.rows {
+            let in_style = row.classic.is_none_or(|for_classic| for_classic == classic);
+            let enabled = can_place(preferences, row.command);
+            row.in_style.set(in_style);
+            row.control.set_sensitive(enabled);
+            row.row.set_paused(!enabled);
+            row.row
+                .set_changed(enabled && is_changed(preferences, &defaults, row.command));
+        }
+        let reset = reset_groups(preferences, commands.groups);
+        commands.reset.set_sensitive(would_change(preferences, reset));
     }
-    for choice in &page.choices {
-        choice.set_sensitive(on);
-    }
-    page.reset_all.set_sensitive(
-        on && !(preferences.menu.placements.is_empty() && preferences.menu.sources.is_empty()),
-    );
-    filter(page);
+    list.sources_apply
+        .set(preferences.menu.use_custom_menu && !classic);
+    list.reset_sources
+        .set_sensitive(!preferences.menu.sources.is_empty());
+    list.reset_all
+        .set_sensitive(would_change(preferences, reset_everything(preferences)));
+    filter(page, list);
 }
 
-/// Shows the commands the search finds, and each group that has one; the
-/// sources' rows only while they apply.
-fn filter(page: &MenuPage) {
-    page.section.apply_query(&SearchQuery::parse(&page.search.text()));
-    if !page.sources_apply.get() {
-        page.sources.set_visible(false);
+/// Shows the commands the list's search and filter find, and each group
+/// that has one; the sources' rows only while they apply. Says so when
+/// nothing matches.
+fn filter(page: &SettingsPage, list: &CustomizeList) {
+    let typed = list.search.text();
+    let query = SearchQuery::parse(&typed);
+    let (items, _) = FILTERS[list.filter.selected() as usize];
+    let finds = |row: &SettingRow| {
+        let text = row.text();
+        query
+            .find_in_parts(&[&text.name_words(), text.keywords], &[])
+            .is_shown()
+    };
+    let mut any = false;
+    for commands in &list.lists {
+        let mut any_command = false;
+        for row in &commands.rows {
+            let listed = row.command.items();
+            let is_for = items.is_none_or(|items| listed == items || listed == CommandItems::Both);
+            let shown = row.in_style.get() && is_for && finds(&row.row);
+            row.row.set_offered(shown);
+            any_command |= shown;
+        }
+        if let Some(row) = &commands.submenu_switch {
+            let shown = any_command || finds(row);
+            row.set_offered(shown);
+            any_command |= shown;
+        }
+        commands.group.set_visible(any_command);
+        any |= any_command;
     }
+    let mut any_source = false;
+    for row in list.sources.rows() {
+        let shown = list.sources_apply.get() && finds(&row);
+        row.set_offered(shown);
+        any_source |= shown;
+    }
+    list.sources.set_visible(any_source);
+    list.no_match.set_visible(!any && !any_source);
+    list.no_match.set_text(&ox_core::i18n::format_message(
+        "No command matches \u{201c}{query}\u{201d}. Check the spelling, or clear the search to see every \
+         command.",
+        &[("query", &typed)],
+    ));
+    page.search_again();
 }

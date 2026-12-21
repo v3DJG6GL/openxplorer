@@ -31,7 +31,7 @@ pub(crate) enum Category {
     /// Theme, text size, the window, the navigation pane, the columns and
     /// the icons.
     Appearance,
-    /// The command palette, the keyboard shortcuts, the right-click menu
+    /// The right-click menu, the command palette, the keyboard shortcuts
     /// and the other menus' extra items.
     MenusAndShortcuts,
     /// Folder views, the details view, previews, copying, the clipboard,
@@ -104,9 +104,9 @@ impl Category {
             Category::Appearance => {
                 crate::i18n::message_id("Theme, text, window chrome, navigation pane, columns, and icons.")
             }
-            Category::MenusAndShortcuts => {
-                crate::i18n::message_id("Command palette, keyboard shortcuts, and menu items.")
-            }
+            Category::MenusAndShortcuts => crate::i18n::message_id(
+                "Right-click menu, command palette, keyboard shortcuts, and menu items.",
+            ),
             Category::FilesAndFolders => {
                 crate::i18n::message_id("Views, previews, file transfers, clipboard, and power tools.")
             }
@@ -170,18 +170,15 @@ pub(crate) enum Subpage {
     Troubleshooting,
     /// Every command's keys, which the user can change.
     KeyboardShortcuts,
-    /// Where each command of the right-click menu goes (CMD-047).
-    RightClickMenu,
 }
 
 impl Subpage {
     /// Every sub-page.
-    pub(crate) const ALL: [Subpage; 5] = [
+    pub(crate) const ALL: [Subpage; 4] = [
         Subpage::IndexedFolders,
         Subpage::FolderSizes,
         Subpage::Troubleshooting,
         Subpage::KeyboardShortcuts,
-        Subpage::RightClickMenu,
     ];
 
     /// The name of the page in the page stack, and in
@@ -192,7 +189,6 @@ impl Subpage {
             Subpage::FolderSizes => "folder-sizes",
             Subpage::Troubleshooting => "troubleshooting",
             Subpage::KeyboardShortcuts => "keyboard-shortcuts",
-            Subpage::RightClickMenu => "right-click-menu",
         }
     }
 
@@ -202,7 +198,7 @@ impl Subpage {
             Subpage::IndexedFolders => Category::Search,
             Subpage::FolderSizes => Category::FilesAndFolders,
             Subpage::Troubleshooting => Category::DefaultApps,
-            Subpage::KeyboardShortcuts | Subpage::RightClickMenu => Category::MenusAndShortcuts,
+            Subpage::KeyboardShortcuts => Category::MenusAndShortcuts,
         }
     }
 }
@@ -233,12 +229,13 @@ impl SettingsView {
     }
 
     /// The view whose page is called `key`, or `None` for another name.
-    /// The names of the categories before the settings were rearranged
-    /// still lead to where their settings are now.
+    /// The names of the pages before the settings were rearranged still
+    /// lead to where their settings are now.
     pub(crate) fn from_key(key: &str) -> Option<Self> {
         let moved = match key {
             "windows" => Some(Category::General),
             "brave" => Some(Category::DefaultApps),
+            "right-click-menu" => Some(Category::MenusAndShortcuts),
             _ => None,
         };
         if let Some(category) = moved {

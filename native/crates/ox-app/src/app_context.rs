@@ -56,8 +56,8 @@ use ox_core::folder_locations::FolderRelocation;
 use ox_core::network::SmbShadowCopies;
 use ox_core::places::FolderLocations;
 use ox_core::settings::{
-    FolderTemplate, PreferencesUpdate, RecentEntry, Settings, SettingsData, SettingsError, ViewProperties,
-    ViewScope,
+    FolderTemplate, Preferences, PreferencesUpdate, RecentEntry, Settings, SettingsData, SettingsError,
+    ViewProperties, ViewScope,
 };
 use ox_core::versions::PreviousVersions;
 
@@ -467,8 +467,21 @@ impl AppContext {
         update: PreferencesUpdate,
         reply: impl FnOnce(Result<(), SettingsError>) + 'static,
     ) {
-        let change: Change =
-            Box::new(move |settings: &mut Settings| settings.update_preferences(&update).map(|_| ()));
+        self.change_preferences(move |_| update, reply);
+    }
+
+    /// Saves the update `change` makes of the preferences once every
+    /// earlier change is saved: one that keeps part of a value, such as the
+    /// other entries of a map, loses none of a change still being saved.
+    pub(crate) fn change_preferences(
+        &self,
+        change: impl FnOnce(&Preferences) -> PreferencesUpdate + Send + 'static,
+        reply: impl FnOnce(Result<(), SettingsError>) + 'static,
+    ) {
+        let change: Change = Box::new(move |settings: &mut Settings| {
+            let update = change(&settings.data().preferences);
+            settings.update_preferences(&update).map(|_| ())
+        });
         self.change_settings(change, reply);
     }
 

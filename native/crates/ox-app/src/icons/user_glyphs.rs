@@ -142,6 +142,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::Pin => glyph(0xE718, "Pin"),
         Icon::PinFilled => glyph(0xE842, "PinnedFill"),
         Icon::Filter => glyph(0xE71C, "Filter"),
+        Icon::Flash => glyph(0xE945, "LightningBolt"),
         Icon::Rename => glyph(0xE8AC, "Rename"),
         Icon::Search => glyph(0xE721, "Search"),
         Icon::SelectAll24 => glyph(0xE8B3, "SelectAll"),
@@ -170,6 +171,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::Options24 => WindowsSource::None(
             "an original glyph matching Windows 11's; Microsoft's table names none for it",
         ),
+        Icon::Sparkle => WindowsSource::None("OpenXplorer's own commands, which Windows has not"),
         Icon::ArrowAutofitHeight | Icon::ContentView | Icon::RectangleLandscape | Icon::SearchSettings => {
             WindowsSource::None("Microsoft's table names no glyph for this command")
         }

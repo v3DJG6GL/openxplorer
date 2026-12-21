@@ -37,7 +37,7 @@ use super::actions::{plain_action, text_action};
 use super::command_bar::{group_by_menu, new_menu, sort_menu};
 use super::disk_tools::is_installed;
 use super::group_headings::heading_at;
-use super::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuPopover, MenuStyle};
+use super::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuPopover, MenuStyle, StillLook};
 use super::widget_tree::children;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -54,7 +54,7 @@ use entries::{
 pub(super) use layout::end_menu;
 use layout::{arrange, Arrangement, MenuLayout};
 pub(crate) use layout::{
-    windows_switch, Arrangement as MenuArrangement, Group as MenuGroup, MenuCommand,
+    windows_switch, Arrangement as MenuArrangement, CommandItems, Group as MenuGroup, MenuCommand,
     MenuLayout as RightClickLayout, Source as MenuSource,
 };
 
@@ -1073,14 +1073,25 @@ pub(crate) fn compact_leaves_out(preferences: &Preferences, command: MenuCommand
     })
 }
 
+/// The right-click menu's picture for Settings' preview, and what it is
+/// made of.
+pub(crate) struct MenuPicture {
+    /// The menu's own picture.
+    pub(crate) picture: gtk::Widget,
+    /// How many rows it has.
+    pub(crate) rows: usize,
+    /// Whether the strip of buttons is over or under them.
+    pub(crate) has_strip: bool,
+}
+
 /// Settings' preview of the right-click menu of `subject`, as
-/// `preferences` lay it out (CMD-047), and how many rows it has: the
-/// menu's own picture, which a screen reader names `name` with the count.
+/// `preferences` lay it out (CMD-047), which a screen reader names `name`
+/// with its number of rows.
 pub(crate) fn right_click_menu_preview(
     preferences: &Preferences,
     subject: PreviewSubject,
     name: &str,
-) -> (gtk::Widget, usize) {
+) -> MenuPicture {
     let (menu, style) = preview_menu(preferences, subject);
     let rows = menu
         .entries
@@ -1090,9 +1101,16 @@ pub(crate) fn right_click_menu_preview(
     let summary = ox_core::i18n::ngettext("{menu}: {count} row", "{menu}: {count} rows", rows as u64)
         .replace("{menu}", name)
         .replace("{count}", &rows.to_string());
-    let windows_10 = style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10;
-    let picture = super::menu_popover::still_menu(&menu.entries, &menu.strip, style, windows_10, &summary);
-    (picture, rows)
+    let look = StillLook {
+        style,
+        windows_10: style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10,
+        strip_at_bottom: preferences.strip_position.at_bottom(false),
+    };
+    MenuPicture {
+        picture: super::menu_popover::still_menu(&menu.entries, &menu.strip, look, &summary),
+        rows,
+        has_strip: style == MenuStyle::Compact && !menu.strip.is_empty(),
+    }
 }
 
 /// What Settings' preview of the right-click menu shows it for (CMD-047).

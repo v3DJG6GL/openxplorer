@@ -19,6 +19,7 @@ use gtk::{gdk, glib, graphene};
 
 use super::category_row::CategoryRow;
 use super::pages::{Category, SettingsView};
+use super::preview_host::PreviewHost;
 use super::search::{match_count_text, SearchQuery};
 use super::section::SettingsSection;
 use super::SettingsPage;
@@ -409,8 +410,8 @@ impl SettingsPage {
     /// The scrolled page the right side shows now.
     fn shown_scroller(&self) -> Option<gtk::ScrolledWindow> {
         let page = self.imp().pages.visible_child()?;
-        // A page with the menu's preview beside it holds its scroller
-        // first (`add_named_page`).
+        // A page with the menu's preview holds its scroller first
+        // (`preview_host.rs`).
         let scroller = page.first_child().filter(|_| !page.is::<gtk::ScrolledWindow>());
         scroller.unwrap_or(page).downcast::<gtk::ScrolledWindow>().ok()
     }
@@ -456,11 +457,12 @@ impl SettingsPage {
 
     /// Scrolls the shown page so `setting` is near its top, once the page
     /// has been laid out.
-    fn scroll_to(&self, setting: &gtk::Widget) {
+    pub(super) fn scroll_to(&self, setting: &gtk::Widget) {
         let Some(scrolled) = self.shown_scroller() else {
             return;
         };
         let setting = setting.downgrade();
+        let host = scrolled.parent().and_downcast::<PreviewHost>();
         glib::idle_add_local_once(move || {
             let content = scrolled.child().and_then(|viewport| viewport.first_child());
             let (Some(setting), Some(content)) = (setting.upgrade(), content) else {
@@ -468,7 +470,11 @@ impl SettingsPage {
             };
             let top = setting.compute_point(&content, &graphene::Point::zero());
             if let Some(top) = top {
-                scrolled.vadjustment().set_value(f64::from(top.y()) - JUMP_MARGIN);
+                // Under the menu preview's card, where there is one.
+                let covered = host.map_or(0, |host| host.covered_height());
+                scrolled
+                    .vadjustment()
+                    .set_value(f64::from(top.y()) - JUMP_MARGIN - f64::from(covered));
             }
         });
     }

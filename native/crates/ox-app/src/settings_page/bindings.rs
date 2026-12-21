@@ -15,6 +15,7 @@ use gtk::subclass::prelude::*;
 use ox_core::settings::{Preferences, PreferencesUpdate};
 
 use super::choice_list::ChoiceButton;
+use super::fitting_choice::FittingChoice;
 use super::parts;
 use super::radio_cards::RadioCards;
 use super::row::{ControlName, SettingRow};
@@ -95,6 +96,16 @@ impl SettingsPage {
     pub(super) fn save_preferences(&self, update: PreferencesUpdate) {
         let reply = self.save_failure_reply();
         self.context().update_preferences(update, reply);
+    }
+
+    /// Saves the update `change` makes of the preferences as the changes
+    /// before it leave them, as [`Self::save_preferences`] does.
+    pub(super) fn change_preferences(
+        &self,
+        change: impl FnOnce(&Preferences) -> PreferencesUpdate + Send + 'static,
+    ) {
+        let reply = self.save_failure_reply();
+        self.context().change_preferences(change, reply);
     }
 
     /// Turns Pure Windows mode on or off, saying so in the window's
@@ -190,7 +201,7 @@ impl SettingsPage {
     pub(super) fn bound_switch(
         &self,
         read: impl Fn(&Preferences) -> bool + 'static,
-        write: impl Fn(&Preferences, bool) -> PreferencesUpdate + 'static,
+        write: impl Fn(&Preferences, bool) -> PreferencesUpdate + Clone + Send + 'static,
     ) -> gtk::Switch {
         let switch = parts::switch();
         self.follow_preferences(glib::clone!(
@@ -203,8 +214,8 @@ impl SettingsPage {
             self,
             move |switch| {
                 if page.is_user_change() {
-                    let preferences = page.context().settings_data().preferences;
-                    page.save_preferences(write(&preferences, switch.is_active()));
+                    let (write, on) = (write.clone(), switch.is_active());
+                    page.change_preferences(move |preferences| write(preferences, on));
                 }
             }
         ));
@@ -222,7 +233,7 @@ impl SettingsPage {
 
     /// A drop-down of `choices` showing the preference `binding` reads,
     /// which saves the option the user chooses.
-    pub(super) fn preference_choice<T: Copy + PartialEq + 'static>(
+    pub(super) fn preference_choice<T: Copy + PartialEq + Send + 'static>(
         &self,
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
@@ -234,11 +245,11 @@ impl SettingsPage {
     /// preferences, which saves the change `write` makes of the current
     /// preferences for the option the user chooses: for a value a
     /// [`PreferenceBinding`] cannot name alone, such as one entry of a map.
-    pub(super) fn bound_choice<T: Copy + PartialEq + 'static>(
+    pub(super) fn bound_choice<T: Copy + PartialEq + Send + 'static>(
         &self,
         choices: &'static [Choice<T>],
         read: impl Fn(&Preferences) -> T + 'static,
-        write: impl Fn(&Preferences, T) -> PreferencesUpdate + 'static,
+        write: impl Fn(&Preferences, T) -> PreferencesUpdate + Clone + Send + 'static,
     ) -> gtk::MenuButton {
         let drop_down = ChoiceButton::new(&choice_labels(choices));
         self.bind_choices(&drop_down.choices, choices, read, write);
@@ -248,7 +259,7 @@ impl SettingsPage {
     /// Segments of `choices`, for two to four short ones, showing the
     /// preference `binding` reads, which save the option the user chooses
     /// as the drop-down would.
-    pub(super) fn preference_segments<T: Copy + PartialEq + 'static>(
+    pub(super) fn preference_segments<T: Copy + PartialEq + Send + 'static>(
         &self,
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
@@ -260,17 +271,31 @@ impl SettingsPage {
         segments
     }
 
+    /// Segments of `choices`, or a drop-down of them where the row has no
+    /// room for segments, reading and saving as [`Self::bound_choice`]
+    /// does.
+    pub(super) fn fitting_choice<T: Copy + PartialEq + Send + 'static>(
+        &self,
+        choices: &'static [Choice<T>],
+        read: impl Fn(&Preferences) -> T + Clone + 'static,
+        write: impl Fn(&Preferences, T) -> PreferencesUpdate + Clone + Send + 'static,
+    ) -> FittingChoice {
+        let segments = RadioCards::segments(&choice_labels(choices));
+        self.bind_choices(&segments, choices, read.clone(), write.clone());
+        FittingChoice::new(segments, self.bound_choice(choices, read, write))
+    }
+
     /// Shows what `read` finds in the preferences in `control`, a
     /// drop-down's list, segments or cards, whose `selected` property is
     /// the position of the chosen option of `choices`, and saves the change
     /// `write` makes of the current preferences for the option the user
     /// chooses.
-    fn bind_choices<T: Copy + PartialEq + 'static>(
+    pub(super) fn bind_choices<T: Copy + PartialEq + Send + 'static>(
         &self,
         control: &impl IsA<glib::Object>,
         choices: &'static [Choice<T>],
         read: impl Fn(&Preferences) -> T + 'static,
-        write: impl Fn(&Preferences, T) -> PreferencesUpdate + 'static,
+        write: impl Fn(&Preferences, T) -> PreferencesUpdate + Clone + Send + 'static,
     ) {
         let control = control.upcast_ref::<glib::Object>();
         self.follow_preferences(glib::clone!(
@@ -293,8 +318,8 @@ impl SettingsPage {
                     }
                     let selected = control.property::<u32>(SELECTED);
                     if let Some(chosen) = choices.get(selected as usize) {
-                        let preferences = page.context().settings_data().preferences;
-                        page.save_preferences(write(&preferences, chosen.value));
+                        let (write, value) = (write.clone(), chosen.value);
+                        page.change_preferences(move |preferences| write(preferences, value));
                     }
                 }
             ),
@@ -307,7 +332,7 @@ impl SettingsPage {
 const SELECTED: &str = "selected";
 
 /// What `choices` show, in the interface's language.
-fn choice_labels<T>(choices: &[Choice<T>]) -> Vec<String> {
+pub(super) fn choice_labels<T>(choices: &[Choice<T>]) -> Vec<String> {
     choices
         .iter()
         .map(|choice| ox_core::i18n::gettext(choice.label))

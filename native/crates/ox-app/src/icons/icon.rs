@@ -241,6 +241,9 @@ pub(crate) enum Icon {
     /// Fluent Emoji `file_folder_flat`: the yellow folder of folders, tabs,
     /// the address bar, Quick access and network shares.
     FileFolder,
+    /// `flash_20_regular`: Service actions in the right-click menu, and in
+    /// Settings' list of its commands.
+    Flash,
     /// `folder_20_regular`: the empty-folder page and Default file explorer.
     Folder,
     /// `folder_add_20_regular`: New folder.
@@ -357,6 +360,9 @@ pub(crate) enum Icon {
     /// Search options in the command bar while searching, as Windows 11
     /// File Explorer shows it (SRCH-046).
     SearchSettings,
+    /// `sparkle_20_regular`: `OpenXplorer`'s own commands in the right-click
+    /// menu, and in Settings' list of them.
+    Sparkle,
     /// `tag_20_regular`: colour tags, the item menu's Tags and the
     /// navigation pane's Tags.
     Tag,
@@ -557,6 +563,7 @@ impl Icon {
             Icon::Unpin | Icon::PinOff => "ox-pin-off-20-symbolic",
             Icon::PinFilled => "ox-pin-16-filled-symbolic",
             Icon::Filter => "ox-filter-20-symbolic",
+            Icon::Flash => "ox-flash-20-symbolic",
             Icon::RectangleLandscape => "ox-rectangle-landscape-20-symbolic",
             Icon::Rename => "ox-rename-20-symbolic",
             Icon::Search => "ox-search-20-symbolic",
@@ -574,6 +581,7 @@ impl Icon {
             Icon::Star => "ox-star-20-symbolic",
             Icon::StarFilled => "ox-star-20-filled-symbolic",
             Icon::Subtract => "ox-subtract-20-symbolic",
+            Icon::Sparkle => "ox-sparkle-20-symbolic",
             Icon::Tag => "ox-tag-20-symbolic",
             Icon::Table => "ox-table-20-symbolic",
             Icon::TableColor20 => "ox-table-20-color",
@@ -652,7 +660,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 146] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -719,6 +727,7 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::Folder,
     Icon::FolderAdd,
     Icon::Filter,
+    Icon::Flash,
     Icon::FolderZip,
     Icon::Grid,
     Icon::HardDrive,
@@ -775,6 +784,7 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::Star,
     Icon::StarFilled,
     Icon::Subtract,
+    Icon::Sparkle,
     Icon::Tag,
     Icon::Table,
     Icon::TableColor20,

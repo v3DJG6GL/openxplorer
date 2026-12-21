@@ -34,16 +34,20 @@ mod confirmations;
 mod default_apps;
 mod file_icons;
 mod files_folders;
+mod fitting_choice;
 mod general;
 mod group;
 mod indexed_folders;
 mod indexing;
 mod info_bubble;
 mod keyboard_shortcuts;
+mod menu_preview;
+mod menu_style;
 mod menus_shortcuts;
 mod navigation;
 mod pages;
 mod parts;
+mod preview_host;
 mod radio_cards;
 mod right_click_menu;
 mod row;
@@ -183,9 +187,9 @@ mod imp {
         pub(super) query: RefCell<SearchQuery>,
         /// The folders the search index keeps and can take.
         pub(super) indexed_folders: OnceCell<IndexedFolders>,
-        /// The previews of the right-click menu, each beside or above its
-        /// page: Menus & shortcuts and Customize right-click menu.
-        pub(super) menu_previews: RefCell<Vec<super::right_click_menu::MenuPreview>>,
+        /// "Customize the right-click menu", which the menus' "Customize
+        /// menu" opens.
+        pub(super) customize_menu: OnceCell<super::group::SettingsGroup>,
         /// Search's "Cache this folder for search" and its folder.
         pub(super) this_folder: OnceCell<ThisFolder>,
         /// The folder shown before Settings opened, where a typed folder
@@ -380,6 +384,14 @@ impl SettingsPage {
             self.show_view(view);
         }
         self.focus_chosen_category();
+    }
+
+    /// Settings was opened at Menus & shortcuts by a menu's "Customize
+    /// menu": scrolls to the list that says where each command goes.
+    pub(crate) fn scroll_to_customize_menu(&self) {
+        if let Some(customize) = self.imp().customize_menu.get() {
+            self.scroll_to(customize.upcast_ref());
+        }
     }
 
     /// What the settings search box holds, for tests.

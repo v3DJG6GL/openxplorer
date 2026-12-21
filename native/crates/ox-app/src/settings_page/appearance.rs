@@ -24,7 +24,7 @@ use super::choice_list::ChoiceButton;
 use super::group::SettingsGroup;
 use super::pages::Category;
 use super::parts;
-use super::radio_cards::RadioCards;
+use super::radio_cards::{choose_by_card, RadioCards};
 use super::row::{ControlName, RowLayout, SettingRow};
 use super::search::RowText;
 use super::section::{PageKind, SettingsSection};
@@ -299,9 +299,6 @@ const ICON_SPACINGS: [Choice<IconSpacing>; 4] = [
     },
 ];
 
-/// The class of the chosen theme's card.
-const CHOSEN_CLASS: &str = "chosen";
-
 /// A theme card: the choice it stands for, its name and its CSS class.
 struct ThemeCard {
     theme: Theme,
@@ -468,32 +465,10 @@ fn theme_card(card: &ThemeCard, radio: &gtk::CheckButton) -> gtk::Box {
         .css_classes(["theme-card", card.css_class])
         .build();
     let preview = theme_preview();
-    let click = gtk::GestureClick::new();
-    click.connect_released(glib::clone!(
-        #[weak]
-        radio,
-        move |_, _, _, _| {
-            radio.activate();
-        }
-    ));
-    preview.add_controller(click);
+    choose_by_card(&theme_card, &preview, radio);
     theme_card.append(&preview);
     theme_card.append(radio);
-    radio.connect_active_notify(glib::clone!(
-        #[weak]
-        theme_card,
-        move |radio| outline_when_chosen(&theme_card, radio)
-    ));
     theme_card
-}
-
-/// Outlines `theme_card` while its `radio` is on.
-fn outline_when_chosen(theme_card: &gtk::Box, radio: &gtk::CheckButton) {
-    if radio.is_active() {
-        theme_card.add_css_class(CHOSEN_CLASS);
-    } else {
-        theme_card.remove_css_class(CHOSEN_CLASS);
-    }
 }
 
 /// A small window in the card's colours: a title strip, a sidebar and

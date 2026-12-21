@@ -104,6 +104,7 @@ impl BrowserWindow {
             }),
             plain_action(WindowAction::CustomizeMenu, |window| {
                 window.open_settings(Some(SettingsView::Category(Category::MenusAndShortcuts)));
+                window.settings_page().scroll_to_customize_menu();
             }),
             plain_action(WindowAction::ResetLayout, BrowserWindow::reset_layout),
         ]);

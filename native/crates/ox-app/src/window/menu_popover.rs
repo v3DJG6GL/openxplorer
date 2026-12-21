@@ -62,6 +62,8 @@ pub(super) use inspection::CheckLook;
 mod items;
 mod motion;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::prelude::*;
@@ -511,36 +513,74 @@ fn show_dividers(list: &gtk::ListBox) {
     });
 }
 
+/// Puts `strip` last in the menu's contents, `at_bottom`, or first.
+fn place_strip(strip: &gtk::Box, at_bottom: bool) {
+    let Some(content) = strip.parent().and_downcast::<gtk::Box>() else {
+        return;
+    };
+    if at_bottom {
+        if content.last_child().as_ref() != Some(strip.upcast_ref()) {
+            content.reorder_child_after(strip, content.last_child().as_ref());
+        }
+        strip.add_css_class("at-bottom");
+    } else {
+        if content.first_child().as_ref() != Some(strip.upcast_ref()) {
+            content.reorder_child_after(strip, None::<&gtk::Widget>);
+        }
+        strip.remove_css_class("at-bottom");
+    }
+}
+
+/// The looks of a menu's picture, as [`MenuPopover`] takes them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StillLook {
+    /// The classic style, or the compact one with its strip.
+    pub(crate) style: MenuStyle,
+    /// Windows 10's look of the classic one.
+    pub(crate) windows_10: bool,
+    /// The strip at the bottom rather than the top.
+    pub(crate) strip_at_bottom: bool,
+}
+
+impl StillLook {
+    /// The classes menus.css draws the menu by.
+    fn css_classes(self) -> Vec<&'static str> {
+        let mut classes = vec!["ox-menu", "menu-preview", self.style.css_class()];
+        if self.is_legacy() {
+            classes.push("legacy");
+            if self.windows_10 {
+                classes.push("win10");
+            }
+        }
+        classes
+    }
+
+    fn is_legacy(self) -> bool {
+        self.style == MenuStyle::Classic
+    }
+}
+
 /// A still picture of a menu of `entries` with the `strip` of buttons in
-/// `style` (`windows_10` for Windows 10's look of the classic one), drawn
-/// with the menu's own rows, strip and skin (menus.css): what Settings'
-/// preview of the right-click menu shows (CMD-047). It takes no keyboard,
-/// pointer or animation; it is one picture to a screen reader, named
-/// `summary`.
+/// `look`, drawn with the menu's own rows, strip and skin (menus.css):
+/// what Settings' preview of the right-click menu shows (CMD-047). The row
+/// under the pointer lights up and shows its submenu, to the left so that
+/// it covers no row; nothing runs, and the picture takes no keyboard. It
+/// is one picture to a screen reader, named `summary`.
 pub(crate) fn still_menu(
     entries: &[MenuEntry],
     strip: &[MenuItem],
-    style: MenuStyle,
-    windows_10: bool,
+    look: StillLook,
     summary: &str,
 ) -> gtk::Widget {
     // Named as the popover's nodes, so menus.css draws it as a menu.
     let menu = gtk::Box::builder()
         .css_name("popover")
-        .css_classes(["ox-menu", "menu-preview", style.css_class()])
+        .css_classes(look.css_classes())
         .accessible_role(gtk::AccessibleRole::Img)
         .halign(gtk::Align::Start)
         .valign(gtk::Align::Start)
         .can_focus(false)
-        .can_target(false)
         .build();
-    let legacy = style == MenuStyle::Classic;
-    if legacy {
-        menu.add_css_class("legacy");
-        if windows_10 {
-            menu.add_css_class("win10");
-        }
-    }
     menu.update_property(&[gtk::accessible::Property::Label(summary)]);
     let content = gtk::Box::builder()
         .css_name("contents")
@@ -548,18 +588,28 @@ pub(crate) fn still_menu(
         .build();
     content.update_state(&[gtk::accessible::State::Hidden(true)]);
     let buttons = strip_box();
-    for item in strip.iter().filter(|_| !legacy) {
+    for item in strip.iter().filter(|_| !look.is_legacy()) {
         buttons.append(&gtk::Button::builder().child(&strip_face(item)).build());
     }
     buttons.set_visible(buttons.first_child().is_some());
     content.append(&buttons);
+    let list = still_list(entries, look);
+    show_still_submenus(&menu, &list, entries, look);
+    content.append(&list);
+    place_strip(&buttons, look.strip_at_bottom);
+    menu.append(&content);
+    menu.upcast()
+}
+
+/// The rows of a menu's picture.
+fn still_list(entries: &[MenuEntry], look: StillLook) -> gtk::ListBox {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .build();
     show_dividers(&list);
     let (marks, glyphs) = columns(entries);
-    let look = RowLook {
-        legacy,
+    let row_look = RowLook {
+        legacy: look.is_legacy(),
         ..RowLook::default()
     };
     let mut after_divider = false;
@@ -573,7 +623,7 @@ pub(crate) fn still_menu(
             ItemCheck::FollowsAction => CheckMark::Unchecked,
             ItemCheck::Plain => CheckMark::NotCheckable,
         };
-        let row = item_row(item, check, marks, glyphs, look);
+        let row = item_row(item, check, marks, glyphs, row_look);
         row.set_sensitive(item.availability != ItemAvailability::Disabled);
         if after_divider {
             row.add_css_class(AFTER_DIVIDER);
@@ -581,9 +631,94 @@ pub(crate) fn still_menu(
         after_divider = false;
         list.append(&row);
     }
-    content.append(&list);
-    menu.append(&content);
-    menu.upcast()
+    list
+}
+
+/// Shows the submenu of the row of `list` under the pointer beside the
+/// picture `menu`, as a picture too, while the pointer is on the row.
+fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntry], look: StillLook) {
+    /// How far a submenu reaches over the menu it opens from.
+    const OVERLAP: i32 = 4;
+    let submenus: Vec<Vec<MenuEntry>> = items_of(entries).map(|item| item.submenu.clone()).collect();
+    let open: Rc<RefCell<Option<(gtk::ListBoxRow, gtk::Popover)>>> = Rc::default();
+    let rest_on = glib::clone!(
+        #[weak]
+        menu,
+        #[strong]
+        open,
+        move |row: Option<gtk::ListBoxRow>| {
+            if open.borrow().as_ref().map(|(row, _)| row) == row.as_ref() {
+                return;
+            }
+            if let Some((row, submenu)) = open.take() {
+                row.remove_css_class(SUBMENU_OPEN);
+                submenu.unparent();
+            }
+            let entries = row
+                .as_ref()
+                .and_then(|row| submenus.get(usize::try_from(row.index()).ok()?))
+                .filter(|entries| !entries.is_empty());
+            let (Some(row), Some(entries)) = (row, entries) else {
+                return;
+            };
+            let submenu = gtk::Popover::builder()
+                .css_classes(look.css_classes())
+                .child(&still_list(entries, look))
+                .autohide(false)
+                .has_arrow(false)
+                .can_focus(false)
+                .can_target(false)
+                .position(gtk::PositionType::Left)
+                .valign(gtk::Align::Start)
+                .build();
+            submenu.add_css_class("submenu");
+            submenu.set_offset(
+                OVERLAP,
+                -submenu_inset(look.style, look.is_legacy(), look.windows_10),
+            );
+            submenu.set_parent(&menu);
+            submenu.set_pointing_to(still_row_area(&menu, &row).as_ref());
+            row.add_css_class(SUBMENU_OPEN);
+            submenu.popup();
+            open.replace(Some((row, submenu)));
+        }
+    );
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_motion(glib::clone!(
+        #[weak]
+        list,
+        #[strong]
+        rest_on,
+        move |_, _, y| {
+            #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
+            rest_on(list.row_at_y(y as i32));
+        }
+    ));
+    motion.connect_leave(move |_| rest_on(None));
+    list.add_controller(motion);
+}
+
+/// Where `row` is in the picture `menu`.
+fn still_row_area(menu: &gtk::Box, row: &gtk::ListBoxRow) -> Option<gdk::Rectangle> {
+    let bounds = row.compute_bounds(menu)?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a menu is a few hundred pixels tall"
+    )]
+    let y = bounds.y().round() as i32;
+    Some(gdk::Rectangle::new(0, y, menu.width(), row.height()))
+}
+
+/// How far a submenu opens above its row, so that its first item is level
+/// with it: the menu's border and padding, and a compact row's margin.
+/// Windows 10's menu has 4px above its first row inside the border.
+fn submenu_inset(style: MenuStyle, legacy: bool, windows_10: bool) -> i32 {
+    match style {
+        _ if windows_10 => 5,
+        _ if legacy => 4,
+        MenuStyle::Classic => 4,
+        MenuStyle::Compact => 5,
+    }
 }
 
 /// GDK spends a press on a menu beside its open submenu with a grab of its
@@ -882,15 +1017,7 @@ impl MenuPopover {
         menu.set_autohide(parent.is_autohide() && pointer_reaches_only_grabbing_popups(&parent.display()));
         menu.set_position(gtk::PositionType::Right);
         menu.set_valign(gtk::Align::Start);
-        // Up by the menu's border and padding, and a compact row's margin,
-        // so the first item's top is level with the row's.
-        // Windows 10's menu has 4px above its first row inside the border.
-        let inset = match style {
-            _ if parent.imp().windows_10.get() => 5,
-            _ if parent.imp().legacy.get() => 4,
-            MenuStyle::Classic => 4,
-            MenuStyle::Compact => 5,
-        };
+        let inset = submenu_inset(style, parent.imp().legacy.get(), parent.imp().windows_10.get());
         menu.set_offset(0, -inset);
         menu.add_css_class("submenu");
         menu.set_style(style);
@@ -1327,21 +1454,7 @@ impl MenuPopover {
     /// above the pointer, or at its top, as Windows 11 keeps it on the side
     /// nearest the pointer.
     pub(super) fn place_strip(&self, at_bottom: bool) {
-        let strip = self.strip();
-        let Some(content) = strip.parent().and_downcast::<gtk::Box>() else {
-            return;
-        };
-        if at_bottom {
-            if content.last_child().as_ref() != Some(strip.upcast_ref()) {
-                content.reorder_child_after(strip, content.last_child().as_ref());
-            }
-            strip.add_css_class("at-bottom");
-        } else {
-            if content.first_child().as_ref() != Some(strip.upcast_ref()) {
-                content.reorder_child_after(strip, None::<&gtk::Widget>);
-            }
-            strip.remove_css_class("at-bottom");
-        }
+        place_strip(self.strip(), at_bottom);
     }
 
     /// Whether the strip sits at the bottom of the menu, for tests.

@@ -177,10 +177,11 @@ fn the_segments_are_a_radio_group_named_after_the_row() {
             &segments,
             gtk::AccessibleRelation::LabelledBy
         ));
-        assert!(gtk::test_accessible_has_property(
-            &segments,
-            gtk::AccessibleProperty::Description
-        ));
+        // The ⓘ's words, or a relation to the description in view.
+        assert!(
+            gtk::test_accessible_has_property(&segments, gtk::AccessibleProperty::Description)
+                || gtk::test_accessible_has_relation(&segments, gtk::AccessibleRelation::DescribedBy)
+        );
         for option in options {
             let radio = segments.segment_labelled(option);
             assert!(gtk::test_accessible_has_role(&radio, gtk::AccessibleRole::Radio));

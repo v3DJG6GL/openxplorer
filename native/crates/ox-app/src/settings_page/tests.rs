@@ -15,6 +15,7 @@ use ox_core::settings::{ContextMenu, Settings, Theme};
 
 use super::category_row::CategoryRow;
 use super::choice_list::ChoiceList;
+use super::fitting_choice::FittingChoice;
 use super::pages::{Category, SettingsView, Subpage};
 use super::radio_cards::RadioCards;
 use super::row::SettingRow;
@@ -31,6 +32,7 @@ mod indexing;
 mod moved_from_more;
 mod passwordless;
 mod redesign;
+mod right_click_menu;
 mod segments;
 mod widths;
 mod window_decorations;
@@ -176,12 +178,18 @@ impl RowChoices {
     }
 }
 
-/// The drop-down or the segments a row shows.
+/// The drop-down, or the segments or cards, a row shows.
 fn choices_of(row: &SettingRow) -> RowChoices {
-    let control = row.controls().into_iter().next().expect("the row has a control");
-    if let Some(segments) = control.downcast_ref::<RadioCards>() {
-        return RowChoices::Segments(segments.clone());
+    let controls = row.controls();
+    for control in &controls {
+        if let Some(segments) = control.downcast_ref::<RadioCards>() {
+            return RowChoices::Segments(segments.clone());
+        }
+        if let Some(choice) = control.downcast_ref::<FittingChoice>() {
+            return RowChoices::Segments(choice.controls().0);
+        }
     }
+    let control = controls.into_iter().next().expect("the row has a control");
     let button = control.downcast::<gtk::MenuButton>().ok();
     let list = button
         .and_then(|button| button.popover())
@@ -737,6 +745,10 @@ fn every_row_can_be_used() {
         .flat_map(|group| group.rows());
     for row in rows {
         let title = row.text().title;
+        // A command's row for another menu style than the chosen one.
+        if !row.get_visible() {
+            continue;
+        }
         let enabled = row.controls().iter().all(WidgetExt::is_sensitive);
         assert!(
             enabled || ROWS_FOLLOWING_THEIR_STATE.contains(&title),
@@ -1590,7 +1602,7 @@ fn every_preference_switch_saves_persists_and_turns_back_exactly() {
             let title = row.text().title;
             // The search cache keeps these, not the settings file, and
             // tests/indexing.rs tests them.
-            if !switch.is_sensitive() || IN_THE_SEARCH_CACHE.contains(&title) {
+            if !row.get_visible() || !switch.is_sensitive() || IN_THE_SEARCH_CACHE.contains(&title) {
                 continue;
             }
             let before = saved();
@@ -2050,64 +2062,6 @@ struct NewSwitch {
     default: bool,
 }
 
-/// A choice that is one style's default is still kept for the others:
-/// Duplicate "In the menu" in All commands, then "Hidden" in Compact
-/// actions (its default there) stays hidden back in All commands.
-///
-/// parity: CMD-047
-#[gtk::test]
-fn a_choice_that_is_one_styles_default_is_kept_for_the_others() {
-    use ox_core::settings::Placement;
-    let settings = SettingsTest::open();
-    let style = choices_of(&settings.row("Right-click menu"));
-    settings
-        .page
-        .show_view(SettingsView::Subpage(Subpage::RightClickMenu));
-    let section = settings.page.imp().subpages.borrow()[&Subpage::RightClickMenu].clone();
-    let duplicate = || {
-        let row = section
-            .rows()
-            .into_iter()
-            .find(|row| row.text().title == "Duplicate" && row.get_visible())
-            .expect("the page lists Duplicate");
-        choices_of(&row)
-    };
-    let placement = || {
-        settings
-            .saved_preferences()
-            .menu
-            .placements
-            .get("duplicate")
-            .copied()
-    };
-
-    style.choose_labelled("Windows 11 · All commands");
-    wait_until("All commands", || settings.saved_preferences().menu.all_commands);
-    duplicate().choose_labelled("In the menu");
-    wait_until("Duplicate in the menu", || placement() == Some(Placement::Menu));
-    style.choose_labelled("Windows 11 · Compact actions (default)");
-    wait_until("Compact actions", || {
-        !settings.saved_preferences().menu.all_commands
-    });
-    duplicate().choose_labelled("Hidden");
-    wait_until("Duplicate hidden", || placement() == Some(Placement::Hidden));
-    style.choose_labelled("Windows 11 · All commands");
-    wait_until("All commands again", || {
-        settings.saved_preferences().menu.all_commands
-    });
-    assert_eq!(duplicate().chosen_label(), "Hidden");
-    let saved = settings.saved_preferences();
-    let layout = crate::window::RightClickLayout::from_preferences(
-        &saved,
-        crate::window::MenuArrangement::AllCommands,
-    );
-    assert_eq!(
-        layout.placement(crate::window::MenuCommand::Duplicate, true),
-        Placement::Hidden,
-        "the All commands menu leaves it out"
-    );
-}
-
 /// The switches for owner choices that differ from Windows, and the
 /// Linux name characters: each starts at the owner's default, saves its
 /// own key once changed, and keeps the settings file a new installation's
@@ -2188,180 +2142,4 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
         switch.set_active(new.default);
         wait_until("the default to be saved", || !stored().contains(new.key));
     }
-}
-
-/// Settings › Menus & shortcuts › Customize right-click menu: each
-/// command's choice is saved by its key and read back after a restart,
-/// choosing where it goes by default forgets it, a source's choice is
-/// saved, and a group's Reset forgets its commands' choices.
-///
-/// parity: CMD-047
-#[gtk::test]
-fn the_right_click_menu_page_saves_each_choice_and_resets_it() {
-    use ox_core::settings::{Placement, SourcePlacement};
-    let settings = SettingsTest::open();
-    settings.row("Customize right-click menu");
-    settings.row("Use my right-click menu changes");
-    settings
-        .page
-        .show_view(SettingsView::Subpage(Subpage::RightClickMenu));
-    let section = settings.page.imp().subpages.borrow()[&Subpage::RightClickMenu].clone();
-    // The row offered for the style chosen.
-    let row = |title: &str| {
-        section
-            .rows()
-            .into_iter()
-            .find(|row| row.text().title == title && row.get_visible())
-            .unwrap_or_else(|| panic!("the page lists {title}"))
-    };
-    let placement = |key: &str| settings.saved_preferences().menu.placements.get(key).copied();
-
-    // Compact actions leaves Duplicate behind Show more options.
-    assert_eq!(choices_of(&row("Duplicate")).chosen_label(), "Hidden");
-    choices_of(&row("Duplicate")).choose_labelled("In the menu");
-    wait_until("Duplicate to be in the menu", || {
-        placement("duplicate") == Some(Placement::Menu)
-    });
-    // There, Send to is Windows' own switch.
-    choices_of(&row("Send to")).choose_labelled("In the menu");
-    wait_until("Windows' Send to switch", || {
-        settings.saved_preferences().menu.send_to
-    });
-    assert_eq!(placement("sendTo"), None, "one store: Windows' switch");
-    choices_of(&row("Cut")).choose_labelled("Hidden");
-    wait_until("Cut to be hidden", || placement("cut") == Some(Placement::Hidden));
-    choices_of(&row("Cut")).choose_labelled("Shown");
-    wait_until("Cut's choice to be forgotten", || placement("cut").is_none());
-    choices_of(&row("Service actions")).choose_labelled("In their own section");
-    wait_until("the service actions to have their section", || {
-        settings.saved_preferences().menu.sources.get("services") == Some(&SourcePlacement::Section)
-    });
-    // Read again from the file, as after a restart.
-    settings.test.context.reload_settings();
-    settings.page.show_current_preferences();
-    assert_eq!(choices_of(&row("Duplicate")).chosen_label(), "In the menu");
-    assert_eq!(choices_of(&row("Send to")).chosen_label(), "In the menu");
-
-    // The classic menu is flat: a command is Shown or Hidden, and the
-    // sources' rows are hidden.
-    let sources = section
-        .groups()
-        .into_iter()
-        .find(|group| group.heading_text().starts_with("Where each source goes"))
-        .expect("the sources are a group");
-    assert!(sources.is_visible());
-    choices_of(&settings.row("Right-click menu")).choose_labelled("Windows 10 · Classic");
-    wait_until("the classic rows", || {
-        choices_of(&row("Duplicate")).options() == ["Shown", "Hidden"]
-    });
-    assert!(!sources.is_visible());
-    choices_of(&settings.row("Right-click menu")).choose_labelled("Windows 11 · Compact actions (default)");
-    wait_until("the compact rows", || {
-        choices_of(&row("Duplicate")).options().len() == 3
-    });
-
-    let own = section
-        .groups()
-        .into_iter()
-        .find(|group| group.heading_text().starts_with("OpenXplorer's own commands"))
-        .expect("the app's own commands are a group");
-    let reset = descendants::<gtk::Button>(&own)
-        .into_iter()
-        .find(|button| button.label().as_deref() == Some("Reset"))
-        .expect("the group has a Reset");
-    reset.emit_clicked();
-    wait_until("Duplicate's choice to be forgotten", || {
-        placement("duplicate").is_none()
-    });
-    assert_eq!(
-        settings.saved_preferences().menu.sources.get("services"),
-        Some(&SourcePlacement::Section),
-        "another group's choice stays"
-    );
-}
-
-/// The preview on Customize right-click menu draws the menu the choices
-/// give, with its number of rows, for the subject chosen; it sits beside
-/// the list in a wide window and folds above it in a narrow one.
-///
-/// parity: CMD-047
-#[gtk::test]
-fn the_right_click_menu_preview_follows_the_choices_and_the_width() {
-    use crate::settings_page::PageWidth;
-    let settings = SettingsTest::open();
-    settings
-        .page
-        .show_view(SettingsView::Subpage(Subpage::RightClickMenu));
-    let previews = settings.page.imp().menu_previews.borrow().clone();
-    assert_eq!(previews.len(), 2, "Menus & shortcuts' and the subpage's");
-    let preview = previews.last().expect("the page has its preview").clone();
-    let shown_rows = || {
-        descendants::<gtk::ListBoxRow>(&preview.column)
-            .iter()
-            .filter_map(crate::window::menu_popover_row_label)
-            .collect::<Vec<_>>()
-    };
-    let count = || {
-        descendants::<gtk::Label>(&preview.column)
-            .into_iter()
-            .map(|label| label.text().to_string())
-            .find(|text| text.ends_with(" rows") || text.contains(" rows ·"))
-            .expect("the preview counts its rows")
-    };
-    assert_eq!(shown_rows().last().map(String::as_str), Some("Customize menu"));
-    assert!(
-        count().starts_with(&format!("{} rows", shown_rows().len())),
-        "{}",
-        count()
-    );
-
-    let folder = descendants::<gtk::ToggleButton>(&preview.column)
-        .into_iter()
-        .find(|button| button.label().as_deref() == Some("Folder"))
-        .expect("the switcher offers a folder");
-    folder.set_active(true);
-    wait_until("the folder's menu", || {
-        shown_rows().iter().any(|row| row == "Open in new tab")
-    });
-
-    let section = settings.page.imp().subpages.borrow()[&Subpage::RightClickMenu].clone();
-    let row = section
-        .rows()
-        .into_iter()
-        .find(|row| row.text().title == "Open in new tab")
-        .expect("the page lists Open in new tab");
-    choices_of(&row).choose_labelled("Hidden");
-    wait_until("the preview to leave it out", || {
-        !shown_rows().iter().any(|row| row == "Open in new tab")
-    });
-
-    assert!(preview.side().is_visible() && preview.column.is_ancestor(preview.side()));
-    settings.page.fit_to_width(PageWidth::Narrow);
-    assert!(!preview.side().is_visible());
-    assert!(preview.expander.is_visible());
-    assert_eq!(preview.expander.child(), Some(preview.column.clone().upcast()));
-    preview.expander.set_expanded(true);
-    assert!(
-        shown_rows().iter().any(|row| row == "Open in new window"),
-        "the open section shows the menu"
-    );
-    settings.page.fit_to_width(PageWidth::Roomy);
-    assert_eq!(preview.expander.child(), None);
-    assert!(preview.column.is_ancestor(preview.side()));
-
-    // Menus & shortcuts shows the menu beside Windows' switches, and
-    // follows them.
-    let menus = previews[0].clone();
-    assert!(menus.column.is_ancestor(menus.side()));
-    let menus_rows = || {
-        descendants::<gtk::ListBoxRow>(&menus.column)
-            .iter()
-            .filter_map(crate::window::menu_popover_row_label)
-            .collect::<Vec<_>>()
-    };
-    assert!(menus_rows().iter().any(|row| row == "Show more options"));
-    switch_of(&settings.row("Show more options")).set_active(false);
-    wait_until("the preview to leave Show more options out", || {
-        !menus_rows().iter().any(|row| row == "Show more options")
-    });
 }

@@ -12,10 +12,15 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
-use super::row::{PageWidth, SettingRow};
+use super::parts;
+use super::row::{pill, PageWidth, SettingRow};
 use super::search::{shown_text, SearchQuery};
+use super::wrap_layout::wrap_children_of;
 use crate::icons::{self, Icon};
 use crate::window::children;
+
+/// The class of the pill of what Windows 11's own Settings offers too.
+const WINDOWS_PILL: &str = "in-windows";
 
 /// The arrow of a folded group's title.
 const FOLD_GLYPH: i32 = 12;
@@ -33,6 +38,12 @@ mod imp {
         /// The title and its buttons.
         #[template_child]
         pub(super) heading: TemplateChild<gtk::Box>,
+        /// The name and the pill after it, which goes onto a line of its
+        /// own when it must.
+        #[template_child]
+        pub(super) title_line: TemplateChild<gtk::Box>,
+        /// The pill after the name, such as "Also in Windows".
+        pub(super) pill: OnceCell<gtk::Label>,
         /// The group's name.
         #[template_child]
         pub(super) title_label: TemplateChild<gtk::Label>,
@@ -69,6 +80,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             crate::i18n::translate_template(&*self.obj(), "settings-group.ui");
+            super::wrap_children_of(&*self.title_line);
         }
     }
     impl WidgetImpl for SettingsGroup {}
@@ -222,6 +234,37 @@ impl SettingsGroup {
     pub(crate) fn add_heading_action(&self, action: &impl IsA<gtk::Widget>) {
         self.imp().actions.append(action);
         self.show_heading_when_it_has_content();
+    }
+
+    /// Shows `description` under the title.
+    pub(crate) fn set_description(&self, description: &str) {
+        let label = parts::wrapped_label(description, "setting-description");
+        self.imp().heading.append(&label);
+    }
+
+    /// Shows `text` in a pill after the title, `windows` for what Windows
+    /// 11's own Settings offers too, or no pill.
+    pub(crate) fn set_pill(&self, text: Option<&str>, windows: bool) {
+        let imp = self.imp();
+        let pill = imp.pill.get_or_init(|| {
+            let pill = pill();
+            imp.title_line.append(&pill);
+            pill
+        });
+        pill.set_text(text.unwrap_or_default());
+        pill.set_visible(text.is_some());
+        if windows {
+            pill.add_css_class(WINDOWS_PILL);
+        } else {
+            pill.remove_css_class(WINDOWS_PILL);
+        }
+    }
+
+    /// What the pill after the title says.
+    #[cfg(test)]
+    pub(crate) fn pill_text(&self) -> Option<String> {
+        let pill = self.imp().pill.get()?;
+        pill.get_visible().then(|| pill.text().into())
     }
 
     /// The group's setting rows, in order.

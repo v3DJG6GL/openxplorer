@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!--
   A group of settings (src/settings_page/group.rs): a small heading with
-  room for an action at its right, the milestone that brings the whole
-  group when the preview lacks it, then the rows in a thin frame.
+  room for a pill after it and an action at its right, a line about the
+  group where it has one, then the rows in a thin frame.
 -->
 <interface>
   <requires lib="gtk" version="4.14"/>
@@ -21,14 +21,19 @@
         <child>
           <object class="GtkBox">
             <child>
-              <object class="GtkLabel" id="title_label">
-                <property name="xalign">0</property>
+              <object class="GtkBox" id="title_line">
                 <property name="hexpand">true</property>
-                <property name="wrap">true</property>
-                <property name="accessible-role">heading</property>
-                <style>
-                  <class name="group-title"/>
-                </style>
+                <property name="valign">center</property>
+                <child>
+                  <object class="GtkLabel" id="title_label">
+                    <property name="xalign">0</property>
+                    <property name="wrap">true</property>
+                    <property name="accessible-role">heading</property>
+                    <style>
+                      <class name="group-title"/>
+                    </style>
+                  </object>
+                </child>
               </object>
             </child>
             <child>

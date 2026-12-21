@@ -362,7 +362,7 @@ msgstr ""
 msgid "Extract all…"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr ""
 
@@ -1134,7 +1134,7 @@ msgstr ""
 msgid "Empty (0 KB)"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/service_actions.rs
+#: crates/ox-app/src/folder_view/groups.rs crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/service_actions.rs
 msgid "Folders"
 msgstr ""
 
@@ -2078,7 +2078,7 @@ msgstr ""
 msgid "F-stop"
 msgstr ""
 
-#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/command_palette.rs crates/ox-core/src/entry/type_label.rs
+#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/window/command_palette.rs crates/ox-core/src/entry/type_label.rs
 msgid "File"
 msgstr ""
 
@@ -3665,7 +3665,7 @@ msgstr ""
 msgid "Reading the chosen files…"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/file_icons.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/type_applications.rs
+#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/file_icons.rs crates/ox-app/src/settings_page/keyboard_shortcuts.rs crates/ox-app/src/window/type_applications.rs
 msgid "Reset"
 msgstr ""
 
@@ -4879,7 +4879,7 @@ msgstr ""
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/files_folders.rs
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/settings_page/row.rs
 msgid "Off"
 msgstr ""
 
@@ -5835,12 +5835,174 @@ msgstr ""
 msgid "Windows' own key where the keyboard is. It can't be changed."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/context_menu/entries.rs
-msgid "Additional options"
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Drive"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Adds Create shortcut to the Windows 11 · Compact actions menu, as Windows 11's own switch does. All commands and the classic menu always list it."
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space in Trips 2026"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Fits a 768 px tall screen"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Packing list.docx"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/quick_preview.rs
+msgid "Preview"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a drive"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a file"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a folder"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of empty space"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Scrolls on a 768 px tall screen"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Trips 2026"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "USB stick (E:)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 10 · Classic"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 · All commands"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Windows 11 · Compact actions"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/window/quick_preview.rs
+msgid "{count} row"
+msgid_plural "{count} rows"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{count} row and the icon row"
+msgid_plural "{count} rows and the icon row"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, drive menu"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, empty space menu"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, file menu"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, folder menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Bottom"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Buttons in the right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Every command, in the Windows 10 look."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "How the menu looks, and whether every command shows at once."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Near the pointer in Pure Windows mode, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Pointer"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The buttons are rows now: Arrange primary actions inline is on."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The classic menu has no buttons; its commands are rows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Top"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Where the Cut, Copy, Rename and Delete buttons appear. Pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 · Compact actions (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 · Compact actions in Pure Windows mode"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11's look with every command at once."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11's short menu. The rest is hidden or under Show more options."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu style windows 10 11 classic compact all commands every full layout submenu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Additional options"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -5856,15 +6018,15 @@ msgid "Adds Select items matching…, which selects the items whose names match 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Adds Send to to the Windows 11 · Compact actions menu, as Windows 11's own switch does. All commands and the classic menu always list it."
+msgid "Adds Show more options, which opens the classic menu. Shift+right-click opens it either way. Windows: off."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Adds commands Windows doesn't have to the right-click menus and See more (…), such as Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely remove and Select items matching…. Off, the menus list only Windows 11's commands. Their keyboard shortcuts still work."
+msgid "Adds commands Windows doesn't have, such as Duplicate, Calculate folder size and Cache this folder for search. Off, the menus list only Windows 11's commands."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/context_menu/layout.rs
-msgid "App extensions"
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Also in Windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -5872,27 +6034,11 @@ msgid "Arrange primary actions inline"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Bluetooth device, Mail recipient and your phones. On, in the main menu. Off, in App extensions."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Bottom"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Buttons in the right-click menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Choose the keys that run each command, or clear a command's keys. The Menu key, Shift+F10 and the navigation pane's number pad keys stay as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Choose where each command goes: in the menu, in a submenu or hidden, and where the service actions and OpenXplorer's own commands go together."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Choose which installed programs and scripts the right-click menu offers under Service actions, or add your own. The classic menu's Configure service actions… opens the same list."
+msgid "Choose which installed programs and scripts the right-click menu offers under Service actions, or add your own."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/shortcuts_window.rs
@@ -5904,19 +6050,7 @@ msgid "Commands from other Linux file managers"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Commands that apps add and that aren't in the main menu go in App extensions. Off, they are left out of the Windows 11 menus."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Configure…"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/shortcuts_window.rs
-msgid "Copy as path"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
-msgid "Create shortcut"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -5927,28 +6061,12 @@ msgstr ""
 msgid "Customize keyboard shortcuts"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Customize right-click menu"
-msgstr ""
-
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Cut, Copy, Paste, Rename, Share and Delete as rows of the Windows 11 menus instead of a row of buttons."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Edit in and Open in for your text and code editors. On, in the main menu. Off, in App extensions."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Ends the Windows 11 · Compact actions menu with Show more options, which opens the classic menu. Shift+right-click opens it either way."
+msgid "Cut, Copy, Rename, Share and Delete as rows instead of the icon row. Windows: off."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "F6 moves like Windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/menu_popover.rs
-msgid "File actions"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -5960,10 +6078,6 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Lists Copy as path in the Windows 11 · Compact actions menu, as Windows 11's own switch does. All commands and the classic menu always list it."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Move Properties to the bottom of the context menu"
 msgstr ""
 
@@ -5971,40 +6085,8 @@ msgstr ""
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
 msgstr ""
 
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Off, the right-click menu is as Windows 11 and OpenXplorer put it. Your changes stay saved for when you turn this on."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "On, in the main menu. Off, in App extensions."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Open in Terminal"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Pointer"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Properties comes last in the Windows 11 menus, before Customize menu. All commands always has it there."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Right-click menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/context_menu/entries.rs
-msgid "Send to"
-msgstr ""
-
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/context_menu/layout.rs crates/ox-app/src/window/service_actions.rs
 msgid "Service actions"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/window/context_menu/entries.rs
-msgid "Share with"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6024,10 +6106,6 @@ msgid "Show Select items matching… in the … menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Show app extensions submenu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Show more items in the Sort and column menus"
 msgstr ""
 
@@ -6044,11 +6122,11 @@ msgid "Sort lists Folders first, and Permissions and User group under More; the 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Text and code editors"
+msgid "The View menu lists Folder tree, a tree of folders under the navigation pane, and Terminal, which opens a terminal in the folder shown. Off: it lists neither, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "The View menu lists Folder tree, a tree of folders under the navigation pane, and Terminal, which opens a terminal in the folder shown. Off: it lists neither, as in Windows."
+msgid "The same switches, with the same names, as Windows 11's Settings › Personalization › Context menu."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6056,15 +6134,7 @@ msgid "Toolbar and other menus"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Top"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Use custom keyboard shortcuts"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Use my right-click menu changes"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6076,39 +6146,7 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Windows 10 shows every command as familiar text. Windows 11 · Compact actions is Windows 11's short menu, with the rest under Show more options. Windows 11 · All commands has Windows 11's look with every command at once: Windows' own first, then a submenu for OpenXplorer's own and one for the service actions."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Windows 10 · Classic"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Windows 11 · All commands"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Windows 11 · Compact actions (default)"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "app extensions editors edit in open in text code main menu submenu context menu right-click"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "app extensions share with bluetooth mail phone main menu submenu context menu right-click"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "app extensions terminal console main menu submenu context menu right-click"
+msgid "Windows: off. OpenXplorer: on."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6116,23 +6154,7 @@ msgid "command palette ctrl+shift+p run command quick open go to folder fuzzy se
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "context menu right-click customize changes custom pure windows mode suspend"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "context menu right-click customize hide show remove commands submenu section order primary actions cut copy rename share delete reset"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "context menu right-click see more extra own commands duplicate extract here compare show target calculate folder size cache search sign out safely remove disks select items matching rename items windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom pointer position windows 11 compact"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "context menu style windows 10 11 classic compact all commands every full layout submenu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6141,18 +6163,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "f6 shift+f6 keyboard focus panes regions cycle windows 11 address bar search box command bar tab"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "file actions copy as path context menu right-click windows 11 customize menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "file actions create shortcut link context menu right-click windows 11 customize menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "file actions send to context menu right-click windows 11 customize menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6220,10 +6230,6 @@ msgid "Choose what opens when you open a folder, a network link or a ZIP file."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/pages.rs
-msgid "Command palette, keyboard shortcuts, and menu items."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/pages.rs
 msgid "Confirmations"
 msgstr ""
 
@@ -6251,6 +6257,10 @@ msgstr ""
 msgid "Menus & shortcuts"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/pages.rs
+msgid "Right-click menu, command palette, keyboard shortcuts, and menu items."
+msgstr ""
+
 #: crates/ox-app/resources/manual.md crates/ox-app/src/settings_page/pages.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/shortcuts_window.rs
 msgid "Search"
 msgstr ""
@@ -6275,20 +6285,48 @@ msgstr ""
 msgid "ZIP & archives"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/parts.rs
+#: crates/ox-app/src/settings_page/parts.rs crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Reset all"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Choose where each command of the right-click menu goes. Reset puts back where Windows 11 and OpenXplorer put it."
+msgid "All"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/context_menu/layout.rs
+msgid "App extensions"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Drive"
+msgid "As in Windows in Pure Windows mode"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Empty space"
+msgid "Both"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands Windows doesn't have. OpenXplorer › keeps them one click away."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Customize the right-click menu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/menu_popover.rs
+msgid "File actions"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Files"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Hidden while own commands are off"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
@@ -6307,6 +6345,19 @@ msgstr ""
 msgid "Mixed in"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "No command matches “{query}”. Check the spelling, or clear the search to see every command."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, OpenXplorer's own placements are paused and every command goes back to its default place. Windows' own switches keep working. Your changes stay saved for when you turn this on."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, apps set to the submenu are hidden. Windows: on."
+msgstr ""
+
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Open and pin"
 msgstr ""
@@ -6315,12 +6366,20 @@ msgstr ""
 msgid "OpenXplorer's own commands"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/quick_preview.rs
-msgid "Preview"
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-core/src/search/root.rs
+msgid "Paused"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Primary actions"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Put each command in the menu, in a submenu, or hide it. One list covers files, folders, empty space and drives."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset group"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -6329,31 +6388,27 @@ msgid "Reset {group}"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Right-click menu of a drive"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Right-click menu of a file"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Right-click menu of a folder"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Right-click menu of empty space"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Search commands"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Show the menu of"
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/choose_details.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Show"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Shown"
+msgid "Show app extensions submenu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The menu's icon row. Off, the menu leaves the command out."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Use my right-click menu changes"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
@@ -6361,23 +6416,28 @@ msgid "Where each source goes"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Your right-click menu changes are turned off in Pure Windows mode"
+msgid "Where the Open commands go. Windows shows these the same way for everyone."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Your right-click menu changes are turned off. Turn on “Use my right-click menu changes” to use and change them."
+msgid "Windows 11 has these switches in Settings › Personalization › Context menu."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "scrolls on small screens"
+msgid "app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/quick_preview.rs
-msgid "{count} row"
-msgid_plural "{count} rows"
-msgstr[0] ""
-msgstr[1] ""
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/row.rs
+msgid "Changed"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/row.rs
+msgid "On"
+msgstr ""
 
 #: crates/ox-app/src/settings_page/search.rs
 msgid "No matching settings"
@@ -6523,11 +6583,31 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
+msgid "Off in Pure Windows mode"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_mode.rs
+msgid "On in Pure Windows mode"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_mode.rs
 msgid "Pure Windows mode"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
+msgid "Pure Windows mode is on."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_mode.rs
 msgid "Sets every setting that has a Windows 11 File Explorer behavior to it, all at once. Each setting can still be changed on its own. Turning this off puts back the settings you had before you turned it on."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_mode.rs
+msgid "The right-click menu matches Windows 11. OpenXplorer's own menu changes are paused and stay saved. Windows' own switches below still work, as they do in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/windows_mode.rs
+msgid "Turn it off in General"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/windows_mode.rs
@@ -6987,10 +7067,6 @@ msgstr ""
 msgid "Select the details you want to display for the items in this folder."
 msgstr ""
 
-#: crates/ox-app/src/window/choose_details.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Show"
-msgstr ""
-
 #: crates/ox-app/src/window/choose_details.rs
 msgid "Width of selected column (in pixels):"
 msgstr ""
@@ -7373,6 +7449,10 @@ msgstr ""
 msgid "Copy address"
 msgstr ""
 
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
+msgid "Create shortcut"
+msgstr ""
+
 #: crates/ox-app/src/window/command_palette.rs
 msgid "Default file explorer"
 msgstr ""
@@ -7383,6 +7463,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/command_palette.rs
 msgid "Go to this location"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Open in Terminal"
 msgstr ""
 
 #: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
@@ -7554,6 +7638,10 @@ msgstr ""
 msgid "Compressed (zipped) folder"
 msgstr ""
 
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "Copy as path"
+msgstr ""
+
 #: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Desktop (create shortcut)"
 msgstr ""
@@ -7666,7 +7754,15 @@ msgid "Select only one item for this command."
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Send to"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
 msgid "Set as desktop background"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs
+msgid "Share with"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
@@ -10007,10 +10103,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Enable only actions you trust. Enabled programs run with your permissions when chosen from an item’s menu. Edited definitions must be enabled again."
-msgstr ""
-
-#: crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/shortcuts_window.rs
-msgid "Files"
 msgstr ""
 
 #: crates/ox-app/resources/manual.md crates/ox-app/src/window/service_actions.rs
@@ -13864,10 +13956,6 @@ msgstr ""
 
 #: crates/ox-core/src/search/root.rs
 msgid "Offline / incomplete checks"
-msgstr ""
-
-#: crates/ox-core/src/search/root.rs
-msgid "Paused"
 msgstr ""
 
 #: crates/ox-core/src/search/root.rs

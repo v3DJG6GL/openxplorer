@@ -11,6 +11,7 @@
 use gtk::prelude::*;
 use ox_core::settings::{windows_mode, Preferences, WindowsMode};
 
+use super::wrap_layout::{flow_children_of, Flow};
 use crate::icons::{self, Icon};
 use crate::window::{children, ButtonStyle};
 
@@ -90,6 +91,19 @@ pub(crate) fn search_toolbar(search_label: &str) -> (gtk::Box, gtk::SearchEntry,
     toolbar.append(&search);
     toolbar.append(&reset_all);
     (toolbar, search, reset_all)
+}
+
+/// Lets the parts of `toolbar` go onto further lines in a narrow page, its
+/// search field at least 200 pixels wide.
+pub(crate) fn flow_toolbar(toolbar: &gtk::Box) {
+    flow_children_of(
+        toolbar,
+        Flow {
+            gap: 10,
+            basis: Some(200),
+            ..Flow::default()
+        },
+    );
 }
 
 /// A label that starts at the left and wraps, with `css_class`.

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Menus & shortcuts: the command palette, the keyboard shortcuts, the
-//! right-click menu and the app's own items in the tab, View, Sort, column
-//! and "…" menus.
+//! Menus & shortcuts: the right-click menu (`menu_style.rs`), the list
+//! that customizes it (`right_click_menu.rs`) and its preview
+//! (`menu_preview.rs`), the command palette, the keyboard shortcuts and the
+//! app's own items in the tab, View, Sort, column and "…" menus.
 //!
 //! These rows were the second half of the Appearance page's Layout group
 //! (`menuPreferenceControls` in `v2.0.0:desktop/ui/app.js`, SET-005); they
@@ -15,19 +16,20 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{ContextMenu, MenuUpdate, PreferencesUpdate, StripPosition};
+use ox_core::i18n::gettext;
+use ox_core::settings::{MenuPreferences, MenuUpdate, PreferencesUpdate};
 
-use super::bindings::{Choice, PreferenceBinding};
+use super::bindings::PreferenceBinding;
 use super::group::SettingsGroup;
+use super::menu_preview::MenuPreview;
 use super::pages::{Category, SettingsView, Subpage};
 use super::parts;
-use super::right_click_menu::{menu_preview, MenuPreview};
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::section::{PageKind, SettingsSection};
-use super::SettingsPage;
-use crate::icons::Icon;
-use crate::window::{MenuArrangement, WindowAction};
+use super::windows_mode::{lock_while_on, notice, OFF_IN_WINDOWS_MODE, ON_IN_WINDOWS_MODE};
+use super::{menu_style, right_click_menu, SettingsPage};
+use crate::window::{ButtonStyle, WindowAction};
 
 const CUSTOMIZE_KEYBOARD_SHORTCUTS: RowText = RowText {
     title: "Customize keyboard shortcuts",
@@ -43,111 +45,24 @@ const USE_CUSTOM_KEYBOARD_SHORTCUTS: RowText = RowText {
     keywords: "keyboard shortcuts keys rebind remap custom pure windows mode suspend",
 };
 
-const CUSTOMIZE_RIGHT_CLICK_MENU: RowText = RowText {
-    title: "Customize right-click menu",
-    description: "Choose where each command goes: in the menu, in a submenu or hidden, and where the \
-                  service actions and OpenXplorer's own commands go together.",
-    keywords: "context menu right-click customize hide show remove commands submenu section order \
-               primary actions cut copy rename share delete reset",
-};
-
-const USE_CUSTOM_MENU: RowText = RowText {
-    title: "Use my right-click menu changes",
-    description: "Off, the right-click menu is as Windows 11 and OpenXplorer put it. Your changes stay \
-                  saved for when you turn this on.",
-    keywords: "context menu right-click customize changes custom pure windows mode suspend",
-};
-
-const RIGHT_CLICK_MENU: RowText = RowText {
-    title: "Right-click menu",
-    description: "Windows 10 shows every command as familiar text. Windows 11 · Compact actions is \
-                  Windows 11's short menu, with the rest under Show more options. Windows 11 · All \
-                  commands has Windows 11's look with every command at once: Windows' own first, then \
-                  a submenu for OpenXplorer's own and one for the service actions.",
-    keywords: "context menu style windows 10 11 classic compact all commands every full layout \
-               submenu",
-};
-
-const MENU_SEND_TO: RowText = RowText {
-    title: "Send to",
-    description: "Adds Send to to the Windows 11 · Compact actions menu, as Windows 11's own switch \
-                  does. All commands and the classic menu always list it.",
-    keywords: "file actions send to context menu right-click windows 11 customize menu",
-};
-
-const MENU_CREATE_SHORTCUT: RowText = RowText {
-    title: "Create shortcut",
-    description: "Adds Create shortcut to the Windows 11 · Compact actions menu, as Windows 11's own \
-                  switch does. All commands and the classic menu always list it.",
-    keywords: "file actions create shortcut link context menu right-click windows 11 customize menu",
-};
-
-const MENU_COPY_AS_PATH: RowText = RowText {
-    title: "Copy as path",
-    description: "Lists Copy as path in the Windows 11 · Compact actions menu, as Windows 11's own \
-                  switch does. All commands and the classic menu always list it.",
-    keywords: "file actions copy as path context menu right-click windows 11 customize menu",
-};
-
-const MENU_APP_EXTENSIONS_SUBMENU: RowText = RowText {
-    title: "Show app extensions submenu",
-    description: "Commands that apps add and that aren't in the main menu go in App extensions. Off, \
-                  they are left out of the Windows 11 menus.",
-    keywords: "app extensions submenu terminal editors share with context menu right-click windows \
-               11 customize menu",
-};
-
-const MENU_APP_TERMINAL: RowText = RowText {
-    title: "Open in Terminal",
-    description: "On, in the main menu. Off, in App extensions.",
-    keywords: "app extensions terminal console main menu submenu context menu right-click",
-};
-
-const MENU_APP_EDITORS: RowText = RowText {
-    title: "Text and code editors",
-    description: "Edit in and Open in for your text and code editors. On, in the main menu. Off, in \
-                  App extensions.",
-    keywords: "app extensions editors edit in open in text code main menu submenu context menu \
-               right-click",
-};
-
-const MENU_APP_SHARE_WITH: RowText = RowText {
-    title: "Share with",
-    description: "Bluetooth device, Mail recipient and your phones. On, in the main menu. Off, in App \
-                  extensions.",
-    keywords: "app extensions share with bluetooth mail phone main menu submenu context menu \
-               right-click",
-};
-
 const MENU_PRIMARY_INLINE: RowText = RowText {
     title: "Arrange primary actions inline",
-    description: "Cut, Copy, Paste, Rename, Share and Delete as rows of the Windows 11 menus instead \
-                  of a row of buttons.",
+    description: "Cut, Copy, Rename, Share and Delete as rows instead of the icon row. Windows: off.",
     keywords: "primary actions inline strip buttons icons rows cut copy paste rename share delete \
                context menu right-click windows 11",
 };
 
 const MENU_SHOW_MORE_OPTIONS: RowText = RowText {
     title: "Show more options",
-    description: "Ends the Windows 11 · Compact actions menu with Show more options, which opens the \
-                  classic menu. Shift+right-click opens it either way.",
+    description: "Adds Show more options, which opens the classic menu. Shift+right-click opens it \
+                  either way. Windows: off.",
     keywords: "show more options classic menu legacy context menu right-click windows 11 shift",
 };
 
 const MENU_PROPERTIES_AT_BOTTOM: RowText = RowText {
     title: "Move Properties to the bottom of the context menu",
-    description: "Properties comes last in the Windows 11 menus, before Customize menu. All commands \
-                  always has it there.",
+    description: "Windows: off. OpenXplorer: on.",
     keywords: "properties bottom last context menu right-click windows 11 order",
-};
-
-const MENU_BUTTONS: RowText = RowText {
-    title: "Buttons in the right-click menu",
-    description: "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. \
-                  Pointer, the default, puts them at the top of a menu that opens downward and at the \
-                  bottom of one that opens upward, as Windows does.",
-    keywords: "context menu right-click strip buttons icons cut copy rename share delete paste top \
-               bottom pointer position windows 11 compact",
 };
 
 const SHIFT_F10_CLASSIC: RowText = RowText {
@@ -160,10 +75,8 @@ const SHIFT_F10_CLASSIC: RowText = RowText {
 
 const OWN_MENU_COMMANDS: RowText = RowText {
     title: "Show OpenXplorer's own commands in menus",
-    description: "Adds commands Windows doesn't have to the right-click menus and See more (…), such as \
-                  Duplicate, Extract here, Calculate folder size, Cache this folder for search, Safely \
-                  remove and Select items matching…. Off, the menus list only Windows 11's commands. \
-                  Their keyboard shortcuts still work.",
+    description: "Adds commands Windows doesn't have, such as Duplicate, Calculate folder size and Cache \
+                  this folder for search. Off, the menus list only Windows 11's commands.",
     keywords: "context menu right-click see more extra own commands duplicate extract here compare \
                show target calculate folder size cache search sign out safely remove disks select \
                items matching rename items windows",
@@ -171,9 +84,8 @@ const OWN_MENU_COMMANDS: RowText = RowText {
 
 const SERVICE_ACTIONS: RowText = RowText {
     title: "Service actions",
-    description: "Choose which installed programs and scripts the right-click menu offers under \
-                  Service actions, or add your own. The classic menu's Configure service actions… \
-                  opens the same list.",
+    description: "Choose which installed programs and scripts the right-click menu offers under Service \
+                  actions, or add your own.",
     keywords: "service actions service menus scripts nautilus kde programs commands \
                configure enable trust add action right-click context menu",
 };
@@ -249,42 +161,6 @@ const SELECT_MATCHING_IN_MORE_MENU: RowText = RowText {
     keywords: "select items matching pattern wildcard more options menu command bar windows",
 };
 
-/// The change that chooses the right-click menu style `arrangement`:
-/// the stored `contextMenu`, and for Windows 11 whether it lists every
-/// command (`allCommandsMenu`, CMD-046), a key of its own as the 1.x app
-/// shares `contextMenu`.
-fn menu_style_update(arrangement: MenuArrangement) -> PreferencesUpdate {
-    PreferencesUpdate {
-        context_menu: Some(if arrangement == MenuArrangement::Classic {
-            ContextMenu::Win10
-        } else {
-            ContextMenu::Win11
-        }),
-        menu: MenuUpdate {
-            all_commands: Some(arrangement == MenuArrangement::AllCommands),
-            ..MenuUpdate::default()
-        },
-        ..PreferencesUpdate::default()
-    }
-}
-
-/// The right-click menu styles, as `menuPreferenceControls` offers them,
-/// then Windows 11's look with every command.
-const MENU_STYLES: [Choice<MenuArrangement>; 3] = [
-    Choice {
-        value: MenuArrangement::Classic,
-        label: crate::i18n::message_id("Windows 10 · Classic"),
-    },
-    Choice {
-        value: MenuArrangement::Compact,
-        label: crate::i18n::message_id("Windows 11 · Compact actions (default)"),
-    },
-    Choice {
-        value: MenuArrangement::AllCommands,
-        label: crate::i18n::message_id("Windows 11 · All commands"),
-    },
-];
-
 /// The settings change that saves `menu`, a change to the menu's
 /// settings.
 pub(super) fn menu_update(menu: MenuUpdate) -> PreferencesUpdate {
@@ -293,45 +169,6 @@ pub(super) fn menu_update(menu: MenuUpdate) -> PreferencesUpdate {
         ..PreferencesUpdate::default()
     }
 }
-
-/// A row of Windows' per-app switch for the app extension `key`: on, its
-/// commands are in the main menu, off in App extensions ›.
-fn app_extension_row(page: &SettingsPage, text: RowText, key: &'static str) -> SettingRow {
-    let row = SettingRow::new(text);
-    let switch = page.bound_switch(
-        move |preferences| preferences.menu.app_in_main_menu(key),
-        move |preferences, on| {
-            let mut apps = preferences.menu.main_menu_apps.clone();
-            apps.retain(|app| app != key);
-            if on {
-                apps.push(key.to_owned());
-            }
-            menu_update(MenuUpdate {
-                main_menu_apps: Some(apps),
-                ..MenuUpdate::default()
-            })
-        },
-    );
-    row.add_control(&switch, ControlName::RowTitle);
-    row
-}
-
-/// Where the compact menu's buttons go, the pointer's side first, as
-/// Windows 11 draws them.
-const STRIP_POSITIONS: [Choice<StripPosition>; 3] = [
-    Choice {
-        value: StripPosition::Pointer,
-        label: crate::i18n::message_id("Pointer"),
-    },
-    Choice {
-        value: StripPosition::Top,
-        label: crate::i18n::message_id("Top"),
-    },
-    Choice {
-        value: StripPosition::Bottom,
-        label: crate::i18n::message_id("Bottom"),
-    },
-];
 
 /// Settings' "Show Select items matching… in the … menu" switch.
 fn select_matching_row(page: &SettingsPage) -> SettingRow {
@@ -349,7 +186,7 @@ fn select_matching_row(page: &SettingsPage) -> SettingRow {
 /// 11 has none of its commands; each window reads it when a menu or the
 /// Service actions dialog opens.
 fn linux_commands_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(LINUX_FILE_MANAGER_COMMANDS);
+    let row = SettingRow::flowing(LINUX_FILE_MANAGER_COMMANDS);
     let binding = PreferenceBinding {
         read: |preferences| preferences.linux_file_manager_commands,
         write: |on| PreferencesUpdate {
@@ -358,6 +195,7 @@ fn linux_commands_row(page: &SettingsPage) -> SettingRow {
         },
     };
     row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    lock_while_on(page, &row, "linuxFileManagerCommands", OFF_IN_WINDOWS_MODE);
     row
 }
 
@@ -394,45 +232,11 @@ fn menu_items_rows(page: &SettingsPage) -> [SettingRow; 2] {
     })
 }
 
-/// "Right-click menu": the menu's style.
-fn right_click_menu_row(page: &SettingsPage) -> SettingRow {
-    let menu = SettingRow::new(RIGHT_CLICK_MENU);
-    let binding = PreferenceBinding {
-        read: MenuArrangement::chosen,
-        write: menu_style_update,
-    };
-    menu.add_control(
-        &page.preference_choice(&MENU_STYLES, binding),
-        ControlName::RowTitle,
-    );
-    // The folder views' context menus follow the choice when they open
-    // (CMD-008, src/window/context_menu.rs).
-    menu
-}
-
-/// "Buttons in the right-click menu": where the compact menu's strip sits.
-/// Every compact menu reads it when it opens (`src/window/menu_popover`).
-fn menu_buttons_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(MENU_BUTTONS);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.strip_position,
-        write: |position| PreferencesUpdate {
-            strip_position: Some(position),
-            ..PreferencesUpdate::default()
-        },
-    };
-    row.add_control(
-        &page.preference_segments(&STRIP_POSITIONS, binding),
-        ControlName::RowTitle,
-    );
-    row
-}
-
 /// "Shift+F10 opens the classic menu": the switch saves the choice, which
 /// the keyboard menus read when Shift+F10 opens one
 /// (`src/window/context_menu.rs`).
 fn shift_f10_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(SHIFT_F10_CLASSIC);
+    let row = SettingRow::flowing(SHIFT_F10_CLASSIC);
     let switch = page.preference_switch(PreferenceBinding {
         read: |preferences| preferences.shift_f10_classic,
         write: |on| PreferencesUpdate {
@@ -441,6 +245,7 @@ fn shift_f10_row(page: &SettingsPage) -> SettingRow {
         },
     });
     row.add_control(&switch, ControlName::RowTitle);
+    lock_while_on(page, &row, "shiftF10Classic", ON_IN_WINDOWS_MODE);
     row
 }
 
@@ -449,7 +254,7 @@ fn shift_f10_row(page: &SettingsPage) -> SettingRow {
 /// when it is drawn again (`src/window/context_menu.rs`,
 /// `src/window/place_menus.rs`).
 fn own_menu_commands_row(page: &SettingsPage) -> SettingRow {
-    let row = SettingRow::new(OWN_MENU_COMMANDS);
+    let row = SettingRow::flowing(OWN_MENU_COMMANDS);
     let switch = page.preference_switch(PreferenceBinding {
         read: |preferences| preferences.own_menu_commands,
         write: |on| PreferencesUpdate {
@@ -458,6 +263,7 @@ fn own_menu_commands_row(page: &SettingsPage) -> SettingRow {
         },
     });
     row.add_control(&switch, ControlName::RowTitle);
+    lock_while_on(page, &row, "ownMenuCommands", OFF_IN_WINDOWS_MODE);
     row
 }
 
@@ -481,8 +287,8 @@ fn extra_keyboard_shortcuts_row(page: &SettingsPage) -> SettingRow {
 /// dialog (`src/window/service_actions.rs`), which the classic menu also
 /// opens while it lists the app's own commands.
 fn service_actions_row() -> SettingRow {
-    let row = SettingRow::new(SERVICE_ACTIONS);
-    let configure = parts::button_with_glyph(&ox_core::i18n::gettext("Configure…"), Icon::Settings);
+    let row = SettingRow::flowing(SERVICE_ACTIONS);
+    let configure = parts::button(&gettext("Configure…"), ButtonStyle::Bordered);
     WindowAction::ManageServiceActions.assign_to(&configure);
     row.add_control(&configure, ControlName::OwnLabel);
     row
@@ -503,29 +309,54 @@ fn f6_like_windows_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
-/// The Menus & shortcuts page, and its preview of the right-click menu.
-pub(super) fn build(page: &SettingsPage) -> (SettingsSection, MenuPreview) {
+/// What the page's builder gives [`super::building`] to place.
+pub(super) struct MenusPage {
+    /// The page's settings.
+    pub(super) section: SettingsSection,
+    /// The preview of the right-click menu (CMD-047).
+    pub(super) preview: MenuPreview,
+    /// Where the preview's card goes among the settings.
+    pub(super) preview_place: gtk::Box,
+    /// The head of the list the menus' "Customize menu" opens.
+    pub(super) customize: SettingsGroup,
+}
+
+/// The Menus & shortcuts page: the right-click menu first, with its
+/// preview and the list that customizes it, then the other menus and the
+/// keys.
+pub(super) fn build(page: &SettingsPage) -> MenusPage {
     let category = Category::MenusAndShortcuts;
     let menus = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
+    menus.append_text(&in_a_box(&notice(page)));
+    let preview_place = gtk::Box::builder().margin_bottom(12).build();
+    menus.append_text(&in_a_box(&preview_place));
+    menus.append_group(&right_click_menu_group(page));
+    let customize = right_click_menu::append_to(page, &menus);
+    menus.append_group(&additional_options_group(page));
     menus.append_group(&command_palette_group(page));
     menus.append_group(&keyboard_shortcuts_group(page));
-    // The menu that the style and Windows' switches below give, beside
-    // them, as on the Customize right-click menu page (CMD-047).
-    let preview = menu_preview(page);
-    menus.append_text(&preview.expander);
-    menus.append_group(&right_click_menu_group(page));
-    menus.append_group(&file_actions_group(page));
-    menus.append_group(&app_extensions_group(page));
-    menus.append_group(&additional_options_group(page));
     menus.append_group(&other_menus_group(page));
-    (menus, preview)
+    MenusPage {
+        section: menus,
+        preview: MenuPreview::new(page),
+        preview_place,
+        customize,
+    }
+}
+
+/// `part` in a box of its own, which the settings search hides and shows
+/// while the part shows or hides for its own reason.
+pub(super) fn in_a_box(part: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let place = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    place.append(part);
+    place
 }
 
 /// The command palette's switch (`commandPalette`), which the application
 /// gives to Ctrl+Shift+P and "…" reads when it is drawn again
 /// (`src/window/command_palette.rs`).
 fn command_palette_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Command palette"));
+    let group = SettingsGroup::new(&gettext("Command palette"));
     let binding = PreferenceBinding {
         read: |preferences| preferences.command_palette,
         write: |on| PreferencesUpdate {
@@ -554,7 +385,7 @@ fn subpage_row(page: &SettingsPage, text: RowText, subpage: Subpage) -> SettingR
 /// The custom keys, whether they work, the app's extra keys and how F6
 /// moves.
 fn keyboard_shortcuts_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Keyboard shortcuts"));
+    let group = SettingsGroup::new(&gettext("Keyboard shortcuts"));
     group.add_row(&subpage_row(
         page,
         CUSTOMIZE_KEYBOARD_SHORTCUTS,
@@ -577,26 +408,9 @@ fn keyboard_shortcuts_group(page: &SettingsPage) -> SettingsGroup {
 /// own commands, the commands of other Linux file managers and the
 /// service actions.
 fn right_click_menu_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Right-click menu"));
-    group.add_row(&right_click_menu_row(page));
-    group.add_row(&subpage_row(
-        page,
-        CUSTOMIZE_RIGHT_CLICK_MENU,
-        Subpage::RightClickMenu,
-    ));
-    group.add_row(&page.switch_row(
-        USE_CUSTOM_MENU,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.use_custom_menu,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    use_custom_menu: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
-        },
-    ));
-    group.add_row(&menu_buttons_row(page));
+    let group = SettingsGroup::new(&gettext("Right-click menu"));
+    group.add_row(&menu_style::style_row(page));
+    group.add_row(&menu_style::buttons_row(page));
     group.add_row(&shift_f10_row(page));
     group.add_row(&own_menu_commands_row(page));
     group.add_row(&linux_commands_row(page));
@@ -604,117 +418,64 @@ fn right_click_menu_group(page: &SettingsPage) -> SettingsGroup {
     group
 }
 
-/// Windows 11's File actions switches, with Windows' labels (Settings ›
-/// Personalization › Context menu): the commands the Windows 11 ·
-/// Compact actions menu adds (CMD-046).
-fn file_actions_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("File actions"));
-    group.add_row(&page.switch_row(
-        MENU_SEND_TO,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.send_to,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    send_to: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
-        },
-    ));
-    group.add_row(&page.switch_row(
-        MENU_CREATE_SHORTCUT,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.create_shortcut,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    create_shortcut: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
-        },
-    ));
-    group.add_row(&page.switch_row(
-        MENU_COPY_AS_PATH,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.copy_as_path,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    copy_as_path: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
-        },
-    ));
-    group
-}
-
-/// Windows 11's App extensions: its submenu, and one switch per app
-/// that puts the app's commands in the main menu (CMD-046).
-fn app_extensions_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("App extensions"));
-    group.add_row(&page.switch_row(
-        MENU_APP_EXTENSIONS_SUBMENU,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.app_extensions_submenu,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    app_extensions_submenu: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
-        },
-    ));
-    group.add_row(&app_extension_row(page, MENU_APP_TERMINAL, "terminal"));
-    group.add_row(&app_extension_row(page, MENU_APP_EDITORS, "editors"));
-    group.add_row(&app_extension_row(page, MENU_APP_SHARE_WITH, "shareWith"));
-    group
-}
-
 /// Windows 11's Additional options, with Windows' labels (CMD-046).
 fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Additional options"));
-    group.add_row(&page.switch_row(
+    let group = SettingsGroup::new(&gettext("Additional options"));
+    group.set_pill(Some(&gettext("Also in Windows")), true);
+    group.set_description(&gettext(
+        "The same switches, with the same names, as Windows 11's Settings \u{203a} Personalization \u{203a} \
+         Context menu.",
+    ));
+    group.add_row(&menu_switch_row(
+        page,
         MENU_PRIMARY_INLINE,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.primary_inline,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    primary_inline: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
+        |menu| menu.primary_inline,
+        |on| MenuUpdate {
+            primary_inline: Some(on),
+            ..MenuUpdate::default()
         },
     ));
-    group.add_row(&page.switch_row(
+    group.add_row(&menu_switch_row(
+        page,
         MENU_SHOW_MORE_OPTIONS,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.show_more_options,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    show_more_options: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
+        |menu| menu.show_more_options,
+        |on| MenuUpdate {
+            show_more_options: Some(on),
+            ..MenuUpdate::default()
         },
     ));
-    group.add_row(&page.switch_row(
+    group.add_row(&menu_switch_row(
+        page,
         MENU_PROPERTIES_AT_BOTTOM,
-        PreferenceBinding {
-            read: |preferences| preferences.menu.properties_at_bottom,
-            write: |on| {
-                menu_update(MenuUpdate {
-                    properties_at_bottom: Some(on),
-                    ..MenuUpdate::default()
-                })
-            },
+        |menu| menu.properties_at_bottom,
+        |on| MenuUpdate {
+            properties_at_bottom: Some(on),
+            ..MenuUpdate::default()
         },
     ));
     group
+}
+
+/// The row of `text`, whose switch shows what `read` finds in the menu's
+/// settings and saves the change `write` makes of it.
+pub(super) fn menu_switch_row(
+    page: &SettingsPage,
+    text: RowText,
+    read: fn(&MenuPreferences) -> bool,
+    write: fn(bool) -> MenuUpdate,
+) -> SettingRow {
+    let row = SettingRow::flowing(text);
+    let switch = page.bound_switch(
+        move |preferences| read(&preferences.menu),
+        move |_, on| menu_update(write(on)),
+    );
+    row.add_control(&switch, ControlName::RowTitle);
+    row
 }
 
 /// The app's own items in the tab, View, Sort, column and "…" menus.
 fn other_menus_group(page: &SettingsPage) -> SettingsGroup {
-    let group = SettingsGroup::new(&ox_core::i18n::gettext("Toolbar and other menus"));
+    let group = SettingsGroup::new(&gettext("Toolbar and other menus"));
     let binding = PreferenceBinding {
         read: |preferences| preferences.more_tab_menu_items,
         write: |on| PreferencesUpdate {
@@ -728,36 +489,4 @@ fn other_menus_group(page: &SettingsPage) -> SettingsGroup {
     }
     group.add_row(&select_matching_row(page));
     group
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The Python app's two styles come first, classic first, then All
-    /// commands, stored as Windows 11 and a key of its own.
-    ///
-    /// parity: CMD-046
-    #[test]
-    fn the_menu_styles_are_the_python_choices_classic_first_then_all_commands() {
-        let stored = MENU_STYLES.map(|choice| menu_style_update(choice.value).context_menu);
-        assert_eq!(stored[..2], ContextMenu::ALL.map(Some));
-        assert_eq!(stored[2], Some(ContextMenu::Win11));
-        assert_eq!(MENU_STYLES[0].label, "Windows 10 · Classic");
-        assert_eq!(MENU_STYLES[2].label, "Windows 11 · All commands");
-        for choice in MENU_STYLES {
-            let mut preferences = ox_core::settings::Preferences::default();
-            preferences.apply(&menu_style_update(choice.value));
-            assert_eq!(MenuArrangement::chosen(&preferences), choice.value);
-        }
-    }
-
-    /// parity: CMD-008
-    #[test]
-    fn the_strip_positions_offer_the_pointers_side_first_as_the_default() {
-        let values = STRIP_POSITIONS.map(|choice| choice.value);
-        assert_eq!(values, StripPosition::ALL);
-        assert_eq!(StripPosition::default(), StripPosition::Pointer);
-        assert_eq!(STRIP_POSITIONS[0].label, "Pointer");
-    }
 }

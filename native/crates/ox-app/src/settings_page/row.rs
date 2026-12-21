@@ -7,9 +7,10 @@
 //! the settings mockup, each row is one short line; what it used to say
 //! under its name is in the ⓘ's bubble ([`InfoBubble`]). A row whose line
 //! states something read later, such as the app that opens ZIP files,
-//! still shows that status under its name, and a row may say what it does
-//! there instead ([`SettingRow::described`]). The static layout is the
-//! template `resources/ui/settings-row.ui`.
+//! still shows that status under its name. The right-click menu's rows
+//! say what they do under their name instead ([`SettingRow::described`]),
+//! as their mockup draws them. The static layout is the template
+//! `resources/ui/settings-row.ui`.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -18,10 +19,26 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::i18n::gettext;
 
+use super::fitting_choice::FittingChoice;
 use super::info_bubble::InfoBubble;
 use super::search::{jump_to, shown_text, RowText, SearchQuery};
 use super::wrap_layout::{flow_children_of, Flow};
+use crate::icons::{self, Icon};
 use crate::window::children;
+
+/// The glyph before a command's name.
+const ROW_GLYPH: i32 = 16;
+
+/// How a flowing row lays its parts out, as `one_line` says or with what
+/// does not fit beside the text under it: the text keeps 220 pixels while
+/// it says what the setting does, and 120 for a command's name.
+fn row_flow(text: RowText, one_line: bool) -> Flow {
+    Flow {
+        gap: 12,
+        basis: Some(if text.description.is_empty() { 120 } else { 220 }),
+        one_line,
+    }
+}
 
 /// What a screen reader calls a control put on a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +98,13 @@ mod imp {
         pub(super) text: OnceCell<RowText>,
         /// Where the controls go while the window has room.
         pub(super) roomy_layout: Cell<RowLayout>,
+        /// Whether the row lays itself out for the width it gets
+        /// ([`super::SettingRow::flowing`]).
+        pub(super) flows: Cell<bool>,
+        /// A pill after the name, such as "Off in Pure Windows mode".
+        pub(super) pill: OnceCell<gtk::Label>,
+        /// The items a command is for, and "Changed", under its name.
+        pub(super) tag: OnceCell<(gtk::Label, gtk::Label)>,
         /// Hidden, search included, as the feature it sets is turned off.
         pub(super) withdrawn: Cell<bool>,
     }
@@ -151,12 +175,86 @@ impl SettingRow {
         let imp = row.imp();
         imp.title_label.set_text(&gettext(text.title));
         imp.text.set(text).expect("a new row has no text yet");
+        // A pill after the name goes onto a line of its own when it must.
+        flow_children_of(&*imp.title_line, Flow::default());
         if text.description.is_empty() {
             row.set_description("");
         } else {
             row.set_description(&gettext(text.description));
         }
         row
+    }
+
+    /// A [`Self::described`] row that puts its control beside the text
+    /// where the row has room for both, whatever the window's width, and
+    /// under it where not. A switch or a chevron always stays beside.
+    pub(crate) fn flowing(text: RowText) -> Self {
+        let row = Self::described(text);
+        flow_children_of(&row, row_flow(text, false));
+        row.imp().flows.set(true);
+        row
+    }
+
+    /// Puts `icon` before the title, as a command's glyph.
+    pub(crate) fn set_icon(&self, icon: Icon) {
+        let image = icons::image(icon, ROW_GLYPH);
+        image.set_valign(gtk::Align::Center);
+        self.prepend(&image);
+    }
+
+    /// Shows `text` in a pill after the title, or none.
+    pub(crate) fn set_pill(&self, text: Option<&str>) {
+        let imp = self.imp();
+        let pill = imp.pill.get_or_init(|| {
+            let pill = pill();
+            imp.title_line.append(&pill);
+            pill
+        });
+        pill.set_text(text.unwrap_or_default());
+        pill.set_visible(text.is_some());
+    }
+
+    /// Shows `items`, what a command is for, under its name. Set before
+    /// its control, which it describes to a screen reader.
+    pub(crate) fn set_tag(&self, items: &str) {
+        let tag = gtk::Label::builder()
+            .label(items)
+            .css_classes(["setting-description"])
+            .build();
+        let changed = gtk::Label::builder()
+            .label(gettext("Changed"))
+            .visible(false)
+            .css_classes(["setting-changed"])
+            .build();
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        line.append(&tag);
+        line.append(&changed);
+        if let Some(texts) = self.imp().title_line.parent().and_downcast::<gtk::Box>() {
+            texts.append(&line);
+        }
+        let _ = self.imp().tag.set((tag, changed));
+    }
+
+    /// Marks a command the user put elsewhere than its default place.
+    pub(crate) fn set_changed(&self, changed: bool) {
+        if let Some((_, mark)) = self.imp().tag.get() {
+            mark.set_visible(changed);
+        }
+    }
+
+    /// Greys the name of a command whose choice is paused.
+    pub(crate) fn set_paused(&self, paused: bool) {
+        if paused {
+            self.add_css_class("paused");
+        } else {
+            self.remove_css_class("paused");
+        }
+    }
+
+    /// Whether the row says "Changed".
+    #[cfg(test)]
+    pub(crate) fn is_changed(&self) -> bool {
+        self.imp().tag.get().is_some_and(|(_, mark)| mark.get_visible())
     }
 
     /// The title's label.
@@ -218,26 +316,50 @@ impl SettingRow {
         let description: &gtk::Accessible = imp.description_label.upcast_ref();
         let labels = [title];
         let descriptions = [title, description];
+        let shown: Vec<&gtk::Accessible> = std::iter::once(description)
+            .chain(
+                imp.tag
+                    .get()
+                    .into_iter()
+                    .flat_map(|(tag, changed)| [tag.upcast_ref(), changed.upcast_ref()]),
+            )
+            .collect();
         let relation = || match name {
             ControlName::RowTitle => gtk::accessible::Relation::LabelledBy(&labels),
             ControlName::OwnLabel => gtk::accessible::Relation::DescribedBy(&descriptions),
         };
         let control = control.upcast_ref::<gtk::Widget>();
+        let parts = match control.downcast_ref::<FittingChoice>() {
+            Some(choice) => {
+                let (segments, button) = choice.controls();
+                vec![segments.upcast(), button.upcast()]
+            }
+            None => vec![control.clone()],
+        };
         // A menu button's keyboard stop is the toggle inside it, which a
         // screen reader reads instead, so it is named the same way.
-        let toggle = control
-            .downcast_ref::<gtk::MenuButton>()
-            .and_then(crate::accessible_names::menu_button_toggle);
-        let named: Vec<gtk::Widget> = std::iter::once(control.clone())
-            .chain(toggle.map(Cast::upcast))
+        let toggles: Vec<gtk::Widget> = parts
+            .iter()
+            .filter_map(|part| part.downcast_ref::<gtk::MenuButton>())
+            .filter_map(crate::accessible_names::menu_button_toggle)
+            .map(Cast::upcast)
             .collect();
+        let named: Vec<gtk::Widget> = parts.into_iter().chain(toggles).collect();
         for widget in &named {
             widget.update_relation(&[relation()]);
             // The details the ⓘ shows are read with the control, so a
             // screen reader user needs no bubble.
             if let (ControlName::RowTitle, Some(info)) = (name, imp.info.get()) {
                 widget.update_property(&[gtk::accessible::Property::Description(&info.details())]);
+            } else if name == ControlName::RowTitle {
+                widget.update_relation(&[gtk::accessible::Relation::DescribedBy(&shown)]);
             }
+        }
+        if imp.flows.get() {
+            if let Some(switch) = control.downcast_ref::<gtk::Switch>() {
+                state_label(switch).insert_before(self, Some(&*imp.control_slot));
+            }
+            flow_children_of(self, row_flow(self.text(), stays_beside(control)));
         }
         imp.control_slot.append(control);
     }
@@ -257,7 +379,15 @@ impl SettingRow {
         }
         let text = self.text();
         let details = format!("{} {}", text.detail_words(), self.imp().more_words.borrow());
-        let controls = shown_text(&*self.imp().control_slot);
+        // The places every command of the right-click menu can go to name
+        // none of them: "hidden" finds the settings of hidden files.
+        let controls: Vec<String> = self
+            .controls()
+            .iter()
+            .filter(|control| !control.is::<FittingChoice>())
+            .map(shown_text)
+            .collect();
+        let controls = controls.join(" ");
         let finding = query.find_in_parts(&[&text.name_words(), &controls, heading], &[&details]);
         finding.show_on(self);
         finding.is_shown()
@@ -293,6 +423,9 @@ impl SettingRow {
     /// they belong in a roomy one. A switch and the chevron that opens a
     /// page are small enough to stay beside.
     pub(crate) fn fit_to_width(&self, width: PageWidth) {
+        if self.imp().flows.get() {
+            return;
+        }
         let controls = self.controls();
         // A word before a switch, such as "Custom", stays with it.
         let only_small = controls.iter().any(stays_beside)
@@ -327,4 +460,35 @@ impl SettingRow {
 /// any width: a switch, or the chevron that opens a page.
 fn stays_beside(control: &gtk::Widget) -> bool {
     control.is::<gtk::Switch>() || control.has_css_class("page-chevron")
+}
+
+/// "On" or "Off", before `switch`, as Windows 11 Settings says it. A
+/// screen reader hears it from the switch.
+fn state_label(switch: &gtk::Switch) -> gtk::Label {
+    let label = gtk::Label::builder()
+        .valign(gtk::Align::Center)
+        .css_classes(["switch-state"])
+        .build();
+    label.update_state(&[gtk::accessible::State::Hidden(true)]);
+    switch
+        .bind_property("active", &label, "label")
+        .transform_to(|_, on: bool| {
+            Some(gettext(if on {
+                crate::i18n::message_id("On")
+            } else {
+                crate::i18n::message_id("Off")
+            }))
+        })
+        .sync_create()
+        .build();
+    label
+}
+
+/// An empty pill, the small rounded label after a title.
+pub(crate) fn pill() -> gtk::Label {
+    gtk::Label::builder()
+        .valign(gtk::Align::Center)
+        .wrap(true)
+        .css_classes(["settings-pill"])
+        .build()
 }

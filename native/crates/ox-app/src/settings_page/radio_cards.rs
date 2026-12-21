@@ -23,6 +23,12 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
+use super::wrap_layout::{flow_children_of, Flow};
+
+/// The class of the card whose radio is on.
+const CHOSEN_CLASS: &str = "chosen";
+/// The class of a radio drawn as a ring in the skin's colours.
+pub(super) const RADIO_CLASS: &str = "theme-radio";
 /// The class of a segment's radio.
 const SEGMENT_CLASS: &str = "segment";
 /// How wide a segment's label grows, in characters, before it wraps.
@@ -171,6 +177,34 @@ impl RadioCards {
         Self::new(&row, radios)
     }
 
+    /// Radio buttons of the options `labels` side by side, `gap` pixels
+    /// apart, the first chosen, going onto further lines where they do
+    /// not fit; `css_class` styles each.
+    pub(crate) fn radios(labels: &[String], css_class: &str, gap: i32) -> Self {
+        let row = gtk::Box::builder().build();
+        flow_children_of(
+            &row,
+            Flow {
+                gap,
+                ..Flow::default()
+            },
+        );
+        let mut radios: Vec<gtk::CheckButton> = Vec::new();
+        for label in labels {
+            let radio = gtk::CheckButton::builder()
+                .label(label)
+                .active(radios.is_empty())
+                .valign(gtk::Align::Center)
+                .accessible_role(gtk::AccessibleRole::Radio)
+                .css_classes([RADIO_CLASS, css_class])
+                .build();
+            radio.set_group(radios.first());
+            row.append(&radio);
+            radios.push(radio);
+        }
+        Self::new(&row, radios)
+    }
+
     /// The chosen segment's label, for tests.
     #[cfg(test)]
     pub(crate) fn chosen_label(&self) -> String {
@@ -272,6 +306,36 @@ impl RadioCards {
     }
 }
 
+/// Makes `card` a card of `radio`: a click on `target`, the card or a part
+/// of it, chooses it, and the chosen card is outlined.
+pub(super) fn choose_by_card(
+    card: &impl IsA<gtk::Widget>,
+    target: &impl IsA<gtk::Widget>,
+    radio: &gtk::CheckButton,
+) {
+    let card = card.upcast_ref::<gtk::Widget>();
+    let click = gtk::GestureClick::new();
+    click.connect_released(glib::clone!(
+        #[weak]
+        radio,
+        move |_, _, _, _| {
+            radio.activate();
+        }
+    ));
+    target.add_controller(click);
+    radio.connect_active_notify(glib::clone!(
+        #[weak]
+        card,
+        move |radio| {
+            if radio.is_active() {
+                card.add_css_class(CHOSEN_CLASS);
+            } else {
+                card.remove_css_class(CHOSEN_CLASS);
+            }
+        }
+    ));
+}
+
 /// One segment: a radio of the group of `first`, showing `label` with the
 /// accent pill under it, which only the chosen segment's style shows.
 /// The pill is below the label, not over it, so it never touches the
@@ -310,10 +374,13 @@ fn segment(label: &str, first: Option<&gtk::CheckButton>) -> gtk::CheckButton {
     radio
 }
 
-/// What the segment `radio` shows, for tests.
+/// What the segment or radio button `radio` shows, for tests.
 #[cfg(test)]
 fn segment_text(radio: &gtk::CheckButton) -> String {
-    let content = radio.child().and_then(|content| content.first_child());
-    let label = content.and_downcast::<gtk::Label>();
-    label.map(|label| label.text().into()).unwrap_or_default()
+    let first = radio.child().and_then(|content| content.first_child());
+    let label = first.and_downcast::<gtk::Label>().map(|label| label.text());
+    label
+        .or_else(|| radio.label())
+        .map(Into::into)
+        .unwrap_or_default()
 }

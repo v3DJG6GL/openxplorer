@@ -312,7 +312,7 @@ pub(super) fn service_action_entries(available: &[(&str, &str)], with_configure:
         entries.push(
             MenuItem::submenu(
                 ox_core::i18n::gettext_static("Service actions"),
-                Icon::Apps,
+                Icon::Flash,
                 WindowAction::ManageServiceActions,
                 actions,
             )

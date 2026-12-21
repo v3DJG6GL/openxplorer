@@ -84,7 +84,12 @@ popover.ox-menu list > row:focus-visible { box-shadow: inset 0 0 0 2px @ox_focus
    and stronger frames around switches and groups. */
 .settings-categories image { color: @ox_text; }
 window.ox .settings switch { border-color: @ox_text; }
-.settings .group-rows { border-color: @ox_text_tertiary; }
+.settings .group-rows,
+.menu-preview-card,
+.style-card,
+.settings checkbutton.boxed-option { border-color: @ox_text_tertiary; }
+.style-card.chosen,
+.settings checkbutton.boxed-option:checked { border-color: @ox_accent; }
 /* This PC's capacity bar in the appearance's own colors, as Windows'
    high contrast themes draw a progress bar in the system's: the
    background with a border in the text color, the used part in the
