@@ -45,6 +45,15 @@ const CELL_GAP: f64 = 0.5;
 /// column may be.
 const COLUMN_SLACK: f64 = 0.5;
 
+/// The widest gap, in points, between a cell filled to its edge and the
+/// next one: `LibreOffice` leaves 2 to 2.1 between them, and a space is
+/// wider in all but the smallest fonts.
+const CELL_PADDING: f64 = 2.15;
+
+/// How far apart, in points, the ends of a right-aligned column's cells
+/// may be.
+const EDGE_SLACK: f64 = 0.1;
+
 /// A part of a page, in points from its top left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Area {
@@ -544,11 +553,59 @@ fn number(element: &str, name: &str) -> Option<f64> {
     value.parse().ok().filter(|value: &f64| value.is_finite())
 }
 
+/// Two words of a spreadsheet's row hardly a space apart: where the first
+/// ends, where the cell it is in starts, as far as wide gaps tell, where
+/// the second starts, and their row.
+#[derive(Debug, Clone, Copy)]
+struct Near {
+    end: f64,
+    cell: f64,
+    next: f64,
+    row: usize,
+}
+
+/// Where the cells after a right-aligned column start, among the pairs
+/// `near` in the `rows` of a page with `words`: cells end at one place
+/// there and start at different ones, as those of no other column do. In
+/// centred cells some words end together by chance, but then more words of
+/// other rows run across the gap after them.
+fn after_right_aligned(mut near: Vec<Near>, rows: usize, words: &[Word]) -> Vec<f64> {
+    let sorted = |edge: fn(&Area) -> f64| {
+        let mut edges: Vec<f64> = words.iter().map(|word| edge(&word.area)).collect();
+        edges.sort_by(f64::total_cmp);
+        edges
+    };
+    let (lefts, rights) = (sorted(|area| area.left), sorted(|area| area.right));
+    near.sort_by(|one, other| one.end.total_cmp(&other.end));
+    let mut columns = Vec::new();
+    // Where the last cell found here starts in each row.
+    let mut found = vec![f64::NEG_INFINITY; rows];
+    let mut rest = near.as_slice();
+    while let Some(first) = rest.first() {
+        let count = rest.partition_point(|pair| pair.end <= first.end + EDGE_SLACK);
+        let (together, after) = rest.split_at(count);
+        rest = after;
+        let starts = together.iter().map(|pair| pair.cell.max(found[pair.row]));
+        let spread = starts.clone().fold(f64::MIN, f64::max) - starts.fold(f64::MAX, f64::min);
+        let gap = f64::midpoint(first.end, first.next);
+        let begun = lefts.partition_point(|left| *left < gap);
+        let across = begun.saturating_sub(rights.partition_point(|right| *right < gap));
+        if spread > COLUMN_SLACK && count > across {
+            for pair in together {
+                columns.push(pair.next);
+                found[pair.row] = pair.next;
+            }
+        }
+    }
+    columns
+}
+
 /// `page`, a spreadsheet's, with its words in rows: the ones beside each
 /// other from left to right, a tab between two cells. A number ends at its
 /// cell's right edge, hardly a space before the text of the next cell; so
 /// a word is a cell's first too where one in another row is, after a wide
-/// gap or at the row's start.
+/// gap or at the row's start, or after a right-aligned column
+/// ([`after_right_aligned`]).
 pub(crate) fn in_rows(page: &PageText) -> PageText {
     let middle = |area: Area| f64::midpoint(area.top, area.bottom);
     let mut words: Vec<&Word> = page.words.iter().collect();
@@ -560,6 +617,7 @@ pub(crate) fn in_rows(page: &PageText) -> PageText {
     rows.push_block();
     let mut lines: Vec<Vec<(String, Area)>> = Vec::new();
     let mut columns = Vec::new();
+    let mut near = Vec::new();
     let mut words = words.into_iter().peekable();
     while let Some(first) = words.next() {
         let mut row = vec![first];
@@ -567,12 +625,22 @@ pub(crate) fn in_rows(page: &PageText) -> PageText {
             row.push(word);
         }
         row.sort_by(|one, other| one.area.left.total_cmp(&other.area.left));
-        let mut end = f64::NEG_INFINITY;
-        for Word { area, .. } in &row {
-            if area.left - end > CELL_GAP * (area.bottom - area.top) {
-                columns.push(area.left);
+        let mut cell = row[0].area.left;
+        columns.push(cell);
+        for pair in row.windows(2) {
+            let (last, area) = (pair[0].area, pair[1].area);
+            let gap = area.left - last.right;
+            if gap > CELL_GAP * (area.bottom - area.top) {
+                cell = area.left;
+                columns.push(cell);
+            } else if gap < CELL_PADDING {
+                near.push(Near {
+                    end: last.right,
+                    cell,
+                    next: area.left,
+                    row: lines.len(),
+                });
             }
-            end = area.right;
         }
         lines.push(
             row.into_iter()
@@ -580,6 +648,7 @@ pub(crate) fn in_rows(page: &PageText) -> PageText {
                 .collect(),
         );
     }
+    columns.extend(after_right_aligned(near, lines.len(), &page.words));
     columns.sort_by(f64::total_cmp);
     for line in lines {
         rows.push_line(line, Some(&columns));
@@ -763,6 +832,88 @@ mod tests {
             .join("\n"),
         );
         assert_eq!(whole(&in_rows(&page)), "Item\tNote\nLamp 7\t12.5\tNorth pier");
+    }
+
+    /// So it has where no row has a wide gap before the text: with no
+    /// heading or one at the right too, and with several words in the
+    /// number's cell. Words that end together in the cells of other
+    /// columns get none.
+    ///
+    /// parity: VIEW-079
+    #[test]
+    fn a_right_aligned_column_has_a_tab_after_it_without_a_heading() {
+        let read = |rows: &[&[(&str, f64, f64)]]| {
+            let lines: Vec<String> = (0_u32..)
+                .zip(rows)
+                .map(|(index, row)| {
+                    let top = 20.0 + 12.0 * f64::from(index);
+                    let words = row
+                        .iter()
+                        .map(|(text, left, right)| element(text, *left, *right, top));
+                    line(&words.collect::<Vec<_>>())
+                })
+                .collect();
+            whole(&in_rows(&page_with(&lines.join("\n"))))
+        };
+        let lamp: &[_] = &[
+            ("Lamp", 10.0, 30.0),
+            ("7.50", 84.0, 100.0),
+            ("Pier", 102.0, 118.0),
+            ("4", 120.0, 125.0),
+        ];
+        let rope: &[_] = &[
+            ("Rope", 10.0, 31.0),
+            ("12.50", 78.0, 100.02),
+            ("Pier", 102.0, 118.0),
+            ("9", 120.0, 125.0),
+        ];
+        let shown = "Lamp\t7.50\tPier 4\nRope\t12.50\tPier 9";
+        assert_eq!(read(&[lamp, rope]), shown, "no heading");
+        let heading: &[_] = &[
+            ("Item", 10.0, 25.0),
+            ("Price", 80.0, 100.0),
+            ("Place", 102.0, 124.0),
+        ];
+        assert_eq!(
+            read(&[heading, lamp, rope]),
+            format!("Item\tPrice\tPlace\n{shown}")
+        );
+        assert_eq!(
+            read(&[
+                &[
+                    ("Lamp", 10.0, 30.0),
+                    ("7.50", 58.0, 74.0),
+                    ("CHF", 76.8, 100.0),
+                    ("Pier", 102.0, 118.0)
+                ],
+                &[
+                    ("Rope", 10.0, 31.0),
+                    ("12.50", 52.0, 74.0),
+                    ("CHF", 76.8, 100.0),
+                    ("Hall", 102.0, 116.0)
+                ],
+            ]),
+            "Lamp\t7.50 CHF\tPier\nRope\t12.50 CHF\tHall",
+            "a value of two words"
+        );
+        assert_eq!(
+            read(&[
+                &[("Old", 10.0, 24.0), ("lamp", 26.0, 44.0)],
+                &[("A", 10.0, 14.0), ("red", 16.0, 24.0), ("rope", 26.0, 42.0)],
+            ]),
+            "Old lamp\nA red rope",
+            "cells that start together"
+        );
+        assert_eq!(
+            read(&[
+                &[("Bea", 40.0, 54.0), ("Li", 56.0, 64.0)],
+                &[("Anna", 34.0, 54.0), ("Berg", 56.0, 70.0)],
+                &[("Theodor", 36.0, 68.0)],
+                &[("Leopold", 35.0, 69.0)],
+            ]),
+            "Bea Li\nAnna Berg\nTheodor\nLeopold",
+            "centred cells"
+        );
     }
 
     /// Words under the cut of a very tall page's picture are not there to
