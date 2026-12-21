@@ -27,7 +27,7 @@ use super::search::RowText;
 use super::{SettingsPage, MESSAGE};
 use crate::folder_view::icon_texture;
 use crate::icons::file_icons::{ChosenIcon, ART_CHOICES};
-use crate::icons::{self, Art, ArtImage, FileType, Icon};
+use crate::icons::{Art, ArtImage, FileType};
 use crate::window::{drop_down_content, ButtonStyle};
 
 /// Names the kind a chooser saves its choice for, when there is one.
