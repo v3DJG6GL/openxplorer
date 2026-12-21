@@ -194,7 +194,9 @@ impl BrowserWindow {
         if !is_active {
             return;
         }
-        pane.model().select_uris(&view.selected);
+        // Not the user's choice: what a listing still is to select stays.
+        self.change_model(|| pane.model().select_uris(&view.selected));
+        self.save_selection();
         pane.restore_scroll_position(view.scroll);
     }
 

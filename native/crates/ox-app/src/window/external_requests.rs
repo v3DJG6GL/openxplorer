@@ -187,10 +187,14 @@ impl BrowserWindow {
         }
     }
 
-    /// The tab that shows `folder`, if any.
+    /// The tab that shows `folder`, if any; not one on the results of a
+    /// search in it, which may leave out the item to show.
     fn tab_showing(&self, folder: &str) -> Option<TabId> {
         let session = self.imp().session.borrow();
-        let tab = session.tabs().iter().find(|tab| same_location(tab.uri(), folder));
+        let tab = session
+            .tabs()
+            .iter()
+            .find(|tab| same_location(tab.uri(), folder) && tab.history.current_search().is_none());
         tab.map(|tab| tab.id)
     }
 

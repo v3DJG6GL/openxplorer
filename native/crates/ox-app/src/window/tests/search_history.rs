@@ -221,6 +221,42 @@ fn a_tab_on_results_keeps_its_selection_and_scroll_position() {
     assert_eq!(test.search_text(), "notes");
 }
 
+/// Show in folder for a folder whose tab shows search results selects the
+/// item asked for, which the results may leave out, in a tab of its own;
+/// the results stay as they were. The tab with the results used to come
+/// to the front with the result selected before.
+///
+/// parity: SRCH-042
+#[gtk::test]
+fn show_in_folder_selects_the_item_though_a_tab_shows_results_there() {
+    let fixture = Fixture::standard();
+    let test = window_with_notes(&fixture);
+    let results = format!("notes - Search Results in {}", root_title(&fixture));
+    test.search_for("notes");
+    wait_until("the results", || test.names() == RESULTS);
+    let model = test.window.folder_model();
+    model.select_uris(&[fixture.uri_of("Notes 10.txt")]);
+
+    for wanted in ["Résumé.txt", "Notes 2.txt"] {
+        test.window.show_item_in_folder(&fixture.uri_of(wanted));
+        wait_until("the item asked for", || test.selected_names() == [wanted]);
+        test.wait_for_listing("the folder of the item");
+
+        assert_eq!(
+            test.names(),
+            STANDARD_NAMES,
+            "{wanted}: the whole folder is shown"
+        );
+        assert_eq!(test.selected_names(), [wanted]);
+        assert_eq!(test.tab_titles(), [results.clone(), root_title(&fixture)]);
+    }
+
+    test.activate("previous-tab", None);
+    wait_until("the results, selected as they were", || {
+        test.names() == RESULTS && test.selected_names() == ["Notes 10.txt"]
+    });
+}
+
 /// A middle-click on Back to search results, or on them in Back's menu,
 /// opens them in a tab behind, "Search Results in <folder>" after the
 /// folder, not the folder alone; the tab searches again when it comes to
