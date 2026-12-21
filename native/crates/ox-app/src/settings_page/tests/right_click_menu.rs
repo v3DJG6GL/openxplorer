@@ -605,6 +605,31 @@ fn hovering_the_preview_shows_a_submenu_that_stays_and_runs_nothing() {
     }
 }
 
+/// A command's three places stand at the right of its name beside the
+/// preview's column in a 1280 px window, as on the mockup, and under it in
+/// the narrowest one.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn a_commands_places_stand_beside_its_name_in_a_wide_window() {
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let row = command_row(&settings, "Duplicate");
+    let places = descendants::<RadioCards>(&row).remove(0);
+    let name = row.title_label();
+    for (width, beside) in [(1280, true), (670, false)] {
+        resize(&settings, width);
+        wait_until("the page to be laid out", || host.is_in_columns() == beside);
+        wait_until(
+            &format!("the places beside the name at {width}: {beside}"),
+            || {
+                let (_, name_top, _, name_height) = place_in(&row, &name);
+                (place_in(&row, &places).1 < name_top + name_height) == beside
+            },
+        );
+    }
+}
+
 /// Tab goes from the setting before the preview to what it is shown for
 /// and on past the picture, which takes no keyboard, and Shift+Tab goes
 /// back. In the column and in the open card.

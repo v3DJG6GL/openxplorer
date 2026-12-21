@@ -31,11 +31,11 @@ const ROW_GLYPH: i32 = 16;
 
 /// How a flowing row lays its parts out, as `one_line` says or with what
 /// does not fit beside the text under it: the text keeps 220 pixels while
-/// it says what the setting does, and 120 for a command's name.
+/// it says what the setting does, and 100 for a command's name.
 fn row_flow(text: RowText, one_line: bool) -> Flow {
     Flow {
         gap: 12,
-        basis: Some(if text.description.is_empty() { 120 } else { 220 }),
+        basis: Some(if text.description.is_empty() { 100 } else { 220 }),
         one_line,
     }
 }
