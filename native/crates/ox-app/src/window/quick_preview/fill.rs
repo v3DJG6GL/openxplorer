@@ -329,11 +329,13 @@ impl BrowserWindow {
             strip.add_css_class("floating");
             preview.stage.add_overlay(header);
             preview.stage.add_overlay(bar);
-            // Placed after the controls, which it sits above.
+            let [controls_pin, title_pin, strip_pin] = pins;
+            preview.stage.add_overlay(controls_pin);
+            preview.stage.add_overlay(title_pin);
+            // Placed after the controls, which it sits above, and drawn over
+            // them and their pin as it glides to their place.
             preview.stage.add_overlay(strip);
-            for pin in pins {
-                preview.stage.add_overlay(pin);
-            }
+            preview.stage.add_overlay(strip_pin);
         } else if !fills && floats {
             for pin in pins {
                 preview.stage.remove_overlay(pin);
