@@ -12,10 +12,13 @@ use gtk::gdk;
 use gtk::prelude::*;
 use ox_core::settings::{PreferencesUpdate, Settings};
 
+use super::file_ops_support::{is_renaming_in_place, name_editor, select_names};
 use super::gallery::{gallery_window, write_modified, PicturesHome};
+use super::renaming::press_in;
 use super::right_drag::{blank_on_screen, item_on_screen, HOLD, PROBE};
 use crate::folder_view::cells::FileCell;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::held;
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::single_click::{ClickMode, HOVER_SELECT_DELAY, POINTED_CLASS};
 
@@ -54,6 +57,78 @@ fn cell_of(test: &TestWindow, name: &str) -> FileCell {
 /// and pointing has had its time to select.
 fn pause() {
     wait_for(HOVER_SELECT_DELAY * 2);
+}
+
+/// The pointer resting on an item while the folder is listed again for a
+/// new folder, a pasted item or the one Tab goes on to rename selects
+/// nothing: the name field used to open on the item pointed at, so what
+/// was typed for the new folder renamed that item.
+///
+/// parity: SEL-018, OPS-002, OPS-012, SEL-016
+#[gtk::test]
+fn pointing_while_a_new_item_is_listed_keeps_it_selected() {
+    let mut pointer = Pointer::connect();
+    for (way, wanted, renames) in [
+        ("new-folder", "New folder", true),
+        ("tab", "Notes 10.txt", true),
+        ("paste", "Notes 2 - Copy.txt", false),
+    ] {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        super::support::show_file_name_extensions(&test);
+        single_click(&test, PreferencesUpdate::default());
+        test.activate("view", Some("details"));
+        wait_for_frames(&test.window, 3);
+        let at = item_on_screen(&mut pointer, &test, "Résumé.txt");
+        pointer.move_to(2, 2);
+        select_names(&test, &["Notes 2.txt"]);
+        let listing = held::listing_key(&fixture.uri());
+        let hold = match way {
+            "paste" => {
+                test.activate("copy", None);
+                let hold = held::hold(&listing);
+                test.activate("paste", None);
+                hold
+            }
+            "tab" => {
+                test.activate("rename", None);
+                let field = name_editor(&test);
+                field.set_text("plan.txt");
+                let hold = held::hold(&listing);
+                press_in(&field, gdk::Key::Tab, gdk::ModifierType::empty());
+                hold
+            }
+            _ => {
+                let hold = held::hold(&listing);
+                test.activate("new-folder", None);
+                hold
+            }
+        };
+        wait_until(&format!("{way}: the listing again to start"), || {
+            held::waits(&listing) > 0
+        });
+
+        pointer.move_to(at.0, at.1);
+        pause();
+        assert_ne!(
+            test.selected_names(),
+            ["Résumé.txt"],
+            "{way}: pointing selects nothing"
+        );
+        drop(hold);
+        wait_until(&format!("{way}: {wanted} selected"), || {
+            test.selected_names() == [wanted]
+        });
+        wait_until(&format!("{way}: the name field"), || {
+            is_renaming_in_place(&test) == renames
+        });
+        pause();
+
+        assert_eq!(test.selected_names(), [wanted], "{way}: still selected");
+        if renames {
+            assert_eq!(name_editor(&test).text(), wanted, "{way}: the name edited");
+        }
+    }
 }
 
 /// With single-click on, in Details, List, Small and Large icons, Tiles

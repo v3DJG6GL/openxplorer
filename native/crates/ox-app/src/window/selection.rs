@@ -96,10 +96,12 @@ impl BrowserWindow {
             return;
         }
         // The user chose: a tab's results found again keep that choice, and
-        // so does the listing still running, whatever it was to select.
+        // so does the listing still running, whatever it was to select or
+        // to start renaming.
         self.forget_results_view();
         if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
             tab.reveals_selection = false;
+            tab.renames_selection = false;
         }
         self.save_selection();
         self.update_selection_state();

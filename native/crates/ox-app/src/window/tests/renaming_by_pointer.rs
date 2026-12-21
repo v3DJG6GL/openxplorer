@@ -334,6 +334,29 @@ fn a_click_on_the_renamed_item_after_tab_leaves_the_next_one_unselected() {
     assert!(!is_renaming_in_place(&test), "nothing more is renamed");
 }
 
+/// A selection that changes without a key or a press while the folder is
+/// listed again after Tab, whatever changed it, never has the name field
+/// open on the item selected then.
+///
+/// parity: OPS-012
+#[gtk::test]
+fn a_selection_changed_without_input_after_tab_renames_nothing_more() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    type_new_name(&test, &mut pointer, "details");
+    let (hold, listing) = hold_listing(&test);
+    pointer.tap_key(gdk::Key::Tab);
+    wait_until("the listing again to start", || held::waits(&listing) > 0);
+
+    select_names(&test, &["Résumé.txt"]);
+    end_listing(&test, hold, "plan.txt");
+
+    assert_eq!(test.selected_names(), ["Résumé.txt"]);
+    assert!(!is_renaming_in_place(&test), "nothing more is renamed");
+}
+
 /// Another item selected after Tab but before the rename is done, as on a
 /// slow share, stays selected, and Tab renames nothing more.
 ///

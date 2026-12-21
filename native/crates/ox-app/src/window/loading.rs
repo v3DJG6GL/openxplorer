@@ -842,6 +842,8 @@ impl BrowserWindow {
             _ => {}
         }
         if let Some(&first) = positions.first().filter(|_| reveals || renames) {
+            // Nor does the pointer select another item where it rests.
+            self.stop_pointing_selection();
             self.finish_revealing(first, renames);
         }
     }

@@ -486,7 +486,9 @@ impl BrowserWindow {
 
     /// The pointer has rested on an item: selects it, as Windows' point to
     /// select does, unless a button is held now (a drag or a band), a
-    /// dialog is in front or a name is being edited. Ctrl held now adds it
+    /// dialog is in front, a name is being edited or the folder is listed
+    /// again to select an item, such as a new or pasted one, which resting
+    /// the pointer does not call off. Ctrl held now adds it
     /// to the selection, Shift selects from the item with keyboard focus
     /// (Gallery: the item Shift extends from) to it.
     fn select_pointed_item(&self) {
@@ -515,7 +517,11 @@ impl BrowserWindow {
             }
             return;
         }
-        let quiet = !state.intersects(held_buttons())
+        let session = self.imp().session.borrow();
+        let awaits_selection = !self.is_listed() && session.active().is_some_and(|tab| tab.reveals_selection);
+        drop(session);
+        let quiet = !awaits_selection
+            && !state.intersects(held_buttons())
             && self.single_click_opens()
             && !self.band_is_shown()
             && !self.are_item_clicks_paused()
