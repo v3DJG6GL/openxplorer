@@ -87,11 +87,16 @@ const NICENESS: i32 = 10;
 /// few processors at once still finishes a long video.
 const CPU_SECONDS: u64 = 60;
 
-/// How many processes and threads a thumbnailer may start, besides those
-/// its user already runs (`prlimit --nproc` counts every one of the
-/// user's), and the most its scope may hold ([`Limits::Scope`]): a video
-/// decoder's threads, not a program forking without end.
+/// How many processes and threads a thumbnailer may run in its sandbox,
+/// and the most its scope may hold ([`Limits::Scope`]): a video decoder's
+/// threads, not a program forking without end. Where the sandbox's are not
+/// counted by themselves ([`Sandbox::counting_own_tasks`]), this many more
+/// than the user runs already.
 const TASKS: u64 = 64;
+
+/// A command that starts another program within a limit of 4 tasks: more than a sandbox needs for the two, fewer than the app's own
+/// threads, so that it fails where the user's other tasks count too.
+const OWN_TASKS_PROBE: [&str; 6] = ["prlimit", "--nproc=4", "--", "timeout", "1", "true"];
 
 /// The share of one processor the processes of a thumbnailer's scope may
 /// use together.
@@ -710,6 +715,10 @@ pub(super) enum Sandbox {
         proc: bool,
         /// How the program's resources are limited.
         limits: Limits,
+        /// The `prlimit` that limits the program's tasks inside the
+        /// sandbox, where only the sandbox's own count, if they do here
+        /// ([`Sandbox::counting_own_tasks`]).
+        own_tasks: Option<PathBuf>,
     },
     /// Without a sandbox: only a test's own program, which must see the
     /// files of its test.
@@ -746,9 +755,11 @@ impl Sandbox {
                     program: program.clone(),
                     proc,
                     limits: limits.clone(),
+                    own_tasks: None,
                 })
             })
-            .find(Self::works);
+            .find(|sandbox| sandbox.runs(&["true"]))
+            .map(Self::counting_own_tasks);
         match &found {
             None => glib::g_warning!(
                 ox_core::LOG_DOMAIN,
@@ -775,8 +786,31 @@ impl Sandbox {
         found
     }
 
-    /// Whether this sandbox runs `true` here.
-    fn works(&self) -> bool {
+    /// This sandbox with its task limit set inside it, where the user's
+    /// other programs, which may start many threads at any moment, take
+    /// nothing from it. The kernel counts the tasks of a user namespace by
+    /// themselves since Linux 5.14, and a setuid bubblewrap may make none:
+    /// it is tried ([`OWN_TASKS_PROBE`]), and the limit stays outside
+    /// where it fails.
+    fn counting_own_tasks(self) -> Self {
+        let mut counting = self.clone();
+        if let Self::Bubblewrap {
+            limits: Limits::Scope { prlimit, .. } | Limits::Process { prlimit, .. },
+            own_tasks,
+            ..
+        } = &mut counting
+        {
+            own_tasks.clone_from(prlimit);
+        }
+        if counting != self && counting.runs(&OWN_TASKS_PROBE) {
+            counting
+        } else {
+            self
+        }
+    }
+
+    /// Whether this sandbox runs the command `probe` here, and it succeeds.
+    fn runs(&self, probe: &[&str]) -> bool {
         let Some(workspace) = Workspace::new() else {
             return false;
         };
@@ -785,7 +819,7 @@ impl Sandbox {
             return false;
         }
         let probe = Thumbnailer {
-            command: vec!["true".to_owned()],
+            command: probe.iter().map(|word| (*word).to_owned()).collect(),
             types: Vec::new(),
         };
         let command = self.command(&probe, &item, workspace.path(), 0);
@@ -822,6 +856,7 @@ impl Sandbox {
                 program: bwrap,
                 proc,
                 limits,
+                own_tasks,
             } => {
                 let inside = Path::new(INSIDE);
                 let inside_item = inside.join(format!("{INPUT}{}", extension_of(item)));
@@ -838,12 +873,8 @@ impl Sandbox {
                     .as_deref()
                     .map(|program| program_folders(program, &UserFolders::of_session()))
                     .unwrap_or_default();
-                let mut command = limits.words();
-                command.push(bwrap.as_os_str().to_owned());
-                command.extend(sandbox_arguments(workspace, item, &inside_item, &folders, *proc));
-                command.push("--".into());
-                command.extend(program);
-                command
+                let arguments = sandbox_arguments(workspace, item, &inside_item, &folders, *proc);
+                limits.command(bwrap, arguments, own_tasks.as_deref(), program)
             }
             #[cfg(test)]
             Self::Off => {
@@ -882,8 +913,7 @@ pub(super) enum Limits {
     /// With per-process limits from `prlimit` (each process: [`MEMORY_LIMIT`]
     /// of data, which address space merely reserved does not count
     /// towards, [`FILE_SIZE_LIMIT`] for each file, [`CPU_SECONDS`] of
-    /// processor time and no core dump; all of the user's processes:
-    /// [`TASKS`] more than run already) and `nice`'s lower priority, or
+    /// processor time and no core dump; all of the sandbox's: [`TASKS`]) and `nice`'s lower priority, or
     /// whichever of the two this computer has.
     Process {
         /// util-linux's `prlimit`, if this computer has it.
@@ -948,10 +978,36 @@ impl Limits {
         matches!(self, Self::Scope { .. })
     }
 
-    /// The words that start the next program within these limits.
-    /// `prlimit --nproc` counts every process and thread of the user's, so
-    /// its limit is what the user runs now plus [`TASKS`].
-    fn words(&self) -> Vec<OsString> {
+    /// The command that runs `program` within these limits in bubblewrap,
+    /// `bwrap` with `arguments`: its tasks are limited inside the sandbox
+    /// by the `prlimit` at `own_tasks`, if there is one, else outside.
+    fn command(
+        &self,
+        bwrap: &Path,
+        arguments: Vec<OsString>,
+        own_tasks: Option<&Path>,
+        program: Vec<OsString>,
+    ) -> Vec<OsString> {
+        let mut command = self.words(own_tasks.is_none());
+        command.push(bwrap.as_os_str().to_owned());
+        command.extend(arguments);
+        command.push("--".into());
+        if let Some(prlimit) = own_tasks {
+            command.extend([
+                prlimit.as_os_str().to_owned(),
+                format!("--nproc={}", within_inherited(Resource::Nproc, TASKS)).into(),
+                "--".into(),
+            ]);
+        }
+        command.extend(program);
+        command
+    }
+
+    /// The words that start the next program within these limits, the one
+    /// of its tasks only with `tasks`: outside the sandbox `prlimit
+    /// --nproc` counts every process and thread of the user's, so that
+    /// limit is what the user runs now plus [`TASKS`].
+    fn words(&self, tasks: bool) -> Vec<OsString> {
         let process = |prlimit: &Option<PathBuf>, nice: &Option<PathBuf>| -> Vec<OsString> {
             let mut words: Vec<OsString> = Vec::new();
             if let Some(prlimit) = prlimit {
@@ -960,14 +1016,13 @@ impl Limits {
                     format!("--data={}", within_inherited(Resource::Data, MEMORY_LIMIT)).into(),
                     format!("--fsize={}", within_inherited(Resource::Fsize, FILE_SIZE_LIMIT)).into(),
                     format!("--cpu={}", within_inherited(Resource::Cpu, CPU_SECONDS)).into(),
-                    format!(
-                        "--nproc={}",
-                        within_inherited(Resource::Nproc, user_tasks().saturating_add(TASKS))
-                    )
-                    .into(),
                     "--core=0".into(),
-                    "--".into(),
                 ]);
+                words.extend(tasks.then(|| {
+                    let most = user_tasks().saturating_add(TASKS);
+                    format!("--nproc={}", within_inherited(Resource::Nproc, most)).into()
+                }));
+                words.push("--".into());
             }
             if let Some(nice) = nice {
                 words.extend([
@@ -2205,7 +2260,7 @@ mod tests {
             nice: Some(path("nice")),
         };
         let words: Vec<String> = scope
-            .words()
+            .words(true)
             .iter()
             .map(|word| word.to_string_lossy().into_owned())
             .collect();
@@ -2228,7 +2283,7 @@ mod tests {
             nice: Some(path("nice")),
         };
         let words: Vec<String> = process
-            .words()
+            .words(true)
             .iter()
             .map(|word| word.to_string_lossy().into_owned())
             .collect();
@@ -2251,7 +2306,7 @@ mod tests {
         }
         .limit_memory());
         assert!(!Limits::Unlimited.limit_memory());
-        assert!(Limits::Unlimited.words().is_empty());
+        assert!(Limits::Unlimited.words(true).is_empty());
         assert_eq!(Limits::candidates().last(), Some(&Limits::Unlimited));
 
         // The scope's own limits do not need prlimit or nice: without them
@@ -2272,7 +2327,7 @@ mod tests {
             ]
         );
         let words: Vec<String> = candidates[0]
-            .words()
+            .words(true)
             .iter()
             .map(|word| word.to_string_lossy().into_owned())
             .collect();
@@ -2290,7 +2345,7 @@ mod tests {
                 nice: Some(path("nice"))
             }
         );
-        assert_eq!(nice_only[0].words()[0], path("nice").into_os_string());
+        assert_eq!(nice_only[0].words(true)[0], path("nice").into_os_string());
         assert_eq!(Limits::candidates_of(None, None, None), [Limits::Unlimited]);
     }
 
@@ -2421,6 +2476,112 @@ mod tests {
             write_thumbnail(&job, &catalogue, &gio::Cancellable::new()).is_some(),
             "the program saw its limits and wrote its picture"
         );
+    }
+
+    /// The sandbox of this computer that counts its own tasks alone, or
+    /// `None` with a note where there is none.
+    fn sandbox_counting_own_tasks() -> Option<Sandbox> {
+        let sandbox = Sandbox::find().filter(|sandbox| {
+            matches!(
+                sandbox,
+                Sandbox::Bubblewrap {
+                    own_tasks: Some(_),
+                    ..
+                }
+            )
+        });
+        if sandbox.is_none() {
+            eprintln!("skipped: no sandbox here counts its own tasks alone");
+        }
+        sandbox
+    }
+
+    /// A command of `count` processes, each started by the one before.
+    fn nested(count: usize) -> Vec<&'static str> {
+        let mut words = ["timeout", "9"].repeat(count - 1);
+        words.push("true");
+        words
+    }
+
+    /// A sandboxed program may run [`TASKS`] processes and no more, however
+    /// many threads the user's other programs start once its limits are
+    /// set: `LibreOffice` failed on any document when they did.
+    ///
+    /// parity: VIEW-057, VIEW-070
+    #[test]
+    fn a_sandboxed_programs_tasks_are_counted_alone() {
+        let Some(sandbox) = sandbox_counting_own_tasks() else {
+            return;
+        };
+        let most = usize::try_from(TASKS).expect("a count");
+        assert!(sandbox.runs(&nested(most / 2)));
+        assert!(!sandbox.runs(&nested(most + 1)), "no more than its limit");
+        assert!(
+            !sandbox.runs(&["prlimit", "--nproc=65", "--", "true"]),
+            "it cannot raise its limit"
+        );
+
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let item = folder.path().join("item");
+        fs::write(&item, b"").expect("the item");
+        let program = Thumbnailer::for_test(&nested(most / 2), &[]);
+        let command = sandbox.command(&program, &item, folder.path(), 0);
+        let done = std::sync::Barrier::new(201);
+        let status = thread::scope(|scope| {
+            for _ in 0..200 {
+                scope.spawn(|| done.wait().is_leader());
+            }
+            let status = run_with(&command, sandbox.needs_runtime_dir(), &gio::Cancellable::new());
+            done.wait();
+            status
+        });
+        assert!(
+            status.is_some_and(|status| status.success()),
+            "the user's other threads count too: {status:?}"
+        );
+    }
+
+    /// Where the kernel counts all of the user's tasks, as before Linux
+    /// 5.14 or when bubblewrap makes no user namespace, the limit is still
+    /// set outside the sandbox: inside, nothing could start.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_sandbox_that_counts_the_users_tasks_keeps_its_outer_limit() {
+        let Some(prlimit) = glib::find_program_in_path("prlimit") else {
+            eprintln!("skipped: prlimit is missing");
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let bwrap = folder.path().join("bwrap");
+        fs::write(
+            &bwrap,
+            "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+        )
+        .expect("the script");
+        fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o755)).expect("the mode");
+        let sandbox = Sandbox::Bubblewrap {
+            program: bwrap,
+            proc: true,
+            limits: Limits::Process {
+                prlimit: Some(prlimit),
+                nice: None,
+            },
+            own_tasks: None,
+        };
+        assert!(sandbox.runs(&["timeout", "1", "true"]), "it runs programs");
+
+        assert_eq!(sandbox.clone().counting_own_tasks(), sandbox);
+
+        let program = Thumbnailer::for_test(&["true"], &[]);
+        let command = sandbox.command(&program, Path::new("/item"), folder.path(), 0);
+        let at = |found: &dyn Fn(&str) -> bool| {
+            command
+                .iter()
+                .position(|word| word.to_str().is_some_and(found))
+                .expect("a word")
+        };
+        assert!(at(&|word| word.starts_with("--nproc=")) < at(&|word| word.ends_with("/bwrap")));
     }
 
     /// A thumbnailer installed outside the system's folders sees the
