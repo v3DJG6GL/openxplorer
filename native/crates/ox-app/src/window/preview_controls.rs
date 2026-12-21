@@ -1,46 +1,94 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The controls under a preview (#40): one bar that Quick preview shows
-//! under the file now, and that the Preview and Details panes can share
-//! later (#43). The kind of file shown ([`Tools`]) and a small state feed
-//! it; it knows nothing of where it is shown.
+//! The controls under a preview (#40, #43): one bar that Quick preview
+//! shows under the file, docked in the card and floating in Fill window.
+//! The kind of file shown ([`Tools`]) and a small state feed it; it knows
+//! nothing of where it is shown. Each control is 40 px, its plate 32, its
+//! glyph 16 (Play and ±10 s 20), as `native/docs/ui-spec.md` has it.
 //!
-//! * A picture: − / percentage / + / Fit / 1:1.
-//! * A document's pages: Fit width and "Page n of m".
-//! * Text and code: A− / size / A+ and Wrap lines.
-//! * A recording: play or pause, the position, the time and the volume
-//!   (`gtk::MediaControls`).
+//! * A picture: its size, − / level ▾ / + and Fit ⇄ 1:1. A small picture
+//!   opens at its own size; Fit enlarges it to the room (at most 4×).
+//! * A document's pages (a PDF, or an office document drawn as one):
+//!   ˄ [n] of m ˅, Two pages, − / level ▾ / + and Fit width ⇄ Fit page.
+//! * Text and code: its lines, − / level ▾ / + and Wrap lines.
+//! * A recording: ±10 s and Play, the position with the time played and
+//!   left, Volume, a video's 1:1 ⇄ Fit and "…" ([`media`]). In Fill
+//!   window the position goes on a row of its own above, with Play and
+//!   ±10 s in the middle.
 //! * ‹ "n of m" › at the right end, to step through the files.
 //!
 //! The zoom controls only call the [`Zoom`]s they follow (VIEW-078,
 //! [`super::preview_zoom`]), and show while one of them zooms what the
 //! bar's kind of file shows: hidden with zooming off in Settings, as in
-//! Pure Windows mode.
+//! Pure Windows mode. Narrower bars drop the caption and the counter's
+//! words and move ±10 s into "…" (below 720 px), then fold the times into
+//! "…" too (below 480 px).
+//!
+//! The bar is one toolbar: its buttons are one Tab stop, ← → Home and End
+//! go between them (§7); the position and the page field are Tab stops of
+//! their own.
+
+mod media;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use ox_core::i18n::gettext;
+use ox_core::i18n::{format_message, gettext};
 
+use super::menu_popover::{ItemCheck, MenuEntry, MenuItem, MenuPopover};
 use super::preview_zoom::{Zoom, ZoomKind};
+use super::window_action::WindowAction;
 use crate::icons::{self, Icon};
 
-/// The previous and next buttons' glyphs.
+pub(super) use media::{clock_text, SKIP as SKIP_BY};
+
+/// The glyphs of the bar's buttons.
 const GLYPH: i32 = 16;
 
-/// The least size of each button, a pointer's target.
-const TARGET: i32 = 32;
+/// Told of Two pages and Fit page, as they change.
+type LayoutChanged = Rc<dyn Fn(bool, bool)>;
+
+/// Told of a move of the pages' buttons or field.
+type PageMoved = Rc<dyn Fn(PageMove)>;
+
+/// Told when "Copy picture" is chosen.
+type CopyPicture = Rc<dyn Fn()>;
+
+/// The glyphs of Play and ±10 s.
+const TRANSPORT_GLYPH: i32 = 20;
+
+/// The least size of each control, a pointer's target.
+const TARGET: i32 = 40;
+
+/// The narrowest bar that shows ±10 s and the counter's words, and the
+/// narrowest that shows the times and the caption (§3.2).
+const WIDE: i32 = 720;
+const MEDIUM: i32 = 480;
+
+/// How close two zoom levels are to be the same.
+const SAME: f64 = 0.01;
+
+/// The class of a row of a small menu that has a divider above it.
+pub(super) const AFTER_DIVIDER: &str = "after-divider";
+
+/// The classes of a small popup of the enlarged preview: the volume
+/// flyout, "…" and "Open with". They draw it as the app's menus are drawn
+/// (resources/skin/menus.css): a 3 px frame and compact rows of 28 px at
+/// 100 % text with 12 px at the sides, and, as a compact submenu is, no
+/// least width, only as wide as its longest row (`theme/fonts.rs`).
+pub(super) const SMALL_MENU_CLASSES: [&str; 3] = ["ox-menu", "compact", "submenu"];
 
 /// Which controls the bar shows, by the kind of file shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tools {
-    /// None of the file's own: a folder, a table, an archive, a font, a
-    /// video (GTK's player has its own).
+    /// None of the file's own: a folder, a table, an archive, a font.
     None,
     Picture,
     Document,
     Text,
+    /// Audio.
     Media,
+    Video,
 }
 
 impl Tools {
@@ -50,29 +98,87 @@ impl Tools {
             Tools::Picture => Some(ZoomKind::Picture),
             Tools::Document => Some(ZoomKind::Pages),
             Tools::Text => Some(ZoomKind::Text),
-            Tools::None | Tools::Media => None,
+            Tools::None | Tools::Media | Tools::Video => None,
+        }
+    }
+
+    /// Whether a recording shows.
+    pub(super) fn plays(self) -> bool {
+        matches!(self, Tools::Media | Tools::Video)
+    }
+}
+
+/// How wide the bar is (§3.2): it drops controls as it narrows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(super) enum Band {
+    Small,
+    Medium,
+    #[default]
+    Large,
+}
+
+impl Band {
+    /// The band of a bar `width` pixels wide.
+    pub(super) fn of_width(width: i32) -> Self {
+        if width >= WIDE {
+            Band::Large
+        } else if width >= MEDIUM {
+            Band::Medium
+        } else {
+            Band::Small
         }
     }
 }
 
+/// A move of the pages' buttons or field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PageMove {
+    /// Back (negative) or on that many pages from the first in view.
+    By(i32),
+    /// To the page at this index, from 0.
+    To(usize),
+}
+
+/// What the level menu chooses (the `quick-preview-level` action's
+/// target).
+const FIT: &str = "fit";
+const ACTUAL: &str = "actual";
+const FIT_WIDTH: &str = "fit-width";
+const FIT_PAGE: &str = "fit-page";
+
 /// The zoom controls and what they follow.
-#[derive(Debug)]
 struct ZoomControls {
-    /// − / level / + / Fit / 1:1, a picture's.
-    picture: gtk::Box,
-    picture_level: gtk::Label,
-    actual: gtk::Button,
-    /// Fit width, a document's.
-    fit_width: gtk::Button,
-    /// A− / level / A+, a text's.
-    text_size: gtk::Box,
-    text_level: gtk::Label,
+    /// − / level / +.
+    group: gtk::Box,
+    zoom_out: gtk::Button,
+    level: gtk::MenuButton,
+    zoom_in: gtk::Button,
+    /// Fit ⇄ 1:1 (a picture), Fit width ⇄ Fit page (pages).
+    fit_group: gtk::Box,
+    fit: gtk::Button,
     /// The kind of file shown.
     tools: Cell<Tools>,
     /// The zooms that may zoom what is shown.
     zooms: RefCell<Vec<Zoom>>,
     /// The picture's width as its file has it, for 1:1.
     natural_width: Cell<Option<f64>>,
+    /// Pages are fitted to their height, not their width: kept across
+    /// files, as Two pages is (owner, 2026-12-20).
+    fit_page: Cell<bool>,
+    /// Two pages side by side.
+    two_pages: gtk::ToggleButton,
+    /// Told when Two pages or Fit page changes.
+    layout_changed: RefCell<Option<LayoutChanged>>,
+}
+
+impl std::fmt::Debug for ZoomControls {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ZoomControls")
+            .field("tools", &self.tools)
+            .field("fit_page", &self.fit_page)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ZoomControls {
@@ -86,36 +192,261 @@ impl ZoomControls {
             .cloned()
     }
 
-    /// Shows the controls of the zoom that applies, its level and whether
-    /// 1:1 can be had.
+    /// The level a picture shows at its own size, once known.
+    fn actual_level(&self, zoom: &Zoom) -> Option<f64> {
+        self.natural_width
+            .get()
+            .and_then(|width| zoom.actual_size_level(width))
+            .filter(|level| *level > 0.0)
+    }
+
+    /// Whether a picture shows fitted: as large as the room allows, a
+    /// small one enlarged to it.
+    fn picture_fits(zoom: &Zoom) -> bool {
+        zoom.fill_level()
+            .is_some_and(|fill| (zoom.level() - fill).abs() < SAME)
+    }
+
+    /// The level's words: "Fit", "Fit width", "Fit page" or "150%".
+    fn level_text(&self, zoom: &Zoom) -> String {
+        let level = zoom.level();
+        match zoom.kind() {
+            Some(ZoomKind::Picture) if Self::picture_fits(zoom) => gettext("Fit"),
+            // Said of the picture's own size, as viewers say it.
+            Some(ZoomKind::Picture) => {
+                percent(self.actual_level(zoom).map_or(level, |actual| level / actual))
+            }
+            Some(ZoomKind::Pages) if (level - 1.0).abs() < SAME => Self::fit_name(self.fit_page.get()),
+            _ => percent(level),
+        }
+    }
+
+    /// "Fit page" or "Fit width".
+    fn fit_name(page: bool) -> String {
+        if page {
+            gettext("Fit page")
+        } else {
+            gettext("Fit width")
+        }
+    }
+
+    /// Shows the controls of the zoom that applies, its level and what
+    /// Fit does next.
     fn refresh(&self) {
         let active = self.active();
         let kind = active.as_ref().and_then(Zoom::kind);
-        self.picture.set_visible(kind == Some(ZoomKind::Picture));
-        self.fit_width.set_visible(kind == Some(ZoomKind::Pages));
-        self.text_size.set_visible(kind == Some(ZoomKind::Text));
+        self.group.set_visible(kind.is_some());
+        self.fit_group
+            .set_visible(matches!(kind, Some(ZoomKind::Picture | ZoomKind::Pages)));
         let Some(zoom) = active else {
             return;
         };
-        let actual = self
-            .natural_width
-            .get()
-            .and_then(|width| zoom.actual_size_level(width));
-        // 1:1 needs the picture's own width; until it is laid out the
-        // level of it is not known, and the button asks again then.
-        self.actual.set_sensitive(self.natural_width.get().is_some());
-        // A picture's level is said of its own size, as viewers say it,
-        // once that is known; else of the fitted size. A text's, of its
-        // own size.
-        let level = match (kind, actual) {
-            (Some(ZoomKind::Picture), Some(actual)) if actual > 0.0 => zoom.level() / actual,
-            _ => zoom.level(),
+        let (out_tip, in_tip) = if kind == Some(ZoomKind::Text) {
+            (
+                gettext("Smaller text (Ctrl+Minus)"),
+                gettext("Larger text (Ctrl+Plus)"),
+            )
+        } else {
+            (gettext("Zoom out (Ctrl+Minus)"), gettext("Zoom in (Ctrl+Plus)"))
         };
-        let text = percent(level);
-        for label in [&self.picture_level, &self.text_level] {
-            if label.text() != text {
-                label.set_text(&text);
+        set_tip(&self.zoom_out, &out_tip);
+        set_tip(&self.zoom_in, &in_tip);
+        let text = self.level_text(&zoom);
+        if self.level.label().as_deref() != Some(text.as_str()) {
+            self.level.set_label(&text);
+            let name = format_message("Zoom level, {level}", &[("level", &text)]);
+            self.level
+                .update_property(&[gtk::accessible::Property::Label(&name)]);
+        }
+        let (label, tip, sensitive) = match kind {
+            Some(ZoomKind::Picture) if Self::picture_fits(&zoom) => (
+                "1:1".to_owned(),
+                gettext("Actual size (Ctrl+1)"),
+                self.natural_width.get().is_some(),
+            ),
+            Some(ZoomKind::Picture) => (gettext("Fit"), gettext("Fit to window (Ctrl+0)"), true),
+            _ => {
+                // Fitted, it turns to the other fit; zoomed, back to this one.
+                let fitted = (zoom.level() - 1.0).abs() < SAME;
+                let page = self.fit_page.get() != fitted;
+                let name = Self::fit_name(page);
+                let tip = format_message("{name} (Ctrl+0)", &[("name", &name)]);
+                (name, tip, true)
             }
+        };
+        if self.fit.label().as_deref() != Some(label.as_str()) {
+            self.fit.set_label(&label);
+        }
+        set_tip(&self.fit, &tip);
+        self.fit.set_sensitive(sensitive);
+    }
+
+    /// Fit, as the Fit button does: a picture fitted goes to its own size
+    /// and back; pages as [`Self::fit_key`].
+    fn fit_pressed(&self) {
+        let Some(zoom) = self.active() else {
+            return;
+        };
+        if zoom.kind() == Some(ZoomKind::Picture) && Self::picture_fits(&zoom) {
+            self.actual_size();
+        } else {
+            self.fit_key();
+        }
+    }
+
+    /// Ctrl+0: a picture fitted (a small one enlarged to the room); pages
+    /// zoomed back to their fit, or fitted turned to the other fit (Fit
+    /// width ⇄ Fit page, as Edge does); a text at its own size. Whether
+    /// anything is zoomable.
+    fn fit_key(&self) -> bool {
+        let Some(zoom) = self.active() else {
+            return false;
+        };
+        match zoom.kind() {
+            Some(ZoomKind::Picture) => {
+                zoom.set_level(zoom.fill_level().unwrap_or(1.0));
+            }
+            Some(ZoomKind::Pages) if (zoom.level() - 1.0).abs() < SAME => {
+                self.set_fit_page(!self.fit_page.get());
+            }
+            _ => {
+                zoom.fit();
+            }
+        }
+        self.refresh();
+        true
+    }
+
+    /// Ctrl+1: a picture at its own size, a text at its own. Whether
+    /// anything is zoomable.
+    fn actual_size(&self) -> bool {
+        let Some(zoom) = self.active() else {
+            return false;
+        };
+        match zoom.kind() {
+            Some(ZoomKind::Picture) => {
+                if let Some(width) = self.natural_width.get() {
+                    zoom.actual_size(width);
+                }
+            }
+            Some(ZoomKind::Text) => {
+                zoom.fit();
+            }
+            _ => return false,
+        }
+        self.refresh();
+        true
+    }
+
+    /// Fits pages to their height (`page`) or their width, at the fitted
+    /// level.
+    fn set_fit_page(&self, page: bool) {
+        self.fit_page.set(page);
+        if let Some(zoom) = self.active() {
+            zoom.set_level(1.0);
+        }
+        self.tell_layout();
+        self.refresh();
+    }
+
+    /// Tells the card the pages' layout.
+    fn tell_layout(&self) {
+        let changed = self.layout_changed.borrow().clone();
+        if let Some(changed) = changed {
+            changed(self.two_pages.is_active(), self.fit_page.get());
+        }
+    }
+
+    /// Zooms as the level menu's `value` says.
+    fn choose(&self, value: &str) {
+        let Some(zoom) = self.active() else {
+            return;
+        };
+        match value {
+            FIT => {
+                zoom.set_level(zoom.fill_level().unwrap_or(1.0));
+            }
+            ACTUAL => {
+                self.actual_size();
+            }
+            FIT_WIDTH | FIT_PAGE => self.set_fit_page(value == FIT_PAGE),
+            number => {
+                let Ok(level) = number.parse::<f64>() else {
+                    return;
+                };
+                // A picture's percentages are of its own size.
+                let base = if zoom.kind() == Some(ZoomKind::Picture) {
+                    self.actual_level(&zoom).unwrap_or(1.0)
+                } else {
+                    1.0
+                };
+                zoom.set_level(level * base);
+            }
+        }
+        self.refresh();
+    }
+
+    /// The level menu's items, the current one checked (§3.4).
+    fn menu(&self) -> Vec<MenuEntry> {
+        let Some(zoom) = self.active() else {
+            return Vec::new();
+        };
+        let level = zoom.level();
+        let item = |label: String, value: &str, current: bool, key: Option<&'static str>| {
+            let item =
+                MenuItem::with_text_target(&label, Icon::Checkmark, WindowAction::QuickPreviewLevel, value)
+                    .without_glyph();
+            let item = match key {
+                Some(key) => item.with_shortcut(key),
+                None => item,
+            };
+            MenuEntry::Item(MenuItem {
+                check: ItemCheck::Fixed(current),
+                ..item
+            })
+        };
+        let percent_item = |share: f64, base: f64, key: Option<&'static str>| {
+            item(
+                percent(share),
+                &share.to_string(),
+                (level - share * base).abs() < SAME,
+                key,
+            )
+        };
+        match zoom.kind() {
+            Some(ZoomKind::Picture) => {
+                let actual = self.actual_level(&zoom);
+                let fits = Self::picture_fits(&zoom);
+                let mut entries = vec![
+                    item(gettext("Fit"), FIT, fits, Some("Ctrl+0")),
+                    item(
+                        gettext("Actual size"),
+                        ACTUAL,
+                        !fits && actual.is_some_and(|actual| (level - actual).abs() < SAME),
+                        Some("Ctrl+1"),
+                    ),
+                ];
+                if let Some(actual) = actual {
+                    entries.extend([2.0, 4.0].map(|share| percent_item(share, actual, None)));
+                }
+                entries
+            }
+            Some(ZoomKind::Pages) => {
+                let fitted = (level - 1.0).abs() < SAME;
+                let page = self.fit_page.get();
+                let mut entries = vec![
+                    item(Self::fit_name(false), FIT_WIDTH, fitted && !page, Some("Ctrl+0")),
+                    item(Self::fit_name(true), FIT_PAGE, fitted && page, None),
+                ];
+                entries.extend([1.5, 2.0, 3.0, 4.0].map(|share| percent_item(share, 1.0, None)));
+                entries
+            }
+            _ => [0.75, 1.0, 1.25, 1.5, 2.0]
+                .map(|share| {
+                    let key = ((share - 1.0_f64).abs() < SAME).then_some("Ctrl+0");
+                    percent_item(share, 1.0, key)
+                })
+                .into(),
         }
     }
 }
@@ -127,108 +458,243 @@ fn percent(level: f64) -> String {
     format!("{percent}%")
 }
 
-/// The bar's widgets.
-#[derive(Debug)]
-pub(super) struct PreviewControls {
-    bar: gtk::Box,
-    zoom: Rc<ZoomControls>,
-    document: gtk::Box,
-    page: gtk::Label,
-    text: gtk::Box,
-    wrap: gtk::ToggleButton,
-    media: gtk::MediaControls,
-    previous: gtk::Button,
-    position: gtk::Label,
-    next: gtk::Button,
-}
-
-/// GTK's controls of a recording, hidden until one shows, its volume
-/// flyout drawn as the app's small menus are.
-fn media_controls() -> gtk::MediaControls {
-    let media = gtk::MediaControls::builder()
-        .hexpand(true)
-        .visible(false)
-        .css_classes(["preview-media"])
-        .build();
-    for popover in super::widget_tree::descendants::<gtk::Popover>(&media) {
-        for class in SMALL_MENU_CLASSES {
-            popover.add_css_class(class);
-        }
+/// A tooltip's words without its key in brackets: the accessible name.
+fn without_key(tip: &str) -> String {
+    match tip.rfind(" (") {
+        Some(at) if tip.ends_with(')') => tip[..at].to_owned(),
+        _ => tip.to_owned(),
     }
-    media
 }
 
-/// The "Wrap lines" toggle of text and code.
-fn wrap_toggle() -> gtk::ToggleButton {
-    gtk::ToggleButton::builder()
-        .label(gettext("Wrap lines"))
-        .tooltip_text(gettext("Wrap lines"))
+/// Gives `widget` the tooltip `tip`, and its words without the key as its
+/// accessible name.
+fn set_tip(widget: &impl IsA<gtk::Widget>, tip: &str) {
+    let widget = widget.as_ref();
+    if widget.tooltip_text().as_deref() == Some(tip) {
+        return;
+    }
+    widget.set_tooltip_text(Some(tip));
+    widget.update_property(&[gtk::accessible::Property::Label(&without_key(tip))]);
+}
+
+/// A flat text button, with the tooltip `tip`.
+fn text_button(label: &str, tip: &str) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .label(label)
+        .height_request(TARGET)
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "preview-tool", "preview-text-tool"])
+        .build();
+    set_tip(&button, tip);
+    button
+}
+
+/// A flat button showing `icon` at `size`, with the tooltip `tip`.
+fn icon_button(icon: Icon, size: i32, tip: &str) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .child(&icons::image(icon, size))
+        .width_request(TARGET)
         .height_request(TARGET)
         .valign(gtk::Align::Center)
         .css_classes(["flat", "preview-tool"])
+        .build();
+    set_tip(&button, tip);
+    button
+}
+
+/// A flat toggle showing `icon`, pressed while on, with the tooltip `tip`.
+fn icon_toggle(icon: Icon, tip: &str) -> gtk::ToggleButton {
+    let button = gtk::ToggleButton::builder()
+        .child(&icons::image(icon, GLYPH))
+        .width_request(TARGET)
+        .height_request(TARGET)
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "preview-tool"])
+        .build();
+    set_tip(&button, tip);
+    button
+}
+
+/// The 1 × 20 px rule between two groups of controls.
+fn rule() -> gtk::Separator {
+    gtk::Separator::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .valign(gtk::Align::Center)
+        .css_classes(["preview-rule"])
         .build()
 }
 
-/// Appends `widgets` to `row`, in order.
-fn append_all(row: &gtk::Box, widgets: &[&gtk::Widget]) {
+/// A row of `widgets`.
+fn group(widgets: &[&gtk::Widget]) -> gtk::Box {
+    let row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(4)
+        .valign(gtk::Align::Center)
+        .build();
     for widget in widgets {
         row.append(*widget);
     }
+    row
 }
 
-/// Has `button` call `act` on the zoom that applies, if any.
-fn press(controls: &Rc<ZoomControls>, button: &gtk::Button, act: fn(&Zoom, &ZoomControls) -> bool) {
-    let controls = Rc::downgrade(controls);
-    button.connect_clicked(move |_| {
-        if let Some(controls) = controls.upgrade() {
-            if let Some(zoom) = controls.active() {
-                act(&zoom, &controls);
-            }
+/// A small popup holding `child`, opening `position` from its button,
+/// drawn as the app's menus ([`SMALL_MENU_CLASSES`]).
+pub(super) fn small_popup(child: &impl IsA<gtk::Widget>, position: gtk::PositionType) -> gtk::Popover {
+    let popover = gtk::Popover::builder()
+        .has_arrow(false)
+        .position(position)
+        .child(child)
+        .build();
+    for class in SMALL_MENU_CLASSES {
+        popover.add_css_class(class);
+    }
+    popover
+}
+
+/// "…", a See more button, its popup still to give.
+fn more_button() -> gtk::MenuButton {
+    let more = gtk::MenuButton::builder()
+        .child(&icons::image(Icon::MoreHorizontal, GLYPH))
+        .tooltip_text(gettext("See more"))
+        .valign(gtk::Align::Center)
+        .css_classes(["flat", "preview-tool"])
+        .build();
+    more.update_property(&[gtk::accessible::Property::Label(&gettext("See more"))]);
+    more
+}
+
+/// A small menu of rows, the look of "Open with" and "…": its list and
+/// its popup, opening downwards from its button. No mark or glyph column:
+/// the rows' words start at the menu's side (owner, 2026-12-20).
+pub(super) fn small_menu() -> (gtk::ListBox, gtk::Popover) {
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .activate_on_single_click(true)
+        .accessible_role(gtk::AccessibleRole::Menu)
+        .build();
+    // A divider is the header of the row after it, as in the app's
+    // menus, so the keyboard never lands on it.
+    list.set_header_func(|row, _| {
+        let divider = row
+            .has_css_class(AFTER_DIVIDER)
+            .then(|| gtk::Separator::new(gtk::Orientation::Horizontal));
+        row.set_header(divider.as_ref());
+    });
+    let popover = small_popup(&list, gtk::PositionType::Bottom);
+    (list, popover)
+}
+
+/// A row of a [`small_menu`] saying `label`.
+pub(super) fn small_menu_row(label: &str) -> gtk::ListBoxRow {
+    let row = gtk::ListBoxRow::builder()
+        .child(&gtk::Label::builder().label(label).xalign(0.0).build())
+        .accessible_role(gtk::AccessibleRole::MenuItem)
+        .build();
+    row.update_property(&[gtk::accessible::Property::Label(label)]);
+    row
+}
+
+/// A picture's "…" with Copy picture, and where its chosen hook goes.
+fn picture_more() -> (gtk::Box, Rc<RefCell<Option<CopyPicture>>>) {
+    let more = more_button();
+    let (menu, popup) = small_menu();
+    menu.append(&small_menu_row(&gettext("Copy picture")));
+    more.set_popover(Some(&popup));
+    let copy_picture: Rc<RefCell<Option<CopyPicture>>> = Rc::default();
+    let copy = Rc::clone(&copy_picture);
+    menu.connect_row_activated(move |_, _| {
+        popup.popdown();
+        let copy = copy.borrow().clone();
+        if let Some(copy) = copy {
+            copy();
         }
     });
+    (group(&[rule().upcast_ref(), more.upcast_ref()]), copy_picture)
 }
 
-/// A flat button labelled `label`, with the tooltip and accessible name
-/// `name`.
-fn text_button(label: &str, name: &str) -> gtk::Button {
-    let button = gtk::Button::builder()
-        .label(label)
-        .tooltip_text(name)
-        .width_request(TARGET)
-        .height_request(TARGET)
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "preview-tool"])
-        .build();
-    button.update_property(&[gtk::accessible::Property::Label(name)]);
-    button
+/// The buttons of `bar` that show, in their order: the toolbar's stops
+/// for ← → Home and End. A menu button's own button stands for it.
+fn tool_buttons(bar: &gtk::Box) -> Vec<gtk::Button> {
+    let bar: &gtk::Widget = bar.upcast_ref();
+    let shown = |button: &gtk::Button| {
+        let mut widget: gtk::Widget = button.clone().upcast();
+        loop {
+            if !widget.is_visible() || widget.is::<gtk::Popover>() {
+                return false;
+            }
+            match widget.parent() {
+                Some(parent) if &parent == bar => return button.is_sensitive(),
+                Some(parent) => widget = parent,
+                None => return false,
+            }
+        }
+    };
+    super::widget_tree::descendants::<gtk::Button>(bar)
+        .into_iter()
+        .filter(|button| shown(button))
+        .collect()
 }
 
-/// A flat button showing `icon`, with the tooltip and accessible name
-/// `name`.
-fn icon_button(icon: Icon, name: &str) -> gtk::Button {
-    let button = gtk::Button::builder()
-        .child(&icons::image(icon, GLYPH))
-        .tooltip_text(name)
-        .width_request(TARGET)
-        .height_request(TARGET)
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "preview-tool"])
-        .build();
-    button.update_property(&[gtk::accessible::Property::Label(name)]);
-    button
+/// Keeps one button of `bar` a Tab stop: `to`, else the one that was,
+/// else the first.
+fn rove_to(bar: &gtk::Box, to: Option<&gtk::Button>) {
+    let buttons = tool_buttons(bar);
+    let stop = to
+        .filter(|to| buttons.contains(to))
+        .or_else(|| buttons.iter().find(|button| button.is_focusable()))
+        .or_else(|| buttons.first())
+        .cloned();
+    for button in super::widget_tree::descendants::<gtk::Button>(bar) {
+        if button.ancestor(gtk::Popover::static_type()).is_none() {
+            button.set_focusable(Some(&button) == stop.as_ref());
+        }
+    }
 }
 
-/// The classes of a small popup of the enlarged preview: the volume
-/// flyout and "Open with". They draw it as the app's menus are drawn
-/// (resources/skin/menus.css): a 3 px frame and compact rows of 28 px at
-/// 100 % text with 12 px at the sides, and, as a compact submenu is, no
-/// least width, only as wide as its longest row (`theme/fonts.rs`).
-pub(super) const SMALL_MENU_CLASSES: [&str; 3] = ["ox-menu", "compact", "submenu"];
+/// Moves the keyboard between the buttons of `bar` for `key`: ← and →
+/// to the one before or after, Home and End to the first and last.
+/// Whether `key` was one of those, from one of its buttons.
+fn rove_by_key(bar: &gtk::Box, key: gtk::gdk::Key) -> bool {
+    use gtk::gdk::Key;
+    let buttons = tool_buttons(bar);
+    let Some(focus) = bar.root().and_then(|root| root.focus()) else {
+        return false;
+    };
+    let Some(at) = buttons
+        .iter()
+        .position(|button| button.upcast_ref::<gtk::Widget>() == &focus)
+    else {
+        return false;
+    };
+    let last = buttons.len() - 1;
+    let to = match key {
+        Key::Left | Key::KP_Left => at.saturating_sub(1),
+        Key::Right | Key::KP_Right => (at + 1).min(last),
+        Key::Home | Key::KP_Home => 0,
+        Key::End | Key::KP_End => last,
+        _ => return false,
+    };
+    rove_to(bar, Some(&buttons[to]));
+    buttons[to].grab_focus();
+    true
+}
+
+/// Enables ˄ while there is a page before, and ˅ while there is one
+/// after: with `two_pages`, after the pair in view (1-2, 3-4), so ˅ is
+/// off on the last pair.
+fn show_page_buttons(up: &gtk::Button, down: &gtk::Button, page: Option<(usize, usize)>, two_pages: bool) {
+    let Some((n, m)) = page else {
+        return;
+    };
+    let last_in_view = if two_pages { n - (n + 1) % 2 + 1 } else { n };
+    up.set_sensitive(n > 1);
+    down.set_sensitive(last_in_view < m);
+}
 
 /// The bar's accessible name while it shows `tools`.
 fn toolbar_name(tools: Tools) -> String {
     match tools {
-        Tools::Media => gettext("Playback controls"),
+        Tools::Media | Tools::Video => gettext("Playback controls"),
         Tools::Picture => gettext("Picture controls"),
         Tools::Document => gettext("Page controls"),
         Tools::Text => gettext("Text controls"),
@@ -236,139 +702,414 @@ fn toolbar_name(tools: Tools) -> String {
     }
 }
 
-/// A hidden row of controls.
-fn group() -> gtk::Box {
-    gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(4)
-        .valign(gtk::Align::Center)
-        .visible(false)
-        .build()
+/// The pages' field: ˄ [n] of m ˅.
+#[derive(Debug)]
+struct PageField {
+    group: gtk::Box,
+    up: gtk::Button,
+    entry: gtk::Entry,
+    count: gtk::Label,
+    down: gtk::Button,
 }
 
-/// A label for a level or a count.
-fn level_label() -> gtk::Label {
-    gtk::Label::builder()
-        .width_chars(5)
-        .css_classes(["preview-level"])
-        .build()
+impl PageField {
+    fn new() -> Self {
+        let up = icon_button(Icon::ChevronUp16, GLYPH, &gettext("Previous page (Page Up)"));
+        let entry = gtk::Entry::builder()
+            .width_chars(3)
+            .max_width_chars(4)
+            .xalign(0.5)
+            .input_purpose(gtk::InputPurpose::Digits)
+            .valign(gtk::Align::Center)
+            .css_classes(["preview-page-entry"])
+            .build();
+        entry.update_property(&[gtk::accessible::Property::Label(&gettext("Page"))]);
+        let count = gtk::Label::builder()
+            .css_classes(["preview-time", "preview-page-count"])
+            .build();
+        let down = icon_button(Icon::ChevronDown16, GLYPH, &gettext("Next page (Page Down)"));
+        let group = group(&[
+            up.upcast_ref(),
+            entry.upcast_ref(),
+            count.upcast_ref(),
+            down.upcast_ref(),
+        ]);
+        Self {
+            group,
+            up,
+            entry,
+            count,
+            down,
+        }
+    }
+}
+
+/// The bar's widgets.
+pub(super) struct PreviewControls {
+    /// The bar: in Fill window a recording's position row, then the row.
+    bar: gtk::Box,
+    seek_row: gtk::Box,
+    start: gtk::Box,
+    centre: gtk::Box,
+    end: gtk::Box,
+    /// The picture's size, or the text's lines.
+    caption: gtk::Label,
+    zoom: Rc<ZoomControls>,
+    pages: PageField,
+    wrap_group: gtk::Box,
+    wrap: gtk::ToggleButton,
+    /// A picture's "…": Copy picture.
+    picture_more: gtk::Box,
+    copy_picture: Rc<RefCell<Option<CopyPicture>>>,
+    media: Rc<media::MediaControls>,
+    items: gtk::Box,
+    previous: gtk::Button,
+    position: gtk::Label,
+    next: gtk::Button,
+    /// It floats over the preview in Fill window.
+    floating: Cell<bool>,
+    band: Cell<Band>,
+    /// The page in view and how many there are.
+    page: Rc<Cell<Option<(usize, usize)>>>,
+    /// Told when the pages' buttons or field move.
+    page_moved: Rc<RefCell<Option<PageMoved>>>,
+}
+
+impl std::fmt::Debug for PreviewControls {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreviewControls")
+            .field("tools", &self.zoom.tools)
+            .field("floating", &self.floating)
+            .field("band", &self.band)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PreviewControls {
     /// The bar, with no controls of a file shown yet.
     pub(super) fn new() -> Self {
         let bar = gtk::Box::builder()
-            .orientation(gtk::Orientation::Horizontal)
-            .spacing(4)
+            .orientation(gtk::Orientation::Vertical)
             .css_classes(["preview-controls"])
             // A toolbar, named for what it controls ([`Self::show_tools`]).
             .accessible_role(gtk::AccessibleRole::Toolbar)
             .build();
         bar.update_property(&[gtk::accessible::Property::Label(&toolbar_name(Tools::None))]);
-
-        let picture = group();
-        let zoom_out = text_button("−", &gettext("Zoom out (Ctrl+Minus)"));
-        let picture_level = level_label();
-        let zoom_in = text_button("+", &gettext("Zoom in (Ctrl+Plus)"));
-        let fit = text_button(&gettext("Fit"), &gettext("Fit to window (Ctrl+0)"));
-        let actual = text_button("1:1", &gettext("Actual size"));
-        append_all(
-            &picture,
-            &[
-                zoom_out.upcast_ref(),
-                picture_level.upcast_ref(),
-                zoom_in.upcast_ref(),
-                fit.upcast_ref(),
-                actual.upcast_ref(),
-            ],
-        );
-
-        let document = group();
-        let fit_width = text_button(&gettext("Fit width"), &gettext("Fit width (Ctrl+0)"));
-        fit_width.set_visible(false);
-        let page = gtk::Label::builder().css_classes(["preview-level"]).build();
-        document.append(&fit_width);
-        document.append(&page);
-
-        let text = group();
-        let text_size = gtk::Box::builder()
+        let seek_row = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(4)
             .visible(false)
+            .css_classes(["preview-seek-row"])
             .build();
-        let smaller = text_button("A−", &gettext("Smaller text (Ctrl+Minus)"));
-        let text_level = level_label();
-        let larger = text_button("A+", &gettext("Larger text (Ctrl+Plus)"));
-        append_all(
-            &text_size,
-            &[smaller.upcast_ref(), text_level.upcast_ref(), larger.upcast_ref()],
-        );
-        let wrap = wrap_toggle();
-        text.append(&text_size);
-        text.append(&wrap);
+        let start = group(&[]);
+        let centre = group(&[]);
+        let end = group(&[]);
+        let row = gtk::CenterBox::builder()
+            .start_widget(&start)
+            .center_widget(&centre)
+            .end_widget(&end)
+            .build();
+        bar.append(&seek_row);
+        bar.append(&row);
 
-        let media = media_controls();
+        let caption = gtk::Label::builder()
+            .visible(false)
+            .margin_start(4)
+            .margin_end(8)
+            .css_classes(["preview-caption"])
+            .build();
 
-        let spacer = gtk::Box::builder().hexpand(true).build();
-        let previous = icon_button(Icon::ChevronLeft16, &gettext("Previous file (Left arrow)"));
+        let zoom_out = icon_button(Icon::Subtract, GLYPH, &gettext("Zoom out (Ctrl+Minus)"));
+        let level = gtk::MenuButton::builder()
+            .label("100%")
+            .width_request(64)
+            .valign(gtk::Align::Center)
+            .popover(&MenuPopover::new(Vec::new()))
+            .css_classes(["flat", "preview-tool", "preview-level"])
+            .build();
+        let zoom_in = icon_button(Icon::Add, GLYPH, &gettext("Zoom in (Ctrl+Plus)"));
+        let zoom_group = group(&[zoom_out.upcast_ref(), level.upcast_ref(), zoom_in.upcast_ref()]);
+        let fit = text_button(&gettext("Fit"), &gettext("Fit to window (Ctrl+0)"));
+        let two_pages = icon_toggle(Icon::BookOpen, &gettext("Two pages"));
+        // A document's Two pages comes before its fit (V1).
+        let fit_group = group(&[rule().upcast_ref(), two_pages.upcast_ref(), fit.upcast_ref()]);
+        let (picture_more, copy_picture) = picture_more();
+
+        let pages = PageField::new();
+        let wrap = icon_toggle(Icon::TextWrap, &gettext("Wrap lines"));
+        let wrap_group = group(&[rule().upcast_ref(), wrap.upcast_ref()]);
+        let media = media::MediaControls::new();
+
+        let previous = icon_button(Icon::ChevronLeft16, GLYPH, &gettext("Previous (←)"));
         let position = gtk::Label::builder().css_classes(["preview-position"]).build();
-        let next = icon_button(Icon::ChevronRight16, &gettext("Next file (Right arrow)"));
-
-        for widget in [
-            picture.upcast_ref::<gtk::Widget>(),
-            document.upcast_ref(),
-            text.upcast_ref(),
-            media.upcast_ref(),
-            spacer.upcast_ref(),
-            previous.upcast_ref(),
-            position.upcast_ref(),
-            next.upcast_ref(),
-        ] {
-            bar.append(widget);
-        }
-        // A click leaves the keyboard where it was, so Space and Enter go
-        // on doing the card's own job rather than press the button again;
-        // Tab still reaches each one.
-        for button in super::widget_tree::descendants::<gtk::Button>(&bar) {
-            button.set_focus_on_click(false);
-        }
+        // As wide as the widest count, so the arrows never move (owner,
+        // 2026-12-20).
+        let widest = format_message("{n} of {m}", &[("n", "888"), ("m", "888")]);
+        position.set_width_chars(i32::try_from(widest.chars().count()).unwrap_or(10));
+        let next = icon_button(Icon::ChevronRight16, GLYPH, &gettext("Next (→)"));
+        let items = group(&[previous.upcast_ref(), position.upcast_ref(), next.upcast_ref()]);
 
         let zoom = Rc::new(ZoomControls {
-            picture,
-            picture_level,
-            actual: actual.clone(),
-            fit_width: fit_width.clone(),
-            text_size,
-            text_level,
+            group: zoom_group,
+            zoom_out: zoom_out.clone(),
+            level: level.clone(),
+            zoom_in: zoom_in.clone(),
+            fit_group,
+            fit: fit.clone(),
             tools: Cell::new(Tools::None),
             zooms: RefCell::default(),
             natural_width: Cell::new(None),
+            fit_page: Cell::new(false),
+            two_pages: two_pages.clone(),
+            layout_changed: RefCell::default(),
         });
-        press(&zoom, &zoom_in, |zoom, _| zoom.zoom_in());
-        press(&zoom, &larger, |zoom, _| zoom.zoom_in());
-        press(&zoom, &zoom_out, |zoom, _| zoom.zoom_out());
-        press(&zoom, &smaller, |zoom, _| zoom.zoom_out());
-        press(&zoom, &fit, |zoom, _| zoom.fit());
-        press(&zoom, &fit_width, |zoom, _| zoom.fit());
-        press(&zoom, &actual, |zoom, controls| {
-            controls
-                .natural_width
-                .get()
-                .is_some_and(|width| zoom.actual_size(width))
-        });
-
-        Self {
+        let controls = Self {
             bar,
+            seek_row,
+            start,
+            centre,
+            end,
+            caption,
             zoom,
-            document,
-            page,
-            text,
+            pages,
+            wrap_group,
             wrap,
+            picture_more,
+            copy_picture,
             media,
+            items,
             previous,
             position,
             next,
+            floating: Cell::new(false),
+            band: Cell::new(Band::Large),
+            page: Rc::default(),
+            page_moved: Rc::default(),
+        };
+        controls.lay_out();
+        controls.connect_zoom(&zoom_out, &zoom_in, &fit, &level, &two_pages);
+        controls.connect_pages();
+        // A click leaves the keyboard where it was, so Space and Enter go
+        // on doing the card's own job rather than press the button again;
+        // Tab still reaches each one.
+        for button in super::widget_tree::descendants::<gtk::Button>(&controls.bar) {
+            button.set_focus_on_click(false);
         }
+        for button in super::widget_tree::descendants::<gtk::MenuButton>(&controls.bar) {
+            button.set_focus_on_click(false);
+        }
+        controls.connect_roving();
+        controls.show_tools(Tools::None, None);
+        controls
+    }
+
+    /// Has the zoom buttons call the zoom that applies.
+    fn connect_zoom(
+        &self,
+        zoom_out: &gtk::Button,
+        zoom_in: &gtk::Button,
+        fit: &gtk::Button,
+        level: &gtk::MenuButton,
+        two_pages: &gtk::ToggleButton,
+    ) {
+        let press = |button: &gtk::Button, act: fn(&ZoomControls)| {
+            let controls = Rc::downgrade(&self.zoom);
+            button.connect_clicked(move |_| {
+                if let Some(controls) = controls.upgrade() {
+                    act(&controls);
+                }
+            });
+        };
+        press(zoom_in, |controls| {
+            if let Some(zoom) = controls.active() {
+                zoom.zoom_in();
+            }
+        });
+        press(zoom_out, |controls| {
+            if let Some(zoom) = controls.active() {
+                zoom.zoom_out();
+            }
+        });
+        press(fit, ZoomControls::fit_pressed);
+        let controls = Rc::downgrade(&self.zoom);
+        level.set_create_popup_func(move |button| {
+            let Some(controls) = controls.upgrade() else {
+                return;
+            };
+            if let Some(menu) = button.popover().and_downcast::<MenuPopover>() {
+                menu.set_entries(controls.menu());
+            }
+        });
+        let controls = Rc::downgrade(&self.zoom);
+        two_pages.connect_toggled(move |_| {
+            if let Some(controls) = controls.upgrade() {
+                controls.tell_layout();
+            }
+        });
+    }
+
+    /// Has the pages' buttons and field move through the pages: ˄ and ˅
+    /// a page, or two side by side; Enter in the field to its page.
+    fn connect_pages(&self) {
+        let two_pages = self.zoom.two_pages.downgrade();
+        for (button, back) in [(&self.pages.up, true), (&self.pages.down, false)] {
+            let two_pages = two_pages.clone();
+            let page_moved = Rc::clone(&self.page_moved);
+            button.connect_clicked(move |_| {
+                let pair = two_pages.upgrade().is_some_and(|toggle| toggle.is_active());
+                let step = if pair { 2 } else { 1 };
+                let moved = page_moved.borrow().clone();
+                if let Some(moved) = moved {
+                    moved(PageMove::By(if back { -step } else { step }));
+                }
+            });
+        }
+        // Two pages changes which pages ˅ can go to.
+        let (up, down, page) = (
+            self.pages.up.downgrade(),
+            self.pages.down.downgrade(),
+            Rc::clone(&self.page),
+        );
+        self.zoom.two_pages.connect_toggled(move |toggle| {
+            if let (Some(up), Some(down)) = (up.upgrade(), down.upgrade()) {
+                show_page_buttons(&up, &down, page.get(), toggle.is_active());
+            }
+        });
+        let page_moved = Rc::clone(&self.page_moved);
+        self.pages.entry.connect_activate(move |entry| {
+            let number = entry
+                .text()
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|number| *number > 0);
+            let moved = page_moved.borrow().clone();
+            if let (Some(number), Some(moved)) = (number, moved) {
+                moved(PageMove::To(number - 1));
+            }
+        });
+    }
+
+    /// Puts each group in its place: docked, one row; floating with a
+    /// recording, its position on a row above, Play and ±10 s in the
+    /// middle (§3.2).
+    fn lay_out(&self) {
+        let media = &self.media;
+        let two_rows = self.floating.get() && self.zoom.tools.get().plays();
+        for parent in [&self.start, &self.centre, &self.end, &self.seek_row] {
+            super::widget_tree::remove_children(parent);
+        }
+        // The file's own controls at the start, the view's at the end,
+        // then ‹ n of m › last in every bar, so the arrows never move
+        // between kinds (§3.3). On two rows Volume, 1:1 and … go to the
+        // start and ⟲10 ▶ ⟳10 to the middle (owner, 2026-12-20).
+        let seek: &gtk::Widget = media.seek.upcast_ref();
+        let start: &[&gtk::Widget] = if two_rows {
+            self.seek_row.append(seek);
+            self.centre.append(&media.transport);
+            &[media.tail.upcast_ref()]
+        } else {
+            &[media.transport.upcast_ref(), seek, media.tail.upcast_ref()]
+        };
+        for widget in start
+            .iter()
+            .copied()
+            .chain([self.caption.upcast_ref(), self.pages.group.upcast_ref()])
+        {
+            self.start.append(widget);
+        }
+        for widget in [
+            self.zoom.group.upcast_ref::<gtk::Widget>(),
+            self.zoom.fit_group.upcast_ref(),
+            self.picture_more.upcast_ref(),
+            self.wrap_group.upcast_ref(),
+            self.items.upcast_ref(),
+        ] {
+            self.end.append(widget);
+        }
+        // On two rows the position runs across the top, the times under
+        // its ends.
+        let place = |widget: &gtk::Widget, column: i32, row: i32, width: i32| {
+            if let Some(child) = media
+                .seek
+                .layout_manager()
+                .map(|layout| layout.layout_child(widget))
+                .and_downcast::<gtk::GridLayoutChild>()
+            {
+                child.set_column(column);
+                child.set_row(row);
+                child.set_column_span(width);
+            }
+        };
+        if two_rows {
+            place(media.position.upcast_ref(), 0, 0, 3);
+            place(media.elapsed.upcast_ref(), 0, 1, 1);
+            place(media.remaining.upcast_ref(), 2, 1, 1);
+            media.remaining.set_halign(gtk::Align::End);
+            media.elapsed.set_halign(gtk::Align::Start);
+        } else {
+            place(media.seek_rule.upcast_ref(), 0, 0, 1);
+            place(media.elapsed.upcast_ref(), 1, 0, 1);
+            place(media.position.upcast_ref(), 2, 0, 1);
+            place(media.remaining.upcast_ref(), 3, 0, 1);
+            media.remaining.set_halign(gtk::Align::Fill);
+            media.elapsed.set_halign(gtk::Align::Fill);
+        }
+        // Docked, ▶ · ⟲10 · ⟳10 and the position takes the room left, as
+        // nothing is centred; on two rows ⟲10 ▶ ⟳10 sit in the middle.
+        let after_play: Option<&gtk::Widget> = two_rows.then(|| media.back.upcast_ref());
+        media.transport.reorder_child_after(&media.play, after_play);
+        self.centre.set_visible(two_rows);
+        self.seek_row.set_visible(two_rows);
+        media.seek_rule.set_visible(!two_rows);
+        media.tail_rule.set_visible(!two_rows);
+        self.show_by_band();
+    }
+
+    /// Shows what the kind of file and the bar's width allow.
+    fn show_by_band(&self) {
+        let tools = self.zoom.tools.get();
+        let band = self.band.get();
+        let plays = tools.plays();
+        let media = &self.media;
+        media.transport.set_visible(plays);
+        media.seek.set_visible(plays);
+        media.tail.set_visible(plays);
+        media.video_fit.set_visible(tools == Tools::Video);
+        // ±10 s move into "…", then the times fold into it (§3.2).
+        media.show_band(band);
+        self.position
+            .set_visible(band == Band::Large && !self.position.text().is_empty());
+        self.caption
+            .set_visible(band == Band::Large && !self.caption.text().is_empty());
+        self.pages.group.set_visible(tools == Tools::Document);
+        self.zoom.two_pages.set_visible(tools == Tools::Document);
+        self.picture_more.set_visible(tools == Tools::Picture);
+        self.wrap_group.set_visible(tools == Tools::Text);
+        self.settle_roving();
+    }
+
+    /// Settles the Tab stop once the buttons that show change.
+    fn settle_roving(&self) {
+        rove_to(&self.bar, None);
+    }
+
+    /// ← → Home and End move between the bar's buttons (§7).
+    fn connect_roving(&self) {
+        let keys = gtk::EventControllerKey::new();
+        let bar = self.bar.downgrade();
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            let held = gtk::gdk::ModifierType::ALT_MASK
+                | gtk::gdk::ModifierType::CONTROL_MASK
+                | gtk::gdk::ModifierType::SHIFT_MASK;
+            match bar.upgrade() {
+                Some(bar) if !modifiers.intersects(held) && rove_by_key(&bar, key) => {
+                    gtk::glib::Propagation::Stop
+                }
+                _ => gtk::glib::Propagation::Proceed,
+            }
+        });
+        self.bar.add_controller(keys);
     }
 
     /// The bar, to put under the preview.
@@ -388,28 +1129,49 @@ impl PreviewControls {
         });
     }
 
-    /// Shows the controls of `tools`; a recording's are those of `stream`.
+    /// Shows the controls of `tools`; a recording's drive `stream`.
     pub(super) fn show_tools(&self, tools: Tools, stream: Option<&gtk::MediaStream>) {
-        self.zoom.tools.set(tools);
+        let before = self.zoom.tools.replace(tools);
         self.bar
             .update_property(&[gtk::accessible::Property::Label(&toolbar_name(tools))]);
         if tools != Tools::Picture {
             self.zoom.natural_width.set(None);
         }
-        self.document.set_visible(tools == Tools::Document);
-        self.text.set_visible(tools == Tools::Text);
-        let stream = stream.filter(|_| tools == Tools::Media);
-        self.media.set_visible(stream.is_some());
-        self.media.set_media_stream(stream);
         if tools != Tools::Document {
-            self.page.set_text("");
+            self.set_page(None);
+        }
+        self.set_caption("");
+        self.media.show_stream(stream.filter(|_| tools.plays()));
+        if before.plays() == tools.plays() {
+            self.show_by_band();
+        } else {
+            self.lay_out();
         }
         self.zoom.refresh();
     }
 
-    /// Takes the width of the picture shown as its file has it, for 1:1.
-    pub(super) fn set_natural_width(&self, width: Option<i32>) {
-        self.zoom.natural_width.set(width.map(f64::from));
+    /// Which controls the bar shows.
+    pub(super) fn shown_tools(&self) -> Tools {
+        self.zoom.tools.get()
+    }
+
+    /// Says `text` at the bar's left: a picture's size, a text's lines.
+    pub(super) fn set_caption(&self, text: &str) {
+        if self.caption.text() != text {
+            self.caption.set_text(text);
+        }
+        self.show_by_band();
+    }
+
+    /// Takes the size of the picture shown as its file has it: its width
+    /// for 1:1, both for the caption "4032 × 3024".
+    pub(super) fn set_natural_size(&self, size: Option<(i32, i32)>) {
+        self.zoom
+            .natural_width
+            .set(size.map(|(width, _)| f64::from(width)));
+        if let Some((width, height)) = size {
+            self.set_caption(&format!("{width} × {height}"));
+        }
         self.zoom.refresh();
     }
 
@@ -419,14 +1181,116 @@ impl PreviewControls {
         self.zoom.refresh();
     }
 
-    /// Says "Page n of m", for a document's page `n` of `m` drawn.
-    pub(super) fn set_page(&self, page: Option<(usize, usize)>) {
-        let text = page.map_or_else(String::new, |(n, m)| {
-            ox_core::i18n::format_message("Page {n} of {m}", &[("n", &n.to_string()), ("m", &m.to_string())])
-        });
-        if self.page.text() != text {
-            self.page.set_text(&text);
+    /// Floats the bar over the preview (Fill window), or docks it.
+    pub(super) fn set_floating(&self, floating: bool) {
+        if self.floating.replace(floating) != floating {
+            super::widget_tree::toggle_class(&self.bar, "floating", floating);
+            self.lay_out();
         }
+    }
+
+    /// Drops the controls a bar `width` pixels wide has no room for.
+    pub(super) fn set_width(&self, width: i32) {
+        let band = Band::of_width(width);
+        if self.band.replace(band) != band {
+            self.show_by_band();
+        }
+    }
+
+    /// How wide the bar is, as its controls see it, for tests.
+    #[cfg(test)]
+    pub(super) fn band(&self) -> Band {
+        self.band.get()
+    }
+
+    /// Ctrl+0: Fit, as [`ZoomControls::fit_key`], or a video fitted.
+    /// Whether it was the bar's.
+    pub(super) fn fit_key(&self) -> bool {
+        if self.zoom.tools.get() == Tools::Video {
+            self.media.choose_actual_size(false);
+            return true;
+        }
+        self.zoom.fit_key()
+    }
+
+    /// Ctrl+1: actual size, of a picture, a text or a video. Whether it
+    /// was the bar's.
+    pub(super) fn actual_size_key(&self) -> bool {
+        if self.zoom.tools.get() == Tools::Video {
+            self.media.choose_actual_size(true);
+            return true;
+        }
+        self.zoom.actual_size()
+    }
+
+    /// Zooms as the level menu's `value` says.
+    pub(super) fn choose_level(&self, value: &str) {
+        self.zoom.choose(value);
+    }
+
+    /// The level menu's items now, for tests.
+    #[cfg(test)]
+    pub(super) fn level_menu(&self) -> Vec<(String, bool)> {
+        self.zoom
+            .menu()
+            .into_iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => Some((item.label.clone(), item.check == ItemCheck::Fixed(true))),
+                MenuEntry::Divider => None,
+            })
+            .collect()
+    }
+
+    /// Two pages on, and pages fitted to their height: kept across files.
+    pub(super) fn page_layout(&self) -> (bool, bool) {
+        (self.zoom.two_pages.is_active(), self.zoom.fit_page.get())
+    }
+
+    /// Calls `changed` with Two pages and Fit page whenever either changes.
+    pub(super) fn connect_page_layout(&self, changed: impl Fn(bool, bool) + 'static) {
+        self.zoom.layout_changed.replace(Some(Rc::new(changed)));
+    }
+
+    /// Calls `moved` when the pages' buttons or field move.
+    pub(super) fn connect_page_moved(&self, moved: impl Fn(PageMove) + 'static) {
+        self.page_moved.replace(Some(Rc::new(moved)));
+    }
+
+    /// Says page `n` of `m` in the pages' field, for a document's page `n`
+    /// of `m` in view.
+    pub(super) fn set_page(&self, page: Option<(usize, usize)>) {
+        if self.page.replace(page) == page {
+            return;
+        }
+        let Some((n, m)) = page else {
+            self.pages.entry.set_text("");
+            self.pages.count.set_text("");
+            return;
+        };
+        // Not while the user types a page.
+        let typing = self
+            .pages
+            .entry
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus.is_ancestor(&self.pages.entry));
+        if !typing {
+            self.pages.entry.set_text(&n.to_string());
+        }
+        self.pages
+            .count
+            .set_text(&format_message("of {m}", &[("m", &m.to_string())]));
+        let value = format_message("{n} of {m}", &[("n", &n.to_string()), ("m", &m.to_string())]);
+        self.pages
+            .entry
+            .update_property(&[gtk::accessible::Property::Description(&value)]);
+        show_page_buttons(
+            &self.pages.up,
+            &self.pages.down,
+            page,
+            self.zoom.two_pages.is_active(),
+        );
+        self.settle_roving();
     }
 
     /// The "Wrap lines" toggle.
@@ -434,25 +1298,69 @@ impl PreviewControls {
         &self.wrap
     }
 
+    /// The playing controls: Play, ±10 s, mute and the video's fit, which
+    /// the card's keys press too.
+    pub(super) fn play_or_pause(&self) {
+        self.media.play_or_pause();
+    }
+
+    /// M: mutes the recording, or lets it be heard again.
+    pub(super) fn toggle_mute(&self) {
+        self.media.toggle_mute();
+    }
+
+    /// Seeks the recording `by` microseconds.
+    pub(super) fn skip(&self, by: i64) {
+        self.media.skip(by);
+    }
+
+    /// Whether the video shows at its own size.
+    pub(super) fn shows_actual_size(&self) -> bool {
+        self.media.shows_actual_size()
+    }
+
+    /// Calls `chosen` when a video's 1:1 ⇄ Fit is chosen.
+    pub(super) fn connect_video_fit(&self, chosen: impl Fn(bool) + 'static) {
+        self.media.connect_video_fit(chosen);
+    }
+
+    /// Calls `copy` when a picture's "…" Copy picture is chosen.
+    pub(super) fn connect_copy_picture(&self, copy: impl Fn() + 'static) {
+        self.copy_picture.replace(Some(Rc::new(copy)));
+    }
+
     /// Says "n of m" between ‹ and ›, for item `n` of `m`, or hides them
     /// for `None` and for a single item, as there is nothing to go to;
     /// each is enabled only where there is an item to go to.
     pub(super) fn set_position(&self, place: Option<(usize, usize)>) {
         let shown = place.is_some_and(|(_, count)| count > 1);
-        self.previous.set_visible(shown);
-        self.next.set_visible(shown);
-        self.position.set_visible(shown);
+        self.items.set_visible(shown);
         if !shown {
             self.position.set_text("");
         }
         if let Some((n, m)) = place.filter(|_| shown) {
-            self.position.set_text(&ox_core::i18n::format_message(
+            self.position.set_text(&format_message(
                 "{n} of {m}",
                 &[("n", &n.to_string()), ("m", &m.to_string())],
             ));
             self.previous.set_sensitive(n > 1);
             self.next.set_sensitive(n < m);
         }
+        self.show_by_band();
+    }
+
+    /// Names the items before and after in ‹'s and ›'s tooltips:
+    /// "Previous: {name} (←)", or "Previous (←)" with none.
+    pub(super) fn set_neighbour_names(&self, previous: Option<&str>, next: Option<&str>) {
+        let tip = |name: Option<&str>, with: &str, without: &str| match name {
+            Some(name) => format_message(with, &[("name", name)]),
+            None => gettext(without),
+        };
+        set_tip(
+            &self.previous,
+            &tip(previous, "Previous: {name} (←)", "Previous (←)"),
+        );
+        set_tip(&self.next, &tip(next, "Next: {name} (→)", "Next (→)"));
     }
 
     /// Calls `step` with -1 for ‹ and 1 for ›.
@@ -463,30 +1371,81 @@ impl PreviewControls {
         self.next.connect_clicked(move |_| step(1));
     }
 
-    /// Which controls the bar shows, for tests.
-    #[cfg(test)]
-    pub(super) fn shown_tools(&self) -> Tools {
-        self.zoom.tools.get()
+    /// Puts the keyboard on `button`, one of the bar's, which becomes its
+    /// Tab stop. Whether it took it.
+    pub(super) fn focus_tool(&self, button: &gtk::Button) -> bool {
+        rove_to(&self.bar, Some(button));
+        button.grab_focus()
     }
 
-    /// The picture's zoom buttons, −, +, Fit and 1:1, while they show, and
-    /// its level, for tests.
+    /// ‹ and ›.
+    pub(super) fn step_buttons(&self) -> (gtk::Button, gtk::Button) {
+        (self.previous.clone(), self.next.clone())
+    }
+
+    /// Whether a popup of the bar is open: it never hides then.
+    pub(super) fn has_open_popup(&self) -> bool {
+        super::widget_tree::descendants::<gtk::MenuButton>(&self.bar)
+            .iter()
+            .any(gtk::MenuButton::is_active)
+    }
+
+    /// The bar's buttons that ← → Home and End go through, and the one of
+    /// them that is a Tab stop, for tests.
+    #[cfg(test)]
+    pub(super) fn tool_stops(&self) -> (Vec<gtk::Button>, Vec<gtk::Button>) {
+        let buttons = tool_buttons(&self.bar);
+        let stops = super::widget_tree::descendants::<gtk::Button>(&self.bar)
+            .into_iter()
+            .filter(|button| button.is_focusable() && button.ancestor(gtk::Popover::static_type()).is_none())
+            .collect();
+        (buttons, stops)
+    }
+
+    /// A picture's "…", while it shows, for tests.
+    #[cfg(test)]
+    pub(super) fn picture_more(&self) -> Option<gtk::MenuButton> {
+        self.picture_more
+            .is_visible()
+            .then(|| {
+                super::widget_tree::descendants::<gtk::MenuButton>(&self.picture_more)
+                    .into_iter()
+                    .next()
+            })
+            .flatten()
+    }
+
+    /// The picture's zoom buttons, −, +, and Fit ⇄ 1:1, while they show,
+    /// and its level's words, for tests.
     #[cfg(test)]
     pub(super) fn picture_zoom(&self) -> Option<(Vec<gtk::Button>, String)> {
-        let picture = &self.zoom.picture;
-        if !picture.is_visible() {
+        if !self.zoom.group.is_visible() || self.zoom.tools.get() != Tools::Picture {
             return None;
         }
-        let buttons = std::iter::successors(picture.first_child(), WidgetExt::next_sibling)
-            .filter_map(|child| child.downcast::<gtk::Button>().ok())
-            .collect();
-        Some((buttons, self.zoom.picture_level.text().to_string()))
+        Some((
+            vec![
+                self.zoom.zoom_out.clone(),
+                self.zoom.zoom_in.clone(),
+                self.zoom.fit.clone(),
+            ],
+            self.zoom
+                .level
+                .label()
+                .map(|label| label.to_string())
+                .unwrap_or_default(),
+        ))
+    }
+
+    /// The zoom's level button and Fit, for tests.
+    #[cfg(test)]
+    pub(super) fn level_and_fit(&self) -> (gtk::MenuButton, gtk::Button) {
+        (self.zoom.level.clone(), self.zoom.fit.clone())
     }
 
     /// Whether any zoom control shows, for tests.
     #[cfg(test)]
     pub(super) fn shows_zoom(&self) -> bool {
-        self.zoom.picture.is_visible() || self.zoom.text_size.is_visible() || self.zoom.fit_width.is_visible()
+        self.zoom.group.is_visible()
     }
 
     /// "n of m", for tests.
@@ -495,14 +1454,98 @@ impl PreviewControls {
         self.position.text().to_string()
     }
 
-    /// ‹ and ›.
-    pub(super) fn step_buttons(&self) -> (gtk::Button, gtk::Button) {
-        (self.previous.clone(), self.next.clone())
+    /// The pages' ˄, field and ˅, and Two pages, for tests.
+    #[cfg(test)]
+    pub(super) fn page_controls(&self) -> (gtk::Button, gtk::Entry, gtk::Button, gtk::ToggleButton) {
+        (
+            self.pages.up.clone(),
+            self.pages.entry.clone(),
+            self.pages.down.clone(),
+            self.zoom.two_pages.clone(),
+        )
     }
 
-    /// "Page n of m", for tests.
+    /// The page in view and how many, as the field says it, for tests.
     #[cfg(test)]
     pub(super) fn page_text(&self) -> String {
-        self.page.text().to_string()
+        let Some((n, _)) = self.page.get() else {
+            return String::new();
+        };
+        format!("{n} {}", self.pages.count.text())
+    }
+
+    /// The caption, while it shows, for tests.
+    #[cfg(test)]
+    pub(super) fn caption_text(&self) -> Option<String> {
+        self.caption.is_visible().then(|| self.caption.text().to_string())
+    }
+
+    /// The recording's controls: Play, back, forward, the position, the
+    /// time left, Volume, 1:1 ⇄ Fit and "…", for tests.
+    #[cfg(test)]
+    pub(super) fn media_controls(&self) -> MediaWidgets {
+        let media = &self.media;
+        MediaWidgets {
+            play: media.play.clone(),
+            back: media.back.clone(),
+            forward: media.forward.clone(),
+            position: media.position.clone(),
+            elapsed: media.elapsed.clone(),
+            remaining: media.remaining.clone(),
+            volume: media.volume.clone(),
+            volume_slider: media.volume_slider(),
+            video_fit: media.video_fit.clone(),
+            more: media.more.clone(),
+            two_rows: self.seek_row.is_visible(),
+            centred: media.transport.parent().as_ref() == Some(self.centre.upcast_ref()),
+            more_rows: media.more_rows(),
+        }
+    }
+}
+
+/// A recording's controls, for tests.
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) struct MediaWidgets {
+    pub(super) play: gtk::Button,
+    pub(super) back: gtk::Button,
+    pub(super) forward: gtk::Button,
+    pub(super) position: gtk::Scale,
+    pub(super) elapsed: gtk::Label,
+    pub(super) remaining: gtk::Button,
+    pub(super) volume: gtk::MenuButton,
+    pub(super) volume_slider: gtk::Scale,
+    pub(super) video_fit: gtk::Button,
+    pub(super) more: gtk::MenuButton,
+    /// The position is on a row of its own (Fill window).
+    pub(super) two_rows: bool,
+    /// "…"'s rows that show.
+    pub(super) more_rows: Vec<String>,
+    /// Play and ±10 s are in the middle (Fill window).
+    pub(super) centred: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bar drops controls as it narrows: ±10 s and the counter's words
+    /// below 720 px, the times below 480 (§3.2).
+    #[test]
+    fn the_bar_narrows_in_three_bands() {
+        assert_eq!(Band::of_width(1200), Band::Large);
+        assert_eq!(Band::of_width(720), Band::Large);
+        assert_eq!(Band::of_width(719), Band::Medium);
+        assert_eq!(Band::of_width(480), Band::Medium);
+        assert_eq!(Band::of_width(479), Band::Small);
+        assert_eq!(Band::of_width(296), Band::Small);
+    }
+
+    /// A tooltip's key in brackets is left out of the accessible name.
+    #[test]
+    fn a_name_leaves_out_the_key() {
+        assert_eq!(without_key("Play (K)"), "Play");
+        assert_eq!(without_key("Previous: a (1).jpg (←)"), "Previous: a (1).jpg");
+        assert_eq!(without_key("Volume"), "Volume");
     }
 }

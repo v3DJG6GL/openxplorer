@@ -25,6 +25,15 @@ fn column_titles(test: &TestWindow) -> Vec<gtk::Widget> {
 }
 
 /// The first row of the details view.
+/// The details pane's grid of rows; the full preview's pages are a
+/// grid too.
+fn details_grid(pane: &crate::window::details_pane::DetailsPane) -> gtk::Grid {
+    descendants::<gtk::Grid>(pane)
+        .into_iter()
+        .find(|grid| !grid.has_css_class("preview-pages"))
+        .expect("the details' grid")
+}
+
 fn first_row(test: &TestWindow) -> gtk::Widget {
     let details = test.window.folder_pane().details().column_view();
     let list = children(details)
@@ -307,7 +316,7 @@ fn the_details_pane_stacks_its_parts_as_windows_does() {
         .into_iter()
         .find(|button| button.action_name().as_deref() == Some("win.properties"))
         .expect("the Properties button");
-    let grid = descendants::<gtk::Grid>(pane).remove(0);
+    let grid = details_grid(pane);
     assert!(bounds(&test, &properties).y > bounds(&test, &grid).bottom());
 }
 
@@ -334,7 +343,7 @@ fn several_selected_items_are_pictured_stacked() {
         .into_iter()
         .find(|label| label.has_css_class("detail-section"))
         .expect("the Details heading");
-    let has_rows = descendants::<gtk::Grid>(pane).remove(0).first_child().is_some();
+    let has_rows = details_grid(pane).first_child().is_some();
     assert_eq!(heading.is_visible(), has_rows, "no heading over no rows");
     test.select_named("Notes 2.txt");
     wait_until("one picture again", || stack().is_none());
@@ -353,7 +362,7 @@ fn the_details_values_line_up() {
     test.select_named("Notes 2.txt");
     wait_for_frames(&test.window, 2);
     let pane = test.window.details_pane();
-    let grid = descendants::<gtk::Grid>(pane).remove(0);
+    let grid = details_grid(pane);
     let labels = descendants::<gtk::Label>(&grid);
     let (names, values): (Vec<_>, Vec<_>) =
         labels.iter().partition(|label| label.has_css_class("detail-key"));
@@ -402,7 +411,7 @@ fn large_text_widens_the_details_pane_and_keeps_names_and_values_whole() {
     test.select_named("Notes 2.txt");
     wait_for_frames(&test.window, 3);
     let large = pane.width_request();
-    let grid = descendants::<gtk::Grid>(pane).remove(0);
+    let grid = details_grid(pane);
     let labels = descendants::<gtk::Label>(&grid);
     let lines = |label: &gtk::Label| label.layout().line_count();
     let names: Vec<(String, i32)> = labels

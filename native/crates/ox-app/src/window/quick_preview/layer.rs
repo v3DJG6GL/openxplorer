@@ -9,11 +9,14 @@
 //!
 //! It comes in over 167 ms on Fluent's decelerate curve (the CSS) and goes
 //! in [`EXIT`], or at once with reduced motion: GTK's animations off, or
-//! GTK's own "reduced motion" where the GTK version has it.
+//! GTK's own "reduced motion" where the GTK version has it. Entering and
+//! leaving Fill window, the card glides between its two frames over
+//! [`MORPH`] ([`Glide`], #43), at once with reduced motion.
 //!
 //! While the card is shown, the content under the layer takes neither
 //! clicks nor keyboard focus.
 
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use gtk::glib;
@@ -28,6 +31,128 @@ pub(super) const MARGIN_Y: i32 = 24;
 
 /// How long the card takes to go: faster than it came (Fluent's M01).
 pub(super) const EXIT: Duration = Duration::from_millis(83);
+
+/// How long the card glides between its frames as it fills the window
+/// or leaves it (#43).
+const MORPH: Duration = Duration::from_millis(280);
+
+/// A rectangle being placed: x, y, width and height.
+pub(super) type Rect = (f64, f64, f64, f64);
+
+/// A widget's rectangle gliding to where it is placed next, on a
+/// decelerate curve, while its parent lays it out each frame: the card
+/// between its frames, and the floating controls as they grow, shrink and
+/// settle (#43).
+#[derive(Debug, Default)]
+pub(super) struct Glide {
+    from: Cell<Option<Rect>>,
+    to: Cell<Option<Rect>>,
+    drawn: Cell<Option<Rect>>,
+    /// When it set off, by the frame clock, in microseconds.
+    start: Cell<i64>,
+    /// Lays the parent out each frame while it moves.
+    tick: RefCell<Option<gtk::TickCallbackId>>,
+}
+
+impl Glide {
+    /// Where to put the widget now, laid out by `parent`, on its way to
+    /// `target` over `duration`; at once when `instant` or the first time.
+    pub(super) fn place(
+        &self,
+        parent: &impl IsA<gtk::Widget>,
+        target: Rect,
+        duration: Duration,
+        instant: bool,
+    ) -> Rect {
+        let parent = parent.as_ref();
+        let now = parent.frame_clock().map(|clock| clock.frame_time());
+        let (Some(now), Some(drawn), false) = (now, self.drawn.get(), instant) else {
+            self.stop();
+            self.to.set(Some(target));
+            self.drawn.set(Some(target));
+            return target;
+        };
+        if self.to.get() != Some(target) {
+            self.from.set(Some(drawn));
+            self.to.set(Some(target));
+            self.start.set(now);
+            if self.tick.borrow().is_none() {
+                let tick = parent.add_tick_callback(|parent, _| {
+                    parent.queue_allocate();
+                    glib::ControlFlow::Continue
+                });
+                self.tick.replace(Some(tick));
+            }
+        }
+        let Some(from) = self.from.get() else {
+            self.drawn.set(Some(target));
+            return target;
+        };
+        #[expect(clippy::cast_precision_loss, reason = "a fraction of a short time")]
+        let progress = ((now - self.start.get()) as f64 / duration.as_micros().max(1) as f64).clamp(0.0, 1.0);
+        if progress >= 1.0 {
+            self.stop();
+            self.drawn.set(Some(target));
+            return target;
+        }
+        // Fluent's decelerate curve, near enough.
+        let eased = 1.0 - (1.0 - progress).powi(3);
+        let between = |a: f64, b: f64| a + (b - a) * eased;
+        let rect = (
+            between(from.0, target.0),
+            between(from.1, target.1),
+            between(from.2, target.2),
+            between(from.3, target.3),
+        );
+        self.drawn.set(Some(rect));
+        rect
+    }
+
+    /// Whether it is still on its way.
+    pub(super) fn is_moving(&self) -> bool {
+        self.tick.borrow().is_some()
+    }
+
+    /// Stops where it is going: the next place is taken at once.
+    pub(super) fn stop(&self) {
+        self.from.set(None);
+        if let Some(tick) = self.tick.take() {
+            tick.remove();
+        }
+    }
+
+    /// Forgets where it was, as the widget goes.
+    pub(super) fn forget(&self) {
+        self.stop();
+        self.drawn.set(None);
+        self.to.set(None);
+    }
+}
+
+/// `rect` in whole pixels.
+pub(super) fn whole(rect: Rect) -> gtk::Allocation {
+    #[expect(clippy::cast_possible_truncation, reason = "a place on the screen")]
+    let round = |value: f64| value.round() as i32;
+    gtk::Allocation::new(
+        round(rect.0),
+        round(rect.1),
+        round(rect.2).max(1),
+        round(rect.3).max(1),
+    )
+}
+
+/// Told of the card's width and height and the layer's, as they change.
+#[derive(Default)]
+pub(super) struct CardSized(RefCell<Option<CardSizedHook>>);
+
+/// The function [`CardSized`] holds.
+type CardSizedHook = Box<dyn Fn(i32, i32, i32, i32)>;
+
+impl std::fmt::Debug for CardSized {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CardSized")
+    }
+}
 
 /// The card's size on a layer `width` × `height`: all of it but the
 /// margins, or all of it while it fills the window.
@@ -82,6 +207,13 @@ mod imp {
         pub(super) second_entrance: Cell<bool>,
         /// The wait for the exit to end before the layer hides.
         pub(super) leaving: RefCell<Option<glib::SourceId>>,
+        /// The card gliding between its frames (Fill window).
+        pub(super) glide: super::Glide,
+        /// The card glides now: it entered or left Fill window.
+        pub(super) morphing: Cell<bool>,
+        /// Told of the card's size and the layer's, and the sizes told last.
+        pub(super) card_sized: super::CardSized,
+        pub(super) sized: Cell<(i32, i32, i32, i32)>,
     }
 
     #[glib::object_subclass]
@@ -106,6 +238,7 @@ mod imp {
             if let Some(leaving) = self.leaving.take() {
                 leaving.remove();
             }
+            self.glide.forget();
             if let Some(card) = self.card.take() {
                 card.unparent();
             }
@@ -129,13 +262,25 @@ mod imp {
             let card_width = wanted_width.max(minimum_width.min(width));
             let minimum_height = card.measure(gtk::Orientation::Vertical, card_width).0;
             let card_height = wanted_height.max(minimum_height.min(height));
-            let area = gtk::Allocation::new(
-                (width - card_width) / 2,
-                (height - card_height) / 2,
-                card_width,
-                card_height,
+            let sized = (card_width, card_height, width, height);
+            if self.sized.replace(sized) != sized {
+                if let Some(card_sized) = self.card_sized.0.borrow().as_ref() {
+                    card_sized(card_width, card_height, width, height);
+                }
+            }
+            let target = (
+                f64::from((width - card_width) / 2),
+                f64::from((height - card_height) / 2),
+                f64::from(card_width),
+                f64::from(card_height),
             );
-            card.size_allocate(&area, -1);
+            let obj = self.obj();
+            let instant = !self.morphing.get();
+            let rect = self.glide.place(&*obj, target, super::MORPH, instant);
+            if !self.glide.is_moving() {
+                self.morphing.set(false);
+            }
+            card.size_allocate(&super::whole(rect), -1);
         }
     }
 }
@@ -162,7 +307,7 @@ impl QuickPreviewLayer {
     }
 
     /// The card.
-    pub(super) fn card(&self) -> Option<gtk::Widget> {
+    pub(in crate::window) fn card(&self) -> Option<gtk::Widget> {
         self.imp().card.borrow().clone()
     }
 
@@ -226,14 +371,31 @@ impl QuickPreviewLayer {
         self.imp().shown.get()
     }
 
+    /// Whether the card glides between its frames now, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn glides(&self) -> bool {
+        self.imp().morphing.get() || self.imp().glide.is_moving()
+    }
+
     /// Makes the card fill the window, edge to edge with square corners on
     /// a heavy smoke, or sit inside its margins again.
     pub(super) fn set_fills(&self, fills: bool) {
         if self.imp().fills.replace(fills) == fills {
             return;
         }
+        // The card glides between its frames, unless motion is reduced.
+        self.imp()
+            .morphing
+            .set(self.is_visible() && !reduces_motion(self));
         crate::window::widget_tree::toggle_class(self, "fills", fills);
         self.queue_allocate();
+    }
+
+    /// Calls `sized` with the card's width and height and the layer's
+    /// whenever they change: the controls drop what a narrow card has no
+    /// room for, and a short card's header its second line (#43).
+    pub(super) fn connect_card_sized(&self, sized: impl Fn(i32, i32, i32, i32) + 'static) {
+        self.imp().card_sized.0.replace(Some(Box::new(sized)));
     }
 
     /// Whether the card fills the window.

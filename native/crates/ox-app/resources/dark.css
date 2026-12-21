@@ -166,6 +166,9 @@
 @define-color ox_smoke alpha(black, .3);           /* C36 modal scrim */
 @define-color ox_smoke_preview alpha(black, .4);   /* the enlarged preview's smoke (#40) */
 @define-color ox_smoke_fill alpha(black, .88);     /* the same, filling the window */
+@define-color ox_canvas shade(@ox_flyout, .96);       /* Quick preview's picture canvas (#43) */
+@define-color ox_control_strong alpha(white, .545);    /* ControlStrongFillColorDefault: a seek bar's rest (#43) */
+@define-color ox_video_backdrop #000000;          /* behind a video in Quick preview, as players draw it (#43) */
 @define-color ox_dialog_stroke alpha(#757575, .4); /* C43 */
 @define-color ox_error #ff9b96;                    /* --error: dialog errors */
 @define-color ox_caution_bg #302a20;               /* C35 snapshot banner */

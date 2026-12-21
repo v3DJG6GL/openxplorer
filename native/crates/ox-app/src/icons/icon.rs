@@ -438,6 +438,30 @@ pub(crate) enum Icon {
     WindowNew,
     /// `wrench_20_regular`: Properties in the "…" menu, as Windows 11 draws it.
     Wrench,
+    /// `play_20_regular`: Quick preview's Play.
+    Play20,
+    /// `pause_20_regular`: Quick preview's Pause.
+    Pause20,
+    /// `skip_back_10_20_regular`: Quick preview's Back 10 seconds.
+    SkipBack10,
+    /// `skip_forward_10_20_regular`: Quick preview's Forward 10 seconds.
+    SkipForward10,
+    /// `speaker_2_20_regular`: Quick preview's Volume.
+    Speaker,
+    /// `speaker_mute_20_regular`: Quick preview's Volume while muted.
+    SpeakerMute,
+    /// `book_open_20_regular`: Quick preview's Two pages.
+    BookOpen,
+    /// `text_wrap_20_regular`: Quick preview's Wrap lines.
+    TextWrap,
+    /// `full_screen_maximize_20_regular`: Quick preview's Fill window.
+    FullScreenMaximize,
+    /// `full_screen_minimize_20_regular`: Quick preview's Exit fill window.
+    FullScreenMinimize,
+    /// `pin_12_regular`: the pin of a Fill window bar that may hide.
+    Pin12,
+    /// `pin_12_filled`: the pin of a Fill window bar kept shown.
+    Pin12Filled,
 }
 
 impl Icon {
@@ -536,6 +560,18 @@ impl Icon {
             Icon::MailColor20 => "ox-mail-20-color",
             Icon::MapNetworkDrive24 => "ox-map-network-drive-24-symbolic",
             Icon::Markdown => "ox-markdown-20-symbolic",
+            Icon::Play20 => "ox-play-20-symbolic",
+            Icon::Pause20 => "ox-pause-20-symbolic",
+            Icon::SkipBack10 => "ox-skip-back-10-20-symbolic",
+            Icon::SkipForward10 => "ox-skip-forward-10-20-symbolic",
+            Icon::Speaker => "ox-speaker-2-20-symbolic",
+            Icon::SpeakerMute => "ox-speaker-mute-20-symbolic",
+            Icon::BookOpen => "ox-book-open-20-symbolic",
+            Icon::TextWrap => "ox-text-wrap-20-symbolic",
+            Icon::FullScreenMaximize => "ox-full-screen-maximize-20-symbolic",
+            Icon::FullScreenMinimize => "ox-full-screen-minimize-20-symbolic",
+            Icon::Pin12 => "ox-pin-12-symbolic",
+            Icon::Pin12Filled => "ox-pin-12-filled-symbolic",
             Icon::Maximize => "ox-maximize-20-symbolic",
             Icon::ShowMoreOptions | Icon::ExpandUpRight => "ox-expand-up-right-20-symbolic",
             Icon::MoreHorizontal => "ox-more-horizontal-20-symbolic",
@@ -652,7 +688,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 156] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -797,6 +833,18 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::WindowMultiple,
     Icon::WindowNew,
     Icon::Wrench,
+    Icon::Play20,
+    Icon::Pause20,
+    Icon::SkipBack10,
+    Icon::SkipForward10,
+    Icon::Speaker,
+    Icon::SpeakerMute,
+    Icon::BookOpen,
+    Icon::TextWrap,
+    Icon::FullScreenMaximize,
+    Icon::FullScreenMinimize,
+    Icon::Pin12,
+    Icon::Pin12Filled,
 ];
 
 #[cfg(test)]

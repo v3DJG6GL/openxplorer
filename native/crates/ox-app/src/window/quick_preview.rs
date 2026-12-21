@@ -36,13 +36,20 @@
 //!   the arrows pan a picture zoomed past Fit instead.
 //! * Enter opens the item and closes it. F or F11 fills the window, I
 //!   shows the Details strip, K or the Play/Pause key plays and pauses, M
-//!   mutes and Shift+← and Shift+→ seek 5 seconds.
+//!   mutes, Shift+← and Shift+→ seek 5 seconds and J and L 10 (#43).
+//! * Ctrl+0 fits what shows: a picture (a small one enlarged to the room),
+//!   a video, or a document's pages, whose fit it turns between Fit width
+//!   and Fit page once fitted; Ctrl+1 shows a picture or a video at its
+//!   own size, a text at its own. Page Up and Page Down go a page, or two
+//!   side by side, through a document's pages. In the window Ctrl+1 is
+//!   the first tab, as Windows has it.
 //!
 //! The card ("Peek sheet"): a header with the item's icon, name and type,
 //! Open, Open with, Details, Fill window and Close; the body, with the
 //! Details strip at its right; a slot for a strip of the items before and
 //! after (#42); and the controls of the kind of file shown with ‹ "n of
-//! m" › ([`PreviewControls`]).
+//! m" › ([`PreviewControls`]). In Fill window the header and the controls
+//! float over the preview and fade when not wanted ([`fill`]).
 //!
 //! What it shows is [`kind::kind_of`]'s choice, made from the name and
 //! type alone, and nothing is read on the main thread. The Preview pane's
@@ -61,6 +68,7 @@
 
 mod archive;
 mod code;
+mod fill;
 mod font;
 mod kind;
 mod layer;
@@ -85,7 +93,7 @@ use crate::picture_guard::{self, Limits};
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
 use super::folder_pane::PanePage;
 use super::menu_popover::{MenuEntry, NamedKey};
-use super::preview_controls::{PreviewControls, Tools};
+use super::preview_controls::{clock_text, PageMove, PreviewControls, Tools};
 use super::preview_zoom::{self, Zoom, ZoomPaintable};
 use super::session::TabId;
 use super::window_action::WindowAction;
@@ -125,11 +133,14 @@ const MARGIN: i32 = 12;
 /// The header's and the controls' heights, as laid out, for the room a
 /// player is asked to fill before the card is laid out.
 const HEADER_HEIGHT: i32 = 64;
-const CONTROLS_HEIGHT: i32 = 52;
+const CONTROLS_HEIGHT: i32 = 49;
 
-/// How long the controls floating in Fill window wait at rest before they
-/// hide.
-const CONTROLS_IDLE: Duration = Duration::from_secs(3);
+/// A card shorter than this drops its header's second line (§4).
+const SHORT_CARD: i32 = 440;
+
+/// The floating controls' least and most width in Fill window (§3.1),
+/// which their controls are dropped for.
+const FLOATING_MOST: i32 = 720;
 
 /// The Details strip's width.
 const STRIP_WIDTH: i32 = 280;
@@ -175,11 +186,17 @@ pub(super) struct QuickPreview {
     art: ArtImage,
     title: gtk::Label,
     subtitle: gtk::Label,
+    /// "n of m" beside the name, in Fill window.
+    place_label: gtk::Label,
     open: gtk::Button,
     open_with: gtk::MenuButton,
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
+    /// The header, which floats over the preview in Fill window.
+    header: gtk::Box,
+    /// The body and the Details strip.
+    middle: gtk::Box,
     body: gtk::Stack,
     pane: DetailsPane,
     room: gtk::Box,
@@ -196,8 +213,8 @@ pub(super) struct QuickPreview {
     /// Fill window.
     stage: gtk::Overlay,
     controls: PreviewControls,
-    /// The pointer is over the controls: they never hide then.
-    controls_hovered: Rc<std::cell::Cell<bool>>,
+    /// Fill window's floating bars and their pins.
+    chrome: fill::Chrome,
     state: RefCell<State>,
     current_changed: RefCell<Vec<CurrentChanged>>,
 }
@@ -228,6 +245,8 @@ struct State {
     kind: Option<Kind>,
     /// What the room shows.
     shows: Option<Shows>,
+    /// The pane shows a plain text, whose caption counts its lines.
+    plain_text: bool,
     /// The type and size, which a read adds to.
     subtitle: String,
     /// Counts the items shown, so a read for an earlier one is dropped.
@@ -262,8 +281,6 @@ struct State {
     /// What opened it, which has the keyboard again once it closes,
     /// unless the user stepped to another item.
     invoker: Option<glib::WeakRef<gtk::Widget>>,
-    /// The wait before the controls floating in Fill window hide.
-    idle_timer: Option<glib::SourceId>,
     /// The user stepped to another item since it opened.
     stepped: bool,
     /// Whether text and code wrap their lines, once the user chose.
@@ -396,6 +413,7 @@ struct Header {
     art: ArtImage,
     title: gtk::Label,
     subtitle: gtk::Label,
+    place: gtk::Label,
     open: gtk::Button,
     open_with: gtk::MenuButton,
     details: gtk::ToggleButton,
@@ -427,7 +445,17 @@ impl Header {
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["quick-preview-subtitle"])
             .build();
-        words.append(&title);
+        let place = gtk::Label::builder()
+            .visible(false)
+            .css_classes(["quick-preview-place"])
+            .build();
+        let line = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .build();
+        line.append(&title);
+        line.append(&place);
+        words.append(&line);
         words.append(&subtitle);
         let open = gtk::Button::builder()
             .label(gettext("Open"))
@@ -452,7 +480,7 @@ impl Header {
         );
         let fill = header_button(
             gtk::ToggleButton::new(),
-            Icon::Maximize,
+            Icon::FullScreenMaximize,
             &gettext("Fill window"),
             &gettext("Fill window (F)"),
         );
@@ -476,6 +504,7 @@ impl Header {
             art,
             title,
             subtitle,
+            place,
             open,
             open_with,
             details,
@@ -509,24 +538,6 @@ fn details_strip() -> (gtk::Revealer, DetailsPane) {
     (strip, strip_pane)
 }
 
-/// Whether the pointer is over `widget`, kept up to date.
-fn hover_flag(widget: &impl IsA<gtk::Widget>) -> Rc<std::cell::Cell<bool>> {
-    let hovered = Rc::<std::cell::Cell<bool>>::default();
-    let hover = gtk::EventControllerMotion::new();
-    hover.connect_enter(glib::clone!(
-        #[strong]
-        hovered,
-        move |_, _, _| hovered.set(true)
-    ));
-    hover.connect_leave(glib::clone!(
-        #[strong]
-        hovered,
-        move |_| hovered.set(false)
-    ));
-    widget.add_controller(hover);
-    hovered
-}
-
 impl QuickPreview {
     /// The card and its layer over `overlay`'s content.
     fn new(overlay: &gtk::Overlay) -> Self {
@@ -541,6 +552,7 @@ impl QuickPreview {
             art,
             title,
             subtitle,
+            place: place_label,
             open,
             open_with,
             details,
@@ -593,6 +605,8 @@ impl QuickPreview {
         let (strip, strip_pane) = details_strip();
         middle.append(&strip);
         let stage = gtk::Overlay::builder().child(&middle).vexpand(true).build();
+        // What floats over the preview in Fill window clips to the card.
+        stage.set_overflow(gtk::Overflow::Hidden);
         card.append(&stage);
 
         let neighbours = gtk::Box::builder()
@@ -606,18 +620,20 @@ impl QuickPreview {
         controls.follow_zoom(&zoom);
         controls.follow_zoom(pane.zoom());
         card.append(controls.widget());
-        let controls_hovered = hover_flag(controls.widget());
         let layer = QuickPreviewLayer::install_over(overlay, &card);
         Self {
             layer,
             art,
             title,
             subtitle,
+            place_label,
             open,
             open_with,
             details,
             fill,
             close,
+            header,
+            middle,
             body,
             pane,
             room,
@@ -626,8 +642,8 @@ impl QuickPreview {
             strip_pane,
             neighbours,
             stage,
-            controls_hovered,
             controls,
+            chrome: fill::Chrome::new(),
             state: RefCell::default(),
             current_changed: RefCell::default(),
         }
@@ -643,6 +659,11 @@ impl QuickPreview {
         self.room.append(widget);
         self.body.set_visible_child_name(ROOM);
         self.state.borrow_mut().shows = Some(shows);
+        // A picture sits on a viewer's canvas (§8).
+        if let Some(room) = self.room.parent() {
+            super::widget_tree::toggle_class(&room, "quick-preview-canvas", shows == Shows::Picture);
+        }
+        self.keep_room_under_bars();
     }
 
     /// Shows `art` large in the room, with `message` under it, if any.
@@ -771,6 +792,12 @@ impl QuickPreview {
         let Some(player) = self.state.borrow().player.clone() else {
             return;
         };
+        // At its own size (1:1), its frames as large as they come.
+        if self.controls.shows_actual_size() {
+            let most = crate::media_player::MAX_FRAME_SIDE;
+            player.scale_to(most, most);
+            return;
+        }
         let (width, height) = self.planned_room_size();
         let pixels = |side: i32| u32::try_from((side * scale).max(1)).unwrap_or(1);
         player.scale_to(pixels(width), pixels(height));
@@ -811,14 +838,20 @@ impl BrowserWindow {
             move |_, key, _, modifiers| window.quick_preview_key(key, modifiers)
         ));
         preview.layer.add_controller(keys);
-        // Moving the pointer brings the controls back too.
+        // In Fill window the pointer in a bar's band shows it (`fill.rs`).
         let motion = gtk::EventControllerMotion::new();
         motion.connect_motion(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, _, _| window.wake_quick_controls()
+            move |_, x, y| window.quick_pointer_moved(x, y)
+        ));
+        motion.connect_leave(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.quick_pointer_left()
         ));
         preview.layer.add_controller(motion);
+        self.connect_quick_chrome(preview);
         self.connect_quick_smoke(preview);
         preview.close.connect_clicked(glib::clone!(
             #[weak(rename_to = window)]
@@ -858,11 +891,37 @@ impl BrowserWindow {
                 window.wrap_quick_preview_lines();
             }
         ));
+        preview.pane.connect_text_shown(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |text| window.show_quick_text_caption(text)
+        ));
         // "Page n of m" follows the pages as they scroll and are drawn.
         preview.pane.connect_document_scrolled(glib::clone!(
             #[weak(rename_to = window)]
             self,
             move || window.show_quick_page()
+        ));
+        preview.controls.connect_page_moved(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |moved| window.move_quick_page(moved)
+        ));
+        let pane = preview.pane.downgrade();
+        preview.controls.connect_page_layout(move |two_pages, fit_page| {
+            if let Some(pane) = pane.upgrade() {
+                pane.set_page_layout(two_pages, fit_page);
+            }
+        });
+        preview.controls.connect_video_fit(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |actual| window.show_quick_video_at(actual)
+        ));
+        preview.controls.connect_copy_picture(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || window.copy_quick_picture()
         ));
         self.connect_quick_open_with(preview);
         let window = self.downgrade();
@@ -871,6 +930,143 @@ impl BrowserWindow {
                 window.sharpen_quick_picture(level);
             }
         });
+    }
+
+    /// Connects Fill window's bars: their places, pins and keyboard, and
+    /// the bands the card's size sets.
+    fn connect_quick_chrome(&self, preview: &QuickPreview) {
+        preview.stage.connect_get_child_position(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            None,
+            move |stage, child| window.place_quick_chrome(stage, child)
+        ));
+        for pin in [&preview.chrome.controls_pin, &preview.chrome.title_pin] {
+            pin.connect_toggled(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| {
+                    window.keep_room_under_quick_bars();
+                    window.refresh_quick_chrome();
+                }
+            ));
+        }
+        // The keyboard leaving a bar lets it fade as the pointer does.
+        for bar in [
+            preview.controls.widget().upcast_ref::<gtk::Widget>(),
+            preview.header.upcast_ref(),
+        ] {
+            let focus = gtk::EventControllerFocus::new();
+            focus.connect_enter(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| window.refresh_quick_chrome()
+            ));
+            focus.connect_leave(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| window.refresh_quick_chrome()
+            ));
+            bar.add_controller(focus);
+        }
+        let window = self.downgrade();
+        preview
+            .layer
+            .connect_card_sized(move |card_width, card_height, layer_width, _| {
+                if let Some(window) = window.upgrade() {
+                    window.follow_quick_card_size(card_width, card_height, layer_width);
+                }
+            });
+    }
+
+    /// Drops the controls a narrow bar has no room for, and a short
+    /// card's header line (§4): the bar is the card's width, or floating
+    /// in Fill window as wide as the window allows, at most 720 px.
+    fn follow_quick_card_size(&self, card_width: i32, card_height: i32, layer_width: i32) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let width = if preview.layer.fills() {
+            (layer_width - 24).min(FLOATING_MOST)
+        } else {
+            card_width
+        };
+        preview.controls.set_width(width);
+        if let Some(card) = preview.layer.card() {
+            super::widget_tree::toggle_class(&card, "short", card_height < SHORT_CARD);
+        }
+        self.show_quick_header_lines();
+    }
+
+    /// The header's second line, the type and size, shows unless the card
+    /// is short or fills the window, whose title bar has "n of m" instead.
+    pub(super) fn show_quick_header_lines(&self) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let short = preview
+            .layer
+            .card()
+            .is_some_and(|card| card.has_css_class("short"));
+        let fills = preview.layer.fills();
+        preview.subtitle.set_visible(!short && !fills);
+        preview.art.set_visible(!fills);
+    }
+
+    /// Moves through a document's pages as the bar's buttons or field
+    /// say.
+    fn move_quick_page(&self, moved: PageMove) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let Some((page, count)) = preview.pane.document_page() else {
+            return;
+        };
+        let index = match moved {
+            PageMove::To(index) => index,
+            PageMove::By(by) => (page - 1).saturating_add_signed(isize::try_from(by).unwrap_or_default()),
+        };
+        // Two side by side start at an odd page: 1-2, 3-4.
+        let (two_pages, _) = preview.controls.page_layout();
+        let index = index.min(count.saturating_sub(1));
+        let index = if two_pages { index - index % 2 } else { index };
+        preview.pane.show_document_page(index);
+        self.show_quick_page();
+    }
+
+    /// Page Up and Page Down over a document's pages: a page back or on,
+    /// or two side by side. Whether it shows pages.
+    fn step_quick_pages(&self, back: bool) -> bool {
+        let Some(preview) = self.quick_preview() else {
+            return false;
+        };
+        if preview.controls.shown_tools() != Tools::Document || preview.pane.document_page().is_none() {
+            return false;
+        }
+        let step = if preview.controls.page_layout().0 { 2 } else { 1 };
+        self.move_quick_page(PageMove::By(if back { -step } else { step }));
+        true
+    }
+
+    /// Shows the video at its own size (`actual`, 1:1) or fitted to the
+    /// room, centred either way.
+    fn show_quick_video_at(&self, actual: bool) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let picture = super::widget_tree::descendants::<gtk::Picture>(&preview.room)
+            .into_iter()
+            .find(|picture| picture.has_css_class("quick-preview-video"));
+        if let Some(picture) = picture {
+            picture.set_can_shrink(!actual);
+            picture.set_content_fit(if actual {
+                gtk::ContentFit::Fill
+            } else {
+                gtk::ContentFit::Contain
+            });
+        }
+        preview.fit_player(self.scale_factor().max(1));
     }
 
     /// Has a click on the smoke close the card.
@@ -1035,27 +1231,7 @@ impl BrowserWindow {
     /// Open with lists them ([`crate::integration::menu_applications`]),
     /// then "Choose another app". Each closes the card first.
     fn connect_quick_open_with(&self, preview: &QuickPreview) {
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .activate_on_single_click(true)
-            .accessible_role(gtk::AccessibleRole::Menu)
-            .build();
-        // A divider is the header of the row after it, as in the app's
-        // menus, so the keyboard never lands on it.
-        list.set_header_func(|row, _| {
-            let divider = row
-                .has_css_class(AFTER_DIVIDER)
-                .then(|| gtk::Separator::new(gtk::Orientation::Horizontal));
-            row.set_header(divider.as_ref());
-        });
-        let popover = gtk::Popover::builder()
-            .has_arrow(false)
-            .position(gtk::PositionType::Bottom)
-            .child(&list)
-            .build();
-        for class in super::preview_controls::SMALL_MENU_CLASSES {
-            popover.add_css_class(class);
-        }
+        let (list, popover) = super::preview_controls::small_menu();
         preview.open_with.set_popover(Some(&popover));
         // The applications of the item shown, by row; `None` is "Choose
         // another app".
@@ -1105,16 +1281,34 @@ impl BrowserWindow {
     /// keys). No other key reaches the items behind it, which a dialog in
     /// front shields too ([`Self::dialog_in_front`]).
     fn quick_preview_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> glib::Propagation {
-        // Any key brings the controls back, and does its own job too.
-        self.wake_quick_controls();
+        let handled = self.handle_quick_preview_key(key, modifiers);
+        // A key that moved the keyboard into a floating bar shows it.
+        let window = self.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(window) = window.upgrade() {
+                window.refresh_quick_chrome();
+            }
+        });
+        handled
+    }
+
+    /// [`Self::quick_preview_key`]'s job.
+    fn handle_quick_preview_key(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> glib::Propagation {
         let held =
             gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK;
         if matches!(key, gdk::Key::Tab | gdk::Key::ISO_Left_Tab | gdk::Key::KP_Tab) {
             return glib::Propagation::Proceed;
         }
-        // Ctrl+plus, Ctrl+minus and Ctrl+0 zoom what it shows (VIEW-078).
+        // Ctrl+plus, Ctrl+minus and Ctrl+0 zoom what it shows (VIEW-078);
+        // Ctrl+0 fits as the bar's Fit does (#43).
         if let Some(step) = preview_zoom::key_step(key, modifiers) {
-            self.zoom_quick_preview_key(step);
+            let fitted = step == preview_zoom::KeyStep::Reset
+                && self
+                    .quick_preview()
+                    .is_some_and(|preview| preview.controls.fit_key());
+            if !fitted {
+                self.zoom_quick_preview_key(step);
+            }
             return glib::Propagation::Stop;
         }
         let only =
@@ -1123,6 +1317,13 @@ impl BrowserWindow {
         let right = matches!(key, gdk::Key::Right | gdk::Key::KP_Right);
         if only(gdk::ModifierType::CONTROL_MASK) && matches!(key.to_lower(), gdk::Key::w) {
             self.close_quick_preview();
+            return glib::Propagation::Stop;
+        }
+        // Ctrl+1: actual size, in Quick preview only (#43).
+        if only(gdk::ModifierType::CONTROL_MASK) && matches!(key, gdk::Key::_1 | gdk::Key::KP_1) {
+            if let Some(preview) = self.quick_preview() {
+                preview.controls.actual_size_key();
+            }
             return glib::Propagation::Stop;
         }
         // Alt+← and Alt+→ always step, also from text, a slider or the
@@ -1173,9 +1374,7 @@ impl BrowserWindow {
             | gdk::Key::KP_Page_Up
             | gdk::Key::KP_Page_Down
             | gdk::Key::KP_Home
-            | gdk::Key::KP_End => {
-                self.scroll_quick_preview(key);
-            }
+            | gdk::Key::KP_End => self.page_or_scroll_quick_preview(key),
             gdk::Key::F11 => self.toggle_quick_fill(),
             gdk::Key::AudioPlay | gdk::Key::AudioPause => self.play_or_pause_quick_preview(),
             _ => match key.to_lower() {
@@ -1187,10 +1386,35 @@ impl BrowserWindow {
                 }
                 gdk::Key::k => self.play_or_pause_quick_preview(),
                 gdk::Key::m => self.mute_quick_preview(),
+                gdk::Key::j => self.seek_quick_preview(-super::preview_controls::SKIP_BY),
+                gdk::Key::l => self.seek_quick_preview(super::preview_controls::SKIP_BY),
                 _ => {}
             },
         }
         glib::Propagation::Stop
+    }
+
+    /// Page Up and Page Down go through a document's pages (#43); else
+    /// they, Home and End scroll.
+    fn page_or_scroll_quick_preview(&self, key: gdk::Key) {
+        let pages = matches!(
+            key,
+            gdk::Key::Page_Up | gdk::Key::Page_Down | gdk::Key::KP_Page_Up | gdk::Key::KP_Page_Down
+        );
+        if !(pages && self.step_quick_pages(matches!(key, gdk::Key::Page_Up | gdk::Key::KP_Page_Up))) {
+            self.scroll_quick_preview(key);
+        }
+    }
+
+    /// Copies the picture shown, as decoded, to the clipboard (the
+    /// picture's "…", Copy picture).
+    fn copy_quick_picture(&self) {
+        if let Some(texture) = self
+            .quick_preview()
+            .and_then(|preview| preview.zoom.shown_texture())
+        {
+            self.clipboard().set_texture(&texture);
+        }
     }
 
     /// Space inside the card: closes it, or with Settings' "Space in the
@@ -1208,44 +1432,27 @@ impl BrowserWindow {
         }
     }
 
-    /// The recording shown, while its player plays it.
-    fn quick_preview_player(&self) -> Option<crate::media_player::PlayerStream> {
-        self.quick_preview()?
-            .state
-            .borrow()
-            .player
-            .clone()
-            .filter(|player| player.error().is_none())
-    }
-
-    /// Plays the recording shown, or pauses it (K, the Play/Pause key).
+    /// Plays the recording shown, or pauses it (K, the Play/Pause key), as
+    /// the bar's Play does.
     fn play_or_pause_quick_preview(&self) {
-        if let Some(player) = self.quick_preview_player() {
-            player.set_playing(!player.is_playing());
+        if let Some(preview) = self.quick_preview() {
+            preview.controls.play_or_pause();
         }
     }
 
     /// Mutes the recording shown, or lets it be heard again (M).
     fn mute_quick_preview(&self) {
-        if let Some(player) = self.quick_preview_player() {
-            player.set_muted(!player.is_muted());
+        if let Some(preview) = self.quick_preview() {
+            preview.controls.toggle_mute();
         }
     }
 
-    /// Seeks the recording shown `by` microseconds (Shift+← and Shift+→).
+    /// Seeks the recording shown `by` microseconds (Shift+← and Shift+→,
+    /// J and L), as the bar's ±10 s do.
     fn seek_quick_preview(&self, by: i64) {
-        let Some(player) = self
-            .quick_preview_player()
-            .filter(gtk::prelude::MediaStreamExt::is_seekable)
-        else {
-            return;
-        };
-        let end = player.duration();
-        let mut to = (player.timestamp() + by).max(0);
-        if end > 0 {
-            to = to.min(end);
+        if let Some(preview) = self.quick_preview() {
+            preview.controls.skip(by);
         }
-        player.seek(to);
     }
 
     /// F and F11: fills the window with the card, or not.
@@ -1253,104 +1460,6 @@ impl BrowserWindow {
         if let Some(preview) = self.quick_preview() {
             preview.fill.set_active(!preview.fill.is_active());
         }
-    }
-
-    /// Makes the card fill the window, edge to edge on a heavy smoke, or
-    /// sit inside its margins again; a recording's frames follow its size.
-    fn fill_with_quick_preview(&self, fills: bool) {
-        let Some(preview) = self.quick_preview() else {
-            return;
-        };
-        preview.layer.set_fills(fills);
-        // The controls float over the preview while it fills the window,
-        // and sit under it again after.
-        let bar = preview.controls.widget();
-        let floats = bar.parent().as_ref() == Some(preview.stage.upcast_ref());
-        if fills && !floats {
-            if let Some(card) = preview.layer.card().and_downcast::<gtk::Box>() {
-                card.remove(bar);
-            }
-            bar.set_valign(gtk::Align::End);
-            bar.add_css_class("floating");
-            preview.stage.add_overlay(bar);
-        } else if !fills && floats {
-            preview.stage.remove_overlay(bar);
-            bar.set_valign(gtk::Align::Fill);
-            bar.remove_css_class("floating");
-            if let Some(card) = preview.layer.card().and_downcast::<gtk::Box>() {
-                card.insert_child_after(bar, Some(&preview.neighbours));
-            }
-        }
-        preview.fit_player(self.scale_factor().max(1));
-        self.wake_quick_controls();
-    }
-
-    /// Shows the controls again after any key, pointer motion or change,
-    /// and, while they float in Fill window over a playing video or a
-    /// picture, hides them again after [`CONTROLS_IDLE`] at rest.
-    fn wake_quick_controls(&self) {
-        let Some(preview) = self.quick_preview() else {
-            return;
-        };
-        preview.controls.widget().remove_css_class("idle");
-        if let Some(timer) = preview.state.borrow_mut().idle_timer.take() {
-            timer.remove();
-        }
-        if !self.quick_controls_may_hide() {
-            return;
-        }
-        let window = self.downgrade();
-        let timer = glib::timeout_add_local_once(CONTROLS_IDLE, move || {
-            let Some(window) = window.upgrade() else {
-                return;
-            };
-            if let Some(preview) = window.quick_preview() {
-                preview.state.borrow_mut().idle_timer = None;
-            }
-            window.rest_quick_controls();
-        });
-        preview.state.borrow_mut().idle_timer = Some(timer);
-    }
-
-    /// Hides the controls floating in Fill window, if they may hide now.
-    fn rest_quick_controls(&self) {
-        if self.quick_controls_may_hide() {
-            if let Some(preview) = self.quick_preview() {
-                preview.controls.widget().add_css_class("idle");
-            }
-        }
-    }
-
-    /// Whether the controls may hide: only floating in Fill window, over a
-    /// picture or a video that plays, and never while they have the
-    /// keyboard, the pointer or an open popover.
-    fn quick_controls_may_hide(&self) -> bool {
-        let Some(preview) = self.quick_preview().filter(|preview| preview.layer.is_shown()) else {
-            return false;
-        };
-        let bar = preview.controls.widget();
-        if !preview.layer.fills() || preview.controls_hovered.get() {
-            return false;
-        }
-        let shown = {
-            let state = preview.state.borrow();
-            match state.shows {
-                Some(Shows::Picture) => true,
-                Some(Shows::Player) => {
-                    state.kind == Some(Kind::Video)
-                        && state
-                            .player
-                            .as_ref()
-                            .is_some_and(|player| player.is_playing() && player.error().is_none())
-                }
-                _ => false,
-            }
-        };
-        let focused = GtkWindowExt::focus(self).is_some_and(|focus| focus.is_ancestor(bar));
-        let popover = super::widget_tree::descendants::<gtk::Popover>(bar)
-            .iter()
-            .any(WidgetExt::is_visible);
-        shown && !focused && !popover
     }
 
     /// Shows the Details strip with the item's rows, or hides it.
@@ -1422,6 +1531,11 @@ impl BrowserWindow {
         if popup.is_some_and(|popup| popup.is_visible()) {
             return true;
         }
+        // The page field takes what is typed in it, and its arrows; Esc
+        // still closes the card.
+        if is_a(gtk::Text::static_type()) {
+            return key != gdk::Key::Escape;
+        }
         let activates = matches!(
             key,
             gdk::Key::Return
@@ -1452,7 +1566,23 @@ impl BrowserWindow {
         let button = is_a(gtk::Button::static_type())
             || is_a(gtk::ScaleButton::static_type())
             || is_a(gtk::MenuButton::static_type());
-        (button && activates) || (is_a(gtk::Range::static_type()) && moves)
+        // The bar is one toolbar: ← → Home and End go between its buttons
+        // rather than to another file (§7).
+        let roves = matches!(
+            key,
+            gdk::Key::Left
+                | gdk::Key::Right
+                | gdk::Key::Home
+                | gdk::Key::End
+                | gdk::Key::KP_Left
+                | gdk::Key::KP_Right
+                | gdk::Key::KP_Home
+                | gdk::Key::KP_End
+        );
+        let in_bar = self
+            .quick_preview()
+            .is_some_and(|preview| focus.is_ancestor(preview.controls.widget()));
+        (button && (activates || (roves && in_bar))) || (is_a(gtk::Range::static_type()) && moves)
     }
 
     /// The list position of the item the quick preview shows: where it was
@@ -1587,16 +1717,21 @@ impl BrowserWindow {
     /// Adds Quick preview, which shows the one selected item: in the
     /// folder's list, or the Recent or Favorites row selected on Home.
     pub(super) fn install_quick_preview_action(&self) {
-        self.add_action_entries([super::actions::plain_action(
-            WindowAction::QuickPreview,
-            |window| {
+        self.add_action_entries([
+            super::actions::plain_action(WindowAction::QuickPreview, |window| {
                 if let Some(position) = window.quick_preview_target() {
                     window.open_quick_preview(position);
                 } else if let Some(uri) = window.quick_preview_home_file() {
                     window.quick_preview_file_at(&uri);
                 }
-            },
-        )]);
+            }),
+            // The controls' level menu (#43).
+            super::actions::text_action(WindowAction::QuickPreviewLevel, |window, value| {
+                if let Some(preview) = window.quick_preview() {
+                    preview.controls.choose_level(value);
+                }
+            }),
+        ]);
     }
 
     /// Shows the file at `uri`, a file of Home's Recent or Favorites, in
@@ -1849,10 +1984,9 @@ impl BrowserWindow {
         };
         preview.zoom.clear_target();
         preview.zoom.set_subject(None);
-        if let Some(timer) = preview.state.borrow_mut().idle_timer.take() {
-            timer.remove();
-        }
-        preview.controls.widget().remove_css_class("idle");
+        preview.chrome.stop_waiting();
+        preview.layer.set_cursor(None);
+        self.refresh_quick_chrome();
         while let Some(child) = preview.room.first_child() {
             preview.room.remove(&child);
         }
@@ -1953,6 +2087,27 @@ impl BrowserWindow {
         preview
             .controls
             .set_position(place.map(|(index, count)| (index + 1, count)));
+        // ‹ and › name the items they go to.
+        let name_at = |index: Option<usize>| {
+            index
+                .and_then(|index| self.quick_preview_item_at(index))
+                .map(|(_, item)| item.entry().name.clone())
+        };
+        let (previous, next) = place.map_or((None, None), |(index, count)| {
+            (
+                name_at(index.checked_sub(1)),
+                name_at(Some(index + 1).filter(|next| *next < count)),
+            )
+        });
+        preview
+            .controls
+            .set_neighbour_names(previous.as_deref(), next.as_deref());
+        preview.place_label.set_text(
+            &place
+                .filter(|(_, count)| *count > 1)
+                .map(|(index, count)| place_words(index, count))
+                .unwrap_or_default(),
+        );
         let mut description = preview.state.borrow().subtitle.clone();
         if let Some((index, count)) = place {
             description = format!("{description}, {}", place_words(index, count));
@@ -2050,6 +2205,7 @@ impl BrowserWindow {
         let Some((position, item)) = self.quick_preview_item_at(index) else {
             return;
         };
+        self.note_quick_step();
         let in_selection = {
             let mut state = preview.state.borrow_mut();
             state.stepped = true;
@@ -2107,7 +2263,7 @@ impl BrowserWindow {
         let target = [next, previous]
             .into_iter()
             .find(|button| button.is_sensitive() && button.is_visible());
-        let took = target.is_some_and(|button| button.grab_focus());
+        let took = target.is_some_and(|button| preview.controls.focus_tool(&button));
         if !took && !preview.body.grab_focus() {
             if let Some(card) = preview.layer.card() {
                 card.grab_focus();
@@ -2236,7 +2392,6 @@ impl BrowserWindow {
         for changed in &listeners {
             changed(self);
         }
-        self.wake_quick_controls();
         if let Some(inside) = member_to_copy(entry) {
             preview.pane.set_visible(false);
             // A ZIP on a share is not read with network previews off, as
@@ -2480,13 +2635,36 @@ impl BrowserWindow {
             _ => Tools::None,
         };
         preview.pane.set_visible(true);
+        // Two pages and Fit page hold for every document until changed.
+        let (two_pages, fit_page) = preview.controls.page_layout();
+        preview.pane.set_page_layout(two_pages, fit_page);
         preview.body.set_visible_child_name(PANE);
         preview.pane.set_content(&content);
-        preview.state.borrow_mut().shows = Some(Shows::Pane);
+        {
+            let mut state = preview.state.borrow_mut();
+            state.shows = Some(Shows::Pane);
+            state.plain_text = matches!(content.page, details_pane::PreviewPage::Text(_));
+        }
+        preview.keep_room_under_bars();
         preview.controls.show_tools(tools, None);
         drop(locations);
         self.wrap_quick_preview_lines();
         self.show_quick_page();
+    }
+
+    /// Counts a plain text's lines in the caption once the pane has read
+    /// it, as code's are (V1's Text board).
+    fn show_quick_text_caption(&self, text: &str) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let plain = {
+            let state = preview.state.borrow();
+            state.shows == Some(Shows::Pane) && state.plain_text
+        };
+        if plain {
+            preview.controls.set_caption(&code::caption(text));
+        }
     }
 
     /// Says which of a document's pages is in view: "Page n of m".
@@ -2663,7 +2841,7 @@ impl BrowserWindow {
             .zoom
             .show(preview_zoom::Target::picture(&picture), preview_zoom::PICTURES);
         preview.controls.show_tools(Tools::Picture, None);
-        preview.controls.set_natural_width(size.map(|(width, _)| width));
+        preview.controls.set_natural_size(size);
         // Its level of its own size is known once it is laid out.
         let window = self.downgrade();
         glib::timeout_add_local_once(Duration::from_millis(100), move || {
@@ -2713,14 +2891,11 @@ impl BrowserWindow {
             return;
         };
         if is_video {
-            let video = gtk::Video::builder()
-                .media_stream(stream)
-                .hexpand(true)
-                .vexpand(true)
-                .css_classes(["quick-preview-video"])
-                .build();
+            let video = self.quick_video(stream);
             preview.fill_room(&video, Shows::Player);
-            preview.controls.show_tools(Tools::None, None);
+            preview
+                .controls
+                .show_tools(Tools::Video, Some(stream.upcast_ref::<gtk::MediaStream>()));
         } else {
             let column = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
@@ -2744,15 +2919,19 @@ impl BrowserWindow {
         if borrowed {
             preview.fit_player(self.scale_factor().max(1));
             if stream.is_prepared() && stream.duration() > 0 {
-                preview.add_detail(&length_text(stream.duration()));
+                preview.add_detail(&clock_text(stream.duration()));
             }
         }
         // Paused, the controls show and stay; playing, they may rest.
         let mut handlers = Vec::new();
         let window = self.downgrade();
-        handlers.push(stream.connect_playing_notify(move |_| {
+        handlers.push(stream.connect_playing_notify(move |stream| {
             if let Some(window) = window.upgrade() {
-                window.wake_quick_controls();
+                // Paused, the pointer shows again at once.
+                if !stream.is_playing() {
+                    window.show_quick_pointer();
+                }
+                window.refresh_quick_chrome();
             }
         }));
         let window = self.downgrade();
@@ -2768,7 +2947,7 @@ impl BrowserWindow {
             };
             let micros = stream.duration();
             if stream.is_prepared() && micros > 0 {
-                preview.add_detail(&length_text(micros));
+                preview.add_detail(&clock_text(micros));
             }
         }));
         let window = self.downgrade();
@@ -2812,6 +2991,57 @@ impl BrowserWindow {
         if started {
             stream.play();
         }
+    }
+
+    /// A video's picture on `stream`, fitted to the room, or at its own
+    /// size centred (1:1), clipped by the room (`gtk::Picture` and the
+    /// bar's own controls, in place of `gtk::Video`, #43). A click plays
+    /// or pauses it; a double-click fills the window, or leaves it.
+    fn quick_video(&self, stream: &crate::media_player::PlayerStream) -> gtk::ScrolledWindow {
+        let picture = gtk::Picture::builder()
+            .paintable(stream)
+            .content_fit(gtk::ContentFit::Contain)
+            .can_shrink(true)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .css_classes(["quick-preview-video"])
+            .build();
+        picture.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
+        // The room clips a video larger than it, with no scroll bars,
+        // kept centred.
+        let room = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .vscrollbar_policy(gtk::PolicyType::External)
+            .child(&picture)
+            .hexpand(true)
+            .vexpand(true)
+            .css_classes(["quick-preview-video-room"])
+            .build();
+        for scrolling in [room.hadjustment(), room.vadjustment()] {
+            scrolling.connect_changed(|scrolling| {
+                let middle = (scrolling.upper() - scrolling.page_size()).max(0.0) / 2.0;
+                if (scrolling.value() - middle).abs() > 0.5 {
+                    scrolling.set_value(middle);
+                }
+            });
+        }
+        // As the pane's preview takes a click (`details_pane/enlarge.rs`):
+        // the first click plays or pauses; a second, within the
+        // double-click time, plays or pauses back and fills the window.
+        let click = gtk::GestureClick::new();
+        click.connect_released(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |gesture, presses, _, _| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                window.play_or_pause_quick_preview();
+                if presses == 2 {
+                    window.toggle_quick_fill();
+                }
+            }
+        ));
+        picture.add_controller(click);
+        room
     }
 
     /// Has the card play the recording of `generation` itself once the
@@ -2925,6 +3155,7 @@ impl BrowserWindow {
             .zoom
             .show(preview_zoom::Target::text(&view, &zoom_tag), preview_zoom::TEXT);
         preview.controls.show_tools(Tools::Text, None);
+        preview.controls.set_caption(&code::caption(&code.text));
         preview.add_detail(&code.syntax);
         self.wrap_quick_preview_lines();
     }
@@ -3098,15 +3329,48 @@ impl BrowserWindow {
     /// whether they hid.
     #[cfg(test)]
     pub(super) fn rest_quick_controls_now(&self) -> (bool, bool) {
-        self.rest_quick_controls();
         let Some(preview) = self.quick_preview() else {
             return (false, false);
         };
+        preview.chrome.stop_waiting();
+        self.refresh_quick_chrome();
         let bar = preview.controls.widget();
         (
             bar.parent().as_ref() == Some(preview.stage.upcast_ref()),
             bar.has_css_class("idle"),
         )
+    }
+
+    /// Fill window's title bar and the pins of the controls and the title
+    /// bar, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_chrome(&self) -> Option<(gtk::Box, gtk::ToggleButton, gtk::ToggleButton)> {
+        let preview = self.quick_preview()?;
+        let (controls_pin, title_pin) = preview.pins();
+        Some((preview.header.clone(), controls_pin, title_pin))
+    }
+
+    /// Whether Fill window's controls glide, and the pointer's name over
+    /// the card (`"none"` hidden), for tests.
+    #[cfg(test)]
+    pub(super) fn quick_motion_of_test(&self) -> Option<(bool, Option<String>)> {
+        let preview = self.quick_preview()?;
+        Some((preview.controls_glide(), preview.pointer_name()))
+    }
+
+    /// Where Fill window's controls go, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_controls_place(&self) -> Option<(i32, i32, i32, i32)> {
+        self.quick_preview()?.controls_place()
+    }
+
+    /// The video's picture, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_video(&self) -> Option<gtk::Picture> {
+        let preview = self.quick_preview()?;
+        super::widget_tree::descendants::<gtk::Picture>(&preview.room)
+            .into_iter()
+            .find(|picture| picture.has_css_class("quick-preview-video"))
     }
 
     /// The zoom of the quick preview's picture and code, for tests.
@@ -3261,21 +3525,14 @@ fn fill_open_with(list: &gtk::ListBox, choices: &[Option<crate::integration::App
             Some(app) => app.name.clone(),
             None => gettext("Choose another app"),
         };
-        let row = gtk::ListBoxRow::builder()
-            .child(&gtk::Label::builder().label(&label).xalign(0.0).build())
-            .accessible_role(gtk::AccessibleRole::MenuItem)
-            .build();
-        row.update_property(&[gtk::accessible::Property::Label(&label)]);
+        let row = super::preview_controls::small_menu_row(&label);
         if choice.is_none() && choices.len() > 1 {
-            row.add_css_class(AFTER_DIVIDER);
+            row.add_css_class(super::preview_controls::AFTER_DIVIDER);
         }
         list.append(&row);
     }
     list.invalidate_headers();
 }
-
-/// The class of a row of "Open with" that has a divider above it.
-const AFTER_DIVIDER: &str = "after-divider";
 
 /// How long the Details strip slides in or out, in milliseconds: Fluent's
 /// fast duration.
@@ -3489,17 +3746,6 @@ fn thumbnail_request(
     previews.request(entry, THUMBNAIL_EDGE)
 }
 
-/// A recording's length as a clock: `m:ss`, or `h:mm:ss` from an hour.
-fn length_text(micros: i64) -> String {
-    let seconds = micros / 1_000_000;
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3545,11 +3791,5 @@ mod tests {
             thumbnail_request(policy, &entry).is_none(),
             "a file kept online only never reaches the thumbnailer"
         );
-    }
-
-    #[test]
-    fn a_recordings_length_reads_as_a_clock() {
-        assert_eq!(length_text(65_000_000), "1:05");
-        assert_eq!(length_text(3_725_000_000), "1:02:05");
     }
 }

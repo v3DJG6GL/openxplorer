@@ -28,6 +28,7 @@
     <file>scalable/actions/ox-arrow-undo-20-symbolic.svg</file>
     <file>scalable/actions/ox-arrow-up-20-symbolic.svg</file>
     <file>scalable/actions/ox-bluetooth-20-symbolic.svg</file>
+    <file>scalable/actions/ox-book-open-20-symbolic.svg</file>
     <file>scalable/actions/ox-braces-20-symbolic.svg</file>
     <file>scalable/actions/ox-caret-down-12-filled-symbolic.svg</file>
     <file>scalable/actions/ox-caret-up-12-filled-symbolic.svg</file>
@@ -58,6 +59,8 @@
     <file>scalable/actions/ox-eye-20-symbolic.svg</file>
     <file>scalable/actions/ox-filter-20-symbolic.svg</file>
     <file>scalable/actions/ox-folder-add-20-symbolic.svg</file>
+    <file>scalable/actions/ox-full-screen-maximize-20-symbolic.svg</file>
+    <file>scalable/actions/ox-full-screen-minimize-20-symbolic.svg</file>
     <file>scalable/actions/ox-globe-desktop-20-symbolic.svg</file>
     <file>scalable/actions/ox-grid-20-symbolic.svg</file>
     <file>scalable/actions/ox-history-20-symbolic.svg</file>
@@ -76,8 +79,10 @@
     <file>scalable/actions/ox-panel-right-20-symbolic.svg</file>
     <file>scalable/actions/ox-panel-right-gallery-20-symbolic.svg</file>
     <file>scalable/actions/ox-pause-16-symbolic.svg</file>
+    <file>scalable/actions/ox-pause-20-symbolic.svg</file>
     <file>scalable/actions/ox-pin-off-20-symbolic.svg</file>
     <file>scalable/actions/ox-play-16-symbolic.svg</file>
+    <file>scalable/actions/ox-play-20-symbolic.svg</file>
     <file>scalable/actions/ox-rectangle-landscape-20-symbolic.svg</file>
     <file>scalable/actions/ox-rename-20-symbolic.svg</file>
     <file>scalable/actions/ox-search-20-symbolic.svg</file>
@@ -88,6 +93,10 @@
     <file>scalable/actions/ox-select-none-24-symbolic.svg</file>
     <file>scalable/actions/ox-settings-20-symbolic.svg</file>
     <file>scalable/actions/ox-share-20-symbolic.svg</file>
+    <file>scalable/actions/ox-skip-back-10-20-symbolic.svg</file>
+    <file>scalable/actions/ox-skip-forward-10-20-symbolic.svg</file>
+    <file>scalable/actions/ox-speaker-2-20-symbolic.svg</file>
+    <file>scalable/actions/ox-speaker-mute-20-symbolic.svg</file>
     <file>scalable/actions/ox-square-multiple-20-symbolic.svg</file>
     <file>scalable/actions/ox-subtract-20-symbolic.svg</file>
     <file>scalable/actions/ox-tag-20-symbolic.svg</file>
@@ -95,6 +104,7 @@
     <file>scalable/actions/ox-text-bullet-list-ltr-20-symbolic.svg</file>
     <file>scalable/actions/ox-text-column-two-20-symbolic.svg</file>
     <file>scalable/actions/ox-text-description-ltr-20-symbolic.svg</file>
+    <file>scalable/actions/ox-text-wrap-20-symbolic.svg</file>
     <file>scalable/actions/ox-window-console-20-symbolic.svg</file>
     <file>scalable/actions/ox-window-multiple-20-symbolic.svg</file>
     <file>scalable/actions/ox-window-new-20-symbolic.svg</file>
@@ -107,6 +117,8 @@
     <file>scalable/emblems/ox-circle-small-20-filled-symbolic.svg</file>
     <file>scalable/emblems/ox-dismiss-circle-16-filled-symbolic.svg</file>
     <file>scalable/emblems/ox-folder-zip-20-symbolic.svg</file>
+    <file>scalable/emblems/ox-pin-12-filled-symbolic.svg</file>
+    <file>scalable/emblems/ox-pin-12-symbolic.svg</file>
     <file>scalable/emblems/ox-pin-16-filled-symbolic.svg</file>
     <file>scalable/emblems/ox-pin-16-symbolic.svg</file>
     <file>scalable/mimetypes/ox-code-20-color.svg</file>

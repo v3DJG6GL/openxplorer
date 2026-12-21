@@ -54,6 +54,7 @@ use std::ffi::OsString;
 
 use gtk::glib;
 
+pub(crate) use protocol::MAX_FRAME_SIDE;
 pub(crate) use stream::{hold_players_within, PlayerStream};
 
 /// The first argument that starts the app as a player:

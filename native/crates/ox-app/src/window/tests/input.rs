@@ -29,13 +29,25 @@ fn press(test: &TestWindow, key: gdk::Key) -> bool {
 /// Presses `key` with `modifiers` held, as [`press`] does.
 fn press_with(test: &TestWindow, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
     let view = test.window.folder_pane().details().column_view();
-    let controller = view
+    press_on(view, Some(gtk::PropagationPhase::Capture), key, modifiers)
+}
+
+/// Presses `key` with `modifiers` held on `widget`'s key controller, its
+/// first in `phase` when given, as a real press reaches it; whether the
+/// controller took it.
+pub(super) fn press_on(
+    widget: &impl IsA<gtk::Widget>,
+    phase: Option<gtk::PropagationPhase>,
+    key: gdk::Key,
+    modifiers: gdk::ModifierType,
+) -> bool {
+    let controller = widget
         .observe_controllers()
         .iter::<glib::Object>()
         .filter_map(Result::ok)
         .filter_map(|controller| controller.downcast::<gtk::EventControllerKey>().ok())
-        .find(|controller| controller.propagation_phase() == gtk::PropagationPhase::Capture)
-        .expect("the details view has a capture-phase key controller");
+        .find(|controller| phase.is_none_or(|phase| controller.propagation_phase() == phase))
+        .expect("a key controller");
     let no_keycode = 0_u32;
     controller.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &no_keycode, &modifiers])
 }

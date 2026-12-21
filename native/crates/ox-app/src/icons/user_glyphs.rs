@@ -200,6 +200,20 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::PanelRightFilled => {
             WindowsSource::None("Windows draws the Fluent UI System Icons file the app bundles")
         }
+        Icon::Play20
+        | Icon::Pause20
+        | Icon::SkipBack10
+        | Icon::SkipForward10
+        | Icon::Speaker
+        | Icon::SpeakerMute
+        | Icon::BookOpen
+        | Icon::TextWrap
+        | Icon::FullScreenMaximize
+        | Icon::FullScreenMinimize
+        | Icon::Pin12
+        | Icon::Pin12Filled => WindowsSource::None(
+            "Quick preview's own controls, which Windows 11 File Explorer has not; the app's files",
+        ),
         Icon::CaretDown12Filled | Icon::CaretUp12Filled => {
             WindowsSource::None("Gallery's scrubber arrows; not yet checked against Microsoft's table")
         }

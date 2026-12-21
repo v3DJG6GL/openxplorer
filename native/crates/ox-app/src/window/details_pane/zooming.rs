@@ -116,6 +116,19 @@ impl DetailsPane {
             }
         });
         imp.contents_handlers.borrow_mut().push((across, handler));
+        // Fit page follows the room's height too (#43).
+        let down = contents.pdf_scroller.vadjustment();
+        let pane = self.downgrade();
+        let handler = down.connect_page_size_notify(move |_| {
+            if let Some(pane) = pane.upgrade() {
+                gtk::glib::idle_add_local_once(glib_clone_weak(&pane, |pane| {
+                    if pane.imp().page_layout.get().1 && pane.zooms_pages() {
+                        pane.size_zoomed_pages(pane.imp().zoom.level());
+                    }
+                }));
+            }
+        });
+        imp.contents_handlers.borrow_mut().push((down, handler));
         let pane = self.downgrade();
         let across = contents.pdf_scroller.hadjustment();
         let handler = across.connect_changed(move |across| {
@@ -278,7 +291,7 @@ impl DetailsPane {
     }
 
     /// Whether the pages are what is zoomed.
-    fn zooms_pages(&self) -> bool {
+    pub(super) fn zooms_pages(&self) -> bool {
         self.imp()
             .zoom
             .zooms_within(self.contents().pdf_scroller.upcast_ref())
@@ -304,27 +317,62 @@ impl DetailsPane {
         self.size_zoomed_pages(level);
     }
 
-    /// Makes the pages `level` times as wide as the pane's room for them,
-    /// scrolling across them when wider.
-    fn size_zoomed_pages(&self, level: f64) {
+    /// Makes the pages `level` times as wide as their fitted width,
+    /// scrolling across them when wider than the pane's room: the room's
+    /// width, or with Quick preview's Fit page the width at which the page
+    /// (or two side by side) is as tall as the room, centred (#43).
+    pub(super) fn size_zoomed_pages(&self, level: f64) {
         let contents = self.contents();
-        if level <= 1.0 {
-            if contents.pdf_pages.width_request() != -1 {
-                contents.pdf_pages.set_size_request(-1, -1);
-            }
-            contents
-                .pdf_scroller
-                .set_hscrollbar_policy(gtk::PolicyType::Never);
-            return;
+        let margin = super::contents::MARGIN;
+        let room = (contents.pdf_scroller.width() - 2 * margin).max(1);
+        let fitted = self.fitted_pages_width(room);
+        let width = if level <= 1.0 {
+            fitted
+        } else {
+            scaled(fitted, level)
+        };
+        // Narrower than the room, the pages are centred by their margins.
+        let side = margin + (room - width).max(0) / 2;
+        if contents.pdf_pages.margin_start() != side {
+            contents.pdf_pages.set_margin_start(side);
+            contents.pdf_pages.set_margin_end(side);
         }
-        let room = (contents.pdf_scroller.width() - 2 * super::contents::MARGIN).max(1);
-        let width = scaled(room, level);
-        if contents.pdf_pages.width_request() != width {
-            contents.pdf_pages.set_size_request(width, -1);
+        let wider = width > room;
+        let request = if wider { width } else { -1 };
+        if contents.pdf_pages.width_request() != request {
+            contents.pdf_pages.set_size_request(request, -1);
         }
-        contents
-            .pdf_scroller
-            .set_hscrollbar_policy(gtk::PolicyType::Automatic);
+        contents.pdf_scroller.set_hscrollbar_policy(if wider {
+            gtk::PolicyType::Automatic
+        } else {
+            gtk::PolicyType::Never
+        });
+    }
+
+    /// The pages' width at the fitted zoom in a room `room` wide: all of
+    /// it, or with Fit page the width at which the first page, or two side
+    /// by side, is as tall as the room, if narrower.
+    fn fitted_pages_width(&self, room: i32) -> i32 {
+        let (two_pages, fit_page) = self.imp().page_layout.get();
+        if !fit_page {
+            return room;
+        }
+        let contents = self.contents();
+        let margin = super::contents::MARGIN;
+        let height = f64::from((contents.pdf_scroller.height() - 2 * margin).max(1));
+        let aspect = self
+            .shown_pages()
+            .next()
+            .and_then(|page| page.paintable())
+            .map(|page| page.intrinsic_aspect_ratio())
+            .filter(|aspect| *aspect > 0.0);
+        let Some(aspect) = aspect else {
+            return room;
+        };
+        let columns = if two_pages { 2.0 } else { 1.0 };
+        #[expect(clippy::cast_possible_truncation, reason = "a width on the screen")]
+        let width = (height * aspect * columns + (columns - 1.0) * f64::from(margin)).round() as i32;
+        width.clamp(1, room)
     }
 
     /// Scrolls the pages along `scrolling` (across them with `across`) so

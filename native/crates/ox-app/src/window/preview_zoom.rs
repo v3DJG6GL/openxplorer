@@ -54,6 +54,14 @@ const SMOOTH_FACTOR: f64 = 1.25;
 /// How close two levels are to be the same.
 const SAME: f64 = 0.005;
 
+/// The most a small picture is enlarged to fill Quick preview's room
+/// (#43), times its own size.
+pub(super) const MOST_ENLARGED: f64 = 4.0;
+
+/// From how many screen pixels to a picture's pixel a zoomed picture is
+/// drawn with sharp, square pixels rather than smoothed (#43).
+const SHARP_PIXELS_FROM: f64 = 2.0;
+
 /// How far a kind of preview zooms: from `least` to `most` times its
 /// fitted size (its own size for a text), through `steps` for a wheel's
 /// notch or a key. A text zooms only to its steps.
@@ -550,6 +558,48 @@ impl Zoom {
         true
     }
 
+    /// Zooms to `level`, within the kind's range, about the middle: a
+    /// level the controls' menu offers (#43). False with nothing zoomable.
+    pub(super) fn set_level(&self, level: f64) -> bool {
+        if !self.has_target() {
+            return false;
+        }
+        self.zoom_to(level, None);
+        true
+    }
+
+    /// The level a picture smaller than the room fills it at, at most
+    /// [`MOST_ENLARGED`] times its own size: Quick preview's Fit for a
+    /// small picture (#43), which opens at its own size. 1 for a picture
+    /// as large as the room or larger, which Fit draws at level 1; `None`
+    /// for anything else.
+    pub(super) fn fill_level(&self) -> Option<f64> {
+        let (picture, paintable) = self.zoomed_picture()?;
+        let rect = drawn_rect(&picture, &paintable);
+        if rect.2 <= 0.0 || rect.3 <= 0.0 {
+            return None;
+        }
+        let fills = (f64::from(picture.width()) / rect.2).min(f64::from(picture.height()) / rect.3);
+        Some(self.range().clamp(fills.min(MOST_ENLARGED)))
+    }
+
+    /// The picture zoomed and what it draws, while a picture is the target.
+    fn zoomed_picture(&self) -> Option<(gtk::Picture, ZoomPaintable)> {
+        let Some(Target::Picture(picture)) = self.0.target.borrow().clone() else {
+            return None;
+        };
+        let picture = picture.upgrade()?;
+        let paintable = picture.paintable().and_downcast::<ZoomPaintable>()?;
+        Some((picture, paintable))
+    }
+
+    /// The picture shown, as decoded: what "Copy picture" copies (#43).
+    pub(super) fn shown_texture(&self) -> Option<gdk::Texture> {
+        let (_, paintable) = self.zoomed_picture()?;
+        let inner = paintable.imp().inner.borrow().clone();
+        inner.and_downcast::<gdk::Texture>()
+    }
+
     /// Names the file shown: another one than before starts unzoomed.
     pub(super) fn set_subject(&self, subject: Option<&str>) {
         if self.0.subject.borrow().as_deref() == subject {
@@ -821,7 +871,18 @@ impl Zoom {
 
     /// Whether a drag or a plain scroll pans: a picture is zoomed.
     fn pans(&self) -> bool {
-        matches!(*self.0.target.borrow(), Some(Target::Picture(_))) && self.level() > 1.0 + SAME
+        let level = self.level();
+        if level <= 1.0 + SAME {
+            return false;
+        }
+        // A small picture enlarged to fill the room (Quick preview's Fit)
+        // has nothing out of sight to pan to.
+        let Some((picture, paintable)) = self.zoomed_picture() else {
+            return false;
+        };
+        let rect = drawn_rect(&picture, &paintable);
+        rect.2 * level > f64::from(picture.width()) + 0.5
+            || rect.3 * level > f64::from(picture.height()) + 0.5
     }
 
     /// Pans a picture zoomed past Fit `across` and `down` notches, as an
@@ -1121,7 +1182,20 @@ mod paintable {
             snapshot.save();
             #[expect(clippy::cast_possible_truncation, reason = "a point on the screen")]
             snapshot.translate(&graphene::Point::new((x * width) as f32, (y * height) as f32));
-            inner.snapshot(snapshot, width * level, height * level);
+            // Enlarged past twice its own pixels, a picture keeps sharp,
+            // square pixels rather than blur (#43).
+            let texture = inner
+                .downcast_ref::<gdk::Texture>()
+                .filter(|texture| width * level >= super::SHARP_PIXELS_FROM * f64::from(texture.width()));
+            match texture {
+                Some(texture) => {
+                    #[expect(clippy::cast_possible_truncation, reason = "a size on the screen")]
+                    let bounds =
+                        graphene::Rect::new(0.0, 0.0, (width * level) as f32, (height * level) as f32);
+                    snapshot.append_scaled_texture(texture, gtk::gsk::ScalingFilter::Nearest, &bounds);
+                }
+                None => inner.snapshot(snapshot, width * level, height * level),
+            }
             snapshot.restore();
         }
 

@@ -144,7 +144,8 @@ pub(super) struct Contents {
     /// Holds the picture shown, made for each picture so that no empty
     /// picture stays in the pane.
     picture_room: gtk::ScrolledWindow,
-    pub(super) pdf_pages: gtk::Box,
+    /// The pages, one under the other, or two side by side (#43).
+    pub(super) pdf_pages: gtk::Grid,
     pub(super) pdf_scroller: gtk::ScrolledWindow,
 }
 
@@ -217,9 +218,10 @@ impl Contents {
             .build();
         stack.add_named(&picture_room, Some(PICTURE));
 
-        let pdf_pages = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(MARGIN)
+        let pdf_pages = gtk::Grid::builder()
+            .row_spacing(MARGIN)
+            .column_spacing(MARGIN)
+            .column_homogeneous(true)
             .margin_start(MARGIN)
             .margin_end(MARGIN)
             .margin_top(MARGIN)
@@ -1003,6 +1005,60 @@ impl DetailsPane {
         (count > 0).then(|| ((self.first_page_in_view() + 1).min(count), count))
     }
 
+    /// Shows the page at `index` (from 0) at the top: Quick preview's
+    /// page buttons, Page Up and Page Down and its page field (#43).
+    pub(in crate::window) fn show_document_page(&self, index: usize) {
+        let Some(top) = self.preview_page_top(index) else {
+            return;
+        };
+        let scrolling = self.contents().pdf_scroller.vadjustment();
+        // The pages' own margin is above the first.
+        let value = top + f64::from(MARGIN);
+        scrolling.set_value(value.clamp(
+            scrolling.lower(),
+            (scrolling.upper() - scrolling.page_size()).max(scrolling.lower()),
+        ));
+    }
+
+    /// Lays the pages out two side by side (1-2, 3-4), or one under the
+    /// other, and fits the page's (or the pair's) height rather than its
+    /// width at the fitted zoom: Quick preview's Two pages and Fit page
+    /// (#43). The panes keep one page, fitted to their width.
+    pub(in crate::window) fn set_page_layout(&self, two_pages: bool, fit_page: bool) {
+        let imp = self.imp();
+        if imp.page_layout.replace((two_pages, fit_page)) == (two_pages, fit_page) {
+            return;
+        }
+        let contents = self.contents();
+        let layout = contents.pdf_pages.layout_manager();
+        for (index, page) in self.shown_pages().enumerate() {
+            let Some(child) = layout
+                .as_ref()
+                .map(|layout| layout.layout_child(&page))
+                .and_downcast::<gtk::GridLayoutChild>()
+            else {
+                continue;
+            };
+            let (row, column) = page_place(index, two_pages);
+            child.set_row(row);
+            child.set_column(column);
+        }
+        if self.zooms_pages() {
+            self.size_zoomed_pages(imp.zoom.level());
+        }
+    }
+
+    /// Calls `shown` with the text page's text each time one shows.
+    pub(in crate::window) fn connect_text_shown(&self, shown: impl Fn(&str) + 'static) {
+        self.contents().text.buffer().connect_changed(move |buffer| {
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+            // Emptied before each text, and for the item after.
+            if !text.is_empty() {
+                shown(&text);
+            }
+        });
+    }
+
     /// Calls `changed` whenever the document's pages scroll or are laid
     /// out again, so "Page n of m" follows them.
     pub(in crate::window) fn connect_document_scrolled(&self, changed: impl Fn() + 'static) {
@@ -1048,7 +1104,8 @@ impl DetailsPane {
             .hexpand(true)
             .css_classes(["preview-page"])
             .build();
-        contents.pdf_pages.append(&picture);
+        let (row, column) = page_place(index, self.imp().page_layout.get().0);
+        contents.pdf_pages.attach(&picture, column, row, 1, 1);
         if contents.stack.visible_child_name().as_deref() != Some(PDF) {
             // Another document's pages, from their top.
             self.imp().pages_scrolled.set((0.0, 0.0, 0.0));
@@ -1059,7 +1116,7 @@ impl DetailsPane {
     }
 
     /// The PDF or document pages shown, from the first.
-    fn shown_pages(&self) -> impl Iterator<Item = gtk::Picture> {
+    pub(super) fn shown_pages(&self) -> impl Iterator<Item = gtk::Picture> {
         std::iter::successors(self.contents().pdf_pages.first_child(), WidgetExt::next_sibling)
             .filter_map(|page| page.downcast::<gtk::Picture>().ok())
     }
@@ -1214,9 +1271,8 @@ impl DetailsPane {
         }
     }
 
-    /// Where the page at `index` (from 0) begins down the shown pages,
-    /// for tests.
-    #[cfg(test)]
+    /// Where the page at `index` (from 0) begins down the shown pages:
+    /// where Quick preview's page buttons scroll to (#43), and for tests.
     pub(in crate::window) fn preview_page_top(&self, index: usize) -> Option<f64> {
         let page = self.shown_pages().nth(index)?;
         let bounds = page.compute_bounds(&self.contents().pdf_pages)?;
@@ -1248,6 +1304,17 @@ thread_local! {
     /// from here.
     static DOCUMENT_PAGES: std::cell::RefCell<Vec<KeptPages>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The row and column of the page at `index` (from 0) in the pages'
+/// grid: one under the other, or with `two_pages` side by side, 1-2, 3-4.
+fn page_place(index: usize, two_pages: bool) -> (i32, i32) {
+    let index = i32::try_from(index).unwrap_or(i32::MAX);
+    if two_pages {
+        (index / 2, index % 2)
+    } else {
+        (index, 0)
+    }
 }
 
 /// How [`pdf_pages`] draws a PDF.

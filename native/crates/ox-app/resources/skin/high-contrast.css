@@ -92,3 +92,6 @@ window.ox .settings switch { border-color: @ox_text; }
 .landing .capacity > trough { background-color: @ox_bg; border-color: @ox_text; }
 .landing .capacity > trough > progress { background-color: @ox_accent; }
 .landing .capacity.full > trough > progress { background-color: @ox_critical_fill; }
+/* Quick preview's floating title bar and controls are opaque (#43). */
+ox-quick-preview .preview-controls.floating,
+ox-quick-preview .quick-preview-header.floating { background-color: @ox_flyout; border-color: @ox_text; }

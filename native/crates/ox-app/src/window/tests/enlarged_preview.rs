@@ -6,9 +6,8 @@
 //! controls and keys; and Pure Windows mode, which turns the pane's way in
 //! off. Every file is a fictional one the test writes.
 
-use gtk::glib::translate::IntoGlib;
+use gtk::gdk;
 use gtk::prelude::*;
-use gtk::{gdk, glib};
 
 use super::geometry::laid_out_with_details_pane;
 use super::preview_zoom::{preview_window, write_picture};
@@ -20,19 +19,13 @@ use crate::window::quick_preview::Shows;
 
 /// Presses `key` with `modifiers` on the quick preview, as its own key
 /// handling takes it; whether it took it.
-fn press_with(test: &TestWindow, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+pub(super) fn press_with(test: &TestWindow, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
     let layer = test.window.quick_preview_layer().expect("installed");
-    let controller = layer
-        .observe_controllers()
-        .iter::<glib::Object>()
-        .filter_map(Result::ok)
-        .find_map(|controller| controller.downcast::<gtk::EventControllerKey>().ok())
-        .expect("the quick preview takes keys");
-    let no_keycode = 0_u32;
-    controller.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &no_keycode, &modifiers])
+    super::input::press_on(&layer, None, key, modifiers)
 }
 
-fn press(test: &TestWindow, key: gdk::Key) -> bool {
+/// Presses `key` on the quick preview.
+pub(super) fn press(test: &TestWindow, key: gdk::Key) -> bool {
     press_with(test, key, gdk::ModifierType::empty())
 }
 
@@ -303,12 +296,15 @@ fn fill_window_and_the_details_strip_toggle() {
     );
 
     assert!(press(&test, gdk::Key::f));
-    wait_for_frames(&test.window, 3);
     assert!(fill.is_active() && layer.has_css_class("fills"));
-    assert_eq!(bounds(&card), (layer.width(), layer.height()));
+    // It glides between its frames (#43), and ends edge to edge.
+    wait_until("the card fills the window", || {
+        bounds(&card) == (layer.width(), layer.height())
+    });
     fill.set_active(false);
-    wait_for_frames(&test.window, 3);
-    assert_eq!(bounds(&card).0, layer.width() - 64, "back inside its margins");
+    wait_until("back inside its margins", || {
+        bounds(&card).0 == layer.width() - 64
+    });
     assert!(press(&test, gdk::Key::F11));
     assert!(fill.is_active(), "F11 too");
 
@@ -473,36 +469,77 @@ fn stepping_in_a_selection_goes_through_it_alone_and_keeps_it() {
 }
 
 /// The controls under a picture zoom it through the zoom of VIEW-078: +
-/// zooms in, Fit fits it again, and the level shows.
+/// zooms in; a large picture opens fitted, "Fit" and 1:1 ⇄ Fit, which
+/// shows its own pixels, "100%"; the level menu offers Fit, Actual size,
+/// 200% and 400%, the level checked; Ctrl+0 and Ctrl+1 do as Fit and 1:1;
+/// with zooming off there are none of them (#43).
 ///
 /// parity: PROP-012
 #[gtk::test]
 fn the_controls_zoom_a_picture() {
     let fixture = Fixture::standard();
-    write_picture(&fixture, "Harbor.png", (640, 480));
+    write_picture(&fixture, "Harbor.png", (2400, 1600));
     let test = TestWindow::open(&fixture.uri());
     assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
     wait_until("the picture", || {
-        test.window.quick_preview_subtitle().contains("640 × 480")
+        test.window.quick_preview_subtitle().contains("2400 × 1600")
     });
     wait_for_frames(&test.window, 3);
-    let (buttons, _) = test
-        .window
-        .with_quick_preview_controls(PreviewControls::picture_zoom)
-        .flatten()
-        .expect("a picture's zoom controls");
-    let [zoom_out, zoom_in, fit, actual] = buttons.as_slice() else {
-        panic!("−, +, Fit and 1:1: {}", buttons.len());
+    let controls = |test: &TestWindow| {
+        test.window
+            .with_quick_preview_controls(PreviewControls::picture_zoom)
+            .flatten()
+            .expect("a picture's zoom controls")
+    };
+    wait_until("a large picture opens fitted", || controls(&test).1 == "Fit");
+    let (buttons, _) = controls(&test);
+    let [zoom_out, zoom_in, fit] = buttons.as_slice() else {
+        panic!("−, + and Fit ⇄ 1:1: {}", buttons.len());
     };
     let zoom = test.window.quick_preview_zoom().expect("the zoom");
-    assert!(actual.is_sensitive(), "1:1 for a picture of known size");
+    assert_eq!(
+        fit.label().as_deref(),
+        Some("1:1"),
+        "fitted, the toggle offers 1:1"
+    );
+    assert!(fit.is_sensitive(), "1:1 for a picture of known size");
+    assert_eq!(
+        test.window
+            .with_quick_preview_controls(PreviewControls::caption_text)
+            .flatten()
+            .as_deref(),
+        Some("2400 × 1600"),
+        "its own size at the bar's left"
+    );
 
     zoom_in.emit_clicked();
     assert!(zoom.level() > 1.0, "+ zooms in");
+    assert_eq!(fit.label().as_deref(), Some("Fit"));
     fit.emit_clicked();
     assert!((zoom.level() - 1.0).abs() < 0.01, "Fit fits it again");
     zoom_out.emit_clicked();
     assert!(zoom.level() < 1.0 + 0.01);
+
+    fit.emit_clicked();
+    assert!(zoom.level() > 1.5, "1:1 shows its own pixels");
+    assert_eq!(controls(&test).1, "100%");
+    assert!(press_with(&test, gdk::Key::_0, gdk::ModifierType::CONTROL_MASK));
+    assert!((zoom.level() - 1.0).abs() < 0.01, "Ctrl+0 fits");
+    assert!(press_with(&test, gdk::Key::_1, gdk::ModifierType::CONTROL_MASK));
+    assert_eq!(controls(&test).1, "100%", "Ctrl+1 is its own size");
+    assert!(test.window.shows_quick_preview(), "Ctrl+1 is no tab here");
+
+    let menu = test
+        .window
+        .with_quick_preview_controls(PreviewControls::level_menu)
+        .expect("the level menu");
+    let labels: Vec<&str> = menu.iter().map(|(label, _)| label.as_str()).collect();
+    assert_eq!(labels, ["Fit", "Actual size", "200%", "400%"]);
+    assert!(menu[1].1 && !menu[0].1, "the level checked");
+    test.activate("quick-preview-level", Some("2"));
+    assert_eq!(controls(&test).1, "200%", "the menu's level");
+    test.activate("quick-preview-level", Some("fit"));
+    assert_eq!(controls(&test).1, "Fit");
 
     test.change_preferences(&ox_core::settings::PreferencesUpdate {
         preview_zoom: Some(false),
@@ -511,7 +548,7 @@ fn the_controls_zoom_a_picture() {
     assert!(press(&test, gdk::Key::Right));
     assert!(press(&test, gdk::Key::Left));
     wait_until("the picture", || {
-        test.window.quick_preview_subtitle().contains("640 × 480")
+        test.window.quick_preview_subtitle().contains("2400 × 1600")
     });
     assert!(
         !test
@@ -520,6 +557,52 @@ fn the_controls_zoom_a_picture() {
             .unwrap_or(true),
         "no zoom controls with zooming off"
     );
+}
+
+/// A small picture opens at its own size, "100%", on the canvas; Fit
+/// enlarges it to the room, at most four times, where the arrows still
+/// step rather than pan; 1:1 goes back (owner, 2026-12-20).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_small_picture_opens_at_its_own_size_and_fit_enlarges_it() {
+    let fixture = Fixture::standard();
+    write_picture(&fixture, "Pebble.png", (64, 48));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("Pebble.png")));
+    wait_until("the picture", || {
+        test.window.quick_preview_subtitle().contains("64 × 48")
+    });
+    wait_for_frames(&test.window, 3);
+    let controls = |test: &TestWindow| {
+        test.window
+            .with_quick_preview_controls(PreviewControls::picture_zoom)
+            .flatten()
+            .expect("a picture's zoom controls")
+    };
+    wait_until("its own size", || controls(&test).1 == "100%");
+    let (buttons, _) = controls(&test);
+    let fit = &buttons[2];
+    assert_eq!(fit.label().as_deref(), Some("Fit"));
+    let room = test.window.quick_preview_room().expect("the room");
+    let canvas = room
+        .ancestor(gtk::Overlay::static_type())
+        .expect("the room's overlay");
+    assert!(canvas.has_css_class("quick-preview-canvas"), "a viewer's canvas");
+
+    let zoom = test.window.quick_preview_zoom().expect("the zoom");
+    fit.emit_clicked();
+    assert!(
+        (zoom.level() - 4.0).abs() < 0.01,
+        "enlarged to the room, at most four times: {}",
+        zoom.level()
+    );
+    assert_eq!(controls(&test).1, "Fit");
+    assert_eq!(fit.label().as_deref(), Some("1:1"));
+    assert!(!zoom.pan_notches(1.0, 0.0), "nothing out of sight to pan to");
+    fit.emit_clicked();
+    assert!((zoom.level() - 1.0).abs() < 0.01, "1:1 goes back");
+    assert_eq!(controls(&test).1, "100%");
 }
 
 /// Pure Windows mode turns "Click the pane's preview to enlarge it" off:
@@ -591,6 +674,19 @@ fn the_controls_wrap_a_text_and_count_a_documents_pages() {
         .with_quick_preview_controls(|controls| controls.wrap().clone())
         .expect("Wrap lines");
     assert!(wrap.is_active(), "a text wraps");
+    let caption = |test: &TestWindow| {
+        test.window
+            .with_quick_preview_controls(PreviewControls::caption_text)
+            .flatten()
+    };
+    wait_until("a text's caption", || {
+        caption(&test).is_some_and(|text| !text.is_empty())
+    });
+    assert_eq!(
+        caption(&test).as_deref(),
+        Some("UTF-8 · LF · 1 line"),
+        "a plain text's too (V1's Text board)"
+    );
     assert_ne!(pane.preview_text_view().wrap_mode(), gtk::WrapMode::None);
     wrap.set_active(false);
     assert_eq!(pane.preview_text_view().wrap_mode(), gtk::WrapMode::None);
@@ -601,6 +697,11 @@ fn the_controls_wrap_a_text_and_count_a_documents_pages() {
     });
     assert_eq!(tools(&test), Tools::Text);
     assert!(!wrap.is_active(), "the choice holds, as code starts");
+    assert_eq!(
+        caption(&test).as_deref(),
+        Some("UTF-8 · LF · 1 line"),
+        "as Notepad's status bar says it"
+    );
     wrap.set_active(true);
     let code = descendants::<gtk::TextView>(&test.window.quick_preview_layer().expect("the layer"))
         .into_iter()
@@ -613,17 +714,17 @@ fn the_controls_wrap_a_text_and_count_a_documents_pages() {
     assert_eq!(tools(&test), Tools::Document);
     let card_pane = test.window.quick_preview_pane().expect("the Preview pane's page");
     wait_until("the PDF's pages", || card_pane.preview_page_count() == 3);
-    wait_until("Page 1 of 3", || {
+    wait_until("page 1 of 3", || {
         test.window
             .with_quick_preview_controls(PreviewControls::page_text)
-            .is_some_and(|page| page == "Page 1 of 3")
+            .is_some_and(|page| page == "1 of 3")
     });
 }
 
 /// In Fill window, which holds for the next opening, the controls float
-/// over a picture and rest out of sight after a while, but never while
-/// they have the keyboard; under a text they stay. Out of Fill window
-/// they sit under the preview again.
+/// over the preview and fade once the pointer is out of their band, for
+/// every kind of file, but never while the keyboard is in them or they
+/// are pinned. Out of Fill window they sit under the preview again (#43).
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -658,25 +759,31 @@ fn the_controls_float_and_rest_only_in_fill_window() {
         .window
         .with_quick_preview_controls(PreviewControls::step_buttons)
         .expect("the controls");
-    previous.grab_focus();
+    test.window.set_focus_visible(true);
+    test.window
+        .with_quick_preview_controls(|controls| controls.focus_tool(&previous));
     assert_eq!(
         test.window.rest_quick_controls_now(),
         (true, false),
-        "never while they have the keyboard"
+        "never while the keyboard is in them"
+    );
+    test.window.set_focus_visible(false);
+    assert_eq!(
+        test.window.rest_quick_controls_now(),
+        (true, true),
+        "a button merely clicked keeps no bar"
     );
 
     // Alt+→ steps even from a focused control.
     assert!(press_with(&test, gdk::Key::Right, gdk::ModifierType::ALT_MASK));
     assert_ne!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
     wait_until("the next item", || test.window.quick_preview_shows().is_some());
-    if test.window.quick_preview_shows() != Some(Shows::Picture) {
-        test.window.quick_preview_body().expect("the body").grab_focus();
-        assert_eq!(
-            test.window.rest_quick_controls_now(),
-            (true, false),
-            "not over that"
-        );
-    }
+    test.window.quick_preview_body().expect("the body").grab_focus();
+    assert_eq!(
+        test.window.rest_quick_controls_now(),
+        (true, true),
+        "over any kind of file"
+    );
     assert!(press(&test, gdk::Key::F11));
     assert_eq!(
         test.window.rest_quick_controls_now(),
@@ -905,7 +1012,10 @@ fn the_step_buttons_keep_the_keyboard() {
     assert_eq!(role, gtk::AccessibleRole::Toolbar);
     let focus = |test: &TestWindow| GtkWindowExt::focus(&test.window);
 
-    assert!(next.grab_focus());
+    assert!(test
+        .window
+        .with_quick_preview_controls(|controls| controls.focus_tool(&next))
+        .unwrap_or_default());
     next.emit_clicked();
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("file 0002.txt"));
     assert_eq!(
@@ -1097,14 +1207,14 @@ fn open_with_is_drawn_as_the_apps_small_menus() {
     );
     popover.popdown();
 
-    let volume = test
+    let media = test
         .window
-        .with_quick_preview_controls(|controls| descendants::<gtk::Popover>(controls.widget()))
+        .with_quick_preview_controls(PreviewControls::media_controls)
         .expect("the controls");
-    assert!(!volume.is_empty(), "the volume flyout");
-    for popover in volume {
+    for button in [&media.volume, &media.more] {
+        let popover = button.popover().expect("the volume flyout and \"…\"");
         for class in ["ox-menu", "compact", "submenu"] {
-            assert!(popover.has_css_class(class), "the volume flyout is {class}");
+            assert!(popover.has_css_class(class), "the bar's popups are {class}");
         }
     }
 }

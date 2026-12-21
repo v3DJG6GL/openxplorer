@@ -482,6 +482,10 @@ pub(crate) enum WindowAction {
     /// Shows the one selected item in the quick preview, as Space does
     /// (`quick_preview.rs`).
     QuickPreview,
+    /// Zooms Quick preview's file to the level its level menu offers
+    /// (`preview_controls.rs`, #43): "fit", "actual", "fit-width",
+    /// "fit-page" or a share of the fitted size.
+    QuickPreviewLevel,
     /// Explicit `GVfs` administrator access; never runs the app as root.
     OpenAsAdministrator,
     /// Enable installed service actions, each initially disabled.
@@ -840,6 +844,7 @@ impl WindowAction {
             WindowAction::OpenFileLocation => "open-file-location",
             WindowAction::ShowTarget => "show-target",
             WindowAction::QuickPreview => "quick-preview",
+            WindowAction::QuickPreviewLevel => "quick-preview-level",
             WindowAction::OpenAsAdministrator => "open-as-administrator",
             WindowAction::ManageServiceActions => "manage-service-actions",
             WindowAction::RunServiceAction => "run-service-action",

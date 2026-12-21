@@ -58,16 +58,62 @@ ox-quick-preview .quick-preview-body:focus-visible { outline: 2px solid @ox_focu
 /* The Details strip at the body's right: the Details pane's rows. */
 ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; }
 ox-quick-preview .quick-preview-strip .details { background-color: transparent; border-left: none; }
-/* The controls under the preview (window/preview_controls.rs): plain, over
-   a 1 px line; #43 gives them their look. */
+/* The controls under the preview (window/preview_controls.rs, #43): a
+   bar of 40 px targets with 32 px plates (radius 4) and 16 px glyphs, 4 px
+   apart, 1 x 20 px rules with 8 px beside them, 4 px above and below and
+   12 px at the sides, over a 1 px line. */
 ox-quick-preview .preview-controls {
-  padding: 8px 12px;
-  min-height: 36px;
+  padding: 4px 12px;
   border-top: 1px solid @ox_border;
 }
+.preview-controls button.preview-tool,
+.preview-controls menubutton.preview-tool > button {
+  min-width: 32px;
+  min-height: 32px;
+  margin: 4px 0;
+  padding: 0;
+  border-radius: 4px;
+}
+.preview-controls button.preview-text-tool,
+.preview-controls menubutton.preview-level > button { padding: 0 8px; }
+.preview-controls button.preview-tool:checked { background-color: @ox_hover; color: @ox_accent; }
+.preview-controls button.preview-tool:disabled { opacity: .4; }
+.preview-controls .preview-rule { min-height: 20px; min-width: 1px; margin: 0 8px; background-color: @ox_border; }
 .preview-controls .preview-level,
-.preview-controls .preview-position { color: @ox_muted; font-feature-settings: "tnum"; margin: 0 6px; }
-.preview-controls button.preview-tool { min-width: 32px; min-height: 32px; padding: 0 8px; }
+.preview-controls .preview-position,
+.preview-controls .preview-time,
+.preview-controls .preview-caption { font-feature-settings: "tnum"; }
+.preview-controls .preview-position,
+.preview-controls .preview-time,
+.preview-controls .preview-caption { color: @ox_muted; font-size: 12px; }
+.preview-controls .preview-position { margin: 0 4px; }
+.preview-controls button.preview-time { color: @ox_muted; padding: 0 4px; }
+.preview-controls entry.preview-page-entry { min-height: 28px; min-width: 40px; font-feature-settings: "tnum"; }
+/* The position: a 4 px track, the time played in the accent, the rest a
+   strong fill, an 18 px thumb; 32 px to point at. */
+.preview-controls scale.preview-seek { min-height: 32px; padding: 0 8px; }
+.preview-controls scale.preview-seek trough { min-height: 4px; border-radius: 2px; background-color: @ox_control_strong; }
+.preview-controls scale.preview-seek highlight { background-color: @ox_accent; border-radius: 2px; }
+.preview-controls scale.preview-seek slider {
+  min-width: 18px;
+  min-height: 18px;
+  margin: -7px;
+  border-radius: 9px;
+  border: 1px solid @ox_flyout_stroke;
+  box-shadow: none;
+  background-color: @ox_flyout;
+  background-image: radial-gradient(circle closest-side, @ox_accent 70%, transparent 76%);
+}
+.preview-controls scale.preview-seek:focus-visible slider { outline: 2px solid @ox_focus_outer; outline-offset: 1px; }
+/* The volume popup: Mute, the slider and the value. */
+popover.ox-menu .preview-volume { padding: 0 8px; }
+/* A video plays on black, as players show it. */
+ox-quick-preview .quick-preview-video-room { background-color: @ox_video_backdrop; }
+/* A picture sits on a viewer's canvas (§8). */
+ox-quick-preview .quick-preview-canvas { background-color: @ox_canvas; }
+/* A short card's header is 48 px (§4). */
+ox-quick-preview .quick-preview-card.short .quick-preview-header { padding-top: 2px; padding-bottom: 2px; }
+ox-quick-preview .quick-preview-place { color: @ox_muted; font-feature-settings: "tnum"; }
 /* It comes in over 167 ms on Fluent's decelerate curve and goes in 83 ms;
    with reduced motion, layer.rs adds neither class. Two names, as the
    menus have, so each opening runs the animation afresh. */
@@ -91,26 +137,41 @@ ox-quick-preview.entering-b .quick-preview-card { animation-name: ox-peek-card-i
 ox-quick-preview.leaving {
   animation: ox-peek-out 83ms cubic-bezier(0.7, 0, 1, 0.5) 1 forwards;
 }
-/* In Fill window the controls float over the preview, at its bottom, and
-   rest out of sight after 3 s over a playing video or a picture
-   (quick_preview.rs, wake_quick_controls): never while they have the
-   keyboard, the pointer or an open popover. Fade in 200 ms, out 300 ms;
-   none with motion reduced (below). */
-ox-quick-preview .preview-controls.floating {
-  margin: 12px;
-  background-color: @ox_flyout;
+/* In Fill window the header (the title bar) and the controls float over
+   the preview, 12 px from the edges, on the flyout surface at 96 % with
+   radius 8, and fade when not wanted (quick_preview/fill.rs). Fade in
+   200 ms, out 300 ms; none with motion reduced (below). Each has a 20 px
+   round pin on its top-right corner, filled in the accent while on. */
+ox-quick-preview .preview-controls.floating,
+ox-quick-preview .quick-preview-header.floating {
+  background-color: alpha(@ox_flyout, .96);
   border: 1px solid @ox_flyout_stroke;
   border-radius: 8px;
   box-shadow: 0 0 8px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
   transition: opacity 200ms cubic-bezier(0, 0, 0, 1);
 }
-ox-quick-preview .preview-controls.floating.idle {
+ox-quick-preview .quick-preview-header.floating { margin: 12px; padding: 4px 8px 4px 12px; }
+ox-quick-preview .preview-seek-row { padding-top: 4px; }
+ox-quick-preview .preview-controls.floating.idle,
+ox-quick-preview .quick-preview-header.floating.idle,
+ox-quick-preview .quick-preview-pin.idle {
   opacity: 0;
   transition: opacity 300ms cubic-bezier(0.7, 0, 1, 0.5);
 }
+ox-quick-preview button.quick-preview-pin {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 10px;
+  background-color: @ox_flyout;
+  border: 1px solid @ox_flyout_stroke;
+  transition: opacity 200ms cubic-bezier(0, 0, 0, 1);
+}
+ox-quick-preview button.quick-preview-pin:checked { color: @ox_accent; }
 /* Instant with motion reduced, also by gtk-interface-reduced-motion,
    which GTK's own skip of transitions does not read (layer.rs, still). */
 ox-quick-preview.still .preview-controls.floating,
-ox-quick-preview.still .preview-controls.floating.idle {
+ox-quick-preview.still .quick-preview-header.floating,
+ox-quick-preview.still .quick-preview-pin {
   transition: none;
 }

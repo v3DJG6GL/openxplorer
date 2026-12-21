@@ -7035,7 +7035,7 @@ msgstr ""
 msgid "Search options"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar.rs
+#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/preview_controls.rs
 msgid "See more"
 msgstr ""
 
@@ -9776,11 +9776,11 @@ msgid "Actual size"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Fit"
+msgid "Copy picture"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Fit to window (Ctrl+0)"
+msgid "Fit page"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -9788,24 +9788,23 @@ msgid "Fit width"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Fit width (Ctrl+0)"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs
 msgid "Larger text (Ctrl+Plus)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Next file (Right arrow)"
+msgid "Next (→)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Next page (Page Down)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Page"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Page controls"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "Page {n} of {m}"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -9821,7 +9820,11 @@ msgid "Preview controls"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
-msgid "Previous file (Left arrow)"
+msgid "Previous (←)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Previous page (Page Up)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -9833,6 +9836,10 @@ msgid "Text controls"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Two pages"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Wrap lines"
 msgstr ""
 
@@ -9840,13 +9847,122 @@ msgstr ""
 msgid "Zoom in (Ctrl+Plus)"
 msgstr ""
 
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Zoom level, {level}"
+msgstr ""
+
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Zoom out (Ctrl+Minus)"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "of {m}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "{name} (Ctrl+0)"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview.rs
 msgid "{n} of {m}"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
+msgid "Actual size (Ctrl+1)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Back 10 seconds (J)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Copy timestamp"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
+msgid "Fit"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
+msgid "Fit to window (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Forward 10 seconds (L)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Mute (M)"
+msgstr ""
+
+#: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/preview_controls/media.rs crates/ox-app/src/window/transfer_panel.rs
+msgid "Pause"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Pause (K)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Play (K)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Playback position"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show time remaining"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Show total length"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Unmute (M)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, muted"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "Volume, {percent}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/preview_controls/media.rs
+msgid "{time} of {length}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9913,10 +10029,6 @@ msgstr ""
 msgid "Fill window"
 msgstr ""
 
-#: crates/ox-app/src/window/quick_preview.rs
-msgid "Fill window (F)"
-msgstr ""
-
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "First {rows}"
@@ -9931,6 +10043,37 @@ msgstr[1] ""
 
 #: crates/ox-app/src/window/quick_preview/archive.rs
 msgid "Only the first items are shown."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/code.rs
+msgid "{count} line"
+msgid_plural "{count} lines"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Exit fill window (F)"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Fill window (F)"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the controls shown"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Keep the title bar shown"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the controls hide"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/fill.rs
+msgid "Let the title bar hide"
 msgstr ""
 
 #: crates/ox-app/src/window/relocated_files.rs
@@ -10863,10 +11006,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/transfer_panel.rs
 msgid "Name: {name}"
-msgstr ""
-
-#: crates/ox-app/resources/ui/transfer-panel.ui crates/ox-app/src/window/transfer_panel.rs
-msgid "Pause"
 msgstr ""
 
 #: crates/ox-app/src/window/transfer_panel.rs

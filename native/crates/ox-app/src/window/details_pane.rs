@@ -206,6 +206,9 @@ mod imp {
         /// Where a zoom of a document's pages keeps the point under the
         /// pointer once they are laid out (`zooming.rs`).
         pub(super) zoom_pages_anchor: super::zooming::PagesAnchors,
+        /// Quick preview's pages two side by side, and fitted to their
+        /// height (`contents.rs`, #43): the panes' are neither.
+        pub(super) page_layout: Cell<(bool, bool)>,
         /// The zoomed pages drawn sharp and the batch asked for, so
         /// zoomed pages scrolled to are drawn too (`zooming.rs`).
         pub(super) pages_drawn: RefCell<super::zooming::ZoomedPages>,

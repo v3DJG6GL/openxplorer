@@ -131,6 +131,28 @@ pub(super) fn decode(bytes: &[u8]) -> Option<(String, bool)> {
     Some((text, truncated))
 }
 
+/// How `text` ends its lines, as Notepad names it: "CRLF", "CR" or "LF".
+pub(super) fn line_ending(text: &str) -> &'static str {
+    if text.contains("\r\n") {
+        "CRLF"
+    } else if text.contains('\r') {
+        "CR"
+    } else {
+        "LF"
+    }
+}
+
+/// The bar's caption of a text or code, as Notepad's status bar says it:
+/// "UTF-8 · LF · 23 lines" (V1).
+pub(super) fn caption(text: &str) -> String {
+    let lines = u64::try_from(text.lines().count()).unwrap_or_default();
+    let count = ox_core::i18n::format_message(
+        &ox_core::i18n::ngettext("{count} line", "{count} lines", lines),
+        &[("count", &lines.to_string())],
+    );
+    format!("UTF-8 · {} · {count}", line_ending(text))
+}
+
 /// `text` coloured as `key`'s grammar, until `cancelled` says to stop.
 pub(super) fn colour(
     text: &str,
@@ -218,6 +240,18 @@ mod tests {
         assert_ne!(light.runs, dark.runs, "a dark window has its own colours");
         let plain = colour(text, false, "no-such-language", false, || false);
         assert_eq!(plain.syntax, "Plain Text");
+    }
+
+    /// Line endings are named as Notepad names them, and the caption
+    /// counts the lines.
+    #[test]
+    fn line_endings_are_named() {
+        assert_eq!(line_ending("a\r\nb\r\n"), "CRLF");
+        assert_eq!(line_ending("a\rb"), "CR");
+        assert_eq!(line_ending("a\nb\n"), "LF");
+        assert_eq!(line_ending(""), "LF");
+        assert_eq!(caption("a\r\nb\r\n"), "UTF-8 · CRLF · 2 lines");
+        assert_eq!(caption("one"), "UTF-8 · LF · 1 line");
     }
 
     /// A binary file is no code; a long one is cut to whole lines and
