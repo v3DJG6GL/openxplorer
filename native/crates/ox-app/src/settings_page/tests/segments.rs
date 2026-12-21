@@ -16,7 +16,7 @@ use super::super::radio_cards::RadioCards;
 use super::super::row::{PageWidth, SettingRow};
 use super::{capture_keys, choices_of, segments_of, SettingsTest, TextSizeGuard};
 use crate::test_support::harness::{
-    descendants, drawn, settle, skin, wait_for, wait_for_frames, wait_until, ThemeGuard,
+    descendants, drawn, settle, skin, wait_for, wait_for_frames, wait_until, Drawn, ThemeGuard,
 };
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::text_size::TextSize;
@@ -401,6 +401,70 @@ fn a_segments_label_is_in_its_middle_and_a_choice_moves_nothing() {
     wait_for(std::time::Duration::from_millis(200));
 
     assert_eq!(places(), before);
+}
+
+/// How much of each column of `label`'s text is drawn in the text's
+/// colour, from its first letter to its last.
+fn letters_of(window: &Drawn, label: &gtk::Label) -> Vec<f64> {
+    let at = |x: i32, y: i32| f64::from(window.colour_at(label, (f64::from(x) + 0.5, f64::from(y) + 0.5))[0]);
+    let ground = at(0, 2);
+    let ink = f64::from(label.color().red()) * 255.0 - ground;
+    // Above the accent pill, which is no letter.
+    let columns = (0..label.width()).map(|x| (0..16).map(|y| (at(x, y) - ground) / ink).sum());
+    let mut columns: Vec<f64> = columns.skip_while(|drawn: &f64| *drawn < 0.05).collect();
+    while columns.last().is_some_and(|drawn| *drawn < 0.05) {
+        columns.pop();
+    }
+    columns
+}
+
+/// Regression: the last letter of a short label lost its edge ("Mixed
+/// in"). Every label, chosen or not, draws the same letters as where more
+/// text follows them and nothing can cut the last one.
+///
+/// parity: SET-019
+#[gtk::test]
+fn the_last_letter_of_every_segment_is_drawn_whole() {
+    const FOLLOWED: &str = "\u{a0}\u{a0}\u{a0}|";
+    let _theme = ThemeGuard::keep();
+    let settings = SettingsTest::open();
+    skin().set_theme(Theme::Dark);
+    settings.shown_segments(Category::Search, NETWORK_ROW);
+    let names = ["In a submenu", "In their own section", "Mixed in"];
+    let segments = RadioCards::segments(&names.map(str::to_owned));
+    let followed = RadioCards::segments(&names.map(|name| format!("{name}{FOLLOWED}")));
+    let group = settings.row(NETWORK_ROW).parent().and_downcast::<gtk::Box>();
+    let group = group.expect("the rows' box");
+    for control in [&segments, &followed] {
+        control.set_halign(gtk::Align::Start);
+        group.prepend(control);
+    }
+    for chosen in 0..names.len() {
+        for control in [&segments, &followed] {
+            control.set_selected(u32::try_from(chosen).expect("a position"));
+        }
+        // The colours fade over 83 ms.
+        wait_for(std::time::Duration::from_millis(300));
+        let window = drawn(&settings.test.window);
+        for name in names {
+            let label = |control: &RadioCards, name: &str| {
+                let radio = control.segment_labelled(name);
+                descendants::<gtk::Label>(&radio).pop().expect("the label")
+            };
+            let shown = letters_of(&window, &label(&segments, name));
+            let whole = letters_of(&window, &label(&followed, &format!("{name}{FOLLOWED}")));
+            for (column, drawn) in shown.iter().enumerate() {
+                let same = (drawn - whole[column]).abs() < 0.3;
+                assert!(
+                    same,
+                    "{name}, {chosen} chosen, column {column}: {drawn} of {}",
+                    whole[column]
+                );
+            }
+            let after = whole[shown.len()..].iter().take(2).sum::<f64>();
+            assert!(after < 0.3, "{name}, {chosen} chosen, lost {after} at its end");
+        }
+    }
 }
 
 /// What is drawn in both themes: the chosen segment stands out more from
