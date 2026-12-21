@@ -207,7 +207,14 @@ impl SettingsPage {
         self.follow_preferences(glib::clone!(
             #[weak]
             switch,
-            move |preferences| switch.set_active(read(preferences))
+            move |preferences| {
+                let on = read(preferences);
+                // Setting the value it has would end the slide of a switch
+                // just clicked, which turns once it has slid.
+                if switch.is_active() != on {
+                    switch.set_active(on);
+                }
+            }
         ));
         switch.connect_active_notify(glib::clone!(
             #[weak(rename_to = page)]

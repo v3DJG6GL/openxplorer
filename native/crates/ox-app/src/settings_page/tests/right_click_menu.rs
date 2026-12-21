@@ -615,6 +615,24 @@ fn stays(submenu: &gtk::Popover, submenus: &impl Fn() -> Vec<gtk::Popover>) {
     }
 }
 
+/// A switch clicked while the page redraws for the change before it still
+/// turns: GTK slides a clicked switch before it turns, and setting its
+/// value, the same one too, ends the slide.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn a_switch_clicked_while_the_page_redraws_still_turns() {
+    let settings = SettingsTest::open();
+    shown_host(&settings);
+    let cut = switch_of(&command_row(&settings, "Cut"));
+    cut.emit_activate();
+    assert!(cut.is_active(), "it slides first");
+    settings.page.show_current_preferences();
+    wait_until("Cut to be hidden", || {
+        settings.saved_preferences().menu.placements.get("cut") == Some(&Placement::Hidden)
+    });
+}
+
 /// Two commands hidden one right after the other are both kept, though the
 /// second is chosen while the first is still being saved.
 ///
