@@ -84,6 +84,18 @@ mod imp {
             chosen.is_some_and(|radio| radio.is_sensitive() && radio.grab_focus())
         }
 
+        /// Keeps the page where it is scrolled to while GTK moves the
+        /// keyboard from the hidden version to the shown one, which it does
+        /// in the same frame: a viewport scrolls to what takes the keyboard.
+        fn hold_page(&self) {
+            let viewport = self.obj().ancestor(gtk::Viewport::static_type());
+            let viewport = viewport.and_downcast::<gtk::Viewport>();
+            if let Some(viewport) = viewport.filter(gtk::Viewport::is_scroll_to_focus) {
+                viewport.set_scroll_to_focus(false);
+                glib::idle_add_local_once(move || viewport.set_scroll_to_focus(true));
+            }
+        }
+
         /// The cards or segments.
         fn cards(&self) -> gtk::Widget {
             self.obj().first_child().expect("the group holds its cards")
@@ -152,13 +164,7 @@ mod imp {
             let shown = if squeezed { drop_down.upcast_ref() } else { &cards };
             shown.allocate(width, height, baseline, None);
             if swapped && had_keyboard {
-                // The keyboard stays on the choice; not while GTK lays out.
-                let group = self.obj().downgrade();
-                glib::idle_add_local_once(move || {
-                    if let Some(group) = group.upgrade() {
-                        group.grab_focus();
-                    }
-                });
+                self.hold_page();
             }
         }
 

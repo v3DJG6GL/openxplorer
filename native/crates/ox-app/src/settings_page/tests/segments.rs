@@ -15,6 +15,7 @@ use super::super::pages::{Category, SettingsView};
 use super::super::radio_cards::RadioCards;
 use super::super::row::{PageWidth, SettingRow};
 use super::{capture_keys, choices_of, segments_of, SettingsTest, TextSizeGuard};
+use crate::test_support::atspi::AtSpi;
 use crate::test_support::harness::{
     descendants, drawn, settle, skin, wait_for, wait_for_frames, wait_until, Drawn, ThemeGuard,
 };
@@ -366,6 +367,68 @@ fn a_drop_down_stands_in_for_segments_that_do_not_fit() {
     skin().set_text_size(TextSize::from_percent(100));
     let row = settings.row_at_width("New tabs open", 1280);
     wait_until("the segments to come back", || !is_drop_down(&segments_of(&row)));
+}
+
+/// The segments and the drop-down hand each other the keyboard as the
+/// window narrows and widens, and the page stays where it was scrolled to,
+/// though the row is out of view.
+///
+/// parity: SET-019, ACC-016
+#[gtk::test]
+fn the_keyboard_changes_hands_without_scrolling_to_it() {
+    let _size = TextSizeGuard::keep();
+    let settings = SettingsTest::open();
+    let window = &settings.test.window;
+    skin().set_text_size(TextSize::from_percent(150));
+    let segments = segments_of(&settings.row_at_width("New tabs open", 1280));
+    wait_until("the segments to show", || !is_drop_down(&segments));
+    assert!(segments.grab_focus());
+    wait_for_frames(window, 5);
+    let viewport = segments.ancestor(gtk::Viewport::static_type());
+    let viewport = viewport.and_downcast::<gtk::Viewport>().expect("a page scrolls");
+    let scrolling = viewport.vadjustment().expect("a scrolled page");
+    // Past the row, and within the page, at either width.
+    let past = 1100.0;
+    scrolling.set_value(past);
+
+    for (width, squeezed) in [(670, true), (1280, false)] {
+        settings.row_at_width("New tabs open", width);
+        wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
+        wait_for_frames(window, 5);
+        let menu = segments.drop_down().expect("the segments have a drop-down");
+        let chosen = segments.segment_labelled("After the current tab");
+        let focused = (menu.focus_child().is_some(), chosen.has_focus());
+        assert_eq!(focused, (squeezed, !squeezed), "the keyboard at {width}");
+        assert!(extent_in(&segments, &viewport).1 < 0.0, "out of view at {width}");
+        let now = scrolling.value();
+        assert!((now - past).abs() < 1.0, "{width}: scrolled from {past} to {now}");
+        assert!(viewport.is_scroll_to_focus(), "Tab still scrolls the page");
+    }
+}
+
+/// Screen readers meet only what shows: the segments, or the drop-down in
+/// their place.
+///
+/// parity: SET-019, ACC-016
+#[gtk::test]
+fn screen_readers_meet_only_the_segments_or_the_drop_down() {
+    let _size = TextSizeGuard::keep();
+    let settings = SettingsTest::open();
+    let Some(bus) = AtSpi::connect(&settings.test.window) else {
+        return;
+    };
+    skin().set_text_size(TextSize::from_percent(150));
+    for (width, squeezed) in [(1280, false), (670, true), (1280, false)] {
+        let segments = segments_of(&settings.row_at_width("New tabs open", width));
+        wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
+        let heard = bus.everything();
+        let hears =
+            |role: &str, name: &str| heard.iter().any(|heard| heard.role == role && heard.name == name);
+        let segment = hears("radio button", "After the current tab");
+        assert_eq!(segment, !squeezed, "the segments at {width}");
+        let drop_down = hears("push button", "New tabs open");
+        assert_eq!(drop_down, squeezed, "the drop-down at {width}");
+    }
 }
 
 /// The label stands in the middle of its segment and the pill over the
