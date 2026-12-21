@@ -3860,7 +3860,10 @@ mod tests {
         assert_eq!(stored["quickPreviewOnlyPreviewable"], json!(true));
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
-        assert!(!read.quick_preview_filmstrip && read.quick_preview_only_previewable, "read back as saved");
+        assert!(
+            !read.quick_preview_filmstrip && read.quick_preview_only_previewable,
+            "read back as saved"
+        );
 
         let back = json!({"quickPreviewFilmstrip": true, "quickPreviewOnlyPreviewable": false});
         preferences.apply(&PreferencesUpdate::from_json(&back).unwrap());

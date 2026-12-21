@@ -12,10 +12,12 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use super::enlarged_preview::{on_screen, press, press_with};
+use super::narrow_windows::resize;
 use super::preview_zoom::write_picture;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{Button, Pointer};
 use crate::window::preview_controls::PreviewControls;
+use crate::window::widget_tree::descendants;
 
 /// A folder of three pictures, a text, a subfolder and a ZIP, in a window
 /// tall enough for the filmstrip, with Quick preview open on
@@ -509,4 +511,162 @@ fn without_the_setting_there_is_no_filmstrip() {
             .preferences
             .quick_preview_only_previewable
     );
+}
+
+/// A window on a folder of `count` pictures, with Quick preview filling it,
+/// on the picture at `shown`.
+fn filled_window(fixture: &Fixture, count: usize, shown: usize) -> TestWindow {
+    for index in 0..count {
+        write_picture(fixture, &format!("Beach {index:03}.png"), (64, 40));
+    }
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1280);
+    let name = format!("Beach {shown:03}.png");
+    assert!(test.window.open_quick_preview(test.position_of(&name)));
+    // Its row settles in the card first, wider than the pill.
+    wait_for_frames(&test.window, 6);
+    assert!(press(&test, gdk::Key::f));
+    wait_until("the card fills the window", || {
+        test.window
+            .quick_preview_layer()
+            .is_some_and(|layer| !layer.glides())
+    });
+    wait_for_frames(&test.window, 6);
+    test
+}
+
+/// Checks Fill window's pill: `wanted` wide, or as wide as the window
+/// allows, centred, the pin on its top-right corner, its tiles in it and
+/// the current one whole, in the middle.
+fn assert_pill(test: &TestWindow, wanted: i32, context: &str) {
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let (x, y, width, _) = strip.place.expect("placed");
+    let wanted = wanted.min(960).min(layer.width() - 24);
+    assert_eq!(width, wanted, "{context}: its width");
+    assert_eq!(
+        strip.root.width() + 2,
+        width,
+        "{context}: drawn as wide, in its border"
+    );
+    assert_eq!(x, (layer.width() - width) / 2, "{context}: centred");
+    let pin = strip.pin.compute_bounds(&layer).expect("the pin");
+    #[expect(clippy::cast_precision_loss, reason = "a place on the screen")]
+    let corner = ((x + width - 16) as f32, (y - 4) as f32);
+    assert_eq!((pin.x(), pin.y()), corner, "{context}: the pin on its corner");
+    let inside = |tile: &gtk::Overlay| {
+        tile.is_mapped()
+            && tile.compute_bounds(&strip.root).is_some_and(|bounds| {
+                bounds.x() >= 0.0 && bounds.x() + bounds.width() <= strip.root.width() as f32
+            })
+    };
+    let whole: Vec<u32> = strip
+        .tiles
+        .iter()
+        .filter(|(_, tile)| inside(&tile.tile))
+        .map(|(position, _)| *position)
+        .collect();
+    let least = usize::try_from(width / 60).unwrap_or_default().saturating_sub(1);
+    assert!(whole.len() >= least, "{context}: its tiles show: {whole:?}");
+    assert!(
+        strip.current.is_some_and(|current| whole.contains(&current)),
+        "{context}: the current tile, {:?}, among {whole:?}",
+        strip.current
+    );
+    // In the middle, unless the row ends before that.
+    let row = descendants::<gtk::ScrolledWindow>(&strip.root)[0].hadjustment();
+    let most = row.upper() - row.page_size();
+    if row.value() > 1.0 && row.value() < most - 1.0 {
+        let tile = strip
+            .tiles
+            .iter()
+            .find(|(position, _)| Some(*position) == strip.current);
+        let bounds = tile
+            .and_then(|(_, tile)| tile.tile.compute_bounds(&strip.root))
+            .expect("the tile");
+        let middle = f64::from(bounds.x() + bounds.width() / 2.0);
+        let off = middle - f64::from(strip.root.width()) / 2.0;
+        assert!(off.abs() < 2.0, "{context}: {off} px off the middle");
+    }
+}
+
+/// Fill window's pill is as wide as its tiles, up to 960 px and the window
+/// less its edges, with 2, 5 and 184 files, and as the window is resized;
+/// a real pointer resting anywhere in it, also at its ends, shows it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_windows_pill_is_as_wide_as_its_tiles_and_shows_under_a_resting_pointer() {
+    // A tile and its gap, and the row's own padding and the border.
+    let tiles = |count: i32| count * 60 + 12 + 2;
+    for (count, shown, wanted) in [
+        (2, 1, tiles(2)),
+        (5, 2, tiles(5)),
+        (184, 6, tiles(184)),
+        (184, 90, tiles(184)),
+    ] {
+        let context = format!("{count} files, on {shown}");
+        let fixture = Fixture::empty();
+        let test = filled_window(&fixture, count, shown);
+        assert_pill(&test, wanted, &context);
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        let strip = test.window.quick_filmstrip().expect("the filmstrip");
+        let mut pointer = Pointer::connect();
+        let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+        for along in [0.02, 0.5, 0.98] {
+            pointer.move_to(middle.0, middle.1);
+            wait_until("faded", || strip.root.has_css_class("idle"));
+            let rest = on_screen(&mut pointer, &strip.root, (along, 0.5));
+            pointer.glide(middle, rest, 6);
+            wait_until("shown under the pointer at rest", || {
+                !strip.root.has_css_class("idle")
+            });
+            assert!(!strip.pin.has_css_class("idle"), "{context}: with its pin");
+        }
+    }
+}
+
+/// The pill follows the window's width, the files it goes through and its
+/// toggle: narrower, its current tile stays in view.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_windows_pill_follows_the_window_the_files_and_its_toggle() {
+    let fixture = Fixture::empty();
+    for index in 0..30 {
+        std::fs::write(fixture.path(&format!("Zipped {index:03}.zip")), b"PK\x05\x06").unwrap();
+    }
+    let test = filled_window(&fixture, 5, 4);
+    let tiles = |count: i32| count * 60 + 12 + 2;
+    assert_pill(&test, tiles(35), "every file");
+
+    resize(&test, 820);
+    wait_for_frames(&test.window, 6);
+    assert_pill(&test, tiles(35), "in a narrower window");
+
+    test.change_preferences(&ox_core::settings::PreferencesUpdate {
+        quick_preview_only_previewable: Some(true),
+        ..ox_core::settings::PreferencesUpdate::default()
+    });
+    wait_until("the pictures alone", || {
+        test.window
+            .quick_filmstrip()
+            .is_some_and(|strip| strip.count == 5)
+    });
+    wait_for_frames(&test.window, 6);
+    assert_pill(&test, tiles(5), "only files with a preview");
+    assert!(press(&test, gdk::Key::Right));
+    wait_for(Duration::from_millis(400));
+    assert_pill(&test, tiles(5), "after a step");
+
+    for shown in [false, true] {
+        assert!(press_with(&test, gdk::Key::b, gdk::ModifierType::CONTROL_MASK));
+        wait_until("the toggle", || {
+            test.window
+                .quick_filmstrip()
+                .is_some_and(|strip| strip.shown == shown)
+        });
+    }
+    wait_for_frames(&test.window, 6);
+    assert_pill(&test, tiles(5), "turned on again in Fill window");
 }

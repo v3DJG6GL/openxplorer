@@ -348,9 +348,12 @@ impl Filmstrip {
             .css_classes(["quick-preview-filmstrip-list"])
             .build();
         list.update_property(&[gtk::accessible::Property::Label(&gettext("Filmstrip"))]);
+        // As wide as its tiles, which Fill window's pill is; without it a
+        // scrolled row asks for next to nothing.
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::External)
             .vscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_width(true)
             .child(&list)
             .build();
         let root = gtk::Overlay::builder()
@@ -670,6 +673,15 @@ impl Filmstrip {
         let glides = glides && !layer::reduces_motion(&self.list) && !self.dragging.get();
         self.centring.set(Some((index, glides, 0)));
         self.keep_ticking();
+    }
+
+    /// Brings the current tile to the middle again once the row is another
+    /// width: in Fill window's pill, docked again, or as the window grows
+    /// or shrinks.
+    pub(super) fn keep_centred(&self) {
+        if self.centring.get().is_none() {
+            self.show_current(Some(self.selection.selected()), false);
+        }
     }
 
     /// Runs a tick on the row while a tile waits to be centred or the

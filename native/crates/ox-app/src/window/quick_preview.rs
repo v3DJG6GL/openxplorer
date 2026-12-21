@@ -1050,6 +1050,17 @@ impl BrowserWindow {
                 }
             }
         ));
+        if let Some(row) = preview.filmstrip.list().hadjustment() {
+            row.connect_page_size_notify(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| {
+                    if let Some(preview) = window.quick_preview() {
+                        preview.filmstrip.keep_centred();
+                    }
+                }
+            ));
+        }
         // Tab into the filmstrip lands on the current tile.
         let focus = gtk::EventControllerFocus::new();
         focus.connect_enter(glib::clone!(
