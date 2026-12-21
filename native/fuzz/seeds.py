@@ -394,6 +394,10 @@ def text_seeds():
         'rtf-cp': rb'{\rtf1\ansi\ansicpg1251 \'cf\'f0\'e8\par{\pict\pngblip 89504e47}}',
         'desktop-link': b'[Desktop Entry]\nType=Link\nName=Projects\nURL=file:///home/alex/Projects\n',
         'desktop-web': b'[Desktop Entry]\nType=Link\nName[de]=Seite\nURL=https://example.org/a?b=c\nIcon=web\n',
+        'page-text': b'<doc>\n<page width="200.0" height="300.0">\n<block xMin="20.0">\n<line xMin="20.0">\n'
+                     b'<word xMin="20.0" yMin="41.4" xMax="47.3" yMax="52.5">R&amp;D</word>\n'
+                     b'<word xMin="50.7" yMin="41.4" xMax="92.0" yMax="52.5">\xd7\x9c\xd7\xa9</word>\n'
+                     b'</line>\n</block>\n</page>\n</doc>\n',
     }
     for name, data in texts.items():
         write('text_preview', name, data)

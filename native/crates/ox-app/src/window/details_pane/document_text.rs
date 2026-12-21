@@ -9,9 +9,9 @@
 //!   by word in reading order, across pages, and scrolls at the edge; a
 //!   double-click selects a word, a triple-click its line, Shift+click
 //!   extends, and a click beside the text clears. A drag from there pans
-//!   pages wider than the room.
+//!   zoomed pages.
 //! * Ctrl+C and Ctrl+Insert copy, Ctrl+A selects the pages shown, and a
-//!   right-click offers both ([`DetailsPane::show_text_menu`]).
+//!   right-click on text offers both ([`DetailsPane::show_text_menu`]).
 //! * A page's text is read off the main thread, once the pointer is over
 //!   the pages in view or the selection reaches it, never to show a page:
 //!   [`PDF_BATCH`] pages a run, one run at a time. A page without text, as
@@ -23,7 +23,7 @@
 
 use std::collections::BTreeSet;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gtk::prelude::*;
@@ -32,19 +32,18 @@ use gtk::{gdk, gio, glib, graphene};
 
 use super::contents::{allowed, PDF_BATCH};
 use super::DetailsPane;
+use crate::announcement::announce;
 use crate::icons::Icon;
-use crate::thumbnails::documents::Converter;
+use crate::thumbnails::documents::{Converter, Version};
 use crate::thumbnails::page_text::{self, Area, PageText};
-use crate::window::file_drop::{scroll_step, SCROLL_TICK};
+use crate::window::file_drop::{scroll_step, SCROLL_EDGE, SCROLL_TICK};
 use crate::window::menu_popover::{ItemAvailability, MenuItem, MenuPopover};
 use crate::window::window_action::WindowAction;
 
 /// How close to the room's edge a drag scrolls the pages, in pixels: less
-/// than a file drag does, as a selection may begin near it.
+/// than a file drag does ([`scroll_step`]), as a selection may begin near
+/// it.
 const EDGE: f64 = 12.0;
-
-/// How close a file drag scrolls ([`scroll_step`]).
-const FILE_DRAG_EDGE: f64 = 40.0;
 
 /// The text menu's choices, the targets of [`WindowAction::PreviewText`].
 const COPY: &str = "copy";
@@ -64,25 +63,58 @@ pub(super) struct Source {
     /// Network previews are off: a PDF on a network file system is not
     /// read.
     pub(super) local_only: bool,
-    /// It is a spreadsheet's, read row by row.
+    /// The office document it was made from, if one.
+    pub(super) document: Option<Converted>,
+    /// The PDF as it was when its pages were drawn; none for an office
+    /// document's, a file of the app's own that never changes.
+    pub(super) version: Option<Version>,
+}
+
+/// The office document a PDF was made from.
+#[derive(Debug, Clone)]
+pub(super) struct Converted {
+    /// What made the PDF, in whose sandbox it is read.
+    pub(super) converter: Arc<Converter>,
+    /// A spreadsheet's text is read row by row.
     pub(super) is_spreadsheet: bool,
-    /// What converted it, in whose sandbox it is read.
-    pub(super) converter: Option<Arc<Converter>>,
 }
 
 impl Source {
+    /// The PDF at `path`, made from `document` if one, its version not
+    /// known yet.
+    pub(super) fn new(path: &Path, local_only: bool, document: Option<&Converted>) -> Self {
+        Self {
+            path: path.to_owned(),
+            local_only,
+            document: document.cloned(),
+            version: None,
+        }
+    }
+
     /// The text of the pages `first` to `last`, from 1. Only a plain file
-    /// that may be read ([`allowed`]), as its pages are. Blocks.
+    /// that may be read ([`allowed`]), as its pages are, and only of the
+    /// version they were drawn from. Blocks.
     fn read(&self, first: u32, last: u32, cancellation: &gio::Cancellable) -> Option<Vec<PageText>> {
-        let plain = std::fs::metadata(&self.path).is_ok_and(|metadata| metadata.is_file());
-        if !(plain && allowed(&self.path, self.local_only)) {
+        if cancellation.is_cancelled() {
             return None;
         }
-        let pages = match &self.converter {
-            Some(converter) => converter.text(&self.path, first, last, cancellation),
+        let version = Version::of(&self.path)?;
+        let is_drawn = self.document.is_some() || self.version.as_ref() == Some(&version);
+        if !(is_drawn && allowed(&self.path, self.local_only)) {
+            return None;
+        }
+        let pages = match &self.document {
+            Some(document) => document.converter.text(&self.path, first, last, cancellation),
             None => page_text::read(&self.path, first, last, cancellation),
         }?;
-        Some(if self.is_spreadsheet {
+        if Version::of(&self.path)? != version {
+            return None;
+        }
+        let in_rows = self
+            .document
+            .as_ref()
+            .is_some_and(|document| document.is_spreadsheet);
+        Some(if in_rows {
             pages.iter().map(page_text::in_rows).collect()
         } else {
             pages
@@ -97,8 +129,7 @@ enum Drag {
     Select,
     /// Nothing yet: the page pressed was still to be read.
     Wait,
-    /// Pans pages wider than the room, from where the pointer and the
-    /// scrolling were.
+    /// Pans zoomed pages, from where the pointer and the scrolling were.
     Pan((f64, f64), (f64, f64)),
 }
 
@@ -107,7 +138,7 @@ mod imp {
     use std::collections::{BTreeMap, BTreeSet};
 
     use gtk::subclass::prelude::*;
-    use gtk::{gio, glib};
+    use gtk::{gdk, gio, glib};
 
     use super::{Drag, PageText, Source, Span};
 
@@ -125,8 +156,9 @@ mod imp {
         /// until something is selected.
         pub(super) anchor: Cell<Option<Span>>,
         pub(super) focus: Cell<Option<Span>>,
-        /// The selection is copied once the pages it covers are read.
-        pub(super) copies: Cell<bool>,
+        /// The selection is copied once the pages it covers are read,
+        /// unless the clipboard, listened to here, changes before.
+        pub(super) copies: RefCell<Option<(gdk::Clipboard, glib::SignalHandlerId)>>,
         pub(super) drag: Cell<Option<Drag>>,
         /// The pointer moved past the drag threshold since the press.
         pub(super) dragged: Cell<bool>,
@@ -211,9 +243,17 @@ impl DocumentPages {
 
     /// The document shown is `source`'s, unless it is known already.
     pub(super) fn set_source(&self, source: Source) {
-        let mut known = self.imp().source.borrow_mut();
-        if known.as_ref().is_none_or(|known| known.path != source.path) {
-            *known = Some(source);
+        let known = self
+            .imp()
+            .source
+            .borrow()
+            .as_ref()
+            .map(|known| known.path == source.path && known.version == source.version);
+        if known == Some(false) {
+            self.forget_text();
+        }
+        if known != Some(true) {
+            self.imp().source.replace(Some(source));
         }
     }
 
@@ -356,10 +396,13 @@ impl DocumentPages {
         }
     }
 
-    /// A pan from here, if the pages are wider than the room.
+    /// A pan from here, if the pages are zoomed.
     fn pan(&self) -> Option<Drag> {
+        let pane = self
+            .ancestor(DetailsPane::static_type())
+            .and_downcast::<DetailsPane>()?;
         let (across, down) = self.scrolling()?;
-        (across.upper() > across.page_size() + 1.0)
+        (pane.zoom().level() > 1.0)
             .then(|| Drag::Pan(self.imp().pointer.get(), (across.value(), down.value())))
     }
 
@@ -370,9 +413,24 @@ impl DocumentPages {
             timer.remove();
         }
         imp.dragged.set(false);
-        if imp.drag.take().is_some() {
+        if let Some(drag) = imp.drag.take() {
             self.show_cursor();
+            if drag == Drag::Select {
+                self.announce_selection();
+            }
         }
+    }
+
+    /// Says that text is selected, if any is.
+    fn announce_selection(&self) {
+        if self.has_selection() {
+            self.say(&ox_core::i18n::gettext("Text selected"));
+        }
+    }
+
+    /// Reads `message` to screen readers.
+    fn say(&self, message: &str) {
+        announce(self, message, gtk::AccessibleAnnouncementPriority::Medium);
     }
 
     /// Selects to the word the pointer is at now.
@@ -401,7 +459,7 @@ impl DocumentPages {
                     pages.extend();
                     if let Some((across, down)) = pages.scrolling() {
                         let (x, y) = pages.imp().pointer.get();
-                        let nearer = FILE_DRAG_EDGE / EDGE;
+                        let nearer = SCROLL_EDGE / EDGE;
                         let step = |at: f64, room: f64| scroll_step(at * nearer, room * nearer);
                         pages.scroll_to((
                             across.value() + step(x, across.page_size()),
@@ -508,14 +566,18 @@ impl DocumentPages {
     }
 
     /// The page nearest to `point`, and its index.
-    fn page_at(&self, (x, y): (f64, f64)) -> Option<(usize, gtk::Picture)> {
+    fn page_at(&self, point: (f64, f64)) -> Option<(usize, gtk::Picture)> {
         let away = |page: &gtk::Picture| {
             page.compute_bounds(self).map_or(f64::INFINITY, |bounds| {
-                let off = |at: f64, start: f32, length: f32| {
-                    let (start, end) = (f64::from(start), f64::from(start + length));
-                    (start - at).max(at - end).max(0.0)
-                };
-                off(x, bounds.x(), bounds.width()).hypot(off(y, bounds.y(), bounds.height()))
+                let (start, end) = (bounds.top_left(), bounds.bottom_right());
+                let (across, down) = Area {
+                    left: start.x().into(),
+                    top: start.y().into(),
+                    right: end.x().into(),
+                    bottom: end.y().into(),
+                }
+                .distance(point);
+                across.hypot(down)
             })
         };
         self.pages()
@@ -548,7 +610,7 @@ impl DocumentPages {
     /// nothing; reads the pages it covers.
     fn select(&self, focus: Option<Span>) {
         let imp = self.imp();
-        imp.copies.set(false);
+        self.stop_copy();
         if imp.focus.replace(focus) != focus {
             self.queue_draw();
         }
@@ -562,6 +624,7 @@ impl DocumentPages {
         self.imp().anchor.set(Some(((0, 0), (0, 0))));
         let end = (usize::MAX, usize::MAX);
         self.select(Some((end, end)));
+        self.announce_selection();
     }
 
     /// The places the selection is between, if there is one.
@@ -599,9 +662,11 @@ impl DocumentPages {
             })
     }
 
-    /// Copies the text selected, once the pages it covers are read.
+    /// Copies the text selected, once the pages it covers are read; not if
+    /// something else was copied by then.
     pub(super) fn copy(&self) {
         let imp = self.imp();
+        self.stop_copy();
         let Some((from, to)) = self.selection() else {
             return;
         };
@@ -617,15 +682,31 @@ impl DocumentPages {
                 })
                 .collect::<Option<Vec<_>>>()
         };
-        imp.copies.set(copied.is_none());
         match copied {
-            None => self.want(covered),
+            None => {
+                let clipboard = self.clipboard();
+                let handler = clipboard.connect_changed(glib::clone!(
+                    #[weak(rename_to = pages)]
+                    self,
+                    move |_| pages.stop_copy()
+                ));
+                imp.copies.replace(Some((clipboard, handler)));
+                self.want(covered);
+            }
             Some(pages) => {
                 let pages: Vec<String> = pages.into_iter().filter(|text| !text.is_empty()).collect();
                 if !pages.is_empty() {
                     self.clipboard().set_text(&pages.join("\n"));
+                    self.say(&ox_core::i18n::gettext("Text copied"));
                 }
             }
+        }
+    }
+
+    /// Forgets the copy that waits for pages, if one does.
+    fn stop_copy(&self) {
+        if let Some((clipboard, handler)) = self.imp().copies.take() {
+            clipboard.disconnect(handler);
         }
     }
 
@@ -647,12 +728,14 @@ impl DocumentPages {
         true
     }
 
-    /// Whether the page at `point` is known to have text.
+    /// Whether a word or the selection is at `point`.
     fn has_text_at(&self, point: (f64, f64)) -> bool {
-        let page = self.page_at(point);
-        let texts = self.imp().texts.borrow();
-        page.and_then(|(index, _)| texts.get(&index))
-            .is_some_and(|text| text.len() > 0)
+        let at = graphene_point(point);
+        self.word_under(point).is_some()
+            || self
+                .marks(|page| self.is_in_view(page))
+                .iter()
+                .any(|area| area.contains_point(&at))
     }
 
     /// Reads the text of `pages`, those shown and not read yet.
@@ -717,33 +800,45 @@ impl DocumentPages {
         imp.reading.replace(None);
         self.queue_draw();
         self.show_cursor();
-        if imp.copies.get() {
+        if imp.copies.borrow().is_some() {
             self.copy();
         }
         self.read_next();
     }
 
     /// Draws the selection over the pages in view, in the color the skin
-    /// gives the grid (`.preview-pages`).
+    /// gives the grid (`.preview-pages`): as one, as the areas of lines
+    /// set tightly overlap.
     fn draw_selection(&self, snapshot: &gtk::Snapshot) {
-        let Some((from, to)) = self.selection() else {
+        let marks = self.marks(|page| self.is_in_view(page));
+        if marks.is_empty() {
             return;
-        };
+        }
         let color = self.color();
+        snapshot.push_opacity(color.alpha().into());
+        for area in marks {
+            snapshot.append_color(&color.with_alpha(1.0), &area);
+        }
+        snapshot.pop();
+    }
+
+    /// Where the selection is on the pages `shown` holds for, in the grid.
+    fn marks(&self, shown: impl Fn(&gtk::Picture) -> bool) -> Vec<graphene::Rect> {
+        let mut marks = Vec::new();
         let texts = self.imp().texts.borrow();
         for (index, page) in self.pages().enumerate() {
-            let Some(text) = texts
-                .get(&index)
-                .filter(|_| (from.0..=to.0).contains(&index) && self.is_in_view(&page))
-            else {
+            let Some(text) = texts.get(&index) else {
                 continue;
             };
+            let chosen = self.selected_on(index, text.len());
+            if chosen.is_empty() || !shown(&page) {
+                continue;
+            }
             if let Some(drawn) = self.drawn(&page, text) {
-                for area in text.areas(&self.selected_on(index, text.len())) {
-                    snapshot.append_color(&color, &drawn.in_grid(area));
-                }
+                marks.extend(text.areas(&chosen).into_iter().map(|area| drawn.in_grid(area)));
             }
         }
+        marks
     }
 }
 
@@ -778,7 +873,7 @@ impl DetailsPane {
             #[weak(rename_to = pane)]
             self,
             move |click, _, x, y| {
-                // A page without text leaves the click to the pane's menu.
+                // Elsewhere the click is the pane's menu's.
                 if pane.contents().pdf_pages.has_text_at((x, y)) {
                     click.set_state(gtk::EventSequenceState::Claimed);
                     pane.show_text_menu((x, y));
@@ -872,24 +967,49 @@ impl DetailsPane {
 
     /// Where the selection is drawn on the pages, for tests.
     pub(in crate::window) fn document_selection(&self) -> Vec<graphene::Rect> {
-        let pages = &self.contents().pdf_pages;
-        let texts = pages.imp().texts.borrow();
-        pages
-            .pages()
-            .enumerate()
-            .filter_map(|(index, page)| Some((index, texts.get(&index)?, page)))
-            .filter_map(|(index, text, page)| Some((index, text, pages.drawn(&page, text)?)))
-            .flat_map(|(index, text, drawn)| {
-                let chosen = pages.selected_on(index, text.len());
-                text.areas(&chosen)
-                    .into_iter()
-                    .map(move |area| drawn.in_grid(area))
-            })
-            .collect()
+        self.contents().pdf_pages.marks(|_| true)
     }
 
     /// How many pages of the document were read for their text, for tests.
     pub(in crate::window) fn document_pages_read(&self) -> usize {
         self.contents().pdf_pages.imp().texts.borrow().len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::pdfs;
+    use crate::thumbnails::documents::UsedPdfSandbox;
+
+    /// The text of a PDF that is no longer the one its pages were drawn
+    /// from is not read, nor any once it is not wanted.
+    ///
+    /// parity: VIEW-079
+    #[test]
+    fn only_the_version_drawn_is_read() {
+        let Some(_pdfs) = UsedPdfSandbox::new() else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("Harbour.pdf");
+        pdfs::write_text(&path, 0, &[vec![(20, 250, "Harbour")]]);
+        let source = Source {
+            version: Version::of(&path),
+            ..Source::new(&path, false, None)
+        };
+        let wanted = gio::Cancellable::new();
+        assert!(source
+            .read(1, 1, &wanted)
+            .is_some_and(|pages| pages[0].len() == 1));
+        pdfs::write_text(&path, 0, &[vec![(20, 250, "Another harbour")]]);
+        assert_eq!(source.read(1, 1, &wanted), None);
+        let source = Source {
+            version: Version::of(&path),
+            ..source
+        };
+        assert!(source.read(1, 1, &wanted).is_some());
+        wanted.cancel();
+        assert_eq!(source.read(1, 1, &wanted), None);
     }
 }

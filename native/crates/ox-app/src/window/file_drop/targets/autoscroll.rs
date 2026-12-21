@@ -19,7 +19,7 @@ use gtk::{glib, graphene};
 use crate::window::BrowserWindow;
 
 /// How close to an edge, in pixels, the pointer scrolls the zone.
-const EDGE: f64 = 40.0;
+pub(in crate::window) const EDGE: f64 = 40.0;
 
 /// The most a zone scrolls per tick, in pixels, with the pointer on the
 /// edge itself.

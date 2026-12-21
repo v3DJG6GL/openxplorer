@@ -23,7 +23,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene};
 
-pub(in crate::window) use autoscroll::{scroll_step, DragScroll, TICK as SCROLL_TICK};
+pub(in crate::window) use autoscroll::{scroll_step, DragScroll, EDGE as SCROLL_EDGE, TICK as SCROLL_TICK};
 pub(in crate::window) use label::DropLabels;
 
 use spot::DropSpot;

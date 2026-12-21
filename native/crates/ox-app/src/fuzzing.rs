@@ -81,7 +81,9 @@ pub fn media_streams(data: &[u8]) {
 pub fn text_preview(data: &[u8]) {
     crate::window::fuzz_text(data);
     crate::window::fuzz_rtf(data);
-    crate::window::fuzz_link(&String::from_utf8_lossy(data));
+    let text = String::from_utf8_lossy(data);
+    crate::window::fuzz_link(&text);
+    crate::thumbnails::page_text::fuzz_page_text(&text);
 }
 
 /// The lines the media player process and the app write each other, a

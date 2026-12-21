@@ -7715,6 +7715,14 @@ msgstr ""
 msgid "Preview"
 msgstr ""
 
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text copied"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text selected"
+msgstr ""
+
 #: crates/ox-app/src/window/details_pane/enlarge.rs
 msgid "Open enlarged preview"
 msgstr ""

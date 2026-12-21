@@ -1392,6 +1392,11 @@ impl MenuPopover {
         let menu = MenuPopover::new(Vec::new());
         menu.set_widget_name(name);
         menu.set_parent(owner);
+        owner.connect_destroy(glib::clone!(
+            #[weak]
+            menu,
+            move |_| menu.unparent()
+        ));
         menu.connect_closed(|menu| {
             if let Some(after) = menu.imp().after_close.take().0 {
                 after(menu);

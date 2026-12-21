@@ -17,7 +17,9 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gio, pango};
 
-use super::{documents, read_output, run_poppler, Sandbox, Workspace, INSIDE, TIMEOUT};
+use super::{
+    documents, read_output, run_poppler, Sandbox, Workspace, INSIDE, PDF_PAGE_ASPECT_LIMIT, TIMEOUT,
+};
 
 /// The poppler program that reads a PDF's text.
 const PROGRAM: &str = "pdftotext";
@@ -34,9 +36,14 @@ const TEXT_SIZE_LIMIT: u64 = 8 * 1024 * 1024;
 /// where its font changes.
 const SPACE: f64 = 0.1;
 
-/// How wide it is at least between two cells of a spreadsheet's row: a
-/// space is about a quarter of the line's height.
+/// How wide it is at least between two cells of a spreadsheet's row, but
+/// for a cell filled to its edge ([`in_rows`]): a space is about a quarter
+/// of the line's height.
 const CELL_GAP: f64 = 0.5;
+
+/// How far apart, in points, the starts of two cells of a spreadsheet's
+/// column may be.
+const COLUMN_SLACK: f64 = 0.5;
 
 /// A part of a page, in points from its top left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -59,7 +66,7 @@ impl Area {
     }
 
     /// How far (`x`, `y`) is from it, across and down; 0 inside.
-    fn distance(self, (x, y): (f64, f64)) -> (f64, f64) {
+    pub(crate) fn distance(self, (x, y): (f64, f64)) -> (f64, f64) {
         (
             (self.left - x).max(x - self.right).max(0.0),
             (self.top - y).max(y - self.bottom).max(0.0),
@@ -264,19 +271,31 @@ impl PageText {
             .unwrap_or(word..word)
     }
 
-    /// Where the words `chosen` stand, one area for each line.
+    /// Where the words `chosen` stand, one area for each line, or more
+    /// where a line of Hebrew or Arabic has English words, which run the
+    /// other way.
     pub(crate) fn areas(&self, chosen: &Range<usize>) -> Vec<Area> {
-        self.lines
-            .iter()
-            .filter_map(|line| {
-                let words = line.words.start.max(chosen.start)..line.words.end.min(chosen.end);
-                self.words
-                    .get(words)?
-                    .iter()
-                    .map(|word| word.area)
-                    .reduce(Area::union)
-            })
-            .collect()
+        let mut areas = Vec::new();
+        for line in &self.lines {
+            if line.words.end <= chosen.start || line.words.start >= chosen.end {
+                continue;
+            }
+            let start = |word: &usize| line.direction.along(self.words[*word].area).0;
+            let mut words: Vec<usize> = line.words.clone().collect();
+            words.sort_by(|one, other| start(one).total_cmp(&start(other)));
+            areas.extend(
+                words
+                    .chunk_by(|one, other| chosen.contains(one) == chosen.contains(other))
+                    .filter(|words| chosen.contains(&words[0]))
+                    .filter_map(|words| {
+                        words
+                            .iter()
+                            .map(|word| self.words[*word].area)
+                            .reduce(Area::union)
+                    }),
+            );
+        }
+        areas
     }
 
     /// The text of the words `chosen`: a space between words, a tab
@@ -304,33 +323,39 @@ impl PageText {
     }
 
     /// Adds a line of `words`, each its text and place, to the block
-    /// being read; `cells` puts a tab where the gap is a cell's.
-    fn push_line(&mut self, mut words: Vec<(String, Area)>, cells: bool) {
-        // Poppler gives a line of Hebrew or Arabic from left to right.
-        if words.iter().filter(|(text, _)| is_right_to_left(text)).count() * 2 > words.len() {
-            words.reverse();
-        }
+    /// being read; a spreadsheet's row has a tab where the gap is a cell's
+    /// and before a word that starts at one of `columns`, in order.
+    fn push_line(&mut self, mut words: Vec<(String, Area)>, columns: Option<&[f64]>) {
+        put_in_reading_order(&mut words);
         let (Some(first), Some(last)) = (words.first(), words.last()) else {
             return;
         };
-        let direction = if words.len() == 1 && is_right_to_left(&first.0) {
+        let direction = if words.len() == 1 && pango::find_base_dir(&first.0) == pango::Direction::Rtl {
             Direction::Left
         } else {
             Direction::between(first.1, last.1)
         };
         let start = self.words.len();
         let mut area = first.1;
-        let mut end = None;
+        let mut last: Option<(f64, f64)> = None;
         for (text, place) in words {
             let (from, to) = direction.along(place);
             let height = direction.height(place);
-            let before = match end.map(|end| from - end) {
+            // Either way: English words in a line of Hebrew run back.
+            let before = match last.map(|(start, end)| (from - end).max(start - to)) {
                 None => Break::Line,
-                Some(gap) if cells && gap > CELL_GAP * height => Break::Tab,
+                Some(gap)
+                    if columns.is_some_and(|columns| {
+                        gap > CELL_GAP * height
+                            || direction == Direction::Right && starts_column(columns, place.left)
+                    }) =>
+                {
+                    Break::Tab
+                }
                 Some(gap) if gap > SPACE * height => Break::Space,
                 Some(_) => Break::None,
             };
-            end = Some(to);
+            last = Some((from, to));
             area = area.union(place);
             self.words.push(Word {
                 text,
@@ -367,15 +392,36 @@ impl PageText {
     }
 }
 
-/// Whether `text` is written from right to left.
-fn is_right_to_left(text: &str) -> bool {
-    text.chars()
-        .find_map(|letter| match pango::unichar_direction(letter) {
-            pango::Direction::Rtl => Some(true),
-            pango::Direction::Ltr => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false)
+/// Puts a line's `words`, which poppler gives from left to right, in
+/// reading order: one with more Hebrew or Arabic words than English ones
+/// from right to left, but the English ones in it, and the numbers after
+/// them, as they stand.
+fn put_in_reading_order(words: &mut [(String, Area)]) {
+    use pango::Direction::{Ltr, Rtl};
+
+    let runs: Vec<pango::Direction> = words.iter().map(|(text, _)| pango::find_base_dir(text)).collect();
+    let count = |wanted| runs.iter().filter(|run| **run == wanted).count();
+    if count(Rtl) <= count(Ltr) {
+        return;
+    }
+    let mut next = 0;
+    while let Some(from) = (next..words.len()).find(|word| runs[*word] == Ltr) {
+        next = (from..words.len())
+            .find(|word| runs[*word] == Rtl)
+            .unwrap_or(words.len());
+        let ends = |word: &usize| words[*word].0.contains(char::is_alphanumeric);
+        let last = (from..next).rev().find(ends).unwrap_or(from);
+        words[from..=last].reverse();
+    }
+    words.reverse();
+}
+
+/// Whether one of `columns`, in order, is at `left`.
+fn starts_column(columns: &[f64], left: f64) -> bool {
+    let next = columns.partition_point(|column| *column < left - COLUMN_SLACK);
+    columns
+        .get(next)
+        .is_some_and(|column| *column <= left + COLUMN_SLACK)
 }
 
 /// The text of the pages `first` to `last` of the local PDF at `path`,
@@ -445,7 +491,7 @@ fn parse(answer: &str) -> Vec<PageText> {
         if element.starts_with("<block ") {
             page.push_block();
         } else if element == "</line>" {
-            page.push_line(std::mem::take(&mut line), false);
+            page.push_line(std::mem::take(&mut line), None);
         } else if element.starts_with("<word ") {
             line.extend(word(element, page.size));
         }
@@ -469,7 +515,7 @@ fn word(element: &str, size: (f64, f64)) -> Option<(String, Area)> {
         .filter(|letter| !letter.is_control())
         .collect();
     // Poppler gives the letters of Hebrew and Arabic from left to right.
-    if is_right_to_left(&text) {
+    if pango::find_base_dir(&text) == pango::Direction::Rtl {
         text = text.chars().rev().collect();
     }
     let area = Area {
@@ -479,12 +525,15 @@ fn word(element: &str, size: (f64, f64)) -> Option<(String, Area)> {
         bottom: number(attributes, "yMax")?,
     };
     let edge = size.0.max(size.1);
+    // Where the picture of a very tall page is cut, whichever side is up:
+    // a page as tall as its shorter side has nothing below that.
+    let cut = f64::from(PDF_PAGE_ASPECT_LIMIT) * size.0.min(size.1);
     let on_page = area.left <= area.right
         && area.top <= area.bottom
         && area.right > 0.0
         && area.bottom > 0.0
         && area.left < edge
-        && area.top < edge;
+        && area.top < edge.min(cut);
     (on_page && !text.is_empty()).then_some((text, area))
 }
 
@@ -496,7 +545,10 @@ fn number(element: &str, name: &str) -> Option<f64> {
 }
 
 /// `page`, a spreadsheet's, with its words in rows: the ones beside each
-/// other from left to right, a tab between two cells.
+/// other from left to right, a tab between two cells. A number ends at its
+/// cell's right edge, hardly a space before the text of the next cell; so
+/// a word is a cell's first too where one in another row is, after a wide
+/// gap or at the row's start.
 pub(crate) fn in_rows(page: &PageText) -> PageText {
     let middle = |area: Area| f64::midpoint(area.top, area.bottom);
     let mut words: Vec<&Word> = page.words.iter().collect();
@@ -506,6 +558,8 @@ pub(crate) fn in_rows(page: &PageText) -> PageText {
         ..PageText::default()
     };
     rows.push_block();
+    let mut lines: Vec<Vec<(String, Area)>> = Vec::new();
+    let mut columns = Vec::new();
     let mut words = words.into_iter().peekable();
     while let Some(first) = words.next() {
         let mut row = vec![first];
@@ -513,13 +567,37 @@ pub(crate) fn in_rows(page: &PageText) -> PageText {
             row.push(word);
         }
         row.sort_by(|one, other| one.area.left.total_cmp(&other.area.left));
-        let row = row
-            .into_iter()
-            .map(|word| (word.text.clone(), word.area))
-            .collect();
-        rows.push_line(row, true);
+        let mut end = f64::NEG_INFINITY;
+        for Word { area, .. } in &row {
+            if area.left - end > CELL_GAP * (area.bottom - area.top) {
+                columns.push(area.left);
+            }
+            end = area.right;
+        }
+        lines.push(
+            row.into_iter()
+                .map(|word| (word.text.clone(), word.area))
+                .collect(),
+        );
+    }
+    columns.sort_by(f64::total_cmp);
+    for line in lines {
+        rows.push_line(line, Some(&columns));
     }
     rows
+}
+
+/// Reads `text` as the preview reads `pdftotext`'s answer, for the fuzz
+/// targets.
+#[cfg(feature = "fuzzing")]
+pub(crate) fn fuzz_page_text(text: &str) {
+    for page in parse(text) {
+        for page in [in_rows(&page), page] {
+            let all = 0..page.len();
+            let _ = (page.text(&all), page.areas(&all), page.shown_width(1.0));
+            let _ = (page.word_at((1.0, 1.0)), page.place_at((1.0, 1.0)));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -625,6 +703,92 @@ mod tests {
         assert_eq!(whole(&in_rows(&page)), "Item\tPrice\tNote\nLamp 7\t12.50");
     }
 
+    /// In a line of Hebrew the English words keep their order, with the
+    /// number after them; the full stop poppler gives by itself, brackets
+    /// and a lone number go with the Hebrew. A selection that begins in the
+    /// English words is marked in two parts.
+    ///
+    /// parity: VIEW-079
+    #[test]
+    fn a_mixed_line_is_in_reading_order() {
+        let (one, two, three) = ("\u{5d0}\u{5d1}", "\u{5d2}\u{5d3}", "\u{5d4}\u{5d5}");
+        let shown = |text: &str| text.chars().rev().collect::<String>();
+        let words = [
+            (".".to_owned(), 10.0, 12.0),
+            (shown(three), 12.0, 30.0),
+            ("7".to_owned(), 33.0, 38.0),
+            (")".to_owned(), 41.0, 43.0),
+            (shown(two), 43.0, 60.0),
+            ("(".to_owned(), 60.0, 62.0),
+            ("Harbour".to_owned(), 65.0, 90.0),
+            ("Plan".to_owned(), 93.0, 110.0),
+            ("2026".to_owned(), 113.0, 130.0),
+            (shown(one), 133.0, 150.0),
+        ];
+        let page = page_with(&line(
+            &words.map(|(text, left, right)| element(&text, left, right, 20.0)),
+        ));
+        assert_eq!(
+            whole(&page),
+            format!("{one} Harbour Plan 2026 ({two}) 7 {three}.")
+        );
+        let marked: Vec<_> = page
+            .areas(&(0..2))
+            .iter()
+            .map(|area| (area.left, area.right))
+            .collect();
+        assert_eq!(marked, [(133.0, 150.0), (65.0, 90.0)]);
+    }
+
+    /// A number that ends at its cell's edge has a tab before the next
+    /// cell's text, however near.
+    ///
+    /// parity: VIEW-079
+    #[test]
+    fn a_number_beside_a_text_cell_has_a_tab_between() {
+        let page = page_with(
+            &[
+                line(&[
+                    element("Item", 10.0, 30.0, 20.0),
+                    element("Note", 100.2, 120.0, 20.0),
+                ]),
+                line(&[
+                    element("Lamp", 10.0, 30.0, 32.0),
+                    element("7", 32.5, 36.0, 32.0),
+                    element("12.5", 80.0, 98.0, 32.0),
+                    element("North", 100.0, 120.0, 32.0),
+                    element("pier", 122.5, 135.0, 32.0),
+                ]),
+            ]
+            .join("\n"),
+        );
+        assert_eq!(whole(&in_rows(&page)), "Item\tNote\nLamp 7\t12.5\tNorth pier");
+    }
+
+    /// Words under the cut of a very tall page's picture are not there to
+    /// select.
+    ///
+    /// parity: VIEW-079
+    #[test]
+    fn words_under_a_tall_pages_cut_are_left_out() {
+        let words = [
+            element("shown", 10.0, 30.0, 780.0),
+            element("cut", 10.0, 30.0, 801.0),
+        ];
+        let answer = |width, height| {
+            format!(
+                "<page width=\"{width}\" height=\"{height}\">\n{}\n</page>",
+                line(&words)
+            )
+        };
+        assert_eq!(whole(&parse(&answer(200, 2000))[0]), "shown");
+        assert_eq!(
+            whole(&parse(&answer(2000, 200))[0]),
+            "shown",
+            "turned on its side"
+        );
+    }
+
     /// An answer that is no page's text, or whose numbers are none, gives
     /// no words, and never fails.
     ///
@@ -657,7 +821,7 @@ mod tests {
         assert_eq!(whole(&in_rows(&page)), "");
         // A line outside any block is still text, though no drag reaches it.
         let mut page = PageText::default();
-        page.push_line(vec![("alone".to_owned(), Area::default())], false);
+        page.push_line(vec![("alone".to_owned(), Area::default())], None);
         assert_eq!(whole(&page), "alone");
     }
 

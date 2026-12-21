@@ -11,6 +11,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::enlarged_preview::press;
+use super::icons::painted_colour;
 use super::preview_zoom::preview_window;
 use crate::test_support::harness::{
     capture_dialog, capture_in_both_themes, capture_with_menus, wait_for, wait_for_frames, wait_until,
@@ -82,6 +83,24 @@ fn drag(pointer: &mut Pointer, from: (i32, i32), to: (i32, i32)) {
     pointer.press(Button::Primary);
     pointer.glide(from, to, 6);
     pointer.release(Button::Primary);
+}
+
+/// The colour painted `down` pixels from the top of `area` of the pages,
+/// left of its letters.
+#[expect(clippy::cast_possible_truncation, reason = "a place on the screen")]
+fn edge_colour(pane: &DetailsPane, area: &gtk::graphene::Rect, down: f32) -> gdk::RGBA {
+    painted_colour(
+        &pane.pages_widgets().1,
+        area.x() as i32 + 1,
+        (area.y() + down) as i32,
+    )
+}
+
+/// The menu named `name` open over the pane.
+fn open_menu(pane: &DetailsPane, name: &str) -> Option<MenuPopover> {
+    crate::window::widget_tree::children(pane)
+        .filter_map(|child| child.downcast::<MenuPopover>().ok())
+        .find(|menu| menu.widget_name() == name && menu.is_visible())
 }
 
 /// The cursor over the pages.
@@ -157,7 +176,13 @@ fn a_drag_selects_a_pdfs_words_and_ctrl_c_copies_them() {
     pointer.move_to(of.0, of.1);
     assert_eq!(cursor(&pane).as_deref(), Some("text"));
     drag(&mut pointer, of, and);
-    assert_eq!(pane.document_selection().len(), 2, "two lines are marked");
+    let marked = pane.document_selection();
+    assert_eq!(marked.len(), 2, "two lines are marked");
+    let paper = edge_colour(&pane, &marked[1], -3.0);
+    assert!(
+        edge_colour(&pane, &marked[1], 3.0).red() < paper.red() - 0.2,
+        "in colour"
+    );
     assert_eq!(copied(&test, &mut pointer), "of Lindenfeld\nBoats and");
     // Dragged up, the same words.
     drag(&mut pointer, and, of);
@@ -193,6 +218,7 @@ fn a_drag_selects_a_pdfs_words_and_ctrl_c_copies_them() {
     );
 
     ctrl(&mut pointer, gdk::Key::a);
+    wait_until("both pages read", || pane.document_pages_read() == 2);
     assert_eq!(
         copied(&test, &mut pointer),
         "Harbour of Lindenfeld\nBoats and ropes\nPage one ends\nLamps on page two\nThe quiet pier"
@@ -287,6 +313,124 @@ fn a_selection_crosses_pages_and_holds_at_any_zoom() {
         "{} from {before}",
         scrolling.value()
     );
+
+    // In Fit page too, where a zoomed page is taller than the room but no
+    // wider.
+    assert!(zoom.fit());
+    pane.set_page_layout(false, true);
+    assert!(zoom.set_level(1.5));
+    wait_for(Duration::from_millis(600));
+    pane.show_document_page(0);
+    wait_for_frames(&test.window, 3);
+    let harbour = word_on_screen(&mut pointer, &pane, 0, "Harbour");
+    let blank = (harbour.0 + 60, harbour.1 + 100);
+    let before = scrolling.value();
+    drag(&mut pointer, blank, (blank.0, blank.1 - 80));
+    assert!(
+        (scrolling.value() - before - 80.0).abs() < 12.0,
+        "{} from {before}",
+        scrolling.value()
+    );
+    capture_in_both_themes(&test.window, "text-fit-page-dragged");
+}
+
+/// A copy waits for the pages it covers to be read, but not past another
+/// copy; the next file has neither the selection nor any text of the one
+/// before, though that was still being read.
+///
+/// parity: VIEW-079
+#[gtk::test]
+fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    for name in ["A Crowded.pdf", "B Crowded.pdf", "C Crowded.pdf"] {
+        pdfs::write_crowded(&fixture.path(name), 3);
+    }
+    pdfs::write_text(&fixture.path("D Harbour.pdf"), 0, &harbour());
+    let mut pointer = Pointer::connect();
+    pointer.move_to(1400, 990);
+    let (test, pane) = open_quick(&fixture, "A Crowded.pdf", 3);
+    let next = |name: &str, pages: usize| {
+        assert!(press(&test, gdk::Key::Right));
+        wait_until("the next file", || {
+            test.window.quick_preview_name().as_deref() == Some(name) && pane.preview_page_count() == pages
+        });
+        wait_for(Duration::from_millis(300));
+        assert_eq!(pane.document_pages_read(), 0);
+    };
+    mark_clipboard(&test);
+    ctrl(&mut pointer, gdk::Key::a);
+    ctrl(&mut pointer, gdk::Key::c);
+    wait_for(Duration::from_millis(20));
+    assert_eq!(pane.document_pages_read(), 0, "still to be read");
+    assert_eq!(clipboard(&test), "before");
+    wait_until("the copy", || clipboard(&test).starts_with('&'));
+
+    next("B Crowded.pdf", 3);
+    ctrl(&mut pointer, gdk::Key::a);
+    ctrl(&mut pointer, gdk::Key::c);
+    wait_for(Duration::from_millis(20));
+    test.window.clipboard().set_text("copied since");
+    wait_until("the pages read", || pane.document_pages_read() == 3);
+    wait_for(Duration::from_millis(200));
+    assert_eq!(clipboard(&test), "copied since");
+
+    next("C Crowded.pdf", 3);
+    ctrl(&mut pointer, gdk::Key::a);
+    next("D Harbour.pdf", 2);
+    wait_for(Duration::from_millis(1500));
+    assert_eq!(pane.document_pages_read(), 0, "nothing of the file before");
+    read_page(&mut pointer, &pane, 0);
+    assert!(pane
+        .document_text(0)
+        .is_some_and(|text| text.starts_with("Harbour of")));
+    assert_eq!(pane.document_selection(), []);
+    assert_eq!(copied(&test, &mut pointer), "before");
+}
+
+/// A drag that begins on a page still to be read selects from the word it
+/// began at. The areas of lines set tightly are marked as one, no darker
+/// where they overlap.
+///
+/// parity: VIEW-079
+#[gtk::test]
+fn a_drag_waits_for_the_page_and_tight_lines_are_marked_evenly() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    let lines = (0..8)
+        .map(|line| (20, 280 - line * 9, "left side text"))
+        .collect();
+    pdfs::write_text(&fixture.path("Tight.pdf"), 0, &[lines]);
+    let mut pointer = Pointer::connect();
+    pointer.move_to(1400, 990);
+    let (test, pane) = open_quick(&fixture, "Tight.pdf", 1);
+    read_page(&mut pointer, &pane, 0);
+    let from = word_on_screen(&mut pointer, &pane, 0, "left");
+    let to = word_on_screen(&mut pointer, &pane, 0, "side");
+    pointer.move_to(1400, 990);
+    assert!(press(&test, gdk::Key::Escape));
+    wait_for(Duration::from_millis(500));
+    assert!(test.window.open_quick_preview(test.position_of("Tight.pdf")));
+    wait_for_pages(&pane, 1);
+    assert_eq!(pane.document_pages_read(), 0, "to be read again");
+    drag(&mut pointer, from, to);
+    assert_eq!(copied(&test, &mut pointer), "left side");
+
+    ctrl(&mut pointer, gdk::Key::a);
+    wait_for_frames(&test.window, 2);
+    let marked = pane.document_selection();
+    let overlap = marked[0].y() + marked[0].height() - marked[1].y();
+    assert!(overlap > 6.0, "{marked:?}");
+    let (both, one) = (
+        edge_colour(&pane, &marked[1], overlap / 2.0),
+        edge_colour(&pane, &marked[1], marked[1].height() / 2.0),
+    );
+    assert!((both.red() - one.red()).abs() < 0.02, "{both} and {one}");
+    capture_in_both_themes(&test.window, "text-tight-lines");
 }
 
 /// A page turned on its side is selected where it is shown; a blank page,
@@ -318,10 +462,6 @@ fn turned_pages_select_and_scans_have_nothing_to_select() {
     wait_until("the scan", || {
         pane.preview_page_count() == 1 && pane.document_text(0).is_none()
     });
-    assert!(
-        pane.document_selection().is_empty(),
-        "the next file starts without a selection"
-    );
     wait_for(Duration::from_millis(300));
     read_page(&mut pointer, &pane, 0);
     assert_eq!(pane.document_text(0).as_deref(), Some(""));
@@ -331,10 +471,11 @@ fn turned_pages_select_and_scans_have_nothing_to_select() {
 }
 
 /// In the Preview pane a page's words are selected too, and a click on
-/// them no longer enlarges the preview, while one beside them does.
+/// them does not enlarge the preview.
 /// Ctrl+C copies the text while the pages have the keyboard and a
 /// selection, else the files; Ctrl+A there leaves the files' selection.
-/// A right-click offers Copy and Select all.
+/// A right-click on text offers Copy and Select all; elsewhere it is the
+/// pane's own. The pages take the keyboard with zooming off too.
 ///
 /// parity: VIEW-079
 #[gtk::test]
@@ -364,6 +505,7 @@ fn the_preview_pane_selects_text_and_offers_its_menu() {
     assert!(!test.window.shows_quick_preview());
     assert_eq!(copied(&test, &mut pointer), "Harbour of Lindenfeld");
     ctrl(&mut pointer, gdk::Key::a);
+    wait_until("both pages read", || pane.document_pages_read() == 2);
     assert_eq!(
         test.selected_names(),
         ["Harbour.pdf"],
@@ -379,13 +521,8 @@ fn the_preview_pane_selects_text_and_offers_its_menu() {
 
     pointer.move_to(harbour.0, harbour.1);
     pointer.tap(Button::Secondary);
-    let menu = || {
-        crate::window::widget_tree::children(&pane)
-            .filter_map(|child| child.downcast::<MenuPopover>().ok())
-            .find(|menu| menu.widget_name() == "document-text-menu" && menu.is_visible())
-    };
-    wait_until("the menu", || menu().is_some());
-    let shown = menu().expect("the menu");
+    wait_until("the menu", || open_menu(&pane, "document-text-menu").is_some());
+    let shown = open_menu(&pane, "document-text-menu").expect("the menu");
     let labels: Vec<String> = shown.items().into_iter().map(|item| item.label).collect();
     assert_eq!(labels, ["Copy", "Select all"]);
     capture_with_menus(&test.window, "text-menu-pane.png");
@@ -398,15 +535,25 @@ fn the_preview_pane_selects_text_and_offers_its_menu() {
         clipboard(&test).starts_with("Harbour of Lindenfeld\n")
     });
 
-    // Beside the text, a click clears it first, then enlarges.
+    // Beside the text, a click clears it, and the menu is the pane's.
     wait_for(Duration::from_millis(600));
     pointer.move_to(harbour.0, harbour.1 + 70);
     pointer.tap(Button::Primary);
     assert_eq!(pane.document_selection(), []);
     assert!(!test.window.shows_quick_preview());
-    wait_for(Duration::from_millis(600));
-    pointer.tap(Button::Primary);
-    wait_until("the enlarged preview", || test.window.shows_quick_preview());
+    pointer.tap(Button::Secondary);
+    wait_until("the pane's menu", || {
+        open_menu(&pane, "details-options-menu").is_some()
+    });
+    assert!(open_menu(&pane, "document-text-menu").is_none());
+    pointer.tap_key(gdk::Key::Escape);
+    wait_for(Duration::from_millis(300));
+
+    // With previews not zooming the pages still take the keyboard.
+    gtk::prelude::GtkWindowExt::set_focus(&test.window, gtk::Widget::NONE);
+    pane.set_zoom_enabled(false);
+    drag(&mut pointer, harbour, lindenfeld);
+    assert_eq!(copied(&test, &mut pointer), "Harbour of Lindenfeld");
 }
 
 /// A Word file's paragraphs and a spreadsheet's rows, a tab between two
@@ -431,10 +578,10 @@ fn office_documents_text_is_selected_and_copied() {
     .into();
     office_documents::write_paragraphs(&fixture.path("Minutes.docx"), Kind::Docx, &paragraphs);
     let rows: Vec<String> = [
-        "Item\tDistrict\tPrice",
-        "Lamp 7\tLindenfeld\t12.50",
-        "Rope\tOld harbour\t7.20",
-        "Paint\tNew pier\t31.00",
+        "Item\tPrice\tDistrict",
+        "Lamp 7\t12.5\tLindenfeld",
+        "Rope\t1234567.89\tOld harbour",
+        "Paint\t31\tNew pier",
     ]
     .map(str::to_owned)
     .into();
@@ -459,11 +606,22 @@ fn office_documents_text_is_selected_and_copied() {
     wait_for_pages(&pane, 1);
     read_page(&mut pointer, &pane, 0);
     let from = word_on_screen(&mut pointer, &pane, 0, "Lamp");
-    let to = word_on_screen(&mut pointer, &pane, 0, "31.00");
+    let to = word_on_screen(&mut pointer, &pane, 0, "pier");
     drag(&mut pointer, from, to);
     assert_eq!(
         copied(&test, &mut pointer),
-        "Lamp 7\tLindenfeld\t12.50\nRope\tOld harbour\t7.20\nPaint\tNew pier\t31.00"
+        "Lamp 7\t12.5\tLindenfeld\nRope\t1234567.89\tOld harbour\nPaint\t31\tNew pier"
     );
     capture_in_both_themes(&test.window, "text-spreadsheet");
+}
+
+/// A menu a widget keeps goes with it, as the panes' own menu and the
+/// text's do.
+#[gtk::test]
+fn a_kept_menu_goes_with_its_owner() {
+    let owner = gtk::DrawingArea::new();
+    let menu = MenuPopover::kept_by(&owner, "kept-menu");
+    assert_eq!(menu.parent().as_ref(), Some(owner.upcast_ref()));
+    drop(owner);
+    assert_eq!(menu.parent(), None);
 }

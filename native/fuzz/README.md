@@ -45,7 +45,7 @@ thread may still be running when an input ends.
 | `picture_decode` | A picture decoded as the decoder process decodes it |
 | `media_details` | Picture headers, EXIF and XMP as Properties reads them, the reader's JSON, Rotate, thumbnailer entries |
 | `media_streams` | Video and audio files read with GStreamer as the media reader does (slow; use `-timeout=10`) |
-| `text_preview` | The Preview pane's text and rich text readers, desktop links |
+| `text_preview` | The Preview pane's text and rich text readers, `pdftotext`'s answer, desktop links |
 | `app_protocols` | The media player's lines, a portal's parent window, typed names, the command line |
 
 A failure found here becomes a regression test next to the parser it is

@@ -462,7 +462,9 @@ impl Converter {
         priority: Priority,
         cancellation: &gio::Cancellable,
     ) -> Result<PathBuf, Failure> {
-        let version = Version::of(path).ok_or(Failure::Refused)?;
+        let version = Version::of(path)
+            .filter(|version| version.size <= SIZE_LIMIT)
+            .ok_or(Failure::Refused)?;
         let name = version.cache_name();
         if let Some(pdf) = self.cache.find(&name) {
             return Ok(pdf);
@@ -710,7 +712,7 @@ fn ends_as_a_pdf(pdf: &[u8]) -> bool {
 /// A document as it is now: where it really is, its size and when it
 /// was changed, which name its PDF in the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Version {
+pub(crate) struct Version {
     path: PathBuf,
     size: u64,
     modified: (i64, i64),
@@ -718,11 +720,10 @@ struct Version {
 }
 
 impl Version {
-    /// The version of the plain file at `path` within [`SIZE_LIMIT`];
-    /// `None` for anything else.
-    fn of(path: &Path) -> Option<Self> {
+    /// The version of the plain file at `path`; `None` for anything else.
+    pub(crate) fn of(path: &Path) -> Option<Self> {
         let metadata = fs::metadata(path).ok()?;
-        if !metadata.is_file() || metadata.len() > SIZE_LIMIT {
+        if !metadata.is_file() {
             return None;
         }
         Some(Self {
