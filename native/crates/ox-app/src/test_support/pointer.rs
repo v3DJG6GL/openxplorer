@@ -392,6 +392,15 @@ pub(crate) fn screen_point(
     )
 }
 
+/// Clicks the middle of `widget` with the real pointer.
+pub(crate) fn click(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>) {
+    let middle = (f64::from(widget.width()) / 2.0, f64::from(widget.height()) / 2.0);
+    let point = screen_point(pointer, widget, middle, (720, 500));
+    pointer.move_to(point.0, point.1);
+    pointer.press(Button::Primary);
+    pointer.release(Button::Primary);
+}
+
 /// Where the top left corner of `widget`'s window surface is on the
 /// screen, found as [`screen_point`] does: it changes when the window
 /// moves. GDK answers only while the pointer is over the window, so when

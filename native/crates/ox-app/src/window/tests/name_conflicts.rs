@@ -13,7 +13,7 @@ use gtk::prelude::*;
 use super::file_ops_support::{answer_conflicts, dialog_over, is_enabled, select_names, ConflictAnswer};
 use crate::resize_edges::ResizeHandle;
 use crate::test_support::harness::{descendants, wait_until, Fixture, TestWindow};
-use crate::test_support::pointer::{screen_point, Button as PointerButton, Pointer};
+use crate::test_support::pointer::{click, screen_point, Pointer};
 use crate::window::conflict_window::FileConflictWindow;
 use crate::window::progress_window::ProgressWindow;
 use crate::window::transfer_panel::{TransferKind, TransferPanel};
@@ -305,15 +305,6 @@ fn a_header_check_box_chooses_one_side_for_every_file() {
             .iter()
             .all(|name| fs::read(fixture.path(name)).is_ok_and(|contents| contents == b"Another file\n"))
     });
-}
-
-/// Clicks the middle of `widget` with the private display's real pointer.
-fn click(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>) {
-    let middle = (f64::from(widget.width()) / 2.0, f64::from(widget.height()) / 2.0);
-    let point = screen_point(pointer, widget, middle, (720, 500));
-    pointer.move_to(point.0, point.1);
-    pointer.press(PointerButton::Primary);
-    pointer.release(PointerButton::Primary);
 }
 
 /// Puts the real pointer inside `window`, where its keyboard input and a

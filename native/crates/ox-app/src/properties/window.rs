@@ -8,7 +8,10 @@
 //! change; Apply is greyed until one of them has something to apply. OK
 //! applies, then closes; Cancel and Escape close without applying, and
 //! closing the window stops the work its tabs started (a folder being
-//! counted, versions being looked up).
+//! counted, versions being looked up). While OK's or Apply's change is
+//! being made only Apply greys, as in Windows: OK then makes what changed
+//! meanwhile and closes the window once the change is made, and Cancel and
+//! Escape close it then; the change made stays made.
 //!
 //! What a tab asks of the browser window that opened it (open a snapshot
 //! in a tab, restore a copy, Open with, rename) it asks through that
@@ -128,6 +131,8 @@ mod imp {
         pub(super) on_refresh: RefCell<Vec<super::RefreshHandler>>,
         /// Set when the window was asked to close while a change ran.
         pub(super) close_after_apply: Cell<bool>,
+        /// Set when OK was pressed while a change ran.
+        pub(super) ok_after_apply: Cell<bool>,
         /// The browser window that opened it.
         pub(super) opener: glib::WeakRef<BrowserWindow>,
         /// True while OK or Apply runs.
@@ -709,15 +714,19 @@ impl PropertiesWindow {
     }
 
     fn press_ok(&self) {
-        // OK while a change is being made closes the window once it is
-        // made, as closing it then does; the change is not made twice.
-        if self.imp().is_applying.get() {
-            self.imp().close_after_apply.set(true);
-            return;
-        }
         let window = self.clone();
         glib::spawn_future_local(async move {
-            if window.apply_changes().await {
+            // OK while a change is being made, Apply's among them when
+            // both clicks came at once, waits for it: OK then makes what
+            // changed meanwhile and closes the window, as in Windows; the
+            // change is not made twice. A window closed meanwhile, as OK
+            // closes it, takes no more changes.
+            if window.is_closed() {
+                return;
+            }
+            if window.imp().is_applying.get() {
+                window.imp().ok_after_apply.set(true);
+            } else if window.apply_changes().await {
                 window.close();
             }
         });
@@ -737,7 +746,9 @@ impl PropertiesWindow {
         if imp.is_applying.replace(true) {
             return false;
         }
-        self.set_buttons_sensitive(false);
+        // Only Apply greys: OK and Cancel stay, as in Windows, and close
+        // the window once the change is made.
+        self.changed();
         let pending: Vec<Rc<dyn Pending>> = imp.pending.borrow().clone();
         let mut failure = None;
         for change in pending.iter().filter(|change| change.has_changes()) {
@@ -747,11 +758,11 @@ impl PropertiesWindow {
             }
         }
         imp.is_applying.set(false);
-        self.set_buttons_sensitive(true);
         for applied in imp.on_applied.borrow().iter() {
             applied();
         }
         let close_after = imp.close_after_apply.replace(false);
+        let ok_after = imp.ok_after_apply.replace(false);
         if let Some(message) = failure {
             self.changed();
             if message != CANCELLED {
@@ -760,17 +771,12 @@ impl PropertiesWindow {
             return false;
         }
         self.changed();
-        if close_after {
+        if ok_after {
+            self.press_ok();
+        } else if close_after {
             self.close();
         }
         true
-    }
-
-    fn set_buttons_sensitive(&self, sensitive: bool) {
-        let imp = self.imp();
-        imp.ok.set_sensitive(sensitive);
-        imp.cancel.set_sensitive(sensitive);
-        imp.apply.set_sensitive(sensitive && self.has_changes());
     }
 
     /// Shows `message` in a message box over the window, as Windows shows
@@ -791,6 +797,12 @@ impl PropertiesWindow {
     #[cfg(test)]
     pub(crate) fn apply_button(&self) -> gtk::Button {
         self.imp().apply.clone()
+    }
+
+    /// Whether OK's or Apply's change is being made, for tests.
+    #[cfg(test)]
+    pub(crate) fn is_applying(&self) -> bool {
+        self.imp().is_applying.get()
     }
 
     /// OK, for tests.
@@ -814,7 +826,7 @@ impl PropertiesWindow {
 
     /// The footer button labelled `label`, for tests.
     #[cfg(test)]
-    fn footer_button(&self, label: &str) -> gtk::Button {
+    pub(crate) fn footer_button(&self, label: &str) -> gtk::Button {
         let imp = self.imp();
         [&imp.ok, &imp.cancel, &imp.apply]
             .into_iter()

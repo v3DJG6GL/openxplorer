@@ -7,9 +7,11 @@
 //! `native-properties-security.png`, `native-properties-versions.png`,
 //! `native-previous-version-tab.png` and `native-size-scan.png`.
 
+use std::cell::Cell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -24,6 +26,8 @@ use crate::test_support::harness::{
     capture, capture_dialog, descendants, settle, shown_texts, wait_for, wait_for_frames, wait_until,
     Fixture, TestWindow, ThemeGuard,
 };
+use crate::test_support::held;
+use crate::test_support::pointer::{click, Pointer};
 use crate::window::tests::file_ops_support::open_dialog;
 use crate::window::widget_tree::children;
 use crate::window::WindowAction;
@@ -946,7 +950,7 @@ fn a_folders_read_only_asks_before_it_reaches_inside() {
             .any(|text| text == "Apply changes to this folder only"),
         "{texts:?}"
     );
-    wait_until("the buttons back", || window.ok_button().is_sensitive());
+    wait_until("Apply to end", || !window.is_applying());
     assert!(window.apply_button().is_sensitive(), "the change stays to apply");
     assert!(!window.is_closed());
     assert_eq!(
@@ -1036,15 +1040,15 @@ fn a_folders_read_only_changed_during_apply_stays_to_apply() {
     read_only.set_active(true);
     press(&window, "Apply");
     answer_attribute_changes(&window, "", "OK");
-    // Apply greys the buttons as it starts the change, which then runs off
-    // the main thread until the main loop takes its result.
-    while window.ok_button().is_sensitive() {
+    // The change runs off the main thread until the main loop takes its
+    // result.
+    while !window.is_applying() {
         glib::MainContext::default().iteration(true);
     }
     read_only.set_active(false);
     assert!(read_only.is_inconsistent() || !read_only.is_active(), "cleared");
 
-    wait_until("the change", || window.ok_button().is_sensitive());
+    wait_until("the change", || !window.is_applying());
     assert_eq!(
         mode_of(&fixture.path("Album/photo.png")),
         0o444,
@@ -1072,12 +1076,12 @@ fn the_name_waits_while_apply_renames() {
 
     name.set_text("Notes 3");
     press(&window, "Apply");
-    while window.ok_button().is_sensitive() {
+    while !window.is_applying() {
         glib::MainContext::default().iteration(true);
     }
     let waiting = (!name.is_editable(), !hidden.is_sensitive());
 
-    wait_until("the rename", || window.ok_button().is_sensitive());
+    wait_until("the rename", || !window.is_applying());
     assert_eq!(waiting, (true, true), "the name and Hidden wait");
     assert!(fixture.path("Notes 3.txt").exists());
     assert!(name.is_editable() && hidden.is_sensitive(), "they come back");
@@ -3233,30 +3237,126 @@ fn change_icon_lists_the_themes_folder_icons() {
     window.close();
 }
 
-/// OK pressed while Apply's change is still being made closes the window
-/// once the change is made, and does not make it twice.
+/// A change made only once the test lets it, as one on a slow share
+/// takes a moment. Each time it is made it makes every change asked so
+/// far, as a tab makes what its controls show.
+#[derive(Default)]
+struct SlowChange {
+    /// How many changes were asked for.
+    asked: Cell<u32>,
+    /// How many of them were made.
+    made: Cell<u32>,
+    /// How many times the change was made.
+    runs: Cell<u32>,
+}
+
+impl SlowChange {
+    /// What the change waits on (`test_support::held`).
+    const HELD: &'static str = "a slow change";
+}
+
+impl crate::properties::Pending for SlowChange {
+    fn has_changes(&self) -> bool {
+        self.made.get() < self.asked.get()
+    }
+
+    fn apply(self: Rc<Self>) -> crate::properties::ApplyFuture {
+        Box::pin(async move {
+            let asked = self.asked.get();
+            held::wait_while_held(Self::HELD).await;
+            self.made.set(asked);
+            self.runs.set(self.runs.get() + 1);
+            Ok(())
+        })
+    }
+}
+
+/// Opens a file's Properties with a [`SlowChange`] asked and clicks Apply
+/// with the real pointer; returns once the change waits on the returned
+/// hold, which lets it be made when dropped.
+fn applying_slowly(
+    pointer: &mut Pointer,
+    test: &TestWindow,
+) -> (PropertiesWindow, Rc<SlowChange>, held::Hold) {
+    test.select_named("Notes 2.txt");
+    test.activate("properties", None);
+    let window = test.wait_for_properties("Notes 2 Properties");
+    let change = Rc::new(SlowChange::default());
+    change.asked.set(1);
+    window.add_pending(change.clone());
+    window.changed();
+    wait_for_frames(&window, 2);
+
+    let slow = held::hold(SlowChange::HELD);
+    click(pointer, &window.apply_button());
+    wait_until("Apply's change to start", || held::waits(SlowChange::HELD) == 1);
+    assert!(!window.apply_button().is_sensitive(), "Apply greys while it runs");
+    (window, change, slow)
+}
+
+/// OK clicked while Apply's change is still being made closes the window
+/// once the change is made, and does not make it twice: as in Windows,
+/// only Apply greys while its change is made.
 ///
 /// parity: PROP-001
 #[gtk::test]
 fn ok_during_apply_closes_once_the_change_is_made() {
     let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
     let test = TestWindow::open(&fixture.uri());
-    // The extension shows, so the name can change it.
-    show_extensions(&test);
-    test.select_named("Notes 2.txt");
-    test.activate("properties", None);
-    let window = test.wait_for_properties("Notes 2.txt Properties");
+    let (window, change, slow) = applying_slowly(&mut pointer, &test);
 
-    name_field(&window).set_text("Notes 2.md");
-    press(&window, "Apply");
-    wait_until("the question", || extension_questions(&window) == 1);
-    window.ok_button().emit_clicked();
+    click(&mut pointer, &window.ok_button());
+    settle();
     assert!(!window.is_closed(), "the change is still being made");
-    message_over(&window).press("Yes");
 
-    wait_until("the rename", || fixture.path("Notes 2.md").exists());
+    drop(slow);
     wait_until("the window to close", || window.is_closed());
-    assert_eq!(extension_questions(&window), 0, "asked once");
+    assert_eq!(change.runs.get(), 1, "the change is made once");
+}
+
+/// A change made in the window while Apply's change runs, then OK, is
+/// made too before the window closes, as in Windows.
+///
+/// parity: PROP-001
+#[gtk::test]
+fn ok_during_apply_makes_a_change_made_meanwhile() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    let (window, change, slow) = applying_slowly(&mut pointer, &test);
+
+    change.asked.set(2);
+    window.changed();
+    click(&mut pointer, &window.ok_button());
+    settle();
+    assert!(!window.is_closed(), "the change is still being made");
+
+    drop(slow);
+    wait_until("the window to close", || window.is_closed());
+    assert_eq!(change.made.get(), 2, "OK applies the change made while Apply ran");
+    assert_eq!(change.runs.get(), 2, "Apply's change is not made again");
+}
+
+/// Cancel clicked while Apply's change is being made closes the window
+/// once the change is made, which stays made, as in Windows.
+///
+/// parity: PROP-001
+#[gtk::test]
+fn cancel_during_apply_closes_once_the_change_is_made() {
+    let fixture = Fixture::standard();
+    let mut pointer = Pointer::connect();
+    let test = TestWindow::open(&fixture.uri());
+    let (window, change, slow) = applying_slowly(&mut pointer, &test);
+
+    click(&mut pointer, &window.footer_button("Cancel"));
+    settle();
+    assert!(!window.is_closed(), "the change is still being made");
+
+    drop(slow);
+    wait_until("the window to close", || window.is_closed());
+    assert_eq!(change.made.get(), 1, "the change stays made");
+    assert_eq!(change.runs.get(), 1, "the change is made once");
 }
 
 /// With "Hide extensions for known file types" on, as it is by default,

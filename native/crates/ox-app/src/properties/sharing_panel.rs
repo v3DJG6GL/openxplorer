@@ -455,10 +455,10 @@ mod tests {
         let calls = || fs::read_to_string(temporary.path().join("calls")).unwrap_or_default();
         wait_until("the share is changed", || calls().contains("usershare add"));
         assert!(calls().contains("usershare add Projects /srv/Projects Team Everyone:F guest_ok=n"));
-        // Apply greys every button while the change runs: the change is
-        // made once OK can be pressed again.
+        // The change is made once Apply's run ends, with nothing left to
+        // apply.
         wait_until("the change to be made", || {
-            dialog.ok_button().is_sensitive() && !dialog.apply_button().is_sensitive()
+            !dialog.is_applying() && !dialog.apply_button().is_sensitive()
         });
 
         // OK after Apply has nothing left to change.

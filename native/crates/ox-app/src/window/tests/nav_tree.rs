@@ -16,7 +16,7 @@ use ox_core::settings::{PreferencesUpdate, Settings};
 
 use super::right_drag::PROBE;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::test_support::pointer::{click, screen_point, Button, Pointer};
 use crate::volumes::{MountControls, VolumeKind, VolumeRow, VolumeState};
 use crate::window::sidebar::entries::RowLevel;
 
@@ -77,16 +77,6 @@ fn chevron_of(test: &TestWindow, label: &str) -> Option<gtk::Button> {
     descendants::<gtk::Button>(&row)
         .into_iter()
         .find(|button| button.has_css_class("side-expander"))
-}
-
-/// Clicks the middle of `widget` with the real pointer.
-fn click(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>) {
-    let bounds = widget.compute_bounds(widget).expect("a shown widget");
-    let middle = (f64::from(bounds.width() / 2.0), f64::from(bounds.height() / 2.0));
-    let on = screen_point(pointer, widget, middle, PROBE);
-    pointer.move_to(on.0, on.1);
-    pointer.press(Button::Primary);
-    pointer.release(Button::Primary);
 }
 
 /// Moves the pointer off the window and waits past the double-click time

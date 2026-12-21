@@ -15,7 +15,7 @@ use crate::dialog::Dialog;
 use crate::test_support::harness::{
     descendants, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
 };
-use crate::test_support::pointer::{screen_point, Button as PointerButton, Pointer};
+use crate::test_support::pointer::{click, screen_point, Pointer};
 use ox_core::settings::Theme;
 
 /// One way of answering the question.
@@ -48,15 +48,6 @@ impl Answer {
     const fn renames(self) -> bool {
         matches!(self, Self::YesButton | Self::Y | Self::AltY | Self::Enter)
     }
-}
-
-/// Clicks the middle of `widget` with the real pointer.
-fn click(pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>) {
-    let middle = (f64::from(widget.width()) / 2.0, f64::from(widget.height()) / 2.0);
-    let point = screen_point(pointer, widget, middle, (720, 500));
-    pointer.move_to(point.0, point.1);
-    pointer.press(PointerButton::Primary);
-    pointer.release(PointerButton::Primary);
 }
 
 /// Puts the real pointer inside `window`, where its keyboard input and a

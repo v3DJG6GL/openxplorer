@@ -10,7 +10,7 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, Fixture, TestWindow};
-use crate::test_support::pointer::{screen_point, Button, Pointer};
+use crate::test_support::pointer::Pointer;
 
 /// How long GTK gets to handle a key or a click from the X server.
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
@@ -21,13 +21,10 @@ fn settle(test: &TestWindow) {
     wait_for_frames(&test.window, 2);
 }
 
-/// Clicks the middle of `widget` with the primary button.
+/// Clicks the middle of `widget` with the primary button, then lets the
+/// window handle it.
 fn click(test: &TestWindow, pointer: &mut Pointer, widget: &impl IsA<gtk::Widget>) {
-    let middle = (f64::from(widget.width()) / 2.0, f64::from(widget.height()) / 2.0);
-    let (x, y) = screen_point(pointer, widget, middle, (720, 500));
-    pointer.move_to(x, y);
-    pointer.press(Button::Primary);
-    pointer.release(Button::Primary);
+    crate::test_support::pointer::click(pointer, widget);
     settle(test);
 }
 
