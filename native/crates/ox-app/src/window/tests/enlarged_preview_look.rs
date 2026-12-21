@@ -184,6 +184,75 @@ fn the_details_strip_lies_over_a_narrow_preview() {
     });
 }
 
+/// The Details strip over a text, code or a table hides none of it: they
+/// end where the strip begins, in Fill window, right to left too, and in a
+/// narrow card, and have the whole width again without it. A picture goes
+/// on under it.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn words_keep_clear_of_the_details_strip_over_them() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let fixture = Fixture::empty();
+    let long = "Synthetic test data, ".repeat(40);
+    for name in ["Notes.txt", "Code.rs", "Table.csv"] {
+        std::fs::write(fixture.path(name), &long).expect("a file");
+    }
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let _left_to_right = LeftToRight;
+    for (width, fills, rtl) in [(700, false, false), (1100, true, false), (1100, true, true)] {
+        gtk::Widget::set_default_direction(if rtl {
+            gtk::TextDirection::Rtl
+        } else {
+            gtk::TextDirection::Ltr
+        });
+        resize(&test, width, 700);
+        for (name, shows) in [
+            ("Notes.txt", Shows::Pane),
+            ("Code.rs", Shows::Code),
+            ("Table.csv", Shows::Table),
+            ("Harbor.png", Shows::Picture),
+        ] {
+            let case = format!("{name}, fills {fills}, rtl {rtl}");
+            assert!(test.window.open_quick_preview(test.position_of(name)));
+            // Fill window is kept from one opening to the next.
+            let layer = test.window.quick_preview_layer().expect("the layer");
+            if layer.has_css_class("fills") != fills {
+                assert!(press(&test, gdk::Key::f));
+            }
+            assert_eq!(layer.has_css_class("fills"), fills, "{case}");
+            wait_until("the preview", || test.window.quick_preview_shows() == Some(shows));
+            assert!(press(&test, gdk::Key::i));
+            wait_for_frames(&test.window, 5);
+            let (_, strip) = test.window.quick_preview_strip().expect("the strip");
+            let body = test.window.quick_preview_body().expect("the body");
+            let page = body.visible_child().expect("its page");
+            // How much of the page the strip hides.
+            let hidden = || {
+                let ([left, _, right, _], strip) = (edges(&test, &page), edges(&test, &strip));
+                right.min(strip[2]) - left.max(strip[0])
+            };
+            if shows == Shows::Picture {
+                wait_until(&format!("under the strip: {case}"), || hidden() > 200.0);
+            } else {
+                wait_until(&format!("clear of the strip: {case}"), || {
+                    strip.width() > 200 && hidden() <= 0.0 && page.width() > 200
+                });
+            }
+            assert!(press(&test, gdk::Key::i));
+            wait_until(&format!("the whole width without it: {case}"), || {
+                page.width() == body.width()
+            });
+            assert!(press(&test, gdk::Key::Escape));
+            if test.window.shows_quick_preview() {
+                assert!(press(&test, gdk::Key::Escape));
+            }
+        }
+    }
+}
+
 /// In Fill window a text, code and a table run to the window's bottom
 /// edge, under the bars, and scrolled to their end the last line is just
 /// clear of them.

@@ -38,7 +38,9 @@ use gtk::prelude::*;
 use ox_core::i18n::gettext;
 
 use super::layer::{self, Glide};
-use super::{BrowserWindow, QuickPreview, Shows, CONTROLS_HEIGHT, MARGIN, PAGE_GAP, PAGE_MARGIN};
+use super::{
+    BrowserWindow, QuickPreview, Shows, CONTROLS_HEIGHT, MARGIN, PAGE_GAP, PAGE_MARGIN, STRIP_WIDTH,
+};
 use crate::icons::{self, Icon};
 use crate::window::details_pane::{lay_out_text, PageRoom};
 use crate::window::widget_tree::show_bar;
@@ -698,11 +700,23 @@ impl QuickPreview {
     /// pages' own room inside what scrolls, so they run to the card's
     /// edges and Fill window's, and yet are read to their ends past the
     /// floating controls, the pinned title bar and the pinned filmstrip.
+    /// Words also keep clear of the Details strip lying over the preview,
+    /// which would hide their lines' ends for good; a picture, a video and
+    /// pages go on under it.
     pub(super) fn keep_room_under_bars(&self) {
         let fills = self.layer.fills();
         let Some(shows) = self.state.borrow().shows else {
             return;
         };
+        let beside =
+            if self.body.has_css_class("has-words") && self.details.is_active() && self.strip_is_over() {
+                STRIP_WIDTH + if fills { EDGE } else { 0 }
+            } else {
+                0
+            };
+        for page in std::iter::successors(self.body.first_child(), WidgetExt::next_sibling) {
+            page.set_margin_end(beside);
+        }
         let mut strip = 0;
         let (covered, top, bottom) = if fills {
             let title = if self.chrome.title_pin.is_active() {

@@ -1245,6 +1245,7 @@ impl BrowserWindow {
             preview.middle.append(&preview.strip);
         }
         super::widget_tree::toggle_class(&preview.strip, "raised", over);
+        preview.keep_room_under_bars();
         preview.fit_player(self.scale_factor().max(1));
     }
 
@@ -1726,6 +1727,7 @@ impl BrowserWindow {
         };
         preview.strip.set_transition_duration(slide);
         preview.strip.set_reveal_child(shown);
+        preview.keep_room_under_bars();
         if shown {
             let item = preview.state.borrow().item.clone();
             if let Some(item) = item {
