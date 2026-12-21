@@ -681,9 +681,10 @@ fn open_plain(path: &Path) -> Option<fs::File> {
 /// or a device is not followed or read, and a file as large as
 /// [`PDF_SIZE_LIMIT`] or larger, one that is no PDF or one cut short is
 /// refused. The conversion runs with a limit on the size of the files it
-/// writes (the thumbnailers' `FILE_SIZE_LIMIT`), as large as [`PDF_SIZE_LIMIT`]: a
-/// PDF that reached it was cut there, so one of exactly that size is no
-/// whole PDF, and one cut short anyhow lacks the `%%EOF` a PDF ends with.
+/// writes (the thumbnailers' `FILE_SIZE_LIMIT`), at least [`PDF_SIZE_LIMIT`]:
+/// a PDF that reached it may have been cut there, so one of that size or
+/// larger is refused, and one cut short anyhow lacks the `%%EOF` a PDF
+/// ends with.
 /// Kept, it would be found in the cache and shown broken in every run.
 fn read_pdf(path: &Path) -> Option<Vec<u8>> {
     let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;

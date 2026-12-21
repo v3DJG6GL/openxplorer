@@ -82,7 +82,8 @@ const MEMORY_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 
 /// The largest file a thumbnailer may write: twice the largest picture
 /// read back from it ([`OUTPUT_SIZE_LIMIT`]).
-const FILE_SIZE_LIMIT: u64 = 2 * OUTPUT_SIZE_LIMIT;
+const FILE_SIZE_LIMIT: u64 = 100 * 1024 * 1024;
+const _: () = assert!(FILE_SIZE_LIMIT >= 2 * OUTPUT_SIZE_LIMIT && FILE_SIZE_LIMIT >= PDF_PAGE_SIZE_LIMIT);
 
 /// How much lower a thumbnailer's priority is than the app's, so making
 /// previews never slows the window down.
@@ -112,6 +113,12 @@ const CPU_QUOTA: &str = "100%";
 /// How long a running thumbnailer is left alone before its request's
 /// cancellation and the timeout are looked at again.
 const POLL: Duration = Duration::from_millis(50);
+
+/// How often a program is looked at in its first [`QUICK_WHILE`]: a page
+/// drawn by `pdftoppm` is ready in a few dozen milliseconds, and waiting
+/// [`POLL`] for it would add up to half as much again.
+const QUICK_POLL: Duration = Duration::from_millis(5);
+const QUICK_WHILE: Duration = Duration::from_millis(200);
 
 /// The start of the name of the private folder a thumbnailer writes its
 /// picture in; eight hexadecimal digits follow.
@@ -611,6 +618,17 @@ const PDF_PAGE: &str = "page";
 /// (a long receipt, or a page made to exhaust memory) is cut there.
 const PDF_PAGE_ASPECT_LIMIT: i32 = 4;
 
+/// The largest page [`PDF_PROGRAM`] may write: its pixels, red, green and
+/// blue, uncompressed, at [`OUTPUT_PIXEL_LIMIT`], and a short header.
+/// Pages are written uncompressed, as PPM, because packing and unpacking
+/// a PNG took most of the time a page took to show: 129 of 152 ms for a
+/// page 1,180 pixels wide, and 634 ms for a scanned one.
+const PDF_PAGE_SIZE_LIMIT: u64 = 3 * OUTPUT_PIXEL_LIMIT + PPM_HEADER_LIMIT;
+
+/// The longest header of a PPM page read: `P6`, the width and height and
+/// `255`, each after one blank.
+const PPM_HEADER_LIMIT: u64 = 32;
+
 /// The sandbox the Preview pane draws PDF pages in, looked for once per
 /// run: `None` when bubblewrap or poppler's `pdftoppm` is missing, or
 /// cannot run here, so no page is drawn outside a sandbox. A test never
@@ -623,7 +641,7 @@ static PDF_SANDBOX: OnceLock<Option<Sandbox>> = OnceLock::new();
 /// by poppler's `pdftoppm` in the thumbnailers' sandbox ([`Sandbox`]: no
 /// network, no session bus, the PDF alone of the user's files, within the
 /// thumbnailers' memory, file-size, processor and time limits) and read
-/// back with the care a thumbnailer's picture is ([`read_picture`]). Fewer pages than asked for means the document
+/// back with the care a thumbnailer's picture is ([`read_page`]). Fewer pages than asked for means the document
 /// ended; `None` when none could be drawn, nothing draws PDFs here, or
 /// `cancellation` was cancelled. Blocks: run it off the main thread.
 pub(crate) fn pdf_pages(
@@ -653,7 +671,6 @@ fn pdf_pages_in(
     let (first, last, width) = (first.to_string(), last.to_string(), width.to_string());
     let words = [
         PDF_PROGRAM,
-        "-png",
         "-f",
         &first,
         "-l",
@@ -668,7 +685,7 @@ fn pdf_pages_in(
         &output,
     ];
     run_poppler(sandbox, &words, path, &workspace, TIMEOUT, cancellation)?;
-    // pdftoppm names each page `page-7.png`, its number padded with zeros
+    // pdftoppm names each page `page-7.ppm`, its number padded with zeros
     // to the width of the last page's.
     let mut pages: Vec<(u32, PathBuf)> = fs::read_dir(workspace.path())
         .ok()?
@@ -678,18 +695,14 @@ fn pdf_pages_in(
             let number = name
                 .strip_prefix(PDF_PAGE)?
                 .strip_prefix('-')?
-                .strip_suffix(".png")?
+                .strip_suffix(".ppm")?
                 .parse()
                 .ok()?;
             Some((number, entry.path()))
         })
         .collect();
     pages.sort_unstable();
-    let edge = i32::try_from(OUTPUT_SIDE_LIMIT).unwrap_or(i32::MAX);
-    let pictures: Vec<Pixbuf> = pages
-        .iter()
-        .map_while(|(_, page)| read_picture(page, edge))
-        .collect();
+    let pictures: Vec<Pixbuf> = pages.iter().map_while(|(_, page)| read_page(page)).collect();
     drop(workspace);
     (!pictures.is_empty() && !cancellation.is_cancelled()).then_some(pictures)
 }
@@ -1550,6 +1563,57 @@ fn read_picture(path: &Path, edge: i32) -> Option<Pixbuf> {
     writer::scaled_png(&png, edge).filter(|picture| picture.width() > 0 && picture.height() > 0)
 }
 
+/// The page [`PDF_PROGRAM`] wrote at `path`, as PPM ([`page_pixels`]).
+fn read_page(path: &Path) -> Option<Pixbuf> {
+    let bytes = read_output(path, PDF_PAGE_SIZE_LIMIT)?;
+    let (width, height, start) = page_pixels(&bytes)?;
+    let pixels = glib::Bytes::from_owned(bytes);
+    let pixels = glib::Bytes::from_bytes(&pixels, start..);
+    let row = width.checked_mul(3)?;
+    Some(Pixbuf::from_bytes(
+        &pixels,
+        gtk::gdk_pixbuf::Colorspace::Rgb,
+        false,
+        8,
+        width,
+        height,
+        row,
+    ))
+}
+
+/// The width and height of the PPM page in `bytes` and where its pixels
+/// start, or `None` when `bytes` are not exactly what `pdftoppm` writes:
+/// `P6`, the width, the height and `255`, each after one blank, then
+/// three bytes for each pixel and nothing after them; or the page is
+/// larger than [`OUTPUT_SIDE_LIMIT`] or [`OUTPUT_PIXEL_LIMIT`]. The
+/// program read an untrusted file, so nothing else is accepted.
+fn page_pixels(bytes: &[u8]) -> Option<(i32, i32, usize)> {
+    let mut rest = bytes.strip_prefix(b"P6")?;
+    let mut number = || -> Option<u32> {
+        let after_blank = rest.strip_prefix(b" ").or_else(|| rest.strip_prefix(b"\n"))?;
+        let digits = after_blank.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        // No sign, no leading zero, and never more digits than a side has.
+        if !(1..=5).contains(&digits) || after_blank[0] == b'0' {
+            return None;
+        }
+        let value = std::str::from_utf8(&after_blank[..digits]).ok()?.parse().ok()?;
+        rest = &after_blank[digits..];
+        Some(value)
+    };
+    let (width, height, most) = (number()?, number()?, number()?);
+    let fits = most == 255
+        && (1..=OUTPUT_SIDE_LIMIT).contains(&width)
+        && (1..=OUTPUT_SIDE_LIMIT).contains(&height)
+        && u64::from(width) * u64::from(height) <= OUTPUT_PIXEL_LIMIT;
+    let pixels = rest.strip_prefix(b"\n")?;
+    let length = u64::from(width) * u64::from(height) * 3;
+    if !fits || u64::try_from(pixels.len()).ok()? != length {
+        return None;
+    }
+    let start = bytes.len() - pixels.len();
+    Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?, start))
+}
+
 /// The file a sandboxed program wrote at `path`. The program read an
 /// untrusted file, so what it left is taken with care: a link, a pipe or a
 /// device is not followed or read, and a file larger than `limit` is
@@ -1656,7 +1720,8 @@ fn run_within(
         .process_group(0)
         .spawn()
         .ok()?;
-    let deadline = Instant::now() + timeout;
+    let started = Instant::now();
+    let deadline = started + timeout;
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             return Some(status);
@@ -1665,7 +1730,11 @@ fn run_within(
             stop(&mut child);
             return None;
         }
-        thread::sleep(POLL);
+        thread::sleep(if started.elapsed() < QUICK_WHILE {
+            QUICK_POLL
+        } else {
+            POLL
+        });
     }
 }
 
@@ -2424,6 +2493,56 @@ mod tests {
             );
         }
         assert!(is_workspace_name(&format!("{WORKSPACE}{:08x}", 0x0a1b_2c3d_u32)));
+    }
+
+    /// A page `pdftoppm` wrote is read only as it writes one: `P6`, its
+    /// size and 255, then exactly its pixels; and only within the limits
+    /// of a thumbnailer's picture, from a plain file.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_page_is_read_only_as_pdftoppm_writes_it() {
+        let page = |header: &str, pixels: usize| {
+            let mut bytes = header.as_bytes().to_vec();
+            bytes.resize(bytes.len() + pixels, 0x80);
+            bytes
+        };
+        assert_eq!(page_pixels(&page("P6\n3 2\n255\n", 18)), Some((3, 2, 11)));
+        assert_eq!(page_pixels(&page("P6 3 2 255\n", 18)), Some((3, 2, 11)));
+        for (header, pixels, why) in [
+            ("P6\n3 2\n255\n", 17, "a pixel short"),
+            ("P6\n3 2\n255\n", 19, "a byte too many"),
+            ("P5\n3 2\n255\n", 6, "gray"),
+            ("P6\n3 2\n65535\n", 36, "two bytes a color"),
+            ("P6\n# made\n3 2\n255\n", 18, "a comment"),
+            ("P6\n03 2\n255\n", 18, "a leading zero"),
+            ("P6\n-3 2\n255\n", 18, "a sign"),
+            ("P6\n0 2\n255\n", 0, "no width"),
+            ("P6\n3  2\n255\n", 18, "two blanks"),
+            ("P6\n3 2\n255 ", 18, "a blank before the pixels"),
+            ("P6\n20000 1\n255\n", 60_000, "wider than a side may be"),
+            ("P6\n16000 16000\n255\n", 0, "more pixels than the limit"),
+            ("P6\n3 2", 0, "no end"),
+        ] {
+            assert_eq!(page_pixels(&page(header, pixels)), None, "{why}");
+        }
+
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("page-1.ppm");
+        let mut bytes = b"P6\n2 1\n255\n".to_vec();
+        bytes.extend_from_slice(&[0xff, 0, 0, 0, 0, 0xff]);
+        fs::write(&path, &bytes).expect("the page");
+        let read = read_page(&path).expect("a page is read");
+        assert_eq!((read.width(), read.height(), read.n_channels()), (2, 1, 3));
+        assert_eq!(read.read_pixel_bytes().as_ref(), &[0xff, 0, 0, 0, 0, 0xff]);
+        let link = folder.path().join("page-2.ppm");
+        std::os::unix::fs::symlink(&path, &link).expect("the link");
+        assert!(read_page(&link).is_none(), "a link is not followed");
+        let large = folder.path().join("page-3.ppm");
+        fs::File::create(&large)
+            .and_then(|file| file.set_len(PDF_PAGE_SIZE_LIMIT + 1))
+            .expect("the large file");
+        assert!(read_page(&large).is_none(), "a huge file is not read");
     }
 
     /// A sandboxed thumbnailer runs with its resource limits and at a
