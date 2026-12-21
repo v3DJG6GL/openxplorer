@@ -208,6 +208,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::SpeakerMute
         | Icon::BookOpen
         | Icon::TextWrap
+        | Icon::ArrowMaximize16
         | Icon::FullScreenMaximize
         | Icon::FullScreenMinimize
         | Icon::Pin12

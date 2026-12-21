@@ -4751,10 +4751,6 @@ msgid "50 MB/s"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "A click on a picture or a page in the Preview or Details pane, or a double-click on a video, opens it enlarged in Quick preview, where the arrow keys go to the next item; the preview's Expand button does the same. Off, as in Windows."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "A frame of each video, made by the desktop's thumbnailer."
 msgstr ""
 
@@ -4792,10 +4788,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Click the pane's preview to enlarge it"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5092,6 +5084,10 @@ msgid "Show a full preview in the Details pane"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show an enlarge button on previews in the panes"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show check boxes only while Ctrl is held"
 msgstr ""
 
@@ -5164,6 +5160,10 @@ msgid "The arrow keys, the filmstrip and \"n of m\" skip folders, archives and f
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The button at the corner of the Preview or Details pane's preview opens it enlarged in Quick preview, where the arrow keys go to the next item. It shows while the pointer is over its corner. Off, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The rest of File Explorer's folder options: browsing folders in one window or several, privacy, the status bar, pop-up descriptions, typing into the search box, and Apply to Folders. Also in … > Options."
 msgstr ""
 
@@ -5188,7 +5188,7 @@ msgid "When replacing a file, move the old one to the Recycle Bin"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "While the pointer is over the Preview or Details pane's preview, a small bar at its bottom right has a document's page buttons, the zoom and Expand; a video or song plays with OpenXplorer's own compact controls. Off, as in Windows."
+msgid "While the pointer is over the bottom right of the Preview or Details pane's preview, a small bar there has a document's page buttons and the zoom; a video or song plays with OpenXplorer's own compact controls, and a click on it plays or pauses it. Off, as in Windows."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5264,7 +5264,7 @@ msgid "double-click double click empty space blank area background go up parent 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "enlarge expand preview pane details pane larger bigger full window viewer peek quick preview click picture page video windows"
+msgid "enlarge expand button preview pane details pane larger bigger full window viewer peek quick preview picture page video windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -7720,7 +7720,7 @@ msgid "Frame size"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/enlarge.rs
-msgid "Open enlarged preview"
+msgid "Open enlarged preview (Space)"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/enlarge.rs

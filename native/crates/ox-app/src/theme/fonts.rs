@@ -97,6 +97,7 @@ const FONT_SIZES: &[FontSize] = &[
     font("ox-quick-preview .audio-title", 20.0),
     font(".details .audio-title", 14.0),
     font(".details .audio-text", 12.0),
+    font(".details .preview-pill", 12.0),
     font("ox-quick-preview .detail-value", 13.0),
     font(".preview-controls .preview-time", 12.0),
     font(".online-only-message", 16.0),

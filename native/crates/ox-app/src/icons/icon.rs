@@ -454,6 +454,9 @@ pub(crate) enum Icon {
     BookOpen,
     /// `text_wrap_20_regular`: Quick preview's Wrap lines.
     TextWrap,
+    /// `arrow_maximize_16_regular`: the panes' button for the enlarged
+    /// preview.
+    ArrowMaximize16,
     /// `full_screen_maximize_20_regular`: Quick preview's Fill window.
     FullScreenMaximize,
     /// `full_screen_minimize_20_regular`: Quick preview's Exit fill window.
@@ -573,6 +576,7 @@ impl Icon {
             Icon::SpeakerMute => "ox-speaker-mute-20-symbolic",
             Icon::BookOpen => "ox-book-open-20-symbolic",
             Icon::TextWrap => "ox-text-wrap-20-symbolic",
+            Icon::ArrowMaximize16 => "ox-arrow-maximize-16-symbolic",
             Icon::FullScreenMaximize => "ox-full-screen-maximize-20-symbolic",
             Icon::FullScreenMinimize => "ox-full-screen-minimize-20-symbolic",
             Icon::Pin12 => "ox-pin-12-symbolic",
@@ -695,7 +699,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 158] = [
+pub(crate) const ALL_ICONS: [Icon; 159] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -848,6 +852,7 @@ pub(crate) const ALL_ICONS: [Icon; 158] = [
     Icon::SpeakerMute,
     Icon::BookOpen,
     Icon::TextWrap,
+    Icon::ArrowMaximize16,
     Icon::FullScreenMaximize,
     Icon::FullScreenMinimize,
     Icon::Pin12,

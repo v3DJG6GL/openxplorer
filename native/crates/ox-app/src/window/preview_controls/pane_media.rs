@@ -51,6 +51,13 @@ impl PaneMediaBar {
         media.seek_rule.set_visible(false);
         media.tail_rule.set_visible(false);
         media.more_rule.set_visible(false);
+        for tool in [
+            media.play.upcast_ref::<gtk::Widget>(),
+            media.volume.upcast_ref(),
+            media.more.upcast_ref(),
+        ] {
+            tool.set_size_request(super::PANE_TARGET, super::PANE_TARGET);
+        }
         let spacer = gtk::Box::builder().hexpand(true).visible(false).build();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         for widget in [

@@ -287,19 +287,20 @@ const DETAILS_FULL_PREVIEW: RowText = RowText {
 };
 
 const PREVIEW_PANE_ENLARGE: RowText = RowText {
-    title: "Click the pane's preview to enlarge it",
-    description: "A click on a picture or a page in the Preview or Details pane, or a double-click \
-                  on a video, opens it enlarged in Quick preview, where the arrow keys go to the \
-                  next item; the preview's Expand button does the same. Off, as in Windows.",
-    keywords: "enlarge expand preview pane details pane larger bigger full window viewer peek \
-               quick preview click picture page video windows",
+    title: "Show an enlarge button on previews in the panes",
+    description: "The button at the corner of the Preview or Details pane's preview opens it \
+                  enlarged in Quick preview, where the arrow keys go to the next item. It shows \
+                  while the pointer is over its corner. Off, as in Windows.",
+    keywords: "enlarge expand button preview pane details pane larger bigger full window viewer \
+               peek quick preview picture page video windows",
 };
 
 const PREVIEW_PANE_CONTROLS: RowText = RowText {
     title: "Show controls on previews in the panes",
-    description: "While the pointer is over the Preview or Details pane's preview, a small bar at \
-                  its bottom right has a document's page buttons, the zoom and Expand; a video or \
-                  song plays with OpenXplorer's own compact controls. Off, as in Windows.",
+    description: "While the pointer is over the bottom right of the Preview or Details pane's \
+                  preview, a small bar there has a document's page buttons and the zoom; a video \
+                  or song plays with OpenXplorer's own compact controls, and a click on it plays \
+                  or pauses it. Off, as in Windows.",
     keywords: "controls bar pill toolbar preview pane details pane page zoom expand video audio \
                player play volume windows",
 };
@@ -770,7 +771,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&full_preview_row(page));
     // On by default, the owner's choice; off, as Windows, whose panes
     // cannot enlarge their preview (#40).
-    let enlarge = SettingRow::new(PREVIEW_PANE_ENLARGE);
+    let enlarge = SettingRow::new(PREVIEW_PANE_ENLARGE).with_whole_title();
     let binding = PreferenceBinding {
         read: |preferences| preferences.preview_pane_enlarge,
         write: |on| PreferencesUpdate {

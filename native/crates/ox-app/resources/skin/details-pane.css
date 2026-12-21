@@ -117,8 +117,8 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
 }
 /* The Expand button in the preview's top-right corner (#40,
    details_pane/enlarge.rs), or in the pill at its bottom right (#43,
-   details_pane/pill.rs): shown while the pointer is over the preview or
-   the keyboard is in it, faded (idle) 1 s after the pointer leaves; always
+   details_pane/pill.rs): shown while the pointer is over its place or the
+   keyboard is in it, faded (idle) 1 s after the pointer leaves; always
    in the Tab order. It fades in over 200 ms and out over 300 ms, opacity
    only, at once with motion reduced (still), as Fill window's bars do
    (§6). The pill's buttons take no keyboard on a click, so a click leaves
@@ -130,26 +130,26 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
 }
 .details .preview-corner.still { transition: none; }
 .details button.preview-expand {
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 26px;
+  min-height: 26px;
   padding: 0;
   background-color: alpha(@ox_flyout, 0.9);
   border: 1px solid @ox_flyout_stroke;
   border-radius: 4px;
 }
-/* The pill: 32 px tall, radius 8, padding 2, the flyout's colour at 92 %
-   with its 1 px stroke (opaque in high contrast), 28 px targets, 1 x 16 px
-   rules. */
+/* The pill: 28 px tall with its 1 px stroke and padding (owner,
+   2026-12-21), radius 6, the flyout's colour at 92 % (opaque in high
+   contrast), 24 px targets, 1 x 16 px rules. */
 .details .preview-corner.preview-pill {
   padding: 1px;
-  border-radius: 8px;
+  border-radius: 6px;
   background-color: alpha(@ox_flyout, 0.92);
   border: 1px solid @ox_flyout_stroke;
 }
 .details .preview-pill button.pill-tool,
 .details .preview-pill button.preview-expand {
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 24px;
+  min-height: 24px;
   margin: 0;
   padding: 0;
   border: none;
@@ -159,17 +159,17 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
 .details .preview-pill button.pill-tool:hover,
 .details .preview-pill button.preview-expand:hover { background-color: @ox_hover; }
 .details .preview-pill button.pill-tool:disabled { opacity: .4; }
-.details .preview-pill button.preview-text-tool { padding: 0 6px; font-weight: 600; font-size: 12px; }
-.details .preview-pill .pill-text { padding: 0 6px; font-size: 12px; font-feature-settings: "tnum"; }
+.details .preview-pill button.preview-text-tool { padding: 0 6px; font-weight: 600; }
+.details .preview-pill .pill-text { padding: 0 2px; font-feature-settings: "tnum"; }
 .details .preview-pill .preview-rule { min-height: 16px; min-width: 1px; margin: 0 2px; background-color: @ox_border; }
 /* A recording's compact bar (#43, preview_controls/pane_media.rs): Quick
-   preview's controls with 28 px plates, 4 px above and below and 8 px at
-   the sides, over a 1 px line. */
-.details .preview-controls.pane-media { padding: 4px 8px; border-top: 1px solid @ox_border; }
+   preview's controls with the pill's 24 px targets, 2 px above and below
+   and 8 px at the sides, over a 1 px line. */
+.details .preview-controls.pane-media { padding: 2px 8px; border-top: 1px solid @ox_border; }
 .details .preview-controls.pane-media button.preview-tool,
 .details .preview-controls.pane-media menubutton.preview-tool > button {
-  min-width: 28px;
-  min-height: 28px;
-  margin: 2px 0;
+  min-width: 24px;
+  min-height: 24px;
+  margin: 0;
 }
 .details .pane-video { background-color: @ox_video_backdrop; }

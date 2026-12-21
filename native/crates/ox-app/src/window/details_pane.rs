@@ -53,8 +53,6 @@ pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
 pub(super) use content::{describe_tiles, pane_content, PaneFacts};
 use content::{MediaPreview, PaneContent, Preview};
 pub(super) use contents::{lay_out_text, PageRoom};
-#[cfg(test)]
-pub(super) use enlarge::EXPAND_LABEL;
 pub(super) use enlarge::{FRAME_SIZE, PAGES};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
@@ -386,8 +384,8 @@ mod imp {
         pub(super) picture_outdated: Cell<bool>,
         /// The wait before that picture gives way to the item's art.
         pub(super) picture_outdated_timer: RefCell<Option<glib::SourceId>>,
-        /// A click on the preview and its Expand button open it enlarged
-        /// (Settings' "Click the pane's preview to enlarge it", `enlarge.rs`).
+        /// The preview has a button that opens it enlarged (Settings' "Show
+        /// an enlarge button on previews in the panes", `enlarge.rs`).
         pub(super) enlarges: Cell<bool>,
         /// The one file the pane describes, which its preview enlarges to.
         pub(super) enlargeable: RefCell<Option<FileItem>>,

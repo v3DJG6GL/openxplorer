@@ -1,24 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The pane's way into the enlarged preview (#40): the Preview and Details
-//! panes' preview opens in Quick preview ([`super::super::quick_preview`])
-//! on the item the pane shows, as Settings' "Click the pane's preview to
-//! enlarge it" allows. Windows 11's panes cannot enlarge, so Pure Windows
-//! mode turns it off (`previewPaneEnlarge` in `WINDOWS_SETTINGS`).
+//! The pane's way into the enlarged preview (#40): a button on the
+//! Preview and Details panes' preview opens Quick preview
+//! ([`super::super::quick_preview`]) on the item the pane shows, with
+//! Settings' "Show an enlarge button on previews in the panes". Windows 11's
+//! panes have none, so Pure Windows mode turns it off
+//! (`previewPaneEnlarge` in `WINDOWS_SETTINGS`).
 //!
-//! * An Expand button sits in the preview's top-right corner, or in the
-//!   pane's pill at its bottom right ([`super::pill`]). It shows while the
-//!   pointer is over the preview or the keyboard is in it, and is always
+//! * The button sits in the pane's pill at the preview's bottom right
+//!   ([`super::pill`]), or alone in its top-right corner. It shows while
+//!   the pointer is over its place or the keyboard is in it, and is always
 //!   in the Tab order.
-//! * A single click on a picture, a document's page or thumbnail, or a
-//!   font's, opens it, unless the pointer moved past the drag threshold
-//!   between the press and the release. The pointer is a zoom-in cursor
-//!   over them.
-//! * A click on a recording's player plays or pauses it, as Dolphin's
-//!   Information panel does, only with the setting on, as Windows' panes
-//!   do neither; a double-click opens it enlarged, where it goes on
-//!   playing.
-//! * A click in a text or code preview places the caret and selects, as
-//!   always: those open through the button alone.
+//! * A click on the preview itself opens nothing (owner, 2026-12-21).
+//! * A click on a recording over the app's own controls ("Show controls on
+//!   previews in the panes", `previewPaneControls`) plays or pauses it, as
+//!   Dolphin's Information panel does; Windows' panes do not.
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -29,21 +24,11 @@ use super::content::keys;
 use super::DetailsPane;
 use crate::folder_view::item::FileItem;
 use crate::icons::{self, Icon};
+use crate::window::preview_controls::{set_tip, GLYPH};
 use crate::window::preview_zoom::ZoomPaintable;
-
-/// The Expand button's accessible name and tooltip.
-pub(in crate::window) const EXPAND_LABEL: &str = crate::i18n::message_id("Open enlarged preview");
-
-/// The Expand button's glyph.
-const EXPAND_GLYPH: i32 = 16;
 
 /// The CSS class of the Expand buttons.
 const EXPAND_CLASS: &str = "preview-expand";
-
-/// The CSS classes of the pictures a single click enlarges: the Details
-/// pane's picture or thumbnail, the Preview pane's picture, and a
-/// document's pages.
-const ENLARGING_PICTURES: [&str; 3] = ["detail-picture", "preview-picture", "preview-page"];
 
 /// The enlarged preview's Details rows, top to bottom (V1's Details).
 const STRIP_ROWS: [&str; 11] = [
@@ -65,21 +50,9 @@ const STRIP_ROWS: [&str; 11] = [
 pub(in crate::window) const FRAME_SIZE: &str = crate::i18n::message_id("Frame size");
 pub(in crate::window) const PAGES: &str = crate::i18n::message_id("Pages");
 
-/// What a click on the pane's preview lands on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Spot {
-    /// A picture, a page or a thumbnail: a single click enlarges it.
-    Picture,
-    /// A recording's player: a click plays or pauses, a double-click
-    /// enlarges.
-    Player,
-    /// Anything else: a control, text, the Details rows.
-    Other,
-}
-
 impl DetailsPane {
-    /// Adds the Expand buttons and the clicks on the preview. Called once,
-    /// as the pane is built.
+    /// Adds the Expand buttons and the clicks on a player. Called once, as
+    /// the pane is built.
     pub(super) fn install_enlarge(&self) {
         let imp = self.imp();
         // Over the column's preview: a picture, a thumbnail, a player, or
@@ -97,9 +70,6 @@ impl DetailsPane {
                 move |button| pane.open_enlarged(button.upcast_ref())
             ));
         }
-        // Each shows while the pointer is over its preview (§6).
-        column.show_over(&*imp.preview_room);
-        page.show_over(&*imp.pages);
         imp.pills.replace(Some((column, page)));
         self.connect_pills();
         imp.pages.connect_visible_child_name_notify(glib::clone!(
@@ -113,26 +83,14 @@ impl DetailsPane {
         click.connect_pressed(glib::clone!(
             #[weak(rename_to = pane)]
             self,
-            move |gesture, presses, x, y| pane.preview_pressed(gesture, presses, (x, y))
+            move |_, _, x, y| pane.imp().press_at.set(Some((x, y)))
         ));
         click.connect_released(glib::clone!(
             #[weak(rename_to = pane)]
             self,
-            move |_, presses, x, y| pane.preview_released(presses, (x, y))
+            move |_, _, x, y| pane.preview_released((x, y))
         ));
         imp.pages.add_controller(click);
-        let motion = gtk::EventControllerMotion::new();
-        motion.connect_motion(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |_, x, y| pane.show_zoom_cursor(x, y)
-        ));
-        motion.connect_leave(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |_| pane.imp().pages.set_cursor(None)
-        ));
-        imp.pages.add_controller(motion);
     }
 
     /// Lets go of the pill laid over the page, as the pane goes.
@@ -142,9 +100,8 @@ impl DetailsPane {
         }
     }
 
-    /// Lets a click on the preview, and the Expand button, open it
-    /// enlarged, or not (Settings' "Click the pane's preview to enlarge
-    /// it"); true when that changed.
+    /// Shows the Expand button, or not (Settings' "Show an enlarge button
+    /// on previews in the panes"); true when that changed.
     pub(in crate::window) fn set_enlarges(&self, enlarges: bool) -> bool {
         let changed = self.imp().enlarges.replace(enlarges) != enlarges;
         if changed {
@@ -206,104 +163,27 @@ impl DetailsPane {
         window.open_quick_preview_of(&item, Some(&invoker));
     }
 
-    /// What lies under (`x`, `y`) of the pane's pages.
-    fn spot_at(&self, x: f64, y: f64) -> Spot {
-        let pages = self.imp().pages.upcast_ref::<gtk::Widget>();
-        let Some(target) = pages.pick(x, y, gtk::PickFlags::DEFAULT) else {
-            return Spot::Other;
-        };
-        let lineage: Vec<gtk::Widget> = std::iter::successors(Some(target), WidgetExt::parent)
-            .take_while(|widget| widget != pages)
-            .collect();
-        let is_control = |widget: &gtk::Widget| {
-            widget.is::<gtk::Button>()
-                || widget.is::<gtk::MediaControls>()
-                || widget.has_css_class("pane-media")
-                || widget.has_css_class(super::pill::CORNER_CLASS)
-                || widget.is::<gtk::Scrollbar>()
-                || widget.is::<gtk::TextView>()
-                || widget.is::<crate::resizer_control::ResizerControl>()
-                || widget.has_css_class(EXPAND_CLASS)
-                // GtkVideo's own Play overlay, which plays it itself.
-                || (widget.is::<gtk::Image>() && widget.has_css_class("osd"))
-        };
-        if lineage.iter().any(is_control) {
-            return Spot::Other;
-        }
-        let in_preview_area = lineage
-            .iter()
-            .any(|widget| widget == self.imp().preview_area.upcast_ref::<gtk::Widget>());
-        if in_preview_area && self.imp().player.borrow().is_some() {
-            // A click plays or pauses it only with the enlarged preview on:
-            // Windows' panes have neither, so Pure Windows mode turns both
-            // off together.
-            return if self.imp().enlarges.get() {
-                Spot::Player
-            } else {
-                Spot::Other
-            };
-        }
-        let on_picture = lineage.iter().any(|widget| {
-            widget.is::<gtk::Picture>() && ENLARGING_PICTURES.iter().any(|class| widget.has_css_class(class))
-        });
-        if on_picture {
-            Spot::Picture
-        } else {
-            Spot::Other
-        }
-    }
-
-    /// The zoom-in cursor over what a single click enlarges.
-    fn show_zoom_cursor(&self, x: f64, y: f64) {
-        let enlarges = self.enlarged_item().is_some() && self.spot_at(x, y) == Spot::Picture;
-        let pages = &self.imp().pages;
-        let wanted = enlarges.then_some("zoom-in");
-        let shown = pages.cursor().and_then(|cursor| cursor.name());
-        if shown.as_deref() != wanted {
-            pages.set_cursor_from_name(wanted);
-        }
-    }
-
-    /// A press on the preview: noted, so that a release past the drag
-    /// threshold opens nothing; a recording's second press of a
-    /// double-click opens it enlarged.
-    fn preview_pressed(&self, gesture: &gtk::GestureClick, presses: i32, point: (f64, f64)) {
+    /// Whether (`x`, `y`) of the pane's pages is on a recording over the
+    /// app's own bar, not on the bar.
+    fn is_on_player(&self, x: f64, y: f64) -> bool {
         let imp = self.imp();
-        if presses == 1 {
-            imp.press_at.set(Some(point));
+        if !self.has_pane_controls() || imp.player.borrow().is_none() {
+            return false;
         }
-        if presses == 2 && self.spot_at(point.0, point.1) == Spot::Player {
-            // The first click played or paused it; the second puts that
-            // back, so the recording goes on as it was, enlarged.
-            self.toggle_playing();
-            if self.enlarged_item().is_some() {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-                if let Some(invoker) = self.expand_button() {
-                    self.open_enlarged(invoker.upcast_ref());
-                } else {
-                    self.open_enlarged(self.upcast_ref());
-                }
-            }
-        }
+        let area = imp.preview_area.upcast_ref::<gtk::Widget>();
+        let target = imp.pages.pick(x, y, gtk::PickFlags::DEFAULT);
+        std::iter::successors(target, WidgetExt::parent)
+            .take_while(|widget| !widget.has_css_class("pane-media"))
+            .any(|widget| widget == *area)
     }
 
-    /// A release on the preview: a single click enlarges a picture or a
-    /// page, and plays or pauses a recording.
-    fn preview_released(&self, presses: i32, point: (f64, f64)) {
+    /// A click on a recording plays or pauses it, unless the pointer moved
+    /// past the drag threshold since the press.
+    fn preview_released(&self, point: (f64, f64)) {
         let pressed = self.imp().press_at.take();
-        if presses != 1 || pressed.is_some_and(|from| is_past_drag_threshold(from, point)) {
-            return;
-        }
-        match self.spot_at(point.0, point.1) {
-            Spot::Player => self.toggle_playing(),
-            Spot::Picture => {
-                if let Some(invoker) = self.expand_button() {
-                    self.open_enlarged(invoker.upcast_ref());
-                } else {
-                    self.open_enlarged(self.upcast_ref());
-                }
-            }
-            Spot::Other => {}
+        let dragged = pressed.is_some_and(|from| is_past_drag_threshold(from, point));
+        if !dragged && self.is_on_player(point.0, point.1) {
+            self.toggle_playing();
         }
     }
 
@@ -418,19 +298,15 @@ impl DetailsPane {
     }
 }
 
-/// An Expand button: the glyph, its tooltip and accessible name, a target
-/// of 32 pixels, for the corner of what it lies over ([`super::pill`]).
+/// An Expand button: the glyph, its tooltip and accessible name, for the
+/// corner of what it lies over ([`super::pill`]).
 fn expand_button() -> gtk::Button {
-    let label = gettext(EXPAND_LABEL);
     let button = gtk::Button::builder()
-        .child(&icons::image(Icon::ExpandUpRight, EXPAND_GLYPH))
-        .tooltip_text(&label)
-        .width_request(32)
-        .height_request(32)
+        .child(&icons::image(Icon::ArrowMaximize16, GLYPH))
         .visible(false)
         .css_classes(["flat", EXPAND_CLASS])
         .build();
-    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    set_tip(&button, &gettext("Open enlarged preview (Space)"));
     button
 }
 

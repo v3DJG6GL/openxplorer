@@ -658,22 +658,22 @@ pub struct Preferences {
     /// as `previewZoom`, only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_zoom: bool,
-    /// A click on the Preview or Details pane's preview opens it enlarged
-    /// in Quick preview, and the preview has an Expand button (Settings >
-    /// Files & folders > "Click the pane's preview to enlarge it"): a
-    /// picture's or a page's single click, a recording's double-click.
-    /// Windows 11's panes cannot enlarge. On by default, the owner's
-    /// choice; stored as `previewPaneEnlarge`, only when off, its value in
-    /// Pure Windows mode.
+    /// The Preview or Details pane's preview has a button that opens it
+    /// enlarged in Quick preview (Settings > Files & folders > "Show an
+    /// enlarge button on previews in the panes"); a click on the preview
+    /// itself never does. Windows 11's panes cannot enlarge. On by default,
+    /// the owner's choice; stored as `previewPaneEnlarge`, only when off,
+    /// its value in Pure Windows mode.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_pane_enlarge: bool,
     /// The panes' preview has the app's own controls (Settings > Files &
     /// folders > "Show controls on previews in the panes"): a small bar
     /// at the preview's bottom right with a document's page buttons, the
     /// zoom and Expand, and a recording's compact bar in place of the
-    /// desktop's player controls. Windows 11's panes have neither. On by
-    /// default, the owner's choice; stored as `previewPaneControls`, only
-    /// when off, its value in Pure Windows mode.
+    /// desktop's player controls, where a click on the recording plays or
+    /// pauses it. Windows 11's panes have neither. On by default, the
+    /// owner's choice; stored as `previewPaneControls`, only when off, its
+    /// value in Pure Windows mode.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_pane_controls: bool,
     /// How long the pointer rests on an item before the Details and
@@ -3769,8 +3769,8 @@ mod tests {
         assert_eq!(preferences, Preferences::default());
     }
 
-    /// "Click the pane's preview to enlarge it" and "Show controls on
-    /// previews in the panes" are on by default and not stored; off, they
+    /// "Show an enlarge button on previews in the panes" and "Show controls
+    /// on previews in the panes" are on by default and not stored; off, they
     /// are saved as `previewPaneEnlarge` and `previewPaneControls` and read
     /// back.
     /// "Space in the enlarged preview" closes by default, unstored; playing

@@ -6,21 +6,24 @@
 //! have no such bar). Each part shows only while its own setting is on:
 //!
 //! * a document's ˄ n/m ˅;
-//! * − · level · + · Fit, with "Zoom previews with Ctrl+scroll or pinch"
-//!   (`previewZoom`); a document's leaves out the level;
-//! * the Expand button ([`super::enlarge`]), with "Click the pane's
-//!   preview to enlarge it" (`previewPaneEnlarge`).
+//! * − · level · +, with "Zoom previews with Ctrl+scroll or pinch"
+//!   (`previewZoom`); a document's leaves out the level. While something is
+//!   zoomed, Fit stands first in the pill, whose right end stays where it
+//!   is, so − and + never move under the pointer;
+//! * the Expand button ([`super::enlarge`]), with "Show an enlarge button
+//!   on previews in the panes" (`previewPaneEnlarge`).
 //!
 //! Below [`NARROW`] px only the level and Expand stay. While the pill
 //! shows the level, the zoom's badge does not. With no part of its own to
 //! show, the Expand button keeps its place at the preview's top right.
 //! The pill is a toolbar named for its kind, one Tab stop with ← → Home
 //! and End between its buttons (§7). It shows while the pointer is over
-//! the preview or the keyboard is in it, and fades 1 s after the pointer
-//! leaves (§6): in over 200 ms, out over 300 ms, at once with motion
-//! reduced (`details-pane.css`).
+//! the pill's own place and [`NEAR`] px around it, not over the rest of the
+//! preview, or the keyboard is in it (owner, 2026-12-21), and fades 1 s
+//! after the pointer leaves (§6): in over 200 ms, out over 300 ms, at once
+//! with motion reduced (`details-pane.css`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -33,13 +36,16 @@ use super::DetailsPane;
 use crate::icons::Icon;
 use crate::window::preview_controls::{
     connect_roving, group, icon_button, rule, set_tip, settle_roving, show_page_buttons, text_button,
-    toolbar_name, Tools, GLYPH,
+    toolbar_name, Tools, GLYPH, PANE_TARGET,
 };
 use crate::window::preview_zoom::{percent_text, Zoom, ZoomKind};
 use crate::window::widget_tree::{show_bar, toggle_class};
 
-/// How long the pill stays once the pointer has left the preview (§6).
+/// How long the pill stays once the pointer has left it (§6).
 const HIDE_AFTER: Duration = Duration::from_secs(1);
+
+/// How far around its own place the pointer shows the pill, in pixels.
+const NEAR: f32 = 12.0;
 
 /// The narrowest preview whose pill has more than the level and Expand.
 const NARROW: i32 = 200;
@@ -50,8 +56,9 @@ const PAGES_LEAST: i32 = 240;
 /// The CSS class of the pill, which the pane leaves out of its size.
 pub(super) const CORNER_CLASS: &str = "preview-corner";
 
-/// The pill's targets, smaller than the bars' (§3.5).
-const PILL_TARGET: i32 = 28;
+/// The width kept for the level, in letters, so − stays where it is as the
+/// level changes: "100 %".
+const LEVEL_LETTERS: i32 = 5;
 
 /// The pill over one of the pane's previews, with the Expand button in it.
 #[derive(Debug, Clone)]
@@ -63,16 +70,18 @@ pub(super) struct PanePill {
     page: gtk::Label,
     down: gtk::Button,
     pages_rule: gtk::Separator,
+    fit: gtk::Button,
+    fit_rule: gtk::Separator,
     zoom: gtk::Box,
     zoom_out: gtk::Button,
     level: gtk::Label,
     zoom_in: gtk::Button,
-    fit: gtk::Button,
     expand_rule: gtk::Separator,
     expand: gtk::Button,
     /// What it last showed controls for. Another starts the Tab stop at
     /// the first.
-    shown_for: Rc<std::cell::Cell<Option<ShownFor>>>,
+    shown_for: Rc<Cell<Option<ShownFor>>>,
+    fade: Rc<PillFade>,
 }
 
 /// What a pill shows controls for: its kind, and whether it has more
@@ -104,9 +113,9 @@ impl PanePill {
         // The bar's buttons, a pill's size, leaving the keyboard where it
         // was when clicked.
         let in_pill = |button: gtk::Button| {
-            button.set_size_request(-1, PILL_TARGET);
+            button.set_size_request(-1, PANE_TARGET);
             if button.child().is_some_and(|child| child.is::<gtk::Image>()) {
-                button.set_size_request(PILL_TARGET, PILL_TARGET);
+                button.set_size_request(PANE_TARGET, PANE_TARGET);
             }
             button.set_focus_on_click(false);
             button.add_css_class("pill-tool");
@@ -118,16 +127,14 @@ impl PanePill {
         let page = gtk::Label::builder().css_classes(["pill-text"]).build();
         let pages = group(&[up.upcast_ref(), page.upcast_ref(), down.upcast_ref()]);
         let zoom_out = button(Icon::Subtract, &gettext("Zoom out (Ctrl+Minus)"));
-        let level = gtk::Label::builder().css_classes(["pill-text"]).build();
+        let level = gtk::Label::builder()
+            .css_classes(["pill-text"])
+            .width_chars(LEVEL_LETTERS)
+            .build();
         let zoom_in = button(Icon::Add, &gettext("Zoom in (Ctrl+Plus)"));
         let fit = in_pill(text_button(&gettext("Fit"), &gettext("Zoom to fit (Ctrl+0)")));
-        let zoom = group(&[
-            zoom_out.upcast_ref(),
-            level.upcast_ref(),
-            zoom_in.upcast_ref(),
-            fit.upcast_ref(),
-        ]);
-        let (pages_rule, expand_rule) = (rule(), rule());
+        let zoom = group(&[zoom_out.upcast_ref(), level.upcast_ref(), zoom_in.upcast_ref()]);
+        let (fit_rule, pages_rule, expand_rule) = (rule(), rule(), rule());
         expand.set_focus_on_click(false);
         let corner = gtk::Box::builder()
             .halign(gtk::Align::End)
@@ -140,7 +147,9 @@ impl PanePill {
             .accessible_role(gtk::AccessibleRole::Toolbar)
             .build();
         for widget in [
-            pages.upcast_ref::<gtk::Widget>(),
+            fit.upcast_ref::<gtk::Widget>(),
+            fit_rule.upcast_ref(),
+            pages.upcast_ref(),
             pages_rule.upcast_ref(),
             zoom.upcast_ref(),
             expand_rule.upcast_ref(),
@@ -150,6 +159,7 @@ impl PanePill {
         }
         connect_roving(&corner);
         show_bar(&corner, false);
+        let fade = PillFade::of(&corner);
         Self {
             corner,
             pages,
@@ -157,14 +167,16 @@ impl PanePill {
             page,
             down,
             pages_rule,
+            fit,
+            fit_rule,
             zoom,
             zoom_out,
             level,
             zoom_in,
-            fit,
             expand_rule,
             expand: expand.clone(),
             shown_for: Rc::default(),
+            fade,
         }
     }
 
@@ -178,33 +190,28 @@ impl PanePill {
         &self.expand
     }
 
-    /// Shows the pill while the pointer is over `preview` or the pill, or
-    /// the keyboard is in it; else it fades [`HIDE_AFTER`] after the
-    /// pointer or the keyboard left (§6).
-    pub(super) fn show_over(&self, preview: &impl IsA<gtk::Widget>) {
-        let corner = &self.corner;
-        let pointer = [preview.upcast_ref::<gtk::Widget>(), corner.upcast_ref()].map(|widget| {
-            let motion = gtk::EventControllerMotion::new();
-            widget.add_controller(motion.clone());
-            motion
+    /// Shows the pill while `pointer`, where it is in `pane`, is over the
+    /// pill's place or [`NEAR`] it, which a faded pill keeps, or the
+    /// keyboard is in it; else it fades [`HIDE_AFTER`] after the pointer or
+    /// the keyboard left (§6).
+    fn follow_pointer(&self, pane: &DetailsPane, pointer: Option<(f64, f64)>) {
+        let near = pointer.is_some_and(|(x, y)| {
+            #[expect(clippy::cast_possible_truncation, reason = "points in a pane are small")]
+            let point = gtk::graphene::Point::new(x as f32, y as f32);
+            self.corner.is_mapped()
+                && self
+                    .corner
+                    .compute_bounds(pane)
+                    .is_some_and(|place| place.inset_r(-NEAR, -NEAR).contains_point(&point))
         });
-        let keyboard = gtk::EventControllerFocus::new();
-        corner.add_controller(keyboard.clone());
-        let fade = Rc::new(PillFade {
-            corner: corner.downgrade(),
-            pointer: pointer.each_ref().map(ObjectExt::downgrade),
-            keyboard: keyboard.downgrade(),
-            wait: RefCell::default(),
-        });
-        for motion in &pointer {
-            let shown = Rc::clone(&fade);
-            motion.connect_enter(move |_, _, _| shown.show());
-            let left = Rc::clone(&fade);
-            motion.connect_leave(move |_| left.wait_to_hide());
+        if self.fade.near.replace(near) == near {
+            return;
         }
-        let shown = Rc::clone(&fade);
-        keyboard.connect_enter(move |_| shown.show());
-        keyboard.connect_leave(move |_| fade.wait_to_hide());
+        if near {
+            self.fade.show();
+        } else {
+            self.fade.wait_to_hide();
+        }
     }
 
     /// Shows what `view` says; whether it shows the zoom's level.
@@ -234,20 +241,23 @@ impl PanePill {
         for widget in [
             self.zoom_out.upcast_ref::<gtk::Widget>(),
             self.zoom_in.upcast_ref(),
-            self.fit.upcast_ref(),
         ] {
             widget.set_visible(buttons);
         }
+        // Fit does nothing while nothing is zoomed (owner).
+        let fit = buttons && !fitted(view.level);
+        // Fit goes with the keyboard in it: the next button has it then.
+        let had_keyboard = self.fit.has_focus();
+        self.fit.set_visible(fit);
+        self.fit_rule.set_visible(fit && pages);
         self.level.set_visible(level_shown);
         if let Some(kind) = view.kind.filter(|_| zoom) {
             self.level
                 .set_text(&level_text(kind, view.level, view.fitted_share));
             self.name_for(kind);
         }
-        // Fit does nothing while nothing is zoomed (owner).
-        self.fit.set_sensitive(!fitted(view.level));
         let parts = pages || zoom;
-        self.expand_rule.set_visible(parts && buttons && view.expand);
+        self.expand_rule.set_visible(parts && view.expand);
         // A pill at the bottom; Expand alone keeps the top right.
         toggle_class(&self.corner, "preview-pill", parts);
         self.corner
@@ -259,6 +269,9 @@ impl PanePill {
             ))]);
         let shown_for = Some((view.kind, parts));
         settle_roving(&self.corner, self.shown_for.replace(shown_for) != shown_for);
+        if had_keyboard && !fit {
+            self.zoom_out.grab_focus();
+        }
         level_shown
     }
 
@@ -287,18 +300,44 @@ impl PanePill {
     }
 }
 
-/// What shows or fades a pill: the pointer over the preview or the pill,
-/// and the keyboard in it.
+/// What shows or fades a pill: the pointer over its place and the keyboard
+/// in it.
 #[derive(Debug)]
 struct PillFade {
     corner: glib::WeakRef<gtk::Box>,
-    pointer: [glib::WeakRef<gtk::EventControllerMotion>; 2],
+    /// The pointer is over the pill's place ([`PanePill::follow_pointer`]).
+    near: Cell<bool>,
     keyboard: glib::WeakRef<gtk::EventControllerFocus>,
     /// The wait before it fades.
     wait: RefCell<Option<glib::SourceId>>,
 }
 
 impl PillFade {
+    /// The fading of `corner`, which the keyboard in it shows.
+    fn of(corner: &gtk::Box) -> Rc<Self> {
+        let keyboard = gtk::EventControllerFocus::new();
+        corner.add_controller(keyboard.clone());
+        let fade = Rc::new(Self {
+            corner: corner.downgrade(),
+            near: Cell::default(),
+            keyboard: keyboard.downgrade(),
+            wait: RefCell::default(),
+        });
+        let shown = Rc::downgrade(&fade);
+        keyboard.connect_enter(move |_| {
+            if let Some(fade) = shown.upgrade() {
+                fade.show();
+            }
+        });
+        let left = Rc::downgrade(&fade);
+        keyboard.connect_leave(move |_| {
+            if let Some(fade) = left.upgrade() {
+                fade.wait_to_hide();
+            }
+        });
+        fade
+    }
+
     /// Shows the pill.
     fn show(&self) {
         if let Some(wait) = self.wait.take() {
@@ -310,7 +349,7 @@ impl PillFade {
     }
 
     /// Lets the pill fade [`HIDE_AFTER`] from now, unless by then the
-    /// pointer is over the preview again or the keyboard is in it.
+    /// pointer is over its place again or the keyboard is in it.
     fn wait_to_hide(self: &Rc<Self>) {
         if let Some(wait) = self.wait.take() {
             wait.remove();
@@ -321,12 +360,7 @@ impl PillFade {
                 return;
             };
             fade.wait.replace(None);
-            let held = fade
-                .pointer
-                .iter()
-                .filter_map(glib::WeakRef::upgrade)
-                .any(|motion| motion.contains_pointer())
-                || fade.keyboard.upgrade().is_some_and(|keys| keys.contains_focus());
+            let held = fade.near.get() || fade.keyboard.upgrade().is_some_and(|keys| keys.contains_focus());
             if let Some(corner) = fade.corner.upgrade().filter(|_| !held) {
                 fade_pill(&corner, false);
             }
@@ -374,6 +408,38 @@ impl DetailsPane {
                 });
             }
         }
+        let motion = gtk::EventControllerMotion::new();
+        // Before a page or a player takes the pointer's moves for itself.
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        motion.connect_enter(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move |_, x, y| pane.show_pills_near(Some((x, y)))
+        ));
+        motion.connect_motion(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move |_, x, y| pane.show_pills_near(Some((x, y)))
+        ));
+        motion.connect_leave(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move |_| pane.show_pills_near(None)
+        ));
+        self.add_controller(motion);
+        // Over the picture itself, not Windows' bands around it.
+        let over = column.corner.clone();
+        self.imp().preview_room.connect_get_child_position(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            #[upgrade_or]
+            None,
+            move |room, child| {
+                (child == &over)
+                    .then(|| pane.picture_place(room, child))
+                    .flatten()
+            }
+        ));
         let pane = self.downgrade();
         self.imp().zoom.connect_changed(move |_| {
             if let Some(pane) = pane.upgrade() {
@@ -386,6 +452,31 @@ impl DetailsPane {
                 pane.show_pills();
             }
         });
+    }
+
+    /// Shows the pills near `pointer`, where it is in the pane, if it is.
+    fn show_pills_near(&self, pointer: Option<(f64, f64)>) {
+        if let Some((column, page)) = self.imp().pills.borrow().clone() {
+            column.follow_pointer(self, pointer);
+            page.follow_pointer(self, pointer);
+        }
+    }
+
+    /// Where in `room` the column's picture lies, for the pill `pill` to
+    /// keep inside it; none for anything else, or for a picture smaller
+    /// than the pill.
+    fn picture_place(&self, room: &gtk::Overlay, pill: &gtk::Widget) -> Option<gtk::Allocation> {
+        let area = &self.imp().preview_area;
+        if !(area.is_visible() && area.has_css_class("has-picture")) {
+            return None;
+        }
+        let place = area.center_widget()?.compute_bounds(room)?;
+        #[expect(clippy::cast_possible_truncation, reason = "a place in a pane")]
+        let [x, y, width, height] =
+            [place.x(), place.y(), place.width(), place.height()].map(|side| side.round() as i32);
+        let wanted = pill.preferred_size().1;
+        (width >= wanted.width() && height >= wanted.height())
+            .then(|| gtk::Allocation::new(x, y, width, height))
     }
 
     /// Shows the pane's own controls over its preview, or not (Settings'
@@ -482,11 +573,11 @@ impl DetailsPane {
             widget.is_visible() && widget.parent().is_some_and(|parent| parent.is_visible())
         };
         let buttons = [
+            &pill.fit,
             &pill.up,
             &pill.down,
             &pill.zoom_out,
             &pill.zoom_in,
-            &pill.fit,
             &pill.expand,
         ]
         .into_iter()

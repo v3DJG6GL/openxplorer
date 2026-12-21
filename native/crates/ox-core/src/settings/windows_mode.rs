@@ -160,7 +160,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     // pages and text alike (VIEW-078; unverified, see the feature's note).
     like_windows!("previewZoom", preview_zoom, false, "Zoom previews with Ctrl+scroll or pinch"),
     // Windows 11's Preview and Details panes cannot enlarge their preview.
-    like_windows!("previewPaneEnlarge", preview_pane_enlarge, false, "Click the pane's preview to enlarge it"),
+    like_windows!("previewPaneEnlarge", preview_pane_enlarge, false, "Show an enlarge button on previews in the panes"),
     // Windows 11's panes have no page, zoom or Expand bar over their
     // preview, and play a recording with the system's own controls.
     like_windows!("previewPaneControls", preview_pane_controls, false, "Show controls on previews in the panes"),

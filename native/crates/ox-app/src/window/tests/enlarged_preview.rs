@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The enlarged preview (#40): the Preview and Details panes' preview
-//! opens in Quick preview, by its Expand button, a click on a picture or a
-//! double-click on a recording, as Settings' "Click the pane's preview to
-//! enlarge it" allows; the card's header, Fill window, Details strip,
-//! controls and keys; and Pure Windows mode, which turns the pane's way in
-//! off. Every file is a fictional one the test writes.
+//! The enlarged preview (#40): the Preview and Details panes' preview opens
+//! in Quick preview by its Expand button, which Settings' "Show an enlarge
+//! button on previews in the panes" shows; the card's header, Fill window,
+//! Details strip, controls and keys; and Pure Windows mode, which turns the
+//! pane's way in off. Every file is a fictional one the test writes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,7 +15,7 @@ use super::geometry::laid_out_with_details_pane;
 use super::preview_zoom::{preview_window, same, write_picture};
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
-use crate::window::details_pane::{DetailsPane, EXPAND_LABEL};
+use crate::window::details_pane::DetailsPane;
 use crate::window::preview_controls::PreviewControls;
 use crate::window::quick_preview::{Shows, READ_LATER};
 
@@ -118,7 +117,10 @@ fn the_expand_button_enlarges_the_preview_and_has_the_keyboard_again_after() {
     let pane = test.window.details_pane();
     pane_picture(pane);
     let button = pane.expand_button().expect("the Expand button");
-    assert_eq!(button.tooltip_text().as_deref(), Some(EXPAND_LABEL));
+    assert_eq!(
+        button.tooltip_text().as_deref(),
+        Some("Open enlarged preview (Space)")
+    );
     // In a pill, its arrows reach it from the pill's one Tab stop (§7).
     let reached = pane
         .shown_pill()
@@ -128,8 +130,8 @@ fn the_expand_button_enlarges_the_preview_and_has_the_keyboard_again_after() {
         "in the Tab order"
     );
     assert!(
-        button.width() >= 32 && button.height() >= 32,
-        "a target of 32 pixels"
+        button.width() >= 24 && button.height() >= 24,
+        "a target of 24 pixels"
     );
 
     let button = expand(&test);
@@ -154,53 +156,40 @@ fn the_expand_button_enlarges_the_preview_and_has_the_keyboard_again_after() {
     assert_eq!(test.selected_names(), ["Harbor.png"]);
 }
 
-/// A click on the pane's picture enlarges it; a press that drags past the
-/// drag threshold before it is let go enlarges nothing, as a click in text
-/// does.
+/// A click or a double-click on the pane's preview opens nothing, and the
+/// pointer over it is no magnifier: the button alone enlarges it (owner,
+/// 2026-12-21).
 ///
 /// parity: PROP-012
 #[gtk::test]
-fn a_click_on_the_panes_picture_enlarges_it_and_a_drag_or_text_does_not() {
+fn a_click_on_the_panes_preview_opens_nothing() {
     let fixture = Fixture::standard();
     write_picture(&fixture, "Harbor.png", (1200, 800));
     std::fs::write(fixture.path("Notes 3.txt"), "Synthetic test data, line one\n").unwrap();
     let test = preview_window(&fixture);
     let mut pointer = Pointer::connect();
-    test.select_named("Harbor.png");
     let pane = test.window.details_pane();
-    let picture = pane_picture(pane);
-
-    let middle = on_screen(&mut pointer, &picture, (0.5, 0.5));
-    pointer.move_to(middle.0, middle.1);
-    pointer.press(Button::Primary);
-    pointer.glide(middle, (middle.0 + 40, middle.1 + 30), 6);
-    pointer.release(Button::Primary);
-    wait_for_frames(&test.window, 2);
-    assert!(!test.window.shows_quick_preview(), "a drag enlarges nothing");
-
-    click_at(&mut pointer, middle);
-    wait_until("the enlarged preview", || test.window.shows_quick_preview());
-    assert_eq!(test.window.quick_preview_name().as_deref(), Some("Harbor.png"));
-    wait_until("the larger picture", || {
-        test.window.quick_preview_subtitle().contains("1200 × 800")
-    });
-    assert!(press(&test, gdk::Key::Escape));
-
-    test.select_named("Notes 3.txt");
-    wait_until("the text", || pane.preview_text().is_some());
-    wait_for_frames(&test.window, 2);
-    let text = pane.preview_text_view();
-    let in_text = on_screen(&mut pointer, &text, (0.3, 0.1));
-    click_at(&mut pointer, in_text);
-    wait_for_frames(&test.window, 2);
-    assert!(
-        !test.window.shows_quick_preview(),
-        "a click in text places the caret"
-    );
-    assert!(
-        pane.expand_button().is_some(),
-        "text enlarges by the button alone"
-    );
+    for name in ["Harbor.png", "Notes 3.txt"] {
+        test.select_named(name);
+        let shown: gtk::Widget = if name == "Harbor.png" {
+            pane_picture(pane).upcast()
+        } else {
+            wait_until("the text", || pane.preview_text().is_some());
+            pane.preview_text_view().upcast()
+        };
+        wait_for_frames(&test.window, 2);
+        let spot = on_screen(&mut pointer, &shown, (0.3, 0.2));
+        click_at(&mut pointer, spot);
+        wait_for(std::time::Duration::from_millis(600));
+        pointer.double_tap(Button::Primary);
+        wait_for(std::time::Duration::from_millis(600));
+        assert!(!test.window.shows_quick_preview(), "{name}");
+        let cursors = std::iter::successors(Some(shown), WidgetExt::parent)
+            .filter_map(|widget| widget.cursor())
+            .filter_map(|cursor| cursor.name());
+        assert!(cursors.into_iter().all(|name| name != "zoom-in"), "{name}");
+        assert!(pane.expand_button().is_some(), "{name} has the button");
+    }
 }
 
 /// Enlarged from the Details pane's preview or the Preview pane's page, a
@@ -479,14 +468,14 @@ fn pane_player(test: &TestWindow) -> (gtk::Widget, gtk::MediaStream) {
     (video, stream)
 }
 
-/// A click on the pane's video pauses it and plays it again; a
-/// double-click enlarges it, where the same playback goes on, at the same
-/// moment, its frames as large as the card's room. Closed, it goes on in
-/// the pane, at the pane's size.
+/// A click on the pane's video pauses it and plays it again, and nothing
+/// more; its button enlarges it, where the same playback goes on, at the
+/// same moment, its frames as large as the card's room. Closed, it goes on
+/// in the pane, at the pane's size.
 ///
 /// parity: PROP-012
 #[gtk::test]
-fn a_click_on_the_panes_video_plays_or_pauses_and_a_double_click_enlarges_it_playing_on() {
+fn a_click_on_the_panes_video_plays_or_pauses_and_its_button_enlarges_it_playing_on() {
     let fixture = Fixture::empty();
     super::preview_player::write_clip(&fixture.path("Harbor.ogv"), 30);
     let test = playing_window(&fixture);
@@ -511,8 +500,7 @@ fn a_click_on_the_panes_video_plays_or_pauses_and_a_double_click_enlarges_it_pla
     wait_for(std::time::Duration::from_millis(600));
     let before = stream.timestamp();
 
-    pointer.move_to(spot.0, spot.1);
-    pointer.double_tap(Button::Primary);
+    expand(&test).emit_clicked();
 
     wait_until("the enlarged preview", || test.window.shows_quick_preview());
     let (shown, borrowed) = test
@@ -877,8 +865,7 @@ fn a_small_picture_opens_at_its_own_size_and_fit_enlarges_it() {
     assert_eq!(controls(&test).1, "100\u{a0}%");
 }
 
-/// Pure Windows mode turns "Click the pane's preview to enlarge it" off:
-/// no Expand button and no click into the card, as Windows' panes have
+/// Pure Windows mode turns the enlarge button off, as Windows' panes have
 /// none; Space in the list still opens Quick preview, which the owner keeps
 /// (ui-spec §1.2, rule 2).
 ///
@@ -890,17 +877,11 @@ fn pure_windows_mode_takes_the_panes_way_in_but_keeps_space() {
     let test = preview_window(&fixture);
     let preferences = test.context.settings_data().preferences;
     test.change_preferences(&ox_core::settings::turn_on(&preferences));
-    let mut pointer = Pointer::connect();
     test.select_named("Harbor.png");
     let pane = test.window.details_pane();
-    let picture = pane_picture(pane);
+    pane_picture(pane);
     assert!(!pane.enlarges());
     assert!(pane.expand_button().is_none(), "no Expand button");
-
-    let middle = on_screen(&mut pointer, &picture, (0.5, 0.5));
-    click_at(&mut pointer, middle);
-    wait_for_frames(&test.window, 3);
-    assert!(!test.window.shows_quick_preview(), "a click enlarges nothing");
 
     test.window.folder_pane().focus_view();
     test.window

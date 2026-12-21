@@ -36,12 +36,22 @@ fn pill_of(pane: &DetailsPane) -> (Vec<String>, Option<String>) {
     (names, pill.level)
 }
 
-/// A picture's pill has − · level · + · Fit and Expand at the preview's
-/// bottom right; its buttons zoom, and the level shows there, not in the
-/// badge: the share of the picture's own pixels it shows, also fitted, so
-/// never "Fit" beside Fit, which does nothing until it is zoomed (§3.5).
-/// A text's says its size. Narrower than 200 px only the level and Expand
-/// stay.
+/// Where on the screen the pill's button named `name` is.
+fn place_of(pane: &DetailsPane, name: &str) -> gtk::graphene::Rect {
+    let pill = pane.shown_pill().expect("a pill");
+    wait_for_frames(pane, 3);
+    let at = pill_of(pane).0.iter().position(|shown| shown == name);
+    let button = &pill.buttons[at.expect("the button")];
+    button.compute_bounds(pane).expect("laid out")
+}
+
+/// A picture's pill has − · level · + and Expand at the preview's bottom
+/// right; its buttons zoom, and the level shows there, not in the badge:
+/// the share of the picture's own pixels it shows, also fitted, so never
+/// "Fit" (§3.5). Zoomed, it has Fit too, at its left end, so − and + never
+/// move (owner). A text's says its size. No button is taller than 24 px,
+/// the pill no taller than 28. Narrower than 200 px only the level and
+/// Expand stay.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -65,13 +75,14 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
     let (names, level) = pill_of(&pane);
     assert_eq!(
         names,
-        ["Zoom out", "Zoom in", "Zoom to fit", "Open enlarged preview"],
-        "a picture's pill"
+        ["Zoom out", "Zoom in", "Open enlarged preview"],
+        "a picture's pill, without Fit while nothing is zoomed"
     );
-    assert_ne!(level.as_deref(), Some("Fit"), "never Fit beside Fit");
+    assert_ne!(level.as_deref(), Some("Fit"), "the picture's own share");
     let pill = pane.shown_pill().expect("a pill");
-    let fit = pill.buttons[2].clone();
-    assert!(!fit.is_sensitive(), "Fit does nothing while nothing is zoomed");
+    let places = ["Zoom out", "Zoom in"].map(|name| place_of(&pane, name));
+    assert!(pill.corner.height() <= 28, "{}", pill.corner.height());
+    assert!(places.iter().all(|place| place.height() <= 24.0), "{places:?}");
     assert_eq!(pill.corner.valign(), gtk::Align::End, "at the bottom");
     assert_eq!(pill.corner.halign(), gtk::Align::End, "at the right");
     assert_eq!(
@@ -87,11 +98,29 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
         pane.zoom().level()
     );
     assert_eq!(pill_of(&pane).1, Some(own(1.25)));
-    assert!(fit.is_sensitive(), "zoomed, Fit goes back");
+    assert_eq!(
+        pill_of(&pane).0,
+        ["Zoom to fit", "Zoom out", "Zoom in", "Open enlarged preview"]
+    );
+    assert_eq!(
+        ["Zoom out", "Zoom in"].map(|name| place_of(&pane, name)),
+        places,
+        "− and + stay under the pointer"
+    );
     assert_eq!(pane.zoom_badge(), None, "no badge beside the pill");
+    let fit = pane.shown_pill().expect("a pill").buttons[0].clone();
+    assert!(pill.stops.1[0].grab_focus());
+    assert!(press_on(
+        &pill.corner,
+        None,
+        gdk::Key::Home,
+        gdk::ModifierType::empty()
+    ));
+    assert!(fit.has_focus(), "Home to Fit, now the first");
     fit.emit_clicked();
     assert_eq!(pill_of(&pane).1, Some(own(1.0)), "Fit goes back");
-    assert!(!fit.is_sensitive());
+    assert!(!fit.is_visible(), "and Fit goes");
+    assert!(pill.buttons[0].has_focus(), "its keyboard on −");
     // A narrower pane draws it smaller: the level follows.
     let before = pill_of(&pane).1;
     pane.give_width(pane.width() - 60);
@@ -109,7 +138,6 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
             vec![
                 "Smaller text".to_owned(),
                 "Larger text".to_owned(),
-                "Reset text size".to_owned(),
                 "Open enlarged preview".to_owned(),
             ],
             Some("100\u{a0}%".to_owned())
@@ -128,7 +156,7 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
     );
 }
 
-/// A document's pill has ˄ n/m ˅, then − + Fit, and its buttons go
+/// A document's pill has ˄ n/m ˅, then − +, and its buttons go
 /// through the pages.
 ///
 /// parity: PROP-012
@@ -158,7 +186,6 @@ fn a_documents_pill_goes_through_its_pages() {
             "Next page",
             "Zoom out",
             "Zoom in",
-            "Fit width",
             "Open enlarged preview"
         ]
     );
@@ -206,10 +233,7 @@ fn the_pill_is_one_tab_stop_with_the_arrows_inside() {
         .filter(|button| button.is_sensitive())
         .cloned()
         .collect();
-    assert_eq!(
-        buttons, usable,
-        "every button it shows, but Fit while it does nothing"
-    );
+    assert_eq!(buttons, usable, "every button it shows");
     assert_eq!(stops, buttons[..1], "one Tab stop, the first");
     assert!(buttons[0].grab_focus());
     let key = |key: gdk::Key| press_on(&pill.corner, None, key, gdk::ModifierType::empty());
@@ -233,13 +257,14 @@ fn the_pill_is_one_tab_stop_with_the_arrows_inside() {
     );
 }
 
-/// The pill shows while the pointer is over the preview, and fades 1 s
-/// after it leaves, unless the keyboard is in it (§6); with motion
-/// reduced it shows and fades at once.
+/// The pill shows while the pointer is over its own place or 12 px around
+/// it, not over the rest of the preview (owner), and fades 1 s after it
+/// leaves, unless the keyboard is in it (§6); with motion reduced it shows
+/// and fades at once.
 ///
 /// parity: PROP-012
 #[gtk::test]
-fn the_pill_shows_over_the_preview_and_fades_after_it() {
+fn the_pill_shows_over_its_own_place_and_fades_after_it() {
     let fixture = Fixture::standard();
     write_picture(&fixture, "Harbor.png", (1600, 1000));
     let test = preview_window(&fixture);
@@ -254,11 +279,23 @@ fn the_pill_shows_over_the_preview_and_fades_after_it() {
     assert!(corner.has_css_class("idle"), "faded with the pointer elsewhere");
     assert!(!corner.can_target(), "and takes no clicks");
 
+    // The faded pill keeps its place, which the pointer's is told from.
+    let left_middle = on_screen(&mut pointer, &corner, (0.0, 0.5));
+    let middle = on_screen(&mut pointer, &corner, (0.5, 0.5));
     let over = on_screen(&mut pointer, &pane, (0.3, 0.3));
     pointer.move_to(over.0, over.1);
-    wait_until("shown over the preview", || !corner.has_css_class("idle"));
+    wait_for(Duration::from_millis(400));
+    assert!(corner.has_css_class("idle"), "not over the preview's middle");
+    pointer.move_to(left_middle.0 - 20, left_middle.1);
+    wait_for(Duration::from_millis(400));
+    assert!(corner.has_css_class("idle"), "nor 20 px beside it");
+    pointer.move_to(left_middle.0 - 6, left_middle.1);
+    wait_until("shown 6 px beside it", || !corner.has_css_class("idle"));
+    pointer.move_to(middle.0, middle.1);
+    wait_for_frames(&test.window, 2);
+    assert!(!corner.has_css_class("idle"), "and over it");
     assert!(corner.can_target());
-    pointer.move_to(away.0, away.1);
+    pointer.move_to(over.0, over.1);
     wait_for(Duration::from_millis(400));
     assert!(!corner.has_css_class("idle"), "it stays a second");
     wait_until("faded", || corner.has_css_class("idle"));
@@ -267,8 +304,8 @@ fn the_pill_shows_over_the_preview_and_fades_after_it() {
     let stop = pane.shown_pill().expect("a pill").stops.1[0].clone();
     assert!(stop.grab_focus());
     wait_until("shown for the keyboard", || !corner.has_css_class("idle"));
-    // The pointer passing over the preview and leaving it again.
-    pointer.move_to(over.0, over.1);
+    // The pointer passing over it and leaving it again.
+    pointer.move_to(middle.0, middle.1);
     wait_for(Duration::from_millis(200));
     pointer.move_to(away.0, away.1);
     wait_for(Duration::from_millis(1300));
@@ -276,8 +313,10 @@ fn the_pill_shows_over_the_preview_and_fades_after_it() {
     assert!(!corner.has_css_class("still"), "it fades with motion allowed");
 
     let _still = super::tab_dragging::AnimationsOff::new();
-    pointer.move_to(over.0, over.1);
-    wait_for_frames(&test.window, 2);
+    test.window.folder_pane().focus_view();
+    wait_until("gone with the keyboard", || corner.has_css_class("idle"));
+    pointer.move_to(middle.0, middle.1);
+    wait_until("shown again", || !corner.has_css_class("idle"));
     assert!(corner.has_css_class("still"), "no fade with motion reduced");
 }
 

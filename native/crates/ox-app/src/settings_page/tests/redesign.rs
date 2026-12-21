@@ -391,7 +391,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show the item under the pointer in the Details and Preview panes",
         // The panes' enlarged preview, off in Pure Windows mode, and what
         // Space does in it (#40).
-        "Click the pane's preview to enlarge it",
+        "Show an enlarge button on previews in the panes",
         "Space in the enlarged preview",
         // The panes' own controls over their preview, off in Pure Windows
         // mode (#43).
@@ -614,7 +614,8 @@ fn the_search_shows_results_from_every_page() {
 }
 
 /// The rows whose title is never cut, even in a narrow window.
-const WHOLE_TITLES: [&str; 2] = [
+const WHOLE_TITLES: [&str; 3] = [
+    "Show an enlarge button on previews in the panes",
     "Show a filmstrip in Quick preview",
     "Show only files with a preview in Quick preview",
 ];

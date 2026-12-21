@@ -448,7 +448,8 @@ impl Zoom {
             .child(&label)
             .halign(gtk::Align::Center)
             .valign(gtk::Align::End)
-            .margin_bottom(20)
+            // Above the panes' pill, as it lies over the same end.
+            .margin_bottom(44)
             .can_target(false)
             .can_focus(false)
             .build();

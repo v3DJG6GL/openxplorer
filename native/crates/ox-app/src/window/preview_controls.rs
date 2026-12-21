@@ -69,6 +69,10 @@ const BAR_GLYPH: i32 = 20;
 /// The least size of each control, a pointer's target.
 const TARGET: i32 = 40;
 
+/// The panes' smaller targets, in their pill and their media bar (owner,
+/// 2026-12-21).
+pub(super) const PANE_TARGET: i32 = 24;
+
 /// The narrowest bar that shows ±10 s and the counter's words, and the
 /// narrowest that shows the times and the caption (§3.2).
 const WIDE: i32 = 720;
