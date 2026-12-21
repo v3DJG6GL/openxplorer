@@ -54,24 +54,20 @@ impl MenuPopover {
 /// `name` with as little as possible of its middle replaced by "…", so it
 /// takes at most `lines` lines of `layout`, two thirds of what is left
 /// from its beginning and one from its end, its type; `None` when it fits
-/// whole. It is cut only between characters as they are drawn, an accent
-/// with its letter.
+/// whole. It is cut only where the text cursor can stand, never inside a
+/// character, such as between a letter and its vowel sign.
 fn cut_in_the_middle(layout: &pango::Layout, name: &str, lines: i32) -> Option<String> {
     layout.set_text(name);
     if layout.line_count() <= lines {
         return None;
     }
-    let mut starts = Vec::new();
-    let mut clusters = layout.iter();
-    loop {
-        starts.extend(usize::try_from(clusters.index()).ok());
-        if !clusters.next_cluster() {
-            break;
-        }
-    }
+    let text = gtk::TextBuffer::builder().text(name).build();
+    let mut starts: Vec<usize> = (0..)
+        .zip(name.char_indices())
+        .filter(|(at, _)| text.iter_at_offset(*at).is_cursor_position())
+        .map(|(_, (byte, _))| byte)
+        .collect();
     starts.push(name.len());
-    starts.sort_unstable();
-    starts.dedup();
     let characters = starts.len() - 1;
     let keeping = |kept: usize| {
         let end = kept / 3;
@@ -89,4 +85,52 @@ fn cut_in_the_middle(layout: &pango::Layout, name: &str, lines: i32) -> Option<S
         }
     }
     Some(keeping(fits))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name is cut between characters only, wherever the menu's width
+    /// puts the cut: not between a Hindi or Tamil letter and its vowel
+    /// sign, inside a family emoji or before a Thai tone mark.
+    ///
+    /// parity: CMD-037
+    #[gtk::test]
+    fn a_name_is_cut_between_characters_only() {
+        const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+        for (characters, times) in [
+            (vec!["की"], 40),
+            (vec!["கொ", "டு", "க்", "ஷி"], 9),
+            (vec![FAMILY], 40),
+            (vec!["ที่", "นี่"], 20),
+        ] {
+            let name = characters.concat().repeat(times) + ".txt";
+            let mut between = vec![0];
+            for character in characters
+                .iter()
+                .cycle()
+                .take(characters.len() * times)
+                .chain(&[".", "t", "x", "t"])
+            {
+                between.push(between[between.len() - 1] + character.len());
+            }
+            assert_eq!(between.last(), Some(&name.len()));
+            let layout = gtk::Label::new(None).layout().copy();
+            layout.set_wrap(pango::WrapMode::WordChar);
+            let mut cuts = 0;
+            for width in 40..120 {
+                layout.set_width(width * pango::SCALE);
+                let Some(cut) = cut_in_the_middle(&layout, &name, HEADING_LINES) else {
+                    continue;
+                };
+                let (head, tail) = cut.split_once('…').expect("an ellipsis");
+                assert!(name.starts_with(head) && name.ends_with(tail), "{cut}");
+                assert!(between.contains(&head.len()), "{cut}: its beginning");
+                assert!(between.contains(&(name.len() - tail.len())), "{cut}: its end");
+                cuts += 1;
+            }
+            assert!(cuts > 40, "{name}: cut at many widths, not {cuts}");
+        }
+    }
 }
