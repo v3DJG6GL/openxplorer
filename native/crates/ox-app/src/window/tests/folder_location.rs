@@ -600,3 +600,50 @@ fn a_new_folder_is_created_by_ok_and_never_by_closing() {
     assert!(default.is_dir(), "OK created the folder");
     wait_until("the window to close", || documents.is_closed());
 }
+
+/// Documents set to the home folder, with `~/Documents` there: the path
+/// typed in, checked, consented and applied by Apply location is written
+/// to `user-dirs.dirs`, and Documents' Properties opened again, or in a
+/// new window, show it.
+///
+/// parity: PROP-017
+#[gtk::test]
+fn a_typed_location_applied_from_home_shows_when_properties_open_again() {
+    let folders = StandardFolders::new("XDG_DOCUMENTS_DIR=\"$HOME\"\nXDG_VIDEOS_DIR=\"$HOME/Videos\"\n");
+    let documents = folders.home.join("Documents");
+    fs::create_dir(&documents).expect("the folder is created");
+    let state = folders.home.join(".config-state");
+    let test = folders.open(&state);
+    let shown_location = |test: &TestWindow| {
+        let window = properties_from_pin(test, "Documents");
+        let field = location_tab(&window)
+            .expect("Documents has its Location tab")
+            .location_field();
+        wait_until("the current location", || !field.text().is_empty());
+        (window, field.text().to_string())
+    };
+
+    let (window, _) = shown_location(&test);
+    let panel = location_tab(&window).expect("Documents has its Location tab");
+    panel.location_field().set_text(&documents.to_string_lossy());
+    press(&panel, "Check location");
+    wait_until("the check", || panel.status_text().starts_with("Local folder"));
+    panel.set_consent(true);
+    press(&panel, "Apply location");
+    wait_until("the change", || {
+        panel.status_text().starts_with("Location updated")
+    });
+    assert_eq!(
+        folders.locations().read_paths().path(KnownFolder::Documents),
+        documents
+    );
+    window.close();
+    wait_until("the window to close", || window.is_closed());
+
+    let (window, shown) = shown_location(&test);
+    assert_eq!(shown, documents.to_string_lossy());
+    window.close();
+    let (window, shown) = shown_location(&folders.open(&state));
+    assert_eq!(shown, documents.to_string_lossy());
+    window.close();
+}

@@ -604,8 +604,16 @@ msgstr ""
 msgid "Not provided"
 msgstr ""
 
+#: crates/ox-app/src/dialog/window.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "No"
+msgstr ""
+
 #: crates/ox-app/resources/ui/network-sign-in.ui crates/ox-app/src/dialog/window.rs crates/ox-app/src/dialogs/format_drive.rs crates/ox-app/src/dialogs/network_sign_in.rs crates/ox-app/src/properties/attribute_confirm.rs crates/ox-app/src/properties/window.rs crates/ox-app/src/window/about.rs crates/ox-app/src/window/activation.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/activation/outcome.rs crates/ox-app/src/window/archive_password.rs crates/ox-app/src/window/choose_details.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/journal.rs crates/ox-app/src/window/gallery_locations.rs crates/ox-app/src/window/item_dialogs.rs crates/ox-app/src/window/loading/denied_folder.rs
 msgid "OK"
+msgstr ""
+
+#: crates/ox-app/src/dialog/window.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
+msgid "Yes"
 msgstr ""
 
 #: crates/ox-app/src/dialogs/format_drive.rs
@@ -2649,10 +2657,6 @@ msgstr ""
 msgid "New folder, created when you apply"
 msgstr ""
 
-#: crates/ox-app/src/properties/location_panel/applying.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "No"
-msgstr ""
-
 #: crates/ox-app/src/properties/location_panel/applying.rs crates/ox-app/src/properties/sharing_panel.rs
 msgid "The change stopped."
 msgstr ""
@@ -2664,10 +2668,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/properties/location_panel/applying.rs
 msgid "The folder {path} does not exist. Would you like to create it?"
-msgstr ""
-
-#: crates/ox-app/src/properties/location_panel/applying.rs crates/ox-app/src/window/activation/broken_shortcut.rs crates/ox-app/src/window/archive_edit.rs crates/ox-app/src/window/file_ops/delete.rs crates/ox-app/src/window/file_ops/extension_confirm.rs crates/ox-app/src/window/file_ops/failure_dialog.rs crates/ox-app/src/window/file_ops/rename_conflict.rs crates/ox-app/src/window/folder_options.rs crates/ox-app/src/window/picker.rs crates/ox-app/src/window/send_to.rs
-msgid "Yes"
 msgstr ""
 
 #: crates/ox-app/src/properties/mount_assistant.rs
