@@ -7,10 +7,10 @@
 
 use std::time::{Duration, Instant};
 
+use gtk::gdk;
 use gtk::prelude::*;
-use gtk::{gdk, glib};
 
-use super::enlarged_preview::press;
+use super::enlarged_preview::{copied_text, press};
 use super::icons::painted_colour;
 use super::preview_zoom::preview_window;
 use crate::test_support::harness::{
@@ -23,17 +23,6 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::thumbnails::documents;
 use crate::window::details_pane::DetailsPane;
 use crate::window::menu_popover::MenuPopover;
-
-/// The clipboard's text.
-fn clipboard(test: &TestWindow) -> String {
-    let clipboard = test.window.clipboard();
-    glib::MainContext::default()
-        .block_on(clipboard.read_text_future())
-        .ok()
-        .flatten()
-        .unwrap_or_default()
-        .to_string()
-}
 
 /// Puts a mark on the clipboard, which a copy replaces.
 fn mark_clipboard(test: &TestWindow) {
@@ -52,7 +41,7 @@ fn copied(test: &TestWindow, pointer: &mut Pointer) -> String {
     mark_clipboard(test);
     ctrl(pointer, gdk::Key::c);
     wait_for(Duration::from_millis(100));
-    clipboard(test)
+    copied_text(test)
 }
 
 /// Where the word `word` of the page `index` is on the screen.
@@ -135,10 +124,11 @@ fn open_quick(fixture: &Fixture, name: &str, pages: usize) -> (TestWindow, Detai
     (test, pane)
 }
 
-/// Waits for `pages` pages, as long as `LibreOffice` may take to make them.
-fn wait_for_pages(pane: &DetailsPane, pages: usize) {
+/// Waits until `pane` shows the document's `pages` pages, as long as
+/// `LibreOffice` may take to make them, and they are laid out.
+pub(super) fn wait_for_pages(pane: &DetailsPane, pages: usize) {
     let deadline = Instant::now() + Duration::from_secs(40);
-    while pane.preview_page_count() < pages {
+    while pane.document_page().is_none_or(|(_, count)| count != pages) {
         assert!(Instant::now() < deadline, "the pages were not shown");
         wait_for(Duration::from_millis(50));
     }
@@ -411,8 +401,8 @@ fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
     ctrl(&mut pointer, gdk::Key::c);
     wait_for(Duration::from_millis(20));
     assert_eq!(pane.document_pages_read(), 0, "still to be read");
-    assert_eq!(clipboard(&test), "before");
-    wait_until("the copy", || clipboard(&test).starts_with('&'));
+    assert_eq!(copied_text(&test), "before");
+    wait_until("the copy", || copied_text(&test).starts_with('&'));
 
     next("B Crowded.pdf", 3);
     ctrl(&mut pointer, gdk::Key::a);
@@ -421,7 +411,7 @@ fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
     test.window.clipboard().set_text("copied since");
     wait_until("the pages read", || pane.document_pages_read() == 3);
     wait_for(Duration::from_millis(200));
-    assert_eq!(clipboard(&test), "copied since");
+    assert_eq!(copied_text(&test), "copied since");
 
     next("C Crowded.pdf", 3);
     ctrl(&mut pointer, gdk::Key::a);
@@ -620,7 +610,7 @@ fn the_preview_pane_selects_text_and_offers_its_menu() {
     assert_eq!(pane.document_selection().len(), 5, "every line is marked");
     test.activate("preview-text", Some("copy"));
     wait_until("the text copied", || {
-        clipboard(&test).starts_with("Harbour of Lindenfeld\n")
+        copied_text(&test).starts_with("Harbour of Lindenfeld\n")
     });
 
     // Beside the text, a click clears it, and the menu is the pane's.

@@ -68,11 +68,7 @@ fn open(test: &TestWindow, position: u32, pages: usize) {
 
 /// Waits until the document shown is one of `pages` pages.
 fn wait_for_pages(test: &TestWindow, pages: usize) {
-    let pane = test.window.quick_preview_pane().expect("the pages");
-    wait_until("the pages", || {
-        pane.document_page().is_some_and(|(_, count)| count == pages)
-    });
-    wait_for_frames(&test.window, 3);
+    super::document_text::wait_for_pages(&test.window.quick_preview_pane().expect("the pages"), pages);
 }
 
 /// With every page in view, one page or two side by side, plain text says

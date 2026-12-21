@@ -12,7 +12,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::details_preview::write_thumbnail;
-use super::enlarged_preview::{press, press_with};
+use super::enlarged_preview::{copied_text, press, press_with};
 use super::geometry::laid_out_with_details_pane;
 use super::icons::{assert_same_colour, css_colour};
 use super::preview_zoom::write_picture;
@@ -272,12 +272,7 @@ fn the_details_strip_names_the_folder_and_copies_its_path() {
             clipboard.set_text("before");
             value().expect("the folder").select_region(0, -1);
             assert!(copy(), "{way}");
-            let copied = gtk::glib::MainContext::default().block_on(clipboard.read_text_future());
-            assert_eq!(
-                copied.ok().flatten().as_deref(),
-                Some(path.as_str()),
-                "{way}: {names}"
-            );
+            assert_eq!(copied_text(&test), path, "{way}: {names}");
         }
         // A middle click pastes the names as shown, without marks.
         let selected = value().expect("the folder");
