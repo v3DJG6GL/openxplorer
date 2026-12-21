@@ -209,6 +209,18 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::BookOpen
         | Icon::TextWrap
         | Icon::ArrowMaximize16
+        | Icon::DocumentFit16
+        | Icon::DocumentFit20
+        | Icon::FitPageLandscape16
+        | Icon::FitPageLandscape20
+        | Icon::FitPagePortrait16
+        | Icon::FitPagePortrait20
+        | Icon::FitWidthLandscape16
+        | Icon::FitWidthLandscape20
+        | Icon::FitWidthPortrait16
+        | Icon::FitWidthPortrait20
+        | Icon::PageFit16
+        | Icon::PageFit20
         | Icon::FullScreenMaximize
         | Icon::FullScreenMinimize
         | Icon::Pin12

@@ -51,6 +51,15 @@ no third-party drawing as their source, and are under the project's licence
 (AGPL-3.0-only). Each file here is its drawing in `native/icon-sources/`,
 byte for byte. They too await the owner's acceptance.
 
+The eight icons `ox-fit-…-symbolic.svg` (Fit width and Fit page for upright
+and for wide pages, in Quick preview's bar and the panes' pill, issue #64)
+are original icons too, drawn for OpenXplorer on Fluent's 20 px and 16 px
+grids, under the project's licence. Fluent's `document_width_20_regular` was
+too fine to read at these sizes, and Fluent has no counterpart for the
+height. The owner chose them on 2026-12-21. Their drawings are in
+`native/icon-sources/`, and each file here is what
+`native/tools/expand_icon_strokes.py` writes for its drawing.
+
 The files use the `hicolor/scalable/<context>/` layout of a GTK icon theme and
 are compiled into the application as a GResource (`icons.gresource.xml`, built
 by `build.rs`). Every name starts with `ox-`, so no desktop icon theme can
@@ -123,11 +132,21 @@ it.
 | `actions/ox-dismiss-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/dismiss_20_regular.svg` | 3d95fdce4bb3a29b983377648e5528d73d965ed90409bce5fa096ef790b75ccb |
 | `actions/ox-document-add-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/document_add_20_regular.svg` | 291dad1da68908c2a3eb190f2fb95be01281e82744a27c1b0f72a941ad1a1ca3 |
 | `actions/ox-document-copy-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/document_copy_20_regular.svg` | 3cd4ddb3473b836b3cf8954e3ec6592a149cd9680a201ee8bf719bf5d60d8433 |
+| `actions/ox-document-fit-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/document_fit_16_regular.svg` | 90f931a28e66e1c2679e96cd8d5a17ae4798cbffd6c18fbb2596bd2fb8978aa9 |
+| `actions/ox-document-fit-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/document_fit_20_regular.svg` | f4b804eace0cab05da08971716d11ac242b3fc0740b135996e2b6ee70e64bccd |
 | `actions/ox-document-text-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/document_text_20_regular.svg` | 4c1e89ff1d85152da67997db13c68af58a9b930de199e9a91922aa7b6a8dc7cb |
 | `actions/ox-expand-up-right-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/expand_up_right_20_regular.svg` | 48f82a281fa2d754b3d5a28485db054c6eb75ba8154bc4580e7db4f94dae279f |
 | `actions/ox-eye-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/eye_20_regular.svg` | 453fff6c012ee96342c6de537404ee2927f4b6f40515c26dca890eb2f3b36327 |
 | `actions/ox-filmstrip-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/filmstrip_20_regular.svg` | 8f27ffd6618ae67faeeda8aef5d0f84a46c2d588b16d9b3b674566c076f6d2af |
 | `actions/ox-filter-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/filter_20_regular.svg` | f3a36ac80135c010c83a1360e89b40a7df9f30fe3aac6dd64d8a17d5f2ddde6f |
+| `actions/ox-fit-page-landscape-16-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-page-landscape-16.svg` | 8a373f3951517b9daf9eb21528c107e3d00686aa8efca0d00aa3bca1d5963d65 |
+| `actions/ox-fit-page-landscape-20-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-page-landscape-20.svg` | 59b4cdf9c3895f132f20be9a08ed4186c4e40cee86d49c0e3aa50464ff6de20c |
+| `actions/ox-fit-page-portrait-16-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-page-portrait-16.svg` | fd294584106fec981065e75778ab2099867504b48da0a2c24bcf9312e39043cf |
+| `actions/ox-fit-page-portrait-20-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-page-portrait-20.svg` | 02c9f28b1dce4f228e5ad4b4e792c50c49218a3bb49907d014107e41d7db8000 |
+| `actions/ox-fit-width-landscape-16-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-width-landscape-16.svg` | f888ace6c748e63802a7ff6bdbc0804df779bb499bd2ca5d858d2cface6cd56e |
+| `actions/ox-fit-width-landscape-20-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-width-landscape-20.svg` | a526f852d882995f7f46c5083e0804d72abf2e2560a3faac421e9a619b4adab4 |
+| `actions/ox-fit-width-portrait-16-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-width-portrait-16.svg` | ea05ec7d5fb2346ffbe999d4cdf8f7682990945ac1d7331b39d12126472789c9 |
+| `actions/ox-fit-width-portrait-20-symbolic.svg` | OpenXplorer | `native/icon-sources/fit-width-portrait-20.svg` | 497d3d1466879743da5597c8a9831f98c4452cd49bba4be25574e61f4747c22f |
 | `actions/ox-folder-add-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/folder_add_20_regular.svg` | ce74be6268ef151cc9accc0452df91f8164c3f8389c14fa7473a66fd15389661 |
 | `actions/ox-full-screen-maximize-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/full_screen_maximize_20_regular.svg` | 2210ec089c44f42c1fb77a0d4939a2cdb073d65351ae6370b5f6ecacf29857e3 |
 | `actions/ox-full-screen-minimize-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/full_screen_minimize_20_regular.svg` | 1249f4d672b8932e8e4089969da5fb78fff0edffb89ac97ce4db81e153d44bc5 |
@@ -143,6 +162,8 @@ it.
 | `actions/ox-more-horizontal-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/more_horizontal_20_regular.svg` | d700fdb05f2b48ed931352413ce2fd110fbbaa77f661858568312d31aadd2cdf |
 | `actions/ox-open-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/open_20_regular.svg` | ac1788bb4ce4e3fa50668a6569ac0021a5da1d27c4c3035cceb1ba26eda99584 |
 | `actions/ox-options-24-symbolic.svg` | OpenXplorer, original | `native/icon-sources/options.svg` | 56e1eb45a9c7f62dc6a21245e606e3e843a99834f3a37bfe3e04066053c79545 |
+| `actions/ox-page-fit-16-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/page_fit_16_regular.svg` | dfb4a684d4784feb6534967a64f8d366561b608a4c5d0b060ed9b8fb01a29cdb |
+| `actions/ox-page-fit-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/page_fit_20_regular.svg` | ce95bc9b2b575d4d3ea70d700de0d0ce692e158d8e931b97bf5ee8c243741704 |
 | `actions/ox-paint-brush-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/paint_brush_20_regular.svg` | 208ec8628a886146383d3a520f1beff702d3b904cd9eabe2152570b6e8d172a0 |
 | `actions/ox-panel-left-20-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/panel_left_20_regular.svg` | f31a8664092ca1bfb4fdb6809c936ab3e4109063641f8548f013bbe869a65461 |
 | `actions/ox-panel-right-20-filled-symbolic.svg` | Fluent UI System Icons 1.1.343 | `icons/panel_right_20_filled.svg` | 28875c271d601329cced271ccd878d075e87e9ff580c12bd2c1526cae5b45e82 |

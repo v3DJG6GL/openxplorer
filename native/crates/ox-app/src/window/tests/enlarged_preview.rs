@@ -16,7 +16,7 @@ use super::preview_zoom::{preview_window, same, write_picture};
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::details_pane::DetailsPane;
-use crate::window::preview_controls::PreviewControls;
+use crate::window::preview_controls::{face_of, PreviewControls};
 use crate::window::quick_preview::{Shows, READ_LATER};
 
 /// The card's items are read a second later while this lives, so what
@@ -253,7 +253,7 @@ fn level_and_fit(test: &TestWindow) -> (String, String) {
         .with_quick_preview_controls(PreviewControls::level_and_fit)
         .expect("the controls");
     let words = |label: Option<glib::GString>| label.unwrap_or_default().to_string();
-    (words(level.label()), words(fit.label()))
+    (words(level.label()), face_of(&fit))
 }
 
 /// While only the pane's decode shows, enlarged from either pane, it is
@@ -757,11 +757,7 @@ fn the_controls_zoom_a_picture() {
         panic!("−, + and Fit ⇄ 1:1: {}", buttons.len());
     };
     let zoom = test.window.quick_preview_zoom().expect("the zoom");
-    assert_eq!(
-        fit.label().as_deref(),
-        Some("1:1"),
-        "fitted, the toggle offers 1:1"
-    );
+    assert_eq!(face_of(fit), "1:1", "fitted, the toggle offers 1:1");
     assert!(fit.is_sensitive(), "1:1 for a picture of known size");
     assert_eq!(
         test.window
@@ -774,7 +770,7 @@ fn the_controls_zoom_a_picture() {
 
     zoom_in.emit_clicked();
     assert!(zoom.level() > 1.0, "+ zooms in");
-    assert_eq!(fit.label().as_deref(), Some("Fit"));
+    assert_eq!(face_of(fit), "ox-document-fit-20-symbolic");
     fit.emit_clicked();
     assert!((zoom.level() - 1.0).abs() < 0.01, "Fit fits it again");
     zoom_out.emit_clicked();
@@ -843,7 +839,7 @@ fn a_small_picture_opens_at_its_own_size_and_fit_enlarges_it() {
     wait_until("its own size", || controls(&test).1 == "100\u{a0}%");
     let (buttons, _) = controls(&test);
     let fit = &buttons[2];
-    assert_eq!(fit.label().as_deref(), Some("Fit"));
+    assert_eq!(face_of(fit), "ox-document-fit-20-symbolic");
     let room = test.window.quick_preview_room().expect("the room");
     let canvas = room
         .ancestor(gtk::Overlay::static_type())
@@ -858,7 +854,7 @@ fn a_small_picture_opens_at_its_own_size_and_fit_enlarges_it() {
         zoom.level()
     );
     assert_eq!(controls(&test).1, "Fit");
-    assert_eq!(fit.label().as_deref(), Some("1:1"));
+    assert_eq!(face_of(fit), "1:1");
     assert!(!zoom.pan_notches(1.0, 0.0), "nothing out of sight to pan to");
     fit.emit_clicked();
     assert!((zoom.level() - 1.0).abs() < 0.01, "1:1 goes back");

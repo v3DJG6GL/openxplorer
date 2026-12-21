@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Write the app's own symbolic icons from their original drawings.
 
-Two kinds of drawing are read. A drawing made of rounded rectangles has its
-strokes turned into fills, as below. A drawing traced as filled paths on a
+Three kinds of drawing are read. A drawing made of rounded rectangles has its
+strokes turned into fills, as below. So has one of open lines in
+`currentColor`, whose turns and mirrorings are worked out too (`outlined`). A drawing traced as filled paths on a
 larger canvas keeps every path as drawn: its grey becomes the foreground,
 its blue keeps its colour through the palette, and the icon's view box
 frames the drawing, its longer side 20 of the 24 units and centred, the
@@ -32,6 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from pathlib import Path
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -56,6 +58,10 @@ ICONS = {
     'add-network-location.svg': 'ox-add-network-location-24-symbolic.svg',
     'map-network-drive.svg': 'ox-map-network-drive-24-symbolic.svg',
     'disconnect-network-drive.svg': 'ox-disconnect-network-drive-24-symbolic.svg',
+} | {
+    f'{name}.svg': f'ox-{name}-symbolic.svg'
+    for name in (f'fit-{fit}-{page}-{size}' for fit in ('width', 'page')
+                 for page in ('portrait', 'landscape') for size in (16, 20))
 }
 
 # The traced drawings framed together: the three network commands were
@@ -187,6 +193,122 @@ def dashes(rect: RoundedRect, stroke: float, pattern: list[float]) -> str:
     return ''.join(data)
 
 
+Point = tuple[float, float]
+Matrix = tuple[float, float, float, float, float, float]
+
+
+def moved(matrix: Matrix, point: Point) -> Point:
+    """`point` where the SVG matrix `matrix` puts it."""
+    a, b, c, d, e, f = matrix
+    return (a * point[0] + c * point[1] + e, b * point[0] + d * point[1] + f)
+
+
+def matrix_of(transform: str) -> Matrix:
+    """The matrix of a `matrix(…)`, or of a quarter turn `rotate(90 x y)`, or none."""
+    name, _, written = transform.strip().rstrip(')').partition('(')
+    values = [float(value) for value in written.replace(',', ' ').split()]
+    if not name:
+        return (1, 0, 0, 1, 0, 0)
+    if name == 'matrix' and len(values) == 6:
+        return tuple(values)
+    if name == 'rotate' and len(values) == 3 and values[0] == 90:
+        return (0, 1, -1, 0, values[1] + values[2], values[2] - values[1])
+    raise ValueError(f'only matrix() and a quarter turn are supported, not {transform}')
+
+
+def lines_of(data: str) -> list[list[tuple[Point, float, bool]]]:
+    """The open lines of a path: the points each goes through, with the radius of the quarter
+    circle that leads to one (0 for a straight line) and whether that is clockwise."""
+    lines: list[list[tuple[Point, float, bool]]] = []
+    for command, written in re.findall(r'([A-Za-z])([^A-Za-z]*)', data):
+        values = [float(value) for value in re.findall(r'-?\d*\.?\d+', written)]
+        x, y = lines[-1][-1][0] if lines else (0.0, 0.0)
+        if command == 'M':
+            lines.append([((values[0], values[1]), 0.0, True)])
+        elif command == 'L':
+            lines[-1].append(((values[0], values[1]), 0.0, True))
+        elif command in 'HV':
+            lines[-1].append(((values[0], y) if command == 'H' else (x, values[0]), 0.0, True))
+        elif command == 'a' and values[0] == values[1] == abs(values[5]) == abs(values[6]):
+            lines[-1].append(((x + values[5], y + values[6]), values[0], values[4] == 1))
+        else:
+            raise ValueError(f'only M, L, H, V and quarter circles are supported, not {command}{written}')
+    return lines
+
+
+def beside(point: Point, along: Point, side: float) -> str:
+    """The point `side` left of `point` (right when negative), looking `along` a line."""
+    return f'{number(point[0] + along[1] * side)} {number(point[1] - along[0] * side)}'
+
+
+def curve(point: str, radius: float, clockwise: bool) -> str:
+    """The way to `point`, straight for no `radius`."""
+    return f'A{number(radius)} {number(radius)} 0 0 {int(clockwise)} {point}' if radius else f'L{point}'
+
+
+def heading(start: Point, end: Point) -> Point:
+    """The direction from `start` to `end`, of length 1."""
+    length = math.dist(start, end)
+    return ((end[0] - start[0]) / length, (end[1] - start[1]) / length)
+
+
+def band(points: list[tuple[Point, float, bool]], stroke: float) -> str:
+    """The area a stroke of width `stroke` with round caps and joins paints along an open line:
+    a band with round ends for each part without a corner, which overlap at the corners."""
+    half = stroke / 2
+    parts: list[list[tuple]] = []  # each (from, direction there, to, direction there, radius, clockwise)
+    for (start, _, _), (end, radius, clockwise) in zip(points, points[1:]):
+        first = last = heading(start, end)
+        if radius:
+            # A quarter circle leaves along one axis and arrives along the other.
+            level, upright = heading(start, (end[0], start[1])), heading(start, (start[0], end[1]))
+            level_first = clockwise == (level[0] * upright[1] > 0)
+            first, last = (level, upright) if level_first else (upright, level)
+        if not parts or math.dist(parts[-1][-1][3], first) > 1e-6:
+            parts.append([])
+        parts[-1].append((start, first, end, last, radius, clockwise))
+    path = []
+    for part in parts:
+        (start, leaving, *_), (_, _, end, arriving, *_) = part[0], part[-1]
+        path.append(f'M{beside(start, leaving, half)}')
+        for _, _, point, along, radius, clockwise in part:
+            grown = radius and radius + (half if clockwise else -half)
+            path.append(curve(beside(point, along, half), grown, clockwise))
+        path.append(curve(beside(end, arriving, -half), half, True))
+        for point, along, _, _, radius, clockwise in reversed(part):
+            grown = radius and radius + (-half if clockwise else half)
+            path.append(curve(beside(point, along, -half), grown, not clockwise))
+        path.append(curve(beside(start, leaving, half), half, True) + 'Z')
+    return ''.join(path)
+
+
+def outlined(root: ET.Element) -> str:
+    """The symbolic icon for a drawing of open lines in one colour, turned and mirrored."""
+    shapes = []
+
+    def draw(element: ET.Element, places: list[Matrix]) -> None:
+        """Adds `element` and what is in it, put in place by `places`, the innermost first."""
+        places = [matrix_of(element.get('transform', '')), *places]
+        for child in element:
+            draw(child, places)
+        if element.tag.split('}')[-1] != 'path':
+            return
+        if element.get('fill') != 'none' or element.get('stroke-linecap') != 'round':
+            raise ValueError('only open lines with round caps are supported')
+        areas = []
+        for points in lines_of(element.get('d', '')):
+            for a, b, c, d, *shift in places:
+                mirrored = a * d < b * c
+                points = [(moved((a, b, c, d, *shift), point), radius, clockwise != mirrored)
+                          for point, radius, clockwise in points]
+            areas.append(band(points, float(element.get('stroke-width', '1'))))
+        shapes.append(f'<path d="{"".join(areas)}"/>')
+
+    draw(root, [])
+    return (f'<svg xmlns="{SVG}" width="{root.get("width")}" height="{root.get("height")}" '
+            f'viewBox="{root.get("viewBox")}">' + ''.join(shapes) + '</svg>\n')
+
+
 def translation(element: ET.Element) -> tuple[float, float]:
     """The offset of a traced path's `translate(x,y)`, the only transform traced drawings use."""
     transform = element.get('transform', '').strip()
@@ -253,6 +375,8 @@ def expand(source: str, drawings: list[str] | None = None) -> str:
     """The symbolic icon for the drawing `source`; a traced one is framed with
     `drawings` (itself alone by default)."""
     root = ET.fromstring(source)
+    if root.get('fill') == 'currentColor':
+        return outlined(root)
     if any(element.tag.split('}')[-1] == 'path' for element in root):
         return traced(source, drawings or [source])
     shapes = []

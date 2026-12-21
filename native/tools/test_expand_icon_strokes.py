@@ -43,6 +43,27 @@ class ExpandIconStrokesTest(unittest.TestCase):
             expand.expand(blue.replace('#0078d4', '#ff0000'))
 
 
+    def test_a_line_becomes_the_band_it_paints(self) -> None:
+        """A line with a round corner is a band with round ends; a sharp corner starts another band."""
+        drawing = ('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" '
+                   'fill="currentColor"><path d="M8 3H6a2 2 0 0 0-2 2V9M2 2H4V4" fill="none" '
+                   'stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>')
+        icon = expand.expand(drawing)
+        self.assertIn('d="M8 3.5L6 3.5A1.5 1.5 0 0 0 4.5 5L4.5 9A0.5 0.5 0 0 1 3.5 9L3.5 5'
+                      'A2.5 2.5 0 0 1 6 2.5L8 2.5A0.5 0.5 0 0 1 8 3.5Z'
+                      'M2 1.5L4 1.5A0.5 0.5 0 0 1 4 2.5L2 2.5A0.5 0.5 0 0 1 2 1.5Z'
+                      'M4.5 2L4.5 4A0.5 0.5 0 0 1 3.5 4L3.5 2A0.5 0.5 0 0 1 4.5 2Z"', icon)
+        self.assertNotIn('stroke', icon)
+        with self.assertRaises(ValueError):
+            expand.expand(drawing.replace('fill="none"', ''))
+
+    def test_a_turn_and_a_mirroring_are_worked_out(self) -> None:
+        """A quarter turn about the middle, and a mirroring inside it, move the points."""
+        self.assertEqual(expand.moved(expand.matrix_of('rotate(90 10 10)'), (4, 10)), (10, 4))
+        self.assertEqual(expand.moved(expand.matrix_of('matrix(-1 0 0 1 20 0)'), (4, 9)), (16, 9))
+        with self.assertRaises(ValueError):
+            expand.matrix_of('rotate(45 10 10)')
+
     def test_a_traced_drawing_keeps_its_paths_with_grey_as_the_foreground(self) -> None:
         """Grey fills follow the text colour, the blue keeps its colour, and the paths are unchanged."""
         drawing = ('<svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="340" height="320">'
@@ -70,7 +91,7 @@ class ExpandIconStrokesTest(unittest.TestCase):
         """No part of a traced drawing falls outside its icon: nothing is cropped."""
         for source, target in expand.ICONS.items():
             drawing = (expand.SOURCES / source).read_text(encoding='utf-8')
-            if '<path' not in drawing:
+            if '#424242' not in drawing:
                 continue
             left, top, right, bottom = expand.bounds(drawing)
             x, y, side, _ = (float(value) for value in

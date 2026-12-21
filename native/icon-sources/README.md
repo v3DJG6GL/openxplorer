@@ -14,6 +14,8 @@ icon set has. Every other icon is a Fluent file, listed in
 | `add-network-location.svg` | `ox-add-network-location-24-symbolic.svg` | Add a network location in This PC's "…" |
 | `map-network-drive.svg` | `ox-map-network-drive-24-symbolic.svg` | Map network drive in the same menu |
 | `disconnect-network-drive.svg` | `ox-disconnect-network-drive-24-symbolic.svg` | Disconnect network drive in the same menu |
+| `fit-width-….svg` | `ox-fit-width-…-symbolic.svg` | Fit width in Quick preview's bar (20 px) and the panes' pill (16 px), for upright (`portrait`) and wide (`landscape`) pages |
+| `fit-page-….svg` | `ox-fit-page-…-symbolic.svg` | Fit page, the same four |
 | `desktop-color.svg` | `ox-desktop-20-color.svg` | Desktop in colour, in the navigation pane and on tabs |
 | `downloads-color.svg` | `ox-downloads-20-color.svg` | Downloads in colour, in the same places |
 | `music-color.svg` | `ox-music-20-color.svg` | Music in colour, in the same places |
@@ -31,6 +33,11 @@ download, music note or network. They are drawn on Fluent's 20-unit grid
 with Fluent's colour-icon gradients, and the app ships each one unchanged
 (`crates/ox-app/resources/icons/hicolor/scalable/places/`): after changing
 one, copy it there and record its new checksum in `SOURCES.md`.
+
+The eight Fit drawings are original icons made for OpenXplorer on Fluent's
+20 px and 16 px grids, as Fluent's Fit width icon is too fine to read at
+these sizes and it has none for Fit page. A size is drawn for itself, never
+scaled from the other. Fit page is Fit width turned by a quarter.
 
 These drawings are the form to edit. The first three are rounded
 rectangles; the other four are traced as filled paths, on a 600 by 600

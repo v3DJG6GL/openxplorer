@@ -112,7 +112,7 @@ ox-quick-preview button.quick-preview-icon-button:focus-visible,
 /* Fit, 1:1 and Fit page, and the zoom level: a plate as wide as the
    button. */
 .preview-controls button.preview-text-tool,
-.preview-controls menubutton.preview-level > button { padding: 0 8px; border-width: 4px 0; }
+.preview-controls menubutton.preview-level > button { min-width: 24px; padding: 0 8px; border-width: 4px 0; }
 .preview-controls button.preview-text-tool { font-weight: 600; }
 /* A button whose popup is open keeps its plate. */
 .preview-controls menubutton.preview-tool > button:checked { background-color: @ox_hover; }

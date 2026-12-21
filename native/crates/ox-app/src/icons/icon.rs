@@ -457,6 +457,30 @@ pub(crate) enum Icon {
     /// `arrow_maximize_16_regular`: the panes' button for the enlarged
     /// preview.
     ArrowMaximize16,
+    /// `document_fit_16_regular`: the panes' Fit of a tall picture.
+    DocumentFit16,
+    /// `document_fit_20_regular`: Fit, which fills the height.
+    DocumentFit20,
+    /// The panes' Fit page of wide pages (own drawing).
+    FitPageLandscape16,
+    /// Fit page of wide pages (own drawing).
+    FitPageLandscape20,
+    /// The panes' Fit page of upright pages (own drawing).
+    FitPagePortrait16,
+    /// Fit page of upright pages (own drawing).
+    FitPagePortrait20,
+    /// The panes' Fit width of wide pages (own drawing).
+    FitWidthLandscape16,
+    /// Fit width of wide pages (own drawing).
+    FitWidthLandscape20,
+    /// The panes' Fit width of upright pages (own drawing).
+    FitWidthPortrait16,
+    /// Fit width of upright pages (own drawing).
+    FitWidthPortrait20,
+    /// `page_fit_16_regular`: the panes' Fit of a wide picture.
+    PageFit16,
+    /// `page_fit_20_regular`: Fit, which fills the width.
+    PageFit20,
     /// `full_screen_maximize_20_regular`: Quick preview's Fill window.
     FullScreenMaximize,
     /// `full_screen_minimize_20_regular`: Quick preview's Exit fill window.
@@ -577,6 +601,18 @@ impl Icon {
             Icon::BookOpen => "ox-book-open-20-symbolic",
             Icon::TextWrap => "ox-text-wrap-20-symbolic",
             Icon::ArrowMaximize16 => "ox-arrow-maximize-16-symbolic",
+            Icon::DocumentFit16 => "ox-document-fit-16-symbolic",
+            Icon::DocumentFit20 => "ox-document-fit-20-symbolic",
+            Icon::FitPageLandscape16 => "ox-fit-page-landscape-16-symbolic",
+            Icon::FitPageLandscape20 => "ox-fit-page-landscape-20-symbolic",
+            Icon::FitPagePortrait16 => "ox-fit-page-portrait-16-symbolic",
+            Icon::FitPagePortrait20 => "ox-fit-page-portrait-20-symbolic",
+            Icon::FitWidthLandscape16 => "ox-fit-width-landscape-16-symbolic",
+            Icon::FitWidthLandscape20 => "ox-fit-width-landscape-20-symbolic",
+            Icon::FitWidthPortrait16 => "ox-fit-width-portrait-16-symbolic",
+            Icon::FitWidthPortrait20 => "ox-fit-width-portrait-20-symbolic",
+            Icon::PageFit16 => "ox-page-fit-16-symbolic",
+            Icon::PageFit20 => "ox-page-fit-20-symbolic",
             Icon::FullScreenMaximize => "ox-full-screen-maximize-20-symbolic",
             Icon::FullScreenMinimize => "ox-full-screen-minimize-20-symbolic",
             Icon::Pin12 => "ox-pin-12-symbolic",
@@ -699,7 +735,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 159] = [
+pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -853,6 +889,18 @@ pub(crate) const ALL_ICONS: [Icon; 159] = [
     Icon::BookOpen,
     Icon::TextWrap,
     Icon::ArrowMaximize16,
+    Icon::DocumentFit16,
+    Icon::DocumentFit20,
+    Icon::FitPageLandscape16,
+    Icon::FitPageLandscape20,
+    Icon::FitPagePortrait16,
+    Icon::FitPagePortrait20,
+    Icon::FitWidthLandscape16,
+    Icon::FitWidthLandscape20,
+    Icon::FitWidthPortrait16,
+    Icon::FitWidthPortrait20,
+    Icon::PageFit16,
+    Icon::PageFit20,
     Icon::FullScreenMaximize,
     Icon::FullScreenMinimize,
     Icon::Pin12,

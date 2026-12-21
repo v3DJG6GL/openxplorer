@@ -55,11 +55,21 @@
     <file>scalable/actions/ox-dismiss-20-symbolic.svg</file>
     <file>scalable/actions/ox-document-add-20-symbolic.svg</file>
     <file>scalable/actions/ox-document-copy-20-symbolic.svg</file>
+    <file>scalable/actions/ox-document-fit-16-symbolic.svg</file>
+    <file>scalable/actions/ox-document-fit-20-symbolic.svg</file>
     <file>scalable/actions/ox-document-text-20-symbolic.svg</file>
     <file>scalable/actions/ox-expand-up-right-20-symbolic.svg</file>
     <file>scalable/actions/ox-eye-20-symbolic.svg</file>
     <file>scalable/actions/ox-filmstrip-20-symbolic.svg</file>
     <file>scalable/actions/ox-filter-20-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-page-landscape-16-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-page-landscape-20-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-page-portrait-16-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-page-portrait-20-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-width-landscape-16-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-width-landscape-20-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-width-portrait-16-symbolic.svg</file>
+    <file>scalable/actions/ox-fit-width-portrait-20-symbolic.svg</file>
     <file>scalable/actions/ox-folder-add-20-symbolic.svg</file>
     <file>scalable/actions/ox-full-screen-maximize-20-symbolic.svg</file>
     <file>scalable/actions/ox-full-screen-minimize-20-symbolic.svg</file>
@@ -75,6 +85,8 @@
     <file>scalable/actions/ox-more-horizontal-20-symbolic.svg</file>
     <file>scalable/actions/ox-open-20-symbolic.svg</file>
     <file>scalable/actions/ox-options-24-symbolic.svg</file>
+    <file>scalable/actions/ox-page-fit-16-symbolic.svg</file>
+    <file>scalable/actions/ox-page-fit-20-symbolic.svg</file>
     <file>scalable/actions/ox-paint-brush-20-symbolic.svg</file>
     <file>scalable/actions/ox-panel-left-20-symbolic.svg</file>
     <file>scalable/actions/ox-panel-right-20-filled-symbolic.svg</file>

@@ -31,9 +31,13 @@
 //! go between them (§7); the position and the page field are Tab stops of
 //! their own.
 
+mod fit;
 mod media;
 mod pane_media;
 
+#[cfg(test)]
+pub(in crate::window) use fit::face_of;
+pub(in crate::window) use fit::FitAction;
 pub(super) use pane_media::PaneMediaBar;
 #[cfg(test)]
 pub(super) use pane_media::PaneMediaShown;
@@ -271,27 +275,22 @@ impl ZoomControls {
             self.level
                 .update_property(&[gtk::accessible::Property::Label(&name)]);
         }
-        let (label, tip, sensitive) = match kind {
-            Some(ZoomKind::Picture) if Self::picture_fits(&zoom) => (
-                "1:1".to_owned(),
-                gettext("Actual size (Ctrl+1)"),
-                self.natural_width.get().is_some(),
-            ),
-            Some(ZoomKind::Picture) => (gettext("Fit"), gettext("Fit to window (Ctrl+0)"), true),
-            _ => {
-                // Fitted, it turns to the other fit; zoomed, back to this one.
-                let fitted = (zoom.level() - 1.0).abs() < SAME;
-                let page = self.fit_page.get() != fitted;
-                let name = Self::fit_name(page);
-                let tip = format_message("{name} (Ctrl+0)", &[("name", &name)]);
-                (name, tip, true)
-            }
+        let action = match kind {
+            Some(ZoomKind::Picture) if Self::picture_fits(&zoom) => FitAction::ActualSize,
+            Some(ZoomKind::Picture) => FitAction::Whole {
+                fills_height: zoom.fit_fills_height(),
+            },
+            // Fitted, it turns to the other fit; zoomed, back to this one.
+            _ if self.fit_page.get() != ((zoom.level() - 1.0).abs() < SAME) => FitAction::Page {
+                wide: zoom.pages_are_wide(),
+            },
+            _ => FitAction::Width {
+                wide: zoom.pages_are_wide(),
+            },
         };
-        if self.fit.label().as_deref() != Some(label.as_str()) {
-            self.fit.set_label(&label);
-        }
-        set_tip(&self.fit, &tip);
-        self.fit.set_sensitive(sensitive);
+        action.show_on(&self.fit, BAR_GLYPH);
+        self.fit
+            .set_sensitive(action != FitAction::ActualSize || self.natural_width.get().is_some());
     }
 
     /// Fit, as the Fit button does: a picture fitted goes to its own size
@@ -934,7 +933,8 @@ impl PreviewControls {
             level.upcast_ref(),
             zoom_in.upcast_ref(),
         ]);
-        let fit = text_button(&gettext("Fit"), &gettext("Fit to window (Ctrl+0)"));
+        let fit = text_button("1:1", "");
+        FitAction::ActualSize.show_on(&fit, BAR_GLYPH);
         let two_pages = icon_toggle(Icon::BookOpen, &gettext("Two pages"));
         // A document's Two pages comes before its fit (V1).
         let fit_group = group(&[rule().upcast_ref(), two_pages.upcast_ref(), fit.upcast_ref()]);
@@ -1420,7 +1420,13 @@ impl PreviewControls {
         self.media.shows_actual_size()
     }
 
-    /// Calls `chosen` when a video's 1:1 ⇄ Fit is chosen.
+    /// Has a video's Fit say that the video then fills the room's height,
+    /// or its width.
+    pub(super) fn set_video_fills_height(&self, fills_height: bool) {
+        self.media.set_fit_fills_height(fills_height);
+    }
+
+    /// Calls `chosen` when the video's 1:1 ⇄ Fit is, with whether 1:1 is.
     pub(super) fn connect_video_fit(&self, chosen: impl Fn(bool) + 'static) {
         self.media.connect_video_fit(chosen);
     }

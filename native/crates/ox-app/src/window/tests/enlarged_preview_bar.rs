@@ -14,7 +14,7 @@ use gtk::{gdk, glib};
 use super::enlarged_preview::{press, press_with};
 use super::preview_zoom::write_picture;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::window::preview_controls::{Band, PreviewControls, Tools};
+use crate::window::preview_controls::{face_of, Band, PreviewControls, Tools};
 use crate::window::quick_preview::Shows;
 
 /// The controls' kind of file.
@@ -107,11 +107,7 @@ fn a_videos_bar_plays_skips_sets_the_volume_and_shows_it_at_its_own_size() {
     assert!(!stream.is_muted());
 
     let picture = test.window.quick_preview_video().expect("the video's picture");
-    assert_eq!(
-        media.video_fit.label().as_deref(),
-        Some("1:1"),
-        "a video opens fitted"
-    );
+    assert_eq!(face_of(&media.video_fit), "1:1", "a video opens fitted");
     assert!(picture.can_shrink());
     media.video_fit.emit_clicked();
     let (player, _) = test.window.quick_preview_player_of_test().expect("the player");
@@ -124,7 +120,7 @@ fn a_videos_bar_plays_skips_sets_the_volume_and_shows_it_at_its_own_size() {
         ),
         "its frames as large as they come"
     );
-    assert_eq!(media.video_fit.label().as_deref(), Some("Fit"));
+    assert_eq!(face_of(&media.video_fit), "ox-document-fit-20-symbolic");
     assert!(press_with(&test, gdk::Key::_0, gdk::ModifierType::CONTROL_MASK));
     assert!(picture.can_shrink(), "Ctrl+0 fits it");
     assert!(press_with(&test, gdk::Key::_1, gdk::ModifierType::CONTROL_MASK));

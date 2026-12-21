@@ -959,6 +959,8 @@ impl QuickPreview {
         let Some(player) = self.state.borrow().player.clone() else {
             return;
         };
+        self.controls
+            .set_video_fills_height(preview_zoom::fills_height(&self.body, &player));
         // At its own size (1:1), its frames as large as they come.
         if self.controls.shows_actual_size() {
             let most = crate::media_player::MAX_FRAME_SIDE;

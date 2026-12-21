@@ -1180,6 +1180,7 @@ impl DetailsPane {
             .hexpand(true)
             .css_classes(["preview-page"])
             .build();
+        self.imp().zoom.note_page_shape(index, page);
         let (row, column) = page_place(index, self.imp().page_layout.get().0);
         contents.pdf_pages.attach(&picture, column, row, 1, 1);
         if contents.stack.visible_child_name().as_deref() != Some(PDF) {

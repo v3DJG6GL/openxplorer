@@ -100,7 +100,7 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
     assert_eq!(pill_of(&pane).1, Some(own(1.25)));
     assert_eq!(
         pill_of(&pane).0,
-        ["Zoom to fit", "Zoom out", "Zoom in", "Open enlarged preview"]
+        ["Fit", "Zoom out", "Zoom in", "Open enlarged preview"]
     );
     assert_eq!(
         ["Zoom out", "Zoom in"].map(|name| place_of(&pane, name)),

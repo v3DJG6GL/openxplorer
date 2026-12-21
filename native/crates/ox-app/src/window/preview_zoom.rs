@@ -42,6 +42,9 @@ pub(super) const SETTLE: Duration = Duration::from_millis(300);
 /// How long the badge stays after the last change.
 const BADGE_TIME: Duration = Duration::from_millis(1000);
 
+/// How much wider than tall a page counts as wide: a square one does not.
+const WIDE: f64 = 1.05;
+
 /// The badge's fade, which GTK skips with the desktop's animations off.
 const BADGE_FADE_MS: u32 = 150;
 
@@ -298,6 +301,8 @@ struct Inner {
     badge_timer: RefCell<Option<glib::SourceId>>,
     settle_timer: RefCell<Option<glib::SourceId>>,
     settled: RefCell<Option<Rc<Settled>>>,
+    /// All pages read so far of the document zoomed are wide.
+    pages_wide: Cell<bool>,
     /// Told whenever the level, what is zoomed or whether zooming is on
     /// changes.
     changed: RefCell<Vec<Rc<Changed>>>,
@@ -600,6 +605,31 @@ impl Zoom {
         }
         let fills = (f64::from(picture.width()) / rect.2).min(f64::from(picture.height()) / rect.3);
         Some(self.range().clamp(fills.min(MOST_ENLARGED)))
+    }
+
+    /// Whether all pages read of the document zoomed are wide, as slides
+    /// are; not while none is.
+    pub(super) fn pages_are_wide(&self) -> bool {
+        self.0.pages_wide.get()
+    }
+
+    /// Notes page `index` (from 0) of the document zoomed: `page` is wide
+    /// when it is clearly wider than tall ([`WIDE`]). One page that is not
+    /// makes the document upright.
+    pub(super) fn note_page_shape(&self, index: usize, page: &impl IsA<gdk::Paintable>) {
+        let page = page.as_ref();
+        let wide = f64::from(page.intrinsic_width()) > WIDE * f64::from(page.intrinsic_height());
+        let all_wide = wide && (index == 0 || self.pages_are_wide());
+        if self.0.pages_wide.replace(all_wide) != all_wide {
+            self.notify_changed();
+        }
+    }
+
+    /// Whether the picture, fitted, fills the height of its room rather
+    /// than the width ([`fills_height`]).
+    pub(super) fn fit_fills_height(&self) -> bool {
+        self.zoomed_picture()
+            .is_some_and(|(picture, paintable)| fills_height(&picture, &paintable))
     }
 
     /// The picture zoomed and what it draws, while a picture is the target.
@@ -1157,6 +1187,19 @@ fn drawn_rect(picture: &gtk::Picture, paintable: &ZoomPaintable) -> (f64, f64, f
         drawn_width,
         drawn_height,
     )
+}
+
+/// Whether `paintable`, shown whole in `room`, is as tall as it, rather
+/// than as wide; one of the room's own shape, but for a rounding pixel, is
+/// as wide.
+pub(super) fn fills_height(room: &impl IsA<gtk::Widget>, paintable: &impl IsA<gdk::Paintable>) -> bool {
+    let (room, paintable) = (room.as_ref(), paintable.as_ref());
+    let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
+    if height <= 0 {
+        return false;
+    }
+    let drawn_width = f64::from(room.height()) * f64::from(width) / f64::from(height);
+    drawn_width < f64::from(room.width()) - 1.0
 }
 
 /// Scales `view`'s text by `tag` to `level`, keeping the line at `at` (or

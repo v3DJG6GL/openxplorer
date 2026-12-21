@@ -17,7 +17,7 @@ use crate::icons::{self, Icon};
 
 use super::{
     icon_button, more_button, popup_button, rule, set_tip, small_menu, small_menu_row, small_popup,
-    text_button, Band, AFTER_DIVIDER,
+    text_button, Band, FitAction, AFTER_DIVIDER,
 };
 
 /// How far ← and → on the position move, in seconds (§7).
@@ -142,6 +142,8 @@ pub(super) struct MediaControls {
     shows_remaining: Cell<bool>,
     /// A video shows at its own size (1:1), not fitted.
     actual_size: Cell<bool>,
+    /// Fitted, it fills the room's height, not its width.
+    fills_height: Cell<bool>,
     /// Told when 1:1 ⇄ Fit is chosen, with whether 1:1 is.
     video_fit_chosen: RefCell<Option<VideoFitChosen>>,
 }
@@ -214,7 +216,8 @@ impl MediaControls {
         seek.attach(&remaining, 3, 0, 1, 1);
 
         let (volume, volume_slider, volume_value, mute) = volume_button(glyph);
-        let video_fit = text_button("1:1", &gettext("Actual size (Ctrl+1)"));
+        let video_fit = text_button("1:1", "");
+        FitAction::ActualSize.show_on(&video_fit, glyph);
         let (more, more_rows) = more_menu(glyph);
         let tail_rule = rule();
         let more_rule = rule();
@@ -255,6 +258,7 @@ impl MediaControls {
             syncing: Cell::new(false),
             shows_remaining: Cell::new(true),
             actual_size: Cell::new(false),
+            fills_height: Cell::new(false),
             video_fit_chosen: RefCell::default(),
         });
         controls.filter_more();
@@ -638,13 +642,21 @@ impl MediaControls {
 
     /// The 1:1 ⇄ Fit button says what it does next.
     fn show_video_fit(&self) {
-        let (label, tip) = if self.actual_size.get() {
-            (gettext("Fit"), gettext("Fit to window (Ctrl+0)"))
+        let action = if self.actual_size.get() {
+            FitAction::Whole {
+                fills_height: self.fills_height.get(),
+            }
         } else {
-            ("1:1".to_owned(), gettext("Actual size (Ctrl+1)"))
+            FitAction::ActualSize
         };
-        self.video_fit.set_label(&label);
-        set_tip(&self.video_fit, &tip);
+        action.show_on(&self.video_fit, self.glyph);
+    }
+
+    /// Has Fit say that the video, fitted, fills the room's height, or its
+    /// width.
+    pub(super) fn set_fit_fills_height(&self, fills_height: bool) {
+        self.fills_height.set(fills_height);
+        self.show_video_fit();
     }
 
     /// Calls `chosen` when 1:1 ⇄ Fit is chosen, with whether 1:1 is.

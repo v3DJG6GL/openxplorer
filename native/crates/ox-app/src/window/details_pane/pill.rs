@@ -36,7 +36,7 @@ use super::DetailsPane;
 use crate::icons::Icon;
 use crate::window::preview_controls::{
     connect_roving, group, icon_button, rule, set_tip, settle_roving, show_page_buttons, text_button,
-    toolbar_name, Tools, GLYPH, PANE_TARGET,
+    toolbar_name, FitAction, Tools, GLYPH, PANE_TARGET,
 };
 use crate::window::preview_zoom::{percent_text, Zoom, ZoomKind};
 use crate::window::widget_tree::{show_bar, toggle_class};
@@ -101,6 +101,10 @@ struct PillView {
     level: f64,
     /// How much of a picture's own size it shows fitted, once known.
     fitted_share: Option<f64>,
+    /// Fitted, a picture fills the preview's height, not its width.
+    fills_height: bool,
+    /// All of a document's pages are wide.
+    pages_wide: bool,
     /// A document's page in view and its pages.
     page: Option<(usize, usize)>,
     /// The preview's width, 0 before its first layout.
@@ -132,7 +136,8 @@ impl PanePill {
             .width_chars(LEVEL_LETTERS)
             .build();
         let zoom_in = button(Icon::Add, &gettext("Zoom in (Ctrl+Plus)"));
-        let fit = in_pill(text_button(&gettext("Fit"), &gettext("Zoom to fit (Ctrl+0)")));
+        let fit = in_pill(text_button("1:1", ""));
+        fit.set_size_request(PANE_TARGET, PANE_TARGET);
         let zoom = group(&[zoom_out.upcast_ref(), level.upcast_ref(), zoom_in.upcast_ref()]);
         let (fit_rule, pages_rule, expand_rule) = (rule(), rule(), rule());
         expand.set_focus_on_click(false);
@@ -254,7 +259,7 @@ impl PanePill {
         if let Some(kind) = view.kind.filter(|_| zoom) {
             self.level
                 .set_text(&level_text(kind, view.level, view.fitted_share));
-            self.name_for(kind);
+            self.name_for(kind, &view);
         }
         let parts = pages || zoom;
         self.expand_rule.set_visible(parts && view.expand);
@@ -276,27 +281,27 @@ impl PanePill {
     }
 
     /// Names the zoom buttons for what they zoom: a text's are its size's.
-    fn name_for(&self, kind: ZoomKind) {
-        let (out, into, fit) = match kind {
-            ZoomKind::Text => (
+    fn name_for(&self, kind: ZoomKind, view: &PillView) {
+        let (out, into) = if kind == ZoomKind::Text {
+            (
                 gettext("Smaller text (Ctrl+Minus)"),
                 gettext("Larger text (Ctrl+Plus)"),
-                gettext("Reset text size (Ctrl+0)"),
-            ),
-            ZoomKind::Pages => (
-                gettext("Zoom out (Ctrl+Minus)"),
-                gettext("Zoom in (Ctrl+Plus)"),
-                gettext("Fit width (Ctrl+0)"),
-            ),
-            ZoomKind::Picture => (
-                gettext("Zoom out (Ctrl+Minus)"),
-                gettext("Zoom in (Ctrl+Plus)"),
-                gettext("Zoom to fit (Ctrl+0)"),
-            ),
+            )
+        } else {
+            (gettext("Zoom out (Ctrl+Minus)"), gettext("Zoom in (Ctrl+Plus)"))
         };
-        for (button, tip) in [(&self.zoom_out, out), (&self.zoom_in, into), (&self.fit, fit)] {
-            set_tip(button, &tip);
-        }
+        set_tip(&self.zoom_out, &out);
+        set_tip(&self.zoom_in, &into);
+        let action = match kind {
+            ZoomKind::Text => FitAction::TextSize,
+            ZoomKind::Pages => FitAction::Width {
+                wide: view.pages_wide,
+            },
+            ZoomKind::Picture => FitAction::Whole {
+                fills_height: view.fills_height,
+            },
+        };
+        action.show_on(&self.fit, GLYPH);
     }
 }
 
@@ -550,6 +555,8 @@ impl DetailsPane {
             fitted_share: Some(imp.own_width.get())
                 .filter(|width| *width > 0 && zoom.kind() == Some(ZoomKind::Picture))
                 .and_then(|width| zoom.fitted_share(f64::from(width))),
+            fills_height: zoom.fit_fills_height(),
+            pages_wide: zoom.pages_are_wide(),
             page: self.document_page(),
             width: imp.laid_out_width.get(),
         };

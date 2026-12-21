@@ -159,7 +159,7 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
 .details .preview-pill button.pill-tool:hover,
 .details .preview-pill button.preview-expand:hover { background-color: @ox_hover; }
 .details .preview-pill button.pill-tool:disabled { opacity: .4; }
-.details .preview-pill button.preview-text-tool { padding: 0 6px; font-weight: 600; }
+.details .preview-pill button.preview-text-tool { font-weight: 600; }
 .details .preview-pill .pill-text { padding: 0 2px; font-feature-settings: "tnum"; }
 .details .preview-pill .preview-rule { min-height: 16px; min-width: 1px; margin: 0 2px; background-color: @ox_border; }
 /* A recording's compact bar (#43, preview_controls/pane_media.rs): Quick

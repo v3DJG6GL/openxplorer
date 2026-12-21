@@ -7744,16 +7744,12 @@ msgstr ""
 msgid "Show the item under the pointer"
 msgstr ""
 
-#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
+#: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
 msgid "Fit"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
 msgid "Fit width"
-msgstr ""
-
-#: crates/ox-app/src/window/details_pane/pill.rs
-msgid "Fit width (Ctrl+0)"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
@@ -7773,10 +7769,6 @@ msgstr ""
 msgid "Previous page (Page Up)"
 msgstr ""
 
-#: crates/ox-app/src/window/details_pane/pill.rs
-msgid "Reset text size (Ctrl+0)"
-msgstr ""
-
 #: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
 msgid "Smaller text (Ctrl+Minus)"
 msgstr ""
@@ -7787,10 +7779,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/details_pane/pill.rs crates/ox-app/src/window/preview_controls.rs
 msgid "Zoom out (Ctrl+Minus)"
-msgstr ""
-
-#: crates/ox-app/src/window/details_pane/pill.rs
-msgid "Zoom to fit (Ctrl+0)"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -9928,17 +9916,28 @@ msgid "of {m}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/preview_controls.rs
-msgid "{name} (Ctrl+0)"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview.rs
 msgid "{n} of {m}"
 msgstr ""
 
-#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
+#: crates/ox-app/src/window/preview_controls/fit.rs
 msgid "Actual size (Ctrl+1)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit page (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit width (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Reset text size (Ctrl+0)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/media.rs
@@ -9951,10 +9950,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/media.rs
 msgid "Copy timestamp"
-msgstr ""
-
-#: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/media.rs
-msgid "Fit to window (Ctrl+0)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/media.rs

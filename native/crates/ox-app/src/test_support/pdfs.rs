@@ -14,12 +14,19 @@ const PAGE: (u32, u32) = (200, 300);
 /// Writes a PDF at `path` whose pages are filled with `colors`, as red,
 /// green and blue from 0 to 255, one page each.
 pub(crate) fn write(path: &Path, colors: &[(u8, u8, u8)]) {
-    fs::write(path, pdf(colors, PAGE, None)).expect("the PDF");
+    fs::write(path, pdf(colors, &[PAGE], None)).expect("the PDF");
 }
 
 /// Writes a PDF at `path` of one gray page `size` points wide and tall.
 pub(crate) fn write_page_of(path: &Path, size: (u32, u32)) {
-    fs::write(path, pdf(&[(0x80, 0x80, 0x80)], size, None)).expect("the PDF");
+    write_pages_of(path, &[size]);
+}
+
+/// Writes a PDF at `path` of gray pages, each of one of `sizes` points wide
+/// and tall.
+pub(crate) fn write_pages_of(path: &Path, sizes: &[(u32, u32)]) {
+    let colors = vec![(0x80, 0x80, 0x80); sizes.len()];
+    fs::write(path, pdf(&colors, sizes, None)).expect("the PDF");
 }
 
 /// Writes a PDF at `path` locked by a password: `pdftoppm` cannot open it
@@ -30,7 +37,7 @@ pub(crate) fn write_locked(path: &Path) {
     let encrypt = "<< /Filter /Standard /V 1 /R 2 /P -44 \
         /O <0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef> \
         /U <fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210> >>";
-    fs::write(path, pdf(&[(0x33, 0x66, 0xcc)], PAGE, Some(encrypt))).expect("the PDF");
+    fs::write(path, pdf(&[(0x33, 0x66, 0xcc)], &[PAGE], Some(encrypt))).expect("the PDF");
 }
 
 /// Writes a damaged PDF at `path`: a PDF's header, then nothing a reader
@@ -81,9 +88,9 @@ pub(crate) fn write_slow(path: &Path) {
     fs::write(path, serialized(&objects, "")).expect("the PDF");
 }
 
-/// A PDF whose pages, `size` points wide and tall, are filled with
-/// `colors`, encrypted by the dictionary `encrypt` when there is one.
-fn pdf(colors: &[(u8, u8, u8)], size: (u32, u32), encrypt: Option<&str>) -> Vec<u8> {
+/// A PDF whose pages, `sizes` points wide and tall, in turn, are filled
+/// with `colors`, encrypted by the dictionary `encrypt` when there is one.
+fn pdf(colors: &[(u8, u8, u8)], sizes: &[(u32, u32)], encrypt: Option<&str>) -> Vec<u8> {
     let page_count = colors.len();
     let mut objects: Vec<String> = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
@@ -95,7 +102,7 @@ fn pdf(colors: &[(u8, u8, u8)], size: (u32, u32), encrypt: Option<&str>) -> Vec<
                 .join(" ")
         ),
     ];
-    for (index, (red, green, blue)) in colors.iter().enumerate() {
+    for (index, ((red, green, blue), size)) in colors.iter().zip(sizes.iter().cycle()).enumerate() {
         let channel = |value: u8| format!("{:.3}", f64::from(value) / 255.0);
         let drawing = format!(
             "{} {} {} rg 0 0 {} {} re f\n",
