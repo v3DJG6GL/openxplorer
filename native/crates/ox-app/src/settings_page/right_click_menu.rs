@@ -193,8 +193,8 @@ struct CustomizeList {
 pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> SettingsGroup {
     let head = SettingsGroup::new(&gettext("Customize the right-click menu"));
     head.set_description(&gettext(
-        "Put each command in the menu, in a submenu, or hide it. One list covers files, folders, empty \
-         space and drives.",
+        "Put each command in the menu, in a submenu, or hide it. One list covers files, folders and empty \
+         space.",
     ));
     head.add_row(&use_custom_menu_row(page));
     let (toolbar, search, reset_all, filter) = toolbar();
