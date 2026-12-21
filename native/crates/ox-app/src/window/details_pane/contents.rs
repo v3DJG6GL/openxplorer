@@ -30,7 +30,8 @@
 //! [`worth_reading_again`] has them drawn again, in place, from the page in
 //! view on, then the pages above it, nearest first, once its edge is let go
 //! or its width has rested for [`REDRAW_DELAY`], as a picture is read again
-//! then. A page that cannot be drawn again keeps its picture.
+//! then. A page that cannot be drawn again keeps its picture. Their text
+//! can be selected and copied ([`super::document_text`]).
 //! Without `LibreOffice` the pane says "No preview available." under the
 //! document's icon. With network previews off, a file on a network file
 //! system is not read.
@@ -58,6 +59,7 @@ use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 
 use super::super::quick_preview::{readable_path, Unread};
+use super::document_text::{DocumentPages, Source};
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
@@ -87,7 +89,7 @@ const REDRAW_STEP: i32 = 32;
 
 /// How many PDF pages each run of `pdftoppm` draws: the first show soon,
 /// and a long document goes on in the background.
-const PDF_BATCH: u32 = 4;
+pub(super) const PDF_BATCH: u32 = 4;
 
 /// How many documents' first pages are kept in memory, so selecting one
 /// of them again shows it at once.
@@ -145,7 +147,7 @@ pub(super) struct Contents {
     /// picture stays in the pane.
     picture_room: gtk::ScrolledWindow,
     /// The pages, one under the other, or two side by side (#43).
-    pub(super) pdf_pages: gtk::Grid,
+    pub(super) pdf_pages: DocumentPages,
     pub(super) pdf_scroller: gtk::ScrolledWindow,
 }
 
@@ -218,15 +220,15 @@ impl Contents {
             .build();
         stack.add_named(&picture_room, Some(PICTURE));
 
-        let pdf_pages = gtk::Grid::builder()
-            .row_spacing(MARGIN)
-            .column_spacing(MARGIN)
-            .column_homogeneous(true)
-            .margin_start(MARGIN)
-            .margin_end(MARGIN)
-            .margin_top(MARGIN)
-            .margin_bottom(MARGIN)
-            .css_classes(["preview-pages"])
+        let pdf_pages: DocumentPages = glib::Object::builder()
+            .property("row-spacing", MARGIN)
+            .property("column-spacing", MARGIN)
+            .property("column-homogeneous", true)
+            .property("margin-start", MARGIN)
+            .property("margin-end", MARGIN)
+            .property("margin-top", MARGIN)
+            .property("margin-bottom", MARGIN)
+            .property("css-classes", ["preview-pages"].as_slice())
             .build();
         // The pages are given their natural height for the width they
         // have, which is the height their shape needs at it: they follow
@@ -304,6 +306,7 @@ impl Contents {
         self.stack.set_visible_child_name(MESSAGE);
         self.text.buffer().set_text("");
         self.picture_room.set_child(gtk::Widget::NONE);
+        self.pdf_pages.forget_text();
         while let Some(page) = self.pdf_pages.first_child() {
             self.pdf_pages.remove(&page);
         }
@@ -345,6 +348,7 @@ impl DetailsPane {
         imp.contents_handlers.replace(handlers);
         imp.contents.set(contents).expect("the contents are built once");
         self.install_zoom();
+        self.install_document_text();
     }
 
     /// Lets go of the contents' scrolling, as the pane goes.
@@ -766,6 +770,7 @@ impl DetailsPane {
                         local_only,
                         width: zooming::zoomed_page_pixels(width * scale, zoom),
                         document: None,
+                        is_spreadsheet: false,
                         first: redraw.unwrap_or(1),
                         redraw: redraw.is_some(),
                         zoomed: zoom > 1.0,
@@ -777,6 +782,7 @@ impl DetailsPane {
                         local_only,
                         width: zooming::zoomed_page_pixels(width * scale, zoom),
                         document: None,
+                        is_spreadsheet: false,
                         first: redraw.unwrap_or(1),
                         redraw: redraw.is_some(),
                         zoomed: zoom > 1.0,
@@ -1131,8 +1137,7 @@ impl DetailsPane {
 
     /// The PDF or document pages shown, from the first.
     pub(super) fn shown_pages(&self) -> impl Iterator<Item = gtk::Picture> {
-        std::iter::successors(self.contents().pdf_pages.first_child(), WidgetExt::next_sibling)
-            .filter_map(|page| page.downcast::<gtk::Picture>().ok())
+        self.contents().pdf_pages.pages()
     }
 
     /// How many of the PDF or document pages `first` to `last` (from 1)
@@ -1333,6 +1338,10 @@ fn page_place(index: usize, two_pages: bool) -> (i32, i32) {
 
 /// How [`pdf_pages`] draws a PDF.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the drawing"
+)]
 struct Pages {
     /// Network previews are off: a PDF on a network file system is not
     /// read.
@@ -1344,6 +1353,8 @@ struct Pages {
     /// ([`DOCUMENT_PAGES`]), and the pane says "No preview available."
     /// under the document's icon, its `Art`, when none is drawn.
     document: Option<(Art, std::sync::Arc<documents::Converter>)>,
+    /// The PDF is a spreadsheet's, whose text is read row by row.
+    is_spreadsheet: bool,
     /// The first page drawn (from 1); for a redraw, the pages above it
     /// are drawn after the ones from it on.
     first: u32,
@@ -1353,6 +1364,21 @@ struct Pages {
     /// The pages are zoomed ([`super::zooming`]): drawn larger than the
     /// pane, they are not kept in memory for the document.
     zoomed: bool,
+}
+
+impl Pages {
+    /// Where the text of the PDF at `path` is read.
+    fn source(&self, path: &std::path::Path) -> Source {
+        Source {
+            path: path.to_owned(),
+            local_only: self.local_only,
+            is_spreadsheet: self.is_spreadsheet,
+            converter: self
+                .document
+                .as_ref()
+                .map(|(_, converter)| std::sync::Arc::clone(converter)),
+        }
+    }
 }
 
 /// The office document at `path`, converted to PDF by `LibreOffice` in its
@@ -1370,6 +1396,9 @@ async fn document_pages(
     cancellation: gio::Cancellable,
 ) {
     let local_only = how.local_only;
+    let is_spreadsheet = path
+        .file_name()
+        .is_some_and(|name| documents::is_spreadsheet(&name.to_string_lossy()));
     let cancel = cancellation.clone();
     let converted = gio::spawn_blocking(move || {
         if !allowed(&path, local_only) {
@@ -1389,6 +1418,7 @@ async fn document_pages(
             let pages = Pages {
                 local_only: false,
                 document: Some((art, converter)),
+                is_spreadsheet,
                 ..how
             };
             pdf_pages(pane, generation, pdf, pages, cancellation).await;
@@ -1440,10 +1470,12 @@ async fn pdf_pages(
     how: Pages,
     cancellation: gio::Cancellable,
 ) {
+    let source = how.source(&path);
     let Pages {
         local_only,
         width,
         document,
+        is_spreadsheet: _,
         first: start,
         redraw,
         zoomed,
@@ -1485,9 +1517,7 @@ async fn pdf_pages(
             Some(kept)
         } else {
             let kept_path = path.clone();
-            let converter = document
-                .as_ref()
-                .map(|(_, converter)| std::sync::Arc::clone(converter));
+            let converter = source.converter.clone();
             let drawn = gio::spawn_blocking(move || {
                 // Only a plain file reaches pdftoppm, which would wait on a
                 // pipe until its time limit ([`open_plain_file`]).
@@ -1535,6 +1565,7 @@ async fn pdf_pages(
             });
             pixels += texture_pixels(page);
         }
+        pane.contents().pdf_pages.set_source(source.clone());
         #[cfg(test)]
         if redraw {
             REDRAWN_BATCHES.with_borrow_mut(|batches| batches.push(first));

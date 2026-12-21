@@ -65,7 +65,7 @@ pub(crate) fn write_long(path: &Path, kind: Kind, count: usize) {
 }
 
 /// Writes a document of `kind` at `path` with one paragraph, row or
-/// slide for each of `paragraphs`.
+/// slide for each of `paragraphs`; a tab begins an `.ods` row's next cell.
 pub(crate) fn write_paragraphs(path: &Path, kind: Kind, paragraphs: &[String]) {
     let parts = match kind {
         Kind::Docx => docx(paragraphs),
@@ -81,11 +81,15 @@ pub(crate) fn write_paragraphs(path: &Path, kind: Kind, paragraphs: &[String]) {
         Kind::Ods => {
             let mut rows = String::new();
             for text in paragraphs {
-                let _ = write!(
-                    rows,
-                    "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>{}</text:p></table:table-cell></table:table-row>",
-                    escape(text)
-                );
+                rows.push_str("<table:table-row>");
+                for cell in text.split('\t') {
+                    let _ = write!(
+                        rows,
+                        "<table:table-cell office:value-type=\"string\"><text:p>{}</text:p></table:table-cell>",
+                        escape(cell)
+                    );
+                }
+                rows.push_str("</table:table-row>");
             }
             odf(
                 ODS,

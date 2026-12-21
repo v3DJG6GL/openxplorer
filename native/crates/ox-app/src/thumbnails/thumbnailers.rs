@@ -55,6 +55,7 @@ use rustix::process::{kill_process_group, Pid, Resource, Signal};
 use super::writer::{self, Source};
 
 pub(crate) mod documents;
+pub(crate) mod page_text;
 
 /// The group every thumbnailer file keeps its keys in.
 const GROUP: &str = "Thumbnailer Entry";
@@ -655,12 +656,7 @@ fn pdf_pages_in(
         "%i",
         &output,
     ];
-    let program = Thumbnailer {
-        command: words.iter().map(|word| (*word).to_owned()).collect(),
-        types: Vec::new(),
-    };
-    let command = sandbox.command(&program, path, workspace.path(), 0);
-    run_with(&command, sandbox.needs_runtime_dir(), cancellation)?;
+    run_poppler(sandbox, &words, path, &workspace, TIMEOUT, cancellation)?;
     // pdftoppm names each page `page-7.png`, its number padded with zeros
     // to the width of the last page's.
     let mut pages: Vec<(u32, PathBuf)> = fs::read_dir(workspace.path())
@@ -685,6 +681,25 @@ fn pdf_pages_in(
         .collect();
     drop(workspace);
     (!pictures.is_empty() && !cancellation.is_cancelled()).then_some(pictures)
+}
+
+/// Runs a program of poppler's, `words` with `%i` for the PDF at `path`,
+/// in `sandbox` with `workspace` as its folder, within the thumbnailers'
+/// limits and `timeout` ([`run_within`]).
+fn run_poppler(
+    sandbox: &Sandbox,
+    words: &[&str],
+    path: &Path,
+    workspace: &Workspace,
+    timeout: Duration,
+    cancellation: &gio::Cancellable,
+) -> Option<ExitStatus> {
+    let program = Thumbnailer {
+        command: words.iter().map(|word| (*word).to_owned()).collect(),
+        types: Vec::new(),
+    };
+    let command = sandbox.command(&program, path, workspace.path(), 0);
+    run_within(&command, sandbox.needs_runtime_dir(), cancellation, timeout)
 }
 
 /// The sandbox PDF pages are drawn in, when this computer has `pdftoppm`.
@@ -1465,10 +1480,17 @@ fn empty_folder(folder: &std::os::fd::OwnedFd, depth: usize) {
 }
 
 /// The picture a thumbnailer wrote at `path`, decoded to fit `edge`
-/// pixels square. The program read an untrusted file, so what it left is
-/// taken with care: a link, a pipe or a device is not followed or read,
-/// and a file larger than [`OUTPUT_SIZE_LIMIT`] is refused.
+/// pixels square.
 fn read_picture(path: &Path, edge: i32) -> Option<Pixbuf> {
+    let png = drawn_png(&read_output(path, OUTPUT_SIZE_LIMIT)?)?;
+    writer::scaled_png(&png, edge).filter(|picture| picture.width() > 0 && picture.height() > 0)
+}
+
+/// The file a sandboxed program wrote at `path`. The program read an
+/// untrusted file, so what it left is taken with care: a link, a pipe or a
+/// device is not followed or read, and a file larger than `limit` is
+/// refused.
+fn read_output(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
     let file = fs::OpenOptions::new()
         .read(true)
@@ -1476,13 +1498,12 @@ fn read_picture(path: &Path, edge: i32) -> Option<Pixbuf> {
         .open(path)
         .ok()?;
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > OUTPUT_SIZE_LIMIT {
+    if !metadata.is_file() || metadata.len() > limit {
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(OUTPUT_SIZE_LIMIT).read_to_end(&mut bytes).ok()?;
-    let png = drawn_png(&bytes)?;
-    writer::scaled_png(&png, edge).filter(|picture| picture.width() > 0 && picture.height() > 0)
+    file.take(limit).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 /// The PNG in `bytes` with only the chunks that draw it ([`DRAWN_CHUNKS`]),

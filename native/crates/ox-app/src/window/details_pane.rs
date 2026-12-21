@@ -23,6 +23,7 @@
 
 mod content;
 mod contents;
+mod document_text;
 mod drive;
 mod enlarge;
 mod hover;

@@ -97,12 +97,17 @@ impl BrowserWindow {
         self.save_preference(Preference::PaneHoverDelay(delay));
     }
 
-    /// Adds `win.details-pane-option`, which the pane's menu runs.
+    /// Adds `win.details-pane-option`, which the pane's menu runs, and
+    /// `win.preview-text`, which the menu of a document's text runs, in the
+    /// pane or in Quick preview.
     pub(super) fn install_details_pane_actions(&self) {
         let option = text_action(WindowAction::DetailsPaneOption, |window, name| {
             window.details_pane().toggle_option(name);
         });
-        self.add_action_entries([option]);
+        let text = text_action(WindowAction::PreviewText, |window, name| {
+            window.text_pane().run_text_choice(name);
+        });
+        self.add_action_entries([option, text]);
     }
 
     /// Saves the options chosen in the details pane's menu and redraws the

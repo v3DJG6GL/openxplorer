@@ -44,6 +44,7 @@ mod dialog_keys;
 mod disconnected;
 mod disk_usage;
 mod document_previews;
+mod document_text;
 mod drag_and_drop;
 mod drag_escape;
 mod drop_frames;

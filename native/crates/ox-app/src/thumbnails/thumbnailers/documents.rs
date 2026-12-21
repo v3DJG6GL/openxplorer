@@ -50,7 +50,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 
 use super::{
-    extension_of, installed_program, pdf_pages_in, program_folders, read_picture, run_within,
+    extension_of, installed_program, page_text, pdf_pages_in, program_folders, read_picture, run_within,
     sandbox_arguments, writer, Job, Sandbox, Source, Thumbnailer, UserFolders, Workspace, INPUT, INSIDE,
     PDF_PROGRAM,
 };
@@ -177,6 +177,12 @@ pub(crate) fn is_document(content_type: &str, name: &str) -> bool {
 /// name as text, and which `LibreOffice` draws as the document it is.
 pub(crate) fn has_document_extension(name: &str) -> bool {
     DOCUMENT_EXTENSIONS.contains(&lower_extension(name).as_str())
+}
+
+/// Whether the document named `name` is a spreadsheet, whose pages are
+/// tables: their text is read row by row.
+pub(crate) fn is_spreadsheet(name: &str) -> bool {
+    ["xlsx", "xlsm", "xls", "ods", "ots"].contains(&lower_extension(name).as_str())
 }
 
 /// The extension of the file named `name`, in lower case: empty for a
@@ -546,6 +552,18 @@ impl Converter {
         twice(cancellation, || {
             pdf_pages_in(&self.sandbox, pdf, first, last, width, cancellation)
         })
+    }
+
+    /// The text of the pages `first` to `last` of the PDF at `pdf`, one
+    /// this converter made ([`page_text::read_in`]). Blocks.
+    pub(crate) fn text(
+        &self,
+        pdf: &Path,
+        first: u32,
+        last: u32,
+        cancellation: &gio::Cancellable,
+    ) -> Option<Vec<page_text::PageText>> {
+        page_text::read_in(&self.sandbox, pdf, first, last, TIMEOUT, cancellation)
     }
 
     /// Why the document version named `name` could not be converted
@@ -1319,7 +1337,7 @@ impl Drop for UsedPdfSandbox {
 /// The sandbox `pdftoppm` runs in for the tests, or `None` (with a note)
 /// where it or a working bubblewrap is missing.
 #[cfg(test)]
-fn test_pdf_sandbox() -> Option<Sandbox> {
+pub(super) fn test_pdf_sandbox() -> Option<Sandbox> {
     if !installed_program(PDF_PROGRAM) {
         eprintln!("skipped: pdftoppm is not installed");
         return None;

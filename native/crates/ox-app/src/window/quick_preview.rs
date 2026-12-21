@@ -1414,6 +1414,10 @@ impl BrowserWindow {
             }
             return glib::Propagation::Stop;
         }
+        // Ctrl+C and Ctrl+A copy and select a document's text (VIEW-079).
+        if !self.focus_is_in_text_field() && self.text_pane().document_text_key(key, modifiers) {
+            return glib::Propagation::Stop;
+        }
         // Alt+← and Alt+→ always step, also from text, a slider or the
         // strip of the items before and after, as Peek's do.
         if only(gdk::ModifierType::ALT_MASK) && (left || right) {
@@ -1704,6 +1708,14 @@ impl BrowserWindow {
             return Some(position);
         }
         model.position_of_uri(&uri)
+    }
+
+    /// The pane whose document's text the keys and the menu copy: Quick
+    /// preview's while it is open, else the window's.
+    pub(super) fn text_pane(&self) -> DetailsPane {
+        self.quick_preview()
+            .filter(|preview| preview.layer.is_shown())
+            .map_or_else(|| self.details_pane().clone(), |preview| preview.pane.clone())
     }
 
     /// The scroller of what the card shows, if any.
