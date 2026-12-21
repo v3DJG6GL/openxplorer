@@ -13,11 +13,12 @@ use gtk::prelude::*;
 use super::details_preview::write_thumbnail;
 use super::enlarged_preview::press;
 use super::geometry::laid_out_with_details_pane;
+use super::icons::{assert_same_colour, css_colour};
 use super::preview_zoom::write_picture;
 use crate::icons::ArtImage;
 use crate::media_details::tests::{gstreamer_lock, write_song, write_video};
 use crate::test_support::harness::{
-    descendants, wait_for, wait_for_frames, wait_until, Fixture, LeftToRight, TestWindow,
+    descendants, wait_for, wait_for_frames, wait_until, Fixture, LeftToRight, TestWindow, ThemeGuard,
 };
 use crate::window::cut_name::CutName;
 use crate::window::preview_controls::PreviewControls;
@@ -182,6 +183,39 @@ fn the_details_strip_lies_over_a_narrow_preview() {
     wait_until("at the left in the card", || {
         at_the_left() && !layer.has_css_class("fills")
     });
+}
+
+/// The Details strip's names are in the board's grey, in both themes.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_details_strips_names_have_the_boards_grey() {
+    let _theme = ThemeGuard::keep();
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    assert!(press(&test, gdk::Key::i));
+    let (_, strip) = test.window.quick_preview_strip().expect("the strip");
+    let names = || {
+        descendants::<gtk::Label>(&strip)
+            .into_iter()
+            .filter(|label| label.is_mapped() && label.has_css_class("detail-key"))
+            .collect::<Vec<_>>()
+    };
+    wait_until("the names", || !names().is_empty());
+    for (theme, grey) in [("light", "#5d5d5d"), ("dark", "#c5c5c5")] {
+        test.activate("theme", Some(theme));
+        wait_for_frames(&test.window, 3);
+        for name in names() {
+            assert_same_colour(
+                name.color(),
+                css_colour(grey),
+                &format!("{theme}: {}", name.text()),
+            );
+        }
+    }
 }
 
 /// The Details strip over a text, code or a table hides none of it: they

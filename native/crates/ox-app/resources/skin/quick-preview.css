@@ -73,6 +73,7 @@ ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; backg
 window.ox ox-quick-preview .quick-preview-strip .details-inner { padding: 16px; }
 window.ox ox-quick-preview .quick-preview-strip .details .details-inner > .detail-section,
 window.ox ox-quick-preview .quick-preview-strip .details .details-inner > grid { margin-left: 0; margin-right: 0; }
+ox-quick-preview .quick-preview-strip .detail-key { color: @ox_flyout_muted; }
 ox-quick-preview .quick-preview-strip .detail-value { margin-bottom: 10px; }
 /* Over the preview, in a narrow card and in Fill window, it is raised. */
 ox-quick-preview .quick-preview-details.raised { box-shadow: 0 8px 16px @ox_shadow_key; }
