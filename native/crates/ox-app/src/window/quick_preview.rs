@@ -908,7 +908,7 @@ impl BrowserWindow {
         picture.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
         preview.fill_room(&picture, Shows::Picture);
         if let Some((width, height)) = size {
-            preview.add_detail(&format!("{width} × {height}"));
+            preview.add_detail(&crate::properties::dimensions_text(width, height));
         }
     }
 
