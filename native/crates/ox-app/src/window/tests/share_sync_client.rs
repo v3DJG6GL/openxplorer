@@ -359,12 +359,15 @@ fn a_late_answer_fills_in_the_clients_section() {
 }
 
 /// The rows of a late answer keep a window opened from the Details pane's
-/// Share inside the window and lined up with that button.
+/// Share inside the window, lined up with that button and on the side of
+/// it where it opened, with room for them, also where only the rows
+/// before the answer fit below the button.
 ///
 /// parity: CMD-037, DEV-018
 #[gtk::test]
 fn a_late_answer_keeps_the_window_by_its_button() {
     let share = ShareClientTest::start(script(Duration::from_millis(600)));
+    share.test.window.set_default_size(1100, 700);
     share.test.open_details_pane();
     select_names(&share.test, &["Report.odt"]);
     let pane = share.test.window.details_pane();
@@ -382,9 +385,11 @@ fn a_late_answer_keeps_the_window_by_its_button() {
     let menu = open_share_window(&share.test);
     assert_eq!(ShareClientTest::section(&menu), [WAITING]);
     assert_drawn_by(&share.test, &menu, &button);
+    let side = menu.position();
     wait_until("the answer filled in", || {
         ShareClientTest::section(&menu).len() == 3
     });
+    assert_eq!(menu.position(), side, "it stays on its side of the button");
     wait_for_frames(&share.test.window, 3);
     assert_drawn_by(&share.test, &menu, &button);
 }

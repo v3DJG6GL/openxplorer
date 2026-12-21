@@ -66,7 +66,7 @@ use ox_core::integration::MAX_ATTACHMENTS;
 
 use ox_core::cloud_files::client_menu::OfferedItem;
 
-use super::context_menu::client_menu::{command_target, Grayed};
+use super::context_menu::client_menu::{command_target, is_client_row, Grayed};
 use super::context_menu::{SendToPhone, ONE_ITEM_AT_A_TIME};
 use super::menu_popover::{MenuEntry, MenuHeading, MenuItem, MenuPopover, MenuStyle};
 use super::window_action::WindowAction;
@@ -522,7 +522,7 @@ impl BrowserWindow {
             // window over the window when no button opened it.
             menu.set_halign(gtk::Align::Center);
         }
-        place_share_window(&menu);
+        place_share_window(&menu, Placing::Opening);
         let window = self.downgrade();
         menu.after_close(move |_| {
             if let Some(window) = window.upgrade() {
@@ -546,14 +546,13 @@ impl BrowserWindow {
     /// leaving the window, as GTK keeps a menu on the monitor only: its
     /// left edge at the area's, else its right edge at the area's right,
     /// as at the Details pane's Share, else against the window's right
-    /// edge; below the area, or above it where only that has the room.
-    fn keep_in_window(&self, menu: &MenuPopover, area: &gdk::Rectangle) {
+    /// edge; below the area, or above it where only that has the room,
+    /// also for the rows a sync client's answer is still to bring, so the
+    /// open window does not change sides under the pointer.
+    fn keep_in_window(&self, menu: &MenuPopover, area: &gdk::Rectangle, placing: Placing) {
         // Where a right-click menu was, the menu's own height decides
         // (`menu_popover/height.rs`).
         let at_a_point = area.width() <= 1;
-        if !at_a_point {
-            menu.set_position(gtk::PositionType::Bottom);
-        }
         menu.set_offset(0, ANCHOR_GAP);
         // The menu without the shadow around it.
         let (Some(frame), Some(room)) = (
@@ -578,10 +577,31 @@ impl BrowserWindow {
             .find(|start| *start >= left && start + width <= right)
             .unwrap_or_else(|| (right - width).max(left));
         menu.set_offset(start - area.x(), ANCHOR_GAP);
-        let below = area.y() + area.height() + ANCHOR_GAP + height;
-        let above = area.y() - ANCHOR_GAP - height;
-        if !at_a_point && below > bottom && above >= top {
-            menu.set_position(gtk::PositionType::Top);
+        if at_a_point {
+            return;
+        }
+        if placing == Placing::Opening {
+            // The client's answer may bring as many more rows.
+            let to_come = if menu.items().iter().any(is_client_row) {
+                let row = menu
+                    .row_at(0)
+                    .map_or(0, |row| row.measure(gtk::Orientation::Vertical, -1).1);
+                row * i32::try_from(CLIENT_SHARE_COMMANDS.len()).unwrap_or(0)
+            } else {
+                0
+            };
+            let below = bottom - (area.y() + area.height() + ANCHOR_GAP);
+            let above = area.y() - ANCHOR_GAP - top;
+            let side = [height + to_come, height].into_iter().find_map(|height| {
+                if height <= below {
+                    Some(gtk::PositionType::Bottom)
+                } else {
+                    (height <= above).then_some(gtk::PositionType::Top)
+                }
+            });
+            menu.set_position(side.unwrap_or(gtk::PositionType::Bottom));
+        }
+        if menu.position() == gtk::PositionType::Top {
             menu.set_offset(start - area.x(), -ANCHOR_GAP);
         }
     }
@@ -606,17 +626,27 @@ impl BrowserWindow {
     }
 }
 
+/// When a share window is placed for its rows ([`place_share_window`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Placing {
+    /// Before it shows.
+    Opening,
+    /// While it shows, as its rows changed: it stays on its side of the
+    /// button.
+    Open,
+}
+
 /// Places `menu`, a share window, for the rows it has now; again once a
 /// sync client's answer changed them: over the middle of the pane it
 /// hangs from (centred), or by the button it opened from.
-pub(super) fn place_share_window(menu: &MenuPopover) {
+pub(super) fn place_share_window(menu: &MenuPopover, placing: Placing) {
     let Some(pane) = menu.parent() else {
         return;
     };
     if menu.halign() != gtk::Align::Center {
         let window = pane.root().and_downcast::<BrowserWindow>();
         if let (Some(window), (true, area)) = (window, menu.pointing_to()) {
-            window.keep_in_window(menu, &area);
+            window.keep_in_window(menu, &area, placing);
         }
         return;
     }

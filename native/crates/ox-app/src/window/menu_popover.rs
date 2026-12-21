@@ -1655,7 +1655,7 @@ impl MenuPopover {
     }
 
     /// The row at `index`.
-    fn row_at(&self, index: usize) -> Option<gtk::ListBoxRow> {
+    pub(super) fn row_at(&self, index: usize) -> Option<gtk::ListBoxRow> {
         self.list().row_at_index(i32::try_from(index).ok()?)
     }
 
