@@ -1176,3 +1176,40 @@ fn the_pill_stays_under_the_pointer_between_kinds() {
     }
     assert!(moved.iter().all(|(_, _, by)| by.abs() < 0.5), "{moved:?}");
 }
+
+/// The pointer passing over a hidden bar's band as the controls' 3 seconds
+/// end has not rested there: the bar stays hidden until it has.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_bar_waits_for_the_pointer_to_rest_as_the_controls_fade() {
+    let fixture = Fixture::empty();
+    let test = filled_window(&fixture, 40, 20);
+    let mut pointer = Pointer::connect();
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let (header, _, title_pin) = test.window.quick_preview_chrome().expect("the chrome");
+    let bar = test
+        .window
+        .with_quick_preview_controls(|controls| controls.widget().clone())
+        .expect("the bar");
+    title_pin.set_active(false);
+    let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+    let top = on_screen(&mut pointer, &layer, (0.5, 0.03));
+    let bottom = on_screen(&mut pointer, &layer, (0.03, 0.97));
+    pointer.move_to(middle.0, middle.1);
+    wait_until("all hidden", || {
+        header.has_css_class("idle") && bar.has_css_class("idle")
+    });
+    pointer.move_to(bottom.0, bottom.1);
+    wait_until("the controls", || !bar.has_css_class("idle"));
+    pointer.move_to(middle.0, middle.1);
+    wait_for(Duration::from_millis(2850));
+    pointer.move_to(top.0, top.1);
+    let arrived = std::time::Instant::now();
+    wait_until("the controls fade", || bar.has_css_class("idle"));
+    let faded = arrived.elapsed();
+    if faded < Duration::from_millis(250) {
+        assert!(header.has_css_class("idle"), "after {faded:?} at the top");
+    }
+    wait_until("rested", || !header.has_css_class("idle"));
+}

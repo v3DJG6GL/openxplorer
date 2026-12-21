@@ -481,6 +481,10 @@ impl BrowserWindow {
         };
         self.note_quick_pointer(x, y);
         for band in [&preview.chrome.top, &preview.chrome.strip] {
+            // A bar still hidden waits until the pointer has rested.
+            if !band.wants() {
+                continue;
+            }
             if let Some(rest) = band.rest_wait.take() {
                 rest.remove();
                 band.rested.set(true);
