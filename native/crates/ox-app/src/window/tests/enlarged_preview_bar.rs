@@ -49,6 +49,32 @@ fn playing(fixture: &Fixture, name: &str) -> (TestWindow, gtk::MediaStream) {
     (test, stream)
 }
 
+/// K, or Play, on a recording played to its end plays it again from its
+/// start.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn play_after_the_end_starts_again() {
+    let fixture = Fixture::empty();
+    let (test, stream) = playing_card(&fixture);
+    stream.seek(stream.duration() - 500_000);
+    wait_until("played to its end", || stream.is_ended() && !stream.is_playing());
+    assert!(press(&test, gdk::Key::k));
+    wait_until("K plays from the start", || {
+        stream.is_playing() && stream.timestamp() < 5_000_000
+    });
+    stream.seek(stream.duration() - 500_000);
+    wait_until("at its end again", || stream.is_ended());
+    let media = test
+        .window
+        .with_quick_preview_controls(PreviewControls::media_controls)
+        .expect("the controls");
+    media.play.emit_clicked();
+    wait_until("Play plays from the start", || {
+        stream.is_playing() && stream.timestamp() < 5_000_000
+    });
+}
+
 /// A video's bar: Play ⇄ Pause and K, ±10 s and J and L, the position
 /// read as "0:42 of 2:18", Volume with its slider and M, and 1:1 ⇄ Fit and
 /// Ctrl+1 and Ctrl+0 on the video's own picture, which a click plays and

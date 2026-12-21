@@ -591,9 +591,13 @@ impl MediaControls {
         )]);
     }
 
-    /// Plays the recording, or pauses it (K).
+    /// Plays the recording, or pauses it (K); played to its end, it plays
+    /// again from the start, as a player does.
     pub(super) fn play_or_pause(&self) {
         if let Some(stream) = self.shown_stream().filter(|stream| stream.error().is_none()) {
+            if stream.is_ended() && stream.is_seekable() {
+                stream.seek(0);
+            }
             stream.set_playing(!stream.is_playing());
         }
     }
