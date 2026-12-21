@@ -6,6 +6,7 @@
 //! submenus opening beside a menu.
 
 use std::fs;
+use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -17,7 +18,7 @@ use super::file_ops_support::{
     require_private_trash, select_names, shortcuts_of, text_field, wait_for_no_dialog,
 };
 use crate::test_support::harness::{
-    capture_popover, settle, wait_for_frames, wait_until, Fixture, TestWindow,
+    capture_popover, settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
 };
 use crate::window::menu_popover::{MenuEntry, MenuStyle, Slide};
 
@@ -351,7 +352,8 @@ fn all_commands_opens_from_settings_and_customize_menu_opens_settings() {
 }
 
 /// A right-click offers an enabled service action, not while Pure Windows
-/// mode is on, and again once it is off: the enabled actions stay saved.
+/// mode is on, when it does not run either, and again once it is off: the
+/// enabled actions stay saved.
 ///
 /// parity: CMD-024, SET-020
 #[gtk::test]
@@ -361,8 +363,8 @@ fn pure_windows_mode_leaves_service_actions_out_and_keeps_them() {
         "runs only with a private XDG_DATA_HOME"
     );
     let create = ox_core::service_actions::create(
-        "Count words",
-        "wc -w %F",
+        "Empty the file",
+        "truncate -s 0 %F",
         ox_core::service_actions::AppliesTo::Everything,
     );
     let action = glib::MainContext::default()
@@ -391,6 +393,11 @@ fn pure_windows_mode_leaves_service_actions_out_and_keeps_them() {
         assert!(rows.iter().any(|row| row == "Properties"), "{rows:?}");
         rows.iter().any(|row| row == "Service actions")
     };
+    let size = || {
+        let file = fs::metadata(fixture.path("Notes 2.txt")).expect("the file stays");
+        file.len()
+    };
+    fs::write(fixture.path("Notes 2.txt"), "Buy tickets").expect("a file with text");
     assert!(offered());
     for on in [true, false] {
         test.context
@@ -404,6 +411,13 @@ fn pure_windows_mode_leaves_service_actions_out_and_keeps_them() {
             test.context.settings_data().preferences.enabled_service_actions,
             enabled
         );
+        test.activate("run-service-action", Some(&enabled[0]));
+        if on {
+            wait_for(Duration::from_millis(500));
+            assert!(size() > 0, "it does not run");
+        } else {
+            wait_until("the action to run", || size() == 0);
+        }
     }
 }
 

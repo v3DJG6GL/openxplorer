@@ -228,6 +228,41 @@ pub enum WindowsMode {
     Custom,
 }
 
+/// The settings of the registry whose default is the app's own choice and
+/// which are newer than the switch: a mode turned on by a build without
+/// them remembers nothing of them. A new one adds its key here.
+const NEWER_THAN_THE_MODE: [&str; 6] = [
+    "askToMakeDefault",
+    "menuCopyAsPath",
+    "menuMainMenuApps",
+    "menuShowMoreOptions",
+    "menuPropertiesAtBottom",
+    "useCustomMenu",
+];
+
+/// The stored preferences `values` with each setting of
+/// [`NEWER_THAN_THE_MODE`] that the mode, on, neither remembers nor finds
+/// stored: at its Windows value, with its default remembered for when the
+/// mode is turned off, as if the mode had set it. `None` when there is
+/// nothing to add.
+pub(super) fn with_newer_settings(values: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let before = values.get(STORED_KEY)?.as_object()?;
+    let is_missing = |key: &str| !values.contains_key(key) && !before.contains_key(key);
+    let mut missing = WINDOWS_SETTINGS
+        .iter()
+        .filter(|setting| NEWER_THAN_THE_MODE.contains(&setting.key) && is_missing(setting.key))
+        .peekable();
+    missing.peek()?;
+    let (mut values, mut before) = (values.clone(), before.clone());
+    let defaults = Preferences::default();
+    for setting in missing {
+        values.insert(setting.key.to_owned(), (setting.windows)());
+        before.insert(setting.key.to_owned(), (setting.read)(&defaults));
+    }
+    values.insert(STORED_KEY.to_owned(), Value::Object(before));
+    Some(values)
+}
+
 /// What the switch shows for `preferences`.
 pub fn windows_mode(preferences: &Preferences) -> WindowsMode {
     if preferences.windows_mode_before.is_none() {
@@ -673,23 +708,37 @@ mod tests {
         assert_eq!(windows_mode(&off), WindowsMode::Off);
     }
 
-    /// Pure Windows mode turned on before "Ask to make `OpenXplorer` the
-    /// default file explorer" existed reads as having set it: off, with on
-    /// remembered, so the row shows off and turning the mode off turns
-    /// asking back on. Turned on since, the stored
-    /// value stands.
+    /// Pure Windows mode turned on before some of its settings existed
+    /// reads as having set them: at their Windows values, with the defaults
+    /// remembered, so their rows show it, the mode holds them, and turning
+    /// it off brings them back. Changed since, the stored value stands.
+    ///
+    /// parity: SET-020
     #[test]
-    fn the_mode_from_before_the_prompt_setting_turns_asking_off() {
-        let file = json!({STORED_KEY: {"homeQuickAccess": false}, "homeQuickAccess": true});
-        let mut preferences = Preferences::default();
-        preferences.apply(&PreferencesUpdate::from_json(&file).unwrap());
-        assert!(!preferences.ask_to_make_default, "its Windows value");
-        let off = after(&preferences, &turn_off(&preferences));
-        assert!(off.ask_to_make_default, "asking comes back with the mode off");
+    fn a_mode_from_an_earlier_build_sets_the_settings_added_since() {
+        let mine = Preferences::default();
+        let mut file = serde_json::to_value(after(&mine, &turn_on(&mine))).unwrap();
+        let read = |file: &Value| after(&mine, &PreferencesUpdate::from_json(file).unwrap());
+        for key in NEWER_THAN_THE_MODE {
+            file.as_object_mut().unwrap().remove(key);
+            file[STORED_KEY].as_object_mut().unwrap().remove(key);
+        }
+        let on = read(&file);
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+        assert!(is_locked(&on, &NEWER_THAN_THE_MODE));
+        assert_eq!(after(&on, &turn_off(&on)), mine, "the defaults come back");
 
-        let since = json!({STORED_KEY: {"askToMakeDefault": true}});
-        let mut preferences = Preferences::default();
-        preferences.apply(&PreferencesUpdate::from_json(&since).unwrap());
-        assert!(preferences.ask_to_make_default, "turned back on on its row");
+        for key in NEWER_THAN_THE_MODE {
+            let setting = WINDOWS_SETTINGS.iter().find(|setting| setting.key == key);
+            let setting = setting.expect("a setting of the registry");
+            assert!(!setting.is_windows(&mine), "{key}: the default is the app's own");
+            file[STORED_KEY][key] = (setting.read)(&mine);
+        }
+        let changed = read(&file);
+        assert_eq!(
+            differing(&changed),
+            NEWER_THAN_THE_MODE.len(),
+            "changed back on their rows"
+        );
     }
 }

@@ -243,14 +243,12 @@ impl BrowserWindow {
     }
 
     async fn run_service_action(&self, id: &str, selection: &[(String, String)], folder: &str) {
-        if !self
-            .context()
-            .settings_data()
-            .preferences
+        let preferences = self.context().settings_data().preferences;
+        let is_enabled = preferences
             .enabled_service_actions
             .iter()
-            .any(|enabled| enabled == id)
-        {
+            .any(|enabled| enabled == id);
+        if !is_enabled || is_paused(&preferences) {
             return;
         }
         if self.imp().locations.borrow().is_snapshot_location(folder)
@@ -298,19 +296,24 @@ impl BrowserWindow {
     }
 }
 
+/// Whether Pure Windows mode pauses the service actions with the user's
+/// menu changes, as Windows has none; the enabled actions stay saved. They
+/// are no line of `WINDOWS_SETTINGS`, as a settings backup carries the
+/// values the mode remembers, and never which programs run.
+fn is_paused(preferences: &Preferences) -> bool {
+    is_locked(preferences, &["useCustomMenu"])
+}
+
 /// The menu's rows for the service actions `available`, by name and id:
 /// "Service actions ›" with them, then "Configure service actions…"
-/// when `with_configure`. None while Pure Windows mode pauses the user's
-/// menu changes, as Windows has no such commands; the enabled actions stay
-/// saved. They are no line of `WINDOWS_SETTINGS`, as a settings backup
-/// carries the values the mode remembers, and never which programs run.
+/// when `with_configure`. None while they are paused.
 pub(super) fn service_action_entries(
     preferences: &Preferences,
     available: &[(&str, &str)],
     with_configure: bool,
 ) -> Vec<MenuEntry> {
     let mut entries = Vec::new();
-    if is_locked(preferences, &["useCustomMenu"]) {
+    if is_paused(preferences) {
         return entries;
     }
     if !available.is_empty() {
