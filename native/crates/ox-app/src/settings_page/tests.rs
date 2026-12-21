@@ -21,7 +21,9 @@ use super::row::SettingRow;
 use super::section::SettingsSection;
 use super::status_card::StatusCard;
 use super::SettingsPage;
-use crate::test_support::harness::{descendants, skin, wait_until, Fixture, TestWindow, ThemeGuard};
+use crate::test_support::harness::{
+    descendants, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+};
 use crate::test_support::python::{python_preference, python_saves_preferences};
 use crate::text_size::TextSize;
 use crate::window::WindowAction;
@@ -879,6 +881,41 @@ fn the_git_status_rows_offer_their_choices_and_the_style_needs_the_column() {
     wait_until("the style to be saved", || {
         settings.saved_preferences().git_column_style == ox_core::settings::GitColumnStyle::Icon
     });
+}
+
+/// The indent of a row under another one is on the side reading starts
+/// from: 32 pixels more than the row above, right to left too.
+#[gtk::test]
+fn a_row_under_another_is_indented_where_reading_starts() {
+    let settings = SettingsTest::open();
+    let category = SettingsView::Category(Category::FilesAndFolders);
+    settings.page.show_view(category);
+    let above = settings.row("Show Git status in repositories");
+    let under = settings.row("Show the Git status column as");
+    for rtl in [false, true] {
+        let direction = if rtl {
+            gtk::TextDirection::Rtl
+        } else {
+            gtk::TextDirection::Ltr
+        };
+        for row in [&above, &under] {
+            row.set_direction(direction);
+        }
+        wait_for_frames(&settings.test.window, 3);
+        // How far from the page's side the row's text starts.
+        let start = |row: &SettingRow| {
+            let texts = row.first_child().expect("the row's text");
+            let bounds = texts.compute_bounds(&settings.page).expect("a shown row");
+            let from_the_left = f64::from(bounds.x());
+            if rtl {
+                f64::from(settings.page.width()) - from_the_left - f64::from(bounds.width())
+            } else {
+                from_the_left
+            }
+        };
+        let indent = start(&under) - start(&above);
+        assert!((indent - 32.0).abs() < 0.5, "right to left {rtl}: {indent}");
+    }
 }
 
 /// parity: SET-019, VIEW-045

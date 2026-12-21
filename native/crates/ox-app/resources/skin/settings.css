@@ -85,6 +85,7 @@ window.ox button.page-chevron image { color: @ox_muted; }
 /* A row that only matters with the row above it, such as the Git status
    column's style, stands in under it (src/settings_page/files_folders.rs). */
 .group-rows > .setting-row.sub-setting { padding-left: 48px; }
+.group-rows > .setting-row.sub-setting:dir(rtl) { padding-left: 16px; padding-right: 48px; }
 /* A setting's title is regular, as Windows 11 Settings draws a setting
    card's header; group and page titles stay semibold. */
 .settings .setting-title { font-weight: normal; }
