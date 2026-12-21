@@ -18,7 +18,6 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
 use crate::icons::{self, Icon};
-use crate::window::held_now;
 
 mod imp {
     use std::cell::OnceCell;
@@ -103,6 +102,15 @@ impl InfoBubble {
             .css_classes(["info-bubble"])
             .build();
         crate::tooltip_guard::release_tooltip_on_close(&popover);
+        // GTK gives the bubble its shape when it lays it out. Until then its
+        // surface, which with its shadow lies over the ⓘ's lower part,
+        // takes no pointer: the ⓘ would hear the pointer leave, close the
+        // bubble, get the pointer back and open it again, without end.
+        popover.connect_realize(|popover| {
+            if let Some(surface) = popover.surface() {
+                surface.set_input_region(Some(&gtk::cairo::Region::create()));
+            }
+        });
         let button: InfoButton = glib::Object::new();
         button.set_child(Some(&icons::image(Icon::Info, INFO_GLYPH)));
         button.set_valign(gtk::Align::Center);
@@ -177,14 +185,7 @@ impl InfoBubble {
             #[weak]
             popover,
             move |_| {
-                // On X11 a bubble lies over the ⓘ's lower part until it
-                // has drawn itself, and takes a pointer resting there:
-                // closing it then would give the pointer back and open
-                // it again, without end.
-                let on_button = held_now(button.upcast_ref())
-                    .and_then(|(_, pointer)| pointer)
-                    .is_some_and(|(x, y)| button.contains(x, y));
-                if !on_button && !button.has_focus() {
+                if !button.has_focus() {
                     popover.popdown();
                 }
             }

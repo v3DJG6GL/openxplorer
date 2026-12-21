@@ -272,7 +272,6 @@ pub(crate) use shortcut_registry::{
     ShortcutCommand,
 };
 pub(crate) use shortcuts_window::{query_matches as shortcut_query_matches, Group as ShortcutGroup};
-pub(crate) use single_click::held_now;
 pub(crate) use title_bar::list_open_windows_on_click;
 pub(crate) use widget_tree::children;
 pub(crate) use window_action::WindowAction;

@@ -567,11 +567,10 @@ impl BrowserWindow {
     }
 }
 
-/// The modifiers and pointer buttons held now on `view`'s seat, and where
-/// the pointer is in `view`, read when pointing selects rather than at the
-/// pointer's last move: Ctrl or Shift pressed or a button let go while the
-/// pointer rests count.
-pub(crate) fn held_now(view: &gtk::Widget) -> Option<(gdk::ModifierType, Option<(f64, f64)>)> {
+/// The modifiers and pointer buttons held now on `view`'s seat, read when
+/// pointing selects rather than at the pointer's last move: Ctrl or Shift
+/// pressed or a button let go while the pointer rests count.
+fn held_now(view: &gtk::Widget) -> Option<(gdk::ModifierType, Option<(f64, f64)>)> {
     let seat = view.display().default_seat()?;
     let native = view.native()?;
     let surface = native.surface()?;

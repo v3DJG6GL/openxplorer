@@ -8,10 +8,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gtk::glib;
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use gtk::{gdk, glib};
 
 use super::super::group::SettingsGroup;
 use super::super::pages::{Category, SettingsView};
@@ -546,6 +546,47 @@ fn a_bubble_that_takes_the_pointer_opens_once_and_closes_when_the_pointer_leaves
             wait_for(REST);
             assert_eq!((opened.get(), info.is_open()), (1, false), "closed for good");
         }
+    }
+}
+
+/// Regression: a list opened with the keyboard while the pointer rested on
+/// an ⓘ left the bubble open for good once the pointer had gone, as GTK
+/// tells the ⓘ of the pointer leaving when the list opens, and not again.
+///
+/// parity: SET-019
+#[gtk::test]
+fn a_bubble_closes_when_the_pointer_leaves_during_an_open_list() {
+    let settings = SettingsTest::open();
+    let mut pointer = Pointer::connect();
+    let window = &settings.test.window;
+    let probe = (8, 8);
+    for (category, title) in [
+        (Category::General, "New tabs open"),
+        (Category::FilesAndFolders, "Double-click on empty space"),
+    ] {
+        settings.page.show_view(SettingsView::Category(category));
+        let row = settings.row(title);
+        let info = row.info().expect("the row has an ⓘ");
+        let drop_down = descendants::<gtk::MenuButton>(&row).remove(0);
+        let list = drop_down.popover().expect("the drop-down has a list");
+        wait_until("the page to be laid out", || info.widget().width() > 0);
+        let away = screen_point(&mut pointer, window, (4.0, 4.0), probe);
+        let middle = f64::from(info.widget().width()) / 2.0;
+        let on_button = screen_point(&mut pointer, info.widget(), (middle, middle), probe);
+        pointer.move_to(on_button.0, on_button.1);
+        wait_until("the bubble to open", || info.is_open());
+        wait_for(REST);
+        drop_down.grab_focus();
+        pointer.tap_key(gdk::Key::space);
+        wait_until("the list to open", || list.is_visible());
+        wait_for(REST);
+        pointer.move_to(away.0, away.1);
+        wait_for(REST);
+        pointer.tap_key(gdk::Key::Escape);
+        wait_until("the list to close", || !list.is_visible());
+        wait_until(&format!("{title}: the bubble to close"), || !info.is_open());
+        wait_for(REST);
+        assert!(!info.is_open(), "{title}: closed for good");
     }
 }
 
