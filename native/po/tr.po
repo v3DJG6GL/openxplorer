@@ -3507,8 +3507,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Dosya listesinde ve gezinti bölmesinde üzerine gelme ve seçim, Windows 11'de olduğu gibi vurgu renginiz ne olursa olsun Windows'un renklerini korur. Kapalı: vurgu renginiz bunları renklendirir."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "Ayrıntılar görünümünün sıralanan sütunu nasıl işaretleyeceği. OpenXplorer başlığın sonuna bir ok koyar ve Ad artan dışındaki sıralamaları renklendirir; Windows ise Windows 11'deki gibi başlığın üzerinde yalnızca küçük gri bir ok gösterir."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "Ayrıntılar görünümünün sıralanan sütunu nasıl işaretleyeceği. OpenXplorer başlığın sonuna bir ok koyar ve Ad artan dışındaki sıralamaları renklendirir; Windows ise Windows 11'deki gibi başlığın üzerinde yalnızca küçük gri bir ok gösterir. OpenXplorer varsayılandır."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3577,10 +3577,6 @@ msgstr "Kapalı: OpenXplorer'ın kendi simgeleri"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "Açık, ancak henüz dosya seçilmedi"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (varsayılan)"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3906,12 +3902,12 @@ msgid "In a pop-up window"
 msgstr "Açılır pencerede"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "Klasör gibi (varsayılan)"
+msgid "Like a folder"
+msgstr "Klasör gibi"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "“Klasör gibi”, Windows Gezgini'nin yaptığı gibi ZIP dosyasını sekmede açar: adres çubuğu, Geri ve Yukarı ile göz atın, dosyaları kopyalayın veya sürükleyerek dışarı çıkarın ve çubuktan Tümünü ayıkla'yı kullanın. “Açılır pencerede” onu sekmenin üzerinde gösterir."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "“Klasör gibi”, Windows Gezgini'nin yaptığı gibi ZIP dosyasını sekmede açar: adres çubuğu, Geri ve Yukarı ile göz atın, dosyaları kopyalayın veya sürükleyerek dışarı çıkarın ve çubuktan Tümünü ayıkla'yı kullanın. “Açılır pencerede” onu sekmenin üzerinde gösterir. “Klasör gibi” varsayılandır."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4641,8 +4637,8 @@ msgid "Also copy paths as text"
 msgstr "Yolları metin olarak da kopyala"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "Kopyalanan her dosyayı adını almadan önce denetler. Hızlı, boyutunu ve tarihini özgün dosyanınkiyle karşılaştırır; Tam, dosyayı hedeften geri okur ve her baytı karşılaştırır. Eşleşmeyen kopya tutulmaz ve yeniden deneyebilirsiniz. Kapalı: Windows'taki gibi."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "Kopyalanan her dosyayı adını almadan önce denetler. Hızlı, boyutunu ve tarihini özgün dosyanınkiyle karşılaştırır; Tam, dosyayı hedeften geri okur ve her baytı karşılaştırır. Eşleşmeyen kopya tutulmaz ve yeniden deneyebilirsiniz. Varsayılan Kapalı'dır, Windows'taki gibi."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4726,8 +4722,8 @@ msgid "Folder views"
 msgstr "Klasör görünümleri"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "Tam (geri oku ve içeriği denetle)"
+msgid "Full"
+msgstr "Tam"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4770,8 +4766,8 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "Yerinde yeniden adlandırırken, Yeniden Adlandır iletişim kutusunda ve Özellikler'de yazdığınız adlar, Linux'un izin verdiği gibi : * ? \" < > | içerebilir. Böyle bir ad bir Windows paylaşımına veya USB sürücüye olduğu gibi kopyalanamaz. Kapalı: bunlar Windows'ta olduğu gibi reddedilir."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "Kapalı (varsayılan)"
+msgid "Off"
+msgstr "Kapalı"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4830,8 +4826,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "Önceki Sürümler'deki Geri yükle, Windows'ta olduğu gibi herhangi bir şeyi değiştirmeden önce sorarak sürümü öğenin üzerine geri kopyalar. Kapalı: Geri yükle kopyanın nereye konacağını sorar ve öğeye asla dokunulmaz."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "Hızlı (boyut ve tarih)"
+msgid "Quick"
+msgstr "Hızlı"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -5682,12 +5678,12 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "Sağ tık menülerine ve “Daha fazlasını gör” (…) menüsüne Çoğalt, Buraya ayıkla, Klasör boyutunu hesapla, Bu klasörü arama için önbelleğe al, Güvenli şekilde kaldır ve Eşleşen öğeleri seç… gibi Windows'ta olmayan komutları ekler. Kapalı: menüler yalnızca Windows 11'in komutlarını listeler. Klavye kısayolları yine çalışır."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "Her zaman altta"
+msgid "Bottom"
+msgstr "Altta"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "Her zaman üstte"
+msgid "Top"
+msgstr "Üstte"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5734,8 +5730,8 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "Windows'ta olmayan tuşlar: örneğin çıkmak için Ctrl+Q, gezinti bölmesi için F9, sekmeler için Alt+1 - Alt+9, son kapatılan sekme için Ctrl+Shift+T ve seçili metne gitmek için adres çubuğunda orta tıklatma. Kapalı: Windows'ta olduğu gibi hiçbir şey yapmazlar. Ctrl+, her zaman Ayarlar'ı açar."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "İşaretçinin yakınında (varsayılan)"
+msgid "Pointer"
+msgstr "İşaretçi"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
@@ -5798,8 +5794,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "Açıkken Shift+F10 Windows 10 menüsünü açar. Kapalıyken Windows 11'de olduğu gibi sağ tıklatma ve Menü tuşuyla aynı menüyü açar."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "Kes, Kopyala, Yeniden adlandır ve Sil düğmelerinin sağ tık menüsünde nerede görüneceği. “İşaretçinin yakınında”, Windows'un yaptığı gibi düğmeleri aşağı doğru açılan bir menünün üstüne, yukarı doğru açılan bir menünün altına koyar."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Kes, Kopyala, Yeniden adlandır ve Sil düğmelerinin sağ tık menüsünde nerede görüneceği. Varsayılan “İşaretçi”, Windows'un yaptığı gibi düğmeleri aşağı doğru açılan bir menünün üstüne, yukarı doğru açılan bir menünün altına koyar."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

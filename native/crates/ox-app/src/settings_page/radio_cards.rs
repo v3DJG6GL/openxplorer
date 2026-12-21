@@ -12,22 +12,67 @@
 //! the first. The flow box's own arrow keys move a cursor between cards
 //! that cannot take the keyboard, so they did nothing; the arrow keys now
 //! move to the previous or next radio and choose it, as in a radio group.
+//!
+//! The same group drawn as segments ([`RadioCards::segments`]) stands in
+//! for a drop-down of two to four short options on a Settings row, as
+//! Windows 11's segmented control does: every option shows, one click
+//! chooses it, and it offers a drop-down's `selected` property, so a
+//! preference binds to either alike (`bindings.rs`).
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
+/// The class of a segment's radio.
+const SEGMENT_CLASS: &str = "segment";
+/// How wide a segment's label grows, in characters, before it wraps.
+const SEGMENT_CHARS: i32 = 30;
+
+#[expect(
+    unreachable_pub,
+    reason = "the glib::Properties derive always makes the selected property's accessors pub"
+)]
 mod imp {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use gtk::glib;
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    #[derive(Debug, Default)]
+    #[derive(Debug, Default, glib::Properties)]
+    #[properties(wrapper_type = super::RadioCards)]
     pub(crate) struct RadioCards {
         /// The radio buttons of the cards, one group.
         pub(super) radios: RefCell<Vec<gtk::CheckButton>>,
+        /// The position of the chosen radio.
+        #[property(get, set = Self::choose, explicit_notify)]
+        pub(super) selected: Cell<u32>,
+    }
+
+    impl RadioCards {
+        /// Turns the radio at `position` on; its `toggled` announces the
+        /// choice only when it changed, so showing the saved value saves
+        /// nothing.
+        fn choose(&self, position: u32) {
+            let radio = self.radios.borrow().get(position as usize).cloned();
+            if let Some(radio) = radio {
+                radio.set_active(true);
+            }
+        }
+
+        /// The radio at `position` was turned on.
+        pub(super) fn chosen(&self, position: u32) {
+            if self.selected.replace(position) != position {
+                self.obj().notify_selected();
+            }
+        }
+
+        /// Gives the chosen radio, else the first, the keyboard.
+        pub(super) fn focus_chosen(&self) -> bool {
+            let radios = self.radios.borrow();
+            let chosen = radios.iter().find(|radio| radio.is_active()).or(radios.first());
+            chosen.is_some_and(|radio| radio.is_sensitive() && radio.grab_focus())
+        }
     }
 
     #[glib::object_subclass]
@@ -42,6 +87,7 @@ mod imp {
         }
     }
 
+    #[glib::derived_properties]
     impl ObjectImpl for RadioCards {
         fn dispose(&self) {
             while let Some(child) = self.obj().first_child() {
@@ -59,14 +105,17 @@ mod imp {
                         // The group is one stop: Tab leaves it.
                         return false;
                     }
-                    let radios = self.radios.borrow();
-                    let chosen = radios.iter().find(|radio| radio.is_active()).or(radios.first());
-                    chosen.is_some_and(|radio| radio.is_sensitive() && radio.grab_focus())
+                    self.focus_chosen()
                 }
                 _ => widget
                     .first_child()
                     .is_some_and(|child| child.child_focus(direction)),
             }
+        }
+
+        /// A search that jumps to the row lands on the chosen radio.
+        fn grab_focus(&self) -> bool {
+            self.focus_chosen()
         }
     }
 }
@@ -83,9 +132,84 @@ impl RadioCards {
     pub(crate) fn new(cards: &impl IsA<gtk::Widget>, radios: Vec<gtk::CheckButton>) -> Self {
         let widget: Self = glib::Object::new();
         cards.set_parent(&widget);
+        for (position, radio) in radios.iter().enumerate() {
+            let position = u32::try_from(position).expect("a group has a few radios");
+            radio.connect_toggled(glib::clone!(
+                #[weak]
+                widget,
+                move |radio| {
+                    if radio.is_active() {
+                        widget.imp().chosen(position);
+                    }
+                }
+            ));
+        }
         widget.imp().radios.replace(radios);
         widget.choose_with_arrow_keys();
         widget
+    }
+
+    /// Joined segments of the options `labels`, the first chosen: a
+    /// drop-down's few options all in view (Windows 11's segmented
+    /// control). The chosen one is raised and carries an accent pill.
+    pub(crate) fn segments(labels: &[String]) -> Self {
+        let row = gtk::Box::builder()
+            .homogeneous(true)
+            .spacing(1)
+            .valign(gtk::Align::Center)
+            .css_classes(["segments"])
+            .build();
+        let mut radios: Vec<gtk::CheckButton> = Vec::new();
+        for label in labels {
+            let radio = segment(label, radios.first());
+            row.append(&radio);
+            radios.push(radio);
+        }
+        if let Some(first) = radios.first() {
+            first.set_active(true);
+        }
+        Self::new(&row, radios)
+    }
+
+    /// The chosen segment's label, for tests.
+    #[cfg(test)]
+    pub(crate) fn chosen_label(&self) -> String {
+        let options = self.options();
+        options.get(self.selected() as usize).cloned().unwrap_or_default()
+    }
+
+    /// Every segment's label, left to right, for tests.
+    #[cfg(test)]
+    pub(crate) fn options(&self) -> Vec<String> {
+        let radios = self.imp().radios.borrow();
+        radios.iter().map(segment_text).collect()
+    }
+
+    /// Chooses the segment labelled `label` as a click on it does, for
+    /// tests.
+    ///
+    /// # Panics
+    ///
+    /// When no segment is labelled `label`.
+    #[cfg(test)]
+    pub(crate) fn choose_labelled(&self, label: &str) {
+        let radio = self.segment_labelled(label);
+        radio.activate();
+    }
+
+    /// The radio of the segment labelled `label`, for tests.
+    ///
+    /// # Panics
+    ///
+    /// When no segment is labelled `label`.
+    #[cfg(test)]
+    pub(crate) fn segment_labelled(&self, label: &str) -> gtk::CheckButton {
+        let position = self.options().iter().position(|option| option == label);
+        let radios = self.imp().radios.borrow();
+        let radio = position.and_then(|position| radios.get(position));
+        radio
+            .cloned()
+            .unwrap_or_else(|| panic!("the segments offer {label:?}"))
     }
 
     /// Left and Up choose the previous radio, Right and Down the next,
@@ -120,14 +244,19 @@ impl RadioCards {
         self.add_controller(keys);
     }
 
-    /// Chooses the radio `step` places from the one with the keyboard,
-    /// wrapping round and passing over disabled ones; false when no radio
-    /// has the keyboard.
+    /// Chooses the radio `step` places from the chosen one, wrapping round
+    /// and passing over disabled ones; false when no radio has the
+    /// keyboard. It steps from the chosen radio, not the focused one, as a
+    /// redraw can choose another radio while the keyboard stays put.
     fn step_choice(&self, step: isize) -> bool {
         let radios = self.imp().radios.borrow().clone();
-        let Some(current) = radios.iter().position(gtk::prelude::WidgetExt::has_focus) else {
+        let Some(focused) = radios.iter().position(WidgetExt::has_focus) else {
             return false;
         };
+        let current = radios
+            .iter()
+            .position(CheckButtonExt::is_active)
+            .unwrap_or(focused);
         let count = radios.len().cast_signed();
         let mut index = current.cast_signed();
         for _ in 1..count {
@@ -141,4 +270,50 @@ impl RadioCards {
         }
         true
     }
+}
+
+/// One segment: a radio of the group of `first`, showing `label` with the
+/// accent pill under it, which only the chosen segment's style shows.
+/// The pill is below the label, not over it, so it never touches the
+/// letters at any text size. A label too long for a narrow window, at a
+/// large text size or in a longer language, wraps onto more lines, so the
+/// segments grow taller rather than wider than the page. Screen readers
+/// hear it as a radio named `label`.
+fn segment(label: &str, first: Option<&gtk::CheckButton>) -> gtk::CheckButton {
+    let text = gtk::Label::builder()
+        .label(label)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .justify(gtk::Justification::Center)
+        .max_width_chars(SEGMENT_CHARS)
+        .css_classes(["segment-label"])
+        .build();
+    let pill = gtk::Box::builder()
+        .halign(gtk::Align::Center)
+        .can_target(false)
+        .css_classes(["segment-pill"])
+        .build();
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .valign(gtk::Align::Center)
+        .hexpand(true)
+        .build();
+    content.append(&text);
+    content.append(&pill);
+    let radio = gtk::CheckButton::builder()
+        .child(&content)
+        .accessible_role(gtk::AccessibleRole::Radio)
+        .css_classes([SEGMENT_CLASS])
+        .build();
+    radio.update_property(&[gtk::accessible::Property::Label(label)]);
+    radio.set_group(first);
+    radio
+}
+
+/// What the segment `radio` shows, for tests.
+#[cfg(test)]
+fn segment_text(radio: &gtk::CheckButton) -> String {
+    let content = radio.child().and_then(|content| content.first_child());
+    let label = content.and_downcast::<gtk::Label>();
+    label.map(|label| label.text().into()).unwrap_or_default()
 }

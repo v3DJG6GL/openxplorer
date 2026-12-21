@@ -144,7 +144,7 @@ const MENU_PROPERTIES_AT_BOTTOM: RowText = RowText {
 const MENU_BUTTONS: RowText = RowText {
     title: "Buttons in the right-click menu",
     description: "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. \
-                  Near the pointer puts them at the top of a menu that opens downward and at the \
+                  Pointer, the default, puts them at the top of a menu that opens downward and at the \
                   bottom of one that opens upward, as Windows does.",
     keywords: "context menu right-click strip buttons icons cut copy rename share delete paste top \
                bottom pointer position windows 11 compact",
@@ -321,15 +321,15 @@ fn app_extension_row(page: &SettingsPage, text: RowText, key: &'static str) -> S
 const STRIP_POSITIONS: [Choice<StripPosition>; 3] = [
     Choice {
         value: StripPosition::Pointer,
-        label: crate::i18n::message_id("Near the pointer (default)"),
+        label: crate::i18n::message_id("Pointer"),
     },
     Choice {
         value: StripPosition::Top,
-        label: crate::i18n::message_id("Always at the top"),
+        label: crate::i18n::message_id("Top"),
     },
     Choice {
         value: StripPosition::Bottom,
-        label: crate::i18n::message_id("Always at the bottom"),
+        label: crate::i18n::message_id("Bottom"),
     },
 ];
 
@@ -422,7 +422,7 @@ fn menu_buttons_row(page: &SettingsPage) -> SettingRow {
         },
     };
     row.add_control(
-        &page.preference_choice(&STRIP_POSITIONS, binding),
+        &page.preference_segments(&STRIP_POSITIONS, binding),
         ControlName::RowTitle,
     );
     row
@@ -758,6 +758,6 @@ mod tests {
         let values = STRIP_POSITIONS.map(|choice| choice.value);
         assert_eq!(values, StripPosition::ALL);
         assert_eq!(StripPosition::default(), StripPosition::Pointer);
-        assert_eq!(STRIP_POSITIONS[0].label, "Near the pointer (default)");
+        assert_eq!(STRIP_POSITIONS[0].label, "Pointer");
     }
 }

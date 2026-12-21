@@ -196,6 +196,12 @@ mod imp {
         /// Set while the controls show the current preferences, so their
         /// change handlers save nothing.
         pub(super) showing_preferences: Cell<bool>,
+        /// The page's saves not answered yet. While one is, a saved change
+        /// does not redraw the controls, which would show a choice the
+        /// user already moved past.
+        pub(super) pending_saves: Cell<u32>,
+        /// Set when a redraw waited for the pending saves.
+        pub(super) redraw_owed: Cell<bool>,
         /// Work to do each time Settings opens.
         pub(super) opened_hooks: RefCell<Vec<OpenedHook>>,
         /// On the shared skin and context, which outlive the page.

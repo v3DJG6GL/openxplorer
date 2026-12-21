@@ -3496,8 +3496,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "ファイル一覧とナビゲーション ウィンドウのホバーと選択には、Windows 11 と同様に、アクセント カラーにかかわらず Windows の色が使われます。オフにすると、アクセント カラーで色付けされます。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "「詳細」表示で並べ替えに使われている列の示し方です。OpenXplorer では列名の後に矢印を付け、名前の昇順以外の並べ替えに色を付けます。Windows では、Windows 11 と同様に、列名の上に小さな灰色の矢印だけを表示します。"
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "「詳細」表示で並べ替えに使われている列の示し方です。OpenXplorer では列名の後に矢印を付け、名前の昇順以外の並べ替えに色を付けます。Windows では、Windows 11 と同様に、列名の上に小さな灰色の矢印だけを表示します。既定は OpenXplorer です。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3566,10 +3566,6 @@ msgstr "オフ: OpenXplorer 独自のアイコン"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "オン (ファイルはまだ選択されていません)"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (既定)"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3895,12 +3891,12 @@ msgid "In a pop-up window"
 msgstr "ポップアップ ウィンドウで開く"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "フォルダーとして開く (既定)"
+msgid "Like a folder"
+msgstr "フォルダーとして開く"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "「フォルダーとして開く」では、Windows エクスプローラーと同様に ZIP をタブ内で開きます。アドレス バー、「戻る」、「上へ」で参照し、ファイルをコピーまたはドラッグして取り出し、バーの「すべて展開」で展開できます。「ポップアップ ウィンドウで開く」では、タブの上に表示します。"
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "「フォルダーとして開く」では、Windows エクスプローラーと同様に ZIP をタブ内で開きます。アドレス バー、「戻る」、「上へ」で参照し、ファイルをコピーまたはドラッグして取り出し、バーの「すべて展開」で展開できます。「ポップアップ ウィンドウで開く」では、タブの上に表示します。既定は「フォルダーとして開く」です。"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4630,8 +4626,8 @@ msgid "Also copy paths as text"
 msgstr "パスもテキストとしてコピーする"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "コピーした各ファイルを、名前が付けられる前に確認します。「クイック」はサイズと日付を元のファイルと比較し、「完全」はコピー先から読み戻してすべてのバイトを比較します。一致しないコピーは保持されず、再試行できます。オフは Windows と同じです。"
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "コピーした各ファイルを、名前が付けられる前に確認します。「クイック」はサイズと日付を元のファイルと比較し、「完全」はコピー先から読み戻してすべてのバイトを比較します。一致しないコピーは保持されず、再試行できます。既定はオフで、Windows と同じです。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4715,8 +4711,8 @@ msgid "Folder views"
 msgstr "フォルダーの表示"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "完全 (読み戻して内容を確認)"
+msgid "Full"
+msgstr "完全"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4759,8 +4755,8 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "その場での名前の変更、「名前の変更」ダイアログ、プロパティのいずれでも、Linux で許可されている : * ? \" < > | を名前に含めることができます。そのような名前は、Windows 共有や USB ドライブにはそのままではコピーできません。オフにすると、Windows と同様に拒否されます。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "オフ (既定)"
+msgid "Off"
+msgstr "オフ"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4819,8 +4815,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "Windows と同様に、「以前のバージョン」の「復元」で、何かを置き換える前に確認したうえでバージョンを項目に上書きコピーします。オフ: 「復元」ではコピーの保存先を確認し、項目には一切触れません。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "クイック (サイズと日付)"
+msgid "Quick"
+msgstr "クイック"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -5671,12 +5667,12 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "右クリック メニューと「もっと見る」(…) に、「複製」、「ここに展開」、「フォルダー サイズの計算」、「検索用にこのフォルダーをキャッシュする」、「安全な取り外し」、「一致する項目を選択…」など、Windows にないコマンドを追加します。オフにすると、メニューには Windows 11 のコマンドだけが表示されます。キーボード ショートカットは引き続き機能します。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "常に下"
+msgid "Bottom"
+msgstr "下"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "常に上"
+msgid "Top"
+msgstr "上"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5723,8 +5719,8 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "終了する Ctrl+Q、ナビゲーション ウィンドウの F9、タブの Alt+1 から Alt+9、最後に閉じたタブを開く Ctrl+Shift+T、選択したテキストに移動するアドレス バーでの中クリックなど、Windows にないキーです。オフ: Windows と同様に何も行いません。Ctrl+, キーでは常に「設定」が開きます。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "ポインターの近く (既定)"
+msgid "Pointer"
+msgstr "ポインター"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
@@ -5787,8 +5783,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "オンの場合、Shift+F10 キーで Windows 10 のメニューを開きます。オフの場合、Windows 11 と同様に、右クリックやアプリケーション キーと同じメニューを開きます。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "右クリック メニューで「切り取り」、「コピー」、「名前の変更」、「削除」ボタンを表示する位置です。「ポインターの近く」では、Windows と同様に、下向きに開くメニューでは上部に、上向きに開くメニューでは下部に表示します。"
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "右クリック メニューで「切り取り」、「コピー」、「名前の変更」、「削除」ボタンを表示する位置です。既定の「ポインター」では、Windows と同様に、下向きに開くメニューでは上部に、上向きに開くメニューでは下部に表示します。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

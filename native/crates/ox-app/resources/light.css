@@ -87,6 +87,8 @@
 @define-color ox_control_fill @ox_chrome;
 @define-color ox_control_fill_hover @ox_hover;
 @define-color ox_control_fill_pressed @ox_pressed;
+/* The chosen segment of Settings' segments: white on the @ox_title track. */
+@define-color ox_segment_chosen @ox_card;
 
 /* Status */
 @define-color ox_critical_fill #c42b1c;            /* C33 close hover, full drives */

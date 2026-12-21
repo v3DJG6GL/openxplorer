@@ -3410,8 +3410,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "Il passaggio del mouse e la selezione nell'elenco dei file e nel riquadro di spostamento mantengono i colori di Windows indipendentemente dal colore principale, come in Windows 11. Disattivato: il colore principale li tinge."
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "Il modo in cui la visualizzazione Dettagli contrassegna la colonna ordinata. OpenXplorer inserisce una freccia dopo il titolo e colora un ordinamento diverso da Nome crescente; Windows mostra solo una piccola freccia grigia sopra il titolo, come fa Windows 11."
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "Il modo in cui la visualizzazione Dettagli contrassegna la colonna ordinata. OpenXplorer inserisce una freccia dopo il titolo e colora un ordinamento diverso da Nome crescente; Windows mostra solo una piccola freccia grigia sopra il titolo, come fa Windows 11. OpenXplorer è l’impostazione predefinita."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3480,10 +3480,6 @@ msgstr "Disattivato: icone di OpenXplorer"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "Attivato, ma non è ancora stato scelto alcun file"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer (predefinito)"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "OpenXplorer cannot read it ({reason}), so its own glyphs are shown"
@@ -3802,12 +3798,12 @@ msgid "In a pop-up window"
 msgstr "In una finestra popup"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "Come una cartella (predefinito)"
+msgid "Like a folder"
+msgstr "Come una cartella"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "Come una cartella apre un file ZIP nella scheda, come fa Esplora risorse di Windows: sfoglialo con la barra degli indirizzi, Indietro e Su, copia o trascina fuori i file e usa Estrai tutto dalla barra. In una finestra popup lo mostra sopra la scheda."
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "Come una cartella apre un file ZIP nella scheda, come fa Esplora risorse di Windows: sfoglialo con la barra degli indirizzi, Indietro e Su, copia o trascina fuori i file e usa Estrai tutto dalla barra. In una finestra popup lo mostra sopra la scheda. Come una cartella è l’impostazione predefinita."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4526,8 +4522,8 @@ msgid "Also copy paths as text"
 msgstr "Copia anche i percorsi come testo"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "Controlla ogni file copiato prima che assuma il proprio nome. Rapido ne confronta dimensione e data con quelle dell'originale; Completo lo rilegge dalla destinazione e confronta ogni byte. Una copia che non corrisponde non viene mantenuta ed è possibile riprovare. Disattivato, come in Windows."
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "Controlla ogni file copiato prima che assuma il proprio nome. Rapido ne confronta dimensione e data con quelle dell'originale; Completo lo rilegge dalla destinazione e confronta ogni byte. Una copia che non corrisponde non viene mantenuta ed è possibile riprovare. Disattivato è l'impostazione predefinita, come in Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4611,8 +4607,8 @@ msgid "Folder views"
 msgstr "Visualizzazioni cartelle"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "Completo (rilettura e controllo del contenuto)"
+msgid "Full"
+msgstr "Completo"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4655,8 +4651,8 @@ msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming 
 msgstr "I nomi digitati possono contenere : * ? \" < > |, come consentito da Linux, sia nella ridenominazione sul posto sia nella finestra di dialogo Rinomina e in Proprietà. Un nome di questo tipo non può essere copiato così com'è in una condivisione Windows o in un'unità USB. Disattivato: questi caratteri vengono rifiutati come in Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "Disattivato (predefinito)"
+msgid "Off"
+msgstr "Disattivato"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Offer Analyze disk usage… for folders and drives: what takes the most space, biggest first, beside a treemap"
@@ -4715,8 +4711,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "Il comando Ripristina di Versioni precedenti copia la versione sopra l'elemento, chiedendo conferma prima di sostituire qualcosa, come in Windows. Disattivato: Ripristina chiede dove salvare una copia e l'elemento non viene mai modificato."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "Rapida (dimensioni e data)"
+msgid "Quick"
+msgstr "Rapida"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -5556,12 +5552,12 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "Aggiunge ai menu di scelta rapida e a Visualizza altro (…) comandi che Windows non ha, come Duplica, Estrai qui, Calcola dimensioni cartella, Memorizza questa cartella nella cache per la ricerca, Rimozione sicura e Seleziona elementi corrispondenti…. Disattivato: i menu elencano solo i comandi di Windows 11. Le relative scelte rapide da tastiera continuano a funzionare."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "Sempre in basso"
+msgid "Bottom"
+msgstr "In basso"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "Sempre in alto"
+msgid "Top"
+msgstr "In alto"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -5608,8 +5604,8 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "Tasti che Windows non ha, come Ctrl+Q per uscire, F9 per il riquadro di spostamento, da Alt+1 ad Alt+9 per le schede e Ctrl+Maiusc+T per l'ultima scheda chiusa, oltre al clic centrale sulla barra degli indirizzi per andare al testo selezionato. Disattivato: non hanno alcun effetto, come in Windows. Ctrl+, apre sempre Impostazioni."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "Vicino al puntatore (predefinito)"
+msgid "Pointer"
+msgstr "Puntatore"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
@@ -5672,8 +5668,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "Se attivato, Maiusc+F10 apre il menu di Windows 10. Se disattivato, apre lo stesso menu del clic con il pulsante destro del mouse e del tasto Menu, come in Windows 11."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "Dove compaiono i pulsanti Taglia, Copia, Rinomina ed Elimina nel menu di scelta rapida. Vicino al puntatore li mette in cima a un menu che si apre verso il basso e in fondo a uno che si apre verso l'alto, come fa Windows."
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Dove compaiono i pulsanti Taglia, Copia, Rinomina ed Elimina nel menu di scelta rapida. Puntatore, l'impostazione predefinita, li mette in cima a un menu che si apre verso il basso e in fondo a uno che si apre verso l'alto, come fa Windows."
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."

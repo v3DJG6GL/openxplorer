@@ -7,26 +7,19 @@
 use gtk::prelude::*;
 use ox_core::settings::{windows_mode, Preferences, WindowsMode, WINDOWS_SETTINGS};
 
-use super::{switch_of, SettingsTest};
-use crate::settings_page::choice_list::ChoiceList;
+use super::{choices_of, switch_of, SettingsTest};
 use crate::settings_page::row::SettingRow;
 use crate::settings_page::windows_mode::PURE_WINDOWS_MODE;
 use crate::test_support::harness::wait_until;
 
-/// What a row's control shows: a switch's state, or a drop-down's choice.
+/// What a row's control shows: a switch's state, or the chosen option of
+/// a drop-down or segments.
 fn shown_value(row: &SettingRow) -> String {
     let control = row.controls().into_iter().next().expect("the row has a control");
     if let Some(switch) = control.downcast_ref::<gtk::Switch>() {
         return switch.is_active().to_string();
     }
-    let button = control
-        .downcast::<gtk::MenuButton>()
-        .expect("a switch or a drop-down");
-    let list = button
-        .popover()
-        .and_downcast::<ChoiceList>()
-        .expect("a drop-down");
-    list.chosen_label()
+    choices_of(row).chosen_label()
 }
 
 /// What the row of every setting of the registry not at its Windows value
