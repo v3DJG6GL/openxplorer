@@ -919,10 +919,11 @@ fn colour(stream: &gtk::MediaStream) -> &'static str {
     let Ok(frame) = stream.current_image().downcast::<gdk::Texture>() else {
         return "none";
     };
-    let stride = frame.width() as usize * 4;
-    let mut pixels = vec![0; stride * frame.height() as usize];
+    let side = |side: i32| usize::try_from(side).expect("a size");
+    let (stride, height) = (side(frame.width()) * 4, side(frame.height()));
+    let mut pixels = vec![0; stride * height];
     frame.download(&mut pixels, stride);
-    let middle = stride * (frame.height() as usize / 2) + stride / 8 * 4;
+    let middle = stride * (height / 2) + stride / 8 * 4;
     // B8G8R8A8, as gdk_texture_download writes on a little-endian machine.
     let bright = |channel: usize| pixels[middle + channel] > 127;
     match (bright(2), bright(1), bright(0)) {
@@ -982,7 +983,7 @@ fn the_page_field_copies_cuts_and_pastes() {
     control(gdk::Key::v);
     seen.push(format!("v [{}]", entry.text()));
     assert_eq!(seen, ["a Some((0, 2))", "c 23", "x 23 []", "v [3]"]);
-    assert_eq!(test.names(), ["Report"], "no file was pasted");
+    assert_eq!(test.names(), ["Report.pdf"], "no file was pasted");
     assert!(test.window.shows_quick_preview());
     pointer.tap_key(gdk::Key::Return);
     wait_until("page 3", || {
