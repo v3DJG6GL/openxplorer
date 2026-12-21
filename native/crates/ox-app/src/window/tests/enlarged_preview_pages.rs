@@ -371,6 +371,45 @@ fn two_pages_and_fit_keep_the_page_being_read() {
     }
 }
 
+/// ˅ and Page Down pressed as the document opens, its pages read but not
+/// yet placed, go to the next page once GTK places them: before, ˅ found
+/// no place for page 2 and stayed on page 1 (the flaky "˅ to page 2").
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_next_page_is_shown_when_asked_for_before_the_pages_are_placed() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    pdfs::write(&fixture.path("Report.pdf"), &[COLOURS[0]; 4]);
+    let test = TestWindow::open(&fixture.uri());
+    for with_key in [false, true] {
+        assert!(test.window.open_quick_preview(0));
+        let pane = test.window.quick_preview_pane().expect("the pages");
+        // One turn of the main loop at a time, so as to ask before the
+        // frame that places the pages.
+        let context = gtk::glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !(pane.preview_page_count() == 4 && says(&test) == "1 of 4") {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(std::time::Instant::now() < deadline, "the pages");
+        }
+        if with_key {
+            assert!(press(&test, gdk::Key::Page_Down));
+        } else {
+            let (_, _, down, _) = test
+                .window
+                .with_quick_preview_controls(PreviewControls::page_controls)
+                .expect("the controls");
+            down.emit_clicked();
+        }
+        wait_until("page 2", || says(&test) == "2 of 4");
+        test.window.close_quick_preview();
+    }
+}
+
 /// Two pages changes nothing of a document of one page: it keeps its size
 /// at Fit width, at Fit page and zoomed in from there, and the button is
 /// disabled, not pressed. The choice holds for the documents before and

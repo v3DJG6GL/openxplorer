@@ -1065,8 +1065,16 @@ impl DetailsPane {
     }
 
     /// Shows the page at `index` (from 0) at the top: Quick preview's
-    /// page buttons, Page Up and Page Down and its page field (#43).
+    /// page buttons, Page Up and Page Down and its page field (#43). A
+    /// page read but not placed yet, as the document opens, is shown once
+    /// GTK places it.
     pub(in crate::window) fn show_document_page(&self, index: usize) {
+        if !self.page_placed(index) {
+            if self.shown_pages().nth(index).is_some() {
+                self.keep_page(index);
+            }
+            return;
+        }
         let Some(top) = self.preview_page_top(index) else {
             return;
         };
@@ -1080,11 +1088,12 @@ impl DetailsPane {
         ));
     }
 
-    /// Shows the page at `index` (from 0) at the top again once the pages
-    /// are laid out anew ([`Self::set_page_layout`]): in the frame's
-    /// layout, after GTK placed them and before they are drawn. The
-    /// scroller learns their new height before it places them, so it
-    /// cannot tell where the page went.
+    /// Shows the page at `index` (from 0) at the top once GTK has placed
+    /// the pages: laid out anew ([`Self::set_page_layout`]) or just read
+    /// ([`Self::show_document_page`]). It is done in the frame's layout,
+    /// after GTK placed them and before they are drawn; the scroller
+    /// learns their new height before it places them, so it cannot tell
+    /// where the page went.
     fn keep_page(&self, index: usize) {
         self.keep_no_page();
         let Some(clock) = self.contents().pdf_pages.frame_clock() else {
@@ -1093,19 +1102,34 @@ impl DetailsPane {
         let pane = self.downgrade();
         let laid_out = clock.connect_layout(move |_| {
             if let Some(pane) = pane.upgrade() {
-                if let Some(index) = pane.keep_no_page() {
-                    pane.show_document_page(index);
-                }
+                pane.show_kept_page();
             }
         });
         self.imp().kept_page.replace(Some((index, clock, laid_out)));
     }
 
-    /// Lets go of the page kept across a new layout, if any: returns it.
-    fn keep_no_page(&self) -> Option<usize> {
-        let (index, clock, laid_out) = self.imp().kept_page.take()?;
-        clock.disconnect(laid_out);
-        Some(index)
+    /// Shows the page kept ([`Self::keep_page`]) once GTK has placed it.
+    fn show_kept_page(&self) {
+        let kept = self.imp().kept_page.borrow().as_ref().map(|(index, ..)| *index);
+        if let Some(index) = kept.filter(|index| self.page_placed(*index)) {
+            self.keep_no_page();
+            self.show_document_page(index);
+        }
+    }
+
+    /// Whether GTK has placed the page at `index` (from 0): one just read
+    /// has no height until the next frame lays it out.
+    fn page_placed(&self, index: usize) -> bool {
+        self.shown_pages()
+            .nth(index)
+            .is_some_and(|page| page.height() > 0)
+    }
+
+    /// Lets go of the page kept ([`Self::keep_page`]), if any.
+    fn keep_no_page(&self) {
+        if let Some((_, clock, laid_out)) = self.imp().kept_page.take() {
+            clock.disconnect(laid_out);
+        }
     }
 
     /// Lays the pages out two side by side (1-2, 3-4), or one under the
