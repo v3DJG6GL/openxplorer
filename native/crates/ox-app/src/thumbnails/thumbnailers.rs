@@ -90,13 +90,14 @@ const CPU_SECONDS: u64 = 60;
 /// How many processes and threads a thumbnailer may run in its sandbox,
 /// and the most its scope may hold ([`Limits::Scope`]): a video decoder's
 /// threads, not a program forking without end. Where the sandbox's are not
-/// counted by themselves ([`Sandbox::counting_own_tasks`]), this many more
-/// than the user runs already.
+/// counted by themselves ([`Sandbox::Bubblewrap`]'s `own_tasks`), this
+/// many more than the user runs already.
 const TASKS: u64 = 64;
 
-/// A command that starts another program within a limit of 4 tasks: more than a sandbox needs for the two, fewer than the app's own
-/// threads, so that it fails where the user's other tasks count too.
-const OWN_TASKS_PROBE: [&str; 6] = ["prlimit", "--nproc=4", "--", "timeout", "1", "true"];
+/// A command that starts another program within a limit of 4 tasks: more
+/// than a sandbox needs for the two, fewer than the app's own threads, so
+/// that it fails where the user's other tasks count too.
+const OWN_TASKS_PROBE: [&str; 6] = ["prlimit", "--nproc=4", "--", "timeout", "9", "true"];
 
 /// The share of one processor the processes of a thumbnailer's scope may
 /// use together.
@@ -716,8 +717,9 @@ pub(super) enum Sandbox {
         /// How the program's resources are limited.
         limits: Limits,
         /// The `prlimit` that limits the program's tasks inside the
-        /// sandbox, where only the sandbox's own count, if they do here
-        /// ([`Sandbox::counting_own_tasks`]).
+        /// sandbox, where the kernel counts only the sandbox's own: those
+        /// of a user namespace, since Linux 5.14. `None` limits them
+        /// outside, where the user's other programs count too.
         own_tasks: Option<PathBuf>,
     },
     /// Without a sandbox: only a test's own program, which must see the
@@ -750,16 +752,22 @@ impl Sandbox {
         let found = candidates
             .into_iter()
             .flat_map(|limits| {
-                let program = program.clone();
-                [true, false].into_iter().map(move |proc| Self::Bubblewrap {
+                // Its own tasks first: a trial that counts all of the user's
+                // may fail while other programs start many threads.
+                [
+                    (true, limits.prlimit()),
+                    (true, None),
+                    (false, limits.prlimit()),
+                    (false, None),
+                ]
+                .map(|(proc, own_tasks)| Self::Bubblewrap {
                     program: program.clone(),
                     proc,
                     limits: limits.clone(),
-                    own_tasks: None,
+                    own_tasks,
                 })
             })
-            .find(|sandbox| sandbox.runs(&["true"]))
-            .map(Self::counting_own_tasks);
+            .find(Self::works);
         match &found {
             None => glib::g_warning!(
                 ox_core::LOG_DOMAIN,
@@ -786,31 +794,23 @@ impl Sandbox {
         found
     }
 
-    /// This sandbox with its task limit set inside it, where the user's
-    /// other programs, which may start many threads at any moment, take
-    /// nothing from it. The kernel counts the tasks of a user namespace by
-    /// themselves since Linux 5.14, and a setuid bubblewrap may make none:
-    /// it is tried ([`OWN_TASKS_PROBE`]), and the limit stays outside
-    /// where it fails.
-    fn counting_own_tasks(self) -> Self {
-        let mut counting = self.clone();
-        if let Self::Bubblewrap {
-            limits: Limits::Scope { prlimit, .. } | Limits::Process { prlimit, .. },
-            own_tasks,
-            ..
-        } = &mut counting
-        {
-            own_tasks.clone_from(prlimit);
-        }
-        if counting != self && counting.runs(&OWN_TASKS_PROBE) {
-            counting
-        } else {
-            self
-        }
+    /// Whether this sandbox runs a program here, and counts its own tasks
+    /// alone if it is to ([`OWN_TASKS_PROBE`]): an older kernel does not,
+    /// nor does a bubblewrap that is setuid and makes no user namespace.
+    fn works(&self) -> bool {
+        let own_tasks = matches!(
+            self,
+            Self::Bubblewrap {
+                own_tasks: Some(_),
+                ..
+            }
+        );
+        let probe: &[&str] = if own_tasks { &OWN_TASKS_PROBE } else { &["true"] };
+        self.runs(probe)
     }
 
-    /// Whether this sandbox runs the command `probe` here, and it succeeds.
-    fn runs(&self, probe: &[&str]) -> bool {
+    /// Whether this sandbox runs `command` here, and it succeeds.
+    fn runs(&self, command: &[&str]) -> bool {
         let Some(workspace) = Workspace::new() else {
             return false;
         };
@@ -819,7 +819,7 @@ impl Sandbox {
             return false;
         }
         let probe = Thumbnailer {
-            command: probe.iter().map(|word| (*word).to_owned()).collect(),
+            command: command.iter().map(|word| (*word).to_owned()).collect(),
             types: Vec::new(),
         };
         let command = self.command(&probe, &item, workspace.path(), 0);
@@ -913,8 +913,9 @@ pub(super) enum Limits {
     /// With per-process limits from `prlimit` (each process: [`MEMORY_LIMIT`]
     /// of data, which address space merely reserved does not count
     /// towards, [`FILE_SIZE_LIMIT`] for each file, [`CPU_SECONDS`] of
-    /// processor time and no core dump; all of the sandbox's: [`TASKS`]) and `nice`'s lower priority, or
-    /// whichever of the two this computer has.
+    /// processor time and no core dump; all of the sandbox's: [`TASKS`])
+    /// and `nice`'s lower priority, or whichever of the two this computer
+    /// has.
     Process {
         /// util-linux's `prlimit`, if this computer has it.
         prlimit: Option<PathBuf>,
@@ -967,8 +968,15 @@ impl Limits {
     fn limit_memory(&self) -> bool {
         match self {
             Self::Scope { .. } => true,
-            Self::Process { prlimit, .. } => prlimit.is_some(),
-            Self::Unlimited => false,
+            Self::Process { .. } | Self::Unlimited => self.prlimit().is_some(),
+        }
+    }
+
+    /// The `prlimit` of these limits, if they have one.
+    fn prlimit(&self) -> Option<PathBuf> {
+        match self {
+            Self::Scope { prlimit, .. } | Self::Process { prlimit, .. } => prlimit.clone(),
+            Self::Unlimited => None,
         }
     }
 
@@ -2478,24 +2486,6 @@ mod tests {
         );
     }
 
-    /// The sandbox of this computer that counts its own tasks alone, or
-    /// `None` with a note where there is none.
-    fn sandbox_counting_own_tasks() -> Option<Sandbox> {
-        let sandbox = Sandbox::find().filter(|sandbox| {
-            matches!(
-                sandbox,
-                Sandbox::Bubblewrap {
-                    own_tasks: Some(_),
-                    ..
-                }
-            )
-        });
-        if sandbox.is_none() {
-            eprintln!("skipped: no sandbox here counts its own tasks alone");
-        }
-        sandbox
-    }
-
     /// A command of `count` processes, each started by the one before.
     fn nested(count: usize) -> Vec<&'static str> {
         let mut words = ["timeout", "9"].repeat(count - 1);
@@ -2510,9 +2500,21 @@ mod tests {
     /// parity: VIEW-057, VIEW-070
     #[test]
     fn a_sandboxed_programs_tasks_are_counted_alone() {
-        let Some(sandbox) = sandbox_counting_own_tasks() else {
+        let Some(sandbox) = Sandbox::find() else {
+            eprintln!("skipped: bubblewrap cannot make its sandbox here");
             return;
         };
+        let Sandbox::Bubblewrap {
+            limits, own_tasks, ..
+        } = &sandbox
+        else {
+            unreachable!("found sandboxes are bubblewrap's");
+        };
+        if limits.prlimit().is_none() {
+            eprintln!("skipped: prlimit is missing, or refused here");
+            return;
+        }
+        assert!(own_tasks.is_some(), "the kernel counts a sandbox's tasks alone");
         let most = usize::try_from(TASKS).expect("a count");
         assert!(sandbox.runs(&nested(most / 2)));
         assert!(!sandbox.runs(&nested(most + 1)), "no more than its limit");
@@ -2560,18 +2562,18 @@ mod tests {
         )
         .expect("the script");
         fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o755)).expect("the mode");
-        let sandbox = Sandbox::Bubblewrap {
-            program: bwrap,
+        let sandbox = |own_tasks| Sandbox::Bubblewrap {
+            program: bwrap.clone(),
             proc: true,
             limits: Limits::Process {
-                prlimit: Some(prlimit),
+                prlimit: Some(prlimit.clone()),
                 nice: None,
             },
-            own_tasks: None,
+            own_tasks,
         };
-        assert!(sandbox.runs(&["timeout", "1", "true"]), "it runs programs");
-
-        assert_eq!(sandbox.clone().counting_own_tasks(), sandbox);
+        assert!(!sandbox(Some(prlimit.clone())).works());
+        let sandbox = sandbox(None);
+        assert!(sandbox.works());
 
         let program = Thumbnailer::for_test(&["true"], &[]);
         let command = sandbox.command(&program, Path::new("/item"), folder.path(), 0);
