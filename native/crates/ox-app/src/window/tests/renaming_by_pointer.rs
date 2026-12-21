@@ -530,6 +530,29 @@ fn a_tab_left_before_its_rename_is_done_shows_the_new_name() {
     assert_eq!(test.selected_names(), ["plan.txt"]);
 }
 
+/// Another item selected while several are renamed, as on a slow share,
+/// stays the selected one.
+///
+/// parity: OPS-050
+#[gtk::test]
+fn a_selection_made_before_several_renames_are_done_is_kept() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    let field = name_two_items(&test);
+
+    // Both before the main loop runs again, and so before the renames end.
+    field.emit_activate();
+    select_names(&test, &["Résumé.txt"]);
+    wait_until("the new names", || {
+        test.names().iter().any(|name| name == "plan (2).txt")
+    });
+    test.wait_for_listing("the listing again");
+    wait_for(Duration::from_millis(300));
+
+    assert_eq!(test.selected_names(), ["Résumé.txt"]);
+}
+
 /// Starts renaming "Notes 2.txt" and "Notes 10.txt" together in Details,
 /// with "plan.txt" typed.
 fn name_two_items(test: &TestWindow) -> gtk::Entry {

@@ -32,6 +32,7 @@
 //! Windows' "Rename File" question, which offers the first free numbered
 //! name ([`super::rename_conflict`]).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -427,7 +428,8 @@ impl BrowserWindow {
             match self.rename_archive_member(&target.uri, name).await {
                 Ok(uri) => {
                     self.close_name_editor(cell);
-                    self.reload_archive_selecting(vec![uri]);
+                    let renames = HashMap::from([(target.uri.as_str(), uri.as_str())]);
+                    self.reload_archive_selecting(self.selected_under_new_names(&renames));
                 }
                 Err(message) => {
                     editor.set_sensitive(true);

@@ -18,7 +18,7 @@
 //! message, an item that could not be renamed is named in the operation's
 //! result, and Undo renames the whole batch back (OPS-029).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gtk::glib::prelude::*;
 use gtk::subclass::prelude::*;
@@ -115,8 +115,9 @@ impl BrowserWindow {
     }
 
     /// Renames `batch` as the window's one operation and reports what
-    /// failed; the renamed items are selected. `tab` is the pane or tab
-    /// the rename began in, as for [`Self::finish_rename_in_place`].
+    /// failed; the renamed items are selected, unless the user selected
+    /// something else since. `tab` is the pane or tab the rename began in,
+    /// as for [`Self::finish_rename_in_place`].
     pub(super) async fn run_numbered_rename(&self, batch: &NumberedRename, tab: Option<TabId>) {
         let Some(context) = self.begin_operation(ox_core::i18n::gettext_static(RENAMING)) else {
             return;
@@ -135,7 +136,12 @@ impl BrowserWindow {
                 .zip(outcome.created.iter().map(String::as_str))
                 .collect();
             self.list_left_pane(tab, &renames);
-            let select_after = if self.is_left(tab) {
+            // An item renamed already may be listed, and so selected, no
+            // longer: only one outside the batch is the user's own choice.
+            let items: HashSet<&str> = uris.iter().map(String::as_str).collect();
+            let selected = self.folder_pane().model().selected_uris();
+            let moved_on = self.is_left(tab) || selected.iter().any(|uri| !items.contains(uri.as_str()));
+            let select_after = if moved_on {
                 self.selected_under_new_names(&renames)
             } else {
                 outcome.created.clone()

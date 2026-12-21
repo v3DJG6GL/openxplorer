@@ -14,7 +14,7 @@ use ox_core::location::ArchiveLocation;
 use ox_core::settings::{PreferencesUpdate, ZipOpening};
 
 use super::archives::{fixture_with_zip, mark_encrypted, opening_zips_in_the_window};
-use super::file_ops_support::is_enabled;
+use super::file_ops_support::{is_enabled, name_editor, select_names};
 use super::item_dialogs::texts;
 use crate::test_support::harness::{capture, descendants, wait_until, Fixture, TestWindow};
 
@@ -94,6 +94,32 @@ fn a_zip_opens_in_the_tab_like_a_folder() {
     test.wait_for_listing("the folder");
     test.select_named("Notes 2.txt");
     assert!(!extract_button(&test).is_visible(), "no ZIP selected or open");
+}
+
+/// An item selected while the ZIP is written again for a new name typed
+/// in place, which takes a while for a large one, stays the selected one.
+///
+/// parity: ARC-030, OPS-010
+#[gtk::test]
+fn a_selection_made_while_a_zip_item_is_renamed_is_kept() {
+    let fixture = fixture_with_zip();
+    let writable = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+    fs::set_permissions(fixture.path("Bundle.zip"), writable).expect("the fixture ZIP is writable");
+    let test = opening_zips_as_folders(&fixture);
+    super::support::show_file_name_extensions(&test);
+    open_bundle(&test, &fixture);
+    test.select_named("readme.txt");
+    test.activate("rename", None);
+    let field = name_editor(&test);
+    field.set_text("plan.txt");
+
+    // Both before the main loop runs again, and so before the rename ends.
+    field.emit_activate();
+    select_names(&test, &["Docs"]);
+    wait_until("the new name", || test.names() == ["Docs", "plan.txt"]);
+    test.wait_for_listing("the ZIP again");
+
+    assert_eq!(test.selected_names(), ["Docs"]);
 }
 
 /// Selecting a ZIP shows Extract all in the bar, as Explorer does, with
