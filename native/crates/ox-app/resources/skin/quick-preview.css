@@ -61,9 +61,9 @@ ox-quick-preview.fills { background-color: @ox_smoke_fill; }
 ox-quick-preview.fills .quick-preview-card { border-radius: 0; border: none; box-shadow: none; background-color: transparent; }
 ox-quick-preview.fills .quick-preview-canvas,
 ox-quick-preview.fills .quick-preview-video-room { background-color: transparent; }
-/* Words are read on the smoke with the dark theme's light text; the light
-   theme's need their sheet. */
-ox-quick-preview.fills .quick-preview-body.has-words { background-color: @ox_smoke_sheet; }
+/* Words are read on a sheet of the window's color, not on the smoke, which
+   the files under it shine through. */
+ox-quick-preview.fills .quick-preview-body.has-words { background-color: @ox_bg; }
 ox-quick-preview .quick-preview-body:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* The Details strip at the body's right: the Details pane's rows. */
 ox-quick-preview .quick-preview-strip { border-left: 1px solid @ox_border; background-color: mix(@ox_flyout, @ox_canvas, 0.5); }
@@ -119,12 +119,11 @@ ox-quick-preview button.quick-preview-icon-button:focus-visible,
 /* A toggle that is on: a plate and the accent's glyph. */
 ox-quick-preview button.quick-preview-icon-button:checked,
 .preview-controls button.preview-tool:checked { background-color: @ox_control_fill_secondary; color: @ox_accent; }
-/* Dimmed once: the glyph keeps the text's color, not the disabled one. */
-ox-quick-preview button.quick-preview-icon-button:disabled,
-.preview-controls button.preview-tool:disabled { opacity: .4; }
+/* GTK's theme draws a disabled image at half strength, which over the
+   disabled text color would all but hide it. The panes' pill too. */
 ox-quick-preview button.quick-preview-icon-button:disabled image,
-.preview-controls button.preview-tool:disabled,
-.preview-controls button.preview-tool:disabled image { color: @ox_text; }
+.preview-controls .preview-tool:disabled image,
+.details .preview-pill button.pill-tool:disabled image { -gtk-icon-filter: none; }
 ox-quick-preview .preview-rule { min-height: 20px; min-width: 1px; margin: 0 8px; background-color: @ox_rule; }
 ox-quick-preview .quick-preview-header .preview-rule { margin: 0 4px; }
 .preview-controls .preview-level,

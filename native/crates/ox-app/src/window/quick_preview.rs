@@ -96,6 +96,7 @@ use crate::media_details::{self, MediaKind, ReaderProcess};
 use crate::picture_guard::{self, Limits};
 
 use super::audio_card::AudioCard;
+use super::cut_name::CutName;
 use super::details_pane::{self, DetailsPane, PaneFacts, PaneMode};
 use super::details_pane::{DIMENSIONS, FRAME_SIZE, LENGTH, PAGES, SIZE};
 use super::folder_pane::{FolderView, PanePage};
@@ -206,7 +207,7 @@ type CurrentChanged = Rc<dyn Fn(&BrowserWindow)>;
 pub(super) struct QuickPreview {
     layer: QuickPreviewLayer,
     art: ArtImage,
-    title: gtk::Label,
+    title: CutName,
     subtitle: gtk::Label,
     /// "n of m" beside the name, in Fill window.
     place_label: gtk::Label,
@@ -455,7 +456,7 @@ fn header_button<B: IsA<gtk::Button>>(button: B, icon: Icon, name: &str, tip: &s
 struct Header {
     row: gtk::Box,
     art: ArtImage,
-    title: gtk::Label,
+    title: CutName,
     subtitle: gtk::Label,
     place: gtk::Label,
     open: gtk::Button,
@@ -481,11 +482,7 @@ impl Header {
             .hexpand(true)
             .margin_start(4)
             .build();
-        let title = gtk::Label::builder()
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::Middle)
-            .css_classes(["quick-preview-title"])
-            .build();
+        let title = CutName::new("quick-preview-title");
         let subtitle = gtk::Label::builder()
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -740,9 +737,8 @@ impl QuickPreview {
         self.keep_room_under_bars();
     }
 
-    /// Whether the body shows words of the card's own colour, which Fill
-    /// window's dark smoke must leave readable in the light theme, or only
-    /// a picture, a video or pages.
+    /// Whether the body shows words, which get a sheet of their own over
+    /// Fill window's smoke, or only a picture, a video or pages.
     fn has_words(&self, words: bool) {
         super::widget_tree::toggle_class(&self.body, "has-words", words);
     }

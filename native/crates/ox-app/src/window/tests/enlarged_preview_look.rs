@@ -17,6 +17,8 @@ use super::preview_zoom::write_picture;
 use crate::icons::ArtImage;
 use crate::media_details::tests::{gstreamer_lock, write_song, write_video};
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::window::cut_name::CutName;
+use crate::window::preview_controls::PreviewControls;
 use crate::window::quick_preview::Shows;
 
 /// Resizes the window to about `width` and `height`, its shadow in them.
@@ -38,6 +40,43 @@ fn edges(test: &TestWindow, widget: &impl IsA<gtk::Widget>) -> [f32; 4] {
         place.x() + place.width(),
         place.y() + place.height(),
     ]
+}
+
+/// How opaque the strongest pixel of the glyph in `button` is drawn.
+fn glyph_strength(button: &gtk::Button) -> u8 {
+    let image = descendants::<gtk::Image>(button).remove(0);
+    let snapshot = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(&image)).snapshot(
+        &snapshot,
+        f64::from(image.width()),
+        f64::from(image.height()),
+    );
+    let node = snapshot.to_node().expect("the glyph draws");
+    let renderer = image.native().and_then(|native| native.renderer());
+    let texture = renderer.expect("a drawn window").render_texture(&node, None);
+    let rows = super::icons::pixel_rows(&texture);
+    rows.iter().flatten().map(|pixel| pixel[3]).max().unwrap_or(0)
+}
+
+/// The arrow of the end reached takes the disabled text colour alone, not
+/// a fainter one than any other text that is off (#69).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_disabled_arrow_is_not_dimmed_twice() {
+    let fixture = Fixture::with_files(2);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("file 0001.txt")));
+    let (previous, next) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::step_buttons)
+        .expect("the controls");
+    wait_until("the last file", || {
+        !next.is_sensitive() && previous.is_sensitive()
+    });
+    wait_for_frames(&test.window, 3);
+    let (off, on) = (glyph_strength(&next), glyph_strength(&previous));
+    assert!(on > 100 && off > on / 4 * 3, "off {off}, on {on}");
 }
 
 /// A song shows its title, artist and album, in the card and in the pane,
@@ -242,10 +281,8 @@ fn fill_window_shows_the_type_icon_and_a_videos_progress_line() {
             .find(WidgetExt::is_mapped)
             .expect("the type icon")
     };
-    let name = descendants::<gtk::Label>(&header)
-        .into_iter()
-        .find(|label| label.is_mapped() && label.text() == "A harbor.ogv")
-        .expect("the name");
+    let name = descendants::<CutName>(&header).remove(0);
+    assert_eq!(name.drawn().0, "A harbor.ogv");
     assert!(
         edges(&test, &icon())[2] <= edges(&test, &name)[0],
         "before the name"
