@@ -15,7 +15,7 @@ use super::enlarged_preview::{on_screen, press, press_with};
 use super::narrow_windows::resize;
 use super::preview_zoom::write_picture;
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
-use crate::test_support::pointer::{Button, Pointer};
+use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::preview_controls::PreviewControls;
 use crate::window::widget_tree::descendants;
 
@@ -669,4 +669,155 @@ fn fill_windows_pill_follows_the_window_the_files_and_its_toggle() {
     }
     wait_for_frames(&test.window, 6);
     assert_pill(&test, tiles(5), "turned on again in Fill window");
+}
+
+/// A WAV recording of `seconds` of silence: 8 kHz, one 8-bit channel.
+fn silence(seconds: u32) -> Vec<u8> {
+    let length = 8000 * seconds;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + length).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(8000_u32.to_le_bytes());
+    wav.extend(8000_u32.to_le_bytes());
+    wav.extend(b"\x01\0\x08\0data");
+    wav.extend(length.to_le_bytes());
+    wav.resize(wav.len() + length as usize, 0x80);
+    wav
+}
+
+/// A window on a picture, a text, a PDF, a video and a song, one of each
+/// kind Quick preview shows its own way.
+fn kinds_window(fixture: &Fixture) -> TestWindow {
+    write_picture(fixture, "A Harbor.png", (640, 400));
+    let lines = "Synthetic test data\n".repeat(200);
+    std::fs::write(fixture.path("B Notes.txt"), lines).unwrap();
+    let colours = [(200, 40, 40), (40, 200, 40), (40, 40, 200)];
+    crate::test_support::pdfs::write(&fixture.path("C Report.pdf"), &colours);
+    super::preview_player::write_clip(&fixture.path("D Ferry.ogv"), 30);
+    std::fs::write(fixture.path("E Song.wav"), silence(30)).unwrap();
+    write_picture(fixture, "F Pier.png", (640, 400));
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1280);
+    super::support::show_file_name_extensions(&test);
+    test
+}
+
+/// The ways to step to another file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Arrow,
+    AltArrow,
+    Button,
+    Tile,
+    CtrlEnd,
+}
+
+/// Space closes the card after stepping to any kind of file, in any way,
+/// in the card and in Fill window, with the real keyboard and pointer: no
+/// button or tile merely clicked keeps it (#59).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn space_closes_after_every_way_of_stepping() {
+    let _pdfs = crate::thumbnails::documents::UsedPdfSandbox::new();
+    let fixture = Fixture::empty();
+    let test = kinds_window(&fixture);
+    let names = test.names();
+    let mut pointer = Pointer::connect();
+    // Over the window, which then has the private display's keyboard.
+    let middle = on_screen(&mut pointer, &test.window, (0.5, 0.5));
+    pointer.move_to(middle.0, middle.1);
+    let mut stays = Vec::new();
+    for fills in [false, true] {
+        for way in [
+            Step::Arrow,
+            Step::AltArrow,
+            Step::Button,
+            Step::Tile,
+            Step::CtrlEnd,
+        ] {
+            for from in 0..names.len() - 1 {
+                let to = if way == Step::CtrlEnd {
+                    names.len() - 1
+                } else {
+                    from + 1
+                };
+                let context = format!("{way:?} to {}, Fill window: {fills}", names[to]);
+                assert!(test.window.open_quick_preview(test.position_of(&names[from])));
+                let (_, _, _, fill) = test.window.quick_preview_header().expect("the header");
+                fill.set_active(fills);
+                let layer = test.window.quick_preview_layer().expect("the layer");
+                wait_until("laid out", || !layer.glides());
+                wait_for(Duration::from_millis(100));
+                match way {
+                    Step::Arrow => pointer.tap_key(gdk::Key::Right),
+                    Step::AltArrow | Step::CtrlEnd => {
+                        let (held, key) = if way == Step::AltArrow {
+                            (gdk::Key::Alt_L, gdk::Key::Right)
+                        } else {
+                            (gdk::Key::Control_L, gdk::Key::End)
+                        };
+                        pointer.hold_key(held);
+                        pointer.tap_key(key);
+                        pointer.let_go_key(held);
+                    }
+                    Step::Button | Step::Tile => {
+                        let target: gtk::Widget = if way == Step::Tile {
+                            tile_named(&test, &names[to]).upcast()
+                        } else {
+                            let (_, next) = test
+                                .window
+                                .with_quick_preview_controls(PreviewControls::step_buttons)
+                                .expect("the controls");
+                            next.upcast()
+                        };
+                        // Again from there: the floating bar may settle
+                        // once the pointer is in its band.
+                        let at = on_screen(&mut pointer, &target, (0.5, 0.5));
+                        pointer.move_to(at.0, at.1);
+                        wait_for(Duration::from_millis(400));
+                        let middle = (f64::from(target.width()) / 2.0, f64::from(target.height()) / 2.0);
+                        let at = screen_point(&mut pointer, &target, middle, at);
+                        pointer.move_to(at.0, at.1);
+                        wait_for(Duration::from_millis(50));
+                        pointer.tap(Button::Primary);
+                    }
+                }
+                wait_until(&context, || shown(&test) == names[to]);
+                wait_for(Duration::from_millis(100));
+                pointer.tap_key(gdk::Key::space);
+                wait_for(Duration::from_millis(50));
+                if test.window.shows_quick_preview() {
+                    let focus = GtkWindowExt::focus(&test.window);
+                    stays.push(format!("{context}: {:?}", focus.map(|focus| focus.type_())));
+                    test.window.close_quick_preview();
+                }
+            }
+        }
+    }
+    assert!(stays.is_empty(), "Space left it open:\n{}", stays.join("\n"));
+}
+
+/// Space on a tile reached with the keyboard shows its file, and a second
+/// Space, on the file shown, closes the card.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn space_on_the_file_shown_closes_from_the_filmstrip_too() {
+    let fixture = Fixture::empty();
+    let test = strip_window(&fixture);
+    let before = shown(&test);
+    test.window.focus_quick_filmstrip();
+    let mut keyboard = Pointer::connect();
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let middle = on_screen(&mut keyboard, &layer, (0.5, 0.4));
+    keyboard.move_to(middle.0, middle.1);
+    keyboard.tap_key(gdk::Key::Right);
+    wait_for(Duration::from_millis(100));
+    assert_eq!(shown(&test), before, "→ moves between the tiles alone");
+    keyboard.tap_key(gdk::Key::space);
+    wait_until("the tile's file", || shown(&test) != before);
+    wait_for(Duration::from_millis(100));
+    keyboard.tap_key(gdk::Key::space);
+    wait_until("the card to close", || !test.window.shows_quick_preview());
 }

@@ -221,6 +221,14 @@ impl Tile {
             .build();
         row.append(&divider);
         row.append(&frame);
+        // A click leaves the keyboard where it was, as on the bars'
+        // buttons, so Space goes on closing the card (#59). Its list item,
+        // GTK's own widget, is still being made until it is mapped.
+        row.connect_map(|row| {
+            if let Some(item) = row.parent() {
+                item.set_focus_on_click(false);
+            }
+        });
         list_item.set_child(Some(&row));
         // The row's own click never selects: the strip says which tile is
         // current, and a click shows its file ([`Filmstrip::connect_drag`]).
@@ -943,8 +951,9 @@ fn bind_tile(
 
 impl BrowserWindow {
     /// Shows a tile's file as ‹ and › do, keeping the keyboard on the
-    /// tile chosen with Space; Enter opens it and closes, as Enter on
-    /// the file shown does (§9).
+    /// tile chosen with Space, which on the file shown closes the card as
+    /// Space does elsewhere; Enter opens it and closes, as Enter on the
+    /// file shown does (§9).
     pub(super) fn show_quick_tile(&self, position: u32, choice: Choice) {
         let Some(preview) = self.quick_preview() else {
             return;
@@ -952,6 +961,9 @@ impl BrowserWindow {
         let index = position as usize;
         if self.quick_preview_place().map(|(shown, _)| shown) != Some(index) {
             self.show_quick_preview_at(index);
+        } else if choice == Choice::Space {
+            self.quick_preview_space();
+            return;
         }
         match choice {
             Choice::Click => {}

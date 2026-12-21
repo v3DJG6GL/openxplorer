@@ -1526,7 +1526,7 @@ impl BrowserWindow {
 
     /// Space inside the card: closes it, or with Settings' "Space in the
     /// enlarged preview" on playing, plays or pauses a recording.
-    fn quick_preview_space(&self) {
+    pub(super) fn quick_preview_space(&self) {
         let plays = self.context().settings_data().preferences.enlarged_preview_space
             == EnlargedPreviewSpace::PlaysMedia;
         let has_player = self
