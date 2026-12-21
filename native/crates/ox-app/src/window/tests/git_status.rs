@@ -567,6 +567,128 @@ fn tag_dots_leave_their_corner_to_the_git_badges() {
     }
 }
 
+/// While Settings shows Git badges, one to seven dots on an icon stay on
+/// it, each half under the one before, and clear of the name; three are
+/// clear of the lock. With item check boxes on, a tile's dots start beside
+/// the box, shown or not. With badges off they stand side by side.
+///
+/// parity: VIEW-065, SEL-014
+#[gtk::test]
+fn tag_dots_overlap_beside_git_badges_and_stay_off_the_name() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(fixture) = repository() else { return };
+    let tagged = [("Edited.txt", 1), ("New.txt", 3), ("Unchanged.txt", 7)];
+    for (name, count) in tagged {
+        for colour in &TagColour::ALL[..count] {
+            if let Err(error) = tags::set_colour(&fixture.path(name), *colour, true) {
+                eprintln!("skipped: the test folder keeps no colour tags ({error})");
+                return;
+            }
+        }
+    }
+    let locked = fs::Permissions::from_mode(0o444);
+    fs::set_permissions(fixture.path("New.txt"), locked).expect("a locked file");
+    let test = TestWindow::open(&fixture.uri());
+    let medium = FolderView::Icons(IconSize::MEDIUM);
+    let left = |bounds: &gtk::graphene::Rect| bounds.x();
+    let right = |bounds: &gtk::graphene::Rect| bounds.x() + bounds.width();
+    for (display, checks) in [
+        (GitStatusDisplay::Badges, false),
+        (GitStatusDisplay::Badges, true),
+        (GitStatusDisplay::Column, true),
+    ] {
+        let badges = display.shows_badges();
+        test.change_preferences(&PreferencesUpdate {
+            show_git_status: Some(display),
+            colour_tags: Some(true),
+            show_extensions: Some(true),
+            selection_marker: Some(checks),
+            ..Default::default()
+        });
+        for view in [FolderView::Tiles, FolderView::Content, medium] {
+            show(&test, view);
+            let widget = test.window.folder_pane().view_widget();
+            let cell = |name: &str| cell_of::<FileCell>(&test, &widget, name, |_| true);
+            let dots = |name: &str| {
+                let boxes = descendants::<gtk::Box>(&cell(name)).into_iter();
+                let mut boxes = boxes.filter(|dots| dots.has_css_class(TAG_DOTS_CLASS));
+                boxes.next().expect("a cell has room for dots")
+            };
+            wait_until("the dots", || {
+                tagged.iter().all(|(name, _)| dots(name).is_visible())
+                    && badge_of(&test, "Edited.txt").is_some() == badges
+            });
+            wait_for_frames(&test.window, 3);
+            for (name, count) in tagged {
+                let place = format!("{name} in {} with {display:?}, {checks}", view.as_str());
+                let (cell, dots) = (cell(name), dots(name));
+                let frame = dots.parent().expect("the icon's frame");
+                let bounds = |widget: &gtk::Widget| widget.compute_bounds(&frame).expect("a shown widget");
+                let shown: Vec<_> = descendants::<gtk::Box>(&dots)
+                    .iter()
+                    .filter(|dot| dot.has_css_class("tag-dot"))
+                    .map(|dot| bounds(dot.upcast_ref()))
+                    .collect();
+                assert_eq!(shown.len(), count, "{place}");
+                let step = if badges { 4.0 } else { 10.0 };
+                for pair in shown.windows(2) {
+                    assert_eq!(left(&pair[1]) - left(&pair[0]), step, "{place}");
+                }
+                if !badges {
+                    continue;
+                }
+                if let Some(next) = dots.first_child().and_then(|dot| dot.next_sibling()) {
+                    let first = dots.first_child().expect("the first dot");
+                    let picture = drawn(&test.window);
+                    let over_the_next = picture.colour_at(&next, (1.5, 4.0));
+                    let first = picture.colour_at(&first, (4.0, 4.0));
+                    assert_eq!(over_the_next, first, "{place}: the first dot is on top");
+                }
+                let (start, end) = (left(&shown[0]), right(&shown[count - 1]));
+                assert!(end <= logical(frame.width()), "{place}: to {end}");
+                let on_tile = view == medium;
+                if !on_tile {
+                    assert_eq!(start, 0.0, "{place}");
+                    let names = descendants::<gtk::Label>(&cell).into_iter();
+                    let mut names = names.filter(|label| label.text() == name);
+                    let label = names.next().expect("the name");
+                    assert!(end < left(&bounds(label.upcast_ref())), "{place}: to {end}");
+                }
+                if name == "New.txt" {
+                    let marks = descendants::<gtk::Image>(&cell).into_iter();
+                    let lock = Icon::LockClosed12Filled.name();
+                    let mut locks = marks.filter(|mark| mark.icon_name().as_deref() == Some(lock));
+                    let lock = locks.next().expect("the lock");
+                    let plate = bounds(lock.upcast_ref());
+                    // The symbol starts inside its plate.
+                    let symbol = plate.center().x() - logical(lock.pixel_size()) / 2.0;
+                    let clear = end <= symbol;
+                    assert!(on_tile && checks || clear, "{place}: {end}, {symbol}");
+                }
+                if on_tile && checks {
+                    let boxes = descendants::<gtk::CheckButton>(&cell);
+                    let check = boxes.first().expect("the check box");
+                    // The box itself is inside 4 pixels that take clicks.
+                    let reach = 4.0;
+                    let gap = start - (right(&bounds(check.upcast_ref())) - reach);
+                    assert_eq!(gap, 3.0, "{place}");
+                    let mut mirrored = descendants::<gtk::Widget>(&dots);
+                    mirrored.extend([check.clone().upcast(), dots.clone().upcast()]);
+                    for widget in mirrored {
+                        widget.set_direction(gtk::TextDirection::Rtl);
+                    }
+                    wait_for_frames(&test.window, 3);
+                    let first = dots.first_child().expect("the first dot");
+                    let gap = left(&bounds(check.upcast_ref())) + reach - right(&bounds(&first));
+                    assert_eq!(gap, 3.0, "{place}, right to left");
+                }
+            }
+        }
+    }
+    let writable = fs::Permissions::from_mode(0o644);
+    fs::set_permissions(fixture.path("New.txt"), writable).expect("a file to remove");
+}
+
 /// With Badges chosen in a folder outside any repository, a repository
 /// opened next shows its badges and its branch.
 ///

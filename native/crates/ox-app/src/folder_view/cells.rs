@@ -686,7 +686,8 @@ impl FileCell {
     /// Puts the dots on an icon in its bottom right corner, or in the top
     /// left one while Settings shows Git badges, which take the first: the
     /// lock and the link have the other two. The setting decides, not the
-    /// item, so a folder's dots are all in one corner.
+    /// item, so a folder's dots are all in one corner. There they overlap,
+    /// to stay clear of the name beside a small icon.
     fn follow_tag_dots_corner(&self) {
         let on_icon = |dots: &gtk::Box| {
             let frame = self.imp().icon_frame.upcast_ref::<gtk::Widget>();
@@ -695,7 +696,9 @@ impl FileCell {
         let Some(dots) = self.tag_dots().filter(on_icon) else {
             return;
         };
-        let corner = if crate::icons::git_badges_shown() {
+        let badges = crate::icons::git_badges_shown();
+        toggle_class(&dots, crate::folder_view::STACKED_DOTS_CLASS, badges);
+        let corner = if badges {
             gtk::Align::Start
         } else {
             gtk::Align::End

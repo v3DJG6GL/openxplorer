@@ -3,11 +3,56 @@
 //! per colour, drawn by the skin's `.tag-dot` rule, never in code, by the
 //! item's name and in the item menu's Tags.
 
+use gtk::glib;
 use gtk::prelude::*;
 use ox_core::tags::{ColourTags, TagColour};
 
 /// The CSS class of the box that holds an item's dots.
 pub(crate) const TAG_DOTS_CLASS: &str = "tag-dots";
+
+/// The CSS class of dots that overlap by half, as on an icon with a Git
+/// badge.
+pub(crate) const STACKED_DOTS_CLASS: &str = "stacked";
+
+mod imp {
+    use gtk::glib;
+    use gtk::prelude::*;
+    use gtk::subclass::prelude::*;
+
+    /// A box that draws its first child last, so where its dots overlap
+    /// each lies under the one before it.
+    #[derive(Debug, Default)]
+    pub(crate) struct TagDots;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for TagDots {
+        const NAME: &'static str = "OxTagDots";
+        type Type = super::TagDots;
+        type ParentType = gtk::Box;
+    }
+
+    impl ObjectImpl for TagDots {}
+
+    impl WidgetImpl for TagDots {
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let widget = self.obj();
+            let mut dot = widget.last_child();
+            while let Some(shown) = dot {
+                widget.snapshot_child(&shown, snapshot);
+                dot = shown.prev_sibling();
+            }
+        }
+    }
+
+    impl BoxImpl for TagDots {}
+}
+
+glib::wrapper! {
+    /// The dots of one item.
+    pub(crate) struct TagDots(ObjectSubclass<imp::TagDots>)
+        @extends gtk::Box, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Orientable;
+}
 
 /// One colour's dot.
 pub(crate) fn tag_dot(colour: TagColour) -> gtk::Box {
@@ -35,13 +80,13 @@ fn tag_class(colour: TagColour) -> &'static str {
 
 /// An empty, hidden box for an item's dots.
 pub(crate) fn tag_dots_box() -> gtk::Box {
-    gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(2)
-        .valign(gtk::Align::Center)
-        .visible(false)
-        .css_classes([TAG_DOTS_CLASS])
-        .build()
+    let dots: TagDots = glib::Object::builder()
+        .property("spacing", 2)
+        .property("valign", gtk::Align::Center)
+        .property("visible", false)
+        .build();
+    dots.add_css_class(TAG_DOTS_CLASS);
+    dots.upcast()
 }
 
 /// Shows `colours` in `dots`, a box from [`tag_dots_box`], hidden while

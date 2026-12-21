@@ -917,6 +917,27 @@ gallery.files > child.gallery-tile > picture.hidden-item { opacity: .5; }
   border-radius: 999px;
 }
 
+/* On an icon with room for a Git badge (src/folder_view/cells.rs), from its
+   top left corner: each dot half under the one before it (tag_dots.rs), so
+   seven are as wide as the smallest icon there, 32px. Their ring is the
+   item's background, as the plate of the marks (icons.css). */
+.tag-dots.stacked { margin-left: 0; margin-right: 0; color: @ox_bg; }
+.tag-dots.stacked .tag-dot { box-shadow: 0 0 0 1px currentColor; }
+.tag-dots.stacked .tag-dot:not(:first-child) { margin-left: -6px; }
+.tag-dots.stacked .tag-dot:not(:first-child):dir(rtl) { margin-left: 0; margin-right: -6px; }
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:hover .tag-dots.stacked,
+gridview.files > child > .item-cell:hover .tag-dots.stacked { color: @ox_item_hover; }
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:active .tag-dots.stacked,
+gridview.files > child > .item-cell:active .tag-dots.stacked,
+gridview.files > child:selected .tag-dots.stacked { color: @ox_item_selected; }
+gridview.files:not(.icon-groups):not(.tiles):not(.content) > child:selected:hover .tag-dots.stacked,
+gridview.files > child:selected > .item-cell:hover .tag-dots.stacked { color: @ox_item_selected_hover; }
+/* Beside the check box of a tile, 3px from it, also while that does not
+   show: with item check boxes off it is hidden, and GTK's selectors then
+   pass over it. */
+.item-check.on-icon ~ .tag-dots.stacked { margin-left: 14px; }
+.item-check.on-icon ~ .tag-dots.stacked:dir(rtl) { margin-left: 0; margin-right: 19px; }
+
 .tag-dot.tag-red { background-color: @ox_tag_red; }
 .tag-dot.tag-orange { background-color: @ox_tag_orange; }
 .tag-dot.tag-yellow { background-color: @ox_tag_yellow; }
