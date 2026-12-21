@@ -572,6 +572,56 @@ fn a_tab_left_before_its_rename_is_done_shows_the_new_name() {
     assert_eq!(test.selected_names(), ["plan.txt"]);
 }
 
+/// Show in folder for another item before the rename is done ends with
+/// that item selected, in a new tab or in the one renamed in: the end of
+/// the rename used to list the folder again without it.
+///
+/// parity: OPS-010, INT-014
+#[gtk::test]
+fn show_in_folder_before_a_rename_is_done_selects_its_item() {
+    for several in [false, true] {
+        for (folder, wanted) in [("Documents", "report.txt"), ("", "Résumé.txt")] {
+            let case = &format!("several {several}, in {folder:?}");
+            let fixture = Fixture::standard();
+            fixture.write("Documents/report.txt");
+            let test = TestWindow::open(&fixture.uri());
+            super::support::show_file_name_extensions(&test);
+            let renamed = test.active_tab().expect("a tab");
+            let (field, new_name) = if several {
+                (name_two_items(&test), "plan (2).txt")
+            } else {
+                test.activate("view", Some("details"));
+                select_names(&test, &["Notes 2.txt"]);
+                test.activate("rename", None);
+                name_editor(&test).set_text("plan.txt");
+                (name_editor(&test), "plan.txt")
+            };
+            stop_watching(&test);
+            let shown = fixture.path(folder).join(wanted);
+            let shown = gtk::gio::File::for_path(shown).uri();
+            let hold = held::hold(&held::listing_key(&fixture.uri_of(folder)));
+
+            // Both before the main loop runs again, and so before the
+            // rename ends, which it does while the folder is listed.
+            field.emit_activate();
+            test.window.show_item_in_folder(&shown);
+            wait_until(&format!("{case}: the rename"), || {
+                fixture.path(new_name).is_file()
+            });
+            wait_for(Duration::from_millis(300));
+            drop(hold);
+            test.wait_for_listing("the item's folder");
+            wait_for(Duration::from_millis(300));
+
+            assert_eq!(test.selected_names(), [wanted], "{case}: the item asked for");
+            test.window.switch_tab(renamed);
+            wait_until(&format!("{case}: the new name"), || {
+                shows(test.window.folder_pane(), new_name)
+            });
+        }
+    }
+}
+
 /// Another item selected while several are renamed, as on a slow share,
 /// stays the selected one.
 ///

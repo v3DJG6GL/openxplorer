@@ -135,15 +135,16 @@ impl BrowserWindow {
                 .cloned()
                 .zip(outcome.created.iter().cloned())
                 .collect();
+            self.note_new_names(tab, &renames);
+            if self.is_left(tab) {
+                self.mark_left_folder(tab, &renames);
+            }
             // An item renamed already may be listed, and so selected, no
             // longer: only one outside the batch is the user's own choice.
-            let items: HashSet<&str> = uris.iter().map(String::as_str).collect();
-            let selected = self.folder_pane().model().selected_uris();
-            let moved_on = self.is_left(tab) || selected.iter().any(|uri| !items.contains(uri.as_str()));
-            self.note_new_names(tab, &renames);
-            self.list_left_pane(tab, &renames);
-            let select_after = if moved_on {
-                self.selected_under_new_names()
+            let batch: HashSet<&String> = uris.iter().chain(&outcome.created).collect();
+            let selected = self.selected_under_new_names();
+            let select_after = if selected.iter().any(|uri| !batch.contains(uri)) {
+                selected
             } else {
                 outcome.created
             };
@@ -152,6 +153,8 @@ impl BrowserWindow {
                 select_after,
             }
         });
-        self.conclude_operation(finished).await;
+        // Another pane or tab active by now is left as it is.
+        let origin = self.current_uri().filter(|_| !self.is_left(tab));
+        self.conclude_operation_in(finished, origin.as_deref()).await;
     }
 }

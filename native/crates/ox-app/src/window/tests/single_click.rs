@@ -131,6 +131,34 @@ fn pointing_while_a_new_item_is_listed_keeps_it_selected() {
     }
 }
 
+/// The pointer that came to rest on an item just before the listing for
+/// Show in folder ended does not select it over the item asked for. No row
+/// changes here: changed rows make the window forget the item pointed at.
+///
+/// parity: SEL-018, INT-014
+#[gtk::test]
+fn a_pointer_resting_as_the_listing_ends_leaves_the_item_asked_for_selected() {
+    let mut pointer = Pointer::connect();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    single_click(&test, PreferencesUpdate::default());
+    test.activate("view", Some("details"));
+    wait_for_frames(&test.window, 3);
+    let at = item_on_screen(&mut pointer, &test, "Documents");
+    pointer.move_to(2, 2);
+    let listing = held::listing_key(&fixture.uri());
+    let hold = held::hold(&listing);
+    test.window.show_item_in_folder(&fixture.uri_of("Résumé.txt"));
+    wait_until("the listing again to start", || held::waits(&listing) > 0);
+
+    pointer.move_to(at.0, at.1);
+    drop(hold);
+    wait_until("the item asked for", || test.selected_names() == ["Résumé.txt"]);
+    pause();
+
+    assert_eq!(test.selected_names(), ["Résumé.txt"]);
+}
+
 /// With single-click on, in Details, List, Small and Large icons, Tiles
 /// and Content: the pointer resting on an item selects it, is a hand and
 /// underlines its name; a Ctrl click on a folder selects it and opens

@@ -369,14 +369,17 @@ impl BrowserWindow {
     /// commits the name but selects what the click selected, as in Windows
     /// 11: nothing after a click on blank space, the clicked item after a
     /// click on another one, so the next command acts on it.
-    /// The pane or tab `tab` it began in is listed again too when the click
-    /// made another one active.
+    /// When another pane or tab than `tab`, which it began in, is active by
+    /// then, only the panes that show the folder are listed again.
     pub(super) fn finish_rename_in_place(&self, renamed: &RenamedItem, tab: Option<TabId>, uri: &str) {
         self.remember_rename(renamed);
         let renames = HashMap::from([(uri.to_owned(), renamed.uri.clone())]);
         self.note_new_names(tab, &renames);
-        self.list_left_pane(tab, &renames);
-        self.reload_selecting(self.selected_under_new_names());
+        if self.is_left(tab) {
+            self.mark_left_folder(tab, &renames);
+        } else {
+            self.reload_selecting(self.selected_under_new_names());
+        }
     }
 
     /// Whether another pane or tab than `tab` is active now.
@@ -385,11 +388,13 @@ impl BrowserWindow {
     }
 
     /// The items selected in the active pane, a renamed one under its new
-    /// address, which the rows shown do not have yet.
+    /// address, which the rows shown do not have yet; the ones a running
+    /// listing is to select, as Show in folder asked, when there are any.
     pub(super) fn selected_under_new_names(&self) -> Vec<String> {
         let selected = self.folder_pane().model().selected_uris();
         let session = self.imp().session.borrow();
         match session.active() {
+            Some(tab) if tab.reveals_selection => tab.selected.clone(),
             Some(tab) => tab.under_new_names(selected),
             None => selected,
         }
@@ -409,16 +414,19 @@ impl BrowserWindow {
         }
     }
 
-    /// Lists the pane or tab `tab`, where `renames` were made, again when
-    /// another one is active now, which the listing after the rename is
-    /// for: a share without change notices would keep the old names there.
-    pub(super) fn list_left_pane(&self, tab: Option<TabId>, renames: &HashMap<String, String>) {
-        let Some(id) = tab.filter(|_| self.is_left(tab)) else {
-            return;
-        };
+    /// Tells the search cache of `renames` and has every pane that shows
+    /// the folder of the pane or tab `tab`, where they were made, list it
+    /// again, now that another one is active.
+    pub(super) fn mark_left_folder(&self, tab: Option<TabId>, renames: &HashMap<String, String>) {
         let changed = changed_folders([], renames.values().map(String::as_str));
         self.context().search_cache().folders_written(changed);
-        self.folder_changed(id);
+        let folder = {
+            let session = self.imp().session.borrow();
+            tab.and_then(|id| session.tab(id)).map(|tab| tab.uri().to_owned())
+        };
+        if let Some(folder) = folder {
+            self.mark_changed(&folder);
+        }
     }
 
     /// Like [`Self::finish_rename`], but selects `next` and starts
