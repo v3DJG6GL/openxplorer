@@ -12,7 +12,8 @@
 //! The window asks the portal for its Email interface when it opens
 //! (version 2 or later, which takes attachments). Share shows also where
 //! no portal backend of the desktop implements it (as on a desktop
-//! without KDE's or GTK's portal), as in Windows: Email then says why.
+//! without KDE's or GTK's portal), as in Windows: Email is then grayed and
+//! says why.
 //! An Open or Save dialog never shows it. Like Windows' Share it is
 //! offered only for what it can share: files, on this computer or on a
 //! share, Recent rows (by the file they stand for) and recycled files (by
@@ -218,7 +219,7 @@ impl BrowserWindow {
     /// the disk, as it follows every selection change.
     pub(super) fn update_share_command(&self) {
         // Offered wherever Windows 11 offers it, also where the desktop
-        // cannot share by email: a click then says why ([`Self::share`]).
+        // cannot share by email: Email is then grayed in the share window.
         // Only an Open or Save dialog has no Share.
         let offered = self.share_offered();
         self.command_bar().offer_share(offered);
@@ -296,8 +297,8 @@ impl BrowserWindow {
             return;
         };
         let Some(portal) = self.share_portal() else {
-            // Offered all the same, as in Windows: the click says why
-            // nothing opens.
+            // The share window grays Email then; a key the user gave the
+            // command can still run it.
             self.show_result_dialog(
                 &ox_core::i18n::gettext("Share"),
                 &ox_core::i18n::gettext(

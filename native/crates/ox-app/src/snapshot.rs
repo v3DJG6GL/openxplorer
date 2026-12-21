@@ -66,7 +66,8 @@ use gtk::{glib, graphene};
 
 use crate::window::BrowserWindow;
 
-use render::{open_menus, render_png_with_menus};
+pub(crate) use render::open_menus;
+use render::render_png_with_menus;
 #[cfg(test)]
 pub(crate) use render::{render_png, save_png, save_png_with_menus};
 pub(crate) use request::{save_dialog_folder, SnapshotRequest, WindowSize};

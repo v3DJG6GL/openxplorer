@@ -52,6 +52,7 @@
 //! ([`show_submenu`]), and the entering GDK makes up for it as the grab
 //! begins does not count ([`MenuPopover::pointer_is_on_it`]).
 
+mod heading;
 mod height;
 #[cfg(test)]
 mod inspection;
@@ -97,6 +98,13 @@ const STARTS_SECTION: &str = "starts-section";
 /// The size of the art beside a menu's heading ([`MenuPopover::set_heading`]).
 const HEADING_ART: i32 = 32;
 
+/// How far a heading's art reaches past the rows' icons on either side,
+/// centred over them; its padding (menus.css) is the rows' less this.
+const HEADING_OVERHANG: i32 = (HEADING_ART - ROW_ICON) / 2;
+
+/// The room between a row's icon and its label.
+const ROW_SPACING: i32 = 9;
+
 /// The characters a heading asks room for: few enough that the rows and
 /// the menus' least width, never the heading, set the menu's width, so a
 /// long file name does not widen it. The heading then wraps within that
@@ -104,8 +112,9 @@ const HEADING_ART: i32 = 32;
 const HEADING_CHARS: i32 = 10;
 
 /// The most lines a heading wraps to, breaking anywhere a file name can
-/// break, as the Details pane's name does, before its middle gives way to
-/// an ellipsis, so the name's beginning and its type stay in view.
+/// break, with no hyphen added, before its middle gives way to an
+/// ellipsis (heading.rs), so the name's beginning and its type stay in
+/// view.
 const HEADING_LINES: i32 = 2;
 
 /// What a menu's heading shows ([`MenuPopover::set_heading`]).
@@ -187,6 +196,12 @@ mod imp {
         /// The heading above the rows, as the share window names what it
         /// shares; hidden in every other menu.
         pub(super) heading: OnceCell<gtk::Box>,
+        /// The heading's title in full, which its label may cut
+        /// (heading.rs).
+        pub(super) heading_title: RefCell<Option<String>>,
+        /// Whether a grayed row shows why under its label
+        /// ([`super::MenuPopover::set_shows_reasons`]).
+        pub(super) shows_reasons: Cell<bool>,
         /// The screen readers' name of the menu while it has a heading.
         pub(super) heading_name: RefCell<Option<String>>,
         /// The headings of the sections the rows start, by row index
@@ -494,11 +509,12 @@ fn strip_box() -> gtk::Box {
 
 /// The heading above a menu's rows (`.menu-heading`): the art and the
 /// name of what the menu is for, hidden until a menu is given one
-/// ([`MenuPopover::set_heading`]).
+/// ([`MenuPopover::set_heading`]). The art is centred over the rows'
+/// icons and the name starts where their labels do.
 fn heading_box() -> gtk::Box {
     gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
-        .spacing(10)
+        .spacing(ROW_SPACING - HEADING_OVERHANG)
         .css_classes(["menu-heading"])
         .visible(false)
         .build()
@@ -1070,8 +1086,11 @@ impl MenuPopover {
             let art = icons::ArtImage::new(heading.art, HEADING_ART);
             art.set_valign(gtk::Align::Center);
             box_.append(&art);
+            let no_hyphens = gtk::pango::AttrList::new();
+            no_hyphens.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
             let title = gtk::Label::builder()
                 .label(&heading.title)
+                .attributes(&no_hyphens)
                 .xalign(0.0)
                 .hexpand(true)
                 .wrap(true)
@@ -1081,7 +1100,10 @@ impl MenuPopover {
                 .max_width_chars(HEADING_CHARS)
                 .css_classes(["menu-heading-title"])
                 .build();
+            title.update_property(&[gtk::accessible::Property::Label(&heading.title)]);
             box_.append(&title);
+            self.imp().heading_title.replace(Some(heading.title));
+            self.fit_heading();
         }
         self.imp().heading_name.replace(name);
         self.set_style(self.imp().style.get());
@@ -1103,9 +1125,14 @@ impl MenuPopover {
         if !box_.is_visible() {
             return None;
         }
-        super::widget_tree::children(box_)
-            .find_map(|child| child.downcast::<gtk::Label>().ok())
-            .map(|label| label.label().to_string())
+        self.imp().heading_title.borrow().clone()
+    }
+
+    /// Shows under a grayed row's label why it cannot be chosen, as the
+    /// share window does. Other menus tell only screen readers, as Windows
+    /// 11's menu rows say nothing ([`describe_unavailable_row`]).
+    pub(super) fn set_shows_reasons(&self, shows: bool) {
+        self.imp().shows_reasons.set(shows);
     }
 
     /// The name screen readers hear for the menu by its heading, for tests.
@@ -1299,6 +1326,8 @@ impl MenuPopover {
                 None => self.imp().first_row_highlighted.set(false),
             }
         }
+        // The rows set the width the heading's name is cut to.
+        self.fit_heading();
         self.refit_if_shown();
     }
 
@@ -2471,11 +2500,38 @@ fn explain_availability(menu: &MenuPopover, control: &gtk::Widget, item: &MenuIt
 
 /// Tells screen readers why `row`, which shows `item` in `menu`, cannot
 /// be chosen. The row shows no tooltip, as Windows 11's menu rows show
-/// none.
+/// none, but the reason under its label in a menu that asks for it
+/// ([`MenuPopover::set_shows_reasons`]).
 fn describe_unavailable_row(menu: &MenuPopover, row: &gtk::ListBoxRow, item: &MenuItem, can_choose: bool) {
     if let Some(reason) = (!can_choose).then(|| disabled_reason(menu, item)).flatten() {
         row.update_property(&[gtk::accessible::Property::Description(&reason)]);
+        if menu.imp().shows_reasons.get() {
+            show_reason(row, &reason);
+        }
     }
+}
+
+/// Puts `reason` under the label of `row`.
+fn show_reason(row: &gtk::ListBoxRow, reason: &str) {
+    let Some(content) = row.child() else {
+        return;
+    };
+    row.set_child(gtk::Widget::NONE);
+    let label = gtk::Label::builder()
+        .label(reason)
+        .xalign(0.0)
+        .margin_start(ROW_ICON + ROW_SPACING)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["menu-reason"])
+        .build();
+    let lines = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .valign(gtk::Align::Center)
+        .css_classes(["menu-row-lines"])
+        .build();
+    lines.append(&content);
+    lines.append(&label);
+    row.set_child(Some(&lines));
 }
 
 /// Whether a menu's rows keep a column for check marks and dots before
@@ -2573,7 +2629,7 @@ fn item_content(item: &MenuItem, check: CheckMark, marks: MarkColumn, glyphs: Gl
         .as_deref()
         .and_then(|icon| integration::application_image(Some(icon), ROW_GLYPH))
         .inspect(|image| image.set_size_request(ROW_ICON, ROW_ICON));
-    let content = gtk::Box::new(gtk::Orientation::Horizontal, 9);
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, ROW_SPACING);
     if marks == MarkColumn::Shown {
         content.append(&mark_slot(item, check));
     }

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, gio};
+use gtk::{gdk, gio, graphene};
 use ox_core::integration::BluetoothSender;
 use ox_core::settings::ContextMenu;
 
@@ -117,14 +117,55 @@ fn pointing_in(menu: &MenuPopover, widget: &impl IsA<gtk::Widget>) -> gdk::Recta
     )
 }
 
+/// Asserts that the share window points at the whole of `button`, its
+/// padding and border included, so their edges line up.
+fn assert_opens_from(menu: &MenuPopover, button: &gtk::Button) {
+    let pane = menu.parent().expect("the share window has its pane");
+    let whole = button.compute_bounds(&pane).expect("a shown button");
+    let (_, at) = menu.pointing_to();
+    #[expect(clippy::cast_possible_truncation, reason = "widget coordinates are small")]
+    let expected =
+        [whole.x(), whole.y(), whole.width(), whole.height()].map(|measure| measure.round() as i32);
+    assert_eq!([at.x(), at.y(), at.width(), at.height()], expected);
+}
+
+/// Where GTK drew the open share window `menu`, without its shadow, and
+/// the area it is to stay in, both in the window's coordinates.
+fn drawn_in_the_window(test: &TestWindow, menu: &MenuPopover) -> (graphene::Rect, graphene::Rect) {
+    let window = test.window.upcast_ref::<gtk::Window>();
+    let corner = crate::snapshot::open_menus(window)
+        .into_iter()
+        .find(|open| open.popover == *menu.upcast_ref::<gtk::Popover>())
+        .expect("the share window is open")
+        .corner;
+    let frame = menu
+        .first_child()
+        .and_then(|frame| frame.compute_bounds(menu))
+        .expect("the menu's frame")
+        .offset_r(corner.x(), corner.y());
+    let room = window
+        .child()
+        .and_then(|content| content.compute_bounds(window))
+        .expect("the window's content");
+    (frame, room)
+}
+
+/// Asserts that the row `label` of the share window `menu` is grayed and
+/// says why, `reason`, under its label and to screen readers.
+pub(super) fn assert_grayed(menu: &MenuPopover, label: &str, reason: &str) {
+    assert!(!menu.row(label).is_sensitive(), "{label} is grayed");
+    assert_eq!(menu.shown_reason_of(label).as_deref(), Some(reason));
+    assert_eq!(menu.disabled_reason_of(label).as_deref(), Some(reason));
+}
+
 /// Share shows, as in Windows 11, also where no Email portal can take
 /// files: one without Email, nobody answering, or Email version 1, which
-/// takes no attachments. Its window still lists Email, which then says
-/// why, and asks no portal.
+/// takes no attachments. Its window then lists Email grayed, saying why
+/// under its label, and asks no portal.
 ///
 /// parity: CMD-037
 #[gtk::test]
-fn share_shows_without_an_email_portal_and_email_says_why() {
+fn share_shows_without_an_email_portal_and_email_is_grayed_saying_why() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
     let button = share_button(&test);
@@ -143,7 +184,19 @@ fn share_shows_without_an_email_portal_and_email_says_why() {
     assert!(button.is_sensitive(), "a file can be shared");
 
     let menu = share_from_the_command_bar(&test);
-    choose(&test, &menu, "Email");
+    assert_grayed(&menu, "Email", "This desktop can't email files.");
+    close(&menu);
+
+    let portal = EmailPortal::answering(0);
+    use_portal(&test, &portal.name());
+    let menu = share_from_the_command_bar(&test);
+    assert!(menu.row("Email").is_sensitive(), "a portal that takes files");
+    assert_eq!(menu.shown_reason_of("Email"), None, "nothing to explain");
+    close(&menu);
+
+    // Mail recipient, which a key can run, still says why.
+    use_portal(&test, &first.name());
+    test.activate("share-by-email", None);
     let message = test.wait_for_dialog("the reason");
     assert_eq!(message.title(), "Share");
     assert!(first.calls().is_empty(), "version 1 is not asked");
@@ -192,9 +245,7 @@ fn share_opens_its_window_from_the_button_and_email_attaches_the_files() {
         ["[Apps]", "Email", "-", "Copy as path"],
         "no phone or Bluetooth sender in the tests; the app's own Copy as path"
     );
-    let at = pointing_in(&menu, &button);
-    assert_eq!((at.x(), at.y()), (0, 0), "it opens from the button");
-    assert_eq!((at.width(), at.height()), (button.width(), button.height()));
+    assert_opens_from(&menu, &button);
     assert!(portal.calls().is_empty(), "opening the window asks no portal");
     close(&menu);
 
@@ -256,17 +307,6 @@ fn close(menu: &MenuPopover) {
     wait_until("the share window to close", || !menu.is_visible());
 }
 
-/// Whether the character at byte `index` of `layout`'s text is drawn:
-/// Pango shares the ellipsis's width among the many characters it stands
-/// for, each getting less than a pixel, where a drawn character of the
-/// heading's font is several pixels wide.
-fn drawn(layout: &gtk::pango::Layout, index: usize) -> bool {
-    layout
-        .index_to_pos(i32::try_from(index).expect("a short name"))
-        .width()
-        >= gtk::pango::SCALE
-}
-
 /// The rows, not the name, set the share window's width: a long name
 /// leaves the window as wide as a short one does, and a short name stays on one
 /// line, uncut.
@@ -291,36 +331,112 @@ fn a_long_name_leaves_the_share_window_as_wide_as_a_short_one() {
 }
 
 /// A name too long for the width the rows set wraps to two lines,
-/// anywhere a file name can break, then gives way to an ellipsis in its
-/// middle, so its beginning and its end, the type, stay in view; screen
+/// anywhere a file name can break and with no hyphen added, then its
+/// middle gives way to an ellipsis with no gap after it, so its beginning
+/// and its end, the type, stay in view, with or without spaces; screen
 /// readers still hear the whole name.
 ///
 /// parity: CMD-037
 #[gtk::test]
-fn a_long_name_wraps_to_two_lines_then_ellipsizes_in_the_middle() {
+fn a_long_name_wraps_to_two_lines_and_is_cut_in_the_middle_without_a_hyphen() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
-    let long = LONG_NAME;
-    let menu = share_window_for(&test, &fixture, long);
-    let label = heading_name(&menu);
-    let layout = label.layout();
-    assert_eq!(layout.line_count(), 2, "two lines");
-    assert!(layout.is_ellipsized(), "cut after two lines");
-    assert!(drawn(&layout, 0), "its beginning shows");
-    let end = long.len() - ".json".len();
-    assert!(
-        (end..long.len()).all(|index| drawn(&layout, index)),
-        "its end, the type, shows"
-    );
-    assert!(
-        !(0..long.len()).all(|index| drawn(&layout, index)),
-        "its middle gives way to the ellipsis"
-    );
-    assert_eq!(
-        menu.screen_reader_name().as_deref(),
-        Some(format!("Share “{long}”").as_str()),
-        "screen readers hear the whole name"
-    );
+    let spaced = LONG_NAME.replace('-', " ");
+    let underscored = LONG_NAME.replace('-', "_");
+    for long in [LONG_NAME, spaced.as_str(), underscored.as_str()] {
+        let menu = share_window_for(&test, &fixture, long);
+        let label = heading_name(&menu);
+        let layout = label.layout();
+        assert_eq!(layout.line_count(), 2, "{long}: two lines");
+        assert!(
+            !layout.is_ellipsized(),
+            "{long}: not cut by Pango, which leaves a gap"
+        );
+        let hyphens = label
+            .attributes()
+            .expect("the name's attributes")
+            .attributes()
+            .into_iter()
+            .find(|attribute| attribute.type_() == gtk::pango::AttrType::InsertHyphens)
+            .and_then(|attribute| attribute.downcast::<gtk::pango::AttrInt>().ok())
+            .map(|attribute| attribute.value());
+        assert_eq!(hyphens, Some(0), "{long}: no hyphen added");
+        let shown = label.text();
+        let (head, tail) = shown.split_once('…').expect("an ellipsis");
+        assert!(
+            long.starts_with(head) && head.len() > 20,
+            "{shown}: its beginning"
+        );
+        assert!(
+            long.ends_with(tail) && tail.len() > ".json".len(),
+            "{shown}: its end"
+        );
+        assert_eq!(
+            menu.screen_reader_name().as_deref(),
+            Some(format!("Share “{long}”").as_str()),
+            "screen readers hear the whole name"
+        );
+        close(&menu);
+    }
+}
+
+/// The heading's name starts where the rows' labels do.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn the_heading_lines_up_with_the_rows_labels() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    let menu = share_window_for(&test, &fixture, "Notes 2.txt");
+    let start = |label: &gtk::Label| label.compute_bounds(&menu).expect("a shown label").x();
+    let row = |text: &str| {
+        descendants::<gtk::Label>(&menu.row_list())
+            .into_iter()
+            .find(|label| label.label() == text)
+            .expect("the label")
+    };
+    for text in ["Email", "This desktop can't email files.", "Copy as path"] {
+        assert!(
+            (start(&heading_name(&menu)) - start(&row(text))).abs() < 0.5,
+            "{text}: the heading at {}, the label at {}",
+            start(&heading_name(&menu)),
+            start(&row(text))
+        );
+    }
+}
+
+/// Opened from anywhere in the window, the share window stays inside it:
+/// its left edge at the button's, else its right edge at the button's
+/// right, else against the window's edge; above a button low in the
+/// window.
+///
+/// parity: CMD-037
+#[gtk::test]
+fn the_share_window_stays_inside_the_window() {
+    let fixture = Fixture::standard();
+    let test = laid_out(&fixture.uri());
+    select_names(&test, &["Notes 2.txt"]);
+    let pane = test.window.folder_pane().clone();
+    let (width, height) = (pane.width(), pane.height());
+    let areas = [
+        (10, 40, gtk::PositionType::Bottom),
+        (width - 120, 40, gtk::PositionType::Bottom),
+        (width - 120, height - 40, gtk::PositionType::Top),
+    ];
+    for (x, y, side) in areas {
+        let area = gdk::Rectangle::new(x, y, 90, 32);
+        test.window.remember_share_anchor(pane.upcast_ref(), Some(area));
+        test.activate("share", None);
+        let menu = open_share_window(&test);
+        crate::test_support::harness::wait_for(crate::window::MENU_OPENING_MOTION);
+        let (drawn, room) = drawn_in_the_window(&test, &menu);
+        assert!(
+            room.contains_rect(&drawn),
+            "({x}, {y}): {drawn:?} inside {room:?}"
+        );
+        assert_eq!(menu.position(), side, "({x}, {y})");
+        close(&menu);
+    }
 }
 
 /// The Details pane's Share opens the window from its own button,
@@ -334,6 +450,8 @@ fn a_long_name_wraps_to_two_lines_then_ellipsizes_in_the_middle() {
 fn the_details_panes_share_opens_the_window_from_its_button() {
     let fixture = Fixture::standard();
     let test = laid_out_with_details_pane(&fixture.uri());
+    let portal = EmailPortal::answering(0);
+    use_portal(&test, &portal.name());
     let reads = test.window.details_pane().media_reads();
     select_names(&test, &["Résumé.txt"]);
     wait_until("the pane to offer Share", || {
@@ -366,8 +484,15 @@ fn the_details_panes_share_opens_the_window_from_its_button() {
         Some("Share “Résumé.txt”"),
         "screen readers still hear what is shared"
     );
-    let at = pointing_in(&menu, &button);
-    assert_eq!((at.x(), at.y()), (0, 0), "it opens from the pane's button");
+    assert_opens_from(&menu, &button);
+    let (drawn, room) = drawn_in_the_window(&test, &menu);
+    assert!(room.contains_rect(&drawn), "{drawn:?} inside {room:?}");
+    let whole = button.compute_bounds(&test.window).expect("a shown button");
+    assert!(
+        (drawn.x() - whole.x()).abs() <= 1.0
+            || (drawn.x() + drawn.width() - whole.x() - whole.width()).abs() <= 1.0,
+        "lined up with the button: {drawn:?} for {whole:?}"
+    );
     let focus = gtk::prelude::GtkWindowExt::focus(&test.window).expect("a focused widget");
     assert_eq!(
         focus
@@ -624,11 +749,7 @@ fn more_files_than_an_email_takes_are_refused_with_a_reason() {
 
     let menu = share_from_the_command_bar(&test);
     assert_eq!(menu.heading_title().as_deref(), Some("17 items"));
-    assert!(!menu.row("Email").is_sensitive());
-    assert_eq!(
-        menu.disabled_reason_of("Email").as_deref(),
-        Some("Share can attach up to 16 files to one email.")
-    );
+    assert_grayed(&menu, "Email", "One email takes up to 16 files.");
     menu.popdown();
 
     test.activate("share-by-email", None);
@@ -977,11 +1098,27 @@ fn escape_closes_the_share_window_and_the_keyboard_goes_back() {
                 .expect("a row has the keyboard")
         )
         .as_deref(),
-        Some("Email")
+        Some("Copy as path"),
+        "the first row that can run, as this desktop can't email"
     );
     pointer.tap_key(gdk::Key::Escape);
     wait_until("Escape to close it", || !menu.is_visible());
     wait_until("the keyboard back on Share", || button.has_focus());
+
+    // Also with no row that can run: in Pure Windows mode, without a
+    // phone or a Bluetooth sender, on a desktop that can't email.
+    let windows = ox_core::settings::turn_on(&test.context.settings_data().preferences);
+    test.change_preferences(&windows);
+    let button = share_button(&test);
+    button.grab_focus();
+    wait_until("Share to have the keyboard again", || button.has_focus());
+    pointer.tap_key(gdk::Key::space);
+    let menu = open_share_window(&test);
+    assert_eq!(share_rows(&menu), ["[Apps]", "Email"]);
+    assert_grayed(&menu, "Email", "This desktop can't email files.");
+    pointer.tap_key(gdk::Key::Escape);
+    wait_until("Escape to close it again", || !menu.is_visible());
+    wait_until("the keyboard back on Share again", || button.has_focus());
 }
 
 /// Starts the fake KDE Connect for `test` and waits until the app follows
