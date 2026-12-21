@@ -366,4 +366,33 @@ mod tests {
         image.set_emblems(conflicted, 48);
         assert!(!pieces.git.is_visible(), "badges off");
     }
+
+    /// Untracked and Ignored, drawn as outlines, take the heavier design
+    /// for 12 pixels on an item's icon of any size, and the usual one in
+    /// the Git status column.
+    ///
+    /// parity: VIEW-065
+    #[gtk::test]
+    fn an_outlined_git_status_is_drawn_heavier_on_an_icon_than_in_the_column() {
+        let heavier = [
+            (GitStatus::Untracked, Icon::QuestionCircle12, Icon::QuestionCircle),
+            (GitStatus::Ignored, Icon::Prohibited12, Icon::Prohibited),
+        ];
+        follow_git_badges(true);
+        for (status, on_an_icon, in_the_column) in heavier {
+            for size in [16, 48, 96] {
+                let image = ArtImage::new(Art::Folder, size);
+                let emblems = Emblems {
+                    git: Some(status),
+                    ..Emblems::default()
+                };
+                image.set_emblems(emblems, size);
+                let pieces = image.emblem_pieces().expect("the emblems were made");
+                let shown = pieces.git.icon_name();
+                assert_eq!(shown.as_deref(), Some(on_an_icon.name()), "{size}");
+            }
+            assert_eq!(git_status_icon(status), in_the_column);
+        }
+        follow_git_badges(false);
+    }
 }
