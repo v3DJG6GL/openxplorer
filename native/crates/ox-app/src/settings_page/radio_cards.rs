@@ -133,7 +133,7 @@ mod imp {
             }
             let (minimum, natural, _, _) = cards.measure(orientation, for_size);
             let narrowest = self.drop_down.get().map_or(minimum, |drop_down| {
-                minimum.min(drop_down.measure(orientation, for_size).0)
+                minimum.min(drop_down.measure(orientation, -1).0)
             });
             (narrowest, natural, -1, -1)
         }
@@ -368,6 +368,8 @@ fn segment(label: &str, first: Option<&gtk::CheckButton>) -> gtk::CheckButton {
         .accessible_role(gtk::AccessibleRole::Presentation)
         .css_classes(["segment-room"])
         .build();
+    // Not wrapped nor justified: Pango centres such a line at a fraction of
+    // a pixel, and GTK then cuts the edge of its last letter.
     let text = gtk::Label::new(Some(label));
     let pill = gtk::Box::builder()
         .halign(gtk::Align::Center)
