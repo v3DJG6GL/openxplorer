@@ -20,7 +20,9 @@ use super::row::SettingRow;
 use super::section::SettingsSection;
 use super::status_card::StatusCard;
 use super::SettingsPage;
-use crate::test_support::harness::{descendants, skin, wait_until, Fixture, TestWindow, ThemeGuard};
+use crate::test_support::harness::{
+    descendants, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
+};
 use crate::test_support::python::{python_preference, python_saves_preferences};
 use crate::text_size::TextSize;
 use crate::window::WindowAction;
@@ -2167,4 +2169,35 @@ fn the_empty_space_clicks_offer_their_actions_and_a_command_field() {
         "the saved command is kept, the typing is not"
     );
     assert_eq!(field.text(), "code {path}", "the field shows the saved command");
+}
+
+/// Between a narrow and a wide window the command's field is on a second
+/// line, and its row is high enough for it, so it covers no other row.
+///
+/// parity: VIEW-077
+#[gtk::test]
+fn a_row_is_high_enough_for_its_second_line() {
+    let settings = SettingsTest::open();
+    settings
+        .page
+        .show_view(SettingsView::Category(Category::FilesAndFolders));
+    let row = settings.row("Middle-click on empty space");
+    choices_of(&row).choose_labelled("Custom command…");
+    let fields = descendants::<gtk::Entry>(&row);
+    wait_until("the command's field to show", || fields[0].get_visible());
+    let controls = fields[0].parent().expect("the row's controls");
+    for width in [900, 1000, 1100, 1300] {
+        resize(&settings, width);
+        let (needed, ..) = controls.measure(gtk::Orientation::Vertical, controls.width());
+        let height = controls.height();
+        assert!(height >= needed, "{width}: {height} of {needed}");
+    }
+}
+
+/// Resizes the window to `width` pixels and waits until it is laid out.
+fn resize(settings: &SettingsTest, width: i32) {
+    let window = &settings.test.window;
+    window.set_default_size(width, 720);
+    wait_until("the new width", || (window.width() - width).abs() <= 8);
+    wait_for_frames(window, 3);
 }
