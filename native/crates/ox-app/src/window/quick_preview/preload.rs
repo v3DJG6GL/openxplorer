@@ -281,7 +281,8 @@ impl BrowserWindow {
                 return;
             };
             preview.preload.timer.replace(None);
-            if preview.pane.is_reading()
+            if reads_held()
+                || preview.pane.is_reading()
                 || preview.preload.card_reads.get()
                 || preview.preload.running.borrow().is_some()
             {
@@ -421,6 +422,19 @@ impl BrowserWindow {
         };
         Some((ahead, what, on_network))
     }
+}
+
+/// Whether tests hold the reads ([`super::READ_LATER`]), and reading
+/// ahead with them, to see what shows meanwhile.
+#[cfg(test)]
+fn reads_held() -> bool {
+    !super::READ_LATER.get().is_zero()
+}
+
+/// Nothing holds the reads outside tests.
+#[cfg(not(test))]
+fn reads_held() -> bool {
+    false
 }
 
 #[cfg(test)]
