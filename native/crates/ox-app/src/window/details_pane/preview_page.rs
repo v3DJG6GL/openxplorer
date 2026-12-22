@@ -248,12 +248,19 @@ fn is_text(content_type: &str, name: &str) -> bool {
 }
 
 /// The text the Preview pane shows for `bytes`, the first bytes of a file
-/// (`truncated` when the file goes on), or `None` for a binary file: one
-/// with a NUL byte, or with more than one byte in [`BINARY_SHARE`] that is
-/// no UTF-8 or a control character. A byte-order mark picks UTF-16 or is
-/// dropped; a character cut by the limit is left out; a few invalid bytes
-/// show as replacement characters.
+/// (`truncated` when the file goes on), or `None` for a binary file
+/// ([`decoded_text`]).
 pub(in crate::window) fn decode_text(bytes: &[u8], truncated: bool) -> Option<String> {
+    decoded_text(bytes, truncated).map(|text| shown_text(&text))
+}
+
+/// `bytes`, the first bytes of a file (`truncated` when the file goes
+/// on), as text, or `None` for a binary file: one with a NUL byte, or with
+/// more than one byte in [`BINARY_SHARE`] that is no UTF-8 or a control
+/// character. A byte-order mark picks UTF-16 or is dropped; a character
+/// cut by the limit is left out; a few invalid bytes show as replacement
+/// characters.
+pub(in crate::window) fn decoded_text(bytes: &[u8], truncated: bool) -> Option<String> {
     let text = if let Some(rest) = bytes.strip_prefix(b"\xff\xfe") {
         utf16(rest, u16::from_le_bytes)
     } else if let Some(rest) = bytes.strip_prefix(b"\xfe\xff") {
@@ -265,7 +272,7 @@ pub(in crate::window) fn decode_text(bytes: &[u8], truncated: bool) -> Option<St
     if text.contains('\0') || controls * BINARY_SHARE > text.chars().count().max(1) {
         return None;
     }
-    Some(shown_text(&text))
+    Some(text)
 }
 
 /// `text` as the pane shows it: long lines broken and only the first
