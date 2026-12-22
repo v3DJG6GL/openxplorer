@@ -752,8 +752,9 @@ fn quick_previews_code_is_monospaced() {
     });
     wait_for_frames(&test.window, 3);
     let code: gtk::TextView = shown_in_quick_preview(&test, "quick-preview-code").expect("the code");
-    let width = |text: &str| code.create_pango_layout(Some(text)).pixel_size().0;
-    assert_eq!(width("iiiiiiii"), width("mmmmmmmm"));
+    // "fn main() {": the m and the i.
+    let width = |at: i32| code.iter_location(&code.buffer().iter_at_offset(at)).width();
+    assert_eq!(width(3), width(5));
 }
 
 /// A ZIP's sizes end at one right edge in the quick preview.

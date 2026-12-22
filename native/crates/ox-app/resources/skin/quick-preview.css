@@ -28,7 +28,7 @@ ox-quick-preview textview.quick-preview-code,
 ox-quick-preview textview.quick-preview-code text { background-color: transparent; }
 /* The window's font is set by name (skin/base.css), over GTK's own rule
    for a monospace text view. */
-ox-quick-preview textview.quick-preview-code text { font-family: monospace; }
+ox-quick-preview textview.quick-preview-code { font-family: monospace; }
 ox-quick-preview .quick-preview-table { background-color: transparent; }
 /* In Fill window a list runs under the bars to the window's edge, and its
    last row scrolls clear of the controls, 50 px and 12 around, and of the
