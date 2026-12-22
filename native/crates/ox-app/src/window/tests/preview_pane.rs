@@ -278,8 +278,12 @@ fn a_text_changed_on_disk_keeps_its_page_until_read_again() {
 
     let _later = super::enlarged_preview::LaterReads::new();
     std::fs::write(fixture.path("Alpha.txt"), "alpha again\n").expect("text");
-    let file = std::fs::File::options().write(true).open(fixture.path("Alpha.txt")).expect("the file");
-    file.set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).expect("its time");
+    let file = std::fs::File::options()
+        .write(true)
+        .open(fixture.path("Alpha.txt"))
+        .expect("the file");
+    file.set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+        .expect("its time");
     wait_until("the text read again", || {
         assert!(!pane.page_outdated().1, "no loading view");
         assert!(pane.visible_preview_text().is_some(), "never a blank pane");

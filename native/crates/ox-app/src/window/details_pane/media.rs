@@ -113,7 +113,9 @@ impl DetailsPane {
         };
         let held = self.shows_picture();
         let image = match &media {
-            MediaPreview::Image { path, modified, .. } => Some((gio::File::for_path(path).uri().to_string(), *modified)),
+            MediaPreview::Image { path, modified, .. } => {
+                Some((gio::File::for_path(path).uri().to_string(), *modified))
+            }
             _ => None,
         };
         // An image's picture stays until its loading view, or, of the same
@@ -401,7 +403,9 @@ impl DetailsPane {
         }
         view.cancel();
         // Nothing read, and nothing said: no size to wait for.
-        let unknown = |(name, said): &(&str, String)| *name == "Dimensions" && said == super::super::quick_preview::UNKNOWN;
+        let unknown = |(name, said): &(&str, String)| {
+            *name == "Dimensions" && said == super::super::quick_preview::UNKNOWN
+        };
         let waits = self.imp().media_rows.borrow().iter().any(unknown);
         if waits {
             self.imp().media_rows.borrow_mut().retain(|row| !unknown(row));

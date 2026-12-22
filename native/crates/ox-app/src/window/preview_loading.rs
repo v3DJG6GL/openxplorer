@@ -605,7 +605,12 @@ impl LoadingView {
     /// the app writes one of the file. One read in time is drawn: before
     /// the page, and before the ring shows under the icon, which would
     /// move onto a tile over the thumbnail.
-    pub(in crate::window) fn look_up_thumbnail(&self, uri: &str, modified: Option<u64>, placement: Placement) {
+    pub(in crate::window) fn look_up_thumbnail(
+        &self,
+        uri: &str,
+        modified: Option<u64>,
+        placement: Placement,
+    ) {
         let imp = self.imp();
         let loading = imp.loadings.get();
         if let Some((texture, own)) = crate::thumbnails::kept_preview_of(uri, modified) {
@@ -627,7 +632,10 @@ impl LoadingView {
 
     /// Tells `drawn` each time a thumbnail takes the icon's place.
     pub(in crate::window) fn connect_thumbnail_drawn(&self, drawn: impl Fn() + 'static) {
-        self.imp().thumbnail_drawn.borrow_mut().push(std::rc::Rc::new(drawn));
+        self.imp()
+            .thumbnail_drawn
+            .borrow_mut()
+            .push(std::rc::Rc::new(drawn));
     }
 
     /// Reads the shared cache's thumbnail wanted, if any.
@@ -660,7 +668,12 @@ impl LoadingView {
             let Some(view) = view.upgrade() else {
                 return false;
             };
-            let wants = view.imp().wanted.borrow().as_ref().is_some_and(|wanted| wanted.uri == uri);
+            let wants = view
+                .imp()
+                .wanted
+                .borrow()
+                .as_ref()
+                .is_some_and(|wanted| wanted.uri == uri);
             if wants {
                 view.read_cached_thumbnail();
             }
@@ -683,7 +696,11 @@ impl LoadingView {
                 imp.wanted.replace(None);
                 return;
             }
-            let Some(subject) = state.subject.as_mut().filter(|subject| subject.thumbnail.is_none()) else {
+            let Some(subject) = state
+                .subject
+                .as_mut()
+                .filter(|subject| subject.thumbnail.is_none())
+            else {
                 return;
             };
             subject.thumbnail = Some((texture, placement));
@@ -834,7 +851,11 @@ impl LoadingView {
     /// Whether it shows a page in the icon's place, for tests.
     #[cfg(test)]
     pub(in crate::window) fn shows_card(&self) -> bool {
-        self.imp().card.borrow().as_ref().is_some_and(WidgetExt::is_visible)
+        self.imp()
+            .card
+            .borrow()
+            .as_ref()
+            .is_some_and(WidgetExt::is_visible)
     }
 
     /// The icon shown, for tests.
@@ -1145,7 +1166,6 @@ impl LoadingView {
         }
     }
 
-
     /// Says the words of the moment, or none.
     fn show_words(&self) {
         let imp = self.imp();
@@ -1219,7 +1239,10 @@ impl LoadingView {
         let state = imp.state.borrow();
         let drawn = held.as_ref().unwrap_or(&state);
         let (thumbnail, failed, art) = (
-            drawn.subject.as_ref().and_then(|subject| subject.thumbnail.clone()),
+            drawn
+                .subject
+                .as_ref()
+                .and_then(|subject| subject.thumbnail.clone()),
             drawn.failed,
             drawn.subject.as_ref().map(|subject| subject.art),
         );
@@ -1351,7 +1374,12 @@ fn trimmed_bounds(texture: (i32, i32), trim: f64, width: f64, height: f64) -> (f
         return (0.0, 0.0, width, height);
     }
     let (x_scale, y_scale) = (width / kept_width, height / kept_height);
-    (-trim * x_scale, -trim * y_scale, own_width * x_scale, own_height * y_scale)
+    (
+        -trim * x_scale,
+        -trim * y_scale,
+        own_width * x_scale,
+        own_height * y_scale,
+    )
 }
 
 mod trimmed {
@@ -1395,8 +1423,12 @@ mod trimmed {
                 texture.snapshot(snapshot, width, height);
                 return;
             };
-            let (x, y, w, h) =
-                super::trimmed_bounds((texture.width(), texture.height()), self.trim.get(), width, height);
+            let (x, y, w, h) = super::trimmed_bounds(
+                (texture.width(), texture.height()),
+                self.trim.get(),
+                width,
+                height,
+            );
             #[expect(clippy::cast_possible_truncation, reason = "sizes on the screen")]
             let (clip, bounds) = (
                 graphene::Rect::new(0.0, 0.0, width as f32, height as f32),
@@ -1428,9 +1460,15 @@ mod tests {
     fn a_thumbnail_s_trimmed_edge_falls_outside_its_place() {
         let (x, y, w, h) = trimmed_bounds((103, 203), 1.5, 500.0, 1000.0);
         assert!((x + 7.5).abs() < 1e-9 && (y + 7.5).abs() < 1e-9, "{x} {y}");
-        assert!((x + w - 507.5).abs() < 1e-9 && (y + h - 1007.5).abs() < 1e-9, "{w} {h}");
+        assert!(
+            (x + w - 507.5).abs() < 1e-9 && (y + h - 1007.5).abs() < 1e-9,
+            "{w} {h}"
+        );
         // A picture loses half a pixel; one too small to trim is drawn whole.
-        assert_eq!(trimmed_bounds((10, 10), 0.5, 90.0, 90.0), (-5.0, -5.0, 100.0, 100.0));
+        assert_eq!(
+            trimmed_bounds((10, 10), 0.5, 90.0, 90.0),
+            (-5.0, -5.0, 100.0, 100.0)
+        );
         assert_eq!(trimmed_bounds((2, 2), 1.5, 90.0, 90.0), (0.0, 0.0, 90.0, 90.0));
     }
 
