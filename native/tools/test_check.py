@@ -500,6 +500,20 @@ class DrawnIconTests(unittest.TestCase):
         ]))
         self.assertEqual(check.drawn_icon_lines(self.root), [])
 
+    def test_an_exception_holds_for_its_line_in_its_file_only(self) -> None:
+        """The text selection's rectangles pass; the same line elsewhere, or another one, does not."""
+        file = 'ox-app/src/window/details_pane/document_text.rs'
+        allowed = 'snapshot.append_color(&color.with_alpha(1.0), &area);'
+        self.write(file, f'            {allowed}')
+        self.assertEqual(check.drawn_icon_lines(self.root), [])
+        self.assert_each_line_is_found({
+            'the same line in another file': SourceLine('ox-app/src/icons.rs', allowed),
+            'another colour in the file': SourceLine(
+                file, 'snapshot.append_color(&gdk::RGBA::RED, &area);'),
+            'another drawing in the file': SourceLine(
+                file, 'snapshot.append_fill(&path, gsk::FillRule::Winding, &color);'),
+        })
+
     def test_the_vendored_svg_files_are_not_read(self) -> None:
         """The bundled icons are SVG files with path data of their own."""
         self.write('ox-app/resources/icons/hicolor/scalable/actions/ox-add-20-symbolic.svg',
