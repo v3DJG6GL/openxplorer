@@ -642,17 +642,16 @@ impl DetailsPane {
         let imp = self.imp();
         let loading = &self.contents().loading;
         let displayed = imp.displayed_page.borrow().clone();
-        if displayed.as_ref() == Some(page) && !loading.is_shown() {
-            loading.cancel();
-            imp.loading_hold.end();
+        // Its page, or "No preview available.", still shows: content.
+        if displayed.as_ref() == Some(page) && !loading.shows_loading() {
+            self.cancel_loading();
             imp.page_outdated.set(false);
             return true;
         }
         // A file changed on disk is read again with no loading view: its
         // page before stays until the new one is there.
-        if displayed.as_ref().is_some_and(|shown| shown.is_page_of_same_file(page)) && !loading.is_shown() {
-            loading.cancel();
-            imp.loading_hold.end();
+        if displayed.as_ref().is_some_and(|shown| shown.is_page_of_same_file(page)) && !loading.shows_loading() {
+            self.cancel_loading();
             return false;
         }
         let until = match imp.held_elsewhere.take() {
@@ -754,10 +753,10 @@ impl DetailsPane {
     /// file's content.
     pub(in crate::window) fn cancel_loading(&self) {
         let loading = &self.contents().loading;
-        if self.is_loading() {
+        if !loading.keep_failure() && loading.is_loading() {
             loading.cancel();
-            self.imp().loading_hold.end();
         }
+        self.imp().loading_hold.end();
     }
 
     /// Whether the loading view has taken the page's place.

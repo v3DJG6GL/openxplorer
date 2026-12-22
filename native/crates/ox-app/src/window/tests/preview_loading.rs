@@ -17,7 +17,7 @@ use crate::icons::Art;
 use crate::media_details::tests::{gstreamer_lock, write_song};
 use crate::test_support::pdfs;
 use crate::thumbnails::documents;
-use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::preview_controls::PreviewControls;
 use crate::window::preview_loading::{LoadingView, Placement, Subject, HOLD};
 use crate::window::quick_preview::Shows;
@@ -354,18 +354,24 @@ fn every_kind() -> Fixture {
 const KINDS: usize = 9;
 
 /// What the card shows now: the file named, what shows it, the body's
-/// part, and whether the room's or the pane's loading view shows.
-fn card(test: &TestWindow) -> (String, Option<Shows>, String, bool, bool) {
+/// part, whether the room's or the pane's loading view shows, and what
+/// the pane's view draws (its words and its icon).
+type Card = (String, Option<Shows>, String, bool, bool, (bool, bool, String, String), Option<Art>);
+
+fn card(test: &TestWindow) -> Card {
     let window = &test.window;
     let body = window.quick_preview_body().expect("the card");
     let (_, room) = window.quick_preview_loading().expect("the card");
     let pane = window.quick_preview_pane().expect("the card");
+    let drawn = pane.loading_view();
     (
         window.quick_preview_name().unwrap_or_default(),
         window.quick_preview_shows(),
         body.visible_child_name().map(|name| name.to_string()).unwrap_or_default(),
         room.is_shown(),
         pane.loading_shows(),
+        drawn.shows(),
+        drawn.icon_art(),
     )
 }
 
@@ -412,7 +418,16 @@ fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
                 let before = card(&test);
                 let reads = later.then(LaterReads::new);
                 test.window.show_quick_preview_at(to);
-                wait_for(Duration::from_millis(60));
+                // The first file's content stays drawn for the hold.
+                let away = Instant::now();
+                while away.elapsed() < Duration::from_millis(60) {
+                    wait_for(Duration::from_millis(15));
+                    let now = card(&test);
+                    if (now.3, &now.5, now.6) != (before.3, &before.5, before.6) {
+                        changed.push(format!("{later} {from} → {to} at {:?}: {before:?} became {now:?}", away.elapsed()));
+                        break;
+                    }
+                }
                 test.window.show_quick_preview_at(from);
                 let back = Instant::now();
                 while back.elapsed() < Duration::from_millis(900) {
@@ -564,7 +579,8 @@ fn a_loading_song_shows_its_page_with_the_ring() {
 
 
 /// A picture that cannot be read once its loading view shows in the
-/// Details pane says so in the same room: nothing under it moves.
+/// Details pane says so in the same room: nothing under it moves, and the
+/// pane is as narrow as asked after.
 ///
 /// parity: VIEW-070
 #[gtk::test]
@@ -575,7 +591,12 @@ fn the_details_pane_says_a_picture_it_cannot_read_has_no_preview() {
     if !test.window.details_pane().is_visible() {
         test.activate("details-pane", None);
     }
+    test.window.set_default_size(1300, 800);
+    test.window.present();
+    wait_for_frames(&test.window, 3);
     let pane = test.window.details_pane();
+    pane.give_width(520);
+    wait_until("the wide pane", || pane.width() > 500);
     let later = ReadsLater::by(Duration::from_secs(1));
     assert!(test.window.select_named("Broken.png"));
     wait_until("the loading view", || pane.shown_media_loading().is_some());
@@ -588,4 +609,6 @@ fn the_details_pane_says_a_picture_it_cannot_read_has_no_preview() {
     wait_for(Duration::from_millis(200));
     assert_eq!(view.height(), height, "the room keeps its height");
     assert_eq!(pane.shown_properties(), rows, "the rows stay");
+    pane.give_width(300);
+    wait_until("the narrower pane", || pane.width() < 320);
 }
