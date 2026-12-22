@@ -538,6 +538,19 @@ pub(crate) fn kept_preview(request: &PreviewRequest) -> Option<gdk::Texture> {
     Some(texture)
 }
 
+/// The largest preview of the item at `uri` kept in memory, of the
+/// version modified at `modified`: what a view or the filmstrip showed of
+/// it lately, drawn while its own page loads (#77). Nothing is read. A
+/// list's small icon-sized picture is too coarse to stand for a page, so
+/// one asked under [`KEPT_PREVIEW_LEAST`] pixels is not taken.
+pub(crate) fn kept_preview_of(uri: &str, modified: Option<u64>) -> Option<gdk::Texture> {
+    MEMORY.with_borrow_mut(|memory| memory.largest(uri, KEPT_PREVIEW_LEAST, modified))
+}
+
+/// The fewest pixels a kept preview was asked at to be drawn in a page's
+/// place while it loads, well above the icon size of a list or details row.
+const KEPT_PREVIEW_LEAST: i32 = 64;
+
 fn remembered(request: &PreviewRequest) -> Option<gdk::Texture> {
     MEMORY.with_borrow_mut(|memory| {
         memory.get(

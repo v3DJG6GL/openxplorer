@@ -7575,6 +7575,30 @@ msgstr "Bölmeyi yeniden boyutlandır"
 msgid "No preview available."
 msgstr "Önizleme yok."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "Önizleme yükleniyor"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "Önizleme yükleniyor…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "Yükleme çok uzun sürdü."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "Önizleme yüklendi"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "İlk seferinde biraz daha uzun sürer."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "Bu, normalden uzun sürüyor."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "Önizlemek için bir dosya seçin."

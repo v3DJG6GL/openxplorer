@@ -265,8 +265,8 @@ fn a_documents_zoomed_pages_are_not_kept_as_its_first_pages() {
 }
 
 /// A PDF shown again shows the first page kept in memory at once, with
-/// nothing drawn for it, and Quick preview's closing lets the kept pages
-/// go.
+/// nothing drawn for it and no loading view, then the pages after it;
+/// Quick preview's closing lets the kept pages go.
 ///
 /// parity: VIEW-070
 #[gtk::test]
@@ -294,6 +294,19 @@ fn a_pdf_shown_again_shows_its_kept_first_page_at_once() {
     assert_eq!(pane.preview_page_count(), 1, "the pages after it were not drawn");
     DetailsPane::fail_pages_wider_than(None);
     assert!(crate::window::details_pane::kept_page_count() > 0);
+
+    // Shown again, the kept page shows with no loading view, and the
+    // pages after it arrive.
+    test.select_named("Notes 2.txt");
+    wait_until("the text", || pane.preview_text().is_some());
+    test.select_named("Lease agreement.pdf");
+    assert_eq!(pane.preview_page_count(), 1, "the kept page in the step");
+    let loading_seen = std::cell::Cell::new(pane.is_loading() || pane.loading_shows());
+    wait_until("the pages after it", || {
+        loading_seen.set(loading_seen.get() || pane.loading_shows());
+        pane.preview_page_count() == 3
+    });
+    assert!(!loading_seen.get(), "no loading view over a kept page");
 
     assert!(test.window.open_quick_preview(test.position_of("Lease agreement.pdf")));
     test.window.close_quick_preview();

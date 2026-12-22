@@ -7399,6 +7399,30 @@ msgstr "Bereichsgröße ändern"
 msgid "No preview available."
 msgstr "Keine Vorschau verfügbar."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "Vorschau wird geladen"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "Vorschau wird geladen…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "Das Laden hat zu lange gedauert."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "Vorschau geladen"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "Beim ersten Mal dauert es etwas länger."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "Das dauert länger als üblich."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "Wählen Sie eine Datei für die Vorschau aus."

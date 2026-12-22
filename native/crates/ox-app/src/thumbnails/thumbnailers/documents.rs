@@ -453,6 +453,13 @@ impl Converter {
         }
     }
 
+    /// Whether the PDF of the document at `path`, as it is now, is in the
+    /// cache, so asking for it converts nothing. Blocks: run it off the
+    /// main thread.
+    pub(crate) fn has_converted(&self, path: &Path) -> bool {
+        Version::of(path).is_some_and(|version| self.cache.find(&version.cache_name()).is_some())
+    }
+
     /// The PDF of the document at `path`, from the cache, or converted
     /// when it is not there yet, in its turn for `priority` ([`Lane`]).
     /// Blocks: run it off the main thread.

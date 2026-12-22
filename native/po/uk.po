@@ -7593,6 +7593,30 @@ msgstr "Змінити розмір області"
 msgid "No preview available."
 msgstr "Попередній перегляд недоступний."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "Завантаження попереднього перегляду"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "Завантаження попереднього перегляду…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "Завантаження тривало надто довго."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "Попередній перегляд завантажено"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "Першого разу це триває трохи довше."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "Це триває довше, ніж зазвичай."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "Виберіть файл для попереднього перегляду."

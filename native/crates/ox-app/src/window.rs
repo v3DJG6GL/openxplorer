@@ -152,6 +152,7 @@ mod place_editor;
 mod place_menus;
 mod preferences;
 mod preview_controls;
+mod preview_loading;
 mod preview_zoom;
 mod progress_window;
 mod quick_access;

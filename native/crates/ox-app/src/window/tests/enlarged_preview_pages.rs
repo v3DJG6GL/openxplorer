@@ -73,9 +73,9 @@ fn wait_for_pages(test: &TestWindow, pages: usize) {
 
 /// With every page in view, one page or two side by side, plain text says
 /// them, "1 of 1" or "1+2 of 2", in place of ˄ [n] of m ˅, which are no
-/// keyboard stops then; Two pages turned off brings them back. Until the pages are
-/// known the bar says nothing of them, nor of the document before (owner,
-/// 2026-12-21).
+/// keyboard stops then; Two pages turned off brings them back. While the
+/// document loads the field says 1, off, with room for the count (#77),
+/// and nothing of the document before.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -88,8 +88,8 @@ fn plain_text_counts_the_pages_when_all_are_in_view() {
     assert!(test.window.open_quick_preview(0));
     assert_eq!(
         (says(&test).as_str(), field_shows(&test)),
-        ("", false),
-        "unknown yet"
+        ("1 ", true),
+        "while it loads, page 1, with room for the count (#77)"
     );
     wait_for_pages(&test, 1);
     assert_eq!((says(&test).as_str(), field_shows(&test)), ("1 of 1", false));

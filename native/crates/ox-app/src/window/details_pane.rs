@@ -389,8 +389,20 @@ mod imp {
         /// The Preview pane's contents are still the page before, shown
         /// until the new page is read (`contents.rs`).
         pub(super) page_outdated: Cell<bool>,
-        /// The wait before the page before is dimmed as outdated.
-        pub(super) page_outdated_timer: RefCell<Option<glib::SourceId>>,
+        /// The page of the file before is held while the next one loads
+        /// (`crate::window::preview_loading`), and the file whose page the
+        /// contents show, as read; none while they show no file's page.
+        pub(super) loading_hold: crate::window::preview_loading::Hold,
+        pub(super) displayed_page: RefCell<Option<super::preview_page::PreviewPage>>,
+        /// Until when the next file's loading view waits for the content
+        /// of the file before, held elsewhere: Quick preview's.
+        pub(super) held_elsewhere: Cell<crate::window::preview_loading::NextHold>,
+        /// The item's icon, for its loading view.
+        pub(super) loading_art: Cell<Option<crate::icons::Art>>,
+        /// The ring over the art while a picture loads (`media.rs`), and
+        /// its wait.
+        pub(super) art_ring: RefCell<Option<gtk::Widget>>,
+        pub(super) art_ring_timer: RefCell<Option<glib::SourceId>>,
         /// The page kept is the one being read again at a larger size,
         /// which is never dimmed.
         pub(super) page_read_again: Cell<bool>,
@@ -504,7 +516,7 @@ mod imp {
         fn dispose(&self) {
             self.obj().cancel_hover_switch();
             for timer in [
-                &self.page_outdated_timer,
+                &self.art_ring_timer,
                 &self.picture_outdated_timer,
                 &self.page_redraw_timer,
             ] {
@@ -812,6 +824,7 @@ impl DetailsPane {
         if let Preview::Art(art) = content.preview {
             imp.preview.set_art(art, PREVIEW_SIZE);
         }
+        imp.loading_art.set(Some(content.preview.art()));
         imp.small_art.set_art(content.preview.art(), SMALL_ART);
         imp.name.set_text(&content.name);
         imp.has_selection

@@ -22,10 +22,11 @@
 //!
 //! A picture shown stays while the next item's picture is decoded, so
 //! moving between pictures never flashes the type icon between them; the
-//! next item's art takes its place once [`MEDIA_SETTLE`] and
-//! [`super::contents::OUTDATED`] have passed without it since the picture
-//! first went out of date, or at once when the next item has no picture.
-//! A player stops at once.
+//! next item's art takes its place once [`preview_loading::HOLD`] has
+//! passed without it since the picture first went out of date, or at
+//! once when the next item has no picture, and a ring on a tile shows
+//! over it while an image still loads after [`preview_loading::RING_AFTER`]
+//! (#77). A player stops at once.
 
 use std::path::PathBuf;
 
@@ -38,6 +39,7 @@ use super::content::MediaPreview;
 use super::DetailsPane;
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::picture_guard::{self, Limits, Refusal};
+use crate::window::preview_loading;
 use crate::window::preview_zoom::ZoomPaintable;
 
 /// How long the selection rests before its content preview is read: as
@@ -92,6 +94,9 @@ impl DetailsPane {
         // being read for it stops.
         self.stop_media_reading();
         self.stop_player();
+        if matches!(media, Some(MediaPreview::Image { .. })) {
+            self.ring_over_art_later(generation);
+        }
         // A picture stays until the next one is decoded, or for a moment
         // ([`Self::keep_picture`]); anything else gives way to the
         // item's art at once.
@@ -169,6 +174,7 @@ impl DetailsPane {
     /// content preview shown.
     pub(super) fn stop_media_reading(&self) {
         let imp = self.imp();
+        self.take_art_ring_away();
         if let Some(timer) = imp.media_timer.take() {
             timer.remove();
         }
@@ -230,17 +236,16 @@ impl DetailsPane {
 
     /// Keeps the picture shown, of the item before, while the picture of
     /// the next item is decoded: it gives way to the item's art if none
-    /// is shown once [`MEDIA_SETTLE`] and [`super::contents::OUTDATED`]
-    /// have passed since it first went out of date, however often the
-    /// selection changed since, or the decoding finds none
-    /// ([`Self::drop_outdated_picture`]).
+    /// is shown once [`preview_loading::HOLD`] has passed since it first
+    /// went out of date, however often the selection changed since, or
+    /// the decoding finds none ([`Self::drop_outdated_picture`]).
     fn keep_picture(&self) {
         let imp = self.imp();
         if imp.picture_outdated.replace(true) && imp.picture_outdated_timer.borrow().is_some() {
             return;
         }
         let pane = self.downgrade();
-        let timer = glib::timeout_add_local_once(MEDIA_SETTLE + super::contents::OUTDATED, move || {
+        let timer = glib::timeout_add_local_once(preview_loading::HOLD, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -248,6 +253,39 @@ impl DetailsPane {
             pane.drop_outdated_picture();
         });
         imp.picture_outdated_timer.replace(Some(timer));
+    }
+
+    /// Puts a ring on a tile over the art once the image of `generation`
+    /// has loaded for [`preview_loading::RING_AFTER`] (#77).
+    fn ring_over_art_later(&self, generation: u64) {
+        let pane = self.downgrade();
+        let timer = glib::timeout_add_local_once(preview_loading::RING_AFTER, move || {
+            let Some(pane) = pane.upgrade() else {
+                return;
+            };
+            let imp = pane.imp();
+            imp.art_ring_timer.replace(None);
+            if imp.media_generation.get() != generation
+                || (pane.shows_picture() && !imp.picture_outdated.get())
+            {
+                return;
+            }
+            let ring = preview_loading::ring_tile();
+            imp.preview_room.add_overlay(&ring);
+            imp.art_ring.replace(Some(ring));
+        });
+        self.imp().art_ring_timer.replace(Some(timer));
+    }
+
+    /// Takes the ring over the art away, and stops waiting to show it.
+    fn take_art_ring_away(&self) {
+        let imp = self.imp();
+        if let Some(timer) = imp.art_ring_timer.take() {
+            timer.remove();
+        }
+        if let Some(ring) = imp.art_ring.take() {
+            imp.preview_room.remove_overlay(&ring);
+        }
     }
 
     /// Shows the item's art in place of the picture of the item before,
@@ -466,6 +504,7 @@ impl DetailsPane {
             if pane.imp().media_generation.get() != generation {
                 return;
             }
+            pane.take_art_ring_away();
             let Ok(Some((texture, size, own_width))) = decoded else {
                 pane.drop_outdated_picture();
                 return;

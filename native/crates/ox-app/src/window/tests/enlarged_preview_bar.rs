@@ -451,14 +451,15 @@ fn a_pictures_more_copies_it() {
     assert_eq!(copied.get(), Some((640, 400)));
 
     assert!(press(&test, gdk::Key::Right));
-    wait_until("the text", || {
+    // The picture's bar stays a moment while the text loads (#77).
+    wait_until("the text's bar", || {
         test.window.quick_preview_shows() == Some(Shows::Pane)
+            && test
+                .window
+                .with_quick_preview_controls(PreviewControls::picture_more)
+                .flatten()
+                .is_none()
     });
-    assert!(test
-        .window
-        .with_quick_preview_controls(PreviewControls::picture_more)
-        .flatten()
-        .is_none());
 }
 
 /// Over a playing video in Fill window the pointer hides after 3 s, but

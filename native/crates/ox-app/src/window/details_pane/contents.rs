@@ -11,12 +11,12 @@
 //! before anything is read, so arrowing through a folder reads only the
 //! file it stops on ([`wait_before_reading`]); it cancels the read of the
 //! one before, and anything that arrives for an earlier selection is dropped.
-//! The page before stays until the new one is read, so moving between
-//! files never blanks the pane; it is dimmed as outdated once [`OUTDATED`]
-//! has passed since it first went out of date, however often the
-//! selection changed since, as Dolphin's Information panel marks its
-//! outdated preview, and a file with no preview replaces it with the
-//! usual message.
+//! The page before stays until the new one is read, for at most
+//! [`crate::window::preview_loading::HOLD`] since it first went out of date, however
+//! often the selection changed since; then the new file's loading view
+//! takes its place ([`crate::window::preview_loading`], #77): its thumbnail where its
+//! page will be, or its icon, a ring and words. A file with no preview
+//! says the usual message, in the loading view's place once it showed.
 //! A text file is read up to [`TEXT_LIMIT`]; a picture is decoded within
 //! the app's limits for pictures ([`picture_guard`]); a PDF's pages are
 //! drawn by `pdftoppm` in the thumbnailers' sandbox and limits a few at a
@@ -59,6 +59,7 @@ use gtk::{gdk, gio, glib};
 use crate::icons::{Art, ArtImage};
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
+use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
 
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
@@ -68,9 +69,6 @@ use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
 use crate::window::preview_zoom::{is_wide, ZoomPaintable};
 
-/// How long the page before shows as it was once the new page is being
-/// read, before it is dimmed as outdated: Dolphin's 100 ms.
-pub(super) const OUTDATED: Duration = Duration::from_millis(100);
 
 /// The most pages of a PDF drawn.
 const PDF_PAGE_LIMIT: u32 = 30;
@@ -142,6 +140,8 @@ const PICTURE: &str = "picture";
 const PDF: &str = "pdf";
 /// A file kept online only ([`super::online_only_page`]).
 const ONLINE: &str = "online-only";
+/// The next file's thumbnail or icon while it loads (#77).
+const LOADING: &str = "loading";
 /// The pages of [`DetailsPane`]'s own stack.
 const DETAILS: &str = "details";
 const PREVIEW: &str = "preview";
@@ -178,6 +178,8 @@ pub(super) struct Contents {
     /// The pages, one under the other, or two side by side (#43).
     pub(super) pdf_pages: DocumentPages,
     pub(super) pdf_scroller: gtk::ScrolledWindow,
+    /// What shows while the next file loads.
+    pub(super) loading: LoadingView,
 }
 
 impl Contents {
@@ -276,6 +278,9 @@ impl Contents {
             .vexpand(true)
             .build();
         stack.add_named(&pdf_scroller, Some(PDF));
+        let loading = LoadingView::default();
+        loading.set_busy_target(&stack);
+        stack.add_named(&loading, Some(LOADING));
 
         let label = ox_core::i18n::gettext("Preview");
         // The pages' scroller takes the keyboard while previews zoom.
@@ -302,6 +307,7 @@ impl Contents {
             picture_room,
             pdf_pages,
             pdf_scroller,
+            loading,
         }
     }
 
@@ -375,6 +381,16 @@ impl DetailsPane {
         ));
         handlers.extend([(scrolling.clone(), scrolled), (scrolling, laid_out)]);
         imp.contents_handlers.replace(handlers);
+        contents.loading.connect_shown(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move || pane.show_loading()
+        ));
+        contents.loading.connect_gave_up(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move || pane.give_up_loading()
+        ));
         imp.contents.set(contents).expect("the contents are built once");
         self.install_zoom();
         self.install_document_text();
@@ -528,10 +544,14 @@ impl DetailsPane {
 
     /// Says the file has no preview: "No preview available." in the
     /// Preview pane, under the item's icon `art` for a document; the
-    /// item's art in the Details pane, in place of its full preview.
+    /// item's art in the Details pane, in place of its full preview (and
+    /// of its loading view). A loading view says it in the ring's place.
     fn show_no_preview(&self, art: Option<Art>) {
         if self.contents_in_column() {
             self.clear_contents();
+            return;
+        }
+        if self.loading_failed(false) {
             return;
         }
         match art {
@@ -591,8 +611,12 @@ impl DetailsPane {
         let read_on = self.show_kept_pages(page);
         if read_on.is_none() {
             imp.page_outdated.set(true);
-            imp.page_read_again.set(false);
-            self.mark_outdated_later();
+            // The same page read again larger keeps its picture, with no
+            // loading view.
+            let again = imp.page_read_again.replace(false);
+            if !again && self.loading_started(page) {
+                return;
+            }
         }
         let cancellation = gio::Cancellable::new();
         imp.page_cancellation.replace(Some(cancellation.clone()));
@@ -636,36 +660,160 @@ impl DetailsPane {
         u32::try_from(pages.len()).ok()?.checked_add(1)
     }
 
-    /// Dims the page before as outdated once [`OUTDATED`] passes, if no
-    /// page is read by then. The wait starts when the page first goes out
-    /// of date and is not started again by the next selections, so
-    /// arrowing through a folder dims it as soon as a single change would.
-    fn mark_outdated_later(&self) {
+    /// Starts the loading view of `page`, the file asked for now, held
+    /// while the page of the file before shows ([`crate::window::preview_loading::Hold`]).
+    /// True when `page` is that file's own, still shown: nothing changes.
+    fn loading_started(&self, page: &PreviewPage) -> bool {
         let imp = self.imp();
-        if imp.page_outdated_timer.borrow().is_some() || self.contents().stack.has_css_class("outdated") {
-            return;
+        let loading = &self.contents().loading;
+        let displayed = imp.displayed_page.borrow().clone();
+        if displayed.as_ref() == Some(page) && !loading.is_shown() {
+            loading.cancel();
+            imp.loading_hold.end();
+            imp.page_outdated.set(false);
+            return true;
         }
-        let pane = self.downgrade();
-        let timer = glib::timeout_add_local_once(OUTDATED, move || {
-            let Some(pane) = pane.upgrade() else {
-                return;
-            };
-            let imp = pane.imp();
-            imp.page_outdated_timer.replace(None);
-            if imp.page_outdated.get() && !imp.page_read_again.get() {
-                let stack = &pane.contents().stack;
-                stack.add_css_class("outdated");
-                stack.update_state(&[gtk::accessible::State::Busy(true)]);
-            }
+        let until = match imp.held_elsewhere.take() {
+            NextHold::Until(held) => held,
+            NextHold::Own => imp.loading_hold.until(displayed.is_some()),
+        };
+        loading.begin(self.loading_subject(page), until);
+        false
+    }
+
+    /// What the loading view shows of `page`'s file: the thumbnail a view
+    /// keeps of a document or a picture, where its page will be, or else
+    /// the item's icon.
+    fn loading_subject(&self, page: &PreviewPage) -> Subject {
+        let imp = self.imp();
+        let art = match page {
+            PreviewPage::Document(_, art) => *art,
+            _ => imp.loading_art.get().unwrap_or(Art::Folder),
+        };
+        let (two_pages, fit_page) = imp.page_layout.get();
+        let thumbnail = match page {
+            PreviewPage::Pdf(file) | PreviewPage::Document(file, _) => Some((
+                file,
+                Placement::Page {
+                    room: imp.page_room.get(),
+                    two_pages,
+                    fit_page,
+                },
+            )),
+            PreviewPage::Picture(file) => Some((
+                file,
+                Placement::Picture {
+                    margin: MARGIN,
+                    own: None,
+                },
+            )),
+            _ => None,
+        }
+        .and_then(|(file, placement)| {
+            crate::thumbnails::kept_preview_of(&file.uri, file.modified).map(|texture| (texture, placement))
         });
-        imp.page_outdated_timer.replace(Some(timer));
+        Subject { art, thumbnail }
+    }
+
+    /// The loading view takes the place of the page before, or of
+    /// nothing: in the Details pane, the preview's room at its full height.
+    fn show_loading(&self) {
+        let imp = self.imp();
+        imp.loading_hold.end();
+        imp.displayed_page.replace(None);
+        let contents = self.contents();
+        self.stop_zooming_in(&contents.stack);
+        contents.clear();
+        contents.stack.set_visible_child_name(LOADING);
+        if self.contents_in_column() {
+            self.show_contents_in_column(true);
+        }
+    }
+
+    /// Gives up loading the page shown: its read stops and the view says
+    /// it took too long. Stepping away and back reads it again.
+    fn give_up_loading(&self) {
+        let imp = self.imp();
+        self.stop_reading();
+        imp.page_generation.set(imp.page_generation.get().wrapping_add(1));
+        if self.contents_in_column() {
+            self.clear_contents();
+        } else {
+            self.loading_failed(true);
+        }
+    }
+
+    /// Says the file loading has no preview in the loading view's place,
+    /// `timed_out` or not, if the view shows: true then.
+    fn loading_failed(&self, timed_out: bool) -> bool {
+        let imp = self.imp();
+        if !self.contents().loading.fail(timed_out) {
+            return false;
+        }
+        imp.page_outdated.set(false);
+        imp.displayed_page.replace(imp.shown_page.borrow().clone());
+        true
+    }
+
+    /// How long the loading view of the next file waits for the content
+    /// of the file before: as `held` says, whatever the pane shows, while
+    /// Quick preview shows that content in its room.
+    pub(in crate::window) fn hold_next_loading_until(&self, held: NextHold) {
+        self.imp().held_elsewhere.set(held);
+    }
+
+    /// Stops the loading view, if a file loads: the content shows
+    /// elsewhere.
+    pub(in crate::window) fn cancel_loading(&self) {
+        let loading = &self.contents().loading;
+        if loading.is_loading() {
+            loading.cancel();
+            self.imp().loading_hold.end();
+        }
+    }
+
+    /// Whether the loading view has taken the page's place.
+    pub(in crate::window) fn loading_shows(&self) -> bool {
+        self.contents().loading.is_shown()
+    }
+
+    /// Tells `shown` each time the loading view takes the page's place.
+    pub(in crate::window) fn connect_loading_shown(&self, shown: impl Fn() + 'static) {
+        self.contents().loading.connect_shown(shown);
+    }
+
+    /// Tells `finished` once the page loading is there, or the loading
+    /// view says it has none.
+    pub(in crate::window) fn connect_loading_finished(&self, finished: impl Fn() + 'static) {
+        self.contents().loading.connect_finished(finished);
+    }
+
+    /// Whether the contents show a page of a file, read, or the loading
+    /// view's "No preview available.": what the next file's loading view
+    /// waits for a moment before it takes its place.
+    pub(in crate::window) fn shows_content(&self) -> bool {
+        self.imp().displayed_page.borrow().is_some()
+    }
+
+    /// Whether the next file is loading: its loading view shows, or will.
+    pub(in crate::window) fn is_loading(&self) -> bool {
+        self.contents().loading.is_loading() && !self.contents().loading.has_failed()
+    }
+
+    /// The loading view, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn loading_view(&self) -> LoadingView {
+        self.contents().loading.clone()
     }
 
     /// The contents, emptied first while they still show the page before,
     /// for the page now read to be shown in.
     fn fresh_contents(&self) -> &Contents {
-        if self.imp().page_outdated.get() {
+        let imp = self.imp();
+        if imp.page_outdated.get() {
+            self.contents().loading.done();
             self.clear_contents();
+            imp.displayed_page.replace(imp.shown_page.borrow().clone());
         }
         if self.contents_in_column() {
             self.show_contents_in_column(true);
@@ -684,30 +832,26 @@ impl DetailsPane {
         imp.page_outdated.set(false);
         imp.page_read_again.set(false);
         imp.first_page_alone.set(false);
-        if let Some(timer) = imp.page_outdated_timer.take() {
-            timer.remove();
-        }
+        imp.loading_hold.end();
+        imp.displayed_page.replace(None);
         let contents = self.contents();
+        contents.loading.cancel();
         self.stop_zooming_in(&contents.stack);
-        contents.stack.remove_css_class("outdated");
-        contents
-            .stack
-            .update_state(&[gtk::accessible::State::Busy(false)]);
         contents.clear();
     }
 
-    /// Whether the Preview pane still shows the page before while the new
-    /// one is read, and whether it is dimmed as outdated, for tests.
+    /// Whether the new page is still being read, and whether the loading
+    /// view shows in its place, for tests.
     #[cfg(test)]
     pub(in crate::window) fn page_outdated(&self) -> (bool, bool) {
         (
             self.imp().page_outdated.get(),
-            self.contents().stack.has_css_class("outdated"),
+            self.contents().stack.visible_child_name().as_deref() == Some(LOADING),
         )
     }
 
     /// Stops the wait and the read for the page shown. The page before
-    /// is still dimmed in time ([`Self::mark_outdated_later`]).
+    /// still gives way to the loading view in time ([`Self::loading_started`]).
     pub(super) fn stop_reading(&self) {
         let imp = self.imp();
         if let Some(timer) = imp.page_timer.take() {
@@ -902,6 +1046,7 @@ impl DetailsPane {
         }
         let wanted = imp.wanted_page.borrow().clone();
         self.forget_page();
+        imp.page_read_again.set(true);
         self.show_page(wanted.as_ref());
         // The same page, read larger: it is not outdated while it is. The
         // page of the item before stays outdated.
@@ -1566,6 +1711,20 @@ async fn document_pages(
     let is_spreadsheet = path
         .file_name()
         .is_some_and(|name| documents::is_spreadsheet(&name.to_string_lossy()));
+    // A real conversion takes longer the first time: the loading view
+    // says so (#77).
+    let probe = path.clone();
+    let converts = gio::spawn_blocking(move || {
+        allowed(&probe, local_only)
+            && documents::converter().is_some_and(|converter| !converter.has_converted(&probe))
+    })
+    .await
+    .unwrap_or(false);
+    if converts {
+        if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
+            pane.contents().loading.converts();
+        }
+    }
     let cancel = cancellation.clone();
     let converted = gio::spawn_blocking(move || {
         if !allowed(&path, local_only) {

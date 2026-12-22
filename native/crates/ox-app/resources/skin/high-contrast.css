@@ -106,3 +106,5 @@ ox-quick-preview .quick-preview-filmstrip-fade { background-image: none; }
 ox-quick-preview .quick-preview-tile { opacity: 1; }
 /* The panes' pill is opaque (#43). */
 .details .preview-corner.preview-pill { background-color: @ox_flyout; border-color: @ox_text; }
+/* The loading view's tile (#77): opaque, with a 1 px line in the text colour. */
+.preview-loading-tile { border-color: @ox_text; }

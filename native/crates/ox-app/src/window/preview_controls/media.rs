@@ -495,6 +495,17 @@ impl MediaControls {
         self.show_time();
     }
 
+    /// Shows a recording still loading (#77): nothing played, no length.
+    pub(super) fn show_unloaded(&self) {
+        let start = clock_text(0);
+        self.elapsed.set_text(&start);
+        self.times.set_text(&start);
+        self.remaining.set_visible(false);
+        self.syncing.set(true);
+        self.position.adjustment().set_value(0.0);
+        self.syncing.set(false);
+    }
+
     /// The time played, and the time left or the length.
     fn show_time(&self) {
         let Some(stream) = self.shown_stream() else {
