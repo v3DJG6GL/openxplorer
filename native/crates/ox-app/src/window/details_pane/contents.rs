@@ -63,7 +63,7 @@ use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
 
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
-use super::kept_pages::{forget_kept, keep_pages, kept_pages};
+use super::kept_pages::{forget_kept, forget_later, keep_pages, kept_pages, still_used};
 use super::preview_page::{decode_text, shown_text, PreviewFile, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
@@ -588,6 +588,11 @@ impl DetailsPane {
             return;
         }
         imp.shown_page.replace(page.cloned());
+        if matches!(page, Some(PreviewPage::Pdf(_) | PreviewPage::Document(..))) {
+            still_used();
+        } else {
+            forget_later();
+        }
         self.stop_reading();
         let generation = imp.page_generation.get().wrapping_add(1);
         imp.page_generation.set(generation);

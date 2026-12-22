@@ -528,6 +528,8 @@ mod imp {
                 }
             }
             self.obj().stop_reading();
+            // The pages it kept go once no other pane shows a document.
+            super::kept_pages::forget_later();
             self.obj().stop_contents();
             self.obj().stop_media_reading();
             self.obj().stop_divider();
