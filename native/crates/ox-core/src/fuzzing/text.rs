@@ -2,7 +2,7 @@
 //! The small parsers of text and bytes other programs give the app:
 //! addresses and URIs, clipboard file lists, file dialog requests over
 //! D-Bus, mount tables, `user-dirs.dirs`, compiled catalogs, an SMB
-//! server's snapshot list, bookmarks and service menus.
+//! server's snapshot list, bookmarks, service menus and Markdown.
 //!
 //! The first byte of the input picks the parser; the rest is its input.
 
@@ -16,7 +16,7 @@ use crate::integration::{ChooserRequest, FileManagerMethod, FileManagerRequest};
 use crate::location::{self, ArchiveLocation};
 
 /// The parsers, in the order the first byte picks them.
-const PARSERS: u8 = 14;
+const PARSERS: u8 = 15;
 
 /// Runs the parser the first byte of `data` picks on the rest.
 pub fn parse(data: &[u8]) {
@@ -67,7 +67,12 @@ pub fn parse(data: &[u8]) {
             let _ = crate::places::merged_bookmarks(&text, &["file:///home/alex/Projects".to_owned()], &[]);
         }
         12 => service_menu(input),
-        _ => names(&text),
+        13 => names(&text),
+        _ => {
+            if let Ok(document) = crate::markdown::parse(&text) {
+                let _ = document.copied(0..document.body.len());
+            }
+        }
     }
 }
 

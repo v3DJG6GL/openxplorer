@@ -30,6 +30,7 @@
 //! | [`checksums`] | File checksums for Properties | (new, after Dolphin) |
 //! | [`cloud_files`] | Files a cloud client keeps online only (`OpenVFS`), which nothing reads on its own | (new) |
 //! | [`directory_file`] | A folder's icon in its `.directory` file, shared with Dolphin | (new, after Dolphin) |
+//! | [`markdown`] | A Markdown file read for a formatted preview: its text, tables, pictures and safe links | (new) |
 //! | [`permissions`] | Editing POSIX permissions from Properties | (new, after Dolphin) |
 //! | [`integration`] | Default apps, Show in folder, Brave's download folder, opening files, Open in Terminal | `desktop_integration.py`, `reveal_integration.py`, `filemanager_bus.py`, `brave_integration.py`, `activation.py`, `native_opening.py`, `terminal_integration.py`, `app_catalog.py` |
 //! | [`update`] | Update checks, installation, restart and the running-instance guard | `updater.py`, `runtime_guard.py`, `winspace.py` |
@@ -60,6 +61,7 @@ pub mod grouping;
 pub mod i18n;
 pub mod integration;
 pub mod location;
+pub mod markdown;
 pub mod network;
 pub mod ops;
 pub mod permissions;

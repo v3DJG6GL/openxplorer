@@ -102,6 +102,10 @@ smb = { version = "=0.12.1", default-features = false, features = ["single_threa
 binrw = "0.15"
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 csv = "1.4"
+# Markdown for the formatted previews (`ox_core::markdown`). It gives only
+# events: no HTML is made, and its "html" feature is off. MIT; its unicase is
+# MIT or Apache-2.0.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 ttf-parser = "0.25"
 ab_glyph = "0.2.32"
 ox-core = { path = "crates/ox-core" }

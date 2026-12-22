@@ -249,6 +249,8 @@ def core_text_seeds():
              'Actions=view;edit\n[Desktop Action view]\nName=View safely\nExec=/usr/bin/cat %F\n'
              '[Desktop Action edit]\nName=Edit\nExec=sh -c "echo %u" %U %f\nIcon=edit\n'],
         13: ['Report 2024.final.pdf\nNew folder\n.hidden\nCON\na:b?c\nname.tar.gz\n' + 'x' * 300],
+        14: ['# Plan\n\n- [x] **one**\n  > [two](a/../b.md#c) ![three](https://nas.example/a.png)\n\n'
+             '| a | b |\n|--:|---|\n| `c` | <b>d</b><br>&amp; |\n\n```rust\nfn main() {}\n```\n[plan](#plan)\n'],
     }
     for selector, texts in seeds.items():
         for index, text in enumerate(texts):

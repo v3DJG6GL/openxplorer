@@ -39,7 +39,7 @@ thread may still be running when an input ends.
 | `archive_extract` | Extract All into a new folder, checking nothing lands outside it |
 | `archive_fixup` | TARs and 7z with their checksums set first, TARs compressed in the harness |
 | `archive_zipgen` | ZIPs written from the input with consistent offsets and checksums |
-| `core_text` | Locations, clipboard lists, file dialog requests, mount tables, `user-dirs.dirs`, catalogs, SMB snapshot lists, bookmarks, service menus, names |
+| `core_text` | Locations, clipboard lists, file dialog requests, mount tables, `user-dirs.dirs`, catalogs, SMB snapshot lists, bookmarks, service menus, names, Markdown |
 | `core_formats` | The root helpers' command lines, mount plans, update releases and addresses, account and share lists, search words, saved sessions |
 | `picture_headers` | The app's own picture header readers, fed in pieces, and the decoder and drawer answers |
 | `picture_decode` | A picture decoded as the decoder process decodes it |
