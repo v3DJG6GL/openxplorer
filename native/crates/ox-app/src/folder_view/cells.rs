@@ -197,7 +197,8 @@ thread_local! {
         std::rc::Rc::new(crate::thumbnails::Slots::new(DIMENSIONS_READ_AT_ONCE));
 }
 
-/// The width and height of the picture at `uri`, read from its header, for
+/// The width and height of the picture at `uri` as it is shown, turned
+/// upright, read from its header, for
 /// a plain file on this computer's own disks; `None` elsewhere, where
 /// reading could wait on a network (a share mounted by the kernel or
 /// through `GVfs`), or when the header says nothing. Blocks: run it off
@@ -230,7 +231,10 @@ fn picture_dimensions(uri: &str) -> Option<(i32, i32)> {
         .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))?;
     let mut start = Vec::new();
     file.take(PICTURE_HEADER_BYTES).read_to_end(&mut start).ok()?;
-    let (width, height) = crate::picture_guard::declared_dimensions(&start)?;
+    let (width, height) = crate::picture_guard::turned_upright(
+        crate::picture_guard::declared_dimensions(&start)?,
+        super::gallery::exif_facts_in(&start).orientation,
+    );
     Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?))
 }
 
@@ -482,6 +486,10 @@ mod imp {
         /// Counts the items the cell was bound to and unbound from, so a
         /// preview read for one item is never shown for another.
         pub(super) binding: Cell<u32>,
+        /// The document's preview a row shows once it is made elsewhere, and
+        /// whether the cell is told of thumbnails made.
+        pub(super) awaited_preview: RefCell<Option<super::custom_icon::AwaitedPreview>>,
+        pub(super) awaits_previews: Cell<bool>,
         /// Holds the icon, and on a tile spans it, with the check box in
         /// its top left corner.
         pub(super) icon_frame: gtk::Overlay,

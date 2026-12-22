@@ -4669,16 +4669,16 @@ msgid "Above the file's details, the Details pane shows what the Preview pane sh
 msgstr "Ayrıntılar bölmesi, dosyanın ayrıntılarının üstünde Önizleme bölmesinin gösterdiğini gösterir: metin dosyasının metnini ve kaydırabileceğiniz PDF veya Office belgesi sayfalarını. Kapalıyken Windows'taki gibi dosyanın küçük resmini veya simgesini gösterir."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 1 second"
-msgstr "1 saniye sonra"
+msgid "1000 ms"
+msgstr "1000 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 250 ms (default)"
-msgstr "250 ms sonra (varsayılan)"
+msgid "250 ms"
+msgstr "250 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 500 ms"
-msgstr "500 ms sonra"
+msgid "500 ms"
+msgstr "500 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"

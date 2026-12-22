@@ -256,6 +256,12 @@ fn apply_exif(exif: &exif::Exif, details: &mut MediaDetails) {
         details.width = uint(exif, Tag::PixelXDimension).or_else(|| uint(exif, Tag::ImageWidth));
         details.height = uint(exif, Tag::PixelYDimension).or_else(|| uint(exif, Tag::ImageLength));
     }
+    // As it is shown: a photo taken on its side is turned upright.
+    let size = details.width.zip(details.height);
+    if let Some(size) = size {
+        let (width, height) = crate::picture_guard::turned_upright(size, uint(exif, Tag::Orientation));
+        (details.width, details.height) = (Some(width), Some(height));
+    }
     if let Some(resolution) = exif_resolution(exif) {
         details.resolution = Some(resolution);
     }

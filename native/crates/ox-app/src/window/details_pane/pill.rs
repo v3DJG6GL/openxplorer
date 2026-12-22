@@ -36,8 +36,8 @@ use ox_core::i18n::{format_message, gettext};
 use super::DetailsPane;
 use crate::icons::Icon;
 use crate::window::preview_controls::{
-    connect_roving, group, icon_button, rule, set_tip, settle_roving, text_button, toolbar_name, FitAction,
-    PagesInView, Tools, GLYPH, PANE_TARGET,
+    connect_roving, enable_zoom_out, group, icon_button, rule, set_tip, settle_roving, text_button,
+    toolbar_name, FitAction, PagesInView, Tools, GLYPH, PANE_TARGET,
 };
 use crate::window::preview_zoom::{percent_text, Zoom, ZoomKind};
 use crate::window::widget_tree::{show_bar, toggle_class};
@@ -91,6 +91,10 @@ type ShownFor = (Option<ZoomKind>, bool);
 
 /// What a pill shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the pill is drawn from"
+)]
 struct PillView {
     /// Its parts: the pane's controls are on and its preview shows.
     controls: bool,
@@ -103,6 +107,8 @@ struct PillView {
     kind: Option<ZoomKind>,
     zooms: bool,
     level: f64,
+    /// A step out is left, so − is enabled.
+    can_zoom_out: bool,
     /// How much of a picture's own size it shows fitted, once known.
     fitted_share: Option<f64>,
     /// Fitted, a picture fills the preview's height, not its width.
@@ -262,6 +268,7 @@ impl PanePill {
             self.level
                 .set_text(&level_text(kind, view.level, view.fitted_share));
             self.name_for(kind, &view);
+            enable_zoom_out(&self.zoom_out, &self.zoom_in, view.can_zoom_out);
         }
         let parts = pages || zoom;
         self.expand_rule.set_visible(parts && view.expand);
@@ -560,6 +567,7 @@ impl DetailsPane {
             kind: zoom.kind(),
             zooms: zoom.is_enabled(),
             level: zoom.level(),
+            can_zoom_out: zoom.can_zoom_out(),
             fitted_share: Some(imp.own_width.get())
                 .filter(|width| *width > 0 && zoom.kind() == Some(ZoomKind::Picture))
                 .and_then(|width| zoom.fitted_share(f64::from(width))),
@@ -635,15 +643,16 @@ fn pill_name(kind: Option<ZoomKind>) -> String {
     })
 }
 
-/// The level as the pill says it: a picture's share of its own pixels,
-/// fitted or zoomed, such as "37%" (§3.5), once `fitted_share` is known;
-/// else Fit, Fit width, or the zoom's badge's percentage of the fitted
-/// size (a text's letters of their own).
+/// The level as the pill says it: unzoomed, a picture's Fit and a
+/// document's Fit width; a picture zoomed the share of its own pixels it
+/// shows, such as "37%" (§3.5), once `fitted_share` is known; else the
+/// zoom's badge's percentage of the fitted size (a text's letters of
+/// their own).
 fn level_text(kind: ZoomKind, level: f64, fitted_share: Option<f64>) -> String {
     match (kind, fitted_share) {
-        (ZoomKind::Picture, Some(share)) => percent_text(level * share),
-        (ZoomKind::Picture, None) if fitted(level) => gettext("Fit"),
+        (ZoomKind::Picture, _) if fitted(level) => gettext("Fit"),
         (ZoomKind::Pages, _) if fitted(level) => gettext("Fit width"),
+        (ZoomKind::Picture, Some(share)) => percent_text(level * share),
         _ => percent_text(level),
     }
 }
@@ -664,5 +673,16 @@ mod tests {
         assert_eq!(pill_name(Some(ZoomKind::Pages)), "Page controls");
         assert_eq!(pill_name(Some(ZoomKind::Text)), "Text controls");
         assert_eq!(pill_name(None), "Preview controls");
+    }
+
+    /// An unzoomed picture reads "Fit", its share known or not, and a
+    /// zoomed one the share of its own pixels it shows.
+    #[test]
+    fn an_unzoomed_picture_reads_fit() {
+        assert_eq!(level_text(ZoomKind::Picture, 1.0, Some(0.17)), "Fit");
+        assert_eq!(level_text(ZoomKind::Picture, 1.0, None), "Fit");
+        assert_eq!(level_text(ZoomKind::Picture, 2.0, Some(0.2)), percent_text(0.4));
+        assert_eq!(level_text(ZoomKind::Pages, 1.0, None), "Fit width");
+        assert_eq!(level_text(ZoomKind::Text, 1.0, None), percent_text(1.0));
     }
 }

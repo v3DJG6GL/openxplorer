@@ -300,38 +300,93 @@ fn with_thumbnails_off_the_tiles_keep_their_icons() {
     );
 }
 
-/// The plain wheel over the filmstrip scrolls it sideways and shows
-/// nothing new (Gwenview #508393).
+/// The plain wheel over the filmstrip goes through the files as ← and →
+/// do, a notch down to the next one and up to the one before, stopping at
+/// the ends; with Ctrl or Shift held it scrolls the row instead, showing
+/// nothing new and zooming nothing; in the card and in Fill window
+/// (owner, 2026-12-22, #80).
 ///
 /// parity: PROP-012
 #[gtk::test]
-fn the_wheel_scrolls_the_strip_and_shows_nothing_new() {
+fn the_wheel_over_the_strip_steps_and_ctrl_scrolls_it() {
     let fixture = Fixture::empty();
     for at in 1..=30 {
-        std::fs::write(
-            fixture.path(&format!("Note {at:02}.txt")),
-            "Synthetic test data\n",
-        )
-        .unwrap();
+        write_picture(&fixture, &format!("Beach {at:02}.png"), (64, 40));
     }
     let test = TestWindow::open(&fixture.uri());
     test.window.set_default_size(1280, 960);
     wait_for_frames(&test.window, 3);
-    assert!(test.window.open_quick_preview(test.position_of("Note 01.txt")));
+    assert!(test.window.open_quick_preview(test.position_of("Beach 01.png")));
     wait_until("the filmstrip", || {
         test.window.quick_filmstrip().is_some_and(|strip| strip.shown)
     });
-    let mut pointer = Pointer::connect();
-    let (x, y) = on_screen(&mut pointer, &tile_named(&test, "Note 03.txt"), (0.5, 0.5));
-    pointer.move_to(x, y);
-    wait_for(Duration::from_millis(50));
+    let zoom = test.window.quick_preview_zoom().expect("the zoom");
     let scrolled = || test.window.quick_filmstrip().map_or(0.0, |strip| strip.scrolled);
-    let before = scrolled();
-    pointer.tap(Button::WheelDown);
-    pointer.tap(Button::WheelDown);
-    wait_until("the row scrolled", || scrolled() > before);
-    wait_for(Duration::from_millis(200));
-    assert_eq!(shown(&test), "Note 01.txt", "the file shown stays");
+    let mut pointer = Pointer::connect();
+    for context in ["the card", "Fill window"] {
+        let strip = test.window.quick_filmstrip().expect("the filmstrip");
+        if context == "Fill window" {
+            assert!(press(&test, gdk::Key::f));
+            wait_until("the card fills the window", || {
+                test.window
+                    .quick_preview_layer()
+                    .is_some_and(|layer| !layer.glides())
+            });
+            let layer = test.window.quick_preview_layer().expect("the layer");
+            let middle = on_screen(&mut pointer, &layer, (0.5, 0.4));
+            pointer.move_to(middle.0, middle.1);
+            let rest = on_screen(&mut pointer, &strip.root, (0.5, 0.5));
+            pointer.glide(middle, rest, 6);
+            wait_until("the pill under the pointer", || !strip.root.has_css_class("idle"));
+        } else {
+            let (x, y) = on_screen(&mut pointer, &strip.root, (0.5, 0.5));
+            pointer.move_to(x, y);
+        }
+        wait_for(Duration::from_millis(50));
+        let first = shown(&test);
+        pointer.tap(Button::WheelDown);
+        pointer.tap(Button::WheelDown);
+        wait_until(&format!("{context}: two files on"), || shown(&test) != first);
+        wait_for(Duration::from_millis(300));
+        let after = |name: &str, by: i32| {
+            let at: i32 = name[6..8].parse().expect("a number");
+            format!("Beach {:02}.png", at + by)
+        };
+        assert_eq!(shown(&test), after(&first, 2), "{context}: a file a notch");
+        pointer.tap(Button::WheelUp);
+        wait_until(&format!("{context}: one back"), || {
+            shown(&test) == after(&first, 1)
+        });
+        wait_until(&format!("{context}: the strip follows"), || {
+            current(&test) == Some(test.position_of(&shown(&test)))
+        });
+
+        let level = zoom.level();
+        for key in [gdk::Key::Control_L, gdk::Key::Shift_L] {
+            let before = scrolled();
+            let on = shown(&test);
+            pointer.hold_key(key);
+            pointer.tap(Button::WheelDown);
+            pointer.tap(Button::WheelDown);
+            pointer.let_go_key(key);
+            wait_until(&format!("{context}: {key:?} scrolls the row"), || {
+                scrolled() > before
+            });
+            wait_for(Duration::from_millis(200));
+            assert_eq!(shown(&test), on, "{context}: {key:?} shows nothing new");
+            assert!(
+                (zoom.level() - level).abs() < 0.001,
+                "{context}: {key:?} zooms nothing"
+            );
+        }
+    }
+
+    // At the first file the wheel up goes nowhere.
+    assert!(press_with(&test, gdk::Key::Home, gdk::ModifierType::CONTROL_MASK));
+    wait_until("the first file", || shown(&test) == "Beach 01.png");
+    pointer.tap(Button::WheelUp);
+    wait_for(Duration::from_millis(300));
+    assert_eq!(shown(&test), "Beach 01.png", "stops at the first");
 }
 
 /// Ctrl+B and the title bar's toggle hide and show the filmstrip, and save the

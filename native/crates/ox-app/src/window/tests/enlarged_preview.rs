@@ -412,7 +412,7 @@ fn a_photo_turned_by_its_exif_shows_at_its_own_size() {
             assert!(test.window.open_quick_preview(test.position_of("Mast.jpg")));
         }
         wait_until("the photo", || {
-            test.window.quick_preview_subtitle().contains("1600 × 1200")
+            test.window.quick_preview_subtitle().contains("1200 × 1600")
         });
         wait_for_frames(&test.window, 3);
         let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
@@ -773,7 +773,9 @@ fn the_controls_zoom_a_picture() {
     fit.emit_clicked();
     assert!((zoom.level() - 1.0).abs() < 0.01, "Fit fits it again");
     zoom_out.emit_clicked();
-    assert!(zoom.level() < 1.0 + 0.01);
+    assert!((zoom.level() - 0.8).abs() < 0.01, "− goes below Fit (#79)");
+    fit.emit_clicked();
+    assert!((zoom.level() - 1.0).abs() < 0.01, "and Fit back");
 
     fit.emit_clicked();
     assert!(zoom.level() > 1.5, "1:1 shows its own pixels");
@@ -1057,7 +1059,9 @@ fn the_arrows_step_and_shift_pans_a_zoomed_picture() {
             test.window.quick_preview_name().as_deref() == Some(name) && zoom.has_target()
         });
         wait_for_frames(&test.window, 3);
-        assert!(zoom.zoom_in() && zoom.zoom_in());
+        // To three times the fitted size, larger than the room both ways:
+        // the way it still fits, it stays centred.
+        assert!((0..4).all(|_| zoom.zoom_in()));
         zoom
     };
     assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));

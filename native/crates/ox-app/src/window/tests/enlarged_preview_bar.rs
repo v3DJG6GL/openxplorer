@@ -484,7 +484,8 @@ fn the_pointer_hides_over_a_playing_video_and_comes_back() {
 /// Fill window's title bar starts pinned and stays; unpinned, it fades and
 /// comes back once the pointer rests 300 ms in the top 74 px. The
 /// controls come with the pointer in their band and fade after it leaves;
-/// pinned, they stay. The pins are kept until the window closes.
+/// pinned, they stay. The pins are kept
+/// ([`the_pins_and_the_pages_layout_are_saved_for_every_window`]).
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -605,6 +606,135 @@ fn fill_windows_controls_keep_their_right_end_while_in_use() {
         (x_settled - (layer.width() - width_settled) / 2).abs() <= 1,
         "left alone, centred again"
     );
+}
+
+/// The controls are centred once a file's own come, though the pointer
+/// rested in their band while only ‹ n of m › showed: that short bar's
+/// right end is not one to keep.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_windows_controls_open_centred_under_the_pointer() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "A Pebble.png", (64, 48));
+    fixture.write("B Notes.txt");
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(test.position_of("A Pebble.png")));
+    assert!(press(&test, gdk::Key::f));
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let in_band = || {
+        test.window
+            .quick_pointer_moved(f64::from(layer.width()) / 2.0, f64::from(layer.height()) - 10.0);
+    };
+    in_band();
+    wait_until("the picture", || {
+        in_band();
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+    wait_for_frames(&test.window, 3);
+    let (x, _, width, _) = test.window.quick_controls_place().expect("placed");
+    assert!(width >= 296, "the picture's controls: {width}");
+    assert!(
+        (x - (layer.width() - width) / 2).abs() <= 1,
+        "centred, not at {x}"
+    );
+}
+
+/// The controls' pin stays on their corner while they glide to another
+/// place.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_windows_controls_pin_glides_with_them() {
+    let fixture = Fixture::empty();
+    let (test, _) = playing_card(&fixture);
+    assert!(press(&test, gdk::Key::f));
+    let (_, pin, _) = test.window.quick_preview_chrome().expect("the chrome");
+    pin.set_active(true);
+    wait_for(Duration::from_millis(600));
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let bar = test
+        .window
+        .with_quick_preview_controls(|controls| controls.widget().clone())
+        .expect("the bar");
+    let apart = || {
+        let bar = bar.compute_bounds(&layer).expect("placed");
+        let pin = pin.compute_bounds(&layer).expect("placed");
+        (pin.x() + pin.width() - bar.x() - bar.width(), pin.y() - bar.y())
+    };
+    let at_rest = apart();
+    let before = test.window.quick_controls_place();
+    test.window.set_default_size(900, 700);
+    wait_until("moved", || test.window.quick_controls_place() != before);
+    for _ in 0..20 {
+        wait_for_frames(&test.window, 1);
+        let now = apart();
+        assert!(
+            (now.0 - at_rest.0).abs() <= 1.0 && (now.1 - at_rest.1).abs() <= 1.0,
+            "{now:?} while it glides, {at_rest:?} at rest"
+        );
+    }
+}
+
+/// The three pins, Two pages and Fit page are saved: a window open beside
+/// this one follows them, and so does one opened later, as after a
+/// restart (owner, "the values should be remembered").
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_pins_and_the_pages_layout_are_saved_for_every_window() {
+    let fixture = Fixture::standard();
+    fixture.write("Alpha.txt");
+    let first = TestWindow::open(&fixture.uri());
+    let beside = first.open_beside(&fixture.uri());
+    let state = |test: &TestWindow| {
+        let (_, controls, title) = test.window.quick_preview_chrome().expect("the chrome");
+        let filmstrip = test.window.quick_filmstrip().expect("the filmstrip").pin.clone();
+        let layout = test
+            .window
+            .with_quick_preview_controls(PreviewControls::page_layout)
+            .expect("the controls");
+        (
+            [&controls, &title, &filmstrip].map(ToggleButtonExt::is_active),
+            layout,
+        )
+    };
+    assert_eq!(state(&first), ([false, true, false], (false, false)));
+
+    let (_, controls_pin, title_pin) = first.window.quick_preview_chrome().expect("the chrome");
+    controls_pin.set_active(true);
+    title_pin.set_active(false);
+    first
+        .window
+        .quick_filmstrip()
+        .expect("the filmstrip")
+        .pin
+        .set_active(true);
+    let (_, _, _, two_pages) = first
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    two_pages.set_active(true);
+
+    let left = ([true, false, true], (true, false));
+    wait_until("the window beside to follow", || state(&beside) == left);
+    assert_eq!(state(&first), left);
+    let stored = ox_core::settings::Settings::open(first.settings_directory());
+    let options = stored.data().preferences.quick_preview_options;
+    assert!(options.controls_pinned && options.filmstrip_pinned && options.two_pages);
+    assert!(!options.title_bar_pinned && !options.fit_page);
+    let later = first.open_beside(&fixture.uri());
+    assert_eq!(state(&later), left, "and a window opened later");
+
+    // Pressed twice before the first choice is saved, the second stays.
+    controls_pin.set_active(false);
+    controls_pin.set_active(true);
+    controls_pin.set_active(false);
+    let left = ([false, false, true], (true, false));
+    wait_until("the last choice saved", || state(&later) == left);
+    wait_for_frames(&first.window, 3);
+    assert_eq!(state(&first), left);
 }
 
 /// With no controls of the file's own, here for a table, Fill window's bar

@@ -40,6 +40,7 @@ mod mutate;
 mod pane_options;
 mod preferences;
 mod python_conversions;
+mod quick_preview_options;
 mod read;
 mod save;
 mod shortcuts;
@@ -72,6 +73,7 @@ pub use preferences::{
     PreferencesUpdate, WindowSize, DEFAULT_TEXT_SIZE, DETAILS_PANE_WIDTHS, DETAILS_PREVIEW_HEIGHTS,
     NETWORK_INTERVALS, SIDEBAR_ICON_SIZES, SIDEBAR_WIDTHS, TEXT_SIZES, WINDOW_HEIGHTS, WINDOW_WIDTHS,
 };
+pub use quick_preview_options::QuickPreviewOptions;
 pub use shortcuts::{
     is_shortcut_command, is_shortcut_key, CustomShortcuts, MAX_CUSTOM_SHORTCUTS, MAX_KEYS_PER_COMMAND,
 };

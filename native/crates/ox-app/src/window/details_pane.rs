@@ -222,9 +222,9 @@ mod imp {
         /// height (`contents.rs`, #43): the panes' are neither.
         pub(super) page_layout: Cell<(bool, bool)>,
         /// The page (from 0) shown at the top again once the pages are
-        /// laid out anew, and the frame clock's layout that shows it
-        /// (`contents.rs`).
-        pub(super) kept_page: RefCell<Option<(usize, gtk::gdk::FrameClock, glib::SignalHandlerId)>>,
+        /// laid out anew, with the share of it scrolled above the top, and
+        /// the frame clock's layout that shows it (`contents.rs`).
+        pub(super) kept_page: RefCell<Option<super::contents::KeptPage>>,
         /// The room around a text and the pages (`contents.rs`).
         pub(super) page_room: Cell<super::contents::PageRoom>,
         /// The zoomed pages drawn sharp and the batch asked for, so
@@ -465,6 +465,9 @@ mod imp {
                 pane.show_new_thumbnail_of(uri);
                 true
             });
+            // On a display of a larger scale a document's pages are drawn
+            // again for its pixels.
+            pane.connect_scale_factor_notify(super::DetailsPane::draw_shown_pages_again);
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the
