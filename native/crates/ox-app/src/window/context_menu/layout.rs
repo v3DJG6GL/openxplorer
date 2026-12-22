@@ -524,18 +524,18 @@ impl MenuCommand {
             MenuCommand::Delete => Icon::Delete,
             MenuCommand::OpenInNewTab => Icon::OpenInNewTab,
             MenuCommand::OpenInNewWindow => Icon::OpenInNewWindow,
-            MenuCommand::OpenWith => Icon::OpenWith,
+            MenuCommand::OpenWith | MenuCommand::FolderApps => Icon::OpenWith,
             MenuCommand::OpenFileLocation => Icon::Folder,
             MenuCommand::PinToQuickAccess | MenuCommand::PinThisFolder => Icon::Pin,
             MenuCommand::Favorites => Icon::Star,
             MenuCommand::CompressTo => Icon::FolderZip,
-            MenuCommand::PreviousVersions => Icon::History,
+            MenuCommand::PreviousVersions | MenuCommand::FolderVersions => Icon::History,
             MenuCommand::CreateShortcut => Icon::Link,
             MenuCommand::CopyAsPath => Icon::CopyAsPath,
             MenuCommand::SyncClient => Icon::Cloud,
             MenuCommand::KeepOnDevice => Icon::CloudStatusPinned,
             MenuCommand::FreeUpSpace => Icon::CloudStatusOnline,
-            MenuCommand::Terminal => Icon::WindowConsole,
+            MenuCommand::Terminal | MenuCommand::TerminalHere => Icon::WindowConsole,
             MenuCommand::Editors => Icon::Document,
             MenuCommand::ServiceActions => Icon::Flash,
             MenuCommand::ExtractHere => Icon::ExtractAll,
@@ -547,9 +547,6 @@ impl MenuCommand {
             MenuCommand::SignOut => Icon::ArrowEject,
             MenuCommand::Tags => Icon::Tag,
             MenuCommand::OpenAsAdministrator => Icon::ShieldLock,
-            MenuCommand::TerminalHere => Icon::WindowConsole,
-            MenuCommand::FolderApps => Icon::OpenWith,
-            MenuCommand::FolderVersions => Icon::History,
         }
     }
 
@@ -1002,6 +999,23 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
             .collect();
         groups.insert(groups.len().min(1), rows);
     }
+    add_sources(&mut groups, sources, layout);
+    groups.push(properties.into_iter().map(MenuEntry::from).collect());
+    ContextMenu {
+        entries: end_menu(joined(groups), !all && layout.menu.show_more_options),
+        strip,
+    }
+}
+
+/// The rows of the sources beside Windows' commands, `sources`, added to
+/// `groups` after them in [`Source::OTHERS`]' order: each source's rows
+/// and its submenu, as `layout` places them.
+fn add_sources(
+    groups: &mut Vec<Vec<MenuEntry>>,
+    mut sources: BTreeMap<Source, SourceRows>,
+    layout: &MenuLayout,
+) {
+    let all = layout.arrangement == Arrangement::AllCommands;
     let mut submenus = Vec::new();
     for source in Source::OTHERS {
         let Some(SourceRows { mut rows, submenu }) = sources.remove(&source) else {
@@ -1032,11 +1046,6 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
         }
     }
     groups.push(submenus);
-    groups.push(properties.into_iter().map(MenuEntry::from).collect());
-    ContextMenu {
-        entries: end_menu(joined(groups), !all && layout.menu.show_more_options),
-        strip,
-    }
 }
 
 /// `extras`, a sync client's commands put in a submenu, added to the

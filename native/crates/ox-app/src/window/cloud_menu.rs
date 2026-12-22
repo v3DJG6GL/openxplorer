@@ -104,6 +104,10 @@ type Drawing = (MenuEntry, Result<(u64, ClientMenu), Grayed>);
 
 /// The client's menu of an open context menu.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of the context menu the row is in"
+)]
 struct ShownClientMenu {
     /// The number of its question.
     id: u64,
