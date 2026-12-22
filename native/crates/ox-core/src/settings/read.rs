@@ -114,8 +114,9 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         let mut update = PreferencesUpdate::from_json(preferences)?;
         forget_the_old_default_menu(preferences, &mut update);
         forget_the_old_default_item_counts(preferences, &mut update);
-        forget_the_old_default_network_icons(preferences, &mut update);
+        // Before the next one, which compares every view option with its default.
         offer_the_status_column(preferences, &mut update);
+        forget_the_old_default_network_icons(preferences, &mut update);
         settings.preferences.apply(&update);
         keep_shared_previews_off(preferences, &mut settings.preferences);
     }
