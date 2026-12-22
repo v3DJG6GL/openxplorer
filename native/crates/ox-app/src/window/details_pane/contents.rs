@@ -10,6 +10,12 @@
 //! [`SETTLE`] before anything is read, so arrowing through a folder
 //! reads only the file it stops on; it cancels the read of the one
 //! before, and anything that arrives for an earlier selection is dropped.
+//! The page before stays until the new one is read, so moving between
+//! files never blanks the pane; it is dimmed as outdated once [`OUTDATED`]
+//! has passed since it first went out of date, however often the
+//! selection changed since, as Dolphin's Information panel marks its
+//! outdated preview, and a file with no preview replaces it with the
+//! usual message.
 //! A text file is read up to [`TEXT_LIMIT`]; a picture is decoded within
 //! the app's limits for pictures ([`picture_guard`]); a PDF's pages are
 //! drawn by `pdftoppm` in the thumbnailers' sandbox and limits a few at a
@@ -41,6 +47,10 @@ use super::DetailsPane;
 
 /// How long a selection must stay before its file is read.
 const SETTLE: Duration = Duration::from_millis(90);
+
+/// How long the page before shows as it was once the new page is being
+/// read, before it is dimmed as outdated: Dolphin's 100 ms.
+pub(super) const OUTDATED: Duration = Duration::from_millis(100);
 
 /// The most pages of a PDF drawn.
 const PDF_PAGE_LIMIT: u32 = 30;
@@ -214,8 +224,7 @@ impl Contents {
         }
     }
 
-    /// Empties every page, so nothing of the item before shows while the
-    /// next one is read.
+    /// Empties every page, so nothing of the item before shows.
     fn clear(&self) {
         self.message.set_text("");
         self.remove_message_icon();
@@ -259,15 +268,20 @@ impl DetailsPane {
         self.stop_reading();
         let generation = imp.page_generation.get().wrapping_add(1);
         imp.page_generation.set(generation);
-        let contents = self.contents();
-        contents.clear();
         let Some(page) = page.filter(|_| uses_contents) else {
+            self.clear_contents();
             return;
         };
         if let PreviewPage::Message(words) = page {
-            contents.show_message(words);
+            self.clear_contents();
+            self.contents().show_message(words);
             return;
         }
+        // The page before, if any, stays until this one is read
+        // ([`Self::fresh_contents`]).
+        imp.page_outdated.set(true);
+        imp.page_read_again.set(false);
+        self.mark_outdated_later();
         let cancellation = gio::Cancellable::new();
         imp.page_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
@@ -282,7 +296,69 @@ impl DetailsPane {
         imp.page_timer.replace(Some(timer));
     }
 
-    /// Stops the wait and the read for the page shown.
+    /// Dims the page before as outdated once [`OUTDATED`] passes, if no
+    /// page is read by then. The wait starts when the page first goes out
+    /// of date and is not started again by the next selections, so
+    /// arrowing through a folder dims it as soon as a single change would.
+    fn mark_outdated_later(&self) {
+        let imp = self.imp();
+        if imp.page_outdated_timer.borrow().is_some() || self.contents().stack.has_css_class("outdated") {
+            return;
+        }
+        let pane = self.downgrade();
+        let timer = glib::timeout_add_local_once(OUTDATED, move || {
+            let Some(pane) = pane.upgrade() else {
+                return;
+            };
+            let imp = pane.imp();
+            imp.page_outdated_timer.replace(None);
+            if imp.page_outdated.get() && !imp.page_read_again.get() {
+                let stack = &pane.contents().stack;
+                stack.add_css_class("outdated");
+                stack.update_state(&[gtk::accessible::State::Busy(true)]);
+            }
+        });
+        imp.page_outdated_timer.replace(Some(timer));
+    }
+
+    /// The contents, emptied first while they still show the page before,
+    /// for the page now read to be shown in.
+    fn fresh_contents(&self) -> &Contents {
+        if self.imp().page_outdated.get() {
+            self.clear_contents();
+        }
+        self.contents()
+    }
+
+    /// Empties the contents, so nothing of the item before shows, and
+    /// takes away the outdated mark.
+    pub(super) fn clear_contents(&self) {
+        let imp = self.imp();
+        imp.page_outdated.set(false);
+        imp.page_read_again.set(false);
+        if let Some(timer) = imp.page_outdated_timer.take() {
+            timer.remove();
+        }
+        let contents = self.contents();
+        contents.stack.remove_css_class("outdated");
+        contents
+            .stack
+            .update_state(&[gtk::accessible::State::Busy(false)]);
+        contents.clear();
+    }
+
+    /// Whether the Preview pane still shows the page before while the new
+    /// one is read, and whether it is dimmed as outdated, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn page_outdated(&self) -> (bool, bool) {
+        (
+            self.imp().page_outdated.get(),
+            self.contents().stack.has_css_class("outdated"),
+        )
+    }
+
+    /// Stops the wait and the read for the page shown. The page before
+    /// is still dimmed in time ([`Self::mark_outdated_later`]).
     pub(super) fn stop_reading(&self) {
         let imp = self.imp();
         if let Some(timer) = imp.page_timer.take() {
@@ -338,9 +414,9 @@ impl DetailsPane {
                 if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
                     match page {
                         PreviewPage::Document(_, art) => {
-                            pane.contents().show_message_with_icon(NO_PREVIEW, art);
+                            pane.fresh_contents().show_message_with_icon(NO_PREVIEW, art);
                         }
-                        _ => pane.contents().show_message(NO_PREVIEW),
+                        _ => pane.fresh_contents().show_message(NO_PREVIEW),
                     }
                 }
                 return;
@@ -361,7 +437,7 @@ impl DetailsPane {
                         Ok(Some(text)) => {
                             crate::crash_guard::guarded("the Preview pane", || pane.show_text(&text));
                         }
-                        _ => pane.contents().show_message(NO_PREVIEW),
+                        _ => pane.fresh_contents().show_message(NO_PREVIEW),
                     }
                 }
                 PreviewPage::Picture(_) => {
@@ -379,7 +455,7 @@ impl DetailsPane {
                         Ok(Some(texture)) => {
                             crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&texture));
                         }
-                        _ => pane.contents().show_message(NO_PREVIEW),
+                        _ => pane.fresh_contents().show_message(NO_PREVIEW),
                     }
                 }
                 PreviewPage::Pdf(_) => {
@@ -420,9 +496,16 @@ impl DetailsPane {
         if page_read_size(&page, width, height) <= imp.page_read_size.get() {
             return;
         }
+        // The contents show this page, unless it is still being read with
+        // the page before kept.
+        let shows_this_page = !imp.page_outdated.get();
         let wanted = imp.wanted_page.borrow().clone();
         self.forget_page();
         self.show_page(wanted.as_ref());
+        // The same page, read larger: it is not outdated while it is. The
+        // page of the item before stays outdated.
+        imp.page_read_again
+            .set(shows_this_page && imp.page_outdated.get());
     }
 
     /// The room the contents have, in logical pixels, inside the margins.
@@ -438,7 +521,7 @@ impl DetailsPane {
 
     /// Shows `text` from its top.
     fn show_text(&self, text: &str) {
-        let contents = self.contents();
+        let contents = self.fresh_contents();
         let buffer = contents.text.buffer();
         buffer.set_text(text);
         buffer.place_cursor(&buffer.start_iter());
@@ -449,7 +532,7 @@ impl DetailsPane {
     /// Shows `texture`, as large as the pane allows and never larger than
     /// it is.
     fn show_picture(&self, texture: &gdk::Texture) {
-        let contents = self.contents();
+        let contents = self.fresh_contents();
         let picture = gtk::Picture::builder()
             .paintable(texture)
             .content_fit(gtk::ContentFit::ScaleDown)
@@ -471,7 +554,7 @@ impl DetailsPane {
 
     /// Adds `page` under the PDF pages shown.
     fn add_pdf_page(&self, page: &gdk::Texture) {
-        let contents = self.contents();
+        let contents = self.fresh_contents();
         let picture = gtk::Picture::builder()
             .paintable(page)
             .content_fit(gtk::ContentFit::ScaleDown)
@@ -490,9 +573,19 @@ impl DetailsPane {
         }
     }
 
-    /// The text page's text, for tests.
+    /// Whether the contents show their page `name` for the page asked
+    /// for, not the page before kept while it is read, for tests.
     #[cfg(test)]
-    pub(in crate::window) fn preview_text(&self) -> Option<String> {
+    fn shows_current(&self, name: &str) -> bool {
+        self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
+            && self.contents().stack.visible_child_name().as_deref() == Some(name)
+            && !self.imp().page_outdated.get()
+    }
+
+    /// The text page's text, also while it is the page before kept as
+    /// the next one is read, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn visible_preview_text(&self) -> Option<String> {
         let contents = self.contents();
         (self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
             && contents.stack.visible_child_name().as_deref() == Some(TEXT))
@@ -504,23 +597,28 @@ impl DetailsPane {
         })
     }
 
+    /// The text page's text, for tests; none while the page before is
+    /// kept.
+    #[cfg(test)]
+    pub(in crate::window) fn preview_text(&self) -> Option<String> {
+        self.visible_preview_text()
+            .filter(|_| !self.imp().page_outdated.get())
+    }
+
     /// The message in the middle of the pane, for tests.
     #[cfg(test)]
     pub(in crate::window) fn preview_message(&self) -> Option<String> {
         let contents = self.contents();
-        (self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
-            && contents.stack.visible_child_name().as_deref() == Some(MESSAGE))
-        .then(|| contents.message.text().to_string())
-        .filter(|text| !text.is_empty())
+        self.shows_current(MESSAGE)
+            .then(|| contents.message.text().to_string())
+            .filter(|text| !text.is_empty())
     }
 
     /// The number of PDF or document pages shown, for tests.
     #[cfg(test)]
     pub(in crate::window) fn preview_page_count(&self) -> usize {
         let contents = self.contents();
-        let shown = self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
-            && contents.stack.visible_child_name().as_deref() == Some(PDF);
-        if !shown {
+        if !self.shows_current(PDF) {
             return 0;
         }
         let mut count = 0;
@@ -549,8 +647,7 @@ impl DetailsPane {
     #[cfg(test)]
     pub(in crate::window) fn preview_picture_size(&self) -> Option<(i32, i32)> {
         let contents = self.contents();
-        let shown = self.imp().pages.visible_child_name().as_deref() == Some(PREVIEW)
-            && contents.stack.visible_child_name().as_deref() == Some(PICTURE);
+        let shown = self.shows_current(PICTURE);
         let picture = contents.picture_room.child().filter(|_| shown)?;
         let picture = picture
             .downcast::<gtk::Viewport>()
@@ -635,7 +732,7 @@ async fn document_pages(
             };
             pdf_pages(pane, generation, pdf, pages, cancellation).await;
         }
-        Err(_) => shown.contents().show_message_with_icon(NO_PREVIEW, art),
+        Err(_) => shown.fresh_contents().show_message_with_icon(NO_PREVIEW, art),
     }
 }
 
@@ -725,8 +822,8 @@ async fn pdf_pages(
         let Some(pages) = drawn else {
             if first == 1 {
                 match &document {
-                    Some((art, _)) => pane.contents().show_message_with_icon(NO_PREVIEW, *art),
-                    None => pane.contents().show_message(NO_PREVIEW),
+                    Some((art, _)) => pane.fresh_contents().show_message_with_icon(NO_PREVIEW, *art),
+                    None => pane.fresh_contents().show_message(NO_PREVIEW),
                 }
             }
             return;

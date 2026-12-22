@@ -244,6 +244,9 @@ fn unknown_keys_are_dropped_and_whitelisted_ones_survive_a_rust_write() {
         .as_object_mut()
         .unwrap()
         .remove("futureSetting");
+    // A file from before the hover delay keeps the panes from following
+    // the pointer, as they did not (PROP-010).
+    expected_preferences["paneHoverDelay"] = json!("off");
     assert_eq!(written["preferences"], expected_preferences);
     assert!(written.get("futureSection").is_none());
     assert_eq!(

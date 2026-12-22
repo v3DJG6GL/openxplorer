@@ -4,11 +4,13 @@
 //! shown, condense dates, and let audio and video start by themselves.
 //! It is the app's usual menu with check marks; each choice runs
 //! `win.details-pane-option` with its name, is saved at once and redraws
-//! the pane.
+//! the pane. Following the pointer is Settings' "Show the item under the
+//! pointer in the Details and Preview panes": the menu turns it off, or
+//! on again with the last delay chosen there.
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use ox_core::settings::DetailsPaneOptions;
+use ox_core::settings::{DetailsPaneOptions, PaneHoverDelay};
 
 use super::content::keys;
 use super::DetailsPane;
@@ -36,7 +38,6 @@ const AUTO_PLAY: &str = "auto-play";
 /// `options` with the choice `name` (an option name or a field) switched.
 fn toggled(mut options: DetailsPaneOptions, name: &str) -> DetailsPaneOptions {
     match name {
-        FOLLOW_HOVER => options.follow_hover = !options.follow_hover,
         CONDENSED_DATES => options.condensed_dates = !options.condensed_dates,
         AUTO_PLAY => options.auto_play = !options.auto_play,
         field => {
@@ -59,14 +60,15 @@ fn choice(label: &str, glyph: Icon, name: &str, is_on: bool) -> MenuEntry {
     })
 }
 
-/// The menu's entries for `options`, top to bottom.
-fn entries(options: &DetailsPaneOptions) -> Vec<MenuEntry> {
+/// The menu's entries for `options`, and whether the pane `follows`
+/// the pointer, top to bottom.
+fn entries(options: &DetailsPaneOptions, follows: bool) -> Vec<MenuEntry> {
     let mut entries = vec![
         choice(
             ox_core::i18n::gettext_static("Show the item under the pointer"),
             Icon::Eye,
             FOLLOW_HOVER,
-            options.follow_hover,
+            follows,
         ),
         MenuEntry::Divider,
     ];
@@ -116,7 +118,8 @@ impl DetailsPane {
         // The pane keeps one menu and shows it again each time
         // ([`MenuPopover::kept_by`]).
         let popover = MenuPopover::kept_by(self, "details-options-menu");
-        popover.set_entries(entries(&self.options()));
+        let follows = self.hover_delay() != PaneHoverDelay::Off;
+        popover.set_entries(entries(&self.options(), follows));
         #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
         popover.popup();
@@ -137,8 +140,19 @@ impl DetailsPane {
     /// asks; nothing while Settings takes the menu away, as the pane then
     /// uses the default options.
     pub(in crate::window) fn toggle_option(&self, name: &str) {
-        if self.offers_options_menu() {
-            self.change_options(toggled(self.options(), name));
+        if !self.offers_options_menu() {
+            return;
         }
+        if name == FOLLOW_HOVER {
+            let delay = match self.hover_delay() {
+                PaneHoverDelay::Off => self.hover_delay_when_on(),
+                _ => PaneHoverDelay::Off,
+            };
+            if let Some(window) = self.root().and_downcast::<crate::window::BrowserWindow>() {
+                window.pane_hover_delay_changed(delay);
+            }
+            return;
+        }
+        self.change_options(toggled(self.options(), name));
     }
 }

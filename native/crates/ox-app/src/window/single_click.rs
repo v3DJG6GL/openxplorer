@@ -33,7 +33,7 @@ use gtk::{gdk, glib};
 use ox_core::settings::Preferences;
 
 use super::folder_pane::FolderPane;
-use super::gestures::held_modifiers;
+use super::gestures::{held_modifiers, HELD_REGULAR_BUTTONS};
 use super::BrowserWindow;
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::gallery_view::GalleryCanvas;
@@ -61,16 +61,6 @@ fn selecting_modifiers() -> gdk::ModifierType {
         | gdk::ModifierType::SHIFT_MASK
         | gdk::ModifierType::ALT_MASK
         | gdk::ModifierType::SUPER_MASK
-}
-
-/// The pointer buttons that, held, keep pointing from selecting: a drag or
-/// a band is under way.
-fn held_buttons() -> gdk::ModifierType {
-    gdk::ModifierType::BUTTON1_MASK
-        | gdk::ModifierType::BUTTON2_MASK
-        | gdk::ModifierType::BUTTON3_MASK
-        | gdk::ModifierType::BUTTON4_MASK
-        | gdk::ModifierType::BUTTON5_MASK
 }
 
 /// How a click opens an item, as Folder Options' "Click items as follows"
@@ -515,7 +505,7 @@ impl BrowserWindow {
             }
             return;
         }
-        let quiet = !state.intersects(held_buttons())
+        let quiet = !state.intersects(HELD_REGULAR_BUTTONS)
             && self.single_click_opens()
             && !self.band_is_shown()
             && !self.are_item_clicks_paused()

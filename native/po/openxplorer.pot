@@ -4715,6 +4715,18 @@ msgid "Add “ - Shortcut” to new shortcuts"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 1 second"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 250 ms (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "After 500 ms"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
 msgstr ""
 
@@ -4900,6 +4912,10 @@ msgid "On by default, as in Windows. Turn off to show type icons for files on sh
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Once the pointer rests on a file or folder this long, the panes describe it, and the selection again once the pointer rests off the items; moving across the items changes nothing. Off, they follow only the selection, as in Windows."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Open Folder Options"
 msgstr ""
 
@@ -5008,6 +5024,10 @@ msgid "Show previews"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Show the item under the pointer in the Details and Preview panes"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Show the number of items in folders"
 msgstr ""
 
@@ -5109,6 +5129,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "details folder size count items contents"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "details pane preview pane hover pointer mouse over rest delay follow item under the pointer flicker information panel windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

@@ -76,11 +76,23 @@ impl DetailsPane {
         imp.player.replace(Some(stream.clone()));
         self.set_preview_widget(Some(&player));
         // Dolphin's "auto-play": off unless the user turned it on, and
-        // never for the item whose player the app just stopped.
+        // never for the item whose player the app just stopped, nor for
+        // the item under the pointer (PROP-010).
         let held = imp.holds_auto_play.replace(false);
         if self.options().auto_play && !held && stream.error().is_none() {
-            stream.play();
+            if imp.shows_hovered.get() {
+                imp.auto_play_withheld.set(true);
+            } else {
+                stream.play();
+            }
         }
+        // Played by hand: selecting the item later starts nothing again.
+        let pane = self.downgrade();
+        stream.connect_playing_notify(move |stream| {
+            if let Some(pane) = pane.upgrade().filter(|_| stream.is_playing()) {
+                pane.imp().auto_play_withheld.set(false);
+            }
+        });
         let generation = imp.media_generation.get();
         let pane = self.downgrade();
         stream.connect_prepared_notify(move |stream| {
@@ -122,6 +134,7 @@ impl DetailsPane {
     /// Stops the player shown, if any: paused, its pipeline set to NULL,
     /// then let go.
     pub(super) fn stop_player(&self) {
+        self.imp().auto_play_withheld.set(false);
         if let Some(player) = self.imp().player.take() {
             player.end();
         }

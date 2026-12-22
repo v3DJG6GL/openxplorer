@@ -29,6 +29,7 @@ use super::choices::{
     ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme,
     UnresizedColumnWidths, ZipOpening,
 };
+use super::pane_options::PaneHoverDelay;
 use super::preferences::{Preferences, PreferencesUpdate};
 use crate::transfer::CopyVerify;
 
@@ -157,6 +158,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("columnTitleLine", column_title_line, false, "Show a line under column titles"),
     like_windows!("animateMenus", animate_menus, false, "Animate menus when they open"),
     like_windows!("detailsPaneOptionsMenu", details_pane_options_menu, false, "Details pane options menu"),
+    like_windows!("paneHoverDelay", pane_hover_delay, PaneHoverDelay::Off, "Show the item under the pointer in the Details and Preview panes"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),

@@ -48,7 +48,7 @@ impl SettingsPage {
         let show = glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move || page.show_preferences_once_saved()
+            move || page.show_current_preferences()
         );
         let places = context.connect_places_changed(show.clone());
         let text_size = context.skin().connect_text_size_changed(show);
@@ -104,26 +104,26 @@ impl SettingsPage {
         self.context().set_windows_mode(on, reply);
     }
 
-    /// Hears the outcome of a save, counted as pending until then, and
-    /// shows a failure in the window's message line. A failed save sends
-    /// no `places-changed`, so the last one to answer draws a redraw that
-    /// waited for it.
+    /// Hears the outcome of a save, and shows a failure in the window's
+    /// message line. Until every save the page asked for is done, the
+    /// controls are not shown the preferences ([`Self::show_current_preferences`]).
     fn save_failure_reply(&self) -> impl FnOnce(Result<(), ox_core::settings::SettingsError>) + 'static {
-        let pending = &self.imp().pending_saves;
-        pending.set(pending.get() + 1);
+        let imp = self.imp();
+        imp.pending_saves.set(imp.pending_saves.get() + 1);
         let page = self.downgrade();
         move |result| {
             let Some(page) = page.upgrade() else {
                 return;
             };
-            let pending = &page.imp().pending_saves;
-            pending.set(pending.get().saturating_sub(1));
+            let imp = page.imp();
+            let pending = imp.pending_saves.get().saturating_sub(1);
+            imp.pending_saves.set(pending);
+            if pending == 0 && imp.show_after_saves.replace(false) {
+                page.show_current_preferences();
+            }
             let Err(error) = result else {
                 return;
             };
-            if pending.get() == 0 && page.imp().redraw_owed.get() {
-                page.show_preferences_once_saved();
-            }
             let message = ox_core::i18n::format_message(
                 "Changed for this window, but could not be saved: {error}",
                 &[("error", &error.to_string())],
@@ -140,21 +140,16 @@ impl SettingsPage {
         self.imp().followers.borrow_mut().push(Box::new(follower));
     }
 
-    /// Shows the current preferences in every bound control once the
-    /// page's saves are answered: a save's reply comes before the next
-    /// one's, so redrawing at each would flip a control back through the
-    /// choices the user made quickly, such as a held arrow key's.
-    fn show_preferences_once_saved(&self) {
-        let imp = self.imp();
-        let waits = imp.pending_saves.get() > 0;
-        imp.redraw_owed.set(waits);
-        if !waits {
-            self.show_current_preferences();
-        }
-    }
-
-    /// Shows the current preferences in every bound control.
+    /// Shows the current preferences in every bound control. While a
+    /// change the page asked for is still being saved, the preferences
+    /// are older than the controls, and would set a control just changed
+    /// back: they are shown once it is saved.
     pub(super) fn show_current_preferences(&self) {
+        let imp = self.imp();
+        if imp.pending_saves.get() > 0 {
+            imp.show_after_saves.set(true);
+            return;
+        }
         let preferences = self.context().settings_data().preferences;
         self.while_showing_preferences(|| {
             for follower in self.imp().followers.borrow().iter() {

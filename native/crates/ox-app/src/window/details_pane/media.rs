@@ -15,6 +15,13 @@
 //! animated keeps the type icon (an animation shows its first frame), as
 //! Explorer's Preview pane does, and a picture too large to preview
 //! still lists its dimensions, read from its header.
+//!
+//! A picture shown stays while the next item's picture is decoded, so
+//! moving between pictures never flashes the type icon between them; the
+//! next item's art takes its place once [`MEDIA_SETTLE`] and
+//! [`super::contents::OUTDATED`] have passed without it since the picture
+//! first went out of date, or at once when the next item has no picture.
+//! A player stops at once.
 
 use std::path::PathBuf;
 
@@ -81,10 +88,19 @@ impl DetailsPane {
         // being read for it stops.
         self.stop_media_reading();
         self.stop_player();
-        self.set_preview_widget(None);
+        // A picture stays until the next one is decoded, or for a moment
+        // ([`Self::keep_picture`]); anything else gives way to the
+        // item's art at once.
+        let next_is_picture = media.is_some_and(|media| !matches!(media, MediaPreview::Recording { .. }));
+        if !(next_is_picture && self.shows_picture()) {
+            self.set_preview_widget(None);
+        }
         let Some(media) = media.cloned() else {
             return;
         };
+        if self.shows_picture() {
+            self.keep_picture();
+        }
         // Read only once the selection rests, as the Preview pane's pages
         // are: arrowing through a folder of large photos decodes only the
         // one it stops on, not each one passed on the way.
@@ -164,10 +180,15 @@ impl DetailsPane {
     }
 
     /// The size of the picture of the content shown under the preview,
-    /// as decoded, for tests.
+    /// as decoded, for tests; none while the picture of the item before
+    /// is kept.
     #[cfg(test)]
     pub(in crate::window) fn shown_picture_size(&self) -> Option<(i32, i32)> {
-        let shown = self.imp().preview_area.center_widget()?;
+        let shown = self
+            .imp()
+            .preview_area
+            .center_widget()
+            .filter(|_| !self.picture_outdated())?;
         let paintable = shown.downcast::<gtk::Picture>().ok()?.paintable()?;
         Some((paintable.intrinsic_width(), paintable.intrinsic_height()))
     }
@@ -186,10 +207,59 @@ impl DetailsPane {
         self.imp().media_reads.get()
     }
 
+    /// Whether the preview area shows a picture of the content.
+    fn shows_picture(&self) -> bool {
+        self.imp()
+            .preview_area
+            .center_widget()
+            .is_some_and(|shown| shown.has_css_class("detail-picture"))
+    }
+
+    /// Keeps the picture shown, of the item before, while the picture of
+    /// the next item is decoded: it gives way to the item's art if none
+    /// is shown once [`MEDIA_SETTLE`] and [`super::contents::OUTDATED`]
+    /// have passed since it first went out of date, however often the
+    /// selection changed since, or the decoding finds none
+    /// ([`Self::drop_outdated_picture`]).
+    fn keep_picture(&self) {
+        let imp = self.imp();
+        if imp.picture_outdated.replace(true) && imp.picture_outdated_timer.borrow().is_some() {
+            return;
+        }
+        let pane = self.downgrade();
+        let timer = glib::timeout_add_local_once(MEDIA_SETTLE + super::contents::OUTDATED, move || {
+            let Some(pane) = pane.upgrade() else {
+                return;
+            };
+            pane.imp().picture_outdated_timer.replace(None);
+            pane.drop_outdated_picture();
+        });
+        imp.picture_outdated_timer.replace(Some(timer));
+    }
+
+    /// Shows the item's art in place of the picture of the item before,
+    /// if that one still shows.
+    fn drop_outdated_picture(&self) {
+        if self.imp().picture_outdated.get() {
+            self.set_preview_widget(None);
+        }
+    }
+
+    /// Whether the preview area still shows the picture of the item
+    /// before, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn picture_outdated(&self) -> bool {
+        self.imp().picture_outdated.get()
+    }
+
     /// Puts `widget` in the preview area in place of the art, or the art
     /// back for `None`.
     pub(super) fn set_preview_widget(&self, widget: Option<&gtk::Widget>) {
         let imp = self.imp();
+        imp.picture_outdated.set(false);
+        if let Some(timer) = imp.picture_outdated_timer.take() {
+            timer.remove();
+        }
         let art = imp.preview.upcast_ref::<gtk::Widget>();
         let widget = widget.unwrap_or(art);
         if imp.preview_area.center_widget().as_ref() != Some(widget) {
@@ -223,18 +293,23 @@ impl DetailsPane {
             let path = picture
                 .and_then(|picture| local_picture_path(&picture))
                 .or_else(|| chosen.as_deref().and_then(local_picture_path));
-            if pane.imp().media_generation.get() == generation && path.is_some() {
-                pane.load_picture(
-                    generation,
-                    PictureRequest {
-                        path,
-                        uri: None,
-                        fallback: None,
-                        names_dimensions: false,
-                        cancellation,
-                    },
-                );
+            if pane.imp().media_generation.get() != generation {
+                return;
             }
+            if path.is_none() {
+                pane.drop_outdated_picture();
+                return;
+            }
+            pane.load_picture(
+                generation,
+                PictureRequest {
+                    path,
+                    uri: None,
+                    fallback: None,
+                    names_dimensions: false,
+                    cancellation,
+                },
+            );
         });
     }
 
@@ -326,12 +401,16 @@ impl DetailsPane {
                 }
             })
             .await;
-            let (Some(pane), Ok(Some((texture, size)))) = (pane.upgrade(), decoded) else {
+            let Some(pane) = pane.upgrade() else {
                 return;
             };
             if pane.imp().media_generation.get() != generation {
                 return;
             }
+            let Ok(Some((texture, size))) = decoded else {
+                pane.drop_outdated_picture();
+                return;
+            };
             if is_image {
                 pane.add_media_property(
                     "Dimensions",
@@ -342,6 +421,7 @@ impl DetailsPane {
                 );
             }
             let Some(texture) = texture else {
+                pane.drop_outdated_picture();
                 return;
             };
             pane.imp().decoded_room.set(room);
@@ -429,10 +509,7 @@ impl DetailsPane {
     /// picture shown stays until the new one is read.
     pub(super) fn read_picture_again(&self) {
         let imp = self.imp();
-        let shows_picture = imp
-            .preview_area
-            .center_widget()
-            .is_some_and(|shown| shown.has_css_class("detail-picture"));
+        let shows_picture = self.shows_picture() && !imp.picture_outdated.get();
         let same_room =
             imp.decoded_room.get() == self.picture_room() && imp.decoded_width.get() >= self.picture_width();
         if !shows_picture || same_room || imp.width_drag.get().is_some() {

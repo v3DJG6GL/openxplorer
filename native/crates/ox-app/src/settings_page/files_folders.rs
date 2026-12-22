@@ -18,7 +18,7 @@
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::settings::{
-    CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, UnresizedColumnWidths, ViewOptions,
+    CopyVerify, EmptySpaceDoubleClick, PaneHoverDelay, PreferencesUpdate, UnresizedColumnWidths, ViewOptions,
 };
 
 use super::bindings::{Choice, PreferenceBinding};
@@ -305,6 +305,36 @@ const DETAILS_PANE_OPTIONS_MENU: RowText = RowText {
     keywords: "details pane preview pane right-click menu options fields hover pointer condensed \
                dates auto play audio video windows",
 };
+
+const PANE_HOVER_DELAY: RowText = RowText {
+    title: "Show the item under the pointer in the Details and Preview panes",
+    description: "Once the pointer rests on a file or folder this long, the panes describe it, and \
+                  the selection again once the pointer rests off the items; moving across the \
+                  items changes nothing. Off, they follow only the selection, as in Windows.",
+    keywords: "details pane preview pane hover pointer mouse over rest delay follow item under the \
+               pointer flicker information panel windows",
+};
+
+/// How long the pointer rests on an item before the panes describe it,
+/// Windows' Off first.
+const PANE_HOVER_DELAYS: [Choice<PaneHoverDelay>; 4] = [
+    Choice {
+        value: PaneHoverDelay::Off,
+        label: crate::i18n::message_id("Off"),
+    },
+    Choice {
+        value: PaneHoverDelay::Ms250,
+        label: crate::i18n::message_id("After 250 ms (default)"),
+    },
+    Choice {
+        value: PaneHoverDelay::Ms500,
+        label: crate::i18n::message_id("After 500 ms"),
+    },
+    Choice {
+        value: PaneHoverDelay::Ms1000,
+        label: crate::i18n::message_id("After 1 second"),
+    },
+];
 
 /// The app's own Analyze disk usage…, which Windows 11 File Explorer
 /// lacks; off, as in Pure Windows mode, the menus leave it out.
@@ -635,6 +665,21 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     pane_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&pane_menu);
+    // After 250 ms by default, the owner's choice; Off, as Windows, whose
+    // panes follow only the selection.
+    let pane_hover = SettingRow::new(PANE_HOVER_DELAY);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.pane_hover_delay,
+        write: |delay| PreferencesUpdate {
+            pane_hover_delay: Some(delay),
+            ..PreferencesUpdate::default()
+        },
+    };
+    pane_hover.add_control(
+        &page.preference_choice(&PANE_HOVER_DELAYS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&pane_hover);
     // On by default, the owner's choice; off, as Windows, which has no Git.
     let git_status = SettingRow::new(GIT_STATUS);
     let binding = PreferenceBinding {

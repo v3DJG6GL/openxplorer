@@ -3,11 +3,13 @@
 //! shows the selection's preview alone in the details pane's place, and
 //! which the Details pane replaces, as in Windows.
 
+use std::time::{Duration, Instant};
+
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::geometry::laid_out_with_details_pane;
-use crate::test_support::harness::{wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::menu_popover::MenuPopover;
 use crate::window::window_action::WindowAction;
 
@@ -216,6 +218,124 @@ fn the_preview_pane_shows_text_and_says_when_it_cannot() {
     test.window.folder_model().select_all();
     wait_until("several items", || {
         pane.preview_message().as_deref() == Some("No preview available.")
+    });
+}
+
+/// Moving from one text file to another keeps the first one's text
+/// until the second one's is read, never a blank pane, as Dolphin keeps
+/// its preview until the next one arrives; a file with no preview then
+/// replaces it with the usual message.
+///
+/// parity: VIEW-070, PROP-010
+#[gtk::test]
+fn the_preview_pane_keeps_the_page_before_until_the_next_is_read() {
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("Alpha.txt"), "alpha\n").expect("text");
+    std::fs::write(fixture.path("Beta.txt"), "beta\n").expect("text");
+    std::fs::write(fixture.path("setup.exe"), b"MZ\x90\0\x03\0\0\0\0\0\xff\xfe\0\0").expect("binary");
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("Alpha.txt");
+    wait_until("the first text", || {
+        pane.preview_text().as_deref() == Some("alpha\n")
+    });
+
+    test.select_named("Beta.txt");
+    assert_eq!(
+        pane.visible_preview_text().as_deref(),
+        Some("alpha\n"),
+        "the page before stays"
+    );
+    assert_eq!(pane.page_outdated(), (true, false), "not dimmed yet");
+    wait_until("the second text", || {
+        let shown = pane.visible_preview_text();
+        assert!(shown.is_some(), "never a blank pane");
+        shown.as_deref() == Some("beta\n")
+    });
+    assert_eq!(pane.page_outdated(), (false, false));
+
+    test.select_named("setup.exe");
+    wait_until("the message", || {
+        pane.preview_message().as_deref() == Some("No preview available.")
+    });
+    assert_eq!(pane.page_outdated(), (false, false));
+    assert_eq!(pane.preview_text(), None, "nothing of the text is left");
+}
+
+/// Arrowing through text files dims the first one's text as soon as a
+/// single change would, however often the selection changes meanwhile,
+/// and never blanks the pane before the last one's text is read.
+///
+/// parity: VIEW-070, PROP-010
+#[gtk::test]
+fn arrowing_through_files_dims_the_page_before_in_time() {
+    let fixture = Fixture::empty();
+    let names: Vec<String> = (1..=7).map(|number| format!("Text {number}.txt")).collect();
+    for name in &names {
+        std::fs::write(fixture.path(name), format!("{name}\n")).expect("text");
+    }
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named(&names[0]);
+    let first = format!("{}\n", names[0]);
+    wait_until("the first text", || {
+        pane.preview_text().as_deref() == Some(first.as_str())
+    });
+
+    // As an arrow key's autorepeat moves the selection: every 40 ms,
+    // faster than anything is read.
+    let start = Instant::now();
+    let mut seen = Vec::new();
+    for name in &names[1..] {
+        test.select_named(name);
+        wait_for(Duration::from_millis(40));
+        seen.push((start.elapsed(), pane.visible_preview_text(), pane.page_outdated()));
+    }
+    for (elapsed, text, (outdated, dimmed)) in &seen {
+        assert_eq!(
+            text.as_deref(),
+            Some(first.as_str()),
+            "never a blank pane: {seen:?}"
+        );
+        assert!(*outdated, "{seen:?}");
+        // The dimming waits 100 ms from the first change; a little more
+        // for the main loop to run its timer.
+        if *elapsed >= Duration::from_millis(160) {
+            assert!(*dimmed, "still at full opacity after {elapsed:?}: {seen:?}");
+        }
+    }
+    let last = format!("{}\n", names[6]);
+    wait_until("the last text", || {
+        pane.visible_preview_text().as_deref() == Some(last.as_str())
+    });
+    assert_eq!(pane.page_outdated(), (false, false));
+}
+
+/// A Preview pane closed lets go of what it showed, so opened again it
+/// never shows it, undimmed, while the selection made meanwhile is read.
+///
+/// parity: VIEW-070, PROP-010
+#[gtk::test]
+fn a_preview_pane_opened_again_never_shows_the_page_it_had() {
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("Alpha.txt"), "alpha\n").expect("text");
+    std::fs::write(fixture.path("Beta.txt"), "beta\n").expect("text");
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("Alpha.txt");
+    wait_until("the first text", || {
+        pane.preview_text().as_deref() == Some("alpha\n")
+    });
+
+    test.activate("preview-pane", None);
+    wait_until("the pane closed", || !pane.is_visible());
+    assert_eq!(pane.visible_preview_text(), None, "let go of once closed");
+    test.select_named("Beta.txt");
+    test.activate("preview-pane", None);
+    wait_until("the second text", || {
+        let shown = pane.visible_preview_text();
+        assert_ne!(shown.as_deref(), Some("alpha\n"), "the page it had");
+        shown.as_deref() == Some("beta\n")
     });
 }
 
