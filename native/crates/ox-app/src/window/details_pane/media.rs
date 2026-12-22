@@ -429,8 +429,8 @@ impl DetailsPane {
                 match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
                     Ok(picture) => Some((
                         Some(gdk::Texture::for_pixbuf(&picture.pixbuf)),
-                        (picture.width, picture.height),
-                        picture.upright_width(),
+                        picture.upright_size(),
+                        picture.upright_size().0,
                     )),
                     // Too large to decode: the thumbnail a desktop
                     // thumbnailer made of it for the views, when there is

@@ -274,8 +274,10 @@ fn read_photo_facts(entry: &Entry) -> PhotoFacts {
         Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
     });
     let pixel_size = declared.and_then(|(width, height)| {
-        let turned = matches!(exif.orientation, Some(5..=8));
-        (width > 0 && height > 0).then_some(if turned { (height, width) } else { (width, height) })
+        (width > 0 && height > 0).then_some(crate::picture_guard::turned_upright(
+            (width, height),
+            exif.orientation,
+        ))
     });
     PhotoFacts {
         taken: exif.taken,

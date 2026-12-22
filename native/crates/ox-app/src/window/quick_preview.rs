@@ -3376,7 +3376,7 @@ impl BrowserWindow {
     }
 
     /// Shows `texture`, the picture read for the card, of an image
-    /// `own_width` pixels wide (0 unknown); `size`, as the file has it,
+    /// `own_width` pixels wide (0 unknown); `size`, its own as shown,
     /// joins the subtitle. The pane's decode shown meanwhile gives way to
     /// it in place, laid out as before.
     fn show_quick_picture(&self, texture: &gdk::Texture, own_width: i32, size: Option<(i32, i32)>) {
@@ -4358,18 +4358,14 @@ async fn read_quick_picture(
         let file = open_plain_file(&path)?;
         let decoded =
             picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading)).ok()?;
-        Some((
-            gdk::Texture::for_pixbuf(&decoded.pixbuf),
-            decoded.upright_width(),
-            (decoded.width, decoded.height),
-        ))
+        Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), decoded.upright_size()))
     })
     .await
     .ok()
     .flatten();
-    if let Some((texture, own_width, size)) = decoded {
+    if let Some((texture, size)) = decoded {
         if let Some(window) = still_showing(&weak, generation) {
-            window.show_quick_picture(&texture, own_width, Some(size));
+            window.show_quick_picture(&texture, size.0, Some(size));
             if let Some(preview) = window.quick_preview() {
                 preview.state.borrow_mut().picture_source = Some(PictureSource {
                     path: source,

@@ -1880,7 +1880,10 @@ fn decode_picture(path: &Path, edge: i32, cancellation: &gio::Cancellable) -> Op
     let file = open_plain_file(path)?;
     let decoded =
         picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(cancellation)).ok()?;
-    Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), decoded.upright_width()))
+    Some((
+        gdk::Texture::for_pixbuf(&decoded.pixbuf),
+        decoded.upright_size().0,
+    ))
 }
 
 #[cfg(test)]
