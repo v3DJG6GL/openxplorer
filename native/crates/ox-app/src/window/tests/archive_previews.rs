@@ -311,8 +311,10 @@ fn the_keys_go_through_the_folders_and_the_files() {
         if focused_row().is_some() {
             break;
         }
+        let focus = || gtk::prelude::GtkWindowExt::focus(&test.window);
+        let before = focus();
         keys.tap_key(gdk::Key::Tab);
-        wait_for(Duration::from_millis(60));
+        wait_until("the next stop", || focus() != before);
     }
     assert_eq!(focused_row().as_deref(), Some("Documents"));
     keys.tap_key(gdk::Key::Down);
@@ -453,6 +455,24 @@ fn back_to_an_archive_replaced_with_its_size_and_time_kept_reads_it_again() {
     });
 }
 
+/// Two clicks count as a double-click however late a busy machine handles
+/// the second one, until this is dropped.
+struct PatientDoubleClick(gtk::Settings);
+
+impl PatientDoubleClick {
+    fn new(test: &TestWindow) -> Self {
+        let settings = test.window.settings();
+        settings.set_gtk_double_click_time(10_000);
+        Self(settings)
+    }
+}
+
+impl Drop for PatientDoubleClick {
+    fn drop(&mut self) {
+        self.0.reset_property("gtk-double-click-time");
+    }
+}
+
 /// The second click of a double-click, which lands on a folder in the
 /// folder just opened, opens nothing.
 ///
@@ -463,6 +483,7 @@ fn a_double_click_opens_one_folder() {
     let notes = member("Trips/Coast/Harbor/Notes.txt", 1, dos(1, 9, 8, 0));
     std::fs::write(fixture.path("Nested.zip"), zip_entries(&[notes])).expect("the archive");
     let test = preview_window(&fixture);
+    let _patient = PatientDoubleClick::new(&test);
     let list = pane_list(&test, "Nested.zip");
     let mut pointer = Pointer::connect();
     let (x, y) = on_screen(&mut pointer, &row(&list, "Trips"), (0.3, 0.5));
@@ -945,7 +966,9 @@ fn an_archive_read_slowly_loads_as_every_file_and_then_lists() {
     let fixture = Fixture::empty();
     write_lake_trip(&fixture);
     let test = preview_window(&fixture);
-    let _later = LaterReads::by(Duration::from_millis(800));
+    // The ring comes after 500 ms: long enough before the list for a busy
+    // machine to see it.
+    let _later = LaterReads::by(Duration::from_millis(2500));
 
     test.select_named("Lake trip.zip");
     let loading = test.window.details_pane().loading_view();
