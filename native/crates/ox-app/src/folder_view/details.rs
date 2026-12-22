@@ -64,7 +64,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::model::{self, FolderModel};
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
 use crate::folder_view::tree::FolderTree;
-use crate::window::widget_tree::toggle_class;
+use crate::window::widget_tree::{children, toggle_class};
 
 /// Icon edge in details rows: 16 pixels, as Windows 11 File Explorer's
 /// (owner decision 2026-11-06; the web's `.name-cell svg` was 21).
@@ -166,7 +166,6 @@ fn text_factory(
             }
             if column == SortColumn::Size {
                 if let Some(view) = view.upgrade() {
-                    view.imp().size_cell.set(Some(&label));
                     view.keep_size_text_whole(&text);
                 }
                 column_text::request_item_count(&label, &item, &bind_owners, &view);
@@ -209,12 +208,20 @@ impl std::fmt::Debug for CellContext {
 }
 
 impl CellContext {
-    /// The factory of `column`'s cells.
+    /// The factory of `column`'s cells, which are named after it for
+    /// [`DetailsView::order_cells`].
     fn factory(&self, column: SortColumn) -> gtk::SignalListItemFactory {
-        match column {
+        let factory = match column {
             SortColumn::Name => name_factory(&self.owners, &self.tree, &self.positions),
             _ => text_factory(column, &self.owners, &self.dates, &self.positions, &self.view),
-        }
+        };
+        factory.connect_bind(move |_, object| {
+            let content = cells::as_list_item(object).child();
+            if let Some(cell) = content.and_then(|content| content.parent()) {
+                cell.set_widget_name(column.as_str());
+            }
+        });
+        factory
     }
 }
 
@@ -415,10 +422,6 @@ mod imp {
         /// Whether Size was the last column shown when it was measured,
         /// which keeps 7 pixels less room ([`super::DetailsView::size_width_for`]).
         pub(super) size_measured_last: Cell<Option<bool>>,
-        /// A Size cell's text bound last, whose place among its row's
-        /// cells says whether it pads as the last one
-        /// ([`super::DetailsView::note_size_place`]).
-        pub(super) size_cell: glib::WeakRef<gtk::Inscription>,
         /// Whether Size's cells pad as the last of their row's when
         /// last noted ([`super::DetailsView::size_is_last`]).
         pub(super) size_last: Cell<bool>,
@@ -689,6 +692,31 @@ impl DetailsView {
         view
     }
 
+    /// The list inside the column view that holds its rows.
+    fn rows_list(&self) -> Option<gtk::Widget> {
+        children(self.column_view()).find(ObjectExt::is::<gtk::ListView>)
+    }
+
+    /// Puts the cells of the rows shown in the columns' order, which the
+    /// style (`cell:first-child` and `cell:last-child` in folder-views.css)
+    /// and screen readers go by. GTK puts the cells of a column shown while
+    /// rows are there at their end, and counts hidden columns when it moves
+    /// a column's cells, so the last column's cells padded as the last ones
+    /// only in rows made later.
+    pub(super) fn order_cells(&self) {
+        let order = self.column_order();
+        for row in self.rows_list().iter().flat_map(children) {
+            let mut before = None;
+            for column in &order {
+                let cell = children(&row).find(|cell| cell.widget_name() == column.as_str());
+                if let Some(cell) = cell {
+                    cell.insert_after(&row, before.as_ref());
+                    before = Some(cell);
+                }
+            }
+        }
+    }
+
     /// Names each row after its item and tells screen readers how many
     /// rows the folder has, drawn or not (`aria-label` and
     /// `aria-rowcount` in `renderRows`).
@@ -697,9 +725,7 @@ impl DetailsView {
         cells::label_view(column_view.upcast_ref());
         // Its list of rows takes the keyboard while there is no row, and a
         // screen reader reads it on its own: it is named the same.
-        let rows = std::iter::successors(column_view.first_child(), WidgetExt::next_sibling)
-            .find(ObjectExt::is::<gtk::ListView>);
-        if let Some(rows) = rows {
+        if let Some(rows) = self.rows_list() {
             rows.update_property(&[gtk::accessible::Property::Label(&ox_core::i18n::gettext(
                 cells::ITEMS_VIEW_NAME,
             ))]);
@@ -1096,6 +1122,7 @@ impl DetailsView {
         for (view_column, shown) in changes {
             view_column.set_visible(shown);
         }
+        self.order_cells();
     }
 
     /// Applies the column widths `saved` for the folder shown. Widths the
@@ -1348,15 +1375,15 @@ impl DetailsView {
         self.imp().size_floor.set(Some(floor));
     }
 
-    /// Room for the widest size among the first items shown and the rows
-    /// bound now, as a fit measures it, as a GTK fixed width.
+    /// Room for the widest size the folder shows, as a fit measures it, as
+    /// a GTK fixed width.
     fn measured_size_floor(&self) -> i32 {
         let widest = self
             .content_widths(SortColumn::Size)
             .into_iter()
             .max()
             .unwrap_or(0);
-        self.size_width_for(widest).max(self.bound_sizes_width())
+        self.size_width_for(widest)
     }
 
     /// Whether Size's cells pad as the last of their row's, only 4 at
@@ -1366,30 +1393,15 @@ impl DetailsView {
         self.imp().size_last.get()
     }
 
-    /// Notes whether Size's cells pad as the last of their row's: no
-    /// shown cell follows a Size cell in its row, which is what the style
-    /// goes by, as GTK may keep a row's cells in another order than the
-    /// columns' after columns were moved or shown; before any is shown,
-    /// whether Size is the last column shown. Never while rows are bound,
-    /// whose cells are still being put in place: the measures and fits
+    /// Notes whether Size is the last column shown, whose cells pad as the
+    /// last of their row's ([`Self::order_cells`]): the measures and fits
     /// note it before they measure Size.
     pub(super) fn note_size_place(&self) -> bool {
-        let shown_cell = self
-            .imp()
-            .size_cell
-            .upgrade()
-            .filter(WidgetExt::is_mapped)
-            .and_then(|text| text.parent());
-        let last = if let Some(cell) = shown_cell {
-            let mut after = std::iter::successors(cell.next_sibling(), WidgetExt::next_sibling);
-            !after.any(|sibling| sibling.is_visible())
-        } else {
-            let mut shown = self.column_order().into_iter().filter(|column| {
-                self.column(*column)
-                    .is_some_and(|view_column| view_column.is_visible())
-            });
-            shown.next_back() == Some(SortColumn::Size)
-        };
+        let mut shown = self.column_order().into_iter().filter(|column| {
+            self.column(*column)
+                .is_some_and(|view_column| view_column.is_visible())
+        });
+        let last = shown.next_back() == Some(SortColumn::Size);
         self.imp().size_last.set(last);
         last
     }
@@ -1463,27 +1475,6 @@ impl DetailsView {
         };
         self.widen_measured_size(floor);
         self.lay_out_unresized();
-    }
-
-    /// The widest size the rows bound now show, as a GTK fixed width:
-    /// measuring the first items leaves out a row shown further down,
-    /// whose cell is not bound again when the columns are measured again.
-    pub(super) fn bound_sizes_width(&self) -> i32 {
-        let rows: Vec<gtk::ColumnViewRow> = self
-            .imp()
-            .bound_rows
-            .borrow()
-            .values()
-            .filter_map(glib::WeakRef::upgrade)
-            .collect();
-        let measure = self.cell_measure();
-        let widest = rows
-            .iter()
-            .filter_map(|row| row.item().and_downcast::<FileItem>())
-            .map(|item| Self::content_width(SortColumn::Size, &item, &measure))
-            .max()
-            .unwrap_or_default();
-        self.size_width_for(widest)
     }
 
     /// Size's floor for other items, or a folder listed again: while Size

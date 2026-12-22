@@ -6,8 +6,8 @@
 //! keyboard focus; Enter or Space sorts by its column, and again turns
 //! the order round, as a click does; Left and Right make the column 10
 //! pixels narrower or wider (40 with Shift), within the Python app's
-//! limits; Home fits it to the widest text among the first 2,000 items
-//! listed (`fitColumn`). A width changed this way is saved like a dragged
+//! limits; Home fits it to the widest text among all items listed
+//! (`fitColumn`). A width changed this way is saved like a dragged
 //! one. GTK 4.14's titles take no focus of their
 //! own, so this module makes them focusable.
 

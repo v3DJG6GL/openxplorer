@@ -1603,6 +1603,15 @@ fn size_is_as_wide_as_its_sizes_and_widens_for_a_larger_one() {
     assert!(details.follows_unresized_widths());
     assert_eq!(details.measure_passes(), passes, "nothing measured again");
     assert_eq!(saved_widths(&test, &fixture.uri()), None, "nothing saved");
+    // Sorted by Size, its title alone is measured again.
+    for column in [SortColumn::Size, SortColumn::Name] {
+        sort_ascending(&details, column);
+        settle(&test);
+        assert!(
+            size.fixed_width() >= needed,
+            "sorted by {column:?}, the size stays whole"
+        );
+    }
     std::fs::remove_file(fixture.path("archive copy.zip")).expect("the large file goes");
 
     // Size All Columns to Fit Window after F5: the sizes are small again.
@@ -1631,54 +1640,67 @@ fn size_is_as_wide_as_its_sizes_and_widens_for_a_larger_one() {
     );
 }
 
-/// A size shown far down a folder of more than 2,000 items, past the
-/// items the columns are measured against, widens Size in Fit window,
-/// and stays whole when the columns are measured again: after a sort by
+/// Every item counts, not only the rows shown: the widest size and the
+/// widest name, the last of 3,000, widen Size and Name while the list is
+/// at its top, and Size All Columns to Fit Window and Size All Columns to
+/// Fit give the same widths at the top, in the middle and at the end. The
+/// size stays whole when the columns are measured again: after a sort by
 /// Size, whose title alone is measured again, after F5 and after a
 /// text-size change.
 ///
 /// parity: VIEW-076
 #[gtk::test]
-fn a_size_shown_past_the_measured_items_stays_whole_when_measured_again() {
+fn the_widest_texts_far_down_the_list_count_wherever_it_is_scrolled() {
     let skin = crate::test_support::harness::skin();
     let _restore = TextSizeGuard(skin.text_size());
     let fixture = Fixture::empty();
-    for number in 0..2100 {
+    for number in 0..2_999 {
         fixture.write(&format!("note {number:04}.txt"));
     }
     let big: u64 = 5_000_000_000;
-    let large = std::fs::File::create(fixture.path("zz large.iso")).expect("a fixture file");
+    let largest = "zz a large example disc image with a long name.iso";
+    let large = std::fs::File::create(fixture.path(largest)).expect("a fixture file");
     large.set_len(big).expect("a sparse fixture file");
     drop(large);
     let (test, details) = open(&fixture);
+    test.wait_for_listing("the 3,000 items");
     wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    assert_eq!(test.names().last().map(String::as_str), Some(largest));
     let size = details.column(SortColumn::Size).expect("a Size column");
     let needed = || {
         let text = ox_core::format::column_size_text(Some(big));
         details.size_width_for_text(&text)
     };
     assert!(
-        size.fixed_width() < needed(),
-        "the large file is past the measured items"
+        size.fixed_width() >= needed(),
+        "the large file counts while the list is at its top"
     );
-    let scroll_to_end = || {
-        let count = details.column_view().model().expect("a model").n_items();
+    let scroll_to = |row: u32| {
         details
             .column_view()
-            .scroll_to(count - 1, None, gtk::ListScrollFlags::NONE, None);
+            .scroll_to(row, None, gtk::ListScrollFlags::NONE, None);
+        wait_for_frames(&test.window, 3);
     };
-    scroll_to_end();
-    wait_until("Size to widen for the large file", || {
-        size.fixed_width() >= needed()
-    });
+    let scroll_to_end = || scroll_to(2_999);
+    let name = details.column(SortColumn::Name).expect("a Name column");
+    for command in ["fit-all-columns", "fit-columns-to-window"] {
+        let widths = [0, 1_500, 2_999].map(|row| {
+            scroll_to(row);
+            test.activate(command, None);
+            (name.fixed_width(), others(&details))
+        });
+        assert_eq!(widths[0], widths[1], "{command} in the middle");
+        assert_eq!(widths[0], widths[2], "{command} at the end");
+        assert!(size.fixed_width() >= needed(), "{command} keeps the size whole");
+        if command == "fit-all-columns" {
+            let whole = details.cell_text_layout(Some(largest)).pixel_size().0;
+            assert!(name.fixed_width() > whole, "and Name the longest name");
+        }
+    }
 
     // Sorted by Size, its title is measured again for the sort arrow,
-    // with the rows shown far from the large file: the floor it raised
-    // stays.
-    details
-        .column_view()
-        .scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
-    wait_for_frames(&test.window, 3);
+    // with the rows shown far from the large file.
+    scroll_to(0);
     sort_ascending(&details, SortColumn::Size);
     wait_until("Size's title to be measured with its arrow", || {
         details
@@ -2328,4 +2350,95 @@ fn fitted_columns_stay_inside_the_list_beside_the_details_pane() {
 
     assert!(details.follows_unresized_widths());
     assert_eq!(saved_widths(&test, &fixture.uri()), None, "nothing saved");
+}
+
+/// A folder shaped like the owner's (2026-12-22): folders, then files of
+/// a few thousand KB, all with fictional names. The files are sparse.
+fn folders_then_files_fixture() -> Fixture {
+    let fixture = Fixture::empty();
+    for number in 0..18 {
+        std::fs::create_dir(fixture.path(&format!("Example project {number:02}"))).expect("a fixture folder");
+    }
+    for number in 0..40_u64 {
+        let file = std::fs::File::create(fixture.path(&format!("example drawing {number:02}.pdf")))
+            .expect("a fixture file");
+        file.set_len(4_177_000 + number * 148_000)
+            .expect("a sparse fixture file");
+    }
+    fixture
+}
+
+/// The texts of the cells shown now that are cut short, in any column.
+fn cut_texts(details: &DetailsView) -> Vec<String> {
+    descendants::<gtk::Inscription>(details.column_view())
+        .into_iter()
+        .filter(|cell| cell.is_mapped() && cell.width() > 0)
+        .filter_map(|cell| {
+            let text = cell.text()?;
+            let needed = details.cell_text_layout(Some(&text)).pixel_size().0;
+            (needed > cell.width()).then(|| format!("{text}: {needed} in {}", cell.width()))
+        })
+        .collect()
+}
+
+/// Size All Columns to Fit Window gives the same widths wherever the
+/// list is scrolled, and cuts no text while Name has room to spare, also
+/// after a column was shown or moved while the rows were there: GTK then
+/// put its cells at the end of the rows shown and in their place in the
+/// rows made later, so Size's cells padded 12 pixels at their end in
+/// some rows and 4 in others, and the sizes of the first were cut short
+/// (the owner's report, 2026-12-22). So do Size All Columns to Fit and
+/// the fit of one column.
+///
+/// parity: VIEW-076, VIEW-072
+#[gtk::test]
+fn the_fits_give_the_same_widths_wherever_the_list_is_scrolled() {
+    use SortColumn::{Extension, Modified, Name, Size, Type};
+    let skin = crate::test_support::harness::skin();
+    let _restore = TextSizeGuard(skin.text_size());
+    let fixture = folders_then_files_fixture();
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1400, 980);
+    let details = test.window.folder_pane().details().clone();
+    wait_until("the 58 items to be listed", || test.names().len() == 58);
+    wait_until("the columns to fit the window", || is_fitted_to_window(&details));
+    let scroll_to = |row: u32| {
+        details
+            .column_view()
+            .scroll_to(row, None, gtk::ListScrollFlags::NONE, None);
+        wait_for_frames(&test.window, 3);
+    };
+    let mut wrong = Vec::new();
+    for percent in [100, 125, 150] {
+        skin.set_text_size(crate::text_size::TextSize::from_percent(percent));
+        settle(&test);
+        for chosen in [
+            vec![Modified, Type, Size],
+            vec![Extension, Modified, Type, Size],
+            vec![Size, Extension, Modified, Type],
+            vec![Type, Modified, Size],
+        ] {
+            scroll_to(0);
+            details.show_chosen_columns(chosen.clone());
+            settle(&test);
+            for command in ["fit-columns-to-window", "fit-all-columns"] {
+                let mut widths = Vec::new();
+                for row in [0, 30, 57] {
+                    scroll_to(row);
+                    test.activate(command, None);
+                    let name = details.column(Name).expect("a Name column").fixed_width();
+                    widths.push((name, others(&details)));
+                    for seen in [0, 57] {
+                        scroll_to(seen);
+                        let at = format!("{percent} % {chosen:?} {command} at {row}, seen at {seen}");
+                        wrong.extend(cut_texts(&details).iter().map(|cut| format!("{at}: {cut}")));
+                    }
+                }
+                if widths.iter().any(|other| *other != widths[0]) {
+                    wrong.push(format!("{percent} % {chosen:?} {command}: {widths:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }

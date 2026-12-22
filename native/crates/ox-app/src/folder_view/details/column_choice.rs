@@ -137,6 +137,7 @@ impl DetailsView {
             }
         }
         imp.arranging.set(was_arranging);
+        self.order_cells();
     }
 
     /// Follows the user dragging titles: the new order of the chosen

@@ -19,11 +19,10 @@
 //! Reset Folders makes every folder follow the setting again.
 //!
 //! The columns are measured ([`unresized_widths::typical_width`] and
-//! [`unresized_widths::most_widths`] of the texts of the first
-//! [`FIT_ITEM_LIMIT`](super::column_fit::FIT_ITEM_LIMIT) shown items, in
-//! the cells' tabular figures, never narrower than the title, the sorted
-//! one with its sort arrow) when the folder's listing completes after it
-//! was opened or refreshed, when hidden items or file name extensions
+//! [`unresized_widths::most_widths`] of the texts of every item the
+//! folder lists, in the cells' tabular figures, never narrower than the
+//! title, the sorted one with its sort arrow) when the folder's listing
+//! completes after it was opened or refreshed, when hidden items or file name extensions
 //! are shown or hidden, when dates are written another way or relative
 //! dates roll over at midnight, and when folders start or stop counting
 //! their items, not when a change on disk lists it again; sorting
@@ -388,9 +387,8 @@ impl DetailsView {
 
     /// How wide `column` wants to be and may get, as GTK fixed widths:
     /// the width that shows most of its rows whole and the width most of
-    /// its contents take among the first
-    /// [`FIT_ITEM_LIMIT`](super::column_fit::FIT_ITEM_LIMIT) shown items,
-    /// and the width its widest takes, with the room its cells keep beside
+    /// its contents take among the items the folder lists, and the width
+    /// its widest takes, with the room its cells keep beside
     /// them, never narrower than its title, the sorted one with its sort
     /// arrow, and its lower limit; Name never narrower than GTK draws its title,
     /// and Size never narrower than its widest size, which becomes the
@@ -424,9 +422,8 @@ impl DetailsView {
         match column {
             SortColumn::Name => narrowest = narrowest.max(self.name_title_minimum()),
             SortColumn::Size => {
-                // Every size shows whole, a row's shown further down too;
-                // none is cut to leave room for the others.
-                widest = widest.max(self.bound_sizes_width());
+                // Every size shows whole; none is cut to leave room for the
+                // others.
                 if title_only {
                     widest = widest.max(self.imp().size_floor.get().unwrap_or(0));
                 }
