@@ -375,6 +375,12 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // the same choices, nothing in Pure Windows mode, as in Windows.
         "Double-click on empty space",
         "Middle-click on empty space",
+        // The date and time formats, Windows' Region › Change formats;
+        // the regional format's in Pure Windows mode.
+        "Short date",
+        "Long date",
+        "Short time",
+        "Long time",
     ];
     for title in added_since {
         settings.row(title);

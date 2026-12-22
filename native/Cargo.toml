@@ -34,6 +34,11 @@ thiserror = "2"
 # GTK main loop, as the gtk-rs book does.
 async-channel = "2"
 rustix = { version = "1", features = ["fs"] }
+# `setlocale`, which no GLib, GTK or rustix binding offers: the app sets the C
+# library's locale one category at a time when the environment's locale is
+# missing as a whole (ox-app's `application/locale.rs`). Already in the build
+# through GLib's and other crates' dependencies.
+libc = "0.2"
 # Reads and writes the `user.xdg.tags` extended attribute that colour tags
 # are kept in (`ox_core::tags`), as KDE's Baloo does. MIT or Apache-2.0, a
 # thin safe wrapper over rustix, which the workspace already builds.

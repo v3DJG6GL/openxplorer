@@ -662,6 +662,17 @@ impl Drop for ThemeGuard {
     }
 }
 
+/// Puts the regional formats back when a test ends, also when it fails,
+/// as the formats are the process's.
+#[derive(Debug)]
+pub(crate) struct RegionFormats;
+
+impl Drop for RegionFormats {
+    fn drop(&mut self) {
+        ox_core::format::set_date_formats(&ox_core::format::DateFormats::default());
+    }
+}
+
 /// The directory named by `$OX_NATIVE_CAPTURE_DIR`, created, or `None`
 /// when captures are off.
 fn capture_directory() -> Option<PathBuf> {

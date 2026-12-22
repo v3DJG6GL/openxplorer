@@ -57,10 +57,12 @@ impl SnapshotTarget {
     }
 }
 
-/// The date as a medium date in the user's language, such as `5 Sep
-/// 2026`. The web UI used the browser's `Intl` medium format; `GLib` has no
-/// CLDR formats, so the day, the abbreviated month and the year are
-/// written in the order the interface's language gives, with its names.
+/// The date as a medium date, such as `5 Sep 2026`. The web UI used the
+/// browser's `Intl` medium format; `GLib` has no CLDR formats, so it is the
+/// regional format's long date without its weekday and with the month
+/// abbreviated (`5. Sep 2026` in `de_CH`), or, where the region has no
+/// long date, the day, the abbreviated month and the year in the order the
+/// interface's language gives, with its names.
 pub(super) fn medium_date(date: &SnapshotDate) -> String {
     let day = glib::DateTime::from_utc(
         i32::from(date.year),
@@ -73,7 +75,7 @@ pub(super) fn medium_date(date: &SnapshotDate) -> String {
     let pattern = ox_core::i18n::gettext("%-d %b %Y");
     let formatted = day
         .ok()
-        .and_then(|day| ox_core::format::format_time(&day, &pattern));
+        .and_then(|day| ox_core::format::medium_date_text(&day, &pattern));
     formatted.unwrap_or_else(|| date.date_text())
 }
 

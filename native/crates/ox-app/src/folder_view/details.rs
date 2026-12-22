@@ -184,6 +184,9 @@ struct CellContext {
     dates: Rc<Cell<DateStyle>>,
     /// The day relative dates were last written from (year, month, day).
     dates_day: Cell<Option<(i32, i32, i32)>>,
+    /// The generation of the date formats the dates were last written in
+    /// (`ox_core::format::date_formats_generation`).
+    date_formats: Cell<u64>,
     tree: FolderTree,
     positions: PositionMap,
 }
@@ -354,6 +357,11 @@ mod imp {
         /// Size's narrowest width when the view was last laid out, so a
         /// new font or text size is noticed ([`super::DetailsView::fit_size_to_its_font`]).
         pub(super) size_minimum: Cell<u32>,
+        /// The narrowest default width of the date columns: the widest
+        /// date the date formats write, measured in the list's font when
+        /// the widths were last applied
+        /// ([`super::DetailsView::date_text_minimum`]); 0 before.
+        pub(super) date_minimum: Cell<u32>,
         /// How many times its 100% size the list's text is drawn, which
         /// widens the default column widths; 0 until a text size is set,
         /// which counts as 1 ([`super::DetailsView::text_scale`]).
@@ -553,6 +561,7 @@ impl DetailsView {
             owners: Rc::clone(owners),
             dates: Rc::default(),
             dates_day: Cell::new(today()),
+            date_formats: Cell::new(ox_core::format::date_formats_generation()),
             tree: model.tree().clone(),
             positions: Rc::new(move |row| match grouping.borrow().as_ref() {
                 Some(grouped) => grouped.item_at(row),
@@ -832,11 +841,81 @@ impl DetailsView {
     }
 
     /// Writes dates in `style` (VIEW-004), redrawing the date cells
-    /// shown.
+    /// shown, also when the date and time formats changed since they were
+    /// written (LOOK-026); a date column at its default width then takes
+    /// the new formats' default.
     pub(crate) fn set_date_style(&self, style: DateStyle) {
-        if self.cells().dates.replace(style) != style {
+        let style_changed = self.cells().dates.replace(style) != style;
+        let generation = ox_core::format::date_formats_generation();
+        let formats_changed = self.cells().date_formats.replace(generation) != generation;
+        if formats_changed {
+            self.fit_dates_to_their_formats();
+        }
+        if style_changed || formats_changed {
             self.redraw_dates();
         }
+    }
+
+    /// Whether `column` shows dates.
+    fn is_date_column(column: SortColumn) -> bool {
+        matches!(
+            column,
+            SortColumn::Modified | SortColumn::Created | SortColumn::Deleted
+        )
+    }
+
+    /// The width a date column needs for the widest date the formats in
+    /// effect write, measured in the list's font: a long custom pattern
+    /// such as `dddd, d. MMMM yyyy` widens the default, which fits
+    /// `12/31/2026 11:59 PM` at 125% text size.
+    fn date_text_minimum(&self) -> u32 {
+        let samples = ox_core::format::column_date_samples();
+        let widest = samples
+            .iter()
+            .map(|text| self.column_view().create_pango_layout(Some(text)).pixel_size().0)
+            .max()
+            .unwrap_or_default();
+        column_widths::fitted_width(SortColumn::Modified, f64::from(widest))
+    }
+
+    /// The width `column` starts at with nothing saved, at text `scale`:
+    /// its default, and for a date column at least
+    /// [`Self::date_text_minimum`] as measured last.
+    fn default_width_at(&self, column: SortColumn, scale: f64) -> Option<u32> {
+        let width = column_widths::scaled_default_width(column, scale)?;
+        if Self::is_date_column(column) {
+            return Some(width.max(self.imp().date_minimum.get()));
+        }
+        Some(width)
+    }
+
+    /// Each shown column with the fixed width it has at its default for
+    /// text `scale` and the date minimum measured last.
+    fn widths_at_default(&self, scale: f64) -> Vec<(SortColumn, gtk::ColumnViewColumn, i32)> {
+        self.view_columns()
+            .map(|(column, view_column)| {
+                let at_default = column_widths::fixed_width(column, self.default_width_at(column, scale));
+                (column, view_column, at_default)
+            })
+            .collect()
+    }
+
+    /// Measures the date columns' minimum again for new formats and moves
+    /// each date column still at its default width to the new default; a
+    /// width the user chose stays. Not a resize by the user.
+    fn fit_dates_to_their_formats(&self) {
+        let scale = self.text_scale();
+        let old = self.widths_at_default(scale);
+        self.imp().date_minimum.set(self.date_text_minimum());
+        for (column, view_column, at_default) in old {
+            if Self::is_date_column(column) && view_column.fixed_width() == at_default {
+                view_column.set_fixed_width(column_widths::fixed_width(
+                    column,
+                    self.default_width_at(column, scale),
+                ));
+            }
+        }
+        self.cancel_resize_report();
     }
 
     /// Writes relative dates from the new day once the day has changed
@@ -991,8 +1070,17 @@ impl DetailsView {
     pub(crate) fn apply_column_widths(&self, saved: Option<&ColumnWidths>) {
         let size_minimum = self.size_minimum();
         let scale = self.text_scale();
+        self.imp().date_minimum.set(self.date_text_minimum());
         for (column, view_column) in self.view_columns() {
             let mut width = column_widths::start_width_at(column, saved, scale);
+            let is_saved = saved
+                .and_then(|widths| widths.get(column_widths::settings_column(column)))
+                .is_some();
+            // A date column nobody resized fits the widest date the
+            // formats write.
+            if Self::is_date_column(column) && !is_saved {
+                width = self.default_width_at(column, scale);
+            }
             if column == SortColumn::Name && width.is_none() {
                 width = self.windows_name_width(scale);
             }
@@ -1066,8 +1154,11 @@ impl DetailsView {
     /// font once it is laid out again ([`Self::follow_size_font`]); a Size
     /// the user widened grows with the text as the others do, and as it
     /// does when the window opens at that text size
-    /// ([`Self::apply_column_widths`]), keeping room for its text. Not a
-    /// resize by the user, so nothing is saved.
+    /// ([`Self::apply_column_widths`]), keeping room for its text. The
+    /// widest date, measured in the font before the change, grows or
+    /// shrinks with the text too, so a date column at its default still
+    /// fits a long date pattern. Not a resize by the user, so nothing is
+    /// saved.
     pub(crate) fn set_text_scale(&self, scale: f64) {
         let old = self.text_scale();
         self.imp().text_scale.set(scale);
@@ -1081,18 +1172,27 @@ impl DetailsView {
             column_widths::start_width_at(SortColumn::Size, None, 1.0)
                 .map(|width| width.max(self.imp().size_minimum.get())),
         );
-        for (column, view_column) in self.view_columns() {
+        let old_defaults = self.widths_at_default(old);
+        let date_minimum = self.imp().date_minimum.get();
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "widths are small and positive"
+        )]
+        let scaled_minimum = (f64::from(date_minimum) * scale / old).round() as u32;
+        self.imp().date_minimum.set(scaled_minimum);
+        for (column, view_column, at_default) in old_defaults {
             let at_default = if column == SortColumn::Size {
                 size_at_default
             } else {
-                column_widths::fixed_width(column, column_widths::scaled_default_width(column, old))
+                at_default
             };
             let fixed = view_column.fixed_width();
             if column == SortColumn::Size && fixed == at_default {
                 continue;
             }
             if fixed >= 0 && fixed == at_default {
-                let width = column_widths::scaled_default_width(column, scale);
+                let width = self.default_width_at(column, scale);
                 view_column.set_fixed_width(column_widths::fixed_width(column, width));
             } else if let Some(shown) = column_widths::saved_width(column, fixed) {
                 // A width the user chose grows and shrinks with the text.

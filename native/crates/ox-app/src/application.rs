@@ -20,6 +20,7 @@
 mod clock_format;
 mod command_line;
 mod file_dialogs;
+mod locale;
 mod requests;
 pub(crate) mod state;
 
@@ -564,6 +565,9 @@ pub fn run() -> glib::ExitCode {
             return glib::ExitCode::FAILURE;
         }
     };
+    // Before GTK starts and before any thread: GTK would set the locale as
+    // a whole, which fails when one category's locale is missing.
+    locale::apply_from_environment();
     choose_renderer(&arguments);
     if let Err(error) = check_command_line(&arguments) {
         eprintln!("{error}");

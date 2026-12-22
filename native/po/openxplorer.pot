@@ -4230,6 +4230,83 @@ msgstr ""
 msgid "run installed apps launchers double click desktop entry shortcut application start execute trust windows"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Custom…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgctxt "settings group"
+msgid "Date and time formats"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Dates in the file list, tooltips and dialogs. Follow region uses your desktop's region format, as Windows does."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Dates with the weekday in Properties."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Example: {sample}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Follow region ({sample})"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Long date"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Long time"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Short date"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Short time"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Times in the file list, tooltips and dialogs."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "Times with seconds in Properties."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "long date format pattern region regional locale weekday month name properties custom"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "long time format pattern clock seconds 24-hour 12-hour am pm region custom"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "short date format pattern region regional locale lc_time day month year dd mm yyyy date modified column custom"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "short time format pattern clock 24-hour 12-hour am pm hh mm region custom"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "{format} pattern"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/date_formats.rs
+msgid "{pattern} ({sample})"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/default_apps.rs
 msgid "\"Show in folder\" opens OpenXplorer. Runs for your user at login."
 msgstr ""
@@ -12012,6 +12089,45 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/format/relative_date.rs
 msgid "Yesterday at {clock}"
+msgstr ""
+
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "A quote (') opens text that no quote closes."
+msgstr ""
+
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "The pattern holds a character that changes the direction of text."
+msgstr ""
+
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "The pattern holds a line break or tab."
+msgstr ""
+
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "The pattern is too long."
+msgstr ""
+
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "The pattern writes nothing of the date or time."
+msgstr ""
+
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "Type a pattern, such as dd.MM.yyyy."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "“{letters}” is not a pattern. Put other text in single quotes."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "“{letters}” is part of a date, not a time."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/format/windows_pattern.rs
+msgid "“{letters}” is part of a time, not a date."
 msgstr ""
 
 #: crates/ox-core/src/gio_node.rs

@@ -7,7 +7,8 @@
 
 use glib::DateTime;
 
-use super::locale_pattern::{ClockFormat, LocalePatterns};
+use super::date_formats::Formats;
+use super::windows_pattern::{from_strftime, to_strftime, Piece};
 use super::SIZE_UNITS;
 
 /// The long date after the weekday, as the user's language orders it.
@@ -136,56 +137,98 @@ pub fn contents_text(files: u64, folders: u64) -> String {
 }
 
 /// `Tuesday, October 20, 2026, 14:24:52` for `time` seen at `now`, with
-/// `Today` or `Yesterday` for the weekday of those days, and the clock time
-/// with seconds on `clock`: the Accessed row's text.
-pub(super) fn long_date_time_with(
-    time: &DateTime,
-    now: &DateTime,
-    patterns: &LocalePatterns,
-    clock: ClockFormat,
-) -> Option<String> {
+/// `Today` or `Yesterday` for the weekday of those days, and the long time
+/// in `formats`: the Accessed row's text.
+pub(super) fn long_date_time_with(time: &DateTime, now: &DateTime, formats: &Formats<'_>) -> Option<String> {
     let yesterday = now.add_days(-1).ok()?;
     let day = if time.ymd() == now.ymd() {
-        crate::i18n::gettext("Today")
+        Some(crate::i18n::gettext("Today"))
     } else if time.ymd() == yesterday.ymd() {
-        crate::i18n::gettext("Yesterday")
+        Some(crate::i18n::gettext("Yesterday"))
     } else {
-        super::format_time(time, "%A")?
+        None
     };
-    day_date_time(&day, time, patterns, clock)
+    day_date_time(day.as_deref(), time, formats)
 }
 
 /// `Monday, November 9, 2026, 4:02:34 PM` for `time`, always with its
-/// weekday, even today and yesterday, and the clock time with seconds on
-/// `clock`: the Created and Modified rows' text, as Windows 11's
-/// Properties window writes them.
-pub(super) fn weekday_date_time_with(
-    time: &DateTime,
-    patterns: &LocalePatterns,
-    clock: ClockFormat,
-) -> Option<String> {
-    let day = super::format_time(time, "%A")?;
-    day_date_time(&day, time, patterns, clock)
+/// weekday, even today and yesterday, and the long time in `formats`: the
+/// Created and Modified rows' text, as Windows 11's Properties window
+/// writes them.
+pub(super) fn weekday_date_time_with(time: &DateTime, formats: &Formats<'_>) -> Option<String> {
+    day_date_time(None, time, formats)
 }
 
-/// `{day}, {date}, {clock}`: `day` before the long date of `time` and its
-/// clock time with seconds on `clock`.
-fn day_date_time(
-    day: &str,
-    time: &DateTime,
-    patterns: &LocalePatterns,
-    clock: ClockFormat,
-) -> Option<String> {
+/// The long date of `time` and its long time. The long date is the
+/// user's or the region's, whose weekday `day_word` replaces when given,
+/// then a comma and the time, as Windows writes Properties' dates; or, in
+/// the C locale, the interface's `{day}, {date}, {clock}`.
+fn day_date_time(day_word: Option<&str>, time: &DateTime, formats: &Formats<'_>) -> Option<String> {
+    let clock = formats.write(time, &formats.long_time())?;
+    if formats.long_date().is_some() {
+        let date = long_date_with(time, day_word, formats)?;
+        return Some(format!("{date}, {clock}"));
+    }
+    let day = match day_word {
+        Some(word) => word.to_owned(),
+        None => super::format_time(time, "%A")?,
+    };
     let date = super::format_time(time, &crate::i18n::gettext(LONG_DATE))?;
-    let clock = time.format(&patterns.time_on(clock)).ok()?;
     Some(crate::i18n::format_message(
         "{day}, {date}, {clock}",
-        &[("day", day), ("date", &date), ("clock", &clock)],
+        &[("day", &day), ("date", &date), ("clock", &clock)],
     ))
+}
+
+/// The long date of `time` in `formats`, with `day_word` in place of the
+/// weekday when given: the user's or the region's long date, else
+/// [`interface_long_date`].
+pub(super) fn long_date_with(
+    time: &DateTime,
+    day_word: Option<&str>,
+    formats: &Formats<'_>,
+) -> Option<String> {
+    let pattern = formats
+        .long_date()
+        .map_or_else(interface_long_date, str::to_owned);
+    let pattern = match day_word {
+        Some(word) => with_day_word(&pattern, word),
+        None => pattern,
+    };
+    formats.write(time, &pattern)
+}
+
+/// The long date in the interface's language, with its weekday: `%A, %B
+/// %-d, %Y` in English.
+pub(super) fn interface_long_date() -> String {
+    format!("%A, {}", crate::i18n::gettext(LONG_DATE))
+}
+
+/// `pattern` with each weekday (`%A`, or `%a` abbreviated) replaced by
+/// `word`, such as "Today"; a literal `%%` stays. A pattern without a
+/// weekday, such as `en_GB`'s `%d %B %Y`, gets `word` and a comma in front,
+/// so Today and Yesterday are still said: "Today, 05 March 2026". So does
+/// a pattern [`from_strftime`] cannot read.
+fn with_day_word(pattern: &str, word: &str) -> String {
+    let Some(mut pieces) = from_strftime(pattern) else {
+        return format!("{}, {pattern}", word.replace('%', "%%"));
+    };
+    let mut replaced = false;
+    for piece in &mut pieces {
+        if matches!(piece, Piece::Field('d', 3 | 4)) {
+            *piece = Piece::Literal(word.to_owned());
+            replaced = true;
+        }
+    }
+    if !replaced {
+        pieces.insert(0, Piece::Literal(format!("{word}, ")));
+    }
+    to_strftime(&pieces)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::locale_pattern::{ClockFormat, LocalePatterns};
     use super::*;
 
     /// A number and its unit never wrap apart: a no-break space joins them,
@@ -288,10 +331,12 @@ mod tests {
             date: "%m/%d/%Y".to_owned(),
             time: "%H:%M:%S".to_owned(),
             has_day_period: false,
+            ..LocalePatterns::c_locale()
         };
         let at = |month, day, hour| DateTime::from_utc(2026, month, day, hour, 24, 52.0).expect("a date");
         let now = at(10, 31, 16);
-        let text = |time: &DateTime| long_date_time_with(time, &now, &twenty_four, ClockFormat::Locale);
+        let formats = Formats::region(&twenty_four, ClockFormat::Locale);
+        let text = |time: &DateTime| long_date_time_with(time, &now, &formats);
         assert_eq!(
             text(&at(10, 20, 14)).as_deref(),
             Some("Tuesday, October 20, 2026, 14:24:52")
@@ -306,6 +351,40 @@ mod tests {
         );
     }
 
+    /// A long date without a weekday still says Today and Yesterday, in
+    /// front of the date, and a date before them has no word added.
+    ///
+    /// parity: LOOK-026
+    #[test]
+    fn a_long_date_without_a_weekday_still_says_today() {
+        let british = LocalePatterns {
+            date: "%d/%m/%Y".to_owned(),
+            time: "%H:%M:%S".to_owned(),
+            has_day_period: false,
+            long_date: Some("%d %B %Y".to_owned()),
+            ..LocalePatterns::c_locale()
+        };
+        let at = |month, day, hour| DateTime::from_utc(2026, month, day, hour, 24, 52.0).expect("a date");
+        let now = at(3, 5, 16);
+        let formats = Formats::region(&british, ClockFormat::Locale);
+        let text = |time: &DateTime| long_date_time_with(time, &now, &formats);
+        assert_eq!(
+            text(&at(3, 5, 9)).as_deref(),
+            Some("Today, 05 March 2026, 09:24:52")
+        );
+        assert_eq!(
+            text(&at(3, 4, 9)).as_deref(),
+            Some("Yesterday, 04 March 2026, 09:24:52")
+        );
+        assert_eq!(text(&at(3, 1, 9)).as_deref(), Some("01 March 2026, 09:24:52"));
+        assert_eq!(
+            with_day_word("%a %d %B", "Today"),
+            "Today %d %B",
+            "the short weekday"
+        );
+        assert_eq!(with_day_word("%%A %d", "Today"), "Today, %%A %d", "a literal %A");
+    }
+
     /// Created and Modified always name the weekday, even for today and
     /// yesterday, as Windows 11's Properties window writes them, on a
     /// 12-hour clock and on a 24-hour clock.
@@ -317,11 +396,13 @@ mod tests {
             date: "%-m/%-d/%Y".to_owned(),
             time: "%-I:%M:%S %p".to_owned(),
             has_day_period: true,
+            ..LocalePatterns::c_locale()
         };
         let at = |year, month, day, hour, minute, second: f64| {
             DateTime::from_utc(year, month, day, hour, minute, second).expect("a date")
         };
-        let text = |time: &DateTime, clock| weekday_date_time_with(time, &twelve_hour, clock);
+        let text =
+            |time: &DateTime, clock| weekday_date_time_with(time, &Formats::region(&twelve_hour, clock));
         let cases = [
             (
                 at(2026, 11, 9, 16, 2, 34.0),

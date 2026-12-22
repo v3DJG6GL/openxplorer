@@ -29,6 +29,7 @@ use super::choices::{
     ColumnHeaderStyle, ContextMenu, EmptySpaceAction, IconSpacing, StripPosition, Theme, ZipOpening,
 };
 use super::preferences::{Preferences, PreferencesUpdate};
+use crate::format::FormatKind;
 use crate::transfer::CopyVerify;
 
 /// The key `settings.json` stores the earlier values under.
@@ -157,6 +158,10 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
+    like_windows!("shortDateFormat", short_date_format, "", "Short date"),
+    like_windows!("longDateFormat", long_date_format, "", "Long date"),
+    like_windows!("shortTimeFormat", short_time_format, "", "Short time"),
+    like_windows!("longTimeFormat", long_time_format, "", "Long time"),
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
     like_windows!("shortcutSuffix", shortcut_suffix, true, "Add “ - Shortcut” to new shortcuts"),
     like_windows!("advancedBulkRename", advanced_bulk_rename, false, "Offer Bulk Rename for multiple selected items"),
@@ -336,18 +341,34 @@ fn is_remembered_value(value: &Value) -> bool {
     }
 }
 
+/// Whether `value` may be remembered as the date or time format `key`: a
+/// pattern that format takes, which has spaces and punctuation a short
+/// choice may not have.
+fn is_remembered_date_format(key: &str, value: &Value) -> bool {
+    let Some(kind) = FormatKind::ALL.into_iter().find(|kind| kind.key() == key) else {
+        return false;
+    };
+    value
+        .as_str()
+        .is_some_and(|pattern| crate::format::check_date_format(pattern, kind).is_ok())
+}
+
 /// Reads `behaveLikeWindows` from untrusted JSON: an object of earlier
 /// values turns the switch on, `false` or `null` off; anything else is
 /// ignored. Only short keys with a flag, a short choice, a small number
-/// or a short list of texts are kept, as many as [`MAX_REMEMBERED`]; keys
+/// or a short list of texts are kept, as many as [`MAX_REMEMBERED`], and
+/// for the date and time format keys a pattern that
+/// [`crate::format::check_date_format`] accepts, which may be longer and
+/// hold spaces, quotes and punctuation ([`is_remembered_date_format`]); keys
 /// this build does not know are kept for a newer one, and every value is
 /// checked again when it is put back.
 pub(super) fn read_before(value: &Value) -> Option<WindowsModeChange> {
     match value {
         Value::Object(values) => {
-            let kept = values
-                .iter()
-                .filter(|(key, value)| is_remembered_key(key) && is_remembered_value(value));
+            let kept = values.iter().filter(|(key, value)| {
+                is_remembered_key(key)
+                    && (is_remembered_value(value) || is_remembered_date_format(key, value))
+            });
             let kept = kept.take(MAX_REMEMBERED);
             let kept = kept.map(|(key, value)| (key.clone(), value.clone()));
             Some(WindowsModeChange::On(kept.collect()))
@@ -628,6 +649,8 @@ mod tests {
             "mixed": ["a", 1],
             "control": ["a\nb"],
             "columnHeaderStyleX": "no spaces allowed",
+            "longDateFormat": "dddd, d. MMMM yyyy",
+            "shortTimeFormat": "HH:mm dd",
         }))
         .unwrap();
         let WindowsModeChange::On(before) = before else {
@@ -640,6 +663,7 @@ mod tests {
                 "columnHeaderStyle",
                 "folderTree.shown",
                 "hiddenSidebarPlaces",
+                "longDateFormat",
                 "pastePicturesAsFiles",
                 "textSize"
             ]
@@ -687,5 +711,41 @@ mod tests {
         let mut preferences = Preferences::default();
         preferences.apply(&PreferencesUpdate::from_json(&since).unwrap());
         assert!(preferences.ask_to_make_default, "turned back on on its row");
+    }
+
+    /// Pure Windows mode puts the regional date and time formats back,
+    /// Windows' own default, and turning it off gives the user's patterns
+    /// back, also once the settings file was read again; an invalid
+    /// pattern in the file is ignored.
+    ///
+    /// parity: LOOK-026, SET-020
+    #[test]
+    fn pure_windows_mode_follows_the_regional_date_formats() {
+        let mine = with(&Preferences::default(), "shortDateFormat", &json!("dd.MM.yy"));
+        let mine = with(&mine, "longTimeFormat", &json!("HH:mm:ss 'Uhr'"));
+        assert_eq!(
+            (mine.short_date_format.as_str(), mine.long_time_format.as_str()),
+            ("dd.MM.yy", "HH:mm:ss 'Uhr'")
+        );
+        let on = after(&mine, &turn_on(&mine));
+        assert_eq!(on.date_formats(), crate::format::DateFormats::default());
+        assert_eq!(windows_mode(&on), WindowsMode::On);
+        let stored = serde_json::to_value(&on).unwrap();
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).unwrap());
+        let off = after(&read, &turn_off(&read));
+        assert_eq!(off.short_date_format, "dd.MM.yy");
+        assert_eq!(off.long_time_format, "HH:mm:ss 'Uhr'");
+
+        let edited = json!({"shortDateFormat": "dd.MM.yyyy HH", "longDateFormat": "d. MMMM yyyy"});
+        let mut preferences = Preferences::default();
+        preferences.apply(&PreferencesUpdate::from_json(&edited).unwrap());
+        assert_eq!(
+            preferences.short_date_format, "",
+            "an invalid pattern follows the region"
+        );
+        assert_eq!(preferences.long_date_format, "d. MMMM yyyy");
+        let stored = serde_json::to_value(Preferences::default()).unwrap();
+        assert_eq!(stored.get("shortDateFormat"), None, "stored only when set");
     }
 }

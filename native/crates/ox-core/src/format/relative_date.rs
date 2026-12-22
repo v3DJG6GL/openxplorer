@@ -6,8 +6,7 @@
 
 use glib::DateTime;
 
-use super::locale_pattern::{ClockFormat, LocalePatterns};
-use super::without_seconds;
+use super::date_formats::Formats;
 
 /// How the Date modified column writes a date.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -20,14 +19,8 @@ pub enum DateStyle {
 }
 
 /// "Today at 7:05 PM" or "Yesterday at 7:05 PM" for `time` seen at `now`,
-/// with the clock time on `clock` without seconds; `None` for any other
-/// day.
-pub(super) fn relative_text(
-    time: &DateTime,
-    now: &DateTime,
-    patterns: &LocalePatterns,
-    clock: ClockFormat,
-) -> Option<String> {
+/// with the short time in `formats`; `None` for any other day.
+pub(super) fn relative_text(time: &DateTime, now: &DateTime, formats: &Formats<'_>) -> Option<String> {
     let yesterday = now.add_days(-1).ok()?;
     let message = if time.ymd() == now.ymd() {
         crate::i18n::message_id("Today at {clock}")
@@ -36,12 +29,13 @@ pub(super) fn relative_text(
     } else {
         return None;
     };
-    let clock = time.format(&without_seconds(&patterns.time_on(clock))).ok()?;
+    let clock = formats.write(time, &formats.short_time())?;
     Some(crate::i18n::format_message(message, &[("clock", &clock)]))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::locale_pattern::{ClockFormat, LocalePatterns};
     use super::*;
 
     /// Today and yesterday read as words with the clock time; other days
@@ -54,10 +48,12 @@ mod tests {
             date: "%m/%d/%Y".to_owned(),
             time: "%-I:%M:%S %p".to_owned(),
             has_day_period: true,
+            ..LocalePatterns::c_locale()
         };
         let at = |day, hour| DateTime::from_utc(2026, 9, day, hour, 5, 7.0).expect("valid date");
         let now = at(6, 20);
-        let text = |time: &DateTime| relative_text(time, &now, &us, ClockFormat::Locale);
+        let formats = Formats::region(&us, ClockFormat::Locale);
+        let text = |time: &DateTime| relative_text(time, &now, &formats);
         assert_eq!(text(&at(6, 19)).as_deref(), Some("Today at 7:05 PM"));
         assert_eq!(text(&at(5, 9)).as_deref(), Some("Yesterday at 9:05 AM"));
         assert_eq!(text(&at(4, 9)), None);

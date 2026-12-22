@@ -32,6 +32,7 @@ mod compact_density;
 mod compact_spacing;
 mod context_menus;
 mod custom_shortcuts;
+mod date_formats;
 mod details_pane;
 mod details_preview;
 mod details_preview_divider;

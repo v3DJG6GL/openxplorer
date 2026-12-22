@@ -24,6 +24,9 @@ use std::sync::OnceLock;
 
 use glib::DateTime;
 
+use super::region_long_date;
+use super::windows_pattern::{self, PatternKind};
+
 /// Used when the locale's date format cannot be mapped to numbers.
 const ISO_DATE: &str = "%Y-%m-%d";
 
@@ -43,6 +46,19 @@ pub(super) struct LocalePatterns {
     pub(super) time: String,
     /// Whether the locale has an AM/PM text, which a 12-hour clock needs.
     pub(super) has_day_period: bool,
+    /// Whether the C library runs in the user's regional format (`LC_TIME`
+    /// names a locale it has), not the C locale: month and weekday names
+    /// then come from that format, as Windows takes them from its regional
+    /// format, whatever the interface's language.
+    pub(super) region: bool,
+    /// The region's long date with its weekday (`%A, %-d. %B %Y` for
+    /// `de_CH`), from [`super::region_long_date`]; `None` in the C locale
+    /// and in a language without one, whose long date follows the
+    /// interface's language.
+    pub(super) long_date: Option<String>,
+    /// The region's medium date: the long date without its weekday and
+    /// with the month abbreviated (`%-d. %b %Y`); `None` with no long date.
+    pub(super) medium_date: Option<String>,
 }
 
 impl LocalePatterns {
@@ -62,11 +78,34 @@ impl LocalePatterns {
             }
         });
         let time = time_pattern_from_sample(&samples.time, &samples.day_period, &samples.zone);
+        let region = runs_in_region(samples);
+        let long_date = region
+            .then(|| region_long_date::long_date_pattern(&samples.locale))
+            .flatten()
+            .and_then(|pattern| windows_pattern::parse(pattern, PatternKind::Date).ok());
         Self {
             date: date.unwrap_or_else(|| ISO_DATE.to_string()),
             time: time.unwrap_or_else(|| ISO_TIME.to_string()),
             has_day_period: !samples.day_period.trim().is_empty(),
+            region,
+            medium_date: long_date
+                .as_ref()
+                .map(|pieces| windows_pattern::to_strftime(&windows_pattern::medium_of(pieces))),
+            long_date: long_date.map(|pieces| windows_pattern::to_strftime(&pieces)),
         }
+    }
+
+    /// The patterns of the C locale, as a process that never set its
+    /// locale has them.
+    #[cfg(test)]
+    pub(super) fn c_locale() -> Self {
+        Self::from_samples(&LocaleSamples {
+            date: C_LOCALE_DATE.to_owned(),
+            time: "13:44:55".to_owned(),
+            day_period: "PM".to_owned(),
+            zone: "UTC".to_owned(),
+            locale: String::new(),
+        })
     }
 
     /// The clock-time pattern on `clock`: the locale's own, or it moved to
@@ -166,6 +205,25 @@ fn time_locale_from_environment() -> String {
         .unwrap_or_default()
 }
 
+/// The locale named `locale` without its codeset and modifier: `de_CH`
+/// for `de_CH.UTF-8@euro`.
+pub(super) fn base_name(locale: &str) -> &str {
+    locale.split(['.', '@']).next().unwrap_or_default()
+}
+
+/// The C locale's `%x` of the reference date (`%m/%d/%y`).
+const C_LOCALE_DATE: &str = "11/22/33";
+
+/// Whether the samples come from the user's regional format rather than
+/// the C locale: the environment names a locale other than `C` or
+/// `POSIX`, and the C library runs in it, so its `%x` is not the C
+/// locale's. A process whose environment names a locale the system lacks
+/// stays in the C locale and keeps its names.
+fn runs_in_region(samples: &LocaleSamples) -> bool {
+    let name = base_name(&samples.locale);
+    !matches!(name, "" | "C" | "POSIX") && samples.date.trim() != C_LOCALE_DATE
+}
+
 /// Whether Windows' default short date in the sampled locale writes the
 /// month and day without a leading zero: `M/d/yyyy` in `en_US`. Other
 /// locales keep their two-digit fields, as most of Windows' own short
@@ -176,7 +234,7 @@ fn time_locale_from_environment() -> String {
 /// set its locale or lacking `en_US`, keeps the C locale's `11/22/33`
 /// order and padding.
 fn has_unpadded_short_date(samples: &LocaleSamples) -> bool {
-    let name = samples.locale.split(['.', '@']).next().unwrap_or_default();
+    let name = base_name(&samples.locale);
     name == "en_US" && samples.date.trim() == "11/22/2033"
 }
 
@@ -209,9 +267,11 @@ fn without_date_padding(pattern: &str) -> String {
 /// call and then kept, because deriving them costs more than formatting a
 /// date and the locale does not change while the app runs.
 ///
-/// GTK sets the process locale from the environment in `gtk::init`,
-/// before any widget can show a date. A call before that would keep the
-/// C locale's patterns for the rest of the process.
+/// The app sets the process locale from the environment before GTK
+/// starts, one category at a time where a category's locale is missing
+/// (`ox-app`'s `application/locale.rs`), so `LC_TIME` applies even when
+/// `LANG` names a locale the system lacks. A call before that would keep
+/// the C locale's patterns for the rest of the process.
 pub(super) fn current() -> &'static LocalePatterns {
     static PATTERNS: OnceLock<LocalePatterns> = OnceLock::new();
     PATTERNS.get_or_init(LocalePatterns::from_current_locale)
@@ -628,6 +688,44 @@ mod tests {
         assert_eq!(patterns.time, ISO_TIME);
     }
 
+    /// In the user's regional format the long date and its medium form
+    /// come from the region; in the C locale, or with the environment
+    /// naming a locale the C library does not run in, there are none, and
+    /// names stay the interface's.
+    ///
+    /// parity: LOOK-026
+    #[test]
+    fn the_regional_format_gives_the_long_date() {
+        let patterns_in = |locale: &str, date: &str| {
+            LocalePatterns::from_samples(&LocaleSamples {
+                date: date.to_string(),
+                time: "13:44:55".to_string(),
+                day_period: String::new(),
+                zone: "CET".to_string(),
+                locale: locale.to_string(),
+            })
+        };
+        let swiss = patterns_in("de_CH.UTF-8", "22.11.2033");
+        assert!(swiss.region);
+        assert_eq!(swiss.date, "%d.%m.%Y");
+        assert_eq!(swiss.long_date.as_deref(), Some("%A, %-d. %B %Y"));
+        assert_eq!(swiss.medium_date.as_deref(), Some("%-d. %b %Y"));
+        let british = patterns_in("en_GB.UTF-8", "22/11/33");
+        assert!(
+            british.region,
+            "en_GB's %x has a two-digit year too, but not the C locale's order"
+        );
+        assert_eq!(british.long_date.as_deref(), Some("%d %B %Y"));
+        let missing = patterns_in("de_CH.UTF-8", C_LOCALE_DATE);
+        assert!(!missing.region, "named, but the C library runs in the C locale");
+        assert_eq!(missing.long_date, None);
+        assert!(!patterns_in("C.UTF-8", C_LOCALE_DATE).region);
+        let unlisted = patterns_in("xx_YY.UTF-8", "2033-11-22");
+        assert!(unlisted.region);
+        assert_eq!(unlisted.long_date, None, "the interface's long date");
+        assert_eq!(LocalePatterns::c_locale().long_date, None);
+    }
+
     /// The test process never calls `setlocale`, so it runs in the C locale.
     ///
     /// parity: LOOK-026
@@ -636,6 +734,7 @@ mod tests {
         let patterns = LocalePatterns::from_current_locale();
         assert_eq!(patterns.date, "%m/%d/%Y");
         assert_eq!(patterns.time, "%H:%M:%S");
+        assert!(!patterns.region);
         assert_eq!(current(), &patterns);
     }
 }

@@ -116,6 +116,9 @@ pub(crate) struct BrowserWindow {
     /// The generation of the icons chosen in File icons (LOOK-029) the
     /// details pane last showed.
     pub(super) file_icons_shown: Cell<u32>,
+    /// The date formats' generation the details pane last wrote its dates
+    /// in (`ox_core::format::date_formats_generation`).
+    pub(super) date_formats_shown: Cell<u64>,
     /// Whether colour tags were on when the window last followed the
     /// settings; `None` before it first did.
     pub(super) colour_tags_shown: Cell<Option<bool>>,

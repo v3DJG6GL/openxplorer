@@ -33,9 +33,12 @@
 //! data from ICU.
 
 mod calendar_names;
+mod date_formats;
 mod explorer_text;
 mod locale_pattern;
+mod region_long_date;
 mod relative_date;
+mod windows_pattern;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -44,10 +47,16 @@ use std::time::{Duration, Instant};
 use glib::DateTime;
 
 pub use calendar_names::format_time;
+pub use date_formats::{
+    check_date_format, column_date_samples, date_formats_generation, format_presets, medium_date_text,
+    pattern_sample, region_pattern, region_sample, set_date_formats, short_date_order, DateFormats,
+    DateOrder, FormatKind,
+};
+use date_formats::{with_formats, Formats};
 pub use explorer_text::{contents_text, exact_bytes, exact_size_text, free_of_text, grouped, short_size};
 pub use locale_pattern::ClockFormat;
-use locale_pattern::LocalePatterns;
 pub use relative_date::DateStyle;
+pub use windows_pattern::{windows_to_strftime, PatternError, PatternKind, MAX_PATTERN_CHARS};
 
 /// How long [`local_zone`] keeps the local time zone before it looks it
 /// up again, so a time zone the user changes shows within a second.
@@ -329,8 +338,9 @@ fn round_half_up(numerator: u128, denominator: u128) -> u128 {
 }
 
 /// Local date for the Date modified column, for example `9/26/2026` in
-/// the US, `26.09.2026` in Germany or `2026年09月26日` in Japan; `—` when
-/// the time is unknown (`None`) or out of range.
+/// the US, `26.09.2026` in Germany or `2026年09月26日` in Japan, or in the
+/// user's short date pattern; `—` when the time is unknown (`None`) or out
+/// of range.
 pub fn date_text(unix_seconds: Option<impl UnixSeconds>) -> String {
     unix_seconds
         .and_then(local_time)
@@ -339,8 +349,8 @@ pub fn date_text(unix_seconds: Option<impl UnixSeconds>) -> String {
 }
 
 /// Local date and time for the Properties dialog's Created, Modified and
-/// Accessed rows: the [`date_text`] date and the locale's clock time, for
-/// example `9/26/2026, 7:35:35 PM` in the US or `26.09.2026, 19:35:35` in
+/// Accessed rows: the [`date_text`] date and the long time, for example
+/// `9/26/2026, 7:35:35 PM` in the US or `26.09.2026, 19:35:35` in
 /// Germany; `Not provided` when the time is unknown (`None`) or out of
 /// range. See the module documentation for how this differs from the web
 /// UI.
@@ -352,13 +362,13 @@ pub fn date_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
 }
 
 /// Local date and short clock time for the Date modified column, as
-/// Windows Explorer and Dolphin show it: the [`date_text`] date and the
-/// locale's clock time without seconds, for example `9/26/2026 7:35 PM`
-/// in the US or `26.09.2026 19:35` in Germany; `—` when unknown.
+/// Windows Explorer and Dolphin show it: the short date and short time,
+/// for example `9/26/2026 7:35 PM` in the US or `26.09.2026 19:35` in
+/// Germany; `—` when unknown.
 pub fn date_short_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
     unix_seconds
         .and_then(local_time)
-        .and_then(|time| format_date_short_time_with(&time, locale_pattern::current(), clock_format()))
+        .and_then(|time| with_formats(|formats| format_date_short_time_with(&time, formats)))
         .unwrap_or_else(|| UNKNOWN_DATE.to_owned())
 }
 
@@ -380,7 +390,7 @@ pub fn column_date_text_at(
 ) -> String {
     let relative = || {
         let time = local_time(unix_seconds?)?;
-        relative_date::relative_text(&time, now?, locale_pattern::current(), clock_format())
+        with_formats(|formats| relative_date::relative_text(&time, now?, formats))
     };
     let text = match style {
         DateStyle::Relative => relative(),
@@ -399,60 +409,52 @@ pub fn long_date_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
             // The same zone the file's time was read in, so "Today" and
             // "Yesterday" never compare two zones.
             let now = now_local().ok()?;
-            explorer_text::long_date_time_with(&time, &now, locale_pattern::current(), clock_format())
+            with_formats(|formats| explorer_text::long_date_time_with(&time, &now, formats))
         })
         .unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TIMESTAMP))
 }
 
 /// The Properties window's Created and Modified text, as Windows 11 writes
-/// it: `Monday, November 9, 2026, 4:02:34 PM`, always with the weekday,
-/// even for today and yesterday, on the locale's or the chosen clock;
-/// `Not provided` when the time is unknown.
+/// it: the long date and long time, `Monday, November 9, 2026, 4:02:34 PM`
+/// in the US, always with the weekday where the long date has one, even
+/// for today and yesterday; `Not provided` when the time is unknown.
 pub fn weekday_date_time_text(unix_seconds: Option<impl UnixSeconds>) -> String {
     unix_seconds
         .and_then(local_time)
-        .and_then(|time| {
-            explorer_text::weekday_date_time_with(&time, locale_pattern::current(), clock_format())
-        })
+        .and_then(|time| with_formats(|formats| explorer_text::weekday_date_time_with(&time, formats)))
         .unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TIMESTAMP))
 }
 
 /// [`date_text`] for a time GIO already returned as a [`DateTime`], in the
 /// time zone it carries. `None` if it cannot be formatted.
 pub fn format_date(time: &DateTime) -> Option<String> {
-    format_date_with(time, locale_pattern::current())
+    with_formats(|formats| format_date_with(time, formats))
 }
 
 /// [`date_time_text`] for a time GIO already returned as a [`DateTime`], in
 /// the time zone it carries. `None` if it cannot be formatted.
 pub fn format_date_time(time: &DateTime) -> Option<String> {
-    format_date_time_with(time, locale_pattern::current(), clock_format())
+    with_formats(|formats| format_date_time_with(time, formats))
 }
 
-/// [`format_date`] with the given locale `patterns`, which the tests
-/// choose per locale.
-fn format_date_with(time: &DateTime, patterns: &LocalePatterns) -> Option<String> {
-    let date = time.format(&patterns.date).ok()?;
-    Some(date.into())
+/// [`format_date`] in `formats`, which the tests choose per locale.
+fn format_date_with(time: &DateTime, formats: &Formats<'_>) -> Option<String> {
+    formats.write(time, formats.short_date())
 }
 
-/// [`format_date_time`] with the given locale `patterns`: the date, a
-/// comma and the clock time on `clock`.
-fn format_date_time_with(time: &DateTime, patterns: &LocalePatterns, clock: ClockFormat) -> Option<String> {
-    let date = format_date_with(time, patterns)?;
-    let clock = time.format(&patterns.time_on(clock)).ok()?;
+/// [`format_date_time`] in `formats`: the short date, a comma and the long
+/// time.
+fn format_date_time_with(time: &DateTime, formats: &Formats<'_>) -> Option<String> {
+    let date = format_date_with(time, formats)?;
+    let clock = formats.write(time, &formats.long_time())?;
     Some(format!("{date}, {clock}"))
 }
 
-/// [`date_short_time_text`] with the given locale `patterns`: the date, a
-/// space and the clock time on `clock` without seconds.
-fn format_date_short_time_with(
-    time: &DateTime,
-    patterns: &LocalePatterns,
-    clock: ClockFormat,
-) -> Option<String> {
-    let date = format_date_with(time, patterns)?;
-    let clock = time.format(&without_seconds(&patterns.time_on(clock))).ok()?;
+/// [`date_short_time_text`] in `formats`: the short date, a space and the
+/// short time.
+fn format_date_short_time_with(time: &DateTime, formats: &Formats<'_>) -> Option<String> {
+    let date = format_date_with(time, formats)?;
+    let clock = formats.write(time, &formats.short_time())?;
     Some(format!("{date} {clock}"))
 }
 
@@ -503,7 +505,7 @@ impl UnixSeconds for u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::locale_pattern::LocaleSamples;
+    use super::locale_pattern::{LocalePatterns, LocaleSamples};
     use super::*;
 
     /// The Size column writes whole kilobytes, rounded up and grouped, as
@@ -732,7 +734,10 @@ mod tests {
     #[test]
     fn column_dates_match_the_web_ui_in_each_locale() {
         for case in &LOCALE_CASES {
-            let date = format_date_with(&september_21(), &case.patterns());
+            let date = format_date_with(
+                &september_21(),
+                &Formats::region(&case.patterns(), ClockFormat::Locale),
+            );
             assert_eq!(date.as_deref(), Some(case.column), "{}", case.locale);
         }
     }
@@ -745,9 +750,10 @@ mod tests {
     fn column_dates_show_the_time_without_seconds() {
         let us = LOCALE_CASES[0].patterns();
         let time = DateTime::from_utc(2026, 9, 6, 19, 5, 7.0).expect("valid date");
-        let text = format_date_short_time_with(&time, &us, ClockFormat::Locale);
+        let text = format_date_short_time_with(&time, &Formats::region(&us, ClockFormat::Locale));
         assert_eq!(text.as_deref(), Some("9/6/2026 7:05 PM"));
-        let on_24_hours = format_date_short_time_with(&time, &us, ClockFormat::TwentyFourHour);
+        let on_24_hours =
+            format_date_short_time_with(&time, &Formats::region(&us, ClockFormat::TwentyFourHour));
         assert_eq!(
             on_24_hours.as_deref(),
             Some("9/6/2026 19:05"),
@@ -765,7 +771,10 @@ mod tests {
     #[test]
     fn properties_timestamps_add_the_locale_clock_to_the_column_date() {
         for case in &LOCALE_CASES {
-            let timestamp = format_date_time_with(&september_21(), &case.patterns(), ClockFormat::Locale);
+            let timestamp = format_date_time_with(
+                &september_21(),
+                &Formats::region(&case.patterns(), ClockFormat::Locale),
+            );
             assert_eq!(timestamp.as_deref(), Some(case.properties), "{}", case.locale);
         }
     }
@@ -781,7 +790,8 @@ mod tests {
                 .iter()
                 .find(|case| case.locale == locale)
                 .expect("a case");
-            format_date_time_with(&september_21(), &case.patterns(), clock).expect("formats")
+            format_date_time_with(&september_21(), &Formats::region(&case.patterns(), clock))
+                .expect("formats")
         };
         assert_eq!(
             on_clock("en_US", ClockFormat::TwentyFourHour),

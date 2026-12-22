@@ -23,6 +23,7 @@ use super::view_properties::{read_folder_views, FolderView, ViewProperties};
 use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
 use super::SettingsError;
+use crate::format::{DateFormats, FormatKind};
 use crate::grouping::GroupBy;
 use crate::location;
 use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
@@ -899,6 +900,25 @@ pub struct Preferences {
     /// choice of absolute dates keeps it.
     #[serde(skip_serializing_if = "is_true")]
     pub absolute_dates: bool,
+    /// Settings > Files & folders > "Short date": the file list's date as
+    /// a pattern in Windows' syntax (`dd.MM.yyyy`), as Windows' Region >
+    /// "Change formats" sets it. Empty follows the regional format
+    /// (`LC_TIME`), as by default and in Pure Windows mode; stored only
+    /// when set. An invalid pattern in the file is ignored.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub short_date_format: String,
+    /// "Long date", Properties' date (`dddd, d. MMMM yyyy`), as
+    /// [`Self::short_date_format`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub long_date_format: String,
+    /// "Short time", the file list's time (`HH:mm`), as
+    /// [`Self::short_date_format`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub short_time_format: String,
+    /// "Long time", Properties' time with seconds (`HH:mm:ss`), as
+    /// [`Self::short_date_format`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub long_time_format: String,
     /// Each folder remembers its own display style: Windows' "Remember
     /// each folder's view settings" (Dolphin's `GlobalViewProps`,
     /// inverted). On by default, as in Windows 11; stored only when off.
@@ -1276,6 +1296,10 @@ impl Default for Preferences {
             tab_switches_split_panes: false,
             folder_tree: FolderTreeOptions::default(),
             absolute_dates: true,
+            short_date_format: String::new(),
+            long_date_format: String::new(),
+            short_time_format: String::new(),
+            long_time_format: String::new(),
             per_folder_views: true,
             selection_marker: false,
             item_checks_on_ctrl: true,
@@ -1700,6 +1724,10 @@ impl Preferences {
         }
         replace_if_some(&mut self.folder_tree, update.folder_tree);
         replace_if_some(&mut self.absolute_dates, update.absolute_dates);
+        replace_if_some(&mut self.short_date_format, update.short_date_format.clone());
+        replace_if_some(&mut self.long_date_format, update.long_date_format.clone());
+        replace_if_some(&mut self.short_time_format, update.short_time_format.clone());
+        replace_if_some(&mut self.long_time_format, update.long_time_format.clone());
         replace_if_some(&mut self.per_folder_views, update.per_folder_views);
         replace_if_some(&mut self.selection_marker, update.selection_marker);
         replace_if_some(&mut self.item_checks_on_ctrl, update.item_checks_on_ctrl);
@@ -1862,6 +1890,17 @@ impl Preferences {
             own.column_widths = style.column_widths.take();
         }
         own
+    }
+
+    /// The date and time patterns Settings chose, which
+    /// [`crate::format::set_date_formats`] applies.
+    pub fn date_formats(&self) -> DateFormats {
+        DateFormats {
+            short_date: self.short_date_format.clone(),
+            long_date: self.long_date_format.clone(),
+            short_time: self.short_time_format.clone(),
+            long_time: self.long_time_format.clone(),
+        }
     }
 
     /// The display style `uri` is shown in: its own when each folder
@@ -2154,6 +2193,15 @@ pub struct PreferencesUpdate {
     pub folder_tree: Option<FolderTreeOptions>,
     /// Show absolute dates instead of relative ones.
     pub absolute_dates: Option<bool>,
+    /// The short date's pattern in Windows' syntax; empty follows the
+    /// regional format. An invalid pattern is ignored.
+    pub short_date_format: Option<String>,
+    /// The long date's pattern, as [`Self::short_date_format`].
+    pub long_date_format: Option<String>,
+    /// The short time's pattern, as [`Self::short_date_format`].
+    pub short_time_format: Option<String>,
+    /// The long time's pattern, as [`Self::short_date_format`].
+    pub long_time_format: Option<String>,
     /// Remember a display style for each folder.
     pub per_folder_views: Option<bool>,
     /// Show the hover selection marker.
@@ -2277,6 +2325,7 @@ impl PreferencesUpdate {
         };
         let text = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
+        let date_pattern = |kind: FormatKind| text(kind.key()).and_then(|pattern| date_format(pattern, kind));
         let mut update = Self {
             theme: text("theme").and_then(Theme::from_key),
             view: text("view").and_then(View::from_key),
@@ -2410,6 +2459,10 @@ impl PreferencesUpdate {
             tab_switches_split_panes: flag("tabSwitchesSplitPanes"),
             folder_tree: values.get("folderTree").and_then(FolderTreeOptions::from_json),
             absolute_dates: flag("absoluteDates"),
+            short_date_format: date_pattern(FormatKind::ShortDate),
+            long_date_format: date_pattern(FormatKind::LongDate),
+            short_time_format: date_pattern(FormatKind::ShortTime),
+            long_time_format: date_pattern(FormatKind::LongTime),
             per_folder_views: flag("perFolderViews"),
             selection_marker: flag("selectionMarker"),
             item_checks_on_ctrl: flag("itemChecksOnCtrl"),
@@ -2478,6 +2531,15 @@ impl PreferencesUpdate {
             }
         }
     }
+}
+
+/// `pattern` as the format of `kind`: empty, which follows the regional
+/// format, or a valid pattern in Windows' syntax; `None` for an invalid
+/// one, which the file may hold after a hand edit.
+fn date_format(pattern: &str, kind: FormatKind) -> Option<String> {
+    crate::format::check_date_format(pattern, kind)
+        .is_ok()
+        .then(|| pattern.to_owned())
 }
 
 /// A list of strings, or `None` when `value` is not one.

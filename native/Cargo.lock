@@ -2493,6 +2493,7 @@ dependencies = [
  "gstreamer-pbutils",
  "gtk4",
  "kamadak-exif",
+ "libc",
  "ox-core",
  "rustix",
  "ruzstd",
