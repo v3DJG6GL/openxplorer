@@ -39,8 +39,8 @@ const CELL_LIMIT: usize = 2_000;
 /// GTK lays them out in grow with the square of their number.
 const MARK_LIMIT: usize = 100;
 /// The most letters of one word: GTK breaks it over lines in a time that
-/// grows with their square, 8,000 in a sixth of a second.
-const WORD_LIMIT: usize = 8_000;
+/// grows with their square, 6,000 in about 150 ms.
+const WORD_LIMIT: usize = 6_000;
 /// The most paragraphs, list items and other blocks.
 const BLOCK_LIMIT: usize = 20_000;
 /// The most tables: each layout of the page measures them all.

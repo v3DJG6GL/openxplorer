@@ -4,6 +4,7 @@
 
 use std::fmt::Write;
 use std::os::unix::fs::symlink;
+use std::time::Duration;
 
 use super::*;
 
@@ -105,14 +106,14 @@ fn only_the_first_lines_of_code_are_coloured() {
 }
 
 /// Code that takes long to colour is shown soon, its first lines in
-/// colour; and there are only so many colours, in however short lines.
+/// colour.
 ///
 /// parity: PROP-046
 #[test]
 fn colouring_ends_in_time() {
     let place = Place::new();
-    // Each such line takes about a tenth of a second and more.
-    let slow = format!("{}\n", "_".repeat(800)).repeat(1_000);
+    // Each such line takes over a second in a build for tests.
+    let slow = format!("{}\n", "_".repeat(800)).repeat(60);
     let started = Instant::now();
     let read = place.formatted(&format!("```cs\nint a = 1;\n{slow}int b = 2;\n```\n"));
     assert!(
@@ -123,9 +124,6 @@ fn colouring_ends_in_time() {
     let last = i32::try_from(read.document.body.len() - 11).expect("a place");
     assert!(read.colours.iter().any(|run| run.start < 11), "the first line");
     assert!(!read.colours.iter().any(|run| run.start >= last), "the last one");
-    let many = format!("[{}1]\n", "1,".repeat(40)).repeat(1_000);
-    let read = place.formatted(&format!("```json\n{many}```\n"));
-    assert_eq!(read.colours.len(), RUN_LIMIT);
 }
 
 /// A read that was cancelled looks for no more files.

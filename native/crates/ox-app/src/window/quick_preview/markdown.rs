@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gtk::gio;
 use gtk::prelude::*;
@@ -41,11 +41,6 @@ pub(in crate::window) const TABLE: &str = "markdown-table";
 /// The most files links name that are looked for; a link to another one is
 /// plain text.
 const FILE_LIMIT: usize = 500;
-/// The most stretches of coloured code; the rest is plain.
-const RUN_LIMIT: usize = 30_000;
-/// The longest a file's code is coloured; the rest is plain. The page waits
-/// for it.
-const COLOUR_TIME: Duration = Duration::from_secs(1);
 /// The bytes of a picture read for its size.
 const HEADER_LIMIT: u64 = 64 * 1024;
 
@@ -149,10 +144,10 @@ pub(in crate::window) fn read_markdown(
 
 /// The colours of the code in `document` for a `dark` page or a light one,
 /// for its first [`code::COLOURED_LINES`] lines in all and for at most
-/// [`COLOUR_TIME`]. Blocks.
+/// [`code::COLOUR_TIME`]. Blocks.
 fn colours(document: &Document, dark: bool, cancellation: &gio::Cancellable) -> Vec<code::Run> {
     let started = Instant::now();
-    let is_over = || cancellation.is_cancelled() || started.elapsed() > COLOUR_TIME;
+    let is_over = || cancellation.is_cancelled() || started.elapsed() > code::COLOUR_TIME;
     let mut runs = Vec::new();
     let mut lines = 0;
     let mut rest = document.body.text.as_str();
@@ -168,7 +163,7 @@ fn colours(document: &Document, dark: bool, cancellation: &gio::Cancellable) -> 
         if language.is_empty() || lines > code::COLOURED_LINES {
             continue;
         }
-        if is_over() || runs.len() >= RUN_LIMIT {
+        if is_over() || runs.len() >= code::RUN_LIMIT {
             break;
         }
         let start = i32::try_from(block.range.start).unwrap_or(i32::MAX);
@@ -179,7 +174,7 @@ fn colours(document: &Document, dark: bool, cancellation: &gio::Cancellable) -> 
             ..run
         }));
     }
-    runs.truncate(RUN_LIMIT);
+    runs.truncate(code::RUN_LIMIT);
     runs
 }
 

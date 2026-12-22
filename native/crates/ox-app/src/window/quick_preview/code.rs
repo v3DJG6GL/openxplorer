@@ -41,7 +41,7 @@ pub(super) const RUN_LIMIT: usize = 100_000;
 
 /// How long a file is coloured; the rest of one whose lines are slow to
 /// colour is plain.
-const COLOUR_TIME: Duration = Duration::from_secs(1);
+pub(super) const COLOUR_TIME: Duration = Duration::from_secs(1);
 
 /// The theme of a light window: dark text on white, as Visual Studio's.
 const LIGHT_THEME: &str = "InspiredGitHub";
