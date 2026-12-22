@@ -56,7 +56,9 @@ use crate::location::{file_uri, normalise, validate_name};
 use crate::private_storage::KernelOpenFlags;
 #[cfg(test)]
 use crate::safe_replace::STAGING_PREFIX;
-use crate::safe_replace::{may_replace, publish, sync_folder, Fingerprint, ReplaceError, Staging};
+use crate::safe_replace::{
+    may_replace, publish, sync_folder, Fingerprint, ReplaceError, Staging, WithoutGroup,
+};
 use crate::transfer::{Cancellation, Progress, ProgressScope, TransferError, WriteGuard};
 
 /// The archive endings the editor writes; `.tar.zst`, RAR and ISO stay
@@ -280,7 +282,11 @@ impl ArchiveEditor {
             // The archive keeps its group, tags, origin and access list as
             // far as the user may give them; what it cannot keep stops no
             // edit, as before.
-            .and_then(|()| staging.finish::<ArchiveError>(&path, &original).map(drop))
+            .and_then(|()| {
+                staging
+                    .finish::<ArchiveError>(&path, &original, WithoutGroup::TakeAway)
+                    .map(drop)
+            })
             .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);

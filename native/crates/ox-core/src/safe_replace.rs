@@ -197,10 +197,13 @@ impl Staging {
 
     /// Gives the finished staging file what the file at `path`, which
     /// `original` describes, has besides its bytes, and writes it to the
-    /// disk: its group (see [`keep_owner`]), its extended attributes and
-    /// access control list (see [`copy_attributes`]), then its
-    /// permissions, without the group's when its group could not be kept.
-    /// Returns what could not be kept.
+    /// disk: its group (and, for root, its owner), its extended attributes
+    /// and access control list, then its permissions. When the group cannot
+    /// be given and had access, `without_group` says whether to stop there
+    /// or to go on with no rights for the new file's group: none in its
+    /// permissions, or, with a list, none in the list's entry for the group,
+    /// the named entries and mask kept. The new file never gives anyone
+    /// more access than the original did. Returns what could not be kept.
     ///
     /// # Errors
     ///
@@ -208,22 +211,38 @@ impl Staging {
     /// the access control list, of setting the permissions (a location
     /// that cannot set them refuses the replacement) and of writing to the
     /// disk.
-    pub fn finish<E: ReplaceError>(&self, path: &Path, original: &Fingerprint) -> Result<Kept, E> {
+    pub fn finish<E: ReplaceError>(
+        &self,
+        path: &Path,
+        original: &Fingerprint,
+        without_group: WithoutGroup,
+    ) -> Result<Kept, E> {
         use std::os::unix::fs::PermissionsExt;
         let file = self.open_own::<E>()?;
         let group = keep_owner(&file, original)?;
+        if !group && without_group == WithoutGroup::Stop {
+            return Ok(Kept {
+                group,
+                attributes: Ok(()),
+            });
+        }
         // Before the permissions, so the new file is never open to more
         // people than the original: the folder's default list goes, and the
         // original's own list gives the same group bits as its permissions.
-        let attributes = copy_attributes(path, &file)?;
-        let mode = if group {
+        let copied = copy_attributes(path, &file, group)?;
+        // With a list, the group bits are its mask, which the named
+        // entries keep; the list itself took the group's rights away.
+        let mode = if group || copied.has_list {
             original.mode
         } else {
             original.mode & !0o070
         };
         file.set_permissions(std::fs::Permissions::from_mode(mode))?;
         file.sync_all()?;
-        Ok(Kept { group, attributes })
+        Ok(Kept {
+            group,
+            attributes: copied.unkept,
+        })
     }
 
     /// Removes the staging file after `cause` stopped the run, and returns
@@ -243,12 +262,23 @@ impl Staging {
     }
 }
 
+/// What [`Staging::finish`] does when the original's group cannot be
+/// given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WithoutGroup {
+    /// Gives the new file nothing more, for a caller that then refuses.
+    Stop,
+    /// Goes on, the new file's group getting no access.
+    TakeAway,
+}
+
 /// What [`Staging::finish`] kept of the original besides its bytes.
 #[derive(Debug)]
 pub struct Kept {
     /// False when the original's group, which had access to it, could not
     /// be given: the user is not in it. The new file is then the user's
-    /// group's, with no access for its group.
+    /// group's, with no access for its group, or, with
+    /// [`WithoutGroup::Stop`], given nothing else.
     pub group: bool,
     /// The error of the first extended attribute that could not be copied,
     /// such as the app's tags; the others are copied.
@@ -292,21 +322,29 @@ const ACCESS_ACL: &str = "system.posix_acl_access";
 /// control list. A label the system gives every file itself, such as
 /// `security.selinux`, is left to it, and so is a cloud client's record of
 /// the old contents. The new file's own list, taken from its folder's default list,
-/// goes when `from` has none. Returns the first error of an attribute
-/// that could not be set; the others are still copied.
+/// goes when `from` has none. Without `owning_group`, the new file is not
+/// in the original's group, and the list gives its group no rights; its
+/// named entries and mask stay. Returns whether the new file has a list,
+/// and the first error of an attribute that could not be set; the others
+/// are still copied.
 ///
 /// # Errors
 ///
 /// The errors of reading `from`'s attributes, and of setting or removing
 /// the access control list: without the original's list, the new file
 /// could give more people access than the original did.
-pub fn copy_attributes(from: &Path, to: &File) -> io::Result<io::Result<()>> {
+fn copy_attributes(from: &Path, to: &File, owning_group: bool) -> io::Result<Copied> {
     use rustix::fs::{fsetxattr, lgetxattr, lgetxattr_query, llistxattr, llistxattr_query, XattrFlags};
     use rustix::io::Errno;
     let size = match llistxattr_query(from) {
         Ok(size) => size,
         // A file system without extended attributes has none to keep.
-        Err(Errno::NOTSUP | Errno::NOSYS) => return Ok(Ok(())),
+        Err(Errno::NOTSUP | Errno::NOSYS) => {
+            return Ok(Copied {
+                has_list: false,
+                unkept: Ok(()),
+            })
+        }
         Err(error) => return Err(error.into()),
     };
     let mut names = vec![0_u8; size];
@@ -315,7 +353,8 @@ pub fn copy_attributes(from: &Path, to: &File) -> io::Result<io::Result<()>> {
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
         .collect();
-    if !names.contains(&ACCESS_ACL.as_bytes()) {
+    let has_list = names.contains(&ACCESS_ACL.as_bytes());
+    if !has_list {
         match rustix::fs::fremovexattr(to, ACCESS_ACL) {
             Ok(()) | Err(Errno::NODATA | Errno::NOTSUP) => {}
             Err(error) => return Err(error.into()),
@@ -335,6 +374,11 @@ pub fn copy_attributes(from: &Path, to: &File) -> io::Result<io::Result<()>> {
             Err(Errno::NODATA) => continue,
             Err(error) => return Err(error.into()),
         };
+        let value = if name == ACCESS_ACL && !owning_group {
+            without_owning_group(&value)
+        } else {
+            value
+        };
         match fsetxattr(to, name, &value, XattrFlags::empty()) {
             Ok(()) => {}
             Err(_) if is_systems_label(name.as_bytes()) => {}
@@ -346,7 +390,32 @@ pub fn copy_attributes(from: &Path, to: &File) -> io::Result<io::Result<()>> {
             }
         }
     }
-    Ok(unkept)
+    Ok(Copied { has_list, unkept })
+}
+
+/// What [`copy_attributes`] did.
+struct Copied {
+    /// Whether the new file has the original's access control list.
+    has_list: bool,
+    /// The first error of an attribute that could not be set.
+    unkept: io::Result<()>,
+}
+
+/// The tag of an access control list's entry for the file's group.
+const ACL_GROUP_OBJ: u16 = 0x04;
+
+/// The access control list `list`, as `system.posix_acl_access` holds it
+/// (a 4-byte version, then entries of a 2-byte tag, 2-byte rights and
+/// 4-byte id, little-endian), with no rights for the file's group; named
+/// entries and the mask as they were.
+fn without_owning_group(list: &[u8]) -> Vec<u8> {
+    let mut list = list.to_vec();
+    for entry in list.get_mut(4..).unwrap_or_default().as_chunks_mut::<8>().0 {
+        if entry[..2] == ACL_GROUP_OBJ.to_le_bytes() {
+            entry[2..4].fill(0);
+        }
+    }
+    list
 }
 
 /// Whether the extended attribute `name` is a cloud client's record of a
@@ -485,14 +554,19 @@ pub(crate) mod tests {
     /// write, the group `group_permissions` (4 read, 6 read and write) and
     /// others read.
     pub(crate) fn access_list(group_permissions: u16) -> Vec<u8> {
-        let mut list = 2_u32.to_le_bytes().to_vec();
-        for (tag, permissions, id) in [
-            (0x01_u16, 6_u16, u32::MAX),
+        list_of(&[
+            (0x01, 6, u32::MAX),
             (0x02, 6, 65534),
             (0x04, group_permissions, u32::MAX),
             (0x10, 6, u32::MAX),
             (0x20, 4, u32::MAX),
-        ] {
+        ])
+    }
+
+    /// The bytes of an access control list of `entries` (tag, rights, id).
+    fn list_of(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let mut list = 2_u32.to_le_bytes().to_vec();
+        for (tag, permissions, id) in entries {
             list.extend_from_slice(&tag.to_le_bytes());
             list.extend_from_slice(&permissions.to_le_bytes());
             list.extend_from_slice(&id.to_le_bytes());
@@ -590,5 +664,117 @@ pub(crate) mod tests {
         assert!(matches!(refused, Err(Failure::Changed)), "{refused:?}");
         assert_eq!(fs::read(&path).expect("the file"), b"The first version");
         assert_eq!(fs::read_dir(folder.path()).expect("listed").count(), 1);
+    }
+
+    /// The list of a file whose group cannot be given gives its group no
+    /// rights; its owner, named entries, mask and others stay.
+    ///
+    /// parity: ARC-030
+    #[test]
+    fn a_list_without_its_group_keeps_its_named_entries() {
+        // user::rw-, user:7:rw-, group::rw-, mask::rw-, other::---
+        let entries = |group| {
+            [
+                (0x01, 6, u32::MAX),
+                (0x02, 6, 7),
+                (0x04, group, u32::MAX),
+                (0x10, 6, u32::MAX),
+                (0x20, 0, u32::MAX),
+            ]
+        };
+        assert_eq!(without_owning_group(&list_of(&entries(6))), list_of(&entries(0)));
+        assert_eq!(without_owning_group(&[2, 0, 0]), [2, 0, 0]);
+    }
+
+    /// A file of a group the user is not in (as the reviewer's 1:6, 0660,
+    /// user:7:rw, with the user as owner, which needs no root) is replaced
+    /// by one whose group gets no rights, its named user keeping theirs;
+    /// without a list, the group's bits go. With [`WithoutGroup::Stop`]
+    /// nothing is given.
+    ///
+    /// parity: ARC-030
+    #[test]
+    fn a_group_that_cannot_be_given_gets_no_rights() {
+        use rustix::fs::{setxattr, XattrFlags};
+        let own = rustix::process::getegid().as_raw();
+        let groups: Vec<u32> = rustix::process::getgroups()
+            .unwrap_or_default()
+            .into_iter()
+            .map(rustix::process::Gid::as_raw)
+            .collect();
+        let Some(foreign) = (6..60000).find(|gid| *gid != own && !groups.contains(gid)) else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("ledger.zip");
+        fs::write(&path, b"the original").expect("a file");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).expect("shared");
+        if setxattr(&path, "user.xdg.tags", b"Accounts", XattrFlags::empty()).is_err() {
+            return;
+        }
+        let list = list_of(&[
+            (0x01, 6, u32::MAX),
+            (0x02, 6, 7),
+            (0x04, 6, u32::MAX),
+            (0x10, 6, u32::MAX),
+            (0x20, 0, u32::MAX),
+        ]);
+        let has_lists = setxattr(&path, ACCESS_ACL, &list, XattrFlags::empty()).is_ok();
+        let mut original = Fingerprint::at(&path).expect("read").expect("a file");
+        original.owner.1 = foreign;
+
+        let (staging, output) = Staging::create::<Failure>(folder.path(), None).expect("created");
+        drop(output);
+        let kept = staging
+            .finish::<Failure>(&path, &original, WithoutGroup::TakeAway)
+            .expect("finished");
+        assert!(!kept.group);
+        let new = fs::metadata(staging.path()).expect("metadata");
+        assert_eq!(new.gid(), own);
+        assert_eq!(
+            attribute(staging.path(), "user.xdg.tags").as_deref(),
+            Some(&b"Accounts"[..])
+        );
+        if has_lists {
+            // The mask stays read and write for user 7; the group has none.
+            assert_eq!(new.mode() & 0o777, 0o660);
+            assert_eq!(
+                attribute(staging.path(), ACCESS_ACL),
+                Some(without_owning_group(&list))
+            );
+        }
+        let _ = staging.discard(Failure::Io);
+
+        rustix::fs::removexattr(&path, ACCESS_ACL).ok();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).expect("plain");
+        let mut original = Fingerprint::at(&path).expect("read").expect("a file");
+        original.owner.1 = foreign;
+        let (staging, output) = Staging::create::<Failure>(folder.path(), None).expect("created");
+        drop(output);
+        staging
+            .finish::<Failure>(&path, &original, WithoutGroup::TakeAway)
+            .expect("finished");
+        assert_eq!(
+            fs::metadata(staging.path()).expect("metadata").mode() & 0o777,
+            0o600
+        );
+        let _ = staging.discard(Failure::Io);
+
+        let (staging, output) = Staging::create::<Failure>(folder.path(), None).expect("created");
+        drop(output);
+        let kept = staging
+            .finish::<Failure>(&path, &original, WithoutGroup::Stop)
+            .expect("stopped");
+        assert!(!kept.group);
+        assert_eq!(
+            attribute(staging.path(), "user.xdg.tags"),
+            None,
+            "nothing is given"
+        );
+        assert_eq!(
+            fs::metadata(staging.path()).expect("metadata").mode() & 0o777,
+            0o600
+        );
+        let _ = staging.discard(Failure::Io);
     }
 }

@@ -41,7 +41,7 @@ use std::io::Read;
 use std::path::Path;
 
 use ox_core::safe_replace::{
-    may_replace, publish, sync_folder, Fingerprint, ReplaceError, Staging, Unwritable,
+    may_replace, publish, sync_folder, Fingerprint, ReplaceError, Staging, Unwritable, WithoutGroup,
 };
 
 /// Why a photo was not turned.
@@ -216,7 +216,7 @@ fn replace_file(path: &Path, bytes: &[u8], read: &Fingerprint) -> Result<(), Rot
     let written = (|| -> Result<(), RotateError> {
         output.write_all(bytes, gtk::gio::Cancellable::NONE)?;
         output.close(gtk::gio::Cancellable::NONE)?;
-        let kept = staging.finish::<RotateError>(path, read)?;
+        let kept = staging.finish::<RotateError>(path, read, WithoutGroup::Stop)?;
         // A turn keeps everything of the picture or does not happen.
         if !kept.group {
             return Err(RotateError::OtherGroup);
