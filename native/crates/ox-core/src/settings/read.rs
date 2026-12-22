@@ -117,9 +117,6 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         forget_the_old_default_network_icons(preferences, &mut update);
         offer_the_status_column(preferences, &mut update);
         settings.preferences.apply(&update);
-        // The old default columns gave way once; the next save says so, so
-        // columns chosen from now on, in any folder, stay as chosen.
-        settings.preferences.status_column_offered = true;
         keep_shared_previews_off(preferences, &mut settings.preferences);
     }
     Ok(())
@@ -172,7 +169,8 @@ fn forget_the_old_default_network_icons(values: &Value, update: &mut Preferences
 /// Size), which older releases wrote whether chosen or not, give way to
 /// the new default, which adds Status first (shown only in cloud folders,
 /// DEV-017), in the settings, the shared display style and each folder's
-/// own, unless the columns were changed since (`statusColumnOffered`).
+/// own, unless they were chosen since (`statusColumnOffered`, which the
+/// file holds while any of them equals the old default).
 fn offer_the_status_column(values: &Value, update: &mut PreferencesUpdate) {
     use super::view_options::{DEFAULT_DETAILS_COLUMNS, OLD_DEFAULT_DETAILS_COLUMNS};
     if values.get("statusColumnOffered").and_then(Value::as_bool) == Some(true) {
