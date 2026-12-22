@@ -790,6 +790,16 @@ impl DetailsPane {
         self.imp().loading_hold.end();
     }
 
+    /// Stops the loading of the page asked for and its read, so the page
+    /// asked for again is read anew: the step away from a file still
+    /// loading, also to the same file again.
+    pub(in crate::window) fn stop_loading(&self) {
+        if self.is_loading() {
+            self.forget_page();
+        }
+        self.cancel_loading();
+    }
+
     /// Whether the loading view has taken the page's place.
     pub(in crate::window) fn loading_shows(&self) -> bool {
         self.contents().loading.is_shown()
