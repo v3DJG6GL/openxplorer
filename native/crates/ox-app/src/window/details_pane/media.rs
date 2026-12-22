@@ -192,10 +192,16 @@ impl DetailsPane {
     /// Stops the wait for the selection to rest and the read of the
     /// content preview shown.
     pub(super) fn stop_media_reading(&self) {
-        let imp = self.imp();
-        if let Some(view) = imp.media_loading.borrow().as_ref() {
+        if let Some(view) = self.imp().media_loading.borrow().as_ref() {
             view.cancel();
         }
+        self.stop_media_reads();
+    }
+
+    /// Stops the wait for the selection to rest and the read, the loading
+    /// view left as it is.
+    fn stop_media_reads(&self) {
+        let imp = self.imp();
         if let Some(timer) = imp.media_timer.take() {
             timer.remove();
         }
@@ -331,8 +337,8 @@ impl DetailsPane {
             #[weak(rename_to = pane)]
             self,
             move || {
-                pane.stop_media_reading();
-                pane.set_preview_widget(None);
+                pane.stop_media_reads();
+                pane.say_no_picture(true);
             }
         ));
         imp.media_loading.replace(Some(view.clone()));
@@ -386,22 +392,37 @@ impl DetailsPane {
         let Some(view) = self.imp().media_loading.borrow().clone() else {
             return;
         };
-        let shown = self.shows_media_loading();
         if loaded {
             view.done();
             return;
         }
-        view.cancel();
-        if shown {
-            self.set_preview_widget(None);
+        if self.say_no_picture(false) {
+            return;
         }
-        // Nothing read: no size to wait for.
+        view.cancel();
+        // Nothing read, and nothing said: no size to wait for.
         let unknown = |(name, said): &(&str, String)| *name == "Dimensions" && said == super::super::quick_preview::UNKNOWN;
         let waits = self.imp().media_rows.borrow().iter().any(unknown);
         if waits {
             self.imp().media_rows.borrow_mut().retain(|row| !unknown(row));
             self.redraw_properties();
         }
+    }
+
+    /// Says "No preview available.", and with `timed_out` "Loading took
+    /// too long.", in the loading view shown, in the room it has, so
+    /// nothing under it moves; false when it does not show.
+    fn say_no_picture(&self, timed_out: bool) -> bool {
+        let Some(view) = self.imp().media_loading.borrow().clone() else {
+            return false;
+        };
+        let height = view.height();
+        if !self.shows_media_loading() || !view.fail(timed_out) {
+            return false;
+        }
+        view.set_size_request(view.width_request(), height);
+        view.set_valign(gtk::Align::Center);
+        true
     }
 
     /// Shows the item's art in place of the picture of the item before,

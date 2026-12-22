@@ -961,7 +961,8 @@ fn the_controls_wrap_a_text_and_count_a_documents_pages() {
 
     assert!(press(&test, gdk::Key::Right));
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("C Report.pdf"));
-    assert_eq!(tools(&test), Tools::Document);
+    // The code's bar stays for the hold (#77).
+    wait_until("the document's bar", || tools(&test) == Tools::Document);
     let card_pane = test.window.quick_preview_pane().expect("the Preview pane's page");
     wait_until("the PDF's pages", || card_pane.preview_page_count() == 3);
     wait_until("page 1 of 3", || {

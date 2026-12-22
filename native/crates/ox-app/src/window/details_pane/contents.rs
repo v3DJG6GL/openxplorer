@@ -790,10 +790,11 @@ impl DetailsPane {
     }
 
     /// Stops the loading view, if a file loads: the content shows
-    /// elsewhere.
+    /// elsewhere. "No preview available." in its place stays: it is the
+    /// file's content.
     pub(in crate::window) fn cancel_loading(&self) {
         let loading = &self.contents().loading;
-        if loading.is_loading() {
+        if self.is_loading() {
             loading.cancel();
             self.imp().loading_hold.end();
         }

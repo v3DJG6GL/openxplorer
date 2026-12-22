@@ -3595,7 +3595,6 @@ impl BrowserWindow {
             Step::To(until) => until,
         };
         preview.pane.hold_next_loading_until(NextHold::Until(until));
-        preview.pane.set_visible(true);
         // Two pages and Fit page hold for every document until changed.
         let (two_pages, fit_page) = preview.controls.page_layout();
         preview.pane.set_page_layout(two_pages, fit_page);
@@ -3607,7 +3606,11 @@ impl BrowserWindow {
             state.loading = true;
             state.pane_pages = tools == Tools::Document;
         }
+        // Given while hidden, the page is read once the pane shows, with
+        // the hold: a pane hidden has let go of its page, so it would show
+        // its loading view at once.
         preview.pane.set_content(&content);
+        preview.pane.set_visible(true);
         preview.pane.hold_next_loading_until(NextHold::Own);
         if matches!(
             content.page,
