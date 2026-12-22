@@ -87,6 +87,10 @@ const LEAST_WIDTH: i32 = 296;
 const PIN: i32 = 20;
 const PIN_OUT: i32 = 4;
 
+/// How long a file's own controls may take to be whole, their caption and
+/// level said, before their right end is one to keep.
+const SETTLED: Duration = Duration::from_millis(500);
+
 /// How long the controls glide to a new width or place.
 const GLIDE: Duration = Duration::from_millis(220);
 
@@ -159,11 +163,11 @@ pub(super) struct Chrome {
     /// Where the controls go, and where they are drawn now.
     controls_place: Cell<Option<(i32, i32, i32, i32)>>,
     controls_glide: Glide,
-    /// The controls have a right end to keep: a file's own were placed, or
-    /// the user stepped, since the card opened. Before that only ‹ n of m ›
-    /// shows while the file is read, whose end is not kept, even with the
-    /// pointer resting there.
-    controls_settled: Cell<bool>,
+    /// When a file's own controls were first placed since the card opened:
+    /// they have a right end to keep [`SETTLED`] after it. Before that only
+    /// ‹ n of m › shows while the file is read, then the caption and the
+    /// level come, even with the pointer resting there.
+    controls_since: Cell<Option<Instant>>,
     /// The controls show.
     controls_shown: Cell<bool>,
     /// Where the filmstrip's pill goes, whether that is the hidden
@@ -243,7 +247,7 @@ impl Chrome {
             last_step: Cell::new(None),
             controls_place: Cell::new(None),
             controls_glide: Glide::default(),
-            controls_settled: Cell::new(false),
+            controls_since: Cell::new(None),
             controls_shown: Cell::new(false),
             strip_place: Cell::new(None),
             strip_low: Cell::new(false),
@@ -273,7 +277,7 @@ impl Chrome {
         self.last_step.set(None);
         self.controls_glide.forget();
         self.controls_place.set(None);
-        self.controls_settled.set(false);
+        self.controls_since.set(None);
         self.strip_place.set(None);
         self.strip_low.set(false);
         self.strip_glide.forget();
@@ -312,7 +316,6 @@ impl Chrome {
     /// Notes a step to another item: the controls keep their right end a
     /// while.
     pub(super) fn note_step(&self) {
-        self.controls_settled.set(true);
         self.last_step.set(Some(Instant::now()));
     }
 
@@ -878,11 +881,15 @@ impl BrowserWindow {
         };
         let mut width = wanted.min(room).max(least);
         let in_use = chrome.in_bottom.get() || keyboard_in(self, bar) || chrome.stepped_lately();
-        let settled = chrome.controls_settled.get();
+        if chrome.controls_since.get().is_none() && preview.controls.shown_tools() != Tools::None {
+            chrome.controls_since.set(Some(Instant::now()));
+        }
+        let settled = chrome.last_step.get().is_some()
+            || chrome
+                .controls_since
+                .get()
+                .is_some_and(|since| since.elapsed() >= SETTLED);
         let place = chrome.controls_place.get().filter(|_| in_use && settled);
-        chrome
-            .controls_settled
-            .set(settled || preview.controls.shown_tools() != Tools::None);
         let x = if let Some((x, _, before, _)) = place {
             let right = x + before;
             width = width.max(before).min(room).max(least);
