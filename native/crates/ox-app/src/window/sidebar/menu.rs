@@ -238,8 +238,18 @@ pub(in crate::window) fn edit_pin_item(uri: &str) -> MenuItem {
 }
 
 /// Compress to, for the folder at `uri`: ZIP File, 7z File, TAR File and
-/// Additional options, as Windows 11 offers them on a pinned folder.
-pub(in crate::window) fn compress_to_item(uri: &str) -> MenuItem {
+/// Additional options, as Windows 11 offers them on a pinned folder; with
+/// `opens_dialog` (Settings' "Compress to opens the Create archive
+/// dialog"), one item that opens the dialog, which offers every format.
+pub(in crate::window) fn compress_to_item(uri: &str, opens_dialog: bool) -> MenuItem {
+    if opens_dialog {
+        return MenuItem::with_text_target(
+            ox_core::i18n::gettext_static("Compress to…"),
+            Icon::FolderZip,
+            WindowAction::CompressToOf,
+            uri,
+        );
+    }
     // Its rows are text alone, as Windows 11 draws them.
     let target = |label: &str, glyph: Icon, action: WindowAction| -> MenuItem {
         MenuItem::with_text_target(&ox_core::i18n::gettext(label), glyph, action, uri).without_glyph()
@@ -513,7 +523,10 @@ impl Sidebar {
             .filter(|window| window.own_menu_commands() && is_own_pin(window, uri))
             .map(|_| edit_pin_item(uri));
         let target = |label, glyph, action| location_item(uri, label, glyph, action);
-        let compress = compress_to_item(uri);
+        let opens_dialog = window
+            .as_ref()
+            .is_some_and(BrowserWindow::compress_to_opens_dialog);
+        let compress = compress_to_item(uri, opens_dialog);
         let new = new_in_item(uri, window_templates(window.as_ref()));
         vec![
             target("Open in new tab", Icon::OpenInNewTab, WindowAction::OpenTab).into(),
@@ -563,6 +576,9 @@ impl Sidebar {
                 disk_usage: false,
                 can_unmount: false,
                 can_paste: window.as_ref().is_some_and(|window| window.can_paste_into(uri)),
+                compress_dialog: window
+                    .as_ref()
+                    .is_some_and(BrowserWindow::compress_to_opens_dialog),
             };
             let editable = window.as_ref().is_some_and(|window| is_own_pin(window, uri));
             return Some(pin_menu(

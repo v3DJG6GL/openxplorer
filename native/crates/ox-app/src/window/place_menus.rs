@@ -400,7 +400,7 @@ fn quick_access_pin_menu(
             ];
             entries.extend(edit.map(MenuEntry::from));
             entries.extend([
-                compress_to_item(uri).into(),
+                compress_to_item(uri, facts.compress_dialog).into(),
                 target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf)
                     .with_shortcut("Ctrl+Shift+C")
                     .into(),
@@ -627,6 +627,10 @@ pub(in crate::window) struct PlaceFacts {
     /// Something is on the clipboard to paste into the place: a pin's
     /// classic menu then has Paste, as Windows 11's has.
     pub can_paste: bool,
+    /// Compress to opens the Create archive dialog at once (Settings'
+    /// "Compress to opens the Create archive dialog"); off, Windows 11's
+    /// submenu.
+    pub compress_dialog: bool,
 }
 
 impl Default for PlaceFacts {
@@ -640,6 +644,7 @@ impl Default for PlaceFacts {
             disk_usage: false,
             can_unmount: false,
             can_paste: false,
+            compress_dialog: false,
         }
     }
 }
@@ -658,7 +663,7 @@ impl PlaceMenu {
                 uri,
                 favorite,
                 recent,
-            } => super::home_page::file_menu(uri, *favorite, *recent, style),
+            } => super::home_page::file_menu(uri, *favorite, *recent, facts.compress_dialog, style),
             PlaceMenu::Network(location) => (network_entries(location, facts), Vec::new()),
             _ => (self.entries(facts), Vec::new()),
         }
@@ -714,7 +719,16 @@ impl PlaceMenu {
                 uri,
                 favorite,
                 recent,
-            } => super::home_page::file_menu(uri, *favorite, *recent, MenuStyle::Classic).0,
+            } => {
+                super::home_page::file_menu(
+                    uri,
+                    *favorite,
+                    *recent,
+                    facts.compress_dialog,
+                    MenuStyle::Classic,
+                )
+                .0
+            }
             PlaceMenu::SavedShare { uri, mount } => {
                 let mut entries = vec![
                     item(
@@ -1044,6 +1058,9 @@ pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Plac
         disk_usage,
         can_unmount,
         can_paste,
+        compress_dialog: window
+            .as_ref()
+            .is_some_and(BrowserWindow::compress_to_opens_dialog),
     }
 }
 
