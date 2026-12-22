@@ -291,7 +291,8 @@ fn stored_old_default_network_icons_turn_to_thumbnails_unless_chosen() {
     // stored at all: that choice stays.
     let chosen_in_2_0_18 = json!({"version": 2, "preferences": {"viewOptions": {
         "showPreviews": true, "remotePreviews": false, "skipLargePreviews": true,
-        "previewPictures": true, "previewVideos": true, "previewDocuments": true
+        "previewPictures": true, "previewVideos": true, "previewDocuments": true,
+        "countFolderItems": false, "detailsColumns": ["modified", "type", "size"]
     }}});
     std::fs::write(root.path().join("settings.json"), chosen_in_2_0_18.to_string()).unwrap();
     let options = Settings::open(root.path()).snapshot().preferences.view_options;
