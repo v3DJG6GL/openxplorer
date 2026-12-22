@@ -38,6 +38,9 @@ const CELL_LIMIT: usize = 2_000;
 /// The most spans and links of one paragraph or cell: the time and memory
 /// GTK lays them out in grow with the square of their number.
 const MARK_LIMIT: usize = 100;
+/// The most letters of one paragraph times its spans and links: the time
+/// and memory grow with both, 700,000 in about 0.4 s.
+const MARKED_LIMIT: usize = 700_000;
 /// The most letters of one word: GTK breaks it over lines in a time that
 /// grows with their square, 6,000 in about 150 ms.
 const WORD_LIMIT: usize = 6_000;
@@ -664,7 +667,7 @@ impl Reader {
         } else {
             self.word + 1
         };
-        if self.word > WORD_LIMIT {
+        if self.word > WORD_LIMIT || self.line * self.marked > MARKED_LIMIT {
             return Err(TooLarge);
         }
         if self.in_cell {
@@ -979,7 +982,7 @@ impl Reader {
             return Ok(());
         }
         self.marked += 1;
-        if self.marked > MARK_LIMIT {
+        if self.marked > MARK_LIMIT || self.line * self.marked > MARKED_LIMIT {
             return Err(TooLarge);
         }
         self.spend(3 + self.marked.pow(2) / 250)?;

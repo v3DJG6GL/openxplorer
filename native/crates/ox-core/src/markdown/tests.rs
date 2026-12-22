@@ -462,6 +462,17 @@ fn every_limit_ends_the_reading() {
         assert!(cell(MARK_LIMIT).is_ok(), "{marks}");
         assert_eq!(cell(MARK_LIMIT + each), Err(TooLarge), "{marks}");
     }
+    // Many of them take fewer letters, before the letters or after.
+    let most = MARKED_LIMIT / MARK_LIMIT;
+    let marks = "*a* ".repeat(MARK_LIMIT);
+    let letters = |count: usize| "a ".repeat(count / 2 - 1) + &"b".repeat(2 + count % 2);
+    let first = |count: usize| parse(&(marks.clone() + &letters(count - 2 * MARK_LIMIT)));
+    let last = |count: usize| parse(&format!("{} {marks}", letters(count - 2 * MARK_LIMIT)));
+    for length in [first(most), last(most)].map(|read| read.map(|read| read.body.len())) {
+        assert_eq!(length, Ok(most));
+    }
+    assert_eq!(first(most + 1), Err(TooLarge));
+    assert_eq!(last(most + 1), Err(TooLarge));
     // Many are fine spread over the file.
     let marks = |each: usize, paragraphs: usize| {
         let paragraph = "[a](http://b.c) ".repeat(each) + "\n\n";
