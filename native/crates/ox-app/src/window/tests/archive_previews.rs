@@ -675,12 +675,11 @@ fn no_file_key_acts_while_the_keyboard_is_in_an_archives_list() {
                     "{case}"
                 );
                 assert!(!window.file_keys_apply(), "{case}");
-                match modifier {
-                    Some(modifier) => tap_with(&mut keys, modifier, key, 1),
-                    None => {
-                        keys.tap_key(key);
-                        wait_for(Duration::from_millis(160));
-                    }
+                if let Some(modifier) = modifier {
+                    tap_with(&mut keys, modifier, key, 1);
+                } else {
+                    keys.tap_key(key);
+                    wait_for(Duration::from_millis(160));
                 }
                 assert_eq!(files(), before, "{case}");
                 assert_eq!(window.clipboard_generation(), clipboard, "{case}");
