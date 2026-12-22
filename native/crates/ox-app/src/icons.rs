@@ -652,7 +652,7 @@ mod tests {
 
         // Far more distinct lookups than the cache of recent icons holds,
         // and time for GTK's loading threads to finish and let go.
-        for icon in ALL_ICONS {
+        for &icon in ALL_ICONS {
             for size in [10, 11, 12, 13] {
                 drop(look_up(&theme, icon, size));
             }
@@ -669,7 +669,7 @@ mod tests {
     /// recent ones than it holds, and gives GTK's loading threads time to
     /// finish and let go.
     fn flood_the_cache(theme: &gtk::IconTheme) {
-        for icon in ALL_ICONS {
+        for &icon in ALL_ICONS {
             for size in [10, 11, 12, 13] {
                 drop(look_up(theme, icon, size));
             }
@@ -717,7 +717,7 @@ mod tests {
     #[gtk::test]
     fn every_icon_resolves_to_its_bundled_file() {
         let theme = registered_theme();
-        for icon in ALL_ICONS {
+        for &icon in ALL_ICONS {
             assert!(theme.has_icon(icon.name()), "{icon:?}");
             let uri = resolved_uri(&theme, icon).unwrap_or_default();
             let expected_prefix = format!("resource://{RESOURCE_PATH}/scalable/");
@@ -735,7 +735,7 @@ mod tests {
     fn every_icon_loads_and_paints_something() {
         let theme = registered_theme();
         let renderer = OffscreenRenderer::new();
-        for icon in ALL_ICONS {
+        for &icon in ALL_ICONS {
             let paintable = look_up(&theme, icon, PAINTED_SIZE);
             let texture = renderer.paint(&paintable, PAINTED_SIZE);
             let inked = texture.as_ref().map_or(0, inked_pixels);

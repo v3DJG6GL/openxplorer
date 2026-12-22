@@ -792,7 +792,7 @@ const fn glyph_key(icon: Icon) -> &'static str {
 /// Every icon a glyph may stand for: the bundled icons and the command
 /// roles.
 fn glyph_icons() -> impl Iterator<Item = Icon> {
-    ALL_ICONS.into_iter().chain(COMMAND_ROLES)
+    ALL_ICONS.iter().copied().chain(COMMAND_ROLES)
 }
 
 /// The bundled icon a drawn icon name stands for: itself, or the icon a
@@ -1136,7 +1136,7 @@ pub(crate) fn chevron_stylesheet(rules: &str, drawn: impl Fn(Icon, i32) -> &'sta
             .filter(|declaration| declaration.contains("-gtk-icontheme(\"ox-"))
             .map(|declaration| {
                 let mut declaration = declaration.trim().to_owned();
-                for icon in ALL_ICONS {
+                for &icon in ALL_ICONS {
                     let quoted = format!("\"{}\"", icon.name());
                     let drawn_as = drawn(icon, square);
                     if drawn_as != icon.name() && declaration.contains(&quoted) {

@@ -1699,7 +1699,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 487] = [
+pub(crate) const ALL_ICONS: &[Icon] = &[
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -2261,7 +2261,7 @@ mod tests {
     /// follow the text colour.
     #[test]
     fn only_colour_art_is_not_symbolic() {
-        for icon in ALL_ICONS {
+        for &icon in ALL_ICONS {
             let is_colour_art = icon.name().ends_with("-color") || icon == Icon::FileFolder;
             assert_eq!(!icon.name().ends_with("-symbolic"), is_colour_art, "{icon:?}");
         }
