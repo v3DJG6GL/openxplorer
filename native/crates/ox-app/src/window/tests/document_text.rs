@@ -466,10 +466,15 @@ fn a_drag_waits_for_the_page_and_tight_lines_are_marked_evenly() {
     assert!(test.window.open_quick_preview(test.position_of("Tight.pdf")));
     wait_for_pages(&pane, 1);
     let held = page_text::hold_reads();
-    drag(&mut pointer, from, to);
+    pointer.move_to(from.0, from.1);
+    pointer.press(Button::Primary);
+    pointer.glide(from, to, 6);
+    wait_for_frames(&test.window, 2);
     assert_eq!(pane.document_pages_read(), 0, "to be read again");
     drop(held);
     wait_until("the page's text", || pane.document_pages_read() == 1);
+    pointer.glide(to, (to.0 + 2, to.1), 2);
+    pointer.release(Button::Primary);
     assert_eq!(copied(&test, &mut pointer), "left side");
 
     ctrl(&mut pointer, gdk::Key::a);
