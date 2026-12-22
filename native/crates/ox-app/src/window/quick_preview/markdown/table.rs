@@ -262,7 +262,7 @@ fn cell(field: &Inline, side: Side) -> gtk::Label {
         let link = link_at(label, &links, (f64::from(x), f64::from(y)));
         let link = link.and_then(|link| links.get(link)).filter(|_| !by_keyboard);
         let words = link.and_then(|link| tooltip_of(&link.target));
-        if let Some(words) = words {
+        if let Some(words) = &words {
             tooltip.set_text(Some(words));
         }
         words.is_some()

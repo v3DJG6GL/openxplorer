@@ -119,8 +119,8 @@ fn quotes_span_their_blocks() {
     assert_eq!(
         quotes,
         [
-            ("b\nc".to_owned(), vec![Container::List]),
-            ("c".to_owned(), vec![Container::List, Container::Quote]),
+            ("b\nc".to_owned(), vec![Container::List(0)]),
+            ("c".to_owned(), vec![Container::List(0), Container::Quote]),
         ]
     );
 }
@@ -233,7 +233,8 @@ fn web_and_mail_links_lead_to_their_whole_address() {
         "https://example.com/office?a=b#c",
         "http://example.com",
         "HTTPS://EXAMPLE.COM/",
-        "https://münchen.example/ä",
+        "https://example.com/ä",
+        "mailto:office@example.com?body=a%0D%0Ab%26c&subject=a%26b",
         "https://[::1]:8080/",
         "mailto:office@example.com",
         "mailto:office@example.com?subject=Tide%20board&body=a&CC=b@example.com",
@@ -287,10 +288,23 @@ fn no_other_address_is_a_link() {
         "https://example.com/a b",
         "https://example.com/\u{202e}gpj.exe",
         "https://exam\u{200b}ple.com/",
+        "https://exam\u{ad}ple.com/",
+        "https://example.com\u{2044}login.evil.example/",
+        "https://ex\u{430}mple.com/",
+        "https://münchen.example/",
+        "https://example.com%40evil.example/",
+        "https://example.com/\u{3164}a",
+        "https://example.com/\u{180e}a",
+        "https://example.com/\u{e0061}a",
         "mailto:",
         "mailto:?to=a@example.com",
         "mailto:a@example.com?attach=/etc/passwd",
         "mailto:a@example.com?subject=a&attachment=b",
+        "mailto:a@example.com?subject=a%0D%0ABcc:b@example.com",
+        "mailto:a@example.com%0aBcc:b@example.com",
+        "mailto:a@example.com%3Fattach=/etc/passwd",
+        "mailto:a@example.com?cc=b@example.com%26attach=/etc/passwd",
+        "mailto:a@example.com?subject%26attach=/etc/passwd",
         "#no-such-heading",
         "",
         "#",
@@ -382,6 +396,24 @@ fn layout_characters_of_the_file_are_replaced() {
     assert!(document.pictures.is_empty());
 }
 
+/// Each block knows the lines it is written on, and each list the digits
+/// of its longest number, for what is in it.
+#[test]
+fn blocks_know_their_lines_and_lists_their_numbers() {
+    let text = "# A\n\nb\nc\n\n99. d\n\n    > e\n1. f\n\n```\ng\nh\n```\n\n|i|\n|-|\n|j|\n\n- k\n";
+    let document = read(text);
+    let lines: Vec<_> = document.blocks.iter().map(|block| block.lines.clone()).collect();
+    assert_eq!(lines[..5], [0..1, 2..4, 5..6, 7..8, 8..9]);
+    assert_eq!((lines[5].start, lines[6].start, lines[7].start), (10, 15, 19));
+    assert!((13..=15).contains(&lines[5].end), "{:?}", lines[5]);
+    assert!((18..=19).contains(&lines[6].end), "{:?}", lines[6]);
+    let numbered = Container::List(3);
+    assert_eq!(document.blocks[2].inside, [numbered]);
+    assert_eq!(document.blocks[3].inside, [numbered, Container::Quote]);
+    assert_eq!(document.quotes[0].inside, [numbered]);
+    assert_eq!(document.blocks[7].inside, [Container::List(0)]);
+}
+
 /// The largest that is formatted, and one more of each.
 #[test]
 fn every_limit_ends_the_reading() {
@@ -400,26 +432,46 @@ fn every_limit_ends_the_reading() {
     assert!(parse(&lists(NESTING_LIMIT / 2)).is_ok());
     assert_eq!(parse(&lists(NESTING_LIMIT / 2 + 1)), Err(TooLarge));
 
-    assert!(parse(&"a".repeat(PARAGRAPH_LIMIT)).is_ok());
-    assert_eq!(parse(&"a".repeat(PARAGRAPH_LIMIT + 1)), Err(TooLarge));
-    let code = |length: usize| format!("```\n{}\n```", "a".repeat(length));
+    assert!(parse(&"a ".repeat(PARAGRAPH_LIMIT / 2)).is_ok());
+    assert_eq!(parse(&("a ".repeat(PARAGRAPH_LIMIT / 2) + "ab")), Err(TooLarge));
+    let code = |length: usize| format!("```\n{}\n```", " ".repeat(length - 1) + "a");
     assert!(parse(&code(PARAGRAPH_LIMIT)).is_ok());
     assert_eq!(parse(&code(PARAGRAPH_LIMIT + 1)), Err(TooLarge));
+
+    let words = |letters: usize| parse(&("a".repeat(letters) + " \n\n").repeat(100));
+    assert!(words(WORD_LIMIT).is_ok());
+    assert_eq!(words(WORD_LIMIT + 1), Err(TooLarge));
 
     // Twenty items on one line.
     let items = |lines: usize| format!("{}a\n", "- ".repeat(9)).repeat(lines);
     assert!(parse(&items(BLOCK_LIMIT / 10)).is_ok());
     assert_eq!(parse(&items(BLOCK_LIMIT / 9 + 1)), Err(TooLarge));
 
-    let marks = |count: usize| "*a* *b*\n\n".repeat(count / 2);
-    assert!(parse(&marks(LINE_LIMIT - 2)).is_ok());
-    let marks = |count: usize| "*a* *b* *c* *d*\n\n".repeat(count / 4);
-    assert!(parse(&marks(SPAN_LIMIT)).is_ok());
-    assert_eq!(parse(&marks(SPAN_LIMIT + 4)), Err(TooLarge));
+    // Links, spans and both together, in a paragraph and in a cell.
+    for (marks, each) in [
+        ("[a](http://b.c) ", 1),
+        ("**a** ", 1),
+        ("~~[a](http://b.c)~~ ", 2),
+    ] {
+        let paragraph = |count: usize| parse(&marks.repeat(count / each));
+        assert!(paragraph(MARK_LIMIT).is_ok(), "{marks}");
+        assert_eq!(paragraph(MARK_LIMIT + each), Err(TooLarge), "{marks}");
+        let cell = |count: usize| parse(&format!("|a|\n|-|\n|{}|\n", marks.repeat(count / each)));
+        assert!(cell(MARK_LIMIT).is_ok(), "{marks}");
+        assert_eq!(cell(MARK_LIMIT + each), Err(TooLarge), "{marks}");
+    }
+    // Many are fine spread over the file.
+    let marks = |each: usize, paragraphs: usize| {
+        let paragraph = "[a](http://b.c) ".repeat(each) + "\n\n";
+        parse(&paragraph.repeat(paragraphs))
+    };
+    assert!(marks(20, 1_000).is_ok());
+    assert!(marks(MARK_LIMIT, 80).is_ok());
+    assert_eq!(marks(MARK_LIMIT, 120), Err(TooLarge));
 }
 
-/// A long or wide table is cut and says so; too many cells in all are too
-/// much; pictures past the last one are their description.
+/// A long or wide table is cut and says so; too many tables, cells or
+/// letters in them are too much; pictures past the last one are their description.
 #[test]
 fn tables_and_pictures_are_bounded() {
     let table = |rows: usize, columns: usize| {
@@ -443,9 +495,23 @@ fn tables_and_pictures_are_bounded() {
     );
     assert!(!read_table(2, COLUMN_LIMIT).cut);
 
-    let tables = |count: usize| (table(100, 10) + "\n").repeat(count);
-    assert!(parse(&tables(CELL_LIMIT / 1000)).is_ok());
-    assert_eq!(parse(&tables(CELL_LIMIT / 1000 + 1)), Err(TooLarge));
+    let tables = |count: usize| parse(&"|a|\n|-|\n\n".repeat(count));
+    assert!(tables(TABLE_LIMIT).is_ok());
+    assert_eq!(tables(TABLE_LIMIT + 1), Err(TooLarge));
+    let cells =
+        |rows: usize| parse(&("|a|b|\n|-|-|\n".to_owned() + &"|c|d|\n".repeat(rows) + "\n").repeat(10));
+    assert!(cells(ROW_LIMIT / 2).is_ok());
+    assert_eq!(cells(ROW_LIMIT * 2 / 3), Err(TooLarge));
+    let letters = |rows: usize, letters: usize| {
+        parse(&format!(
+            "|a|\n|-|\n{}",
+            format!("|{}|\n", "b".repeat(letters)).repeat(rows)
+        ))
+    };
+    assert!(letters(1, CELL_LIMIT).is_ok());
+    assert_eq!(letters(1, CELL_LIMIT + 1), Err(TooLarge));
+    assert!(letters(30, CELL_LIMIT).is_ok());
+    assert_eq!(letters(40, CELL_LIMIT), Err(TooLarge), "in long words");
 
     let document = read(&"![b](a.png)\n\n".repeat(PICTURE_LIMIT + 1));
     assert_eq!(document.pictures.len(), PICTURE_LIMIT);

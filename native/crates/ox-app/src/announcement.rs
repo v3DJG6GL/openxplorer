@@ -18,6 +18,12 @@ use gtk::prelude::*;
 /// reader.
 const TEST_CONTEXT: &str = "GtkTestATContext";
 
+#[cfg(test)]
+thread_local! {
+    /// The last message asked to be read, whoever listens.
+    pub(crate) static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
 /// Reads `message` to screen readers from `widget`, at `priority`, when an
 /// accessibility bus can carry it.
 pub(crate) fn announce(
@@ -25,6 +31,8 @@ pub(crate) fn announce(
     message: &str,
     priority: gtk::AccessibleAnnouncementPriority,
 ) {
+    #[cfg(test)]
+    LAST.set(message.to_owned());
     let a11y = std::env::var("GTK_A11Y").ok();
     if reaches_screen_readers(a11y.as_deref(), || widget.at_context().type_().name().to_owned()) {
         widget.announce(message, priority);

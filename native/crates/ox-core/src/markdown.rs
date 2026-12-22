@@ -32,16 +32,30 @@ const NESTING_LIMIT: usize = 32;
 /// The most characters of one paragraph or one line of code: GTK lays out
 /// a paragraph at once.
 const PARAGRAPH_LIMIT: usize = 20_000;
+/// The most characters of a table's cell: its words are laid out several
+/// times.
+const CELL_LIMIT: usize = 2_000;
+/// The most spans and links of one paragraph or cell: the time and memory
+/// GTK lays them out in grow with the square of their number.
+const MARK_LIMIT: usize = 100;
+/// The most letters of one word: GTK breaks it over lines in a time that
+/// grows with their square, 8,000 in a sixth of a second.
+const WORD_LIMIT: usize = 8_000;
 /// The most paragraphs, list items and other blocks.
 const BLOCK_LIMIT: usize = 20_000;
-/// The most stretches of text with a look of their own, links among them.
-const SPAN_LIMIT: usize = 30_000;
+/// The most tables: each layout of the page measures them all.
+const TABLE_LIMIT: usize = 200;
+/// The most work the marks and tables of a file may be to lay
+/// out, which GTK does at once: about microseconds, as measured with a
+/// build for tests.
+const WORK_LIMIT: usize = 150_000;
+/// The work of a table, and of each of its cells.
+const TABLE_WORK: usize = 350;
+const CELL_WORK: usize = 25;
 /// The most rows of a table that are shown.
 const ROW_LIMIT: usize = 500;
 /// The most columns of a table that are shown.
 const COLUMN_LIMIT: usize = 50;
-/// The most cells of all tables together.
-const CELL_LIMIT: usize = 5_000;
 /// The most pictures; the ones after them show as their description.
 const PICTURE_LIMIT: usize = 50;
 /// The most characters of a picture's description.
@@ -146,6 +160,8 @@ pub struct Block {
     pub inside: Vec<Container>,
     /// Stands right under the block before it: the next item of a list.
     pub joined: bool,
+    /// The lines of the file it is written on, from 0.
+    pub lines: Range<usize>,
 }
 
 /// What a block is.
@@ -177,8 +193,8 @@ pub enum Marker {
 /// What moves a block in from the edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Container {
-    /// A list.
-    List,
+    /// A list, and the most digits its numbers have.
+    List(usize),
     /// A quote.
     Quote,
 }
@@ -235,7 +251,7 @@ pub struct Picture {
 ///
 /// # Errors
 ///
-/// [`TooLarge`] past the limits of its size, lines, nesting or parts.
+/// [`TooLarge`] past the limits of its size, lines, nesting, blocks or work.
 pub fn parse(text: &str) -> Result<Document, TooLarge> {
     if text.len() > BYTE_LIMIT || text.lines().count() > LINE_LIMIT {
         return Err(TooLarge);
@@ -245,8 +261,19 @@ pub fn parse(text: &str) -> Result<Document, TooLarge> {
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let mut reader = Reader::default();
-    for event in Parser::new_ext(text, options) {
+    let (mut line, mut counted) = (0, 0);
+    let mut line_at = |byte: usize| {
+        line += text.get(counted..byte).unwrap_or("").matches('\n').count();
+        counted = counted.max(byte);
+        line
+    };
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        reader.lines.start = line_at(range.start);
+        let is_start = matches!(event, Event::Start(_));
         reader.read(event)?;
+        if !is_start {
+            reader.lines.end = line_at(range.end) + 1;
+        }
     }
     Ok(reader.finish())
 }
@@ -344,6 +371,8 @@ struct List {
     next: Option<u64>,
     /// No item was read yet.
     is_new: bool,
+    /// The place of its first block, and of its first quote.
+    first: (usize, usize),
 }
 
 /// Builds the [`Document`] from the parser's events.
@@ -356,12 +385,16 @@ struct Reader {
     document: Document,
     /// What is open around the current event, of any kind.
     depth: usize,
-    /// The spans and links read so far, tables' among them.
-    spans: usize,
-    /// The cells read so far.
-    cells: usize,
-    /// The characters since the last line feed.
+    /// The [`WORK_LIMIT`] spent so far.
+    work: usize,
+    /// The spans and links of the paragraph or cell read so far.
+    marked: usize,
+    /// The line of the file the event starts on, and the one after the
+    /// words before it.
+    lines: Range<usize>,
+    /// The characters since the last line feed, and since the last space.
     line: usize,
+    word: usize,
     /// A block is being written.
     is_open: bool,
     /// The byte of the body its words start at, after the marker.
@@ -479,10 +512,11 @@ impl Reader {
             Tag::List(first) => {
                 self.close();
                 self.flush_marker()?;
-                self.inside.push(Container::List);
+                self.inside.push(Container::List(0));
                 self.lists.push(List {
                     next: first,
                     is_new: true,
+                    first: (self.document.blocks.len(), self.document.quotes.len()),
                 });
             }
             Tag::Item => self.start_item()?,
@@ -537,8 +571,7 @@ impl Reader {
             TagEnd::HtmlBlock => self.end_html_block()?,
             TagEnd::List(_) => {
                 self.close();
-                self.inside.pop();
-                self.lists.pop();
+                self.end_list();
                 self.next_joined = false;
             }
             TagEnd::Item => {
@@ -619,8 +652,19 @@ impl Reader {
             return Ok(());
         }
         self.line = if character == '\n' { 0 } else { self.line + 1 };
-        if self.line > PARAGRAPH_LIMIT {
+        if self.line > if self.in_cell { CELL_LIMIT } else { PARAGRAPH_LIMIT } {
             return Err(TooLarge);
+        }
+        self.word = if character.is_whitespace() {
+            0
+        } else {
+            self.word + 1
+        };
+        if self.word > WORD_LIMIT {
+            return Err(TooLarge);
+        }
+        if self.in_cell {
+            self.spend(usize::from(!self.line.is_multiple_of(3)) + self.word / 500)?;
         }
         self.inline().push(character);
         Ok(())
@@ -681,6 +725,7 @@ impl Reader {
         if !self.document.blocks.is_empty() {
             self.push('\n')?;
         }
+        self.marked = 0;
         let start = self.document.body.len();
         let marker = self.next_marker.take();
         if let Some(marker) = marker {
@@ -701,6 +746,7 @@ impl Reader {
             marker_length: end - start,
             inside: self.inside.clone(),
             joined: std::mem::take(&mut self.next_joined),
+            lines: self.lines.start..self.lines.start + 1,
         });
         self.is_open = true;
         self.words_start = self.document.body.text.len();
@@ -720,6 +766,7 @@ impl Reader {
             return;
         };
         block.range.end = end;
+        block.lines.end = block.lines.end.max(self.lines.end);
         let words = block.range.start + block.marker_length..end;
         let start = block.range.start;
         // A picture is alone when its paragraph has nothing beside it.
@@ -778,6 +825,37 @@ impl Reader {
         Ok(())
     }
 
+    /// Ends a list, and tells the blocks in it how wide its numbers are.
+    fn end_list(&mut self) {
+        self.inside.pop();
+        let Some(List {
+            next: Some(next),
+            first: (block, quote),
+            ..
+        }) = self.lists.pop()
+        else {
+            return;
+        };
+        let digits = next.saturating_sub(1).to_string().len();
+        let level = self.inside.len();
+        let document = &mut self.document;
+        let blocks = document
+            .blocks
+            .iter_mut()
+            .skip(block)
+            .map(|block| &mut block.inside);
+        let quotes = document
+            .quotes
+            .iter_mut()
+            .skip(quote)
+            .map(|quote| &mut quote.inside);
+        for inside in blocks.chain(quotes) {
+            if let Some(list) = inside.get_mut(level) {
+                *list = Container::List(digits);
+            }
+        }
+    }
+
     /// Ends a heading and gives it the name links use, as GitHub does.
     fn end_heading(&mut self) {
         let is_open = self.is_open;
@@ -811,6 +889,10 @@ impl Reader {
     }
 
     fn start_table(&mut self, alignments: &[Alignment]) -> Result<(), TooLarge> {
+        if self.document.tables.len() >= TABLE_LIMIT {
+            return Err(TooLarge);
+        }
+        self.spend(TABLE_WORK)?;
         self.open(BlockKind::Table(self.document.tables.len()))?;
         self.push(OBJECT)?;
         let side = |alignment: &Alignment| match alignment {
@@ -840,7 +922,8 @@ impl Reader {
 
     fn start_cell(&mut self) -> Result<(), TooLarge> {
         self.in_cell = true;
-        self.line = 0;
+        (self.line, self.word) = (0, 0);
+        self.marked = 0;
         let Some(table) = self.document.tables.last_mut() else {
             return Ok(());
         };
@@ -852,11 +935,7 @@ impl Reader {
         };
         row.push(Inline::default());
         self.skips_cell = false;
-        self.cells += 1;
-        if self.cells > CELL_LIMIT {
-            return Err(TooLarge);
-        }
-        Ok(())
+        self.spend(CELL_WORK)
     }
 
     /// Fills up a row the document gives fewer cells than its table has.
@@ -895,7 +974,11 @@ impl Reader {
         if self.skips_cell || start >= end {
             return Ok(());
         }
-        self.count_span()?;
+        self.marked += 1;
+        if self.marked > MARK_LIMIT {
+            return Err(TooLarge);
+        }
+        self.spend(3 + self.marked.pow(2) / 250)?;
         let range = start..end;
         match mark {
             Mark::Style(style, _) => self.inline().spans.push(Span { range, style }),
@@ -926,9 +1009,10 @@ impl Reader {
         Ok(())
     }
 
-    fn count_span(&mut self) -> Result<(), TooLarge> {
-        self.spans += 1;
-        if self.spans > SPAN_LIMIT {
+    /// Counts `work` toward [`WORK_LIMIT`].
+    fn spend(&mut self, work: usize) -> Result<(), TooLarge> {
+        self.work += work;
+        if self.work > WORK_LIMIT {
             return Err(TooLarge);
         }
         Ok(())

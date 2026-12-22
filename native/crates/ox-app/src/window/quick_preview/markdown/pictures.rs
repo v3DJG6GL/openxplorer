@@ -25,6 +25,8 @@ const DECODED_HEIGHT: i32 = 8000;
 pub(super) const PIXEL_LIMIT: u64 = 48 * 1000 * 1000;
 /// The widest the box in place of a picture is, in pixels.
 const BOX_WIDTH: i32 = 480;
+/// The most letters of a description a box among words shows.
+const BOX_CHARS: i32 = 40;
 const BOX_ICON: i32 = 20;
 
 /// A picture in the text, or the box in its place.
@@ -35,6 +37,8 @@ pub(super) struct ShownPicture {
     name: Rc<str>,
     /// Nothing else is in its paragraph.
     alone: bool,
+    /// Where the link it is in leads.
+    leads_to: Option<Rc<str>>,
     /// Its own size, once it is known.
     size: Rc<Cell<Option<(i32, i32)>>>,
     /// The box says why there is no picture.
@@ -42,8 +46,9 @@ pub(super) struct ShownPicture {
 }
 
 impl ShownPicture {
-    /// The room of `picture`, still empty when its file was `found`.
-    pub(super) fn new(picture: &Picture, found: FoundPicture) -> Self {
+    /// The room of `picture`, still empty when its file was `found`. The
+    /// link it is in `leads_to` that address.
+    pub(super) fn new(picture: &Picture, found: FoundPicture, leads_to: Option<&str>) -> Self {
         let room = gtk::Box::builder()
             .css_classes(["markdown-picture"])
             .halign(gtk::Align::Start)
@@ -53,6 +58,7 @@ impl ShownPicture {
             description: picture.description.as_str().into(),
             name: picture.source.name().into(),
             alone: picture.alone,
+            leads_to: leads_to.map(Into::into),
             size: Rc::default(),
             is_box: Rc::default(),
         };
@@ -92,8 +98,14 @@ impl ShownPicture {
     pub(super) fn fit(&self, room: i32) {
         let room = room.max(1);
         if self.is_box.get() {
-            let width = if self.alone { room.min(BOX_WIDTH) } else { -1 };
-            self.room.set_size_request(width, -1);
+            let width = if self.alone {
+                BOX_WIDTH
+            } else {
+                // The text gives a widget the least it can do with.
+                self.room.set_size_request(-1, -1);
+                self.room.measure(gtk::Orientation::Horizontal, -1).1
+            };
+            self.room.set_size_request(width.min(room), -1);
             return;
         }
         let Some((width, height)) = self.size.get() else {
@@ -122,14 +134,23 @@ impl ShownPicture {
                 .wrap_mode(gtk::pango::WrapMode::WordChar)
                 .build()
         };
-        words.append(&line(&self.description));
+        let description = line(&self.description);
+        words.append(&description);
         if self.alone {
             let reason = line(&reason);
             reason.add_css_class("reason");
             words.append(&reason);
         } else {
             self.room.add_css_class("among-words");
-            self.room.set_tooltip_text(Some(&reason));
+            description.set_wrap(false);
+            description.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            description.set_max_width_chars(BOX_CHARS);
+            // It hides the tooltip of the link the box is in.
+            let tooltip = match &self.leads_to {
+                Some(address) => format!("{address}\n{reason}"),
+                None => reason,
+            };
+            self.room.set_tooltip_text(Some(&tooltip));
         }
         self.room.append(&words);
     }

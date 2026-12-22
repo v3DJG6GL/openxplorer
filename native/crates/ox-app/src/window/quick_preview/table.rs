@@ -355,6 +355,15 @@ fn shown(field: &str) -> &str {
         .map_or(field, |(end, _)| &field[..end])
 }
 
+/// `text` for a tooltip, cut after [`TOOLTIP_LIMIT`] characters.
+pub(super) fn tooltip_text(text: &str) -> String {
+    let mut shown: String = text.chars().take(TOOLTIP_LIMIT).collect();
+    if shown.len() < text.len() {
+        shown.push('…');
+    }
+    shown
+}
+
 /// The widths of the table's columns.
 #[derive(Debug, Default)]
 struct Widths {
@@ -509,11 +518,7 @@ pub(super) fn table_view(table: Table, fit_window: bool, take_keyboard: impl Fn(
                 let field = cells.field(place);
                 let cut = label.layout().is_ellipsized() || shown(field).len() < field.len();
                 if cut {
-                    let mut text: String = field.chars().take(TOOLTIP_LIMIT).collect();
-                    if text.len() < field.len() {
-                        text.push('…');
-                    }
-                    tooltip.set_text(Some(&text));
+                    tooltip.set_text(Some(&tooltip_text(field)));
                 }
                 cut
             });

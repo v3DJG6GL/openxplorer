@@ -350,6 +350,11 @@ pub(super) struct QuickPreview {
     /// the pages kept for #78: an archive is never read ahead.
     left_archives: RefCell<Vec<LeftArchive>>,
     current_changed: RefCell<Vec<CurrentChanged>>,
+    /// The file a link of a Markdown file showed last
+    /// (`markdown/switch.rs`).
+    linked: RefCell<Option<String>>,
+    /// Enter followed a link and is still down (`markdown/switch.rs`).
+    enter_followed: Rc<Cell<bool>>,
 }
 
 impl std::fmt::Debug for QuickPreview {
@@ -908,6 +913,8 @@ impl QuickPreview {
             preload: preload::Preloader::default(),
             left_archives: RefCell::default(),
             current_changed: RefCell::default(),
+            linked: RefCell::default(),
+            enter_followed: Rc::default(),
         }
     }
 
@@ -1532,6 +1539,8 @@ impl BrowserWindow {
             glib::Propagation::Proceed,
             move |_, key, _, modifiers| window.quick_preview_key(key, modifiers)
         ));
+        let enter_followed = Rc::clone(&preview.enter_followed);
+        keys.connect_key_released(move |_, _, _, _| enter_followed.set(false));
         preview.layer.add_controller(keys);
         self.leave_clicked_volume_to_card(&preview.controls.volume_slider());
         preview.connect_details_values();
@@ -2189,11 +2198,7 @@ impl BrowserWindow {
             gdk::Key::space | gdk::Key::KP_Space => self.quick_preview_space(),
             gdk::Key::Left | gdk::Key::KP_Left => self.step_quick_preview(-1),
             gdk::Key::Right | gdk::Key::KP_Right => self.step_quick_preview(1),
-            gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => {
-                if !self.follow_quick_link() {
-                    self.open_quick_previewed();
-                }
-            }
+            gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => self.enter_quick_preview(),
             gdk::Key::F11 => self.toggle_quick_fill(),
             _ if self.quick_content_key(key, up) => {}
             _ => match key.to_lower() {
@@ -3351,19 +3356,21 @@ impl BrowserWindow {
     }
 
     /// Opens the item shown, as Enter in the list does, and closes the
-    /// quick preview; a file of Home's Recent or Favorites, in no list,
-    /// as its row opens it. An item removed since it was shown is not
-    /// opened, nor whatever took its place.
+    /// quick preview; a file of Home's Recent or Favorites, or one a
+    /// Markdown file links to, in no list, as a row of Home opens it. An
+    /// item removed since it was shown is not opened, nor whatever took its
+    /// place.
     pub(super) fn open_quick_previewed(&self) {
         let position = self.quick_preview_position();
-        let home_file = self
-            .quick_preview()
-            .and_then(|preview| Some(preview.state.borrow().item.as_ref()?.entry().uri.clone()))
-            .filter(|uri| self.home_row_of(uri).is_some());
+        let unlisted = self.quick_preview().and_then(|preview| {
+            let uri = preview.state.borrow().item.as_ref()?.entry().uri.clone();
+            let is_linked = preview.linked.borrow().as_ref() == Some(&uri);
+            (is_linked || self.home_row_of(&uri).is_some()).then_some(uri)
+        });
         self.close_quick_preview();
         if let Some(position) = position {
             self.activate_item(position);
-        } else if let Some(uri) = home_file {
+        } else if let Some(uri) = unlisted {
             self.open_item_at(&uri);
         }
     }

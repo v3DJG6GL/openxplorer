@@ -1226,6 +1226,8 @@ impl PreviewControls {
             .visible(false)
             .margin_start(4)
             .margin_end(8)
+            // The address of a link can be long.
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["preview-caption"])
             .build();
 

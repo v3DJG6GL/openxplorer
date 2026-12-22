@@ -16,11 +16,22 @@ use super::preview_page::PreviewFile;
 use super::DetailsPane;
 use crate::window::preview_zoom;
 use crate::window::quick_preview::markdown::{
-    is_dark_page, read_markdown, Formatted, MarkdownPage, PageLook, ReadMarkdown,
+    is_dark_page, read_markdown, top_line, Formatted, MarkdownPage, PageLook, ReadMarkdown,
 };
 
-/// Told the caption of a Markdown file shown formatted, or `None`.
-type Told = dyn Fn(Option<&str>);
+/// How a Markdown file shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::window) enum ShownMarkdown<'a> {
+    /// Formatted, with its caption as a text, or where the link the
+    /// keyboard is on leads.
+    Formatted(&'a str),
+    /// As written: it is too large to format.
+    TooLarge,
+    /// Not at all: it is no text, or may not be read.
+    Nothing,
+}
+
+type Told = dyn Fn(ShownMarkdown<'_>);
 
 /// Whom the pane tells how a Markdown file shows.
 #[derive(Clone)]
@@ -33,10 +44,9 @@ impl std::fmt::Debug for MarkdownShown {
 }
 
 impl DetailsPane {
-    /// Calls `shown` each time a Markdown file is to show formatted: with
-    /// its caption as a text, or `None` when it is too large and shows as
-    /// written.
-    pub(in crate::window) fn connect_markdown_shown(&self, shown: impl Fn(Option<&str>) + 'static) {
+    /// Calls `shown` with how a Markdown file that is to show formatted
+    /// does, and when one does not show either way.
+    pub(in crate::window) fn connect_markdown_shown(&self, shown: impl Fn(ShownMarkdown<'_>) + 'static) {
         self.imp()
             .markdown_shown
             .replace(Some(MarkdownShown(Rc::new(shown))));
@@ -59,25 +69,46 @@ impl DetailsPane {
         let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
             return;
         };
-        let caption = match read {
+        match read {
             Ok(Some(ReadMarkdown::Formatted(read))) => {
                 let caption = read.caption.clone();
                 crate::crash_guard::guarded("the Preview pane", || pane.show_markdown(*read, file));
-                Some(caption)
+                pane.tell_markdown(ShownMarkdown::Formatted(&caption));
             }
             Ok(Some(ReadMarkdown::TooLarge(text))) => {
                 crate::crash_guard::guarded("the Preview pane", || pane.show_text(&text));
-                None
+                pane.tell_markdown(ShownMarkdown::TooLarge);
             }
             _ => {
                 pane.show_no_preview(None);
-                return;
+                pane.tell_markdown(ShownMarkdown::Nothing);
             }
-        };
-        let shown = pane.imp().markdown_shown.borrow().clone();
-        if let Some(MarkdownShown(shown)) = shown {
-            shown(caption.as_deref());
         }
+    }
+
+    /// Tells how the Markdown file shows, or that a text does not.
+    pub(super) fn tell_markdown(&self, how: ShownMarkdown<'_>) {
+        let told = self.imp().markdown_shown.borrow().clone();
+        if let Some(MarkdownShown(told)) = told {
+            told(how);
+        }
+    }
+
+    /// Notes the line of the file at the top of the text shown, which is
+    /// about to show again the other way ([`Self::kept_line`]).
+    pub(in crate::window) fn keep_text_place(&self) {
+        let line = match self.markdown_shown_now() {
+            Some(page) => page.view.source_line(),
+            None => top_line(&self.contents().text),
+        };
+        let kept = self.shown_file().map(|file| (file, line));
+        self.imp().kept_line.replace(kept);
+    }
+
+    /// The line to start at of the file shown, if it is the one noted.
+    pub(super) fn kept_line(&self) -> Option<f64> {
+        let (file, line) = self.imp().kept_line.take()?;
+        (self.shown_file()? == file && line > 0.0).then_some(line)
     }
 
     /// Shows `read`, the Markdown `file`, from its top.
@@ -100,7 +131,13 @@ impl DetailsPane {
             })
         };
         let look = self.markdown_look();
+        let caption = read.caption.clone();
         let page = MarkdownPage::new(read, look, follow, &take_keyboard);
+        page.view.connect_stop(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move |address| pane.tell_markdown(ShownMarkdown::Formatted(address.unwrap_or(&caption)))
+        ));
         if look.in_pane {
             for set_margin in [
                 WidgetExt::set_margin_start,
@@ -116,8 +153,11 @@ impl DetailsPane {
         let contents = self.fresh_contents();
         page.set_wrapped(contents.text.wrap_mode() != gtk::WrapMode::None);
         contents.show_alone(MARKDOWN, &page.scroller);
-        contents.markdown.replace(Some(page));
+        contents.markdown.replace(Some(page.clone()));
         self.zoom_text();
+        if let Some(line) = self.kept_line() {
+            page.view.show_source_line(line);
+        }
     }
 
     /// Puts the keyboard where a click on the text should: as on the pages

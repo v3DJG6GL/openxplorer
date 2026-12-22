@@ -119,13 +119,29 @@ fn is_direction_mark(character: char) -> bool {
 }
 
 /// Whether `character` is one an address may show: none that is invisible
-/// or moves the text around it.
+/// or moves the text around it. A picture in place of a letter may have a
+/// variation selector after it.
 fn is_plain_character(character: char) -> bool {
     !character.is_control()
         && !is_direction_mark(character)
         && !matches!(
             character,
-            '\u{200b}'..='\u{200d}' | '\u{2028}' | '\u{2029}' | '\u{2060}' | '\u{feff}' | '\u{fffc}'
+            '\u{ad}'
+                | '\u{34f}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{17b4}'
+                | '\u{17b5}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200d}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{3164}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fffc}'
+                | '\u{e0000}'..='\u{e007f}'
         )
 }
 
@@ -146,34 +162,52 @@ fn is_web(scheme: &str) -> bool {
 }
 
 /// The server of the web address `address`, or `None` when it names none,
-/// is not a valid address, or has a user name before the server, which
-/// reads as if it were the server.
+/// is not a valid address, or may read as another one: with a user name
+/// before the server, or with letters in it that look like others.
 fn server(address: &str) -> Option<String> {
     let (_, rest) = address.split_once(':')?;
-    if !rest.starts_with("//") || address.contains(['\\', ' ']) {
+    // As it is written: GLib gives letters past ASCII as `xn--`.
+    let written = rest.strip_prefix("//")?.split(['/', '?', '#']).next()?;
+    if address.contains(['\\', ' ']) || !written.chars().all(is_server_character) {
         return None;
     }
     let uri = glib::Uri::parse(address, glib::UriFlags::NONE).ok()?;
-    if uri.userinfo().is_some() {
-        return None;
-    }
     uri.host()
-        .filter(|host| !host.is_empty() && is_plain(host))
+        .filter(|host| !host.is_empty())
         .map(|host| host.to_string())
 }
 
-/// `address`, a `mailto:` one, when it only fills in a message.
+fn is_server_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '[' | ']' | ':')
+}
+
+/// `address`, a `mailto:` one, when it only fills in a message: none of its
+/// parts may begin another one in a mail program that reads them once more.
 fn mail_address(address: &str) -> Option<Reference> {
+    let is_one_line = |part: &str| !has_coded(part, &["%0a", "%0d"]);
+    let is_recipient = |part: &str| is_one_line(part) && !has_coded(part, &["%3f", "%26"]);
     let (recipient, fields) = address.split_once('?').unwrap_or((address, ""));
     let only_fills_in = fields.split('&').filter(|field| !field.is_empty()).all(|field| {
-        let name = field.split('=').next().unwrap_or("");
-        MAIL_FIELDS.iter().any(|known| name.eq_ignore_ascii_case(known))
+        let (name, value) = field.split_once('=').unwrap_or((field, ""));
+        let known = MAIL_FIELDS.iter().find(|known| name.eq_ignore_ascii_case(known));
+        known.is_some_and(|known| match *known {
+            "body" => true,
+            "subject" => is_one_line(value),
+            _ => is_recipient(value),
+        })
     });
     let is_valid = recipient.len() > "mailto:".len()
+        && is_recipient(recipient)
         && only_fills_in
         && !address.contains([' ', '\\'])
         && glib::Uri::is_valid(address, glib::UriFlags::NONE).is_ok();
     is_valid.then(|| Reference::Web(address.to_owned()))
+}
+
+/// Whether `part` has one of the percent-coded `signs`.
+fn has_coded(part: &str, signs: &[&str]) -> bool {
+    let part = part.to_ascii_lowercase();
+    signs.iter().any(|sign| part.contains(sign))
 }
 
 /// The path of the file `address` names from the document's folder, or

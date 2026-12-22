@@ -64,6 +64,7 @@ pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(test)]
 pub(super) use kept_pages::kept_page_count;
 pub(super) use kept_pages::{forget_kept, forget_kept_pages, keep_picture, kept_picture, KeptPicture};
+pub(super) use markdown_page::ShownMarkdown;
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
 pub(super) use preview_page::{
@@ -215,6 +216,9 @@ mod imp {
         pub(super) without_archives: Cell<bool>,
         /// Whom to tell how a Markdown file shows (`markdown_page.rs`).
         pub(super) markdown_shown: RefCell<Option<super::markdown_page::MarkdownShown>>,
+        /// The Markdown file about to show the other way, and its line at
+        /// the top (`markdown_page.rs`).
+        pub(super) kept_line: RefCell<Option<(String, f64)>>,
         /// The divider under the preview (`preview_divider.rs`).
         #[template_child]
         pub(super) preview_handle: TemplateChild<ResizerControl>,

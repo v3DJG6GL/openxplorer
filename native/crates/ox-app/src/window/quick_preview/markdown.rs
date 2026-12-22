@@ -12,6 +12,7 @@
 //! with a program or started.
 
 mod pictures;
+mod place;
 mod switch;
 mod table;
 mod view;
@@ -20,6 +21,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use gtk::gio;
 use gtk::prelude::*;
@@ -29,6 +31,9 @@ use rustix::fs::{Mode, OFlags, ResolveFlags};
 use super::code;
 use crate::window::details_pane::{allowed, decoded_text, shown_text};
 
+pub(in crate::window) use place::{show_line, top_line};
+#[cfg(test)]
+pub(in crate::window) use view::tooltip_of;
 pub(in crate::window) use view::{MarkdownPage, PageLook};
 
 /// The style class of a table in the text, which has its own menu.
@@ -36,6 +41,11 @@ pub(in crate::window) const TABLE: &str = "markdown-table";
 /// The most files links name that are looked for; a link to another one is
 /// plain text.
 const FILE_LIMIT: usize = 500;
+/// The most stretches of coloured code; the rest is plain.
+const RUN_LIMIT: usize = 30_000;
+/// The longest a file's code is coloured; the rest is plain. The page waits
+/// for it.
+const COLOUR_TIME: Duration = Duration::from_secs(1);
 /// The bytes of a picture read for its size.
 const HEADER_LIMIT: u64 = 64 * 1024;
 
@@ -118,9 +128,10 @@ pub(in crate::window) fn read_markdown(
         path: path.parent()?.to_owned(),
         local_only,
     };
-    keep_links_to_files(&mut document, &folder);
+    keep_links_to_files(&mut document, &folder, cancellation);
     let pictures = document.pictures.iter();
     let pictures = pictures
+        .take_while(|_| !cancellation.is_cancelled())
         .map(|picture| find_picture(&picture.source, &folder))
         .collect();
     let colours = colours(&document, dark, cancellation);
@@ -137,8 +148,11 @@ pub(in crate::window) fn read_markdown(
 }
 
 /// The colours of the code in `document` for a `dark` page or a light one,
-/// for its first [`code::COLOURED_LINES`] lines in all. Blocks.
+/// for its first [`code::COLOURED_LINES`] lines in all and for at most
+/// [`COLOUR_TIME`]. Blocks.
 fn colours(document: &Document, dark: bool, cancellation: &gio::Cancellable) -> Vec<code::Run> {
+    let started = Instant::now();
+    let is_over = || cancellation.is_cancelled() || started.elapsed() > COLOUR_TIME;
     let mut runs = Vec::new();
     let mut lines = 0;
     let mut rest = document.body.text.as_str();
@@ -154,17 +168,18 @@ fn colours(document: &Document, dark: bool, cancellation: &gio::Cancellable) -> 
         if language.is_empty() || lines > code::COLOURED_LINES {
             continue;
         }
-        if cancellation.is_cancelled() {
+        if is_over() || runs.len() >= RUN_LIMIT {
             break;
         }
         let start = i32::try_from(block.range.start).unwrap_or(i32::MAX);
-        let coloured = code::colour(words, false, language, dark, || cancellation.is_cancelled());
+        let coloured = code::colour(words, false, language, dark, is_over);
         runs.extend(coloured.runs.into_iter().map(|run| code::Run {
             start: start.saturating_add(run.start),
             end: start.saturating_add(run.end),
             ..run
         }));
     }
+    runs.truncate(RUN_LIMIT);
     runs
 }
 
@@ -175,14 +190,15 @@ fn split_at_character(text: &str, index: usize) -> (&str, &str) {
 }
 
 /// Leaves out the links of `document` to files that are not plain files
-/// in `folder` or below. Blocks.
-fn keep_links_to_files(document: &mut Document, folder: &Folder) {
+/// in `folder` or below; a read that was cancelled looks for no more.
+/// Blocks.
+fn keep_links_to_files(document: &mut Document, folder: &Folder, cancellation: &gio::Cancellable) {
     let mut found: HashMap<String, bool> = HashMap::new();
     let mut leads_somewhere = |target: &Target| match target {
         Target::Web(_) | Target::Heading(_) => true,
         Target::File(path) => match found.get(path) {
             Some(found) => *found,
-            None if found.len() >= FILE_LIMIT => false,
+            None if found.len() >= FILE_LIMIT || cancellation.is_cancelled() => false,
             None => {
                 let is_there = find_below(folder, path).is_some();
                 found.insert(path.clone(), is_there);

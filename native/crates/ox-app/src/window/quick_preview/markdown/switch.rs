@@ -10,7 +10,7 @@ use ox_core::markdown::Target;
 
 use super::super::{readable_path, QuickPreview, TABBED};
 use super::link_leads_to_file;
-use crate::window::details_pane::{is_markdown, PreviewFile};
+use crate::window::details_pane::{is_markdown, PreviewFile, ShownMarkdown};
 use crate::window::BrowserWindow;
 
 impl BrowserWindow {
@@ -80,6 +80,9 @@ impl BrowserWindow {
             None => GtkWindowExt::focus(self),
         };
         self.quick_preview_file_at(&uri, invoker);
+        if let Some(preview) = self.quick_preview() {
+            preview.linked.replace(Some(uri.to_string()));
+        }
     }
 
     /// Has the bar's Markdown toggle switch the file shown, and the file's
@@ -96,10 +99,15 @@ impl BrowserWindow {
         preview.pane.connect_markdown_shown(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |caption| match (caption, window.quick_preview()) {
-                (Some(caption), _) => window.show_quick_caption(caption),
-                (None, Some(preview)) => preview.controls.refuse_markdown(),
-                (None, None) => {}
+            move |shown| {
+                let Some(preview) = window.quick_preview() else {
+                    return;
+                };
+                match shown {
+                    ShownMarkdown::Formatted(caption) => window.show_quick_caption(caption),
+                    ShownMarkdown::TooLarge => preview.controls.refuse_markdown(),
+                    ShownMarkdown::Nothing => preview.controls.show_markdown(false),
+                }
             }
         ));
     }
@@ -115,6 +123,7 @@ impl BrowserWindow {
             return;
         };
         preview.controls.show_markdown(true);
+        preview.pane.keep_text_place();
         let folder_uri = self.current_uri().unwrap_or_default();
         let rules = self.preview_rules(&folder_uri, std::slice::from_ref(&item));
         let content = self.quick_pane_content(&item, rules);
@@ -148,10 +157,17 @@ impl BrowserWindow {
         moved
     }
 
-    /// Enter follows the link the keyboard is on; whether it is on one.
-    pub(in crate::window::quick_preview) fn follow_quick_link(&self) -> bool {
-        self.quick_preview()
-            .and_then(|preview| preview.pane.markdown_shown_now())
-            .is_some_and(|page| page.view.follow_link())
+    /// Enter follows the link the keyboard is on, or opens the item shown;
+    /// held down, it does not open what the link showed.
+    pub(in crate::window::quick_preview) fn enter_quick_preview(&self) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let page = preview.pane.markdown_shown_now();
+        if page.is_some_and(|page| page.view.follow_link()) {
+            preview.enter_followed.set(true);
+        } else if !preview.enter_followed.get() {
+            self.open_quick_previewed();
+        }
     }
 }

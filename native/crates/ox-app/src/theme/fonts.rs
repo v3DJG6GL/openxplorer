@@ -99,6 +99,11 @@ const FONT_SIZES: &[FontSize] = &[
     font(".details .audio-text", 12.0),
     font(".details .preview-pill", 12.0),
     font("ox-quick-preview .details .detail-value", 13.0),
+    // A Markdown file formatted (#112), whose text and tables follow.
+    font(".details textview.markdown-text", 13.0),
+    font("ox-quick-preview .details textview.markdown-text", 14.0),
+    font(".markdown-table .note", 12.0),
+    font(".markdown-picture .reason", 12.0),
     font(".preview-controls .preview-time", 12.0),
     font(".online-only-message", 16.0),
     font(".statusbar", 11.0),

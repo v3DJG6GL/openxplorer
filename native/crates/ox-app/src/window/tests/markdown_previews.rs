@@ -36,12 +36,12 @@ fn with_notes() -> Fixture {
     fixture
 }
 
-fn write(fixture: &Fixture, name: &str, text: &str) {
+pub(super) fn write(fixture: &Fixture, name: &str, text: &str) {
     std::fs::write(fixture.path(name), text).expect("written");
 }
 
 /// Opens Quick preview of `name`, and gives its pane.
-fn quick_pane(test: &TestWindow, name: &str) -> DetailsPane {
+pub(super) fn quick_pane(test: &TestWindow, name: &str) -> DetailsPane {
     assert!(test.window.open_quick_preview(test.position_of(name)));
     wait_until("the file in Quick preview", || {
         test.window.quick_preview_name().as_deref() == Some(name)
@@ -50,7 +50,7 @@ fn quick_pane(test: &TestWindow, name: &str) -> DetailsPane {
 }
 
 /// The formatted page of `pane`, once it shows and is laid out.
-fn page_of(pane: &DetailsPane) -> MarkdownPage {
+pub(super) fn page_of(pane: &DetailsPane) -> MarkdownPage {
     wait_until("the page formatted", || {
         pane.markdown_shown_now()
             .is_some_and(|page| page.view.is_mapped() && page.view.width() > 1)
@@ -59,7 +59,7 @@ fn page_of(pane: &DetailsPane) -> MarkdownPage {
     pane.markdown_shown_now().expect("the page")
 }
 
-fn toggle_of(test: &TestWindow) -> gtk::ToggleButton {
+pub(super) fn toggle_of(test: &TestWindow) -> gtk::ToggleButton {
     let toggle = |controls: &PreviewControls| controls.markdown_toggle().clone();
     test.window.with_quick_preview_controls(toggle).expect("the bar")
 }
@@ -74,7 +74,7 @@ fn clipboard_text(test: &TestWindow) -> String {
 }
 
 /// Clicks the middle of `words` in the page.
-fn click_words(pointer: &mut Pointer, page: &MarkdownPage, words: &str) {
+pub(super) fn click_words(pointer: &mut Pointer, page: &MarkdownPage, words: &str) {
     let point = screen_point(pointer, &page.view, page.view.words_at(words), (720, 500));
     click_at(pointer, point);
 }

@@ -15,7 +15,7 @@ use gtk::{gdk, gio, glib, graphene, gsk, pango};
 use ox_core::markdown::{Block, BlockKind, Container, Marker, Style, Target, OBJECT};
 
 use super::super::code::Run;
-use super::super::table::Place;
+use super::super::table::{tooltip_text, Place};
 use super::pictures::ShownPicture;
 use super::table::MarkdownTable;
 use super::Formatted;
@@ -27,6 +27,9 @@ use crate::window::widget_tree::toggle_class;
 const MOST_WIDTH: f64 = 800.0;
 /// The room a list moves its items in, in em.
 const LIST_STEP: f64 = 1.9;
+/// The digits of a number that room is for, and the room each more takes.
+const LIST_DIGITS: usize = 2;
+const LIST_DIGIT: f64 = 0.6;
 /// The room between a list's bullets, or its numbers, and its words, in em.
 const BULLET_GAP: f64 = 0.75;
 const NUMBER_GAP: f64 = 0.3;
@@ -44,6 +47,8 @@ const CODE_SHADE: f32 = 0.1;
 pub(super) const CODE_SCALE: f64 = 0.93;
 /// A check box's icon, in pixels at the text's own size.
 const CHECK_BOX: i32 = 20;
+/// How far before the words it starts, in em.
+const CHECK_BOX_ROOM: f64 = 1.75;
 /// The colours the page takes from the skin, by the style class of the
 /// child that has each.
 const COLOURS: [&str; 5] = [
@@ -85,6 +90,7 @@ impl PageLook {
 
 /// Shows what a link leads to.
 type Follow = dyn Fn(&Target);
+type StopTold = dyn Fn(Option<&str>);
 
 /// Where a line of the text sits: lines alike share a tag.
 #[expect(
@@ -96,12 +102,17 @@ struct Line {
     /// The room above and below it, in thousandths of an em.
     above: i32,
     below: i32,
-    /// The lists and quotes it is in.
-    lists: usize,
+    /// How far the lists it is in move it, and the innermost one, too; and
+    /// the quotes it is in.
+    lists: i32,
+    step: i32,
     quotes: usize,
     /// It starts with a bullet, a number or a check box.
     has_marker: bool,
     is_bullet: bool,
+    /// It reads from right to left, and it is moved in from the right.
+    is_right_to_left: bool,
+    is_from_right: bool,
     /// It is in a box of code.
     is_code: bool,
     /// It holds words, which stand [`PageLook::leading`] apart.
@@ -161,7 +172,8 @@ mod imp {
     use gtk::{gio, glib};
 
     use super::{
-        Follow, Formatted, HashMap, Line, MarkdownTable, PageLook, Rc, ShownPicture, Skin, Stop, Tags,
+        Follow, Formatted, HashMap, Line, MarkdownTable, PageLook, Rc, ShownPicture, Skin, Stop, StopTold,
+        Tags,
     };
 
     /// Private state of [`super::MarkdownView`].
@@ -178,6 +190,8 @@ mod imp {
         pub(super) code_looks: RefCell<Vec<gtk::TextTag>>,
         /// The room above each block, in thousandths of an em.
         pub(super) gaps: RefCell<Vec<i32>>,
+        /// Whether each block is moved in from the right.
+        pub(super) from_right: RefCell<Vec<bool>>,
         pub(super) tables: RefCell<Vec<MarkdownTable>>,
         /// The character each table is at.
         pub(super) table_places: RefCell<Vec<usize>>,
@@ -194,6 +208,8 @@ mod imp {
         pub(super) stops: RefCell<Vec<Stop>>,
         pub(super) stop: Cell<Option<usize>>,
         pub(super) follow: RefCell<Option<Rc<Follow>>>,
+        /// Told where the link the keyboard goes to leads.
+        pub(super) stop_told: RefCell<Option<Rc<StopTold>>>,
         /// Ends the pictures' decoding as the page goes.
         pub(super) cancellation: gio::Cancellable,
     }
@@ -341,6 +357,10 @@ impl MarkdownView {
         self.imp().read.get().expect("set in new")
     }
 
+    pub(super) fn blocks(&self) -> &[Block] {
+        &self.read().document.blocks
+    }
+
     fn zoom_tag(&self) -> &gtk::TextTag {
         self.imp().zoom_tag.get().expect("set in new")
     }
@@ -412,7 +432,9 @@ impl MarkdownView {
                 i32::try_from(picture.offset) == Ok(offset)
             };
             if let Some((_, (picture, found))) = pictures.next_if(is_picture) {
-                let shown = ShownPicture::new(picture, *found);
+                let link = self.link_over(picture.offset);
+                let leads_to = link.and_then(|link| tooltip_of(&link.target));
+                let shown = ShownPicture::new(picture, *found, leads_to.as_deref());
                 self.add_child_at_anchor(shown.widget(), &anchor);
                 imp.pictures.borrow_mut().push(shown);
             } else if let Some((index, table)) = tables.next() {
@@ -490,20 +512,34 @@ impl MarkdownView {
         }
         let place = |offset: usize| buffer.iter_at_offset(i32::try_from(offset).unwrap_or(i32::MAX));
         let mut before: Option<&Block> = None;
+        let mut rest = self.read().document.body.text.as_str();
+        let mut at = 0;
+        // Code, a line and a table stand on the side of the words before.
+        let mut is_from_right = false;
         for block in blocks {
+            let words = super::split_at_character(rest, block.range.start - at).1;
+            let (words, after) = super::split_at_character(words, block.range.len());
+            (rest, at) = (after, block.range.end);
+            let is_code = matches!(block.kind, BlockKind::Code(_));
+            if !is_code {
+                match pango::find_base_dir(words) {
+                    pango::Direction::Rtl | pango::Direction::WeakRtl => is_from_right = true,
+                    pango::Direction::Ltr | pango::Direction::WeakLtr => is_from_right = false,
+                    _ => {}
+                }
+            }
+            imp.from_right.borrow_mut().push(is_from_right);
             let gap = gap(before, block);
             before = Some(block);
             imp.gaps.borrow_mut().push(gap);
             // With the line feed after it, which an empty line consists of.
             let (start, end) = (place(block.range.start), place(block.range.end + 1));
+            let steps: Vec<i32> = block.inside.iter().filter_map(list_step).collect();
             let mut line = Line {
                 above: gap,
                 below: 0,
-                lists: block
-                    .inside
-                    .iter()
-                    .filter(|inside| **inside == Container::List)
-                    .count(),
+                lists: steps.iter().sum(),
+                step: steps.last().copied().unwrap_or(0),
                 quotes: block
                     .inside
                     .iter()
@@ -511,7 +547,9 @@ impl MarkdownView {
                     .count(),
                 has_marker: block.marker.is_some(),
                 is_bullet: matches!(block.marker, Some(Marker::Bullet)),
-                is_code: false,
+                is_right_to_left: is_from_right && !is_code,
+                is_from_right,
+                is_code,
                 has_words: true,
             };
             match &block.kind {
@@ -523,7 +561,6 @@ impl MarkdownView {
                 }
                 BlockKind::Rule | BlockKind::Table(_) => line.has_words = false,
                 BlockKind::Code(_) => {
-                    line.is_code = true;
                     buffer.apply_tag(&code, &start, &end);
                     self.tag_code_lines(line, start, &end);
                 }
@@ -582,7 +619,15 @@ impl MarkdownView {
         lines
             .entry(line)
             .or_insert_with(|| {
-                let tag = gtk::TextTag::builder().accumulative_margin(true).build();
+                let direction = if line.is_right_to_left {
+                    gtk::TextDirection::Rtl
+                } else {
+                    gtk::TextDirection::Ltr
+                };
+                let tag = gtk::TextTag::builder()
+                    .accumulative_margin(true)
+                    .direction(direction)
+                    .build();
                 self.buffer().tag_table().add(&tag);
                 tag
             })
@@ -601,7 +646,9 @@ impl MarkdownView {
         }
         let Some(tags) = self.imp().tags.get() else { return };
         let place = |offset: usize| buffer.iter_at_offset(i32::try_from(offset).unwrap_or(i32::MAX));
-        for span in &body.spans {
+        // From the last to the first: GTK finds a place in a line slower with
+        // every tag before it.
+        for span in body.spans.iter().rev() {
             let tag = match span.style {
                 Style::Strong => &strong,
                 Style::Emphasis => &emphasis,
@@ -611,7 +658,7 @@ impl MarkdownView {
             };
             buffer.apply_tag(tag, &place(span.range.start), &place(span.range.end));
         }
-        for link in &body.links {
+        for link in body.links.iter().rev() {
             buffer.apply_tag(&tags.link, &place(link.range.start), &place(link.range.end));
         }
     }
@@ -701,30 +748,33 @@ impl MarkdownView {
             }
             self.colour_code_for(skin.is_dark());
         }
-        for (index, table) in imp.tables.borrow().iter().enumerate() {
-            let inside = self.room_of(|kind| *kind == BlockKind::Table(index), em);
-            table.fit(text - inside, zoom);
+        for block in &self.read().document.blocks {
+            let BlockKind::Table(index) = block.kind else {
+                continue;
+            };
+            if let Some(table) = imp.tables.borrow().get(index) {
+                table.fit(text - pixels(indent(&block.inside, em)), zoom);
+            }
         }
-        let blocks = &self.read().document.blocks;
-        for (picture, shown) in self
-            .read()
-            .document
-            .pictures
-            .iter()
-            .zip(imp.pictures.borrow().iter())
-        {
-            let block = blocks.partition_point(|block| block.range.end < picture.offset);
-            let inside = blocks.get(block).map_or(0.0, |block| indent(&block.inside, em));
-            shown.fit(text - pixels(inside));
+        for index in 0..imp.pictures.borrow().len() {
+            self.fit_picture(index);
         }
         self.queue_draw();
     }
 
-    /// The room before the block of the kind `is_it` asks for.
-    fn room_of(&self, is_it: impl Fn(&BlockKind) -> bool, em: f64) -> i32 {
-        let blocks = &self.read().document.blocks;
-        let block = blocks.iter().find(|block| is_it(&block.kind));
-        block.map_or(0, |block| pixels(indent(&block.inside, em)))
+    /// Gives the picture at `index` its size in the page as laid out now.
+    fn fit_picture(&self, index: usize) {
+        let document = &self.read().document;
+        let pictures = self.imp().pictures.borrow();
+        let (Some(picture), Some(shown)) = (document.pictures.get(index), pictures.get(index)) else {
+            return;
+        };
+        let blocks = &document.blocks;
+        let block = blocks.partition_point(|block| block.range.end < picture.offset);
+        let em = self.read_skin().em * self.zoom();
+        let inside = blocks.get(block).map_or(0.0, |block| indent(&block.inside, em));
+        let text = self.imp().fitted.get() - self.left_margin() - self.right_margin();
+        shown.fit(text - pixels(inside));
     }
 
     /// Colours the code again when it was for a page of the other kind.
@@ -766,7 +816,7 @@ impl MarkdownView {
                 if let Some(shown) = view.imp().pictures.borrow().get(index) {
                     shown.show(picture);
                 }
-                view.fit_soon();
+                view.fit_picture(index);
             }
         });
     }
@@ -774,7 +824,11 @@ impl MarkdownView {
     /// The link at (`x`, `y`) of the view.
     fn link_at(&self, x: f64, y: f64) -> Option<&ox_core::markdown::Link> {
         let (x, y) = self.window_to_buffer_coords(gtk::TextWindowType::Widget, pixels(x), pixels(y));
-        let offset = usize::try_from(self.iter_at_location(x, y)?.offset()).ok()?;
+        self.link_over(usize::try_from(self.iter_at_location(x, y)?.offset()).ok()?)
+    }
+
+    /// The link the character at `offset` is in.
+    fn link_over(&self, offset: usize) -> Option<&ox_core::markdown::Link> {
         let links = &self.read().document.body.links;
         let link = links.get(links.partition_point(|link| link.range.end <= offset))?;
         link.range.contains(&offset).then_some(link)
@@ -827,7 +881,7 @@ impl MarkdownView {
             let Some(words) = words.filter(|_| !by_keyboard) else {
                 return false;
             };
-            tooltip.set_text(Some(words));
+            tooltip.set_text(Some(&words));
             true
         });
     }
@@ -835,13 +889,7 @@ impl MarkdownView {
     /// Goes where `target` leads: a heading scrolls to the top.
     fn follow(&self, target: &Target) {
         if let Target::Heading(offset) = target {
-            let place = self
-                .buffer()
-                .iter_at_offset(i32::try_from(*offset).unwrap_or(i32::MAX));
-            // By a mark, which waits for the lines above to be laid out.
-            let mark = self.buffer().create_mark(None, &place, true);
-            self.scroll_to_mark(&mark, 0.0, true, 0.0, 0.0);
-            self.buffer().delete_mark(&mark);
+            super::place::show_letter(self.upcast_ref(), *offset);
             return;
         }
         let follow = self.imp().follow.borrow().clone();
@@ -911,6 +959,12 @@ impl MarkdownView {
         true
     }
 
+    /// Calls `told` with where the link the keyboard goes to leads, `None`
+    /// for a heading and as it leaves the links.
+    pub(in crate::window) fn connect_stop(&self, told: impl Fn(Option<&str>) + 'static) {
+        self.imp().stop_told.replace(Some(Rc::new(told)));
+    }
+
     /// The stop the keyboard is on, and its link.
     fn stop_link(&self) -> Option<(Stop, &ox_core::markdown::Link)> {
         let stop = *self.imp().stops.borrow().get(self.imp().stop.get()?)?;
@@ -936,30 +990,31 @@ impl MarkdownView {
         imp.stop.set(stop);
         self.mark_cell_stop(true);
         self.queue_draw();
+        let address = self.stop_link().and_then(|(_, link)| tooltip_of(&link.target));
+        if let Some(told) = imp.stop_told.borrow().as_ref() {
+            told(address.as_deref());
+        }
         let Some((stop, link)) = self.stop_link() else {
             return;
         };
-        let (inline, target) = match stop {
+        let document = &self.read().document;
+        let words = match stop {
             Stop::Body(_) => {
                 let start = i32::try_from(link.range.start).unwrap_or(i32::MAX);
                 self.scroll_to_iter(&mut self.buffer().iter_at_offset(start), 0.1, false, 0.0, 0.0);
-                (&self.read().document.body, &link.target)
+                // A picture is its description.
+                document.copied(link.range.clone())
             }
             Stop::Cell(table, place, _) => {
                 if let Some(table) = imp.tables.borrow().get(table) {
                     table.show_cell(place, self.upcast_ref());
                 }
-                let cell = &self.read().document.tables[table].rows[place.0][place.1];
-                (cell, &link.target)
+                let cell = &document.tables[table].rows[place.0][place.1];
+                let letters = cell.text.chars().skip(link.range.start);
+                letters.take(link.range.len()).collect()
             }
         };
-        let words: String = inline
-            .text
-            .chars()
-            .skip(link.range.start)
-            .take(link.range.len())
-            .collect();
-        let said = match tooltip_of(target) {
+        let said = match address {
             Some(address) => format!("{words}, {address}"),
             None => words,
         };
@@ -987,22 +1042,25 @@ impl MarkdownView {
             self.buffer()
                 .iter_at_offset(i32::try_from(offset).unwrap_or(i32::MAX))
         };
-        let (start, mut end) = (place(link.range.start), place(link.range.end));
-        let from = self.iter_location(&start);
         // Of a link over several lines, the first.
-        if self.iter_location(&end).y() != from.y() {
-            end = start;
-            self.forward_display_line_end(&mut end);
+        let start = place(link.range.start);
+        let mut line_end = start;
+        self.forward_display_line_end(&mut line_end);
+        let mut end = place(link.range.end).min(line_end);
+        let mut ring = self.letter_at(&start);
+        // Its letters may be of several sizes, or a picture.
+        while end > start && end.backward_char() {
+            ring = ring.union(&self.letter_at(&end));
         }
-        let to = self.iter_location(&end);
-        let ring = graphene::Rect::new(
-            float(from.x() - 2),
-            float(from.y() - 1),
-            float(to.x() - from.x() + 4),
-            float(from.height() + 2),
-        );
-        let ring = gsk::RoundedRect::from_rect(ring, 3.0);
+        let ring = gsk::RoundedRect::from_rect(ring.inset_r(-2.0, -1.0), 3.0);
         snapshot.append_border(&ring, &[2.0; 4], &[skin.colours[4]; 4]);
+    }
+
+    /// Where the letter at `place` is, which reads either way.
+    fn letter_at(&self, place: &gtk::TextIter) -> graphene::Rect {
+        let letter = self.iter_location(place);
+        let (from, to) = (letter.x(), letter.x() + letter.width());
+        rectangle(from.min(to), letter.y(), (to - from).abs(), letter.height())
     }
 
     /// Draws what is under the text in view: the boxes of code, the bars of
@@ -1036,34 +1094,45 @@ impl MarkdownView {
             snapshot.append_color(colour, area);
         };
         let left = self.left_margin();
+        let from_right = imp.from_right.borrow();
         // Code that runs on is wider than the page.
         let across = self.hadjustment().map_or(0.0, |across| across.upper());
         let right = self.width().max(pixels(across)) - self.right_margin();
-        for block in blocks
+        let is_from_right = |block: usize| from_right.get(block).copied().unwrap_or(false);
+        for (index, block) in blocks
             .iter()
+            .enumerate()
             .skip(first)
-            .take_while(|block| block.range.start <= to)
+            .take_while(|(_, block)| block.range.start <= to)
         {
             let (top, bottom) = extent(block.range.start, block.range.end);
-            let start = left + pixels(indent(&block.inside, em));
+            let inside = pixels(indent(&block.inside, em));
+            let start = if is_from_right(index) { left } else { left + inside };
+            let across = right - left - inside;
             match block.kind {
                 BlockKind::Code(_) => {
-                    let shape = rectangle(start, top, right - start, bottom - top);
+                    let shape = rectangle(start, top, across, bottom - top);
                     snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(shape, CODE_CORNER));
                     fill(&skin.shade(CODE_BOX_SHADE), &shape);
                     snapshot.pop();
                 }
                 BlockKind::Rule => {
-                    let line = rectangle(start, top.midpoint(bottom), right - start, 1);
+                    let line = rectangle(start, top.midpoint(bottom), across, 1);
                     fill(&skin.colours[2], &line);
                 }
                 _ => {}
             }
             if let Some(Marker::Task(checked)) = block.marker {
                 let size = pixels(f64::from(CHECK_BOX) * zoom);
+                // Before the words, at a list's step.
                 let words = self.iter_location(&place(block.range.start + block.marker_length));
                 let middle = words.y() + words.height() / 2;
-                let x = words.x() - pixels(1.75 * em);
+                let room = inside - pixels(CHECK_BOX_ROOM * em);
+                let x = if is_from_right(index) {
+                    right - room - size
+                } else {
+                    left + room
+                };
                 let colour = if checked { skin.link() } else { skin.muted() };
                 self.draw_check_box(snapshot, checked, (x, middle - size / 2, size), colour);
             }
@@ -1071,7 +1140,13 @@ impl MarkdownView {
         let in_view = |range: &std::ops::Range<usize>| range.start <= to && range.end >= from;
         for quote in document.quotes.iter().filter(|quote| in_view(&quote.range)) {
             let (top, bottom) = extent(quote.range.start, quote.range.end);
-            let start = left + pixels(indent(&quote.inside, em));
+            let inside = pixels(indent(&quote.inside, em));
+            let block = blocks.partition_point(|block| block.range.end < quote.range.start);
+            let start = if is_from_right(block) {
+                right - inside - pixels(QUOTE_BAR)
+            } else {
+                left + inside
+            };
             let bar = rectangle(start, top, pixels(QUOTE_BAR), bottom - top);
             fill(&skin.colours[3], &bar);
         }
@@ -1115,16 +1190,18 @@ impl Line {
         tag.set_pixels_above_lines(room(self.above) + leading / 2);
         tag.set_pixels_below_lines(room(self.below) + leading - leading / 2);
         tag.set_pixels_inside_wrap(leading);
-        let step = LIST_STEP * em;
-        let mut left = count(self.lists) * step + count(self.quotes) * (QUOTE_BAR + QUOTE_GAP * em);
+        let step = f64::from(self.step) / 1000.0 * em;
+        let mut near =
+            f64::from(self.lists) / 1000.0 * em + count(self.quotes) * (QUOTE_BAR + QUOTE_GAP * em);
+        let mut far = 0.0;
         if self.is_code {
-            left += CODE_ACROSS * em;
-            tag.set_right_margin(pixels(CODE_ACROSS * em));
+            far = CODE_ACROSS * em;
+            near += far;
         }
         if self.has_marker {
             // The marker ends a little before the words, which start where
             // the lines after them do.
-            left -= step;
+            near -= step;
             tag.set_indent(-pixels(step));
             let mut tabs = pango::TabArray::new(2, true);
             let gap = if self.is_bullet { BULLET_GAP } else { NUMBER_GAP };
@@ -1132,7 +1209,13 @@ impl Line {
             tabs.set_tab(1, pango::TabAlign::Left, pixels(step));
             tag.set_tabs(Some(&tabs));
         }
+        let (left, right) = if self.is_from_right {
+            (far, near)
+        } else {
+            (near, far)
+        };
         tag.set_left_margin(pixels(left));
+        tag.set_right_margin(pixels(right));
     }
 }
 
@@ -1143,7 +1226,9 @@ pub(super) fn is_light(colour: &gdk::RGBA) -> bool {
 /// The room above `block`, below the block `before` it, in thousandths of
 /// an em: the larger of what each asks for.
 fn gap(before: Option<&Block>, block: &Block) -> i32 {
-    let Some(before) = before.filter(|_| !block.joined) else {
+    // Only words stand right under each other.
+    let is_joined = |before: &&Block| block.joined && before.kind == BlockKind::Text;
+    let Some(before) = before.filter(|before| !is_joined(before)) else {
         return 0;
     };
     let below = match before.kind {
@@ -1166,17 +1251,27 @@ fn indent(inside: &[Container], em: f64) -> f64 {
     inside
         .iter()
         .map(|container| match container {
-            Container::List => LIST_STEP * em,
             Container::Quote => QUOTE_BAR + QUOTE_GAP * em,
+            list @ Container::List(_) => f64::from(list_step(list).unwrap_or(0)) / 1000.0 * em,
         })
         .sum()
 }
 
+/// How far a list moves its items in, in thousandths of an em: further when
+/// its numbers are long.
+fn list_step(container: &Container) -> Option<i32> {
+    match container {
+        Container::List(digits) => Some(thousandths(
+            LIST_STEP + count(digits.saturating_sub(LIST_DIGITS)) * LIST_DIGIT,
+        )),
+        Container::Quote => None,
+    }
+}
+
 /// What the tooltip of a link to `target` says; a heading is on the page.
-pub(super) fn tooltip_of(target: &Target) -> Option<&str> {
+pub(in crate::window) fn tooltip_of(target: &Target) -> Option<String> {
     match target {
-        Target::Web(address) => Some(address),
-        Target::File(path) => Some(path),
+        Target::Web(address) | Target::File(address) => Some(tooltip_text(address)),
         Target::Heading(_) => None,
     }
 }
@@ -1200,7 +1295,7 @@ fn float(pixels: i32) -> f32 {
     pixels as f32
 }
 
-/// `number`, at most the reader's nesting limit, to multiply with.
+/// The small `number`, to multiply with.
 fn count(number: usize) -> f64 {
     f64::from(u8::try_from(number).unwrap_or(u8::MAX))
 }

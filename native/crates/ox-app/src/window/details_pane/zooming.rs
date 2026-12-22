@@ -273,6 +273,11 @@ impl DetailsPane {
         self.imp().zoom.set_subject(subject.as_deref());
     }
 
+    /// The file whose page the pane shows or reads.
+    pub(super) fn shown_file(&self) -> Option<String> {
+        zoom_subject(self.imp().shown_page.borrow().as_ref()?, None)
+    }
+
     /// Zooms the text shown, with its tag.
     pub(super) fn zoom_text(&self) {
         self.imp().zoom.show(self.text_target(), preview_zoom::TEXT);

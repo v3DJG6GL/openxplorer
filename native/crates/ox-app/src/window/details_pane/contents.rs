@@ -67,12 +67,13 @@ use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 use crate::thumbnails::{PDF_PAGE_ASPECT_LIMIT, PDF_SHAPE_LIMIT};
 use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
-use crate::window::quick_preview::markdown::MarkdownPage;
+use crate::window::quick_preview::markdown::{show_line, MarkdownPage};
 
 use super::super::archive_list::{read_archive, ArchiveList, ReadArchive, Unlisted};
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
 use super::kept_pages::{forget_kept, forget_later, keep_pages, kept_pages, still_used};
+use super::markdown_page::ShownMarkdown;
 use super::preview_page::{decode_text, shown_text, PreviewFile, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
@@ -1305,6 +1306,9 @@ impl DetailsPane {
         contents.text_scroller.vadjustment().set_value(0.0);
         contents.stack.set_visible_child_name(TEXT);
         self.zoom_text();
+        if let Some(line) = self.kept_line() {
+            show_line(&contents.text, line);
+        }
     }
 
     /// Shows `texture`, as large as the pane allows and never larger than
@@ -2491,11 +2495,11 @@ async fn text_page(
     let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
         return;
     };
-    match read {
-        Ok(Some(text)) => {
-            crate::crash_guard::guarded("the Preview pane", || pane.show_text(&text));
-        }
-        _ => pane.show_no_preview(None),
+    if let Ok(Some(text)) = read {
+        crate::crash_guard::guarded("the Preview pane", || pane.show_text(&text));
+    } else {
+        pane.show_no_preview(None);
+        pane.tell_markdown(ShownMarkdown::Nothing);
     }
 }
 

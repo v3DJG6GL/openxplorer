@@ -104,6 +104,48 @@ fn only_the_first_lines_of_code_are_coloured() {
     assert!(place.formatted("```\ndef\n```\n").colours.is_empty());
 }
 
+/// Code that takes long to colour is shown soon, its first lines in
+/// colour; and there are only so many colours, in however short lines.
+///
+/// parity: PROP-046
+#[test]
+fn colouring_ends_in_time() {
+    let place = Place::new();
+    // Each such line takes about a tenth of a second and more.
+    let slow = format!("{}\n", "_".repeat(800)).repeat(1_000);
+    let started = Instant::now();
+    let read = place.formatted(&format!("```cs\nint a = 1;\n{slow}int b = 2;\n```\n"));
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+    let last = i32::try_from(read.document.body.len() - 11).expect("a place");
+    assert!(read.colours.iter().any(|run| run.start < 11), "the first line");
+    assert!(!read.colours.iter().any(|run| run.start >= last), "the last one");
+    let many = format!("[{}1]\n", "1,".repeat(40)).repeat(1_000);
+    let read = place.formatted(&format!("```json\n{many}```\n"));
+    assert_eq!(read.colours.len(), RUN_LIMIT);
+}
+
+/// A read that was cancelled looks for no more files.
+///
+/// parity: PROP-046
+#[test]
+fn a_cancelled_read_looks_for_no_files() {
+    let place = Place::new();
+    place.write("notes/last.txt", b"last");
+    let links = |cancellation: &gio::Cancellable| {
+        let mut document = parse("[last](last.txt)").expect("formatted");
+        keep_links_to_files(&mut document, &place.folder(), cancellation);
+        document.body.links.len()
+    };
+    let cancellation = gio::Cancellable::new();
+    assert_eq!(links(&cancellation), 1);
+    cancellation.cancel();
+    assert_eq!(links(&cancellation), 0);
+}
+
 /// A link to a file stays only when a plain file is there: not to a
 /// missing one, a folder or a pipe.
 ///
@@ -184,9 +226,9 @@ fn another_file_system_below_the_folder_is_not_reached() {
 #[test]
 fn only_so_many_files_are_looked_for() {
     let place = Place::new();
-    let mut text = String::from("[first](charts/tides.txt)\n");
+    let mut text = String::from("[first](charts/tides.txt)\n\n");
     for index in 0..FILE_LIMIT {
-        writeln!(text, "[gone](gone-{index}.txt)").expect("written");
+        writeln!(text, "[gone](gone-{index}.txt)\n").expect("written");
     }
     place.write("notes/last.txt", b"last");
     text.push_str("[last](last.txt) [again](charts/tides.txt)\n");
