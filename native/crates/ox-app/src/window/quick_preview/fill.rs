@@ -337,8 +337,8 @@ fn keyboard_in(window: &BrowserWindow, widget: &impl IsA<gtk::Widget>) -> bool {
 }
 
 impl BrowserWindow {
-    /// Saves the pins, Two pages, Fit page and how Markdown shows as the
-    /// user left them.
+    /// Saves the pins, Two pages, Fit page, a table's fit, Wrap lines and how
+    /// Markdown shows as the user left them.
     pub(super) fn save_quick_preview_options(&self) {
         let Some(preview) = self
             .quick_preview()
@@ -357,6 +357,8 @@ impl BrowserWindow {
                 two_pages,
                 fit_page,
                 markdown_source: !preview.controls.formats_markdown(),
+                table_fits_window: preview.controls.table_fits_window(),
+                wrap_lines: preview.state.borrow().wrap,
             }),
             ..PreferencesUpdate::default()
         };
@@ -379,8 +381,8 @@ impl BrowserWindow {
         });
     }
 
-    /// Sets the pins, Two pages, Fit page and how Markdown shows as saved,
-    /// by any window.
+    /// Sets the pins, Two pages, Fit page, a table's fit, Wrap lines and how
+    /// Markdown shows as saved, by any window.
     pub(super) fn follow_quick_preview_options(&self, saved: QuickPreviewOptions) {
         let Some(preview) = self
             .quick_preview()
@@ -398,6 +400,9 @@ impl BrowserWindow {
             pin.set_active(pinned);
         }
         preview.controls.set_page_layout(saved.two_pages, saved.fit_page);
+        preview.controls.set_table_fits_window(saved.table_fits_window);
+        preview.state.borrow_mut().wrap = saved.wrap_lines;
+        self.wrap_quick_preview_lines();
         if preview.controls.set_formats_markdown(!saved.markdown_source) {
             self.show_quick_markdown_again();
         }
@@ -880,8 +885,8 @@ impl BrowserWindow {
         let room = (stage.width() - 2 * EDGE).max(1);
         let (least, natural) = preview.controls.width_wanted();
         let wanted = match preview.controls.shown_tools() {
-            // Only ‹ n of m ›: no wider than that.
-            Tools::None => natural,
+            // Only ‹ n of m ›, or a table's fit before it: no wider than that.
+            Tools::None | Tools::Table => natural,
             // A recording's position runs as wide as the panel may be (§3.2).
             tools if tools.plays() => super::FLOATING_MOST,
             _ => natural.max(LEAST_WIDTH),

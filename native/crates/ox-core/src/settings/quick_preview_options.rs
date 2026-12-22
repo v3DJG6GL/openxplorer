@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What Quick preview's card keeps as its own controls left it (#43): Fill
-//! window's pins, how a document's pages lie and how Markdown shows.
+//! window's pins, how a document's pages lie, how wide a table's columns
+//! are, whether lines wrap and how Markdown shows.
 
 use serde::Serialize;
 use serde_json::Value;
 
-/// The card's pins, page layout and view of Markdown, for every window and
-/// after a restart (owner, 2026-12-20). Stored as `quickPreviewOptions`,
-/// only once changed. Part of the owner's exception for Quick preview,
-/// which Windows lacks, so no line of `WINDOWS_SETTINGS`.
+/// The card's pins, page layout, table columns, Wrap lines and view of
+/// Markdown, for every window and after a restart (owner, 2026-12-20 and
+/// 2026-12-22). Stored as `quickPreviewOptions`, only once changed. Part of
+/// the owner's exception for Quick preview, which Windows lacks, so no line
+/// of `WINDOWS_SETTINGS`.
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag is a toggle of the card with a state of its own"
@@ -29,6 +31,13 @@ pub struct QuickPreviewOptions {
     /// A Markdown file shows as it is written, not formatted (owner,
     /// 2026-12-22).
     pub markdown_source: bool,
+    /// A table's columns share the window's width, cut short, rather than
+    /// each being as wide as its contents.
+    pub table_fits_window: bool,
+    /// Text and code wrap their lines, or run on; `None` until chosen: a
+    /// text wraps and code runs on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrap_lines: Option<bool>,
 }
 
 impl Default for QuickPreviewOptions {
@@ -40,6 +49,8 @@ impl Default for QuickPreviewOptions {
             two_pages: false,
             fit_page: false,
             markdown_source: false,
+            table_fits_window: false,
+            wrap_lines: None,
         }
     }
 }
@@ -63,6 +74,8 @@ impl QuickPreviewOptions {
             two_pages: flag("twoPages", defaults.two_pages),
             fit_page: flag("fitPage", defaults.fit_page),
             markdown_source: flag("markdownSource", defaults.markdown_source),
+            table_fits_window: flag("tableFitsWindow", defaults.table_fits_window),
+            wrap_lines: values.get("wrapLines").and_then(Value::as_bool),
         })
     }
 }
@@ -89,6 +102,8 @@ mod tests {
             two_pages: true,
             fit_page: true,
             markdown_source: true,
+            table_fits_window: true,
+            wrap_lines: Some(false),
         };
         preferences.apply(&PreferencesUpdate {
             quick_preview_options: Some(options),
@@ -102,7 +117,9 @@ mod tests {
         assert_eq!(read.quick_preview_options, options, "part of the card kept there");
 
         assert_eq!(
-            QuickPreviewOptions::from_json(&json!({"titleBarPinned": "no", "twoPages": true})),
+            QuickPreviewOptions::from_json(
+                &json!({"titleBarPinned": "no", "twoPages": true, "wrapLines": 1})
+            ),
             Some(QuickPreviewOptions {
                 two_pages: true,
                 ..QuickPreviewOptions::default()

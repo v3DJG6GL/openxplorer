@@ -5,9 +5,12 @@
 //! `csv` crate within [`BYTE_LIMIT`]. The fields' separator is found in
 //! the text ([`separator`]), as a spreadsheet's import finds it. Cells
 //! are selected as in a spreadsheet and copied as text it pastes as cells
-//! ([`copied`]).
+//! ([`copied`]). A column is as wide as its widest cell, the table then
+//! scrolling sideways, or all of them share the room, cut short
+//! ([`Widths`]).
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 use std::rc::Rc;
@@ -32,9 +35,15 @@ const FIELD_LIMIT: usize = 256;
 const TOOLTIP_LIMIT: usize = 4096;
 /// A selected cell's class.
 const SELECTED: &str = "quick-table-selected";
-/// The actions of the table's selection, `quick-table.copy` and
-/// `quick-table.select-all`, as the text menu names its choices.
+/// The table's actions: `quick-table.copy` and `quick-table.select-all`,
+/// as the text menu names its choices, and `quick-table.fit-window`.
 const ACTIONS: &str = "quick-table";
+/// What a cell needs beside its text: 6 px at each side and the line before
+/// it (GTK's cell; resources/skin/quick-preview.css for the letters).
+const CELL_ROOM: i32 = 13;
+/// How many of a column's cells, the widest as their characters add up, are
+/// measured as they are drawn.
+const MEASURED: usize = 4;
 
 /// The separators a table's fields may have: comma, semicolon (Excel's
 /// where a comma is the decimal mark), tab and bar.
@@ -346,13 +355,115 @@ fn shown(field: &str) -> &str {
         .map_or(field, |(end, _)| &field[..end])
 }
 
-/// A scrolling table of `table`'s rows. A click selects a cell, a drag or
-/// Shift+click a rectangle of them; `quick-table.copy` and
+/// The widths of the table's columns.
+#[derive(Debug, Default)]
+struct Widths {
+    /// The columns share the room, cut short, rather than each being as
+    /// wide as its widest cell.
+    fit_window: Cell<bool>,
+    /// What each column's widest cell needs, measured once it matters.
+    contents: OnceCell<Vec<i32>>,
+    /// The widths set last: a column with another one was resized by the
+    /// user, and keeps it until the other fit is chosen.
+    set: RefCell<Vec<i32>>,
+}
+
+impl Widths {
+    /// Gives the columns of `view`, which shows `cells`, their widths: as
+    /// wide as their contents, but none wider than the room shown, or none
+    /// of their own, so that GTK fits them all in it.
+    fn apply(&self, view: &gtk::ColumnView, cells: &Cells) {
+        let room = view
+            .hadjustment()
+            .map_or(0.0, |across| across.page_size())
+            .max(0.0);
+        #[expect(clippy::cast_possible_truncation, reason = "a width on the screen")]
+        let widest = if room > 0.0 { room as i32 } else { i32::MAX };
+        let contents =
+            (!self.fit_window.get()).then(|| self.contents.get_or_init(|| contents_widths(view, cells)));
+        let mut set = self.set.borrow_mut();
+        set.resize(cells.columns, -1);
+        let columns = view.columns();
+        for (index, before) in (0_u32..).zip(set.iter_mut()) {
+            let Some(column) = columns.item(index).and_downcast::<gtk::ColumnViewColumn>() else {
+                continue;
+            };
+            if column.fixed_width() == *before {
+                *before = contents
+                    .and_then(|contents| contents.get(index as usize))
+                    .map_or(-1, |&width| width.min(widest));
+                column.set_fixed_width(*before);
+            }
+        }
+    }
+
+    /// Chooses how wide the columns of `view` are, also those the user
+    /// resized.
+    fn choose(&self, view: &gtk::ColumnView, cells: &Cells, fit_window: bool) {
+        self.fit_window.set(fit_window);
+        let columns = view.columns();
+        self.set.replace(
+            columns
+                .iter::<gtk::ColumnViewColumn>()
+                .filter_map(|column| Some(column.ok()?.fixed_width()))
+                .collect(),
+        );
+        self.apply(view, cells);
+    }
+}
+
+/// How wide each column of `cells` is with its widest cell, or its letter,
+/// whole, in `view`'s font. Measuring each of up to 25,000 fields as it is
+/// drawn takes over a second, so their characters' own widths are added up,
+/// and only the [`MEASURED`] widest of a column are measured.
+fn contents_widths(view: &gtk::ColumnView, cells: &Cells) -> Vec<i32> {
+    let mut characters: HashMap<char, i32> = HashMap::new();
+    let mut added_up = |text: &str| -> i32 {
+        text.lines()
+            .map(|line| {
+                line.chars()
+                    // Ideographs and what follows them are as wide as one.
+                    .map(|character| character.min('\u{4e00}'))
+                    .map(|character| {
+                        *characters.entry(character).or_insert_with(|| {
+                            let layout = view.create_pango_layout(Some(character.encode_utf8(&mut [0; 4])));
+                            layout.size().0
+                        })
+                    })
+                    .fold(0, i32::saturating_add)
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    (0..cells.columns)
+        .map(|column| {
+            let mut texts: Vec<(i32, &str)> = (0..cells.rows.len())
+                .map(|row| shown(cells.field((row, column))))
+                .map(|text| (added_up(text), text))
+                .collect();
+            texts.sort_unstable_by_key(|&(width, _)| std::cmp::Reverse(width));
+            texts.truncate(MEASURED);
+            let letter = column_title(column);
+            texts
+                .iter()
+                .map(|&(_, text)| text)
+                .chain([letter.as_str()])
+                .map(|text| view.create_pango_layout(Some(text)).pixel_size().0)
+                .max()
+                .unwrap_or(0)
+                + CELL_ROOM
+        })
+        .collect()
+}
+
+/// A scrolling table of `table`'s rows, its columns sharing the room when
+/// `fit_window`, else as wide as their contents. A click selects a cell, a
+/// drag or Shift+click a rectangle of them; `quick-table.copy` and
 /// `quick-table.select-all` copy and select, as Ctrl+C, Ctrl+A and the
 /// right-click menu ask. A press, and the menu as it closes, give the
 /// keyboard to `take_keyboard`'s choice, so that no row of the table
 /// takes it.
-pub(super) fn table_view(table: Table, take_keyboard: impl Fn() + 'static) -> gtk::Widget {
+pub(super) fn table_view(table: Table, fit_window: bool, take_keyboard: impl Fn() + 'static) -> gtk::Widget {
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     for row in 0..table.rows.len() {
         store.append(&glib::BoxedAnyObject::new(row));
@@ -435,13 +546,76 @@ pub(super) fn table_view(table: Table, take_keyboard: impl Fn() + 'static) -> gt
     let take_keyboard: Rc<dyn Fn()> = Rc::new(take_keyboard);
     select_by_pointer(view.upcast_ref(), &cells, Rc::clone(&take_keyboard));
     offer_menu(view.upcast_ref(), &cells, take_keyboard);
-    add_actions(view.upcast_ref(), &cells);
-    gtk::ScrolledWindow::builder()
+    let actions = add_actions(view.upcast_ref(), &cells);
+    let scroller = gtk::ScrolledWindow::builder()
         .child(&view)
         .hexpand(true)
         .vexpand(true)
-        .build()
-        .upcast()
+        .build();
+    keep_widths(&view, &cells, fit_window, &scroller.hadjustment(), &actions);
+    scroller.upcast()
+}
+
+/// Gives `view`'s columns their widths once its font is known, and again as
+/// the room `across` scrolls gets another width; `quick-table.fit-window`
+/// chooses them.
+fn keep_widths(
+    view: &gtk::ColumnView,
+    cells: &Rc<Cells>,
+    fit_window: bool,
+    across: &gtk::Adjustment,
+    actions: &gio::SimpleActionGroup,
+) {
+    let widths = Rc::new(Widths::default());
+    widths.fit_window.set(fit_window);
+    let (mapped, shown) = (Rc::clone(&widths), Rc::clone(cells));
+    view.connect_map(move |view| mapped.apply(view, &shown));
+    let (follows, shown) = (Rc::clone(&widths), Rc::clone(cells));
+    across.connect_page_size_notify(glib::clone!(
+        #[weak]
+        view,
+        move |_| {
+            // Not while GTK lays the table out.
+            let (follows, shown) = (Rc::clone(&follows), Rc::clone(&shown));
+            glib::idle_add_local_once(glib::clone!(
+                #[weak]
+                view,
+                move || {
+                    if view.is_mapped() {
+                        follows.apply(&view, &shown);
+                    }
+                }
+            ));
+        }
+    ));
+    // Columns made narrower with the table scrolled to its end: GTK moves the
+    // scroll bar back only once it placed them, which leaves them out of
+    // view until they are placed again.
+    across.connect_upper_notify(glib::clone!(
+        #[weak]
+        view,
+        move |_| {
+            glib::idle_add_local_once(glib::clone!(
+                #[weak]
+                view,
+                move || view.queue_allocate()
+            ));
+        }
+    ));
+    let fit = gio::SimpleAction::new("fit-window", Some(glib::VariantTy::BOOLEAN));
+    let chosen = Rc::downgrade(cells);
+    fit.connect_activate(glib::clone!(
+        #[weak]
+        view,
+        move |_, fit_window| {
+            if let (Some(cells), Some(fit_window)) =
+                (chosen.upgrade(), fit_window.and_then(glib::Variant::get::<bool>))
+            {
+                widths.choose(&view, &cells, fit_window);
+            }
+        }
+    ));
+    actions.add_action(&fit);
 }
 
 /// The cell at `point` of `view`, if one is there.
@@ -473,7 +647,10 @@ fn scroller_of(view: &gtk::Widget) -> Option<gtk::ScrolledWindow> {
 /// Selects to the cell at `point` of `view`, or, past the rows shown, to
 /// the nearest one shown.
 fn select_to(view: &gtk::Widget, cells: &Cells, (x, y): (f64, f64)) {
-    let shown = rows_of(view).compute_bounds(view);
+    let shown = rows_of(view)
+        .compute_bounds(view)
+        // Scrolled sideways, the rows run on past the view.
+        .and_then(|rows| rows.intersection(&view.compute_bounds(view)?));
     let point = shown.map_or((x, y), |shown| {
         let (left, top) = (f64::from(shown.x()), f64::from(shown.y()));
         let (right, bottom) = (left + f64::from(shown.width()), top + f64::from(shown.height()));
@@ -557,7 +734,6 @@ fn select_by_pointer(view: &gtk::Widget, cells: &Rc<Cells>, take_keyboard: Rc<dy
     drag.set_propagation_phase(gtk::PropagationPhase::Capture);
     let held = Rc::new(Held::default());
     let pressed = Rc::downgrade(cells);
-    let holds = Rc::clone(&held);
     drag.connect_drag_begin(glib::clone!(
         #[weak]
         view,
@@ -578,8 +754,6 @@ fn select_by_pointer(view: &gtk::Widget, cells: &Rc<Cells>, take_keyboard: Rc<dy
                 && cells.anchor.get().is_some();
             let anchor = if extends { cells.anchor.get() } else { Some(place) };
             cells.select(anchor, Some(place));
-            holds.pointer.set((x, y));
-            holds.scroll(&view, &cells);
         }
     ));
     let moved = Rc::downgrade(cells);
@@ -592,6 +766,8 @@ fn select_by_pointer(view: &gtk::Widget, cells: &Rc<Cells>, take_keyboard: Rc<dy
                 return;
             };
             moves.pointer.set((x + across, y + down));
+            // Only once it moves: a click on a cell at the edge stays there.
+            moves.scroll(&view, &cells);
             select_to(&view, &cells, (x + across, y + down));
         }
     ));
@@ -657,7 +833,7 @@ fn offer_menu(view: &gtk::Widget, cells: &Rc<Cells>, take_keyboard: Rc<dyn Fn()>
 /// `quick-table.copy` copies the cells selected and `quick-table.select-all`
 /// selects them all, each saying so to screen readers as the document's
 /// pages do.
-fn add_actions(view: &gtk::Widget, cells: &Rc<Cells>) {
+fn add_actions(view: &gtk::Widget, cells: &Rc<Cells>) -> gio::SimpleActionGroup {
     let say = |view: &gtk::Widget, message: &str| {
         announce(view, message, gtk::AccessibleAnnouncementPriority::Medium);
     };
@@ -693,6 +869,7 @@ fn add_actions(view: &gtk::Widget, cells: &Rc<Cells>) {
     actions.add_action(&copy);
     actions.add_action(&select_all);
     view.insert_action_group(ACTIONS, Some(&actions));
+    actions
 }
 
 /// The selection of a table that shows each cell with a widget of its own,
@@ -752,6 +929,13 @@ impl FixedCells {
 /// table `view` shows; whether it is a table.
 pub(super) fn run_choice(view: &impl IsA<gtk::Widget>, name: &str) -> bool {
     view.activate_action(&format!("{ACTIONS}.{name}"), None).is_ok()
+}
+
+/// Has the columns of the table `view` shows share the room, cut short, or
+/// each be as wide as its contents.
+pub(super) fn fit_columns(view: &gtk::ColumnView, fit_window: bool) {
+    // Another list, such as an archive's, has no such action.
+    let _ = view.activate_action(&format!("{ACTIONS}.fit-window"), Some(&fit_window.to_variant()));
 }
 
 #[cfg(test)]
@@ -830,6 +1014,59 @@ mod tests {
         std::fs::write(&path, bytes).expect("written");
         let table = read_table(&path, b',', &gio::Cancellable::new()).expect("a table");
         assert_eq!(table.rows[1], ["Köln", "1,5"]);
+    }
+
+    /// The columns of the largest table read are as wide as their widest
+    /// cell drawn, whichever characters make it so, found without drawing
+    /// each of its 25,000 fields.
+    ///
+    /// parity: VIEW-080
+    #[gtk::test]
+    fn the_widest_cell_is_found_in_the_largest_table() {
+        let mut state = 7_usize;
+        let mut next = |below: usize| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+            state / 65_536 % below
+        };
+        let letters: Vec<char> = "ilW mñ.,0Ä字é".chars().collect();
+        let rows: Vec<Vec<String>> = (0..ROW_LIMIT)
+            .map(|_| {
+                (0..COLUMN_LIMIT)
+                    .map(|column| {
+                        let long = if column == 0 {
+                            FIELD_LIMIT + 9
+                        } else {
+                            1 + next(160)
+                        };
+                        (0..long).map(|_| letters[next(letters.len())]).collect()
+                    })
+                    .collect()
+            })
+            .collect();
+        let cells = Cells {
+            rows,
+            columns: COLUMN_LIMIT,
+            ..Cells::default()
+        };
+        let view = gtk::ColumnView::new(None::<gtk::NoSelection>);
+        let start = std::time::Instant::now();
+        let found = contents_widths(&view, &cells);
+        let quick = start.elapsed();
+        let start = std::time::Instant::now();
+        let drawn = |column: usize| {
+            (0..ROW_LIMIT)
+                .map(|row| {
+                    let text = shown(cells.field((row, column)));
+                    view.create_pango_layout(Some(text)).pixel_size().0
+                })
+                .max()
+                .expect("rows")
+        };
+        let whole: Vec<i32> = (0..COLUMN_LIMIT)
+            .map(|column| drawn(column) + CELL_ROOM)
+            .collect();
+        println!("25,000 fields: {quick:?}, each drawn {:?}", start.elapsed());
+        assert_eq!(found, whole);
     }
 
     /// One cell is copied as it is; several as lines of fields between

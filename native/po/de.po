@@ -9468,6 +9468,10 @@ msgid "Source (M)"
 msgstr "Quelltext (M)"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Table controls"
+msgstr "Tabellensteuerung"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
 msgstr "Textsteuerung"
 
@@ -9507,12 +9511,20 @@ msgid "Fit (Ctrl+0)"
 msgstr "Anpassen (Strg+0)"
 
 #: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit contents (Ctrl+0)"
+msgstr "An Inhalt anpassen (Strg+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
 msgid "Fit page (Ctrl+0)"
 msgstr "Ganze Seite (Strg+0)"
 
 #: crates/ox-app/src/window/preview_controls/fit.rs
 msgid "Fit width (Ctrl+0)"
 msgstr "Seitenbreite (Strg+0)"
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit window (Ctrl+0)"
+msgstr "An Fenster anpassen (Strg+0)"
 
 #: crates/ox-app/src/window/preview_controls/fit.rs
 msgid "Reset text size (Ctrl+0)"

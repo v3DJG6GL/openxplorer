@@ -425,7 +425,7 @@ struct State {
     invoker: Option<glib::WeakRef<gtk::Widget>>,
     /// The user stepped to another item since it opened.
     stepped: bool,
-    /// Whether text and code wrap their lines, once the user chose.
+    /// Whether text and code wrap their lines, once the user chose; saved.
     wrap: Option<bool>,
     /// The toggle is being set to the item's state, not by the user.
     syncing_wrap: bool,
@@ -1557,10 +1557,12 @@ impl BrowserWindow {
                 let Some(preview) = window.quick_preview() else {
                     return;
                 };
-                if !preview.state.borrow().syncing_wrap {
-                    preview.state.borrow_mut().wrap = Some(toggle.is_active());
+                if preview.state.borrow().syncing_wrap {
+                    return;
                 }
+                preview.state.borrow_mut().wrap = Some(toggle.is_active());
                 window.wrap_quick_preview_lines();
+                window.save_quick_preview_options();
             }
         ));
         self.connect_quick_markdown(preview);
@@ -1588,6 +1590,16 @@ impl BrowserWindow {
                 if let Some(pane) = pane.upgrade() {
                     pane.set_page_layout(two_pages, fit_page);
                     window.show_quick_page();
+                }
+                window.save_quick_preview_options();
+            }
+        ));
+        preview.controls.connect_table_fit(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |fits| {
+                if let Some(view) = window.quick_preview_shown::<gtk::ColumnView>() {
+                    table::fit_columns(&view, fits);
                 }
                 window.save_quick_preview_options();
             }
@@ -1910,11 +1922,15 @@ impl BrowserWindow {
     }
 
     /// Zooms what the quick preview shows as `step` says: its picture or
-    /// code, or its Preview pane's page.
+    /// code, or its Preview pane's page. Ctrl+0 fits as the bar's Fit does
+    /// (#43), also as the window's text size key, which GTK runs first.
     pub(super) fn zoom_quick_preview_key(&self, step: preview_zoom::KeyStep) -> bool {
         let Some(preview) = self.quick_preview() else {
             return false;
         };
+        if self.quick_preview_loads() || step == preview_zoom::KeyStep::Reset && preview.controls.fit_key() {
+            return true;
+        }
         preview.zoom.key(step) || (preview.pane.is_visible() && preview.pane.zoom().key(step))
     }
 
@@ -2098,17 +2114,9 @@ impl BrowserWindow {
         }
         // The keys for the content do nothing while it loads (#77).
         let loads = self.quick_preview_loads();
-        // Ctrl+plus, Ctrl+minus and Ctrl+0 zoom what it shows (VIEW-078);
-        // Ctrl+0 fits as the bar's Fit does (#43).
+        // Ctrl+plus, Ctrl+minus and Ctrl+0 zoom what it shows (VIEW-078).
         if let Some(step) = preview_zoom::key_step(key, modifiers) {
-            let fitted = loads
-                || step == preview_zoom::KeyStep::Reset
-                    && self
-                        .quick_preview()
-                        .is_some_and(|preview| preview.controls.fit_key());
-            if !fitted {
-                self.zoom_quick_preview_key(step);
-            }
+            self.zoom_quick_preview_key(step);
             return glib::Propagation::Stop;
         }
         let only =
@@ -2873,7 +2881,6 @@ impl BrowserWindow {
             state.in_selection = steps.is_some();
             state.invoker = invoker.map(ObjectExt::downgrade);
             state.stepped = false;
-            state.wrap = None;
         }
         self.reset_typeahead();
         // The items ← and →, ‹ and › and the filmstrip go through.
@@ -3519,6 +3526,7 @@ impl BrowserWindow {
             Kind::Video => Tools::Video,
             Kind::Audio => Tools::Media,
             Kind::Code(_) => Tools::Text,
+            Kind::Table(_) => Tools::Table,
             _ => Tools::None,
         };
         let placement = match kind {
@@ -3878,7 +3886,7 @@ impl BrowserWindow {
 
     /// Wraps the lines of the text or code shown, or lets them run on, as
     /// "Wrap lines" says: a text wraps and code runs on until the user
-    /// chooses, and the choice holds for every item until the card closes.
+    /// chooses; the choice holds for every item and is saved.
     fn wrap_quick_preview_lines(&self) {
         let Some(preview) = self.quick_preview() else {
             return;
@@ -4573,6 +4581,7 @@ impl BrowserWindow {
         // a document's text does.
         let view = table::table_view(
             read,
+            preview.controls.table_fits_window(),
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -4580,7 +4589,7 @@ impl BrowserWindow {
             ),
         );
         preview.fill_room(&view, Shows::Table);
-        preview.controls.show_tools(Tools::None, None);
+        preview.controls.show_tools(Tools::Table, None);
         preview.add_detail(&detail);
     }
 

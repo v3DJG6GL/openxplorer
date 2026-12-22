@@ -10282,6 +10282,10 @@ msgid "Source (M)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Table controls"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
 msgstr ""
 
@@ -10321,11 +10325,19 @@ msgid "Fit (Ctrl+0)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit contents (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
 msgid "Fit page (Ctrl+0)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/fit.rs
 msgid "Fit width (Ctrl+0)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls/fit.rs
+msgid "Fit window (Ctrl+0)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls/fit.rs

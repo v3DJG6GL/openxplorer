@@ -980,6 +980,52 @@ fn the_controls_wrap_a_text_and_count_a_documents_pages() {
     });
 }
 
+/// Wrap lines is saved, for the next card, another window and after a
+/// restart, one choice for text and code; until it is chosen a text wraps
+/// and code runs on.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn wrap_lines_is_kept_for_the_next_card_and_another_window() {
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("A notes.txt"), "Synthetic test data\n").unwrap();
+    std::fs::write(fixture.path("B main.rs"), "fn main() {}\n").unwrap();
+    let test = TestWindow::open(&fixture.uri());
+    let show = |test: &TestWindow, name: &str, shows: Shows| {
+        assert!(test.window.open_quick_preview(test.position_of(name)));
+        wait_until(name, || test.window.quick_preview_shows() == Some(shows));
+        test.window
+            .with_quick_preview_controls(|controls| controls.wrap().clone())
+            .expect("Wrap lines")
+    };
+    let wrap = show(&test, "A notes.txt", Shows::Pane);
+    assert!(wrap.is_active(), "a text wraps");
+    show(&test, "B main.rs", Shows::Code);
+    assert!(!wrap.is_active(), "code runs on");
+    wrap.set_active(true);
+    wait_until("saved", || {
+        ox_core::settings::Settings::open(test.settings_directory())
+            .data()
+            .preferences
+            .quick_preview_options
+            .wrap_lines
+            == Some(true)
+    });
+    assert!(press(&test, gdk::Key::Escape));
+    wait_until("closed", || !test.window.shows_quick_preview());
+    show(&test, "B main.rs", Shows::Code);
+    assert!(wrap.is_active(), "kept after the card closed");
+
+    // Changed in another window, the card open here follows.
+    let beside = test.open_beside(&fixture.uri());
+    let wrap_beside = show(&beside, "B main.rs", Shows::Code);
+    assert!(wrap_beside.is_active(), "in another window too");
+    wrap_beside.set_active(false);
+    wait_until("the other window follows", || !wrap.is_active());
+    show(&test, "A notes.txt", Shows::Pane);
+    assert!(!wrap.is_active(), "a text too");
+}
+
 /// In Fill window, which holds for the next opening, the controls float
 /// over the preview and fade once the pointer is out of their band, for
 /// every kind of file, but never while the keyboard is in them or they
