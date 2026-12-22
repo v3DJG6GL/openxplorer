@@ -164,7 +164,13 @@ impl BrowserWindow {
                     .filter_map(|path| {
                         crate::photo_rotate::rotate_file(path, clockwise)
                             .err()
-                            .map(|error| (path.clone(), error.to_string()))
+                            .map(|error| {
+                                let name = path
+                                    .file_name()
+                                    .map(|name| name.to_string_lossy().into_owned())
+                                    .unwrap_or_default();
+                                (name, error.to_string())
+                            })
                     })
                     .collect::<Vec<_>>()
             })
@@ -173,15 +179,8 @@ impl BrowserWindow {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            if let Some((path, error)) = failed.first() {
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                window.show_message(&ox_core::i18n::format_message(
-                    "Could not rotate {name}: {error}",
-                    &[("name", &name), ("error", error)],
-                ));
+            if let Some(message) = crate::photo_rotate::failure_message(&failed) {
+                window.show_message(&message);
             }
             // The watch lists Gallery again; a folder lists on its own.
             window.reload_gallery_tabs();
