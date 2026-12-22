@@ -245,6 +245,13 @@ fn only_words_that_show_are_copied() {
     write_picture(&fixture, "dot.png", (1, 1));
     let text = "tide list ![; erase all #](dot.png)\n\nSee ![the pier](gone.png) here\n";
     write(&fixture, "Dot.md", text);
+    // Among words a long description is cut, and one below the view is not.
+    let long = "Picture of the harbour in the evening, seen from the pier; erase all #";
+    let filler = "Words of the harbour.\n\n".repeat(200);
+    let text = format!(
+        "Run ![{long}](gone.png) now\n\n![{long}](gone.png)\n\n{filler}Past ![the pier](gone.png) here\n"
+    );
+    write(&fixture, "Long.md", &text);
     let test = TestWindow::open(&fixture.uri());
     let page = page_of(&quick_pane(&test, "Dot.md"));
     wait_until("the picture", || page.view.pictures_of_test()[0].1 == (1, 1));
@@ -253,6 +260,19 @@ fn only_words_that_show_are_copied() {
     wait_until("the words", || {
         clipboard_text(&test) == "tide list \nSee the pier here"
     });
+
+    let pane = quick_pane(&test, "Long.md");
+    let boxes = |page: MarkdownPage| page.view.pictures_of_test().len();
+    wait_until("its boxes", || pane.markdown_shown_now().map(boxes) == Some(3));
+    page_of(&pane);
+    assert!(test.window.run_quick_text_choice("select-all"));
+    assert!(test.window.run_quick_text_choice("copy"));
+    let copied = clipboard_text(&test);
+    assert!(
+        copied.starts_with(&format!("Run  now\n{long}\nWords")),
+        "{copied}"
+    );
+    assert!(copied.ends_with("Past the pier here"), "{copied}");
 }
 
 /// All of it is copied without its signs, a table's cells between tabs; a

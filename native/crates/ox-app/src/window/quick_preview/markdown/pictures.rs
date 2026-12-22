@@ -15,6 +15,7 @@ use ox_core::markdown::{Picture, PictureSource};
 use super::{open_below, Folder, FoundPicture};
 use crate::icons::{self, Icon};
 use crate::picture_guard::{self, Limits};
+use crate::window::widget_tree::descendants;
 
 /// The size a picture is decoded to fit, in pixels: the text's widest, at
 /// two device pixels each, and long enough for a screenshot of a page.
@@ -76,6 +77,12 @@ impl ShownPicture {
     /// Whether a box with the description is in the picture's place.
     pub(super) fn is_box(&self) -> bool {
         self.is_box.get()
+    }
+
+    /// Whether that description shows whole, as it is copied then.
+    pub(super) fn shows_description(&self) -> bool {
+        let labels = descendants::<gtk::Label>(&self.room);
+        self.is_box() && !labels.iter().any(|label| label.layout().is_ellipsized())
     }
 
     pub(super) fn widget(&self) -> &gtk::Box {
@@ -163,7 +170,7 @@ impl ShownPicture {
     /// The words of the box, and its tooltip, for tests.
     #[cfg(test)]
     pub(super) fn said(&self) -> Option<String> {
-        let labels = crate::window::widget_tree::descendants::<gtk::Label>(&self.room);
+        let labels = descendants::<gtk::Label>(&self.room);
         let words: Vec<String> = labels.iter().map(|label| label.text().to_string()).collect();
         self.is_box.get().then(|| {
             self.room

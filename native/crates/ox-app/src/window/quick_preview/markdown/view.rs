@@ -922,8 +922,8 @@ impl MarkdownView {
 
     /// Copies the cells selected in a table, or the text selected without
     /// its layout: a table in it as cells, a box in place of a picture as
-    /// the description it shows. A picture that shows gives no words, as
-    /// nobody saw them.
+    /// the description it shows. A picture that shows gives no words, nor
+    /// does a box that shows only their beginning, as nobody saw them.
     fn copy_selected(&self) {
         let tables = self.imp().tables.borrow().clone();
         if let Some(table) = tables.iter().find(|table| table.has_selection()) {
@@ -933,7 +933,7 @@ impl MarkdownView {
         if let Some((start, end)) = self.buffer().selection_bounds() {
             let offset = |iter: &gtk::TextIter| usize::try_from(iter.offset()).unwrap_or(0);
             let pictures = self.imp().pictures.borrow();
-            let shows_words = |index: usize| pictures.get(index).is_some_and(ShownPicture::is_box);
+            let shows_words = |index: usize| pictures.get(index).is_some_and(ShownPicture::shows_description);
             let document = &self.read().document;
             let copied = document.copied(offset(&start)..offset(&end), shows_words);
             self.clipboard().set_text(&copied);
