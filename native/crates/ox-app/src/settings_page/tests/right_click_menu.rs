@@ -1430,6 +1430,9 @@ fn rotate_image_is_a_file_action_off_in_compact_actions() {
     for (name, label) in [("All commands", "All commands"), ("classic", "Windows 10")] {
         style.choose_labelled(label);
         wait_until("the style's rows", || switch_of(&row()).is_active());
+        wait_until("the page to hear of it", || {
+            settings.page.imp().pending_saves.get() == 0
+        });
         assert!(!row().is_changed(), "{name}: on by default");
     }
 }
