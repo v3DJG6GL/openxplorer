@@ -16,16 +16,18 @@ use ox_core::settings::{Preferences, PreferencesUpdate};
 
 use super::choice_list::ChoiceButton;
 use super::parts;
+use super::radio_cards::RadioCards;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::{SettingsPage, SharedHandler, FINISHED, MESSAGE};
 
-/// One option of a drop-down: the value it stands for and its label.
+/// One option of a drop-down or of segments: the value it stands for and
+/// its label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Choice<T: 'static> {
     /// The value saved when it is chosen.
     pub value: T,
-    /// What the drop-down shows.
+    /// What the option shows.
     pub label: &'static str,
 }
 
@@ -207,35 +209,72 @@ impl SettingsPage {
         choices: &'static [Choice<T>],
         binding: PreferenceBinding<T>,
     ) -> gtk::MenuButton {
-        let labels: Vec<String> = choices
-            .iter()
-            .map(|choice| ox_core::i18n::gettext(choice.label))
-            .collect();
-        let drop_down = ChoiceButton::new(&labels);
-        let list = drop_down.choices.clone();
+        let drop_down = ChoiceButton::new(&choice_labels(choices));
+        self.bind_choices(&drop_down.choices, choices, binding);
+        drop_down.button
+    }
+
+    /// Segments of `choices`, for two to four short ones, showing the
+    /// preference `binding` reads, which save the option the user chooses
+    /// as the drop-down would.
+    pub(super) fn preference_segments<T: Copy + PartialEq + 'static>(
+        &self,
+        choices: &'static [Choice<T>],
+        binding: PreferenceBinding<T>,
+    ) -> RadioCards {
+        let segments = RadioCards::segments(&choice_labels(choices));
+        self.bind_choices(&segments, choices, binding);
+        segments
+    }
+
+    /// Shows the preference `binding` reads in `control`, a drop-down's
+    /// list or segments, whose `selected` property is the position of the
+    /// chosen option of `choices`, and saves the option the user chooses.
+    fn bind_choices<T: Copy + PartialEq + 'static>(
+        &self,
+        control: &impl IsA<glib::Object>,
+        choices: &'static [Choice<T>],
+        binding: PreferenceBinding<T>,
+    ) {
+        let control = control.upcast_ref::<glib::Object>();
         self.follow_preferences(glib::clone!(
             #[weak]
-            list,
+            control,
             move |preferences| {
                 let current = (binding.read)(preferences);
                 let position = choices.iter().position(|choice| choice.value == current);
-                list.set_selected(position_u32(position.unwrap_or_default()));
+                control.set_property(SELECTED, position_u32(position.unwrap_or_default()));
             }
         ));
-        list.connect_selected_notify(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |list| {
-                if !page.is_user_change() {
-                    return;
+        control.connect_notify_local(
+            Some(SELECTED),
+            glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                move |control, _| {
+                    if !page.is_user_change() {
+                        return;
+                    }
+                    let selected = control.property::<u32>(SELECTED);
+                    if let Some(chosen) = choices.get(selected as usize) {
+                        page.save_preferences((binding.write)(chosen.value));
+                    }
                 }
-                if let Some(chosen) = choices.get(list.selected() as usize) {
-                    page.save_preferences((binding.write)(chosen.value));
-                }
-            }
-        ));
-        drop_down.button
+            ),
+        );
     }
+}
+
+/// The property of a drop-down's list and of segments that holds the
+/// position of the chosen option.
+const SELECTED: &str = "selected";
+
+/// What `choices` show, in the interface's language.
+fn choice_labels<T>(choices: &[Choice<T>]) -> Vec<String> {
+    choices
+        .iter()
+        .map(|choice| ox_core::i18n::gettext(choice.label))
+        .collect()
 }
 
 /// `position` in a list of a few options, as GTK counts them.

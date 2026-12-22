@@ -205,6 +205,11 @@ and does not "improve" them away.
      downloads it on the user's word. The owner decided against downloads
      the user did not ask for (2026-12-20). Opening the file downloads it,
      as in Windows.
+   - Pure Windows mode leaves the Settings page's controls as they are, such
+     as the segments that show a row's two to four short options, with no
+     setting: Windows 11 File Explorer has no such page to copy (the owner's
+     decision, 2026-12-20). Dialogs that copy Windows, such as Folder
+     Options, keep Windows' radio buttons and drop-downs.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).

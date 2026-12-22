@@ -118,3 +118,6 @@ ox-quick-preview columnview.quick-preview-table.column-separators > listview > r
 ox-quick-preview columnview.quick-preview-table.column-separators > header > button { border-left-color: @ox_text_tertiary; border-bottom-color: @ox_text_tertiary; }
 /* The loading view's tile (#77): opaque, with a 1 px line in the text colour. */
 .preview-loading-tile { border-color: @ox_text; }
+/* The chosen segment of Settings' segments is ringed in the text colour,
+   as a selected item is. */
+.settings checkbutton.segment:checked:not(:disabled) { border-color: @ox_text; }

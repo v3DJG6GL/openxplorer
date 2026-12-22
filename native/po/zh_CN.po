@@ -3572,8 +3572,8 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr "无论你的强调色是什么，文件列表和导航窗格中的悬停与选中都保持 Windows 的颜色，与 Windows 11 相同。关闭时，会使用你的强调色着色。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does."
-msgstr "详细信息视图标记排序列的方式。OpenXplorer 会在列标题后加箭头并为“名称”升序以外的排序着色；Windows 仅在标题上方显示小灰箭头，与 Windows 11 相同。"
+msgid "How the Details view marks the sorted column. OpenXplorer puts an arrow after its title and colors a sort other than Name ascending; Windows shows only a small gray arrow above the title, as Windows 11 does. OpenXplorer is the default."
+msgstr "详细信息视图标记排序列的方式。OpenXplorer 会在列标题后加箭头并为“名称”升序以外的排序着色；Windows 仅在标题上方显示小灰箭头，与 Windows 11 相同。默认为 OpenXplorer。"
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Icons from Windows icon files"
@@ -3646,10 +3646,6 @@ msgstr "关闭：使用 OpenXplorer 自己的图标"
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "On, but no file is chosen yet"
 msgstr "已开启，但尚未选择文件"
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "OpenXplorer (default)"
-msgstr "OpenXplorer（默认）"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3983,12 +3979,12 @@ msgid "In a pop-up window"
 msgstr "在弹出窗口中"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder (default)"
-msgstr "像文件夹一样（默认）"
+msgid "Like a folder"
+msgstr "像文件夹一样"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab."
-msgstr "“像文件夹一样”会在标签页中打开 ZIP，就像 Windows 资源管理器那样：用地址栏、后退和向上浏览，把文件复制或拖出，并从命令栏执行“全部解压”。“在弹出窗口中”则把它显示在标签页之上。"
+msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgstr "“像文件夹一样”会在标签页中打开 ZIP，就像 Windows 资源管理器那样：用地址栏、后退和向上浏览，把文件复制或拖出，并从命令栏执行“全部解压”。“在弹出窗口中”则把它显示在标签页之上。默认为“像文件夹一样”。"
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4738,8 +4734,8 @@ msgid "Also copy paths as text"
 msgstr "同时以文本形式复制路径"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off, as in Windows."
-msgstr "在每个复制的文件采用其名称之前先进行检查。“快速”会比较其大小和日期与原文件是否相同；“完整”会从目标位置读回文件并逐字节比较。不匹配的副本不会被保留，你可以重试。关闭时与 Windows 相同。"
+msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
+msgstr "在每个复制的文件采用其名称之前先进行检查。“快速”会比较其大小和日期与原文件是否相同；“完整”会从目标位置读回文件并逐字节比较。不匹配的副本不会被保留，你可以重试。默认为关闭，与 Windows 相同。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Clipboard"
@@ -4824,8 +4820,8 @@ msgid "Folder views"
 msgstr "文件夹视图"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Full (read back and check contents)"
-msgstr "完整（读回并检查内容）"
+msgid "Full"
+msgstr "完整"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"
@@ -4878,10 +4874,6 @@ msgstr "在就地重命名、“重命名”对话框以及“属性”中，你
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off"
 msgstr "关闭"
-
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Off (default)"
-msgstr "关闭（默认）"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off while Folder Options → View → Show preview handlers in preview pane is off."
@@ -4956,8 +4948,8 @@ msgid "Previous Versions' Restore copies the version back over the item, asking 
 msgstr "“以前的版本”的“还原”会将该版本复制并覆盖回原项目，并在替换任何内容之前询问，与 Windows 相同。关闭：“还原”会询问副本保存位置，绝不改动原项目。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Quick (size and date)"
-msgstr "快速（大小和日期）"
+msgid "Quick"
+msgstr "快速"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Relative dates (Today, Yesterday)"
@@ -5956,12 +5948,12 @@ msgid "Adds commands Windows doesn't have to the right-click menus and See more 
 msgstr "在右键菜单和“查看更多”(…) 中添加 Windows 没有的命令，如“创建副本”、“解压到此处”、“计算文件夹大小”、“为搜索缓存此文件夹”、“安全移除”和“选择匹配的项…”。关闭时，菜单仅列出 Windows 11 的命令，其键盘快捷键仍可使用。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the bottom"
-msgstr "始终在底部"
+msgid "Bottom"
+msgstr "底部"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Always at the top"
-msgstr "始终在顶部"
+msgid "Top"
+msgstr "顶部"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Buttons in the right-click menu"
@@ -6008,8 +6000,8 @@ msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pan
 msgstr "Windows 没有的按键，如 Ctrl+Q 退出、F9 切换导航窗格、Alt+1 到 Alt+9 切换标签页、Ctrl+Shift+T 重新打开上次关闭的标签页，以及中键点击地址栏跳转到选中文本。关闭：无操作，与 Windows 相同。Ctrl+, 始终打开“设置”。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Near the pointer (default)"
-msgstr "靠近指针(默认)"
+msgid "Pointer"
+msgstr "指针"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Off, every command has its own keys again, as in Windows. The keys you chose stay saved for when you turn this on."
@@ -6072,8 +6064,8 @@ msgid "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same
 msgstr "打开时，Shift+F10 打开 Windows 10 菜单。关闭时，它打开的菜单与右键单击和菜单键相同，与 Windows 11 一致。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Near the pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
-msgstr "“剪切”、“复制”、“重命名”和“删除”按钮在右键菜单中出现的位置。“靠近指针”会将它们放在向下展开的菜单顶部、向上展开的菜单底部，与 Windows 相同。"
+msgid "Where the Cut, Copy, Rename and Delete buttons appear in the right-click menu. Pointer, the default, puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "“剪切”、“复制”、“重命名”和“删除”按钮在右键菜单中出现的位置。默认的“指针”会将它们放在向下展开的菜单顶部、向上展开的菜单底部，与 Windows 相同。"
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Windows 10 is compact and shows familiar text commands."
@@ -8957,10 +8949,6 @@ msgstr "省略的文件夹"
 msgid "Up to {folder} (Backspace)"
 msgstr "上移到 {folder} (Backspace)"
 
-#: crates/ox-app/src/window/archive_list/reading.rs
-msgid "Loading preview…"
-msgstr "正在加载预览…"
-
 #: crates/ox-app/src/window/archive_list/row.rs
 msgid "Password protected"
 msgstr "受密码保护"
@@ -11617,10 +11605,6 @@ msgstr "请安装 libarchive-tools (bsdtar) 或 unar 以打开 RAR 压缩包。"
 #: crates/ox-core/src/archive/error.rs
 msgid "Invalid archive folder."
 msgstr "无效的压缩包文件夹。"
-
-#: crates/ox-core/src/archive/error.rs
-msgid "Loading took too long."
-msgstr "加载时间过长。"
 
 #: crates/ox-core/src/archive/error.rs
 msgid "Open a network share before choosing it as an extraction destination."

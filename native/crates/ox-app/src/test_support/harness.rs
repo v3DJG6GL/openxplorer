@@ -760,6 +760,56 @@ pub(crate) fn capture_in_both_themes(window: &impl IsA<gtk::Window>, stem: &str)
     }
 }
 
+/// What a window drew, for tests of what is seen.
+pub(crate) struct Drawn {
+    /// Where the picture starts in the window.
+    origin: gtk::graphene::Rect,
+    window: gtk::Window,
+    bytes: glib::Bytes,
+    stride: usize,
+}
+
+/// What `window` draws now.
+pub(crate) fn drawn(window: &impl IsA<gtk::Window>) -> Drawn {
+    let window = window.upcast_ref::<gtk::Window>();
+    let folder = tempfile::tempdir().expect("a folder for the picture");
+    let path = folder.path().join("drawn.png");
+    wait_for_frames(window, CAPTURE_SETTLE_FRAMES);
+    wait_until("the window to be drawn", || {
+        crate::snapshot::render_png(window, None, &path).is_ok()
+    });
+    let picture = gdk::Texture::from_filename(&path).expect("a picture of the window");
+    let mut downloader = gdk::TextureDownloader::new(&picture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, stride) = downloader.download_bytes();
+    Drawn {
+        origin: window.compute_bounds(window).expect("a shown window"),
+        window: window.clone(),
+        bytes,
+        stride,
+    }
+}
+
+impl Drawn {
+    /// The red, green and blue drawn at `(x, y)` in `widget`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a point in the window"
+    )]
+    pub(crate) fn colour_at(&self, widget: &impl IsA<gtk::Widget>, (x, y): (f64, f64)) -> [u8; 3] {
+        let point = gtk::graphene::Point::new(x as f32, y as f32);
+        let point = widget
+            .compute_point(&self.window, &point)
+            .expect("a widget in the window");
+        let column = (point.x() - self.origin.x()) as usize;
+        let row = (point.y() - self.origin.y()) as usize;
+        let start = row * self.stride + column * 4;
+        let pixel = &self.bytes[start..start + 3];
+        [pixel[0], pixel[1], pixel[2]]
+    }
+}
+
 /// Waits until `window` has drawn `count` frames, so a capture shows the
 /// finished layout.
 pub(crate) fn wait_for_frames(window: &impl IsA<gtk::Widget>, count: u32) {

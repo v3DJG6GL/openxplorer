@@ -194,6 +194,72 @@ window.ox menubutton.choice-button > button {
 }
 window.ox menubutton.choice-button > button:hover { background-color: @ox_control_fill_hover; }
 window.ox menubutton.choice-button image { color: @ox_muted; }
+/* Segments (radio_cards.rs, RadioCards::segments): two to four short
+   options of a row side by side, as Windows 11's segmented control. A
+   30px track, segments 24px high in it with 1px between them, their
+   14px labels in the middle; the chosen one is raised, a white bordered
+   control in light, and carries a 16 x 3 accent pill over its bottom
+   edge, as the owner's mockup draws it. Larger text makes the segments
+   taller. Colour changes fade over 83ms as a button's do, which GTK
+   skips when the desktop turns animations off (M08). */
+.settings box.segments {
+  padding: 2px;
+  border: 1px solid @ox_border;
+  border-radius: 5px;
+  background-color: @ox_segment_track;
+}
+.settings checkbutton.segment {
+  min-width: 24px;
+  min-height: 22px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  border-spacing: 0;
+  outline: 0 solid transparent;
+  color: @ox_text;
+  transition: background-color 83ms linear, color 83ms linear;
+}
+/* GTK's radio mark: the segment itself shows the choice. */
+.settings checkbutton.segment > radio {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  -gtk-icon-source: none;
+  -gtk-icon-size: 0;
+}
+.settings checkbutton.segment:hover { background-color: @ox_segment_hover; }
+.settings checkbutton.segment:active { background-color: @ox_segment_pressed; color: @ox_muted; }
+.settings checkbutton.segment:checked {
+  border-color: @ox_control_stroke;
+  border-top-color: @ox_control_stroke_top;
+  border-bottom-color: @ox_control_stroke_bottom;
+  background-color: @ox_segment_chosen;
+  color: @ox_text;
+}
+.settings checkbutton.segment:checked label,
+.settings checkbutton.segment label.segment-room { font-weight: 600; }
+/* White in dark and black in light, as an item's ring. */
+.settings checkbutton.segment:focus-visible { outline: 2px solid @ox_item_focus_outer; outline-offset: 1px; }
+.settings checkbutton.segment:disabled { color: @ox_text_disabled; }
+.settings checkbutton.segment:checked:disabled { border-color: @ox_border; background-color: transparent; }
+/* The pill takes its colour from `color`, which fades with the segment's. */
+.settings .segment-pill {
+  min-width: 16px;
+  min-height: 3px;
+  margin-bottom: 2px;
+  border-radius: 2px;
+  color: transparent;
+  background-color: currentColor;
+  transition: color 83ms linear, min-width 83ms linear;
+}
+.settings checkbutton.segment:checked .segment-pill { color: @ox_accent; }
+.settings checkbutton.segment:checked:hover .segment-pill { color: @ox_accent_hover; }
+.settings checkbutton.segment:checked:active .segment-pill { min-width: 8px; color: @ox_accent_pressed; }
+.settings checkbutton.segment:checked:disabled .segment-pill { color: @ox_text_disabled; }
 /* File icons (LOOK-029): the icon each kind of item shows, and the
    chooser of the app's pictures under Change... */
 .file-icon-shown { min-width: 32px; min-height: 32px; margin-right: 4px; }

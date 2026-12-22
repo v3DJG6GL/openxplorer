@@ -147,6 +147,7 @@ const FONT_SIZES: &[FontSize] = &[
     font(".settings .page-lead", 14.0),
     font(".settings .group-title", 13.0),
     font(".settings .setting-title", 14.0),
+    font(".settings checkbutton.segment label", 14.0),
     font(".settings .setting-description", 12.0),
     font(".settings .setting-notice", 12.0),
     font(".settings .setting-value", 12.0),

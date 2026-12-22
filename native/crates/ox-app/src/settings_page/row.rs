@@ -18,7 +18,9 @@ use gtk::subclass::prelude::*;
 use ox_core::i18n::gettext;
 
 use super::info_bubble::InfoBubble;
+use super::radio_cards::RadioCards;
 use super::search::{jump_to, shown_text, RowText, SearchQuery};
+use super::wrap_layout::{wrap_children_of, GAP};
 use crate::window::children;
 
 /// What a screen reader calls a control put on a row.
@@ -110,7 +112,7 @@ mod imp {
             crate::i18n::translate_template(&*self.obj(), "settings-row.ui");
             // Controls wider than the row together, at a large text size
             // in a narrow window, go onto further lines.
-            super::super::wrap_layout::wrap_children_of(&*self.control_slot);
+            super::wrap_children_of(&*self.control_slot, super::GAP);
         }
     }
     impl WidgetImpl for SettingRow {}
@@ -231,12 +233,23 @@ impl SettingRow {
             ControlName::OwnLabel => gtk::accessible::Relation::DescribedBy(&descriptions),
         };
         let control = control.upcast_ref::<gtk::Widget>();
+        // The drop-down that stands in for segments is named as they are.
+        let drop_down = control
+            .downcast_ref::<RadioCards>()
+            .and_then(RadioCards::drop_down);
+        if drop_down.is_some() {
+            // Segments go under the title before they cut it; a long line
+            // under the title wraps and moves nothing.
+            imp.description_label.set_max_width_chars(1);
+            wrap_children_of(self, self.spacing());
+        }
         // A menu button's keyboard stop is the toggle inside it, which a
         // screen reader reads instead, so it is named the same way.
-        let toggle = control
-            .downcast_ref::<gtk::MenuButton>()
+        let toggle = drop_down
+            .or(control.downcast_ref())
             .and_then(crate::accessible_names::menu_button_toggle);
         let named: Vec<gtk::Widget> = std::iter::once(control.clone())
+            .chain(drop_down.cloned().map(Cast::upcast))
             .chain(toggle.map(Cast::upcast))
             .collect();
         for widget in &named {

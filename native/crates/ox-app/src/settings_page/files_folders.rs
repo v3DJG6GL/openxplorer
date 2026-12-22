@@ -177,8 +177,8 @@ const VERIFY_COPIES: RowText = RowText {
     title: "Verify copied files",
     description: "Checks each copied file before it takes its name. Quick compares its size and date \
                   with the original's; Full reads it back from the destination and compares every \
-                  byte. A copy that does not match is not kept, and you can try again. Off, as in \
-                  Windows.",
+                  byte. A copy that does not match is not kept, and you can try again. Off is the \
+                  default, as in Windows.",
     keywords: "verify check checksum hash blake3 integrity compare read back corrupt corruption \
                copy move paste size date contents",
 };
@@ -187,15 +187,15 @@ const VERIFY_COPIES: RowText = RowText {
 const COPY_VERIFICATIONS: [Choice<CopyVerify>; 3] = [
     Choice {
         value: CopyVerify::Off,
-        label: crate::i18n::message_id("Off (default)"),
+        label: crate::i18n::message_id("Off"),
     },
     Choice {
         value: CopyVerify::Quick,
-        label: crate::i18n::message_id("Quick (size and date)"),
+        label: crate::i18n::message_id("Quick"),
     },
     Choice {
         value: CopyVerify::Full,
-        label: crate::i18n::message_id("Full (read back and check contents)"),
+        label: crate::i18n::message_id("Full"),
     },
 ];
 
@@ -935,7 +935,7 @@ fn add_copy_option_rows(page: &SettingsPage, group: &SettingsGroup) {
         },
     };
     row.add_control(
-        &page.preference_choice(&COPY_VERIFICATIONS, binding),
+        &page.preference_segments(&COPY_VERIFICATIONS, binding),
         ControlName::RowTitle,
     );
     group.add_row(&row);
