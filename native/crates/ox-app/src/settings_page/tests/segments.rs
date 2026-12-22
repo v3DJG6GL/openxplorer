@@ -24,12 +24,9 @@ use crate::text_size::TextSize;
 
 /// The rows that show segments, and their options.
 const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
-    ("Double-clicking a ZIP", &["Like a folder", "In a pop-up window"]),
+    ("Double-clicking a ZIP", &["Folder", "Pop-up"]),
     ("Column header style", &["OpenXplorer", "Windows"]),
-    (
-        "New tabs open",
-        &["After the current tab", "At the end of the tab bar"],
-    ),
+    ("New tabs open", &["After current", "End"]),
     (
         "Check network and unwatched folders every",
         &["30 seconds", "1 minute", "5 minutes"],
@@ -48,7 +45,11 @@ const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
 
 /// The rows whose segments are wider than the row in the narrowest
 /// window, 670 px, where their drop-down shows instead.
-const DROP_DOWNS_AT_670: [&str; 1] = ["New tabs open"];
+const DROP_DOWNS_AT_670: [&str; 0] = [];
+
+/// The row whose segments give way to its drop-down in the narrowest
+/// window at 150% text.
+const HOVER_ROW: &str = "Show the item under the pointer in the panes";
 
 const NETWORK_ROW: &str = "Check network and unwatched folders every";
 
@@ -202,7 +203,7 @@ fn a_click_on_a_segment_saves_it() {
     let settings = SettingsTest::open();
     let mut pointer = Pointer::connect();
     let segments = settings.shown_segments(Category::Archives, "Double-clicking a ZIP");
-    let window = segments.segment_labelled("In a pop-up window");
+    let window = segments.segment_labelled("Pop-up");
     let middle = (f64::from(window.width()) / 2.0, f64::from(window.height()) / 2.0);
     let (x, y) = screen_point(&mut pointer, &window, middle, (8, 8));
 
@@ -213,7 +214,7 @@ fn a_click_on_a_segment_saves_it() {
         settings.saved_preferences().zip_opening == ZipOpening::Window
     });
     assert!(window.is_active());
-    assert_eq!(segments.chosen_label(), "In a pop-up window");
+    assert_eq!(segments.chosen_label(), "Pop-up");
 }
 
 /// Screen readers hear a radio group named after the row, with the row's
@@ -378,8 +379,8 @@ fn assert_laid_out(segments: &RadioCards, place: &str) {
 /// window or at a larger text size, each takes its own label's width
 /// instead, and the drop-down stays for a row too narrow even for that;
 /// at every width from 670 to 1280 px and text from 100 to 150%. In the
-/// narrowest window the hover row's segments differ in width, and only
-/// "New tabs open" shows its drop-down.
+/// narrowest window the hover row's segments differ in width, and no row
+/// shows its drop-down at 100% text.
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -464,7 +465,8 @@ fn german_segments_fit_their_rooms_at_every_text_size() {
 const NARROW_ROOM: i32 = 400;
 
 /// Labels too long for a narrow window at 150% text, as German's for "New
-/// tabs open" are, give way to a drop-down with the same choice: it takes
+/// tabs open" are and the hover row's are, give way to a drop-down with
+/// the same choice: it takes
 /// the keyboard, and choosing in it saves as the segments would.
 ///
 /// parity: SET-019
@@ -485,7 +487,7 @@ fn a_drop_down_stands_in_for_segments_that_do_not_fit() {
         "{minimum}, {natural}"
     );
 
-    let row = settings.row_at_width("New tabs open", 670);
+    let row = settings.row_at_width(HOVER_ROW, 670);
     let segments = segments_of(&row);
     assert!(is_drop_down(&segments), "a drop-down");
     let menu = segments.drop_down().expect("the segments have a drop-down");
@@ -495,15 +497,15 @@ fn a_drop_down_stands_in_for_segments_that_do_not_fit() {
         .popover()
         .and_downcast::<super::super::choice_list::ChoiceList>();
     let list = list.expect("the drop-down's list");
-    assert_eq!(list.chosen_label(), "After the current tab");
-    list.choose_labelled("At the end of the tab bar");
+    assert_eq!(list.chosen_label(), "250 ms");
+    list.choose_labelled("500 ms");
     wait_until("the choice to be saved", || {
-        settings.saved_preferences().open_tabs_at_end
+        settings.saved_preferences().pane_hover_delay == ox_core::settings::PaneHoverDelay::Ms500
     });
-    assert_eq!(segments.chosen_label(), "At the end of the tab bar");
+    assert_eq!(segments.chosen_label(), "500 ms");
 
     skin().set_text_size(TextSize::from_percent(100));
-    let row = settings.row_at_width("New tabs open", 1280);
+    let row = settings.row_at_width(HOVER_ROW, 1280);
     wait_until("the segments to come back", || !is_drop_down(&segments_of(&row)));
 }
 
@@ -518,7 +520,7 @@ fn the_keyboard_changes_hands_without_scrolling_to_it() {
     let settings = SettingsTest::open();
     let window = &settings.test.window;
     skin().set_text_size(TextSize::from_percent(150));
-    let segments = segments_of(&settings.row_at_width("New tabs open", 1280));
+    let segments = segments_of(&settings.row_at_width(HOVER_ROW, 1280));
     wait_until("the segments to show", || !is_drop_down(&segments));
     assert!(segments.grab_focus());
     wait_for_frames(window, 5);
@@ -526,15 +528,22 @@ fn the_keyboard_changes_hands_without_scrolling_to_it() {
     let viewport = viewport.and_downcast::<gtk::Viewport>().expect("a page scrolls");
     let scrolling = viewport.vadjustment().expect("a scrolled page");
     // Past the row, and within the page, at either width.
-    let past = 1100.0;
+    let bottom_at = |width| {
+        settings.row_at_width(HOVER_ROW, width);
+        wait_until("the row to swap", || is_drop_down(&segments) == (width == 670));
+        wait_for_frames(window, 5);
+        scrolling.value() + f64::from(extent_in(&segments, &viewport).1)
+    };
+    let past = bottom_at(670).max(bottom_at(1280)) + 20.0;
+    assert!(past <= scrolling.upper() - scrolling.page_size(), "{past}");
     scrolling.set_value(past);
 
     for (width, squeezed) in [(670, true), (1280, false)] {
-        settings.row_at_width("New tabs open", width);
+        settings.row_at_width(HOVER_ROW, width);
         wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
         wait_for_frames(window, 5);
         let menu = segments.drop_down().expect("the segments have a drop-down");
-        let chosen = segments.segment_labelled("After the current tab");
+        let chosen = segments.segment_labelled("250 ms");
         let focused = (menu.focus_child().is_some(), chosen.has_focus());
         assert_eq!(focused, (squeezed, !squeezed), "the keyboard at {width}");
         assert!(extent_in(&segments, &viewport).1 < 0.0, "out of view at {width}");
@@ -557,14 +566,14 @@ fn screen_readers_meet_only_the_segments_or_the_drop_down() {
     };
     skin().set_text_size(TextSize::from_percent(150));
     for (width, squeezed) in [(1280, false), (670, true), (1280, false)] {
-        let segments = segments_of(&settings.row_at_width("New tabs open", width));
+        let segments = segments_of(&settings.row_at_width(HOVER_ROW, width));
         wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
         let heard = bus.everything();
         let hears =
             |role: &str, name: &str| heard.iter().any(|heard| heard.role == role && heard.name == name);
-        let segment = hears("radio button", "After the current tab");
+        let segment = hears("radio button", "250 ms");
         assert_eq!(segment, !squeezed, "the segments at {width}");
-        let drop_down = hears("push button", "New tabs open");
+        let drop_down = hears("push button", HOVER_ROW);
         assert_eq!(drop_down, squeezed, "the drop-down at {width}");
     }
 }
@@ -681,8 +690,8 @@ fn the_chosen_segment_stands_out_more_than_the_hovered_one() {
     let title = "Double-clicking a ZIP";
     let segments = settings.shown_segments(Category::Archives, title);
     let track = segments.first_child().expect("the track");
-    let chosen = segments.segment_labelled("Like a folder");
-    let other = segments.segment_labelled("In a pop-up window");
+    let chosen = segments.segment_labelled("Folder");
+    let other = segments.segment_labelled("Pop-up");
     for (theme, ring) in [(Theme::Dark, 255), (Theme::Light, 28)] {
         skin().set_theme(theme);
         assert!(segments.grab_focus());
@@ -887,9 +896,9 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
     assert_eq!(
         shown,
         [
-            "In a pop-up window",
+            "Pop-up",
             "Windows",
-            "At the end of the tab bar",
+            "End",
             "5 minutes",
             "Quick",
             "Top",
@@ -899,7 +908,7 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
     );
 
     choices_of(&settings.row("Column header style")).choose_labelled("OpenXplorer");
-    choices_of(&settings.row("New tabs open")).choose_labelled("After the current tab");
+    choices_of(&settings.row("New tabs open")).choose_labelled("After current");
     wait_until("the choices to be saved", || {
         let saved = settings.saved_preferences();
         saved.column_header_style == ColumnHeaderStyle::OpenXplorer && !saved.open_tabs_at_end

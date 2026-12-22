@@ -79,7 +79,7 @@ const EMPTY_SPACE_DOUBLE_CLICK: RowText = RowText {
     title: "Double-click on empty space",
     description: "What a double-click on the empty space of a folder or search results does: go up \
                   one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does \
-                  nothing.",
+                  nothing; Do nothing is the default.",
     keywords: "double-click double click empty space blank area background go up parent folder \
                select all mouse windows",
 };
@@ -89,7 +89,7 @@ const EMPTY_SPACE_DOUBLE_CLICK: RowText = RowText {
 const EMPTY_SPACE_DOUBLE_CLICKS: [Choice<EmptySpaceDoubleClick>; 3] = [
     Choice {
         value: EmptySpaceDoubleClick::Nothing,
-        label: crate::i18n::message_id("Do nothing (default)"),
+        label: crate::i18n::message_id("Do nothing"),
     },
     Choice {
         value: EmptySpaceDoubleClick::GoUp,
@@ -231,7 +231,7 @@ const COPY_VERIFICATIONS: [Choice<CopyVerify>; 3] = [
 const COPY_SPEED_LIMIT: RowText = RowText {
     title: "Copy speed limit",
     description: "Copies, and moves to another drive, write at most this fast, so a slow network \
-                  or drive stays usable meanwhile. Unlimited, as in Windows.",
+                  or drive stays usable meanwhile. Unlimited, as in Windows, is the default.",
     keywords: "copy speed limit throttle bandwidth rate mb/s slow network nas share drive move \
                paste background",
 };
@@ -240,7 +240,7 @@ const COPY_SPEED_LIMIT: RowText = RowText {
 const COPY_SPEED_LIMITS: [Choice<u32>; 6] = [
     Choice {
         value: 0,
-        label: crate::i18n::message_id("Unlimited (default)"),
+        label: crate::i18n::message_id("Unlimited"),
     },
     Choice {
         value: 10,

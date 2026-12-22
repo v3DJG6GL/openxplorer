@@ -42,7 +42,8 @@ const THEME: RowText = RowText {
 
 const TEXT_SIZE: RowText = RowText {
     title: "Text size",
-    description: "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets. Desktop scaling is unchanged.",
+    description: "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets to 100%, the default. \
+                  Desktop scaling is unchanged.",
     keywords: "zoom font larger smaller ctrl plus minus reset accessibility scale. Ctrl + makes \
                text larger, Ctrl − smaller, and Ctrl 0 resets it. Saved for all windows; desktop \
                scaling is unchanged.",
@@ -209,7 +210,7 @@ const ICON_SPACING: RowText = RowText {
     title: "Icon grid spacing",
     description: "How much space surrounds items in icon views. Windows keeps Windows 11's compact \
                   grid; Comfortable, Spacious and Extra spacious add breathing room and spread columns \
-                  evenly across the pane.",
+                  evenly across the pane. Windows is the default.",
     keywords: "icon grid spacing padding margin density comfortable spacious classic 2.0 room \
                spread wide",
 };
@@ -275,7 +276,7 @@ const HEADER_STYLES: [Choice<ColumnHeaderStyle>; 2] = [
 const ICON_SPACINGS: [Choice<IconSpacing>; 4] = [
     Choice {
         value: IconSpacing::Windows,
-        label: crate::i18n::message_id("Windows (default)"),
+        label: crate::i18n::message_id("Windows"),
     },
     Choice {
         value: IconSpacing::Comfortable,
@@ -988,14 +989,9 @@ fn text_size_choice(page: &SettingsPage) -> gtk::MenuButton {
     drop_down.button
 }
 
-/// "125%", or "100% (default)" (`textSizeControls`).
+/// "125%" (`textSizeControls`).
 fn text_size_label(size: TextSize) -> String {
-    let percent = size.percent();
-    if size == TextSize::DEFAULT {
-        ox_core::i18n::format_message("{percent}% (default)", &[("percent", &percent.to_string())])
-    } else {
-        format!("{percent}%")
-    }
+    format!("{}%", size.percent())
 }
 
 /// Draws text at `size` in every window and saves it, as
@@ -1216,16 +1212,7 @@ mod tests {
         let labels: Vec<String> = TextSize::all().map(text_size_label).collect();
         assert_eq!(
             labels,
-            [
-                "80%",
-                "90%",
-                "100% (default)",
-                "110%",
-                "125%",
-                "150%",
-                "175%",
-                "200%"
-            ]
+            ["80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%"]
         );
     }
 }

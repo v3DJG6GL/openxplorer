@@ -668,7 +668,7 @@ fn a_corrupt_or_password_zip_says_why_in_the_tab() {
 }
 
 /// ZIPs open in the tab like folders by default, as in Windows Explorer;
-/// "In a pop-up window" keeps the Compressed folder window.
+/// "Pop-up" keeps the Compressed folder window.
 ///
 /// parity: ARC-026
 #[gtk::test]
@@ -689,7 +689,7 @@ fn zips_open_like_folders_by_default() {
     assert_eq!(test.window.current_uri(), Some(fixture.uri()));
 }
 
-/// With "In a pop-up window" a path typed through a ZIP stays a path,
+/// With "Pop-up" a path typed through a ZIP stays a path,
 /// which names no folder: the tab stays where it was.
 ///
 /// parity: ARC-026

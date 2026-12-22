@@ -202,7 +202,7 @@ impl ChoiceList {
 
     /// Shows the chosen option on the button and marks its row. A screen
     /// reader hears it as the button's description, after the row's title
-    /// that names the button: "Text size, 100% (default)".
+    /// that names the button: "Text size, 100%".
     fn show_choice(&self) {
         let chosen = self.chosen_label();
         if let Some(label) = self.imp().button_label.get() {

@@ -46,7 +46,7 @@ fn is_zip(entry: &Entry) -> bool {
 
 impl BrowserWindow {
     /// Whether opening a ZIP shows it in the tab like a folder: "Open
-    /// archives as folders" is on and "Open ZIP files" is "Like a folder".
+    /// archives as folders" is on and "Open ZIP files" is "Folder".
     pub(super) fn opens_zips_as_folders(&self) -> bool {
         self.context().settings_data().preferences.browse_archives && self.browses_zips_as_folders()
     }
@@ -59,7 +59,7 @@ impl BrowserWindow {
 
     /// Whether the ZIP `entry`, browsed whatever "Open archives as
     /// folders" says because another app handed it to this one, shows in
-    /// the tab like a folder: "Open ZIP files" is "Like a folder".
+    /// the tab like a folder: "Open ZIP files" is "Folder".
     pub(super) fn browses_zip_as_folder(&self, entry: &Entry) -> bool {
         self.browses_zips_as_folders() && is_zip(entry)
     }

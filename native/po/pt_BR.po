@@ -3374,8 +3374,8 @@ msgid "Confirm finished actions with a short message"
 msgstr "Confirmar ações concluídas com uma mensagem curta"
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets. Desktop scaling is unchanged."
-msgstr "Ctrl + e Ctrl − o alteram em qualquer lugar; Ctrl 0 o redefine. O dimensionamento da área de trabalho não é alterado."
+msgid "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets to 100%, the default. Desktop scaling is unchanged."
+msgstr "Ctrl + e Ctrl − o alteram em qualquer lugar; Ctrl 0 o redefine. O dimensionamento da área de trabalho não é alterado. 100% é o padrão."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Ctrl+plus and Ctrl+minus change text size"
@@ -3802,8 +3802,8 @@ msgid "Like a folder"
 msgstr "Como uma pasta"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
-msgstr "Como uma pasta abre um ZIP na guia, como faz o Windows Explorer: navegue nele com a barra de endereços, Voltar e Acima, copie ou arraste arquivos para fora e use Extrair tudo na barra. Em uma janela pop-up o mostra sobre a guia. Como uma pasta é o padrão."
+msgid "Folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. Pop-up shows it in a window over the tab. Folder is the default."
+msgstr "Pasta abre um ZIP na guia, como o Explorador de Arquivos do Windows: navegue com a barra de endereços, Voltar e Acima, copie ou arraste arquivos para fora e use Extrair tudo na barra. Pop-up o mostra em uma janela sobre a guia. Pasta é o padrão."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4538,8 +4538,8 @@ msgid "Compact view"
 msgstr "Exibição compacta"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Copies, and moves to another drive, write at most this fast, so a slow network or drive stays usable meanwhile. Unlimited, as in Windows."
-msgstr "Cópias, e movimentações para outra unidade, gravam no máximo nesta velocidade, para que uma rede ou unidade lenta continue utilizável enquanto isso. Ilimitada, como no Windows."
+msgid "Copies, and moves to another drive, write at most this fast, so a slow network or drive stays usable meanwhile. Unlimited, as in Windows, is the default."
+msgstr "Cópias, e movimentações para outra unidade, gravam no máximo nesta velocidade, para que uma rede ou unidade lenta continue utilizável enquanto isso. Ilimitada, como no Windows. Ilimitada é o padrão."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Copy and Cut also put the items' paths on the clipboard, so a terminal or text editor pastes them. Off: only the files are copied, as in Windows; Copy as path still copies paths."
@@ -5099,8 +5099,8 @@ msgid "View > Split view shows two folders side by side in one tab. Off: as in W
 msgstr "Exibir > Exibição dividida mostra duas pastas lado a lado em uma guia. Desativado: como no Windows, as guias mostram uma pasta, novas janelas abrem com uma, e cada guia dividida se torna duas guias."
 
 #: crates/ox-app/src/settings_page/general.rs
-msgid "Where a folder opened in a new tab goes. Ctrl+T always adds a tab at the end."
-msgstr "Onde fica uma pasta aberta em uma nova guia. Ctrl+T sempre adiciona uma guia no final."
+msgid "Where a folder opened in a new tab goes: after the current tab, or at the end of the tab bar. Ctrl+T always adds a tab at the end. After current is the default."
+msgstr "Onde fica uma pasta aberta em uma nova guia: após a guia atual ou no final da barra de guias. Ctrl+T sempre adiciona uma guia no final. Após a atual é o padrão."
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Windows and tabs"
@@ -14027,3 +14027,23 @@ msgstr "Mostra dispositivos Android, câmeras/PTP e iPhones conectados na barra 
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIPs podem abrir como pastas, e Extrair tudo, as caixas de diálogo Abrir e Salvar e Shift com Delete funcionam como no Windows. Adiciona a Exibição compacta do Windows 11, seções recolhíveis de Este Computador e Rede e uma opção para ocultar as setas de expansão do painel de navegação."
+
+#: crates/ox-app/src/settings_page
+msgid "Pop-up"
+msgstr "Pop-up"
+
+#: crates/ox-app/src/settings_page
+msgid "After current"
+msgstr "Após a atual"
+
+#: crates/ox-app/src/settings_page
+msgid "End"
+msgstr "No final"
+
+#: crates/ox-app/src/settings_page
+msgid "Do nothing"
+msgstr "Não fazer nada"
+
+#: crates/ox-app/src/settings_page
+msgid "Unlimited"
+msgstr "Ilimitada"

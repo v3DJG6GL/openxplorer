@@ -799,7 +799,7 @@ fn the_arrow_keys_move_between_the_theme_cards_and_choose_them() {
 }
 
 /// The choices of the Python "Appearance & layout" section: the theme,
-/// the text sizes with "100% (default)", the two menus, and the reset of
+/// the text sizes with "100%", the two menus, and the reset of
 /// the pane widths.
 ///
 /// parity: SET-005
@@ -811,16 +811,7 @@ fn appearance_offers_the_python_choices() {
     }
     assert_eq!(
         choices_of(&settings.row("Text size")).options(),
-        [
-            "80%",
-            "90%",
-            "100% (default)",
-            "110%",
-            "125%",
-            "150%",
-            "175%",
-            "200%"
-        ]
+        ["80%", "90%", "100%", "110%", "125%", "150%", "175%", "200%"]
     );
     assert_eq!(
         choices_of(&settings.row("Right-click menu")).options(),
@@ -843,7 +834,7 @@ fn the_text_size_row_draws_and_saves_the_chosen_size() {
     let _text_size = TextSizeGuard::keep();
     let settings = SettingsTest::open();
     let choices = choices_of(&settings.row("Text size"));
-    assert_eq!(choices.chosen_label(), "100% (default)");
+    assert_eq!(choices.chosen_label(), "100%");
 
     choices.choose_labelled("125%");
 

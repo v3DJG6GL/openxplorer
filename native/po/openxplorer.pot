@@ -362,7 +362,7 @@ msgstr ""
 msgid "Extract all…"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/archives.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr ""
 
@@ -3528,7 +3528,7 @@ msgid "Confirm finished actions with a short message"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets. Desktop scaling is unchanged."
+msgid "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets to 100%, the default. Desktop scaling is unchanged."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3569,7 +3569,7 @@ msgid "Hover and selection in the file list and the navigation pane keep Windows
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "How much space surrounds items in icon views. Windows keeps Windows 11's compact grid; Comfortable, Spacious and Extra spacious add breathing room and spread columns evenly across the pane."
+msgid "How much space surrounds items in icon views. Windows keeps Windows 11's compact grid; Comfortable, Spacious and Extra spacious add breathing room and spread columns evenly across the pane. Windows is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3786,10 +3786,6 @@ msgid "Windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Windows (default)"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "Windows Explorer icons folder"
 msgstr ""
 
@@ -3954,11 +3950,6 @@ msgstr ""
 msgid "{name} · {state}"
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "{percent}% (default)"
-msgstr ""
-
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Browse ZIP, TAR, 7z and RAR archives and ISO disc images (.tar, .tar.gz, .tar.bz2, .tar.xz, .tar.zst, .7z, .rar, .iso) inside OpenXplorer, read-only. RAR needs libarchive-tools (bsdtar) or unar. Off, they open in their default application."
 msgstr ""
@@ -3968,15 +3959,7 @@ msgid "Double-clicking a ZIP"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "In a pop-up window"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
+msgid "Folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. Pop-up shows it in a window over the tab. Folder is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -3985,6 +3968,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Opening archives"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/archives.rs
+msgid "Pop-up"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/archives.rs
@@ -4755,7 +4742,7 @@ msgid "Compact view"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Copies, and moves to another drive, write at most this fast, so a slow network or drive stays usable meanwhile. Unlimited, as in Windows."
+msgid "Copies, and moves to another drive, write at most this fast, so a slow network or drive stays usable meanwhile. Unlimited, as in Windows, is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -4788,7 +4775,7 @@ msgid "Details pane options menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Do nothing (default)"
+msgid "Do nothing"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5068,7 +5055,7 @@ msgid "The widths of the Details columns until you change one in a folder. Fit w
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Unlimited (default)"
+msgid "Unlimited"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5076,7 +5063,7 @@ msgid "Verify copied files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What a double-click on the empty space of a folder or search results does: go up one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does nothing."
+msgid "What a double-click on the empty space of a folder or search results does: go up one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does nothing; Do nothing is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5256,11 +5243,7 @@ msgid "Address bar"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
-msgid "After the current tab"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/general.rs
-msgid "At the end of the tab bar"
+msgid "After current"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs crates/ox-app/src/window/folder_options.rs
@@ -5293,6 +5276,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Drop files on folders"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/general.rs
+msgid "End"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
@@ -5416,7 +5403,7 @@ msgid "When a mount is disconnected or ejected, tabs on it return to the folder 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs
-msgid "Where a folder opened in a new tab goes. Ctrl+T always adds a tab at the end."
+msgid "Where a folder opened in a new tab goes: after the current tab, or at the end of the tab bar. Ctrl+T always adds a tab at the end. After current is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/general.rs

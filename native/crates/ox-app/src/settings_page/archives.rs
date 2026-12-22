@@ -25,9 +25,9 @@ const BROWSE_ARCHIVES: RowText = RowText {
 
 const ZIP_OPENING: RowText = RowText {
     title: "Double-clicking a ZIP",
-    description: "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with \
-                  the address bar, Back and Up, copy or drag files out, and Extract all from the \
-                  bar. In a pop-up window shows it over the tab. Like a folder is the default.",
+    description: "Folder opens a ZIP in the tab, as Windows Explorer does: browse it with the \
+                  address bar, Back and Up, copy or drag files out, and Extract all from the bar. \
+                  Pop-up shows it in a window over the tab. Folder is the default.",
     keywords: "open zip files zip open folder window pop-up compressed explorer browse double click",
 };
 
@@ -35,11 +35,11 @@ const ZIP_OPENING: RowText = RowText {
 const ZIP_OPENINGS: [Choice<ZipOpening>; 2] = [
     Choice {
         value: ZipOpening::Folder,
-        label: crate::i18n::message_id("Like a folder"),
+        label: crate::i18n::message_id("Folder"),
     },
     Choice {
         value: ZipOpening::Window,
-        label: crate::i18n::message_id("In a pop-up window"),
+        label: crate::i18n::message_id("Pop-up"),
     },
 ];
 

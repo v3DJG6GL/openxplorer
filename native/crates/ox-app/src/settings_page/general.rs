@@ -30,7 +30,8 @@ use crate::window::list_open_windows_on_click;
 
 const NEW_TAB_POSITION: RowText = RowText {
     title: "New tabs open",
-    description: "Where a folder opened in a new tab goes. Ctrl+T always adds a tab at the end.",
+    description: "Where a folder opened in a new tab goes: after the current tab, or at the end of \
+                  the tab bar. Ctrl+T always adds a tab at the end. After current is the default.",
     keywords: "open new tabs new tab position after current end tab bar order middle click",
 };
 
@@ -38,11 +39,11 @@ const NEW_TAB_POSITION: RowText = RowText {
 const NEW_TAB_POSITIONS: [Choice<bool>; 2] = [
     Choice {
         value: false,
-        label: crate::i18n::message_id("After the current tab"),
+        label: crate::i18n::message_id("After current"),
     },
     Choice {
         value: true,
-        label: crate::i18n::message_id("At the end of the tab bar"),
+        label: crate::i18n::message_id("End"),
     },
 ];
 

@@ -116,7 +116,7 @@ impl BrowserWindow {
     /// The location inside a ZIP that the path `uri` runs through, as the
     /// address bar shows a ZIP browsed as a folder:
     /// `/home/ana/Downloads/tidewater.zip/tidewater` (ARC-026). Only while
-    /// ZIPs open like folders: "In a pop-up window" never shows a ZIP in
+    /// ZIPs open like folders: "Pop-up" never shows a ZIP in
     /// the tab, so the path stays a path, which names no folder.
     pub(super) fn typed_path_through_zip(&self, uri: &str) -> Option<String> {
         if self.opens_zips_as_folders() {

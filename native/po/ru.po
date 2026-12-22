@@ -3481,8 +3481,8 @@ msgid "Confirm finished actions with a short message"
 msgstr "Подтверждать выполненные действия коротким сообщением"
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets. Desktop scaling is unchanged."
-msgstr "Ctrl + и Ctrl − меняют его где угодно; Ctrl 0 сбрасывает. Масштаб рабочего стола не меняется."
+msgid "Ctrl + and Ctrl − change it anywhere; Ctrl 0 resets to 100%, the default. Desktop scaling is unchanged."
+msgstr "Ctrl + и Ctrl − меняют его где угодно; Ctrl 0 сбрасывает. Масштаб рабочего стола не меняется. По умолчанию — 100 %."
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Ctrl+plus and Ctrl+minus change text size"
@@ -3917,8 +3917,8 @@ msgid "Like a folder"
 msgstr "Как папку"
 
 #: crates/ox-app/src/settings_page/archives.rs
-msgid "Like a folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. In a pop-up window shows it over the tab. Like a folder is the default."
-msgstr "«Как папку» открывает ZIP-файл во вкладке, как это делает Проводник Windows: просматривайте его с помощью адресной строки, кнопок «Назад» и «Вверх», копируйте или перетаскивайте файлы из него и используйте «Извлечь все» на панели. «Во всплывающем окне» показывает его поверх вкладки. «Как папку» — вариант по умолчанию."
+msgid "Folder opens a ZIP in the tab, as Windows Explorer does: browse it with the address bar, Back and Up, copy or drag files out, and Extract all from the bar. Pop-up shows it in a window over the tab. Folder is the default."
+msgstr "«Папка» открывает ZIP во вкладке, как Проводник Windows: просматривайте его через адресную строку, «Назад» и «Вверх», копируйте или перетаскивайте файлы и используйте «Извлечь все» на панели. «Всплывающее окно» показывает его в окне над вкладкой. По умолчанию — «Папка»."
 
 #: crates/ox-app/src/settings_page/archives.rs
 msgid "Open archives as folders"
@@ -4664,8 +4664,8 @@ msgid "Compact view"
 msgstr "Компактное представление"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Copies, and moves to another drive, write at most this fast, so a slow network or drive stays usable meanwhile. Unlimited, as in Windows."
-msgstr "Копирование и перемещение на другой диск выполняются не быстрее этого значения, чтобы медленная сеть или диск оставались доступными. Без ограничений, как в Windows."
+msgid "Copies, and moves to another drive, write at most this fast, so a slow network or drive stays usable meanwhile. Unlimited, as in Windows, is the default."
+msgstr "Копирование и перемещение на другой диск выполняются не быстрее этого значения, чтобы медленная сеть или диск оставались доступными. Без ограничений, как в Windows. По умолчанию — «Без ограничений»."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Copy and Cut also put the items' paths on the clipboard, so a terminal or text editor pastes them. Off: only the files are copied, as in Windows; Copy as path still copies paths."
@@ -5225,8 +5225,8 @@ msgid "View > Split view shows two folders side by side in one tab. Off: as in W
 msgstr "«Просмотреть» > «Разделенное представление» показывает две папки рядом в одной вкладке. Выкл.: как в Windows, вкладки показывают одну папку, новые окна открываются с одной папкой, а каждая разделенная вкладка становится двумя вкладками."
 
 #: crates/ox-app/src/settings_page/general.rs
-msgid "Where a folder opened in a new tab goes. Ctrl+T always adds a tab at the end."
-msgstr "Куда помещается папка, открытая в новой вкладке. Ctrl+T всегда добавляет вкладку в конец."
+msgid "Where a folder opened in a new tab goes: after the current tab, or at the end of the tab bar. Ctrl+T always adds a tab at the end. After current is the default."
+msgstr "Куда попадает папка, открытая в новой вкладке: после текущей вкладки или в конец панели вкладок. Ctrl+T всегда добавляет вкладку в конец. По умолчанию — «После текущей»."
 
 #: crates/ox-app/src/settings_page/general.rs
 msgid "Windows and tabs"
@@ -14572,3 +14572,23 @@ msgstr "Подключенные устройства Android, камеры (PTP
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIP-архивы могут открываться как папки, а «Извлечь все», диалоговые окна открытия и сохранения и Shift+Delete работают как в Windows. Добавлены компактное представление Windows 11, сворачиваемые разделы «Этот компьютер» и «Сеть» и параметр, скрывающий стрелки развертывания в области навигации."
+
+#: crates/ox-app/src/settings_page
+msgid "Pop-up"
+msgstr "Всплывающее окно"
+
+#: crates/ox-app/src/settings_page
+msgid "After current"
+msgstr "После текущей"
+
+#: crates/ox-app/src/settings_page
+msgid "End"
+msgstr "В конце"
+
+#: crates/ox-app/src/settings_page
+msgid "Do nothing"
+msgstr "Ничего не делать"
+
+#: crates/ox-app/src/settings_page
+msgid "Unlimited"
+msgstr "Без ограничений"

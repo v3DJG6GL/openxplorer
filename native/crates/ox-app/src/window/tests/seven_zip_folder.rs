@@ -131,7 +131,7 @@ fn a_file_inside_a_7z_opens_as_a_private_copy() {
     assert!(!fixture.path("readme.txt").exists(), "browsing extracts nothing");
 }
 
-/// With "In a pop-up window" a 7z opens in the archive window, and with
+/// With "Pop-up" a 7z opens in the archive window, and with
 /// "Open archives as folders" off it opens in its default application,
 /// as a ZIP does.
 ///
