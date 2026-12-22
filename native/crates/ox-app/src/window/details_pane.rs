@@ -157,6 +157,9 @@ mod imp {
         /// Only the first page of the document shown is drawn yet, alone,
         /// so neither how many pages it has nor their shape is known.
         pub(super) first_page_alone: Cell<bool>,
+        /// How many pages the document shown has, once `pdfinfo` said
+        /// ([`crate::thumbnails::pdf_shape`]).
+        pub(super) page_count: Cell<Option<u32>>,
         /// The read under way, by its selection's generation, until it
         /// ends ([`DetailsPane::is_reading`]).
         pub(super) reading: Cell<Option<u64>>,

@@ -734,6 +734,160 @@ fn written_pages(folder: &Path, asked: &std::ops::RangeInclusive<u32>, budget: u
     Some(pictures)
 }
 
+/// The poppler program that says how many pages a PDF has, and their
+/// sizes.
+const INFO_PROGRAM: &str = "pdfinfo";
+
+/// The most pages whose sizes are asked of [`INFO_PROGRAM`]: as many as
+/// the preview lays out.
+pub(crate) const PDF_SHAPE_LIMIT: u32 = 5_000;
+
+/// The longest answer of [`INFO_PROGRAM`] read: two lines of under 80
+/// bytes for each of [`PDF_SHAPE_LIMIT`] pages, and its other lines.
+const INFO_SIZE_LIMIT: u64 = 1024 * 1024;
+
+/// How many pages a PDF has and, when asked for, the shape of each of the
+/// first [`PDF_SHAPE_LIMIT`] as it is drawn: its width and height in
+/// points, turned as the page says, and cut at [`PDF_PAGE_ASPECT_LIMIT`]
+/// times its width as [`PDF_PROGRAM`] cuts it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PdfShape {
+    /// The number of pages.
+    pub(crate) count: u32,
+    /// The shapes of the first pages, from the first; none when they were
+    /// not asked for or not all could be read.
+    pub(crate) sizes: Vec<(f64, f64)>,
+}
+
+/// How many pages the local PDF at `path` has, and with `sizes` their
+/// shapes ([`PdfShape`]), as poppler's `pdfinfo` says in the sandbox the
+/// pages are drawn in ([`pdf_pages`]). `None` when it cannot say, nothing
+/// draws PDFs here, or `cancellation` was cancelled. Blocks: run it off
+/// the main thread.
+pub(crate) fn pdf_shape(path: &Path, sizes: bool, cancellation: &gio::Cancellable) -> Option<PdfShape> {
+    if !installed_program(INFO_PROGRAM) {
+        return None;
+    }
+    let sandbox = documents::pdf_thumbnail_sandbox()?;
+    pdf_shape_in(&sandbox, path, sizes, cancellation)
+}
+
+/// [`pdf_shape`] in `sandbox`.
+fn pdf_shape_in(
+    sandbox: &Sandbox,
+    path: &Path,
+    sizes: bool,
+    cancellation: &gio::Cancellable,
+) -> Option<PdfShape> {
+    let workspace = Workspace::new()?;
+    let last = PDF_SHAPE_LIMIT.to_string();
+    let words: &[&str] = if sizes {
+        &[INFO_PROGRAM, "-f", "1", "-l", &last, "%i"]
+    } else {
+        &[INFO_PROGRAM, "%i"]
+    };
+    // Its answer goes to a file only the app holds: made in the workspace
+    // and removed from it before the program runs, so nothing in the
+    // sandbox can put another in its place.
+    let answer_path = workspace.path().join(INFO_ANSWER);
+    let mut answer = fs::File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&answer_path)
+        .ok()?;
+    fs::remove_file(&answer_path).ok()?;
+    let output = answer.try_clone().ok()?;
+    let command = sandbox.command(&poppler_program(words), path, workspace.path(), 0);
+    let status = run_within_into(
+        &command,
+        sandbox.needs_runtime_dir(),
+        cancellation,
+        TIMEOUT,
+        output.into(),
+    )?;
+    if !status.success() || cancellation.is_cancelled() {
+        return None;
+    }
+    std::io::Seek::seek(&mut answer, std::io::SeekFrom::Start(0)).ok()?;
+    let mut read = Vec::new();
+    answer.take(INFO_SIZE_LIMIT).read_to_end(&mut read).ok()?;
+    parse_pdf_shape(&String::from_utf8_lossy(&read), sizes)
+}
+
+/// The file [`INFO_PROGRAM`]'s answer is written to.
+const INFO_ANSWER: &str = "info.txt";
+
+/// [`PdfShape`] from `pdfinfo`'s `answer`: `Pages:` and, with `sizes`,
+/// each page's `size:` and `rot:` lines. Sizes are left out unless every
+/// page up to [`PDF_SHAPE_LIMIT`] has a sound one.
+fn parse_pdf_shape(answer: &str, sizes: bool) -> Option<PdfShape> {
+    let mut count = None;
+    let mut shapes: Vec<(f64, f64, u32)> = Vec::new();
+    for line in answer.lines() {
+        if let Some(pages) = line.strip_prefix("Pages:") {
+            count = pages.trim().parse::<u32>().ok().filter(|count| *count > 0);
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("Page ") else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let Some((number, what)) = rest.split_once(' ') else {
+            continue;
+        };
+        let Ok(number) = number.parse::<usize>() else {
+            continue;
+        };
+        let what = what.trim_start();
+        if let Some(size) = what.strip_prefix("size:") {
+            // "595.276 x 841.89 pts (A4)"
+            let mut words = size.split_whitespace();
+            let width = words.next().and_then(point);
+            let height = words.nth(1).and_then(point);
+            if number == shapes.len() + 1 {
+                if let (Some(width), Some(height)) = (width, height) {
+                    shapes.push((width, height, 0));
+                }
+            }
+        } else if let Some(turn) = what.strip_prefix("rot:") {
+            if let (Some(shape), Ok(turn)) =
+                (shapes.get_mut(number.wrapping_sub(1)), turn.trim().parse::<u32>())
+            {
+                shape.2 = turn;
+            }
+        }
+    }
+    let count = count?;
+    let wanted = usize::try_from(count.min(PDF_SHAPE_LIMIT)).ok()?;
+    let sizes = if sizes && shapes.len() == wanted {
+        shapes
+            .into_iter()
+            .map(|(width, height, turn)| {
+                let (width, height) = if turn % 180 == 90 {
+                    (height, width)
+                } else {
+                    (width, height)
+                };
+                (width, height.min(width * f64::from(PDF_PAGE_ASPECT_LIMIT)))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Some(PdfShape { count, sizes })
+}
+
+/// A length in points as `pdfinfo` writes it, with a point or, in some
+/// languages, a comma: a sound one, over 0 and at most 14,400 (200 in).
+fn point(word: &str) -> Option<f64> {
+    word.replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|length| length.is_finite() && *length > 0.0 && *length <= 14_400.0)
+}
+
 /// Runs a program of poppler's, `words` with `%i` for the PDF at `path`,
 /// in `sandbox` with `workspace` as its folder, within the thumbnailers'
 /// limits and `timeout` ([`run_within`]).
@@ -745,12 +899,17 @@ fn run_poppler(
     timeout: Duration,
     cancellation: &gio::Cancellable,
 ) -> Option<ExitStatus> {
-    let program = Thumbnailer {
+    let command = sandbox.command(&poppler_program(words), path, workspace.path(), 0);
+    run_within(&command, sandbox.needs_runtime_dir(), cancellation, timeout)
+}
+
+/// A program of poppler's run as a thumbnailer is: `words`, with `%i` for
+/// the PDF.
+fn poppler_program(words: &[&str]) -> Thumbnailer {
+    Thumbnailer {
         command: words.iter().map(|word| (*word).to_owned()).collect(),
         types: Vec::new(),
-    };
-    let command = sandbox.command(&program, path, workspace.path(), 0);
-    run_within(&command, sandbox.needs_runtime_dir(), cancellation, timeout)
+    }
 }
 
 /// The sandbox PDF pages are drawn in, when this computer has `pdftoppm`.
@@ -1618,7 +1777,10 @@ fn page_pixels(bytes: &[u8]) -> Option<(i32, i32, usize)> {
     let mut rest = bytes.strip_prefix(b"P6")?;
     let mut number = || -> Option<u32> {
         let after_blank = rest.strip_prefix(b" ").or_else(|| rest.strip_prefix(b"\n"))?;
-        let digits = after_blank.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        let digits = after_blank
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
         // No sign, no leading zero, and never more digits than a side has.
         if !(1..=5).contains(&digits) || after_blank[0] == b'0' {
             return None;
@@ -1724,11 +1886,28 @@ fn run_within(
     cancellation: &gio::Cancellable,
     timeout: Duration,
 ) -> Option<ExitStatus> {
+    run_within_into(
+        command,
+        runtime_dir,
+        cancellation,
+        timeout,
+        std::process::Stdio::null(),
+    )
+}
+
+/// [`run_within`], what the program writes out going to `output`.
+fn run_within_into(
+    command: &[OsString],
+    runtime_dir: bool,
+    cancellation: &gio::Cancellable,
+    timeout: Duration,
+    output: std::process::Stdio,
+) -> Option<ExitStatus> {
     let (program, arguments) = command.split_first()?;
     let mut child = std::process::Command::new(program)
         .args(arguments)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
+        .stdout(output)
         .stderr(std::process::Stdio::null())
         // The program reads an untrusted file, so it is handed none of the
         // app's environment, which may hold tokens or the addresses of the
@@ -2574,7 +2753,13 @@ mod tests {
 
         // Only the pages asked for are read, and no more than the budget.
         let pages = tempfile::tempdir().expect("a temporary folder");
-        for name in ["page-01.ppm", "page-02.ppm", "page-03.ppm", "page-09.ppm", "other-2.ppm"] {
+        for name in [
+            "page-01.ppm",
+            "page-02.ppm",
+            "page-03.ppm",
+            "page-09.ppm",
+            "other-2.ppm",
+        ] {
             fs::write(pages.path().join(name), &bytes).expect("a page");
         }
         let size = u64::try_from(bytes.len()).expect("a size");
@@ -2590,6 +2775,64 @@ mod tests {
         fs::write(pages.path().join("page-001.ppm"), &bytes).expect("a page");
         assert_eq!(count(1..=1, u64::MAX), None, "two files of page 1");
         assert_eq!(count(2..=3, u64::MAX), Some(2), "page 1 not asked for");
+    }
+
+    /// `pdfinfo`'s answer gives the count and, turned as the page says and
+    /// cut as pages are drawn, each page's shape; a gap or a damaged size
+    /// leaves the shapes out, never the count.
+    ///
+    /// parity: VIEW-057
+    #[test]
+    fn a_pdfs_shape_is_read_from_pdfinfo() {
+        let answer = "Producer:        Test\n\
+                      Pages:           3\n\
+                      Page    1 size:  595.276 x 841.89 pts (A4)\n\
+                      Page    1 rot:   0\n\
+                      Page    2 size:  612 x 792 pts (letter)\n\
+                      Page    2 rot:   90\n\
+                      Page    3 size:  100,5 x 900 pts\n\
+                      Page    3 rot:   0\n";
+        let shape = parse_pdf_shape(answer, true).expect("a shape");
+        assert_eq!(shape.count, 3);
+        assert_eq!(
+            shape.sizes,
+            vec![(595.276, 841.89), (792.0, 612.0), (100.5, 402.0)]
+        );
+        assert_eq!(
+            parse_pdf_shape(answer, false).map(|shape| shape.sizes.len()),
+            Some(0)
+        );
+        let gap = answer.replace("Page    2 size:  612 x 792 pts (letter)\n", "");
+        assert_eq!(
+            parse_pdf_shape(&gap, true),
+            Some(PdfShape {
+                count: 3,
+                sizes: Vec::new()
+            })
+        );
+        let damaged = answer.replace("612 x 792", "-612 x nan");
+        assert_eq!(
+            parse_pdf_shape(&damaged, true).map(|shape| shape.sizes.len()),
+            Some(0)
+        );
+        assert_eq!(parse_pdf_shape("Pages: 0\n", true), None);
+        assert_eq!(parse_pdf_shape("Title: Pages: 4\n", true), None);
+
+        let Some(sandbox) = documents::test_pdf_sandbox().filter(|_| installed_program(INFO_PROGRAM)) else {
+            eprintln!("skipped: no sandbox or pdfinfo here");
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a folder");
+        let pdf = folder.path().join("Plan.pdf");
+        crate::test_support::pdfs::write_pages_of(&pdf, &[(200, 300), (400, 100)]);
+        let shape = pdf_shape_in(&sandbox, &pdf, true, &gio::Cancellable::new()).expect("its shape");
+        assert_eq!(
+            shape,
+            PdfShape {
+                count: 2,
+                sizes: vec![(200.0, 300.0), (400.0, 100.0)]
+            }
+        );
     }
 
     /// A sandboxed thumbnailer runs with its resource limits and at a

@@ -128,7 +128,10 @@ fn open_quick(fixture: &Fixture, name: &str, pages: usize) -> (TestWindow, Detai
 /// `LibreOffice` may take to make them, and they are laid out.
 pub(super) fn wait_for_pages(pane: &DetailsPane, pages: usize) {
     let deadline = Instant::now() + Duration::from_secs(40);
-    while pane.document_page().is_none_or(|(_, count)| count != pages) {
+    // The count is known before the pages are drawn: they are waited for.
+    while pane.document_page().is_none_or(|(_, count)| count != pages)
+        || pane.preview_page_count() < pages.min(5)
+    {
         assert!(Instant::now() < deadline, "the pages were not shown");
         wait_for(Duration::from_millis(50));
     }

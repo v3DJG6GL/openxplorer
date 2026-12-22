@@ -62,7 +62,7 @@ pub(crate) use network_fs::is_on_network_filesystem;
 pub(crate) use slots::Slots;
 #[cfg(feature = "fuzzing")]
 pub(crate) use thumbnailers::fuzz_thumbnailer;
-pub(crate) use thumbnailers::{decoder_sandbox, pdf_pages};
+pub(crate) use thumbnailers::{decoder_sandbox, pdf_pages, pdf_shape, PdfShape};
 pub(crate) use thumbnailers::{documents, page_text};
 
 use crate::picture_guard::{self, Limits};
@@ -548,7 +548,8 @@ pub(crate) type LoadingThumbnail = (gdk::Texture, Option<(i32, i32)>);
 /// list's small icon-sized picture is too coarse to stand for a page, so
 /// one asked under [`KEPT_PREVIEW_LEAST`] pixels is not taken.
 pub(crate) fn kept_preview_of(uri: &str, modified: Option<u64>) -> Option<LoadingThumbnail> {
-    let (texture, asked) = MEMORY.with_borrow_mut(|memory| memory.largest(uri, KEPT_PREVIEW_LEAST, modified))?;
+    let (texture, asked) =
+        MEMORY.with_borrow_mut(|memory| memory.largest(uri, KEPT_PREVIEW_LEAST, modified))?;
     let own = own_size(&texture, asked);
     Some((texture, own))
 }

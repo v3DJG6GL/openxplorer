@@ -71,6 +71,47 @@ fn wait_for_pages(test: &TestWindow, pages: usize) {
     super::document_text::wait_for_pages(&test.window.quick_preview_pane().expect("the pages"), pages);
 }
 
+/// A document says how many pages it has from its first page on, as
+/// `pdfinfo` counts them, not how many are drawn: "of 40" for one of 40
+/// pages while its first 30 are laid out. Each page not drawn yet is laid
+/// out empty in its own shape, so the view has its length at once.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_documents_count_is_its_own_from_its_first_page() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: no pdfinfo here");
+        return;
+    }
+    let fixture = Fixture::empty();
+    let mut sizes = vec![(200, 300); 40];
+    sizes[1] = (400, 200);
+    pdfs::write_pages_of(&fixture.path("Long report.pdf"), &sizes);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    wait_until("the count", || pane.document_page() == Some((1, 40)));
+    assert_eq!(pane.preview_pages_laid_out(), 30, "the first 30 laid out");
+    let shape = |index: usize| pane.preview_page_aspect(index).expect("a page");
+    assert!(
+        (shape(1) - 2.0).abs() < 0.05,
+        "the second page is wide: {}",
+        shape(1)
+    );
+    assert!(
+        (shape(29) - 2.0 / 3.0).abs() < 0.05,
+        "the last is tall: {}",
+        shape(29)
+    );
+    // As many as the pixel budget lets draw.
+    wait_until("the pages after it drawn", || pane.preview_page_count() >= 5);
+    assert_eq!(pane.document_page(), Some((1, 40)));
+    assert!((shape(1) - 2.0).abs() < 0.05, "drawn as laid out");
+}
+
 /// With every page in view, one page or two side by side, plain text says
 /// them, "1 of 1" or "1+2 of 2", in place of ˄ [n] of m ˅, which are no
 /// keyboard stops then; Two pages turned off brings them back. While the

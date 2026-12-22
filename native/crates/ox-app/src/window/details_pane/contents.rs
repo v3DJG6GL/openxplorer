@@ -860,6 +860,7 @@ impl DetailsPane {
         imp.page_outdated.set(false);
         imp.page_read_again.set(false);
         imp.first_page_alone.set(false);
+        imp.page_count.set(None);
         imp.loading_hold.end();
         imp.displayed_page.replace(None);
         let contents = self.contents();
@@ -1272,32 +1273,39 @@ impl DetailsPane {
             .and_then(|paintable| paintable.texture())
     }
 
-    /// The page of a document shown, from 1, and how many pages are drawn,
+    /// The page of a document shown, from 1, and how many pages it has,
     /// while the contents show a PDF's or an office document's pages: the
-    /// enlarged preview's "Page n of m" and the pill's "n/m"; none while
-    /// they still show the document before, or only its first page, drawn
-    /// alone to show it sooner ([`pdf_pages`]). Scrolled to
-    /// the end, the last page, which may never reach the top of a tall
-    /// view.
+    /// enlarged preview's "Page n of m" and the pill's "n/m". How many it
+    /// has is `pdfinfo`'s count, or until it said, how many are laid out;
+    /// none while they still show the document before, or only its first
+    /// page, drawn alone to show it sooner ([`pdf_pages`]), with no count.
+    /// Scrolled to the end, the last page laid out, which may never reach
+    /// the top of a tall view.
     pub(in crate::window) fn document_page(&self) -> Option<(usize, usize)> {
         let contents = self.contents();
         let imp = self.imp();
         if imp.page_outdated.get()
-            || imp.first_page_alone.get()
+            || (imp.first_page_alone.get() && imp.page_count.get().is_none())
             || contents.stack.visible_child_name().as_deref() != Some(PDF)
         {
             return None;
         }
-        let count = self.shown_pages().count();
+        let laid_out = self.shown_pages().count();
+        let count = imp
+            .page_count
+            .get()
+            .and_then(|count| usize::try_from(count).ok())
+            .unwrap_or(laid_out)
+            .max(laid_out);
         let scrolling = contents.pdf_scroller.vadjustment();
         let at_end = scrolling.value() > scrolling.lower() + 0.5
             && scrolling.value() >= scrolling.upper() - scrolling.page_size() - 0.5;
         let page = if at_end {
-            count
+            laid_out
         } else {
             self.first_page_in_view() + 1
         };
-        (count > 0).then(|| (page.min(count), count))
+        (laid_out > 0).then(|| (page.min(count), count))
     }
 
     /// Shows the page at `index` (from 0) at the top: Quick preview's
@@ -1492,6 +1500,37 @@ impl DetailsPane {
     /// picture of that page drawn for another width, or under the pages
     /// shown.
     fn show_pdf_page(&self, index: usize, page: &gdk::Texture) {
+        self.place_pdf_page(index, page.upcast_ref());
+    }
+
+    /// Notes `shape`, how many pages the document shown has and their
+    /// shapes, and lays out an empty page of its shape for each page up to
+    /// [`PDF_PAGE_LIMIT`] not shown yet, so the view has its length and
+    /// its pages their places before they are drawn; without their sizes
+    /// (a file on a network share), the first page's shape.
+    fn show_page_shapes(&self, shape: &crate::thumbnails::PdfShape) {
+        self.imp().page_count.set(Some(shape.count));
+        let Some(first) = self.shown_pages().next().and_then(|page| page.paintable()) else {
+            return;
+        };
+        let width = first.intrinsic_width().max(1);
+        let first_shape = (f64::from(width), f64::from(first.intrinsic_height().max(1)));
+        let laid_out = usize::try_from(shape.count.min(PDF_PAGE_LIMIT)).unwrap_or_default();
+        for index in self.shown_pages().count()..laid_out {
+            let (page_width, page_height) = shape.sizes.get(index).copied().unwrap_or(first_shape);
+            let height = (f64::from(width) * page_height / page_width).round();
+            // Within i32: at most PDF_PAGE_ASPECT_LIMIT times the width.
+            #[expect(clippy::cast_possible_truncation, reason = "a page's height in pixels")]
+            let height = height.clamp(1.0, f64::from(width) * 4.0) as i32;
+            self.place_pdf_page(index, &gdk::Paintable::new_empty(width, height));
+        }
+        self.pages_shown();
+    }
+
+    /// Shows `page`, a page's picture or the empty page laid out in its
+    /// place, as the PDF page `index` (from 0): in place of what shows of
+    /// that page, or under the pages shown.
+    fn place_pdf_page(&self, index: usize, page: &gdk::Paintable) {
         let contents = self.fresh_contents();
         if let Some(shown) = self.shown_pages().nth(index) {
             shown.set_paintable(Some(page));
@@ -1645,10 +1684,33 @@ impl DetailsPane {
         let mut count = 0;
         let mut page = contents.pdf_pages.first_child();
         while let Some(child) = page {
-            count += 1;
+            // Drawn pages, not the empty ones laid out in their place.
+            let drawn = child
+                .downcast_ref::<gtk::Picture>()
+                .and_then(gtk::Picture::paintable)
+                .is_some_and(|paintable| paintable.is::<gdk::Texture>());
+            count += usize::from(drawn);
             page = child.next_sibling();
         }
         count
+    }
+
+    /// The width of the page laid out at `index` (from 0), drawn or empty,
+    /// over its height, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn preview_page_aspect(&self, index: usize) -> Option<f64> {
+        let page = self.shown_pages().nth(index)?.paintable()?;
+        Some(f64::from(page.intrinsic_width()) / f64::from(page.intrinsic_height()))
+    }
+
+    /// How many pages are laid out, drawn or empty, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn preview_pages_laid_out(&self) -> usize {
+        if self.shows_current(PDF) {
+            self.shown_pages().count()
+        } else {
+            0
+        }
     }
 
     /// How wide and tall each PDF or document page shown is laid out,
@@ -2083,6 +2145,10 @@ async fn pdf_pages(
     let mut checked = false;
     let converted = document.as_ref().map(|(_, converted)| converted);
     let mut source = Source::new(&path, local_only, converted);
+    // How many pages it has, and their shapes, are asked once the first
+    // pages show ([`crate::thumbnails::pdf_shape`]).
+    let mut shape_asked = redraw;
+    let shape_path = path.clone();
     while let Some(first) = next.take().filter(|_| pixels < PDF_PIXEL_BUDGET) {
         // Stopped, as the pane goes: nothing after it is read.
         if cancellation.is_cancelled() {
@@ -2187,6 +2253,27 @@ async fn pdf_pages(
             pane.note_page_shapes();
         }
         next = onwards(whole).or_else(|| earlier.next());
+        if !shape_asked && pane.imp().page_count.get().is_none() {
+            shape_asked = true;
+            let weak = pane.downgrade();
+            drop(pane);
+            let (probe, cancel) = (shape_path.clone(), cancellation.clone());
+            let shape = gio::spawn_blocking(move || {
+                // Pages' sizes are read from a file on this computer only:
+                // on a share, the first page's shape stands for them all.
+                let sizes = !crate::thumbnails::is_on_network_filesystem(&probe);
+                crate::thumbnails::pdf_shape(&probe, sizes, &cancel)
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some(pane) = weak.upgrade().filter(|pane| pane.is_current(generation)) else {
+                return;
+            };
+            if let Some(shape) = shape {
+                pane.show_page_shapes(&shape);
+            }
+        }
     }
 }
 
