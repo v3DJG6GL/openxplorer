@@ -35,9 +35,9 @@ serde_json.workspace = true
 # standard output, and the vector picture drawer reads its own processor time.
 rustix = { workspace = true, features = ["process", "stdio", "time"] }
 thiserror.workspace = true
-# Rotate reads and writes a PNG's pixels itself, at the depth they are
-# stored with (HOME-032).
-flate2.workspace = true
+# Rotate reads and writes a PNG's pixels at the depth they are stored with
+# (HOME-032).
+png.workspace = true
 # Quick preview (Space): code colours, CSV tables and font specimens, all
 # pure Rust.
 syntect.workspace = true

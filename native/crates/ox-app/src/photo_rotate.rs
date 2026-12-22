@@ -10,14 +10,14 @@
 //! value moves and every offset in the block stays right; a JPEG without
 //! EXIF gets a small EXIF block that holds only the orientation. A PNG
 //! has no orientation viewers agree on, so its pixels are turned, which is
-//! lossless too: they are read and written again by the app itself, at
+//! lossless too: the `png` crate reads them and writes them turned at
 //! the depth they are stored with (1 to 16 bits a channel, a palette
-//! kept), and every other chunk (colour profile, gamma, transparency,
-//! text, time, EXIF) is kept as it is; only a resolution that differs
-//! across and down swaps its two values. An animated PNG, whose frames
+//! kept, interlaced or not), and every other chunk (colour profile,
+//! gamma, transparency, text, time, EXIF) is kept as it is; only a
+//! resolution that differs across and down swaps its two values. An animated PNG, whose frames
 //! would have to turn too, is refused. Other types are not turned.
 //!
-//! Nothing of the picture is lost on the way (CMD-049):
+//! Nothing of the picture is lost on the way:
 //!
 //! - A link is followed: the picture it points to is turned, and the link
 //!   stays a link. Another hard link to the picture keeps the old picture,
@@ -66,7 +66,7 @@ pub(crate) enum RotateError {
 }
 
 /// The most bytes a PNG's pixels may take to be turned in memory.
-const PNG_BYTE_LIMIT: u64 = 400_000_000;
+const PNG_BYTE_LIMIT: usize = 400_000_000;
 
 /// The kinds of picture Rotate turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,95 +297,6 @@ pub(crate) fn failure_message(failed: &[(String, String)]) -> Option<String> {
 /// The eight bytes every PNG starts with.
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// The most bytes one IDAT chunk of a turned PNG holds.
-const IDAT_LENGTH: usize = 1 << 20;
-
-/// The seven passes of an interlaced PNG (Adam7): the first column and
-/// row of each, and the steps between its columns and rows.
-const ADAM7: [(usize, usize, usize, usize); 7] = [
-    (0, 0, 8, 8),
-    (4, 0, 8, 8),
-    (0, 4, 4, 8),
-    (2, 0, 4, 4),
-    (0, 2, 2, 4),
-    (1, 0, 2, 2),
-    (0, 1, 1, 2),
-];
-
-/// The one pass of a PNG that is not interlaced.
-const ONE_PASS: [(usize, usize, usize, usize); 1] = [(0, 0, 1, 1)];
-
-/// What a PNG's header (IHDR) says about its pixels.
-#[derive(Debug, Clone, Copy)]
-struct PngHeader {
-    width: usize,
-    height: usize,
-    /// The bits one pixel takes: its channels times their depth.
-    bits: usize,
-    interlaced: bool,
-}
-
-impl PngHeader {
-    /// The header in the IHDR data `data`; `None` for one the PNG
-    /// standard does not allow, or whose pixels take more than
-    /// [`PNG_BYTE_LIMIT`].
-    fn of(data: &[u8]) -> Option<Self> {
-        let [w0, w1, w2, w3, h0, h1, h2, h3, depth, colour, 0, 0, interlace] = *data else {
-            return None;
-        };
-        let channels = match (colour, depth) {
-            (0, 1 | 2 | 4 | 8 | 16) | (3, 1 | 2 | 4 | 8) => 1,
-            (4, 8 | 16) => 2,
-            (2, 8 | 16) => 3,
-            (6, 8 | 16) => 4,
-            _ => return None,
-        };
-        let width = u64::from(u32::from_be_bytes([w0, w1, w2, w3]));
-        let height = u64::from(u32::from_be_bytes([h0, h1, h2, h3]));
-        let bits = channels * u64::from(depth);
-        // Turned, a picture of less than a byte a pixel can take more.
-        let bytes = ((width * bits).div_ceil(8) * height).max((height * bits).div_ceil(8) * width);
-        if width == 0 || height == 0 || interlace > 1 || bytes > PNG_BYTE_LIMIT {
-            return None;
-        }
-        Some(Self {
-            width: usize::try_from(width).ok()?,
-            height: usize::try_from(height).ok()?,
-            bits: usize::try_from(bits).ok()?,
-            interlaced: interlace == 1,
-        })
-    }
-
-    /// The bytes a row of `width` pixels takes.
-    fn row_bytes(&self, width: usize) -> usize {
-        (width * self.bits).div_ceil(8)
-    }
-
-    /// The bytes between a byte and the one a filter compares it with:
-    /// a pixel's, at least one.
-    fn step(&self) -> usize {
-        self.bits.div_ceil(8)
-    }
-
-    /// The passes the pixels are stored in.
-    fn passes(&self) -> &'static [(usize, usize, usize, usize)] {
-        if self.interlaced {
-            &ADAM7
-        } else {
-            &ONE_PASS
-        }
-    }
-
-    /// The width and height of the pass that starts at `column`, `row`
-    /// and steps by `across`, `down`.
-    fn pass_size(&self, (column, row, across, down): (usize, usize, usize, usize)) -> (usize, usize) {
-        (
-            self.width.saturating_sub(column).div_ceil(across),
-            self.height.saturating_sub(row).div_ceil(down),
-        )
-    }
-}
-
 /// The chunks of the PNG `bytes`, each whole (length, type, data and
 /// CRC), up to its end; `None` for a damaged one.
 fn png_chunks(bytes: &[u8]) -> Option<Vec<&[u8]>> {
@@ -409,203 +320,89 @@ fn chunk_type(chunk: &[u8]) -> &[u8] {
     &chunk[4..8]
 }
 
-/// The data of the PNG chunk `chunk`.
-fn chunk_data(chunk: &[u8]) -> &[u8] {
-    &chunk[8..chunk.len() - 4]
-}
-
-/// Adds a chunk of type `kind` holding `data` to the PNG `png`.
-fn push_chunk(png: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
-    // Every chunk the turn writes is far shorter than 4 GiB.
-    png.extend_from_slice(&u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes());
-    png.extend_from_slice(kind);
-    png.extend_from_slice(data);
-    let mut crc = flate2::Crc::new();
-    crc.update(kind);
-    crc.update(data);
-    png.extend_from_slice(&crc.sum().to_be_bytes());
-}
-
 /// The PNG `bytes` with its pixels turned a quarter, clockwise or not,
-/// and every other chunk kept.
+/// and every other chunk kept. The `png` crate reads the pixels as they
+/// are stored (no transformation, so depth and palette stay) and writes
+/// the turned ones; the new header, resolution and pixel data replace
+/// the old ones among the original chunks.
 fn turn_png(bytes: &[u8], clockwise: bool) -> Result<Vec<u8>, RotateError> {
-    use std::io::Read;
     let chunks = png_chunks(bytes).ok_or(RotateError::Unsupported)?;
-    let ihdr = chunks
-        .first()
-        .filter(|chunk| chunk_type(chunk) == b"IHDR")
-        .ok_or(RotateError::Unsupported)?;
-    let header = PngHeader::of(chunk_data(ihdr)).ok_or(RotateError::Unsupported)?;
-    let mut compressed = Vec::new();
     for chunk in &chunks {
         match chunk_type(chunk) {
             b"acTL" | b"fcTL" | b"fdAT" => return Err(RotateError::Animated),
-            b"IDAT" => compressed.extend_from_slice(chunk_data(chunk)),
-            b"IHDR" | b"PLTE" | b"IEND" => {}
+            b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" => {}
             // A critical chunk the standard does not know, such as
             // Apple's, changes how the pixels are read.
             kind if kind[0].is_ascii_uppercase() => return Err(RotateError::Unsupported),
             _ => {}
         }
     }
-    let stored_size: usize = header
-        .passes()
-        .iter()
-        .map(|pass| match header.pass_size(*pass) {
-            (0, _) | (_, 0) => 0,
-            (width, height) => height * (1 + header.row_bytes(width)),
-        })
-        .sum();
-    let mut stored = Vec::with_capacity(stored_size);
-    flate2::read::ZlibDecoder::new(compressed.as_slice())
-        .take(u64::try_from(stored_size).map_err(|_| RotateError::Unsupported)?)
-        .read_to_end(&mut stored)
-        .map_err(|_| RotateError::Unsupported)?;
-    if stored.len() != stored_size {
-        return Err(RotateError::Unsupported);
-    }
-    let plain = plain_pixels(&header, &stored).ok_or(RotateError::Unsupported)?;
-    drop(stored);
-    let turned = turned_pixels(&header, &plain, clockwise);
-    drop(plain);
-    let turned_header = PngHeader {
-        width: header.height,
-        height: header.width,
-        interlaced: false,
-        ..header
+    let unsupported = |_| RotateError::Unsupported;
+    let limits = png::Limits {
+        bytes: PNG_BYTE_LIMIT,
     };
-    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(&filtered(&turned_header, &turned))?;
-    let compressed = encoder.finish()?;
+    let mut decoder = png::Decoder::new_with_limits(std::io::Cursor::new(bytes), limits);
+    decoder.set_transformations(png::Transformations::IDENTITY);
+    let mut reader = decoder.read_info().map_err(unsupported)?;
+    let info = reader.info().clone();
+    let (width, height) = (
+        usize::try_from(info.width).map_err(|_| RotateError::Unsupported)?,
+        usize::try_from(info.height).map_err(|_| RotateError::Unsupported)?,
+    );
+    let bits = info.bits_per_pixel();
+    // Turned, a picture of less than a byte a pixel can take more.
+    let size = |across: usize, down: usize| across.checked_mul(bits)?.div_ceil(8).checked_mul(down);
+    match (size(width, height), size(height, width)) {
+        (Some(stored), Some(turned)) if stored.max(turned) <= PNG_BYTE_LIMIT => {}
+        _ => return Err(RotateError::Unsupported),
+    }
+    let mut plain = vec![0_u8; reader.output_buffer_size().ok_or(RotateError::Unsupported)?];
+    reader.next_frame(&mut plain).map_err(unsupported)?;
+    let turned = turned_pixels(&plain, (width, height), bits, clockwise);
+    drop(plain);
 
+    let mut written = Vec::new();
+    let mut encoder = png::Encoder::new(&mut written, info.height, info.width);
+    encoder.set_color(info.color_type);
+    encoder.set_depth(info.bit_depth);
+    encoder.set_filter(png::Filter::Adaptive);
+    if let Some(palette) = &info.palette {
+        encoder.set_palette(palette.clone());
+    }
+    // Pixels per unit across and down swap with the axes.
+    encoder.set_pixel_dims(info.pixel_dims.map(|dims| png::PixelDimensions {
+        xppu: dims.yppu,
+        yppu: dims.xppu,
+        unit: dims.unit,
+    }));
+    let mut writer = encoder.write_header().map_err(|_| RotateError::Unsupported)?;
+    writer
+        .write_image_data(&turned)
+        .map_err(|_| RotateError::Unsupported)?;
+    writer.finish().map_err(|_| RotateError::Unsupported)?;
+    drop(turned);
+
+    let new_chunks = png_chunks(&written).ok_or(RotateError::Unsupported)?;
     let mut png = PNG_SIGNATURE.to_vec();
-    let mut idat_written = false;
+    let add_new = |png: &mut Vec<u8>, kind: &[u8]| {
+        for chunk in new_chunks.iter().filter(|chunk| chunk_type(chunk) == kind) {
+            png.extend_from_slice(chunk);
+        }
+    };
+    let mut pixels_written = false;
     for chunk in &chunks {
-        let data = chunk_data(chunk);
         match chunk_type(chunk) {
-            b"IHDR" => {
-                let mut swapped = data.to_vec();
-                swapped[0..4].copy_from_slice(&data[4..8]);
-                swapped[4..8].copy_from_slice(&data[0..4]);
-                swapped[12] = 0;
-                push_chunk(&mut png, b"IHDR", &swapped);
-            }
-            b"IDAT" if idat_written => {}
+            // Its new size, not interlaced, and its resolution.
+            kind @ (b"IHDR" | b"pHYs") => add_new(&mut png, kind),
+            b"IDAT" if pixels_written => {}
             b"IDAT" => {
-                for part in compressed.chunks(IDAT_LENGTH) {
-                    push_chunk(&mut png, b"IDAT", part);
-                }
-                idat_written = true;
-            }
-            // Pixels per unit across and down: they swap with the axes.
-            b"pHYs" if data.len() == 9 => {
-                let mut swapped = data.to_vec();
-                swapped[0..4].copy_from_slice(&data[4..8]);
-                swapped[4..8].copy_from_slice(&data[0..4]);
-                push_chunk(&mut png, b"pHYs", &swapped);
+                add_new(&mut png, b"IDAT");
+                pixels_written = true;
             }
             _ => png.extend_from_slice(chunk),
         }
     }
     Ok(png)
-}
-
-/// The PNG filter `filter`'s guess for a byte from the bytes to its left
-/// (`left`), above it (`up`) and above that (`corner`); `None` for a
-/// filter the standard does not know.
-fn predicted(filter: u8, left: u8, up: u8, corner: u8) -> Option<u8> {
-    Some(match filter {
-        0 => 0,
-        1 => left,
-        2 => up,
-        3 => left.midpoint(up),
-        4 => {
-            let estimate = i16::from(left) + i16::from(up) - i16::from(corner);
-            let (to_left, to_up, to_corner) = (
-                (estimate - i16::from(left)).abs(),
-                (estimate - i16::from(up)).abs(),
-                (estimate - i16::from(corner)).abs(),
-            );
-            if to_left <= to_up && to_left <= to_corner {
-                left
-            } else if to_up <= to_corner {
-                up
-            } else {
-                corner
-            }
-        }
-        _ => return None,
-    })
-}
-
-/// The rows of `stored`, each `row_bytes` long after its filter byte,
-/// with their filters undone; `None` for an unknown filter.
-fn unfilter(stored: &[u8], row_bytes: usize, step: usize) -> Option<Vec<u8>> {
-    let rows = stored.len() / (row_bytes + 1);
-    let mut plain = vec![0_u8; rows * row_bytes];
-    for (row, line) in stored.chunks_exact(row_bytes + 1).enumerate() {
-        let (done, rest) = plain.split_at_mut(row * row_bytes);
-        let above = done
-            .get(done.len().saturating_sub(row_bytes)..)
-            .unwrap_or_default();
-        let current = &mut rest[..row_bytes];
-        for at in 0..row_bytes {
-            let left = if at >= step { current[at - step] } else { 0 };
-            let up = above.get(at).copied().unwrap_or(0);
-            let corner = if at >= step {
-                above.get(at - step).copied().unwrap_or(0)
-            } else {
-                0
-            };
-            current[at] = line[1 + at].wrapping_add(predicted(line[0], left, up, corner)?);
-        }
-    }
-    Some(plain)
-}
-
-/// The rows of `plain` filtered for storing, each led by its filter: the
-/// one of the five that leaves the smallest differences, as libpng
-/// chooses, or none for a palette or less than a byte a pixel, as libpng
-/// advises.
-fn filtered(header: &PngHeader, plain: &[u8]) -> Vec<u8> {
-    let row_bytes = header.row_bytes(header.width);
-    let step = header.step();
-    let filters: &[u8] = if header.bits < 8 { &[0] } else { &[0, 1, 2, 3, 4] };
-    let mut stored = Vec::with_capacity(header.height * (row_bytes + 1));
-    let mut candidate = vec![0_u8; row_bytes];
-    let mut best = vec![0_u8; row_bytes];
-    for row in 0..header.height {
-        let current = &plain[row * row_bytes..][..row_bytes];
-        let above = row
-            .checked_sub(1)
-            .map_or(&[][..], |up| &plain[up * row_bytes..][..row_bytes]);
-        let mut best_filter = 0;
-        let mut best_cost = u64::MAX;
-        for &filter in filters {
-            for at in 0..row_bytes {
-                let left = if at >= step { current[at - step] } else { 0 };
-                let up = above.get(at).copied().unwrap_or(0);
-                let corner = if at >= step {
-                    above.get(at - step).copied().unwrap_or(0)
-                } else {
-                    0
-                };
-                candidate[at] = current[at].wrapping_sub(predicted(filter, left, up, corner).unwrap_or(0));
-            }
-            let cost = candidate
-                .iter()
-                .map(|byte| u64::from(byte.cast_signed().unsigned_abs()))
-                .sum();
-            if cost < best_cost {
-                best_cost = cost;
-                best_filter = filter;
-                best.copy_from_slice(&candidate);
-            }
-        }
-        stored.push(best_filter);
-        stored.extend_from_slice(&best);
-    }
-    stored
 }
 
 /// Copies pixel `from_column` of the row `from` to pixel `to_column` of
@@ -624,47 +421,11 @@ fn copy_pixel(from: &[u8], from_column: usize, to: &mut [u8], to_column: usize, 
     to[to_column * bits / 8] |= value << to_shift;
 }
 
-/// The plain rows of the pixels `stored`, filtered and in passes as the
-/// PNG `header` describes stores them; `None` for an unknown filter.
-fn plain_pixels(header: &PngHeader, stored: &[u8]) -> Option<Vec<u8>> {
-    let row_bytes = header.row_bytes(header.width);
-    if !header.interlaced {
-        return unfilter(stored, row_bytes, header.step());
-    }
-    let mut plain = vec![0_u8; header.height * row_bytes];
-    let mut at = 0;
-    for &pass in header.passes() {
-        let (width, height) = header.pass_size(pass);
-        if width == 0 || height == 0 {
-            continue;
-        }
-        let (column, row, across, down) = pass;
-        let pass_row = header.row_bytes(width);
-        let length = height * (pass_row + 1);
-        let rows = unfilter(stored.get(at..at + length)?, pass_row, header.step())?;
-        at += length;
-        for y in 0..height {
-            let target = &mut plain[(row + y * down) * row_bytes..][..row_bytes];
-            for x in 0..width {
-                copy_pixel(
-                    &rows[y * pass_row..][..pass_row],
-                    x,
-                    target,
-                    column + x * across,
-                    header.bits,
-                );
-            }
-        }
-    }
-    Some(plain)
-}
-
-/// The plain rows `plain` of the PNG `header` describes, turned a
-/// quarter: its columns become rows.
-fn turned_pixels(header: &PngHeader, plain: &[u8], clockwise: bool) -> Vec<u8> {
-    let (width, height) = (header.width, header.height);
-    let from_bytes = header.row_bytes(width);
-    let to_bytes = header.row_bytes(height);
+/// The rows `plain` of a picture `width` × `height` pixels of `bits`
+/// each, turned a quarter: its columns become rows.
+fn turned_pixels(plain: &[u8], (width, height): (usize, usize), bits: usize, clockwise: bool) -> Vec<u8> {
+    let from_bytes = (width * bits).div_ceil(8);
+    let to_bytes = (height * bits).div_ceil(8);
     let mut turned = vec![0_u8; width * to_bytes];
     for row in 0..width {
         let target = &mut turned[row * to_bytes..][..to_bytes];
@@ -681,7 +442,7 @@ fn turned_pixels(header: &PngHeader, plain: &[u8], clockwise: bool) -> Vec<u8> {
                 from_column,
                 target,
                 column,
-                header.bits,
+                bits,
             );
         }
     }
@@ -1007,99 +768,59 @@ mod tests {
 
     /// A PNG of `width` × `height` pixels whose pixel at column x, row y is
     /// `pixel(x, y)`, of `depth` bits a channel in the colour type
-    /// `colour`, interlaced or not, with the chunks `extra` before its
-    /// pixels, its rows stored with each filter in turn; written here, not
-    /// by the code it tests.
+    /// `colour`, with the chunks `extra` before its pixels (a PLTE as its
+    /// palette).
     fn png_of(
         (width, height): (usize, usize),
         (depth, colour): (u8, u8),
-        interlaced: bool,
         extra: &[(&[u8; 4], &[u8])],
         pixel: impl Fn(usize, usize) -> u64,
     ) -> Vec<u8> {
-        let channels = match colour {
-            2 => 3,
-            4 => 2,
-            6 => 4,
-            _ => 1,
-        };
-        let bits = channels * usize::from(depth);
-        let passes: &[(usize, usize, usize, usize)] = if interlaced { &ADAM7 } else { &ONE_PASS };
-        let mut stored = Vec::new();
-        for &(column, row, across, down) in passes {
-            let columns: Vec<usize> = (column..width).step_by(across).collect();
-            if columns.is_empty() {
-                continue;
-            }
-            let row_bytes = (columns.len() * bits).div_ceil(8);
-            let step = bits.div_ceil(8);
-            let mut above = vec![0_u8; row_bytes];
-            for (number, y) in (row..height).step_by(down).enumerate() {
-                let mut line = vec![0_u8; row_bytes];
-                for (at, x) in columns.iter().enumerate() {
-                    put_pixel(&mut line, at, bits, pixel(*x, y));
-                }
-                // Each of the five filters in turn.
-                let filter = u8::try_from(number % 5).expect("a filter");
-                stored.push(filter);
-                for at in 0..row_bytes {
-                    let left = at.checked_sub(step).map_or(0, |left| line[left]);
-                    let corner = at.checked_sub(step).map_or(0, |left| above[left]);
-                    let up = above[at];
-                    let guess = match filter {
-                        0 => 0,
-                        1 => left,
-                        2 => up,
-                        3 => left.midpoint(up),
-                        _ => {
-                            let base = i16::from(left) + i16::from(up) - i16::from(corner);
-                            let distance = |byte: u8| (base - i16::from(byte)).abs();
-                            if distance(left) <= distance(up) && distance(left) <= distance(corner) {
-                                left
-                            } else if distance(up) <= distance(corner) {
-                                up
-                            } else {
-                                corner
-                            }
-                        }
-                    };
-                    stored.push(line[at].wrapping_sub(guess));
-                }
-                above = line;
+        let colour = png::ColorType::from_u8(colour).expect("a colour type");
+        let bits = colour.samples() * usize::from(depth);
+        let depth = png::BitDepth::from_u8(depth).expect("a depth");
+        let row_bytes = (width * bits).div_ceil(8);
+        let mut rows = vec![0_u8; row_bytes * height];
+        for y in 0..height {
+            for x in 0..width {
+                put_pixel(&mut rows[y * row_bytes..][..row_bytes], x, bits, pixel(x, y));
             }
         }
-        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-        encoder.write_all(&stored).expect("compressed");
-        let mut header = Vec::new();
-        header.extend_from_slice(&u32::try_from(width).expect("a width").to_be_bytes());
-        header.extend_from_slice(&u32::try_from(height).expect("a height").to_be_bytes());
-        header.extend_from_slice(&[depth, colour, 0, 0, u8::from(interlaced)]);
-        let mut png = PNG_SIGNATURE.to_vec();
-        push_chunk(&mut png, b"IHDR", &header);
+        let mut png = Vec::new();
+        let size = |length: usize| u32::try_from(length).expect("a size");
+        let mut encoder = png::Encoder::new(&mut png, size(width), size(height));
+        encoder.set_color(colour);
+        encoder.set_depth(depth);
         for (kind, data) in extra {
-            push_chunk(&mut png, *kind, data);
+            if *kind == b"PLTE" {
+                encoder.set_palette(data.to_vec());
+            }
         }
-        push_chunk(&mut png, b"IDAT", &encoder.finish().expect("compressed"));
-        push_chunk(&mut png, b"IEND", &[]);
+        let mut writer = encoder.write_header().expect("a header");
+        for (kind, data) in extra.iter().filter(|(kind, _)| *kind != b"PLTE") {
+            writer
+                .write_chunk(png::chunk::ChunkType(**kind), data)
+                .expect("a chunk");
+        }
+        writer.write_image_data(&rows).expect("the pixels");
+        writer.finish().expect("a PNG");
         png
     }
 
-    /// The pixels of a turned PNG, as the app reads them, and its header.
-    fn read_back(png: &[u8]) -> (PngHeader, Vec<u8>) {
-        use std::io::Read;
-        let chunks = png_chunks(png).expect("chunks");
-        let header = PngHeader::of(chunk_data(chunks[0])).expect("a header");
-        let compressed: Vec<u8> = chunks
-            .iter()
-            .filter(|chunk| chunk_type(chunk) == b"IDAT")
-            .flat_map(|chunk| chunk_data(chunk).to_vec())
-            .collect();
-        let mut stored = Vec::new();
-        flate2::read::ZlibDecoder::new(compressed.as_slice())
-            .read_to_end(&mut stored)
-            .expect("inflated");
-        let plain = plain_pixels(&header, &stored).expect("pixels");
-        (header, plain)
+    /// The data of the PNG chunk `chunk`.
+    fn chunk_data(chunk: &[u8]) -> &[u8] {
+        &chunk[8..chunk.len() - 4]
+    }
+
+    /// The size, interlacing and pixels of the PNG `png`, as stored.
+    fn read_back(png: &[u8]) -> ((u32, u32, bool), Vec<u8>) {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+        decoder.set_transformations(png::Transformations::IDENTITY);
+        let mut reader = decoder.read_info().expect("a PNG");
+        let mut plain = vec![0_u8; reader.output_buffer_size().expect("a size")];
+        reader.next_frame(&mut plain).expect("its pixels");
+        let info = reader.info();
+        ((info.width, info.height, info.interlaced), plain)
     }
 
     /// A PNG's pixels turn, each to where it belongs, as gdk-pixbuf turns
@@ -1149,8 +870,8 @@ mod tests {
     /// parity: HOME-032
     #[gtk::test]
     fn a_png_keeps_its_depth_and_chunks() {
-        /// Depth and colour type, interlaced, and chunks of its own.
-        type Case<'a> = ((u8, u8), bool, &'a [(&'a [u8; 4], &'a [u8])]);
+        /// Depth and colour type, and chunks of its own.
+        type Case<'a> = ((u8, u8), &'a [(&'a [u8; 4], &'a [u8])]);
         let profile: &[u8] = b"Display P3\0\0x\x9c\x03\0\0\0\0\x01";
         let kept: [(&[u8; 4], &[u8]); 4] = [
             (b"iCCP", profile),
@@ -1160,19 +881,18 @@ mod tests {
         ];
         let resolution: [u8; 9] = [0, 0, 0x0b, 0x13, 0, 0, 0x16, 0x26, 1];
         let palette: [u8; 12] = [0, 0, 0, 0xff, 0, 0, 0, 0xff, 0, 0, 0, 0xff];
-        let cases: [Case; 5] = [
+        let cases: [Case; 4] = [
             // RGBA, 16 bits a channel.
-            ((16, 6), false, &[]),
-            ((16, 6), true, &[]),
+            ((16, 6), &[]),
             // Grey, 1 bit a pixel.
-            ((1, 0), true, &[]),
+            ((1, 0), &[]),
             // A palette of 2 bits a pixel.
-            ((2, 3), false, &[(b"PLTE", &palette)]),
-            ((8, 2), true, &[]),
+            ((2, 3), &[(b"PLTE", &palette)]),
+            ((8, 2), &[]),
         ];
         let folder = tempfile::tempdir().expect("a folder");
         let path = folder.path().join("harbour.png");
-        for ((depth, colour), interlaced, own) in cases {
+        for ((depth, colour), own) in cases {
             let bits = match colour {
                 6 => 4,
                 2 => 3,
@@ -1192,20 +912,16 @@ mod tests {
                 .chain([(b"pHYs", &resolution[..])])
                 .collect();
             let (width, height) = (11, 6);
-            let png = png_of((width, height), (depth, colour), interlaced, &extra, pixel);
+            let png = png_of((width, height), (depth, colour), &extra, pixel);
             fs::write(&path, &png).expect("a PNG");
             let before = decoded(&path);
 
             rotate_file(&path, true).expect("turned");
             let turned = fs::read(&path).expect("the PNG");
-            let (header, plain) = read_back(&turned);
-            let case = format!("{depth} bits, colour {colour}, interlaced {interlaced}");
-            assert_eq!(
-                (header.width, header.height, header.interlaced),
-                (height, width, false),
-                "{case}"
-            );
-            let expected = png_of((height, width), (depth, colour), false, &[], |x, y| {
+            let (size, plain) = read_back(&turned);
+            let case = format!("{depth} bits, colour {colour}");
+            assert_eq!(size, (6, 11, false), "{case}");
+            let expected = png_of((height, width), (depth, colour), own, |x, y| {
                 pixel(y, height - 1 - x)
             });
             assert_eq!(plain, read_back(&expected).1, "{case}");
@@ -1236,7 +952,7 @@ mod tests {
             rotate_file(&path, false).expect("turned back");
             assert_eq!(
                 read_back(&fs::read(&path).expect("the PNG")).1,
-                read_back(&png_of((width, height), (depth, colour), false, &[], pixel)).1,
+                read_back(&png_of((width, height), (depth, colour), own, pixel)).1,
                 "{case}: back"
             );
         }
@@ -1249,13 +965,9 @@ mod tests {
     fn an_animated_png_is_refused() {
         let folder = tempfile::tempdir().expect("a folder");
         let path = folder.path().join("waves.png");
-        let png = png_of(
-            (4, 3),
-            (8, 2),
-            false,
-            &[(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0])],
-            |x, _| x as u64,
-        );
+        let png = png_of((4, 3), (8, 2), &[(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0])], |x, _| {
+            x as u64
+        });
         fs::write(&path, &png).expect("a PNG");
         let refused = rotate_file(&path, true);
         assert!(matches!(refused, Err(RotateError::Animated)), "{refused:?}");

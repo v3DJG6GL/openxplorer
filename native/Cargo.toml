@@ -53,6 +53,10 @@ oo7 = { version = "0.6", default-features = false, features = ["async-std", "nat
 # archives, and XZ writes .tar.xz (ARC-023, ARC-024). All are pure Rust, so no
 # C library is linked.
 flate2 = "1.1"
+# Rotate's PNG reader and writer (HOME-032): reads a PNG's pixels as they are
+# stored, at any depth and with its palette, and writes them turned. Pure
+# Rust, MIT or Apache-2.0; it adds fdeflate and a second miniz_oxide (0.8).
+png = "0.18"
 bzip2 = "0.6"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz", "encoder"] }
 # Writing .7z archives for Compress to › 7z File, as Windows 11 offers it
