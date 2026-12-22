@@ -20,7 +20,7 @@ use super::menu_layout::{MenuPreferences, MenuUpdate};
 use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
-use super::view_options::ViewOptions;
+use super::view_options::{ViewOptions, OLD_DEFAULT_DETAILS_COLUMNS};
 use super::view_properties::{read_folder_views, FolderView, ViewProperties};
 use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
@@ -376,13 +376,6 @@ pub struct Preferences {
     /// set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub classic_menu_chosen: bool,
-    /// The settings were started, read or changed by a release that offers
-    /// the Status column (DEV-017). In a file without this mark, a stored
-    /// list equal to the old default gives way to the new one, which adds
-    /// Status, once (`read.rs`); reading sets it, so the next save stores
-    /// it and a list chosen since, in any folder, stays. Stored when set.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub status_column_offered: bool,
     /// Seconds between network location refreshes: 30, 60 or 300.
     pub network_interval: u32,
     /// Mapped network folders show the drive letter Map network drive
@@ -458,6 +451,17 @@ pub struct Preferences {
     /// (ARC-026). Stored only when the window is chosen.
     #[serde(skip_serializing_if = "ZipOpening::is_folder")]
     pub zip_opening: ZipOpening,
+    /// Compress to › ZIP file and 7z file ask for an optional password,
+    /// and the Create archive dialog offers one for ZIP and 7z: the ZIP
+    /// is encrypted with `WinZip` AES-256, the 7z with 7-Zip's AES-256.
+    /// Windows 11 File Explorer has no such option. Off by default; saved only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ask_archive_password: bool,
+    /// Compress to opens the Create archive dialog at once, which offers
+    /// ZIP, 7z and TAR, instead of Windows 11's submenu of ZIP File, 7z
+    /// File, TAR File and Additional options. Off by default; saved only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compress_to_opens_dialog: bool,
     /// The details pane's own options; saved only once changed, so the
     /// settings of a new installation stay as the Python app writes them.
     #[serde(skip_serializing_if = "DetailsPaneOptions::is_default")]
@@ -1192,8 +1196,6 @@ impl Default for Preferences {
             shift_f10_classic: false,
             f6_like_windows: false,
             classic_menu_chosen: false,
-            // A first start has the new default columns: nothing to offer.
-            status_column_offered: true,
             item_counts_chosen: false,
             remote_previews_off_chosen: false,
             network_interval: DEFAULT_NETWORK_INTERVAL,
@@ -1212,6 +1214,8 @@ impl Default for Preferences {
             external_folders_in_new_window: false,
             browse_archives: true,
             zip_opening: ZipOpening::Folder,
+            ask_archive_password: false,
+            compress_to_opens_dialog: false,
             details_pane_options: DetailsPaneOptions::default(),
             view_options: ViewOptions::default(),
             full_path_in_title: false,
@@ -1693,6 +1697,11 @@ impl Preferences {
         }
         replace_if_some(&mut self.browse_archives, update.browse_archives);
         replace_if_some(&mut self.zip_opening, update.zip_opening);
+        replace_if_some(&mut self.ask_archive_password, update.ask_archive_password);
+        replace_if_some(
+            &mut self.compress_to_opens_dialog,
+            update.compress_to_opens_dialog,
+        );
         replace_if_some(&mut self.strip_position, update.strip_position);
         replace_if_some(&mut self.column_header_style, update.column_header_style);
         replace_if_some(&mut self.icon_spacing, update.icon_spacing);
@@ -1794,11 +1803,28 @@ impl Preferences {
             return false;
         };
         let columns_changed = options.details_columns != self.view_options.details_columns;
-        self.status_column_offered |= columns_changed;
         self.view_options = options.clone();
         self.item_counts_chosen = options.count_folder_items;
         self.remote_previews_off_chosen = !options.remote_previews;
         columns_changed
+    }
+
+    /// Whether details columns equal the old default, without Status
+    /// (DEV-017), in the settings, the shared display style or a folder's
+    /// own. Reading renews those an older release stored
+    /// (`offer_the_status_column`, `read.rs`), so these were chosen since;
+    /// the file then says so (`statusColumnOffered`), and they stay.
+    pub(super) fn has_chosen_old_default_columns(&self) -> bool {
+        let folders = self.folder_views.iter().flat_map(|view| {
+            let subfolders = view.subfolders.as_ref().map(|style| &style.properties);
+            std::iter::once(&view.properties).chain(subfolders)
+        });
+        let mut styles = self.view_defaults.iter().chain(folders);
+        self.view_options.details_columns == OLD_DEFAULT_DETAILS_COLUMNS
+            || styles.any(|style| {
+                let columns = style.details_columns.as_ref();
+                columns.is_some_and(|columns| *columns == OLD_DEFAULT_DETAILS_COLUMNS)
+            })
     }
 
     /// Global Settings changes also update the shared display style: the
@@ -1993,6 +2019,10 @@ pub struct PreferencesUpdate {
     pub browse_archives: Option<bool>,
     /// Open ZIPs in the tab or in their own window.
     pub zip_opening: Option<ZipOpening>,
+    /// Ask for a password when compressing to ZIP or 7z.
+    pub ask_archive_password: Option<bool>,
+    /// Open the Create archive dialog from Compress to, or its submenu.
+    pub compress_to_opens_dialog: Option<bool>,
     /// Replaces the details pane's options.
     pub details_pane_options: Option<DetailsPaneOptions>,
     /// Replaces the folder views' options.
@@ -2344,6 +2374,8 @@ impl PreferencesUpdate {
             external_folders_in_new_window: flag("externalFoldersInNewWindow"),
             browse_archives: flag("browseArchives"),
             zip_opening: text("zipOpening").and_then(ZipOpening::from_key),
+            ask_archive_password: flag("askArchivePassword"),
+            compress_to_opens_dialog: flag("compressToOpensDialog"),
             details_pane_options: values
                 .get("detailsPaneOptions")
                 .and_then(DetailsPaneOptions::from_json),
@@ -2949,17 +2981,14 @@ mod tests {
 
     /// The layout of `Settings.data['preferences']` in `v2.0.0:desktop/core.py`,
     /// with Windows 11's compact menu where the Python app stored "win10"
-    /// and its closed details pane where the Python app had it open, plus
-    /// the mark that the Status column was offered.
+    /// and its closed details pane where the Python app had it open.
     /// parity: SET-016
     #[test]
     fn default_preferences_are_stored_like_the_python_app() {
         let stored = serde_json::to_value(Preferences::default()).unwrap();
         let python = json!({
             "theme": "system", "view": "details", "details": false, "showHidden": false,
-            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100,
-            // The mark that the old default columns gave way (DEV-017).
-            "statusColumnOffered": true
+            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100
         });
         assert_eq!(stored, python);
     }

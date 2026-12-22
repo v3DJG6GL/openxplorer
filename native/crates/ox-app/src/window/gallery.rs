@@ -32,6 +32,7 @@ use crate::folder_view::gallery::GalleryWatch;
 use crate::folder_view::gallery_view::GalleryCanvas;
 use crate::folder_view::groups::Grouping;
 use crate::folder_view::icon_size::IconSize;
+use crate::folder_view::item::FileItem;
 use crate::folder_view::sort_roles::{SortBy, SortRole, SortState};
 use crate::folder_view::sorting::SortDirection;
 use crate::icons::Icon;
@@ -49,6 +50,19 @@ const GALLERY_SORT: SortState = SortState {
 /// Whether `pane` shows Gallery's style now.
 pub(super) fn shows_gallery_style(pane: &FolderPane) -> bool {
     pane.shows_gallery()
+}
+
+/// The local paths of `items` when every one of them is `wanted` and on
+/// this computer, else none. Asked after each change of the selection, so
+/// it ends at the first item that is not.
+fn local_paths_of_all(items: &[FileItem], wanted: impl Fn(&FileItem) -> bool) -> Vec<std::path::PathBuf> {
+    if !items.iter().all(wanted) {
+        return Vec::new();
+    }
+    let paths = items
+        .iter()
+        .map(|item| gio::File::for_uri(&item.entry().uri).path());
+    paths.collect::<Option<Vec<_>>>().unwrap_or_default()
 }
 
 impl BrowserWindow {
@@ -127,26 +141,17 @@ impl BrowserWindow {
     /// one.
     pub(super) fn rotatable_selection(&self) -> Vec<std::path::PathBuf> {
         let items = self.folder_pane().model().selected_items();
-        let paths: Vec<std::path::PathBuf> = items
-            .iter()
-            .filter(|item| {
-                let entry = item.entry();
-                // Turning a file kept online only would download it.
-                !entry.is_dir
-                    && !crate::online_only::is_online_only(entry)
-                    && entry
-                        .content_type
-                        .as_deref()
-                        .and_then(crate::photo_rotate::Rotatable::of_type)
-                        .is_some()
-            })
-            .filter_map(|item| gio::File::for_uri(&item.entry().uri).path())
-            .collect();
-        if paths.len() == items.len() {
-            paths
-        } else {
-            Vec::new()
-        }
+        local_paths_of_all(&items, |item| {
+            let entry = item.entry();
+            // Turning a file kept online only would download it.
+            !entry.is_dir
+                && !crate::online_only::is_online_only(entry)
+                && entry
+                    .content_type
+                    .as_deref()
+                    .and_then(crate::photo_rotate::Rotatable::of_type)
+                    .is_some()
+        })
     }
 
     /// Rotate right (`clockwise`) or Rotate left: turns every selected
@@ -217,23 +222,14 @@ impl BrowserWindow {
     /// selected and every selected item is a picture on this computer.
     fn selected_pictures(&self) -> Vec<std::path::PathBuf> {
         let items = self.folder_pane().model().selected_items();
-        let paths: Vec<std::path::PathBuf> = items
-            .iter()
-            .filter(|item| {
-                let entry = item.entry();
-                !entry.is_dir
-                    && entry
-                        .content_type
-                        .as_deref()
-                        .is_some_and(|content_type| content_type.starts_with("image/"))
-            })
-            .filter_map(|item| gio::File::for_uri(&item.entry().uri).path())
-            .collect();
-        if paths.len() == items.len() {
-            paths
-        } else {
-            Vec::new()
-        }
+        local_paths_of_all(&items, |item| {
+            let entry = item.entry();
+            !entry.is_dir
+                && entry
+                    .content_type
+                    .as_deref()
+                    .is_some_and(|content_type| content_type.starts_with("image/"))
+        })
     }
 
     /// Set as background: hands the one selected picture to the desktop's

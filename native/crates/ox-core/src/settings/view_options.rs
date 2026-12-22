@@ -21,7 +21,7 @@ pub const DEFAULT_DETAILS_COLUMNS: [&str; 4] = ["status", "modified", "type", "s
 
 /// The details columns of a new installation before Status (DEV-017): a
 /// stored list equal to it gives way to [`DEFAULT_DETAILS_COLUMNS`] once,
-/// unless the columns were changed in a release that offers Status
+/// unless it was chosen in a release that offers Status
 /// (`statusColumnOffered`, `read.rs`).
 pub const OLD_DEFAULT_DETAILS_COLUMNS: [&str; 3] = ["modified", "type", "size"];
 
@@ -56,6 +56,8 @@ pub struct ViewOptions {
     pub preview_videos: bool,
     /// Documents and every other type a thumbnailer supports get previews.
     pub preview_documents: bool,
+    /// Start listing one folder when the pointer rests over it.
+    pub preload_folders: bool,
     /// A folder's Size in the Details view says how many items it holds,
     /// counted for folders on this computer only (Dolphin's). Off by
     /// default: Windows Explorer leaves a folder's Size empty.
@@ -73,6 +75,7 @@ impl Default for ViewOptions {
             preview_pictures: true,
             preview_videos: true,
             preview_documents: true,
+            preload_folders: true,
             count_folder_items: false,
             details_columns: DEFAULT_DETAILS_COLUMNS.map(str::to_owned).to_vec(),
         }
@@ -103,6 +106,7 @@ impl ViewOptions {
             preview_pictures: flag("previewPictures", defaults.preview_pictures),
             preview_videos: flag("previewVideos", defaults.preview_videos),
             preview_documents: flag("previewDocuments", defaults.preview_documents),
+            preload_folders: flag("preloadFolders", defaults.preload_folders),
             count_folder_items: flag("countFolderItems", defaults.count_folder_items),
             details_columns,
         })
@@ -144,6 +148,7 @@ mod tests {
             preview_pictures: true,
             preview_videos: false,
             preview_documents: true,
+            preload_folders: false,
             count_folder_items: false,
             details_columns: vec!["size".to_owned(), "created".to_owned()],
         };
