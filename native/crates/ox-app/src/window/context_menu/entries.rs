@@ -456,19 +456,24 @@ pub(super) fn editor_items(facts: &ItemFacts) -> Vec<MenuEntry> {
 }
 
 /// The Terminal entry (`terminalMenuItem`): Open in Terminal for a
-/// folder, Open containing folder in Terminal for a file.
+/// folder, Open containing folder in Terminal for a file, which is the
+/// app's own.
 fn terminal_item(facts: &ItemFacts) -> MenuEntry {
-    let label = if facts.shape == ItemShape::Folder {
-        ox_core::i18n::gettext_static("Open in Terminal")
+    let terminal = if facts.shape == ItemShape::Folder {
+        item(
+            ox_core::i18n::gettext_static("Open in Terminal"),
+            Icon::WindowConsole,
+            WindowAction::OpenInTerminal,
+        )
     } else {
-        ox_core::i18n::gettext_static("Open containing folder in Terminal")
+        item(
+            ox_core::i18n::gettext_static("Open containing folder in Terminal"),
+            Icon::WindowConsole,
+            WindowAction::OpenInTerminal,
+        )
+        .for_command(MenuCommand::TerminalHere.key())
     };
-    for_one_item(
-        item(label, Icon::WindowConsole, WindowAction::OpenInTerminal),
-        facts,
-        true,
-    )
-    .into()
+    for_one_item(terminal, facts, true).into()
 }
 
 /// "Open with…", the chooser, named for a folder or a file.
@@ -526,20 +531,30 @@ fn compact_open_with(facts: &ItemFacts) -> Option<MenuEntry> {
 /// by name, its default first, then "Choose another app" (Open with…);
 /// "Open with…" alone when it has none.
 pub(super) fn open_with_submenu(facts: &ItemFacts) -> MenuEntry {
+    if facts.applications.is_empty() {
+        return open_with_chooser(facts).into();
+    }
+    open_with_apps(facts)
+}
+
+/// The "Open with" submenu, also with no apps to list, when it holds
+/// "Choose another app" alone, as Windows 11 · All commands' board draws
+/// it for files and folders.
+fn open_with_apps(facts: &ItemFacts) -> MenuEntry {
     let mut choices: Vec<MenuEntry> = facts
         .applications
         .iter()
         .map(|application| for_one_item(application_choice(application), facts, true).into())
         .collect();
-    if choices.is_empty() {
-        return open_with_chooser(facts).into();
-    }
     let another = item(
         ox_core::i18n::gettext_static("Choose another app"),
         Icon::Apps,
         WindowAction::OpenWith,
     );
-    choices.extend([MenuEntry::Divider, for_one_item(another, facts, true).into()]);
+    if !choices.is_empty() {
+        choices.push(MenuEntry::Divider);
+    }
+    choices.push(for_one_item(another, facts, true).into());
     let open_with = MenuItem::submenu(
         ox_core::i18n::gettext_static("Open with"),
         Icon::OpenWith,
@@ -1611,16 +1626,18 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     }
 }
 
-/// Windows 11 · All commands for a file or folder (CMD-046): Windows 11's
-/// look and strip with every command at once, nothing behind Show more
-/// options. Windows' commands come first, flat: Open, Open file location,
-/// Extract all…, Mount, Open with ›, the editors, a folder's Open in new
-/// tab, Open in new window and Open in Terminal; then Pin to Quick access,
-/// Add to Favorites, Copy as path, Compress to ›, Send to ›, Share with ›,
-/// Restore previous versions and Create shortcut. the app's own
-/// commands follow in a group of their own, which
-/// [`arrange`](super::layout::arrange) moves into the app's submenu, and
-/// Properties ends it. The strip's commands are not repeated as rows.
+/// Windows 11 · All commands for a file or folder (CMD-046), in its
+/// board's order: Windows 11's look and strip with every command at once,
+/// nothing behind Show more options. Windows' commands come first, flat:
+/// Open, Open file location, Extract all…, Mount, a folder's Open in new
+/// tab and Open in new window, Open with › (a submenu, also with no apps
+/// to list) and a folder's Open in Terminal; then Pin to Quick access, Add
+/// to Favorites, Copy as path, Compress to ›, Send to ›, Restore previous
+/// versions and Create shortcut. The editors and Share with › are other
+/// apps', which [`arrange`](super::layout::arrange) moves into App
+/// extensions ›, and the app's own commands, such as a file's Open
+/// containing folder in Terminal, into the app's submenu. Properties ends
+/// it. The strip's commands are not repeated as rows.
 pub(crate) fn all_commands_item_menu(facts: &ItemFacts) -> ContextMenu {
     // A network computer has only what Windows 11 offers it.
     if facts.location == ItemLocation::SmbServer {
@@ -1630,20 +1647,21 @@ pub(crate) fn all_commands_item_menu(facts: &ItemFacts) -> ContextMenu {
     open.extend(file_location_items(facts));
     open.extend(extraction_items(facts));
     open.extend(mount_item(facts));
-    // Windows has no Open with on a folder; the app's own commands add it.
-    if facts.shape != ItemShape::Folder || facts.own_commands {
-        open.push(open_with_submenu(facts));
-    }
-    open.extend(editor_items(facts));
     let mut folder = folder_open_items(facts);
     let pin = (folder.len() == 3).then(|| folder.remove(2));
     open.extend(folder);
+    // Windows has no Open with on a folder; the app's own commands add it.
+    if facts.shape != ItemShape::Folder || facts.own_commands {
+        open.push(open_with_apps(facts));
+    }
     if facts.shape == ItemShape::Folder {
         open.push(terminal_item(facts));
     }
+    open.extend(editor_items(facts));
     open.extend(other_open_items(facts));
     let mut actions: Vec<MenuEntry> = pin.into_iter().collect();
     actions.extend(favorite_item(facts));
+    actions.extend(cloud_items(facts));
     actions.extend([copy_path_item(), compress_submenu(), send_to_item(facts)]);
     actions.extend(share_with_item(facts));
     actions.extend([previous_versions_item(facts), create_shortcut_item()]);
@@ -1667,13 +1685,12 @@ pub(crate) fn all_commands_item_menu(facts: &ItemFacts) -> ContextMenu {
     }
 }
 
-/// Windows 11 · All commands on blank space in a folder (CMD-046): Paste
-/// in the strip while there is something to paste, then the classic
-/// menu's groups without its Paste row: View, Sort by, Group by and
-/// Refresh; Undo and Redo while they can run; New; Open in Terminal and
-/// the folder's applications; the folder tools, the app's own of which
-/// [`arrange`](super::layout::arrange) moves into the app's submenu; and
-/// Properties.
+/// Windows 11 · All commands on blank space in a folder (CMD-046), in its
+/// board's order: View, Sort by, Group by, Refresh and Open in Terminal;
+/// Paste, then Undo and Redo while they can run; New; the folder's
+/// applications, Open folder with… and the folder tools, which are the
+/// app's own and which [`arrange`](super::layout::arrange) moves into the
+/// app's submenu; and Properties. It has no strip.
 pub(crate) fn all_commands_background_menu(
     steps: &UndoRedo,
     applications: &[ApplicationChoice],
@@ -1681,16 +1698,20 @@ pub(crate) fn all_commands_background_menu(
     own_commands: bool,
 ) -> ContextMenu {
     let [view, sort, group, new] = background_submenu_items(submenus);
+    let mut open = background_open_items(applications, own_commands);
+    let terminal = open.remove(0);
+    let mut steps = steps.rows();
+    steps.insert(0, paste_item().into());
     ContextMenu {
         entries: grouped(vec![
-            vec![view, sort, group, refresh_item()],
-            steps.rows(),
+            vec![view, sort, group, refresh_item(), terminal],
+            steps,
             vec![new],
-            background_open_items(applications, own_commands),
+            open,
             background_folder_tools(own_commands),
             vec![properties_item()],
         ]),
-        strip: vec![paste_item().shown_while_enabled()],
+        strip: Vec::new(),
     }
 }
 
@@ -1747,10 +1768,11 @@ pub(crate) fn background_menu(
 fn background_open_items(applications: &[ApplicationChoice], own_commands: bool) -> Vec<MenuEntry> {
     let mut open = vec![background_terminal_item()];
     if own_commands {
+        let folder_apps = MenuCommand::FolderApps.key();
         open.extend(
             applications
                 .iter()
-                .map(|application| open_with_application(application).into()),
+                .map(|application| open_with_application(application).for_command(folder_apps).into()),
         );
         open.push(
             item(
@@ -1758,6 +1780,7 @@ fn background_open_items(applications: &[ApplicationChoice], own_commands: bool)
                 Icon::OpenWith,
                 WindowAction::OpenWith,
             )
+            .for_command(folder_apps)
             .into(),
         );
     }
@@ -1805,6 +1828,7 @@ fn background_folder_tools(own_commands: bool) -> Vec<MenuEntry> {
             Icon::History,
             WindowAction::PreviousVersions,
         )
+        .for_command(MenuCommand::FolderVersions.key())
         .into(),
     ]
 }
@@ -3654,9 +3678,11 @@ mod tests {
         preferences.menu
     }
 
-    /// A file's menu with every command: the strip, Windows' commands flat,
-    /// the app's own in the app's submenu, then Properties and Customize
-    /// menu, with no Show more options and no strip command as a row.
+    /// A file's menu with every command, as the board draws it: the strip,
+    /// Windows' commands flat with Open with › a submenu, the app's own,
+    /// Open containing folder in Terminal too, in the app's submenu, then
+    /// Properties and Customize menu, with no Show more options and no
+    /// strip command as a row.
     ///
     /// parity: CMD-046
     #[test]
@@ -3667,15 +3693,13 @@ mod tests {
             labels(&menu.entries),
             [
                 "Open",
-                "Open with…",
+                "Open with",
                 "-",
                 "Copy as path",
                 "Compress to…",
                 "Send to",
                 "Restore previous versions",
                 "Create shortcut",
-                "-",
-                "Open containing folder in Terminal",
                 "-",
                 "OpenXplorer",
                 "-",
@@ -3684,15 +3708,21 @@ mod tests {
                 "Customize menu"
             ]
         );
+        assert_eq!(submenu_of(&menu.entries, "Open with"), ["Choose another app"]);
         assert_eq!(
             submenu_of(&menu.entries, "OpenXplorer"),
-            ["Duplicate", "New folder with selection"]
+            [
+                "Duplicate",
+                "New folder with selection",
+                "Open containing folder in Terminal"
+            ]
         );
     }
 
-    /// A folder's menu with every command: Open in new tab and window and
-    /// Open in Terminal with Open, Pin to Quick access with Windows'
-    /// actions, its folder tools in the app's submenu.
+    /// A folder's menu with every command, as the board draws it: Open,
+    /// Open in new tab and window, Open with › and Open in Terminal; Pin to
+    /// Quick access with Windows' actions; its folder tools in the app's
+    /// submenu.
     ///
     /// parity: CMD-046
     #[test]
@@ -3703,9 +3733,9 @@ mod tests {
             labels(&menu.entries),
             [
                 "Open",
-                "Open folder with…",
                 "Open in new tab",
                 "Open in new window",
+                "Open with",
                 "Open in Terminal",
                 "-",
                 "Pin to Quick access",
@@ -3739,10 +3769,53 @@ mod tests {
         assert!(
             !labels(&menu.entries)
                 .iter()
-                .any(|row| row == "OpenXplorer" || row == "Open folder with…"),
+                .any(|row| row == "OpenXplorer" || row == "Open with"),
             "{:?}",
             labels(&menu.entries)
         );
+    }
+
+    /// In All commands, other apps' commands (Edit in <editor>, Share with)
+    /// are in App extensions ›, and the sources' submenus share one group,
+    /// as the board draws them; Compact actions keeps them as they were.
+    ///
+    /// parity: CMD-046
+    #[test]
+    fn all_commands_puts_other_apps_commands_in_app_extensions() {
+        let facts = ItemFacts {
+            text_editor: Some(EditorShortcut {
+                id: "org.example.Editor.desktop".to_owned(),
+                name: "Fictional Editor".to_owned(),
+                icon: None,
+            }),
+            send_to: SendToTargets {
+                mail: true,
+                ..SendToTargets::default()
+            },
+            ..file()
+        };
+        let menu = item_menu_in(&facts, Arrangement::AllCommands, MenuPreferences::default());
+        let rows = labels(&menu.entries);
+        let at = |label: &str| {
+            rows.iter()
+                .position(|row| row == label)
+                .unwrap_or_else(|| panic!("{label} in {rows:?}"))
+        };
+        assert_eq!(
+            rows[at("OpenXplorer") - 1..=at("App extensions") + 1],
+            ["-", "OpenXplorer", "App extensions", "-"],
+            "{rows:?}"
+        );
+        assert_eq!(
+            submenu_of(&menu.entries, "App extensions"),
+            ["Edit in Fictional Editor", "Share with"]
+        );
+        let compact = labels(&item_menu_in(&facts, Arrangement::Compact, MenuPreferences::default()).entries);
+        assert!(
+            compact.contains(&"Edit in Fictional Editor".to_owned()),
+            "{compact:?}"
+        );
+        assert!(compact.contains(&"Share with".to_owned()), "{compact:?}");
     }
 
     /// Several items: the commands for one item stay, grayed, and Rename
@@ -3761,21 +3834,23 @@ mod tests {
             [
                 "Duplicate",
                 "New folder with selection",
+                "Open containing folder in Terminal",
                 "Rename items…",
                 "Bulk rename…"
             ]
         );
-        assert!(disabled(&menu.entries).contains(&"Open with…".to_owned()));
+        assert!(disabled(&menu.entries).contains(&"Open with".to_owned()));
         assert_eq!(
             labels(&menu.entries).last().map(String::as_str),
             Some("Customize menu")
         );
     }
 
-    /// Blank space with every command: Paste in the strip, View, Sort by,
-    /// Group by and Refresh, Undo, New, Open in Terminal and Open folder
-    /// with…, Previous versions, the app's own folder tools in
-    /// the app's submenu, Properties and Customize menu.
+    /// Blank space with every command, as the board draws it: View, Sort
+    /// by, Group by, Refresh and Open in Terminal; Paste and Undo; New;
+    /// Open folder with…, the folder tools and Previous versions, the
+    /// app's own, in the app's submenu; Properties and Customize menu; no
+    /// strip.
     ///
     /// parity: CMD-046
     #[test]
@@ -3791,7 +3866,7 @@ mod tests {
             Arrangement::AllCommands,
             MenuPreferences::default(),
         );
-        assert_eq!(strip_of(&menu), ["Paste"]);
+        assert_eq!(strip_of(&menu), Vec::<String>::new());
         assert_eq!(
             labels(&menu.entries),
             [
@@ -3799,15 +3874,12 @@ mod tests {
                 "Sort by",
                 "Group by",
                 "Refresh",
+                "Open in Terminal",
                 "-",
+                "Paste",
                 "Undo Rename",
                 "-",
                 "New",
-                "-",
-                "Open in Terminal",
-                "Open folder with…",
-                "-",
-                "Previous versions",
                 "-",
                 "OpenXplorer",
                 "-",
@@ -3819,9 +3891,11 @@ mod tests {
         assert_eq!(
             submenu_of(&menu.entries, "OpenXplorer"),
             [
+                "Open folder with…",
                 "Pin this folder",
                 "Cache this folder for search",
-                "Calculate folder sizes"
+                "Calculate folder sizes",
+                "Previous versions"
             ]
         );
     }

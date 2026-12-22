@@ -233,6 +233,9 @@ pub(crate) enum MenuCommand {
     SignOut,
     Tags,
     OpenAsAdministrator,
+    TerminalHere,
+    FolderApps,
+    FolderVersions,
 }
 
 /// The items a command's row is listed for, which Settings shows under its
@@ -258,7 +261,7 @@ struct Facts {
 
 impl MenuCommand {
     /// Every command, in the order Settings lists them.
-    pub(crate) const ALL: [MenuCommand; 38] = [
+    pub(crate) const ALL: [MenuCommand; 41] = [
         MenuCommand::Cut,
         MenuCommand::Copy,
         MenuCommand::Paste,
@@ -297,6 +300,9 @@ impl MenuCommand {
         MenuCommand::SignOut,
         MenuCommand::Tags,
         MenuCommand::OpenAsAdministrator,
+        MenuCommand::TerminalHere,
+        MenuCommand::FolderApps,
+        MenuCommand::FolderVersions,
     ];
 
     #[expect(
@@ -472,6 +478,17 @@ impl MenuCommand {
                 Group::Own,
                 &[A::OpenAsAdministrator],
             ),
+            // Rows Windows does not have, named by their key alone: a
+            // file's Terminal entry, and blank space's apps and versions
+            // of the folder shown.
+            MenuCommand::TerminalHere => (
+                "terminalHere",
+                label("Open containing folder in Terminal"),
+                Group::Own,
+                &[],
+            ),
+            MenuCommand::FolderApps => ("folderApps", label("Open folder with…"), Group::Own, &[]),
+            MenuCommand::FolderVersions => ("folderVersions", label("Previous versions"), Group::Own, &[]),
         };
         Facts {
             key,
@@ -530,6 +547,9 @@ impl MenuCommand {
             MenuCommand::SignOut => Icon::ArrowEject,
             MenuCommand::Tags => Icon::Tag,
             MenuCommand::OpenAsAdministrator => Icon::ShieldLock,
+            MenuCommand::TerminalHere => Icon::WindowConsole,
+            MenuCommand::FolderApps => Icon::OpenWith,
+            MenuCommand::FolderVersions => Icon::History,
         }
     }
 
@@ -540,7 +560,8 @@ impl MenuCommand {
             | MenuCommand::Share
             | MenuCommand::ShareWith
             | MenuCommand::ExtractHere
-            | MenuCommand::CompareFiles => CommandItems::Files,
+            | MenuCommand::CompareFiles
+            | MenuCommand::TerminalHere => CommandItems::Files,
             MenuCommand::Paste
             | MenuCommand::OpenInNewTab
             | MenuCommand::OpenInNewWindow
@@ -549,7 +570,9 @@ impl MenuCommand {
             | MenuCommand::Terminal
             | MenuCommand::CalculateFolderSize
             | MenuCommand::AnalyzeDiskUsage
-            | MenuCommand::CacheForSearch => CommandItems::Folders,
+            | MenuCommand::CacheForSearch
+            | MenuCommand::FolderApps
+            | MenuCommand::FolderVersions => CommandItems::Folders,
             _ => CommandItems::Both,
         }
     }
@@ -698,6 +721,17 @@ impl MenuLayout {
         }
         match command.group() {
             Group::Primary | Group::Open | Group::FileActions => Placement::Menu,
+            // All commands lists other apps' commands in App extensions ›,
+            // as its board does, Open in Terminal aside.
+            Group::Apps
+                if self.arrangement == Arrangement::AllCommands && command != MenuCommand::Terminal =>
+            {
+                if self.menu.app_extensions_submenu {
+                    Placement::Submenu
+                } else {
+                    Placement::Hidden
+                }
+            }
             Group::Apps => {
                 if self.menu.app_in_main_menu(command.key()) {
                     Placement::Menu
@@ -968,6 +1002,7 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
             .collect();
         groups.insert(groups.len().min(1), rows);
     }
+    let mut submenus = Vec::new();
     for source in Source::OTHERS {
         let Some(SourceRows { mut rows, submenu }) = sources.remove(&source) else {
             continue;
@@ -983,11 +1018,20 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
         } else {
             submenu
         };
+        let in_a_submenu = layout.source_placement(source) == SourcePlacement::Submenu
+            || (rows.is_empty() && !submenu.is_empty());
         if !submenu.is_empty() {
             rows.push(source.submenu(submenu, &layout.cloud_title).into());
         }
-        groups.push(rows);
+        // All commands lists the sources' submenus together, as its board
+        // does; a section stays a group of its own.
+        if all && in_a_submenu {
+            submenus.append(&mut rows);
+        } else {
+            groups.push(rows);
+        }
     }
+    groups.push(submenus);
     groups.push(properties.into_iter().map(MenuEntry::from).collect());
     ContextMenu {
         entries: end_menu(joined(groups), !all && layout.menu.show_more_options),

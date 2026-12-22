@@ -1405,7 +1405,7 @@ mod tests {
     /// Settings' preview is the menu a right-click builds for the style
     /// and choices of the preferences: All commands' submenus and
     /// Customize menu last, a hidden command left out, the classic menu
-    /// in the classic style, and blank space with Paste in the strip.
+    /// in the classic style, and blank space with Paste as a row.
     ///
     /// parity: CMD-047
     #[test]
@@ -1433,14 +1433,10 @@ mod tests {
         let (menu, _) = preview_menu(&preferences, PreviewSubject::Folder);
         assert!(!submenu_labels(&menu.entries, "OpenXplorer").contains(&"Duplicate".to_owned()));
 
+        // All commands' blank space has Paste as a row, as its board does.
         let (menu, _) = preview_menu(&preferences, PreviewSubject::EmptySpace);
-        assert_eq!(
-            menu.strip
-                .iter()
-                .map(|item| item.label.as_str())
-                .collect::<Vec<_>>(),
-            ["Paste"]
-        );
+        assert_eq!(menu.strip, Vec::new());
+        assert!(labels(&menu.entries).contains(&"Paste".to_owned()));
 
         preferences.context_menu = MenuStyleChoice::Win10;
         let (menu, style) = preview_menu(&preferences, PreviewSubject::File);
