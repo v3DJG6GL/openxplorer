@@ -127,6 +127,9 @@ mod imp {
         pub(super) tick: RefCell<Option<gtk::TickCallbackId>>,
         /// Follows the desktop's animation setting.
         pub(super) setting: RefCell<Option<(gtk::Settings, glib::SignalHandlerId)>>,
+        /// Stands still whatever the setting: its owner found motion
+        /// reduced another way.
+        pub(super) still: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -226,6 +229,14 @@ impl ProgressRing {
         self.imp().shown.get()
     }
 
+    /// Leaves the arc still while `still`, whatever the desktop's
+    /// animations: the preview's loading view does with motion reduced.
+    pub(crate) fn set_still(&self, still: bool) {
+        if self.imp().still.replace(still) != still && self.is_mapped() {
+            self.follow_setting();
+        }
+    }
+
     /// Turns the arc while the desktop's animations are on and leaves it
     /// still while they are off, from now on.
     fn follow_setting(&self) {
@@ -238,7 +249,7 @@ impl ProgressRing {
             ));
             self.imp().setting.replace(Some((settings.clone(), handler)));
         }
-        if settings.is_gtk_enable_animations() && self.is_mapped() {
+        if settings.is_gtk_enable_animations() && self.is_mapped() && !self.imp().still.get() {
             self.start_turning();
         } else {
             self.stop_turning();

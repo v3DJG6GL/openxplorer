@@ -21,10 +21,10 @@ use crate::window::quick_preview::{Shows, READ_LATER};
 
 /// The card's items are read a second later while this lives, so what
 /// shows meanwhile can be seen.
-struct LaterReads;
+pub(super) struct LaterReads;
 
 impl LaterReads {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         READ_LATER.set(std::time::Duration::from_secs(1));
         Self
     }

@@ -141,10 +141,10 @@ fn a_picture_kept_through_fast_changes_gives_way_in_time() {
         wait_for(Duration::from_millis(40));
         seen.push((start.elapsed(), pane.picture_outdated()));
     }
-    // Kept for 190 ms from the first change, and a little more for the
-    // main loop to run its timer.
+    // Kept for 150 ms from the first change (#77), and a little more for
+    // the main loop to run its timer.
     for (elapsed, outdated) in &seen {
-        if *elapsed >= Duration::from_millis(250) {
+        if *elapsed >= Duration::from_millis(210) {
             assert!(
                 !outdated,
                 "the picture before still shows after {elapsed:?}: {seen:?}"
