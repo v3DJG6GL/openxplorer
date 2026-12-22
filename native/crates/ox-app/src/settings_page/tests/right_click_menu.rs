@@ -746,6 +746,64 @@ fn choices_made_in_quick_succession_are_all_kept() {
     });
 }
 
+/// The drawn menu's left edge stays in line with the text above it at
+/// every scale, and beside the preview's column the list's search, filter
+/// and Reset all share one line.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn the_menu_keeps_its_edge_and_the_list_its_toolbar_on_one_line() {
+    use ox_core::settings::PreferencesUpdate;
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize_to(&settings, 1280, 900);
+    wait_until("the column", || host.is_in_columns());
+    let reset_all = descendants::<gtk::Button>(&settings.page)
+        .into_iter()
+        .find(|button| button.label().as_deref() == Some("Reset all") && button.is_mapped())
+        .expect("Reset all");
+    let toolbar = reset_all.parent().expect("the toolbar");
+    let search = descendants::<gtk::SearchEntry>(&toolbar).remove(0);
+    let filter = descendants::<RadioCards>(&toolbar).remove(0);
+    let middle = |widget: &gtk::Widget| {
+        let bounds = widget.compute_bounds(&toolbar).expect("in the toolbar");
+        bounds.y() + bounds.height() / 2.0
+    };
+    let line = middle(search.upcast_ref());
+    for part in [filter.upcast_ref::<gtk::Widget>(), reset_all.upcast_ref()] {
+        assert!(
+            (middle(part) - line).abs() < 2.0,
+            "one line: {} and {line}",
+            middle(part)
+        );
+    }
+
+    resize_to(&settings, 670, 1500);
+    preview.set_open(true);
+    settle();
+    let switcher = descendants::<RadioCards>(&preview.body).remove(0);
+    let menu = preview.picture().first_child().expect("the menu");
+    let menu_height = menu.measure(gtk::Orientation::Vertical, -1).1;
+    for percent in [100, 75, 50] {
+        let own = (percent != 100).then(|| f64::from(menu_height * percent / 100));
+        settings.page.save_preferences(PreferencesUpdate {
+            menu_preview_height: Some(own),
+            ..PreferencesUpdate::default()
+        });
+        wait_until("the menu's scale", || {
+            (preview.menu_scale() - f64::from(percent) / 100.0).abs() < 0.02
+        });
+        settle();
+        let text = switcher.compute_bounds(&host).expect("laid out").x();
+        let edge = menu.compute_bounds(&host).expect("drawn").x();
+        assert!(
+            (edge - text).abs() < 1.0,
+            "{percent} %: the menu at {edge}, the text at {text}"
+        );
+    }
+}
+
 /// The open card is as tall as its content, the whole menu at its own
 /// size, in a window tall enough. Dragging its lower edge with the pointer
 /// draws the menu smaller, live and in proportion, down to half its size;
