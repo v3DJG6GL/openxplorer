@@ -17,7 +17,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 mod imp {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
@@ -28,12 +28,16 @@ mod imp {
     pub(crate) struct ScaledBin {
         /// How much smaller the child is drawn: 1 at its own size.
         pub(super) scale: Cell<f64>,
+        /// The surface whose scale the picture follows while the box is
+        /// shown, and its handler.
+        watched: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
     }
 
     impl Default for ScaledBin {
         fn default() -> Self {
             Self {
                 scale: Cell::new(1.0),
+                watched: RefCell::default(),
             }
         }
     }
@@ -54,6 +58,32 @@ mod imp {
     }
 
     impl WidgetImpl for ScaledBin {
+        /// Draws the picture again when the display's scale changes, a
+        /// fractional one included (125 % to 150 % leaves the whole scale
+        /// factor at 2), so it stays sharp.
+        fn map(&self) {
+            self.parent_map();
+            let bin = self.obj();
+            if let Some(surface) = bin.native().and_then(|native| native.surface()) {
+                let weak = bin.downgrade();
+                let handler = surface.connect_scale_notify(move |_| {
+                    if let Some(bin) = weak.upgrade() {
+                        bin.queue_draw();
+                    }
+                });
+                if let Some((old, handler)) = self.watched.replace(Some((surface, handler))) {
+                    old.disconnect(handler);
+                }
+            }
+        }
+
+        fn unmap(&self) {
+            if let Some((surface, handler)) = self.watched.take() {
+                surface.disconnect(handler);
+            }
+            self.parent_unmap();
+        }
+
         fn request_mode(&self) -> gtk::SizeRequestMode {
             gtk::SizeRequestMode::ConstantSize
         }
@@ -64,7 +94,12 @@ mod imp {
             };
             let (minimum, natural, ..) = child.measure(orientation, -1);
             let scale = self.scale.get();
-            (scaled(minimum, scale), scaled(natural, scale), -1, -1)
+            (
+                super::scaled(minimum, scale),
+                super::scaled(natural, scale),
+                -1,
+                -1,
+            )
         }
 
         fn size_allocate(&self, _width: i32, _height: i32, _baseline: i32) {
@@ -127,12 +162,6 @@ mod imp {
         );
         Some((texture, shown))
     }
-
-    /// `size` drawn at `scale`, rounded up so nothing is cut.
-    #[expect(clippy::cast_possible_truncation, reason = "sizes on screen are small")]
-    pub(super) fn scaled(size: i32, scale: f64) -> i32 {
-        (f64::from(size) * scale).ceil() as i32
-    }
 }
 
 glib::wrapper! {
@@ -172,7 +201,8 @@ pub(crate) fn scale_of(widget: &impl IsA<gtk::Widget>) -> f64 {
         .map_or(1.0, |bin| bin.scale())
 }
 
-/// `size` drawn at `scale`, rounded up.
+/// `size` drawn at `scale`, rounded up so nothing is cut.
+#[expect(clippy::cast_possible_truncation, reason = "sizes on screen are small")]
 pub(crate) fn scaled(size: i32, scale: f64) -> i32 {
-    imp::scaled(size, scale)
+    (f64::from(size) * scale).ceil() as i32
 }
