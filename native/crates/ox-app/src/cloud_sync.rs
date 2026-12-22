@@ -464,6 +464,10 @@ pub(crate) fn reported_by(socket: &Path, path: &Path) -> Option<Reported> {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Sent {
     /// How many paths the client was given.
+    #[expect(
+        clippy::struct_field_names,
+        reason = "what was sent of a command: how many paths were sent, beside those refused"
+    )]
     pub(crate) sent: usize,
     /// The paths it was not given: not its own, or not sendable
     /// ([`sync::sendable`]), or all of them when it is not connected.
