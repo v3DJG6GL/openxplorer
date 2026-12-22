@@ -13,7 +13,8 @@
 //!   (Settings › Personalization › Context menu since KB5127936): its File
 //!   actions, App extensions › and "Show more options";
 //! * Windows 11 · All commands keeps Windows' commands flat, then each other
-//!   source in a submenu of its own (layout B), then Properties;
+//!   source in a submenu of its own (layout B), then Properties; Windows'
+//!   per-app switches put other apps' commands beside those submenus;
 //! * the classic menu stays as Windows lists it.
 //!
 //! A new command is one more [`MenuCommand`] with its key, group and
@@ -26,7 +27,7 @@ use ox_core::settings::{MenuPreferences, MenuUpdate, Placement, Preferences, Sou
 
 use super::entries::ContextMenu;
 use crate::icons::Icon;
-use crate::window::menu_popover::{ItemAvailability, MenuAction, MenuEntry, MenuItem};
+use crate::window::menu_popover::{GlyphLook, ItemAvailability, MenuAction, MenuEntry, MenuItem};
 use crate::window::window_action::WindowAction;
 
 /// How a menu is laid out: the Settings choice "Right-click menu".
@@ -102,10 +103,10 @@ impl Source {
     /// client's is named `cloud_title`, as the client names its own.
     fn submenu(self, children: Vec<MenuEntry>, cloud_title: &str) -> MenuItem {
         match self {
-            // The cloud in the accent colour, as the client's own row.
+            // The cloud looks as the client's own row does.
             Source::Cloud => {
                 MenuItem::submenu(cloud_title, Icon::Cloud, WindowAction::CustomizeMenu, children)
-                    .with_accent_glyph()
+                    .with_glyph_look(MenuCommand::SyncClient.glyph_look())
             }
             Source::Windows | Source::Apps => MenuItem::submenu(
                 ox_core::i18n::gettext_static("App extensions"),
@@ -516,6 +517,15 @@ impl MenuCommand {
         self.facts().group
     }
 
+    /// How its glyph is drawn, in its menu row and in Settings' list: the
+    /// sync client's cloud in the accent colour, the others as they are.
+    pub(crate) const fn glyph_look(self) -> GlyphLook {
+        GlyphLook {
+            mirrored: false,
+            accent: matches!(self, MenuCommand::SyncClient),
+        }
+    }
+
     /// Its glyph in Settings' list, the one its menu row has.
     pub(crate) const fn icon(self) -> Icon {
         match self {
@@ -783,17 +793,8 @@ impl MenuLayout {
             // the user places it.
             Group::FileActions if compact && !listed => chosen.unwrap_or(Placement::Hidden),
             Group::Primary | Group::Open | Group::FileActions => Placement::Menu,
-            // All commands lists other apps' commands in App extensions ›,
-            // as its board does, Open in Terminal aside.
-            Group::Apps
-                if self.arrangement == Arrangement::AllCommands && command != MenuCommand::Terminal =>
-            {
-                if self.menu.app_extensions_submenu {
-                    Placement::Submenu
-                } else {
-                    Placement::Hidden
-                }
-            }
+            // Windows' per-app switches, in All commands too (the owner,
+            // 2026-12-22).
             Group::Apps => {
                 if self.menu.app_in_main_menu(command.key()) {
                     Placement::Menu
@@ -1096,9 +1097,10 @@ fn add_sources(
         if !submenu.is_empty() {
             rows.push(source.submenu(submenu, &layout.cloud_title).into());
         }
-        // All commands lists the sources' submenus together, as its board
-        // does; a section stays a group of its own.
-        if all && in_a_submenu {
+        // All commands lists the sources' submenus together, other apps'
+        // commands in the menu with them, as its board does; a section
+        // stays a group of its own.
+        if all && (in_a_submenu || source == Source::Apps) {
             submenus.append(&mut rows);
         } else {
             groups.push(rows);
@@ -1186,27 +1188,40 @@ fn place(
         return;
     }
     // The service actions come as their own submenu, and Configure
-    // service actions… as a row of its own after it.
+    // service actions… as a row of its own after it. In a submenu, they
+    // go in Service actions ›; in the menu, they are its rows: mixed in
+    // with Windows' commands, else a group of their own.
     if command == MenuCommand::ServiceActions {
+        let mixed_in =
+            placement == Placement::Menu && layout.source_placement(source) == SourcePlacement::Mixed;
         let rows = sources.entry(source).or_default();
-        let mut children = if item.submenu.is_empty() {
-            let configure = std::iter::once(MenuEntry::Divider).filter(|_| !rows.submenu.is_empty());
+        let into = match placement {
+            Placement::Submenu => &mut rows.submenu,
+            _ if mixed_in => kept,
+            _ => &mut rows.rows,
+        };
+        let children: Vec<MenuEntry> = if item.submenu.is_empty() {
+            let configure = std::iter::once(MenuEntry::Divider).filter(|_| !into.is_empty());
             configure.chain([item.into()]).collect()
         } else {
             item.submenu
         };
-        match layout.source_placement(source) {
-            SourcePlacement::Submenu => rows.submenu.append(&mut children),
-            SourcePlacement::Section => rows.rows.append(&mut children),
-            SourcePlacement::Mixed => kept.extend(
-                children
-                    .into_iter()
-                    .filter(|entry| matches!(entry, MenuEntry::Item(_))),
-            ),
-        }
+        into.extend(
+            children
+                .into_iter()
+                .filter(|entry| !mixed_in || matches!(entry, MenuEntry::Item(_))),
+        );
         return;
     }
     match (placement, source) {
+        // All commands lists other apps' commands in the menu with the
+        // other sources', before App extensions ›, as its board does; Open
+        // in Terminal stays with Open.
+        (Placement::Menu, Source::Apps)
+            if layout.arrangement == Arrangement::AllCommands && command != MenuCommand::Terminal =>
+        {
+            sources.entry(source).or_default().rows.push(item.into());
+        }
         (Placement::Menu, Source::Windows | Source::Apps) => kept.push(item.into()),
         (Placement::Menu, _) if layout.source_placement(source) == SourcePlacement::Mixed => {
             kept.push(item.into());

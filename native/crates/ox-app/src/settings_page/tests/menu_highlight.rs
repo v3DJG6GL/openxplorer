@@ -5,11 +5,14 @@
 use std::time::Duration;
 
 use gtk::prelude::*;
+use ox_core::settings::{MenuUpdate, Placement, PreferencesUpdate};
 
 use super::super::menu_preview::MenuPreview;
 use super::super::radio_cards::RadioCards;
 use super::right_click_menu::{command_row, group, resize, resize_to, shown_host};
 use super::{choices_of, segments_of, switch_of, SettingsTest};
+use crate::cloud_sync::fake_client::{FakeClient, MenuReply, MenuScript};
+use crate::cloud_sync::{connect, connected_clients, use_runtime_dir_for_tests};
 use crate::test_support::harness::{descendants, settle, wait_for, wait_until};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 
@@ -96,9 +99,17 @@ fn the_setting_under_the_pointer_is_highlighted_in_the_preview() {
         }
         assert_eq!(subjects.selected(), 1, "still a folder's menu");
         subjects.choose_labelled("File");
+        let app = command_row(&settings, "Share with");
+        point_at(&settings, &mut pointer, &app);
+        expect_highlighted(&preview, &["Share with"]);
+        // Its switch off, the app is in the submenu.
+        switch_of(&app).set_active(false);
+        expect_highlighted(&preview, &["App extensions"]);
         let row = command_row(&settings, "Show app extensions submenu");
         point_at(&settings, &mut pointer, &row);
         expect_highlighted(&preview, &["App extensions"]);
+        switch_of(&app).set_active(true);
+        expect_highlighted(&preview, &[]);
         subjects.choose_labelled("Folder");
 
         let heading = group(&settings, "File actions").heading();
@@ -151,6 +162,17 @@ fn a_command_moved_under_the_pointer_stays_highlighted() {
         pointer.tap(Button::Primary);
         expect_highlighted(&preview, labels);
     }
+    // The service actions as rows of the menu.
+    let group = group(&settings, "App extensions");
+    let rows = group.rows().into_iter();
+    let services = rows
+        .filter(WidgetExt::get_visible)
+        .find(|row| row.text().title == "Service actions")
+        .expect("the service actions' row");
+    point_at(&settings, &mut pointer, &services);
+    expect_highlighted(&preview, &["Service actions"]);
+    segments_of(&services).choose_labelled("Menu");
+    expect_highlighted(&preview, &["Convert to PDF", "Configure service actions\u{2026}"]);
     point_at_nothing(&settings, &mut pointer);
     expect_highlighted(&preview, &[]);
 }
@@ -309,29 +331,12 @@ fn the_other_switches_highlight_what_they_add_or_move() {
 /// parity: CMD-047, CMD-048
 #[gtk::test]
 fn a_clients_source_and_the_sources_heading_are_highlighted() {
-    use crate::cloud_sync::fake_client::{FakeClient, MenuScript};
-    use crate::cloud_sync::{connect, use_runtime_dir_for_tests};
-
     let settings = SettingsTest::open();
     choices_of(&settings.row("Right-click menu")).choose_labelled("All commands");
     let host = shown_host(&settings);
     let preview = host.preview().clone();
     resize(&settings, 1400);
-    let runtime = tempfile::tempdir().expect("a runtime folder");
-    let synced = tempfile::tempdir().expect("a synced folder");
-    use_runtime_dir_for_tests(Some(runtime.path()));
-    let client = FakeClient::start_with_menu(
-        runtime.path(),
-        "ExampleCloud",
-        vec![synced.path().to_path_buf()],
-        |_| None,
-        MenuScript {
-            protocol: Some("1.1"),
-            strings: vec!["STRING:CONTEXT_MENU_TITLE:ExampleCloud".to_owned()],
-            ..MenuScript::default()
-        },
-    );
-    connect(std::slice::from_ref(&client.socket));
+    let client = Client::connect(MenuReply::Silent);
     let sources = group(&settings, "Where each source goes");
     let first = || sources.rows().remove(0);
     wait_until("the client's source row", || {
@@ -346,5 +351,86 @@ fn a_clients_source_and_the_sources_heading_are_highlighted() {
     point_at(&settings, &mut pointer, &sources.heading());
     expect_highlighted(&preview, &["ExampleCloud", "Service actions", "OpenXplorer"]);
     client.quit();
-    use_runtime_dir_for_tests(None);
+}
+
+/// A client that connects, answers its menu and quits while the keyboard
+/// is on a setting of its commands: the highlight follows what the preview
+/// draws of it each time. (Its groups that come move the setting away from
+/// under a pointer.)
+///
+/// parity: CMD-047, CMD-048
+#[gtk::test]
+fn a_clients_rows_are_highlighted_as_they_come_and_go() {
+    let settings = SettingsTest::open();
+    settings.test.change_preferences(&PreferencesUpdate {
+        menu: MenuUpdate {
+            all_commands: Some(true),
+            placements: Some([("syncClient".to_owned(), Placement::Menu)].into_iter().collect()),
+            ..MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
+    });
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize(&settings, 1400);
+    let mut pointer = Pointer::connect();
+    point_at_nothing(&settings, &mut pointer);
+    switch_of(&settings.row("Show more options")).grab_focus();
+    settle();
+    pointer.tap_key(gtk::gdk::Key::Tab);
+    let section = switch_of(&settings.row("Keep cloud storage actions in their own section"));
+    wait_until("the keyboard on the setting", || section.has_focus());
+    expect_highlighted(&preview, &[]);
+    let (answer, answers) = std::sync::mpsc::channel::<()>();
+    let client = Client::connect(MenuReply::Items(Box::new(move |_: &[&str]| {
+        let _ = answers.recv();
+        vec!["MENU_ITEM:SHARE::Share options".to_owned()]
+    })));
+    expect_highlighted(&preview, &["ExampleCloud"]);
+    answer.send(()).expect("the client waits to answer");
+    // Its commands as rows, and the submenu of the others.
+    wait_until("the row of its answer", || {
+        highlighted(&preview.picture()).contains(&"Share options".to_owned())
+    });
+    client.quit();
+    expect_highlighted(&preview, &[]);
+}
+
+/// The fictional sync client, connected, and its folders.
+struct Client {
+    client: FakeClient,
+    _folders: [tempfile::TempDir; 2],
+}
+
+impl Client {
+    /// Connects it; it answers `menu` when asked for its menu.
+    fn connect(menu: MenuReply) -> Self {
+        let runtime = tempfile::tempdir().expect("a runtime folder");
+        let synced = tempfile::tempdir().expect("a synced folder");
+        use_runtime_dir_for_tests(Some(runtime.path()));
+        let client = FakeClient::start_with_menu(
+            runtime.path(),
+            "ExampleCloud",
+            vec![synced.path().to_path_buf()],
+            |_| None,
+            MenuScript {
+                protocol: Some("1.1"),
+                strings: vec!["STRING:CONTEXT_MENU_TITLE:ExampleCloud".to_owned()],
+                menu,
+                ..MenuScript::default()
+            },
+        );
+        connect(std::slice::from_ref(&client.socket));
+        Self {
+            client,
+            _folders: [runtime, synced],
+        }
+    }
+
+    /// Quits it, once the app noticed.
+    fn quit(self) {
+        self.client.quit();
+        wait_until("the client to go", || connected_clients().is_empty());
+        use_runtime_dir_for_tests(None);
+    }
 }

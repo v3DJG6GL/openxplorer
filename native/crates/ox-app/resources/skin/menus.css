@@ -72,9 +72,12 @@ popover.ox-menu list > row image.mirrored { -gtk-icon-transform: scaleX(-1); }
    Options and the network commands) keep it for their blue parts, which
    their files mark "success" for GTK's icon palette; their grey follows
    the text colour. A disabled
-   row greys both out. */
-popover.ox-menu list > row image { -gtk-icon-palette: success @ox_command_blue; }
-popover.ox-menu list > row image.accent-glyph { color: @ox_command_blue; }
+   row greys both out. Settings' rows for the right-click menu's commands
+   (src/settings_page/row.rs) draw their glyphs in the same colours. */
+popover.ox-menu list > row image,
+.setting-row > image.command-glyph { -gtk-icon-palette: success @ox_command_blue; }
+popover.ox-menu list > row image.accent-glyph,
+.setting-row > image.accent-glyph { color: @ox_command_blue; }
 popover.ox-menu list > row:disabled image.accent-glyph { color: @ox_text_disabled; }
 popover.ox-menu list > row:disabled image { -gtk-icon-palette: success @ox_text_disabled; }
 /* The mark column: a check mark for a toggle, a dot for a choice. */

@@ -1217,7 +1217,11 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
         .and_then(|client| ox_core::cloud_files::client_menu::clean_text(&client.title, PREVIEW_TITLE))
         .unwrap_or_default();
     let title = title.as_str();
-    let layout = MenuLayout::from_preferences(preferences, arrangement).for_client(preferences, title);
+    // Its choice is stored under its whole name, as Settings and a
+    // right-click read it.
+    let whole = client.as_ref().map_or("", |client| client.title.as_str());
+    let mut layout = MenuLayout::from_preferences(preferences, arrangement).for_client(preferences, whole);
+    title.clone_into(&mut layout.cloud_title);
     if let Some(client) = &client {
         let place = if subject == PreviewSubject::EmptySpace {
             client_menu::Place::Background
@@ -1279,6 +1283,59 @@ fn add_extras(entries: &mut Vec<MenuEntry>, extras: Vec<MenuEntry>) {
             None => entries.extend(extras),
         }
     }
+}
+
+/// Where the preview's menu of each of a file, a folder and blank space,
+/// built and laid out as a right-click does ([`preview_menu`]), puts
+/// `command`: a row of the menu or in a submenu, `None` where it has none.
+/// The service actions and the sync client's own commands are their
+/// items' rows.
+#[cfg(test)]
+pub(crate) fn placed_in_preview(
+    preferences: &Preferences,
+    command: MenuCommand,
+) -> Vec<Option<ox_core::settings::Placement>> {
+    use ox_core::settings::Placement;
+    fn holds(entries: &[MenuEntry], is: &dyn Fn(&MenuItem) -> bool) -> bool {
+        entries.iter().any(|entry| match entry {
+            MenuEntry::Item(item) => is(item) || holds(&item.submenu, is),
+            MenuEntry::Divider => false,
+        })
+    }
+    let is = |item: &MenuItem| {
+        if command == MenuCommand::ServiceActions {
+            item.action == MenuAction::Window(WindowAction::RunServiceAction)
+        } else if command == MenuCommand::SyncClient {
+            item.action == MenuAction::Window(WindowAction::SyncClientCommand)
+        } else {
+            MenuCommand::of(item) == Some(command)
+        }
+    };
+    [
+        PreviewSubject::File,
+        PreviewSubject::Folder,
+        PreviewSubject::EmptySpace,
+    ]
+    .into_iter()
+    .map(|subject| {
+        let (menu, _) = preview_menu(preferences, subject);
+        let rows: Vec<&MenuItem> = menu
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => Some(item),
+                MenuEntry::Divider => None,
+            })
+            .collect();
+        if rows.iter().any(|item| is(item)) {
+            Some(Placement::Menu)
+        } else if holds(&menu.entries, &is) {
+            Some(Placement::Submenu)
+        } else {
+            None
+        }
+    })
+    .collect()
 }
 
 #[cfg(test)]
