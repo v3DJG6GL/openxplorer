@@ -101,6 +101,7 @@ mod focus_regions;
 mod focus_ring;
 mod folder_options;
 mod folder_pane;
+mod folder_preload;
 mod folder_search;
 mod folder_size_scan;
 mod folder_tree;
@@ -303,8 +304,7 @@ impl BrowserWindow {
             .context
             .set(context.clone())
             .expect("a new window has no context yet");
-        // Before the set-up below, which reaches every pane.
-        window.make_pane_pool();
+        window.start_pane_pool();
         window.start_network();
         window.configure_window_decorations();
         window.install_actions();
