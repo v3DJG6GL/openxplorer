@@ -333,6 +333,12 @@ pub(super) struct QuickPreview {
     /// The first pages of the files next to the one shown, drawn while
     /// the card rests (#78).
     preload: preload::Preloader,
+    /// The archive's list the last step left, and the one the step before
+    /// left, which the step straight back shows again, folder and all
+    /// (#93). Kept apart from the pages kept for #78: an archive is never
+    /// read ahead.
+    left_archive: RefCell<Option<ArchiveList>>,
+    back_archive: RefCell<Option<ArchiveList>>,
     current_changed: RefCell<Vec<CurrentChanged>>,
 }
 
@@ -841,6 +847,8 @@ impl QuickPreview {
             state: RefCell::default(),
             last_step: std::cell::Cell::default(),
             preload: preload::Preloader::default(),
+            left_archive: RefCell::default(),
+            back_archive: RefCell::default(),
             current_changed: RefCell::default(),
         }
     }
@@ -1127,6 +1135,10 @@ impl QuickPreview {
     /// its loading view until the hold, counted from the first step away
     /// from the content, or not at all after a loading view.
     fn step_to(&self, uri: &str) -> Step {
+        let leaving = (self.state.borrow().shows == Some(Shows::Archive))
+            .then(|| self.room.first_child().and_downcast::<ArchiveList>())
+            .flatten();
+        self.back_archive.replace(self.left_archive.replace(leaving));
         let shows_content = self.shows_content();
         self.loading.cancel();
         self.pane.stop_loading();
@@ -2876,6 +2888,8 @@ impl BrowserWindow {
             state.content = None;
         }
         preview.preload.close();
+        preview.left_archive.take();
+        preview.back_archive.take();
         details_pane::forget_kept_pages();
         self.unwatch_quick_place();
         self.details_pane().hold_auto_play_for_viewer(false);
@@ -3384,10 +3398,11 @@ impl BrowserWindow {
             Kind::Picture if self.show_kept_quick_picture(generation, item, rules) => {}
             _ => {
                 let shown = self.show_from_pane(&kind, item, target);
-                if let (false, Step::To(until)) = (shown, step) {
+                let is_listed =
+                    kind == Kind::Archive && (shown || self.keeps_archive_list(step, item, target));
+                if let (false, false, Step::To(until)) = (shown, is_listed, step) {
                     self.start_quick_loading(item, &kind, until);
                 }
-                let is_listed = kind == Kind::Archive && (shown || self.keeps_archive_list(step, item));
                 if preview.state.borrow().borrowed || is_listed {
                     // The pane's playback or list, shown larger, or the
                     // list still there: nothing to read.
@@ -4510,14 +4525,30 @@ impl BrowserWindow {
         preview.controls.show_tools(Tools::None, None);
     }
 
-    /// Whether `step`, back to the archive `item`, keeps its list, folder
-    /// and all: unless the archive changed on disk since, its time or its
-    /// size.
-    fn keeps_archive_list(&self, step: Step, item: &FileItem) -> bool {
-        matches!(step, Step::Back)
-            && self
+    /// Whether `step`, back to the archive `item` at `target`, keeps its
+    /// list, folder and all: the list still shown, or the one the step
+    /// before left, as when the file between showed at once (#78); unless
+    /// the archive changed on disk since, its time or its size.
+    fn keeps_archive_list(&self, step: Step, item: &FileItem, target: &str) -> bool {
+        let version = archive_version(item);
+        if matches!(step, Step::Back) {
+            return self
                 .quick_archive_list()
-                .is_some_and(|list| list.as_of() == archive_version(item))
+                .is_some_and(|list| list.as_of() == version);
+        }
+        let Some(preview) = self.quick_preview() else {
+            return false;
+        };
+        let kept = preview
+            .back_archive
+            .take()
+            .filter(|list| list.contents().archive_uri() == target && list.as_of() == version);
+        let Some(list) = kept else {
+            return false;
+        };
+        preview.fill_room(&list, Shows::Archive);
+        preview.controls.show_tools(Tools::None, None);
+        true
     }
 
     /// The archive's list the card shows, if it shows one.
