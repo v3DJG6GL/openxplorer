@@ -444,8 +444,19 @@ pub(crate) fn read(
     last: u32,
     cancellation: &gio::Cancellable,
 ) -> Option<Vec<PageText>> {
+    #[cfg(test)]
+    drop(hold_reads());
     let sandbox = documents::pdf_thumbnail_sandbox()?;
     read_in(&sandbox, path, first, last, TIMEOUT, cancellation)
+}
+
+/// Lets no [`read`] begin until the guard is dropped, for tests of what
+/// happens while a page is still to be read: how long poppler takes says
+/// nothing, as it depends on what else the computer does.
+#[cfg(test)]
+pub(crate) fn hold_reads() -> std::sync::MutexGuard<'static, ()> {
+    static HELD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// [`read`] in `sandbox`, stopped after `timeout`.

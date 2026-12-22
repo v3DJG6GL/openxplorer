@@ -20,7 +20,7 @@ use crate::test_support::harness::{
 use crate::test_support::office_documents::{self, Kind};
 use crate::test_support::pdfs;
 use crate::test_support::pointer::{screen_point, Button, Pointer};
-use crate::thumbnails::documents;
+use crate::thumbnails::{documents, page_text};
 use crate::window::details_pane::DetailsPane;
 use crate::window::menu_popover::MenuPopover;
 
@@ -537,13 +537,14 @@ fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
         return;
     };
     let fixture = Fixture::empty();
-    for name in ["A Crowded.pdf", "B Crowded.pdf", "C Crowded.pdf"] {
-        pdfs::write_crowded(&fixture.path(name), 3);
+    for name in ["A Boats.pdf", "B Boats.pdf", "C Boats.pdf"] {
+        let page = vec![(20, 250, "Boats and ropes")];
+        pdfs::write_text(&fixture.path(name), 0, &vec![page; 3]);
     }
     pdfs::write_text(&fixture.path("D Harbour.pdf"), 0, &harbour());
     let mut pointer = Pointer::connect();
     pointer.move_to(1400, 990);
-    let (test, pane) = open_quick(&fixture, "A Crowded.pdf", 3);
+    let (test, pane) = open_quick(&fixture, "A Boats.pdf", 3);
     let next = |name: &str, pages: usize| {
         assert!(press(&test, gdk::Key::Right));
         wait_until("the next file", || {
@@ -552,26 +553,38 @@ fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
         wait_for(Duration::from_millis(300));
         assert_eq!(pane.document_pages_read(), 0);
     };
+    let held = page_text::hold_reads();
     mark_clipboard(&test);
     ctrl(&mut pointer, gdk::Key::a);
     ctrl(&mut pointer, gdk::Key::c);
-    wait_for(Duration::from_millis(20));
+    wait_until("the copy to wait", || {
+        pane.document_reads_and_copies() == (true, true)
+    });
     assert_eq!(pane.document_pages_read(), 0, "still to be read");
     assert_eq!(copied_text(&test), "before");
-    wait_until("the copy", || copied_text(&test).starts_with('&'));
+    drop(held);
+    wait_until("the copy", || copied_text(&test) != "before");
+    assert_eq!(copied_text(&test), ["Boats and ropes"; 3].join("\n"));
 
-    next("B Crowded.pdf", 3);
+    next("B Boats.pdf", 3);
+    let held = page_text::hold_reads();
     ctrl(&mut pointer, gdk::Key::a);
     ctrl(&mut pointer, gdk::Key::c);
-    wait_for(Duration::from_millis(20));
+    wait_until("the copy to wait", || {
+        pane.document_reads_and_copies() == (true, true)
+    });
     test.window.clipboard().set_text("copied since");
+    drop(held);
     wait_until("the pages read", || pane.document_pages_read() == 3);
     wait_for(Duration::from_millis(200));
     assert_eq!(copied_text(&test), "copied since");
 
-    next("C Crowded.pdf", 3);
+    next("C Boats.pdf", 3);
+    let held = page_text::hold_reads();
     ctrl(&mut pointer, gdk::Key::a);
+    wait_until("the read", || pane.document_reads_and_copies() == (true, false));
     next("D Harbour.pdf", 2);
+    drop(held);
     wait_for(Duration::from_millis(1500));
     assert_eq!(pane.document_pages_read(), 0, "nothing of the file before");
     read_page(&mut pointer, &pane, 0);
@@ -608,8 +621,11 @@ fn a_drag_waits_for_the_page_and_tight_lines_are_marked_evenly() {
     wait_for(Duration::from_millis(500));
     assert!(test.window.open_quick_preview(test.position_of("Tight.pdf")));
     wait_for_pages(&pane, 1);
-    assert_eq!(pane.document_pages_read(), 0, "to be read again");
+    let held = page_text::hold_reads();
     drag(&mut pointer, from, to);
+    assert_eq!(pane.document_pages_read(), 0, "to be read again");
+    drop(held);
+    wait_until("the page's text", || pane.document_pages_read() == 1);
     assert_eq!(copied(&test, &mut pointer), "left side");
 
     ctrl(&mut pointer, gdk::Key::a);
@@ -856,7 +872,7 @@ fn office_documents_text_is_selected_and_copied() {
 /// text's do.
 #[gtk::test]
 fn a_kept_menu_goes_with_its_owner() {
-    let owner = gtk::DrawingArea::new();
+    let owner = gtk::Separator::default();
     let menu = MenuPopover::kept_by(&owner, "kept-menu");
     assert_eq!(menu.parent().as_ref(), Some(owner.upcast_ref()));
     drop(owner);
