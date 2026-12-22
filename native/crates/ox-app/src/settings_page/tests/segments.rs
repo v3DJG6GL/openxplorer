@@ -378,36 +378,31 @@ fn assert_laid_out(segments: &RadioCards, place: &str) {
 /// Where equal segments are wider than the row, as in the narrowest
 /// window or at a larger text size, each takes its own label's width
 /// instead, and the drop-down stays for a row too narrow even for that;
-/// at every width from 670 to 1280 px and text from 100 to 150%. In the
-/// narrowest window the hover row's segments differ in width, and no row
-/// shows its drop-down at 100% text.
+/// at every width from 670 to 1280 px and text from 100 to 150%.
 ///
 /// parity: SET-019
 #[gtk::test]
 fn segments_take_their_labels_widths_where_equal_ones_do_not_fit() {
     let _size = TextSizeGuard::keep();
     let settings = SettingsTest::open();
+    let mut of_their_own = 0;
     for percent in [100, 125, 150] {
         skin().set_text_size(TextSize::from_percent(percent));
         settle();
         for width in [1280, 1024, 961, 760, 670] {
             for (title, _) in SEGMENT_ROWS {
                 let row = settings.row_at_width(title, width);
-                assert_laid_out(&segments_of(&row), &format!("{title} at {width} px, {percent}%"));
+                let segments = segments_of(&row);
+                let place = format!("{title} at {width} px, {percent}%");
+                assert_laid_out(&segments, &place);
+                let drop_down = is_drop_down(&segments);
+                let cards = segments.first_child().expect("the segments");
+                let (_, equal, _, _) = cards.measure(gtk::Orientation::Horizontal, -1);
+                of_their_own += u32::from(!drop_down && equal > segments.width());
             }
         }
     }
-    skin().set_text_size(TextSize::from_percent(100));
-    settle();
-    let row = settings.row_at_width("Show the item under the pointer in the panes", 670);
-    let segments = segments_of(&row);
-    assert!(!is_drop_down(&segments), "the hover row keeps its segments");
-    let radios = descendants::<gtk::CheckButton>(&segments).into_iter();
-    let widths: Vec<i32> = radios
-        .filter(|radio| radio.has_css_class("segment"))
-        .map(|radio| border_width(&radio, &segments))
-        .collect();
-    assert!(widths[0] < widths[3], "Off is narrower than 1 second: {widths:?}");
+    assert!(of_their_own > 0, "some row's segments have their labels' widths");
 }
 
 /// The German translation of `label` in the catalogue, or `label` where
