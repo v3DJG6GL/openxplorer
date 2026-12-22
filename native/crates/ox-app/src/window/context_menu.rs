@@ -55,7 +55,7 @@ use entries::{
 pub(super) use layout::end_menu;
 use layout::{arrange, Arrangement, MenuLayout};
 pub(crate) use layout::{
-    windows_switch, Arrangement as MenuArrangement, CommandItems, Group as MenuGroup, MenuCommand,
+    cloud_key, windows_switch, Arrangement as MenuArrangement, CommandItems, Group as MenuGroup, MenuCommand,
     MenuLayout as RightClickLayout, Source as MenuSource,
 };
 
@@ -266,20 +266,16 @@ impl BrowserWindow {
             );
         }
         add_extras(&mut menu.entries, extras);
-        // The sync client's own submenu (DEV-018): the menu may wait a
-        // moment for the client's answer before it shows. Its row is the
-        // client's, with no key of the layout's, so the layout keeps it
-        // where it is put.
-        let waits_for_client = self.add_client_menu(&mut menu.entries, &popover, style);
         let preferences = self.context().settings_data().preferences;
+        let layout = MenuLayout::from_preferences(&preferences, arrangement)
+            .for_client(&preferences, &self.menu_client_title());
+        // The sync client's own submenu (DEV-018), placed with its other
+        // commands as Settings says (CMD-048): the menu may wait a moment
+        // for the client's answer before it shows.
+        let waits_for_client = self.add_client_menu(&mut menu.entries, &popover, style, &layout);
         let windows_10 = style == MenuStyle::Classic && self.menus_look_like_windows_10();
-        let menu = finished_menu(
-            menu,
-            candidates,
-            &MenuLayout::from_preferences(&preferences, arrangement),
-            style,
-            windows_10,
-        );
+        let menu = finished_menu(menu, candidates, &layout, style, windows_10);
+        self.note_client_row(&menu.entries);
         popover.set_legacy_look(style == MenuStyle::Classic, by_keyboard);
         popover.set_windows_10_look(windows_10);
         popover.set_entries(menu.entries);
@@ -1163,8 +1159,17 @@ fn sample_file(preferences: &Preferences) -> ItemFacts {
 /// The right-click menu of `subject` and its style, as `preferences` lay
 /// it out, for Settings' preview (CMD-047): built as a right-click builds
 /// it, with one fictional service action, which a drive's menu does not
-/// have.
+/// have. While a sync client is connected, the file and folder are in its
+/// folder, and the menus have its row as a right-click there adds it, with
+/// its last answer, or grayed while it gave none (CMD-048).
 pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -> (ContextMenu, MenuStyle) {
+    let client = crate::cloud_sync::connected_clients().into_iter().next();
+    let in_cloud = |facts: ItemFacts| ItemFacts {
+        cloud: client
+            .as_ref()
+            .map(|_| super::cloud_status::CloudMenu { pinned: false }),
+        ..facts
+    };
     let arrangement = Arrangement::chosen(preferences);
     let style = if arrangement == Arrangement::Classic {
         MenuStyle::Classic
@@ -1178,10 +1183,11 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
             let (entries, strip) = super::place_menus::sample_drive_menu(preferences, style, windows_10);
             return (ContextMenu { entries, strip }, style);
         }
-        PreviewSubject::File => entries::arranged_item_menu(&sample_file(preferences), arrangement),
-        PreviewSubject::Folder => {
-            entries::arranged_item_menu(&sample_facts(preferences, ItemShape::Folder), arrangement)
-        }
+        PreviewSubject::File => entries::arranged_item_menu(&in_cloud(sample_file(preferences)), arrangement),
+        PreviewSubject::Folder => entries::arranged_item_menu(
+            &in_cloud(sample_facts(preferences, ItemShape::Folder)),
+            arrangement,
+        ),
         PreviewSubject::EmptySpace => {
             let journal = [ox_core::i18n::gettext("Undo"), ox_core::i18n::gettext("Redo")];
             let menu = entries::arranged_background_menu(
@@ -1200,7 +1206,21 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
     let extras =
         super::service_actions::service_action_entries(preferences, &[(&example, "example")], configure);
     add_extras(&mut menu.entries, extras);
-    let layout = MenuLayout::from_preferences(preferences, arrangement);
+    let title = client
+        .as_ref()
+        .map(|client| client.title.as_str())
+        .unwrap_or_default();
+    let layout = MenuLayout::from_preferences(preferences, arrangement).for_client(preferences, title);
+    if let Some(client) = &client {
+        let place = if subject == PreviewSubject::EmptySpace {
+            client_menu::Place::Background
+        } else {
+            client_menu::Place::Item
+        };
+        if layout.placement(MenuCommand::SyncClient, true) != ox_core::settings::Placement::Hidden {
+            client_menu::add_client_row(&mut menu.entries, title, client.last_items.as_deref(), 0, place);
+        }
+    }
     (
         finished_menu(menu, Some(candidates), &layout, style, windows_10),
         style,

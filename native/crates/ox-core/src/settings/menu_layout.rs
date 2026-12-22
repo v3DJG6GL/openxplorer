@@ -30,7 +30,7 @@ use serde_json::{Map, Value};
 pub const APP_EXTENSIONS: [&str; 3] = ["terminal", "editors", "shareWith"];
 
 /// The longest key a menu list keeps, such as `"shareWith"`.
-const MAX_MENU_KEY: usize = 48;
+pub const MAX_MENU_KEY: usize = 48;
 
 /// The most keys a menu list keeps.
 const MAX_MENU_KEYS: usize = 64;
@@ -163,6 +163,14 @@ pub struct MenuPreferences {
     /// default, the owner's choice; off in Windows. Stored only when off.
     #[serde(rename = "menuPropertiesAtBottom", skip_serializing_if = "is_true")]
     pub properties_at_bottom: bool,
+    /// Windows' "Keep cloud storage actions in their own section": a sync
+    /// client's commands ("Always keep on this device", "Free up space"
+    /// and its own submenu) stand in a section of their own instead of
+    /// among Windows' commands, where the user chose no place for them.
+    /// Windows doesn't document its default; taken to be off, as in the
+    /// approved mockup. Stored only when on.
+    #[serde(rename = "menuCloudSection", skip_serializing_if = "std::ops::Not::not")]
+    pub cloud_section: bool,
     /// "Use my right-click menu changes" (CMD-047): the choices of
     /// [`Self::placements`] and [`Self::sources`] apply. On by default;
     /// off in Pure Windows mode, as Windows has only its own switches, and
@@ -193,6 +201,7 @@ impl Default for MenuPreferences {
             primary_inline: false,
             show_more_options: true,
             properties_at_bottom: true,
+            cloud_section: false,
             use_custom_menu: true,
             placements: BTreeMap::new(),
             sources: BTreeMap::new(),
@@ -217,6 +226,7 @@ impl MenuPreferences {
             (&mut self.primary_inline, update.primary_inline),
             (&mut self.show_more_options, update.show_more_options),
             (&mut self.properties_at_bottom, update.properties_at_bottom),
+            (&mut self.cloud_section, update.cloud_section),
             (&mut self.use_custom_menu, update.use_custom_menu),
         ];
         for (slot, value) in flags {
@@ -259,6 +269,8 @@ pub struct MenuUpdate {
     pub show_more_options: Option<bool>,
     /// See [`MenuPreferences::properties_at_bottom`].
     pub properties_at_bottom: Option<bool>,
+    /// See [`MenuPreferences::cloud_section`].
+    pub cloud_section: Option<bool>,
     /// See [`MenuPreferences::use_custom_menu`].
     pub use_custom_menu: Option<bool>,
     /// See [`MenuPreferences::placements`]; entries that do not read as
@@ -284,6 +296,7 @@ impl MenuUpdate {
             primary_inline: flag("menuPrimaryInline"),
             show_more_options: flag("menuShowMoreOptions"),
             properties_at_bottom: flag("menuPropertiesAtBottom"),
+            cloud_section: flag("menuCloudSection"),
             use_custom_menu: flag("useCustomMenu"),
             placements: values
                 .get("menuPlacements")
@@ -382,6 +395,7 @@ mod tests {
         let defaults = MenuPreferences::default();
         assert!(defaults.copy_as_path && defaults.show_more_options && defaults.properties_at_bottom);
         assert!(!defaults.all_commands && !defaults.send_to && !defaults.primary_inline);
+        assert!(!defaults.cloud_section);
         assert!(APP_EXTENSIONS.iter().all(|app| defaults.app_in_main_menu(app)));
         assert_eq!(serde_json::to_value(&defaults).unwrap(), json!({}));
         // An app turned off and on again comes back in its place, so the
@@ -405,7 +419,7 @@ mod tests {
             "menuCopyAsPath": false, "menuAppExtensionsSubmenu": false,
             "menuMainMenuApps": ["terminal", "terminal", "no such key!", "editors"],
             "menuPrimaryInline": true, "menuShowMoreOptions": false, "menuPropertiesAtBottom": false,
-            "useCustomMenu": false,
+            "menuCloudSection": true, "useCustomMenu": false,
             "menuPlacements": {"duplicate": "hidden", "cut": "nowhere", "bad key!": "menu", "tags": 3},
             "menuSources": {"services": "section", "openxplorer": "Mixed"}
         });
@@ -415,7 +429,7 @@ mod tests {
         menu.apply(&update);
         assert!(menu.all_commands && menu.send_to && !menu.create_shortcut);
         assert!(!menu.copy_as_path && !menu.app_extensions_submenu && menu.primary_inline);
-        assert!(!menu.show_more_options && !menu.properties_at_bottom);
+        assert!(!menu.show_more_options && !menu.properties_at_bottom && menu.cloud_section);
         assert_eq!(menu.main_menu_apps, ["terminal", "editors"]);
         assert!(!menu.use_custom_menu);
         assert_eq!(

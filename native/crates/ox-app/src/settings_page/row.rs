@@ -85,6 +85,9 @@ mod imp {
         pub(super) control_slot: TemplateChild<gtk::Box>,
         /// What the row says, set once by `SettingRow::new`.
         pub(super) text: OnceCell<RowText>,
+        /// The name the row shows in place of its title's, such as a sync
+        /// client's own, which the search finds it by too.
+        pub(super) shown_title: RefCell<String>,
         /// Where the controls go while the window has room.
         pub(super) roomy_layout: Cell<RowLayout>,
         /// Whether the row lays itself out for the width it gets
@@ -310,6 +313,19 @@ impl SettingRow {
         *self.imp().text.get().expect("SettingRow::new sets the text")
     }
 
+    /// Shows `title` as the row's name, in place of its own: a name only
+    /// known while the app runs, such as a sync client's (CMD-048).
+    pub(crate) fn set_title(&self, title: &str) {
+        self.imp().title_label.set_text(title);
+        self.imp().shown_title.replace(title.to_owned());
+    }
+
+    /// The words that name the row ([`RowText::name_words`]), and the name
+    /// it shows in place of its title.
+    pub(crate) fn name_words(&self) -> String {
+        format!("{} {}", self.text().name_words(), self.imp().shown_title.borrow())
+    }
+
     /// Shows `description` under the title, for a line that states
     /// something read later, such as the app that opens ZIP files. The
     /// row's own details stay in its ⓘ, and the search still finds the
@@ -416,7 +432,7 @@ impl SettingRow {
             .map(shown_text)
             .collect();
         let controls = controls.join(" ");
-        let finding = query.find_in_parts(&[&text.name_words(), &controls, heading], &[&details]);
+        let finding = query.find_in_parts(&[&self.name_words(), &controls, heading], &[&details]);
         finding.show_on(self);
         finding.is_shown()
     }

@@ -26,11 +26,11 @@
 //! It goes back to the client that offered it, for the paths it was
 //! offered for ([`crate::cloud_sync::send_offered`]).
 //!
-//! The classic menu ("Show more options", Shift+right-click, and
-//! Shift+F10 where Settings asks for it) always has the row, as Windows'
-//! classic menu lists programs' own commands; the Windows 11 menu has it
-//! while Settings' "Show the sync client's menu in the context menu" is on,
-//! which Pure Windows mode turns off.
+//! Settings places the row with the client's other commands (CMD-048):
+//! "Cloud storage" puts it in the menu, where its commands become rows of
+//! the menu once the client answered, in its submenu, or hides it, from
+//! the classic menu too; "Where each source goes" puts the client's
+//! commands together in its submenu, in a section or among Windows'.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -42,13 +42,15 @@ use gtk::subclass::prelude::*;
 use super::actions::{plain_action, text_action};
 use super::context_menu::classic_look;
 use super::context_menu::client_menu::{
-    grayed_row, is_client_row, lists_pin_commands, offered_row, parse_command_target, place_row, Grayed,
-    Place,
+    add_client_row, extras_of, grayed_row, is_client_row, lists_pin_commands, offered_row,
+    parse_command_target, with_extras, Grayed, Place,
 };
-use super::menu_popover::{MenuEntry, MenuPopover, MenuStyle, Replacement};
+use super::context_menu::{MenuCommand, RightClickLayout};
+use super::menu_popover::{MenuEntry, MenuItem, MenuPopover, MenuStyle, Replacement};
 use super::window_action::WindowAction;
 use super::BrowserWindow;
 use crate::cloud_sync::{self, ClientMenu};
+use crate::icons::Icon;
 
 #[cfg(test)]
 thread_local! {
@@ -124,11 +126,26 @@ struct ShownClientMenu {
     pin_commands_listed: bool,
     /// The context menu is a classic one.
     classic: bool,
+    /// The commands of the client's source the row holds besides the
+    /// client's own (CMD-048), such as "Free up space".
+    extras: Vec<MenuEntry>,
+    /// The client's commands are rows of the menu itself, not its
+    /// submenu (CMD-048): drawn so once its answer is in before the menu
+    /// shows; an answer that comes later fills in its submenu.
+    flat: bool,
+    /// The menu's rows while it waits to show with the client's commands
+    /// as rows of its own.
+    waiting_rows: Option<Vec<MenuEntry>>,
 }
 
 impl ShownClientMenu {
-    /// `row` in the look of the menu it is in.
+    /// `row` in the look of the menu it is in, with the extras of the
+    /// client's source.
     fn styled(&self, row: MenuEntry) -> MenuEntry {
+        let row = match row {
+            MenuEntry::Item(item) => with_extras(item, self.extras.clone()).into(),
+            divider @ MenuEntry::Divider => divider,
+        };
         if self.classic {
             classic_look(vec![row]).remove(0)
         } else {
@@ -171,20 +188,31 @@ impl BrowserWindow {
         ]);
     }
 
+    /// The name of the sync client of the menu opening now, such as
+    /// "Nextcloud", which its commands are placed by (CMD-048); empty when
+    /// no client syncs what it is for.
+    pub(super) fn menu_client_title(&self) -> String {
+        self.active_cloud_client()
+            .and_then(|(_, socket)| cloud_sync::client_title(&socket))
+            .unwrap_or_default()
+    }
+
     /// Adds the sync client's row to `entries`, the menu about to open on
-    /// `popover` in `style`, when a connected client syncs what it is for,
-    /// and asks the client for its menu. Returns whether the menu is to
-    /// wait for the answer before it shows: it then shows itself once the
-    /// answer is in, or after [`POPUP_WAIT`].
+    /// `popover` in `style` and laid out as `layout`, when a connected
+    /// client syncs what it is for and its commands are not hidden
+    /// (CMD-048), and asks the client for its menu. Returns whether the
+    /// menu is to wait for the answer before it shows: it then shows
+    /// itself once the answer is in, or after [`POPUP_WAIT`].
     pub(super) fn add_client_menu(
         &self,
         entries: &mut Vec<MenuEntry>,
         popover: &MenuPopover,
         style: MenuStyle,
+        layout: &RightClickLayout,
     ) -> bool {
         self.imp().client_menu.borrow_mut().shown = None;
-        let wanted =
-            style == MenuStyle::Classic || self.context().settings_data().preferences.sync_client_menu;
+        let placement = layout.placement(MenuCommand::SyncClient, true);
+        let wanted = placement != ox_core::settings::Placement::Hidden;
         let Some((socket, paths, place)) = wanted.then(|| self.client_menu_paths()).flatten() else {
             return false;
         };
@@ -204,17 +232,18 @@ impl BrowserWindow {
         };
         let pin_commands_listed = lists_pin_commands(entries);
         let drawn_number = self.imp().client_menu.borrow_mut().next_number();
-        let recent = asked.recent.and_then(|menu| {
-            let row = offered_row(&title, &menu.items, drawn_number, !pin_commands_listed)?;
-            Some((row, (drawn_number, menu)))
-        });
-        let popup_waits = recent.is_none() && !popover.is_visible();
-        let (row, drawn, grayed) = match recent {
-            Some((row, drawn)) => (row, Some(drawn), None),
-            None => (grayed_row(&title, Grayed::Waiting), None, Some(Grayed::Waiting)),
-        };
+        let recent = asked.recent;
         // The menu gives the row its look with the rest of its rows.
-        place_row(entries, row, place);
+        let is_drawn = add_client_row(
+            entries,
+            &title,
+            recent.as_ref().map(|menu| menu.items.as_slice()),
+            drawn_number,
+            place,
+        );
+        let drawn = recent.filter(|_| is_drawn).map(|menu| (drawn_number, menu));
+        let grayed = drawn.is_none().then_some(Grayed::Waiting);
+        let popup_waits = drawn.is_none() && !popover.is_visible();
         self.imp().client_menu.borrow_mut().shown = Some(ShownClientMenu {
             id,
             popover: popover.downgrade(),
@@ -225,6 +254,9 @@ impl BrowserWindow {
             popup_waits,
             pin_commands_listed,
             classic: style == MenuStyle::Classic,
+            extras: Vec::new(),
+            flat: placement == ox_core::settings::Placement::Menu && style != MenuStyle::Classic,
+            waiting_rows: None,
         });
         if popup_waits {
             let window = self.downgrade();
@@ -265,6 +297,23 @@ impl BrowserWindow {
         Some((socket, paths, Place::Item))
     }
 
+    /// Notes how the menu laid out the client's row, `entries` being the
+    /// menu's rows as it shows them: the commands of its source the row
+    /// holds, and, for a menu that waits to show the client's commands as
+    /// rows of its own, the rows to put them in (CMD-048).
+    pub(super) fn note_client_row(&self, entries: &[MenuEntry]) {
+        let mut state = self.imp().client_menu.borrow_mut();
+        let Some(shown) = state.shown.as_mut() else {
+            return;
+        };
+        let row = entries.iter().find_map(|entry| match entry {
+            MenuEntry::Item(item) if is_client_row(item) => Some(item),
+            _ => None,
+        });
+        shown.extras = row.map(extras_of).unwrap_or_default();
+        shown.waiting_rows = (shown.flat && shown.popup_waits && row.is_some()).then(|| entries.to_vec());
+    }
+
     /// Keeps the client's answer `menu` to question `id`, if the context
     /// menu still shows it, draws it, and shows the menu if it waited.
     fn receive_client_menu(&self, id: u64, menu: Option<ClientMenu>) {
@@ -275,8 +324,66 @@ impl BrowserWindow {
             };
             shown.answer = menu.map_or(Answer::None, Answer::Menu);
         }
-        self.draw_client_row(id);
+        if !self.draw_client_rows(id) {
+            self.draw_client_row(id);
+        }
         self.popup_client_menu(id);
+    }
+
+    /// Draws the client's answer to question `id` as rows of the menu
+    /// itself, in place of its row, while the menu waits to show so
+    /// (CMD-048). Returns whether it did.
+    fn draw_client_rows(&self, id: u64) -> bool {
+        let (popover, rows) = {
+            let mut state = self.imp().client_menu.borrow_mut();
+            let number = state.next_number();
+            let Some(shown) = state
+                .shown
+                .as_mut()
+                .filter(|shown| shown.id == id && shown.popup_waits)
+            else {
+                return false;
+            };
+            let (Answer::Menu(menu), Some(mut rows)) = (&shown.answer, shown.waiting_rows.take()) else {
+                return false;
+            };
+            let Some(MenuEntry::Item(offered)) =
+                offered_row(&shown.title, &menu.items, number, !shown.pin_commands_listed)
+            else {
+                return false;
+            };
+            let Some(at) = rows
+                .iter()
+                .position(|entry| matches!(entry, MenuEntry::Item(item) if is_client_row(item)))
+            else {
+                return false;
+            };
+            let mut own: Vec<MenuEntry> = offered
+                .submenu
+                .into_iter()
+                .filter(|entry| matches!(entry, MenuEntry::Item(_)))
+                .collect();
+            // The commands of its source put in a submenu keep one,
+            // named as the client names it.
+            if !shown.extras.is_empty() {
+                let submenu = MenuItem::submenu(
+                    &shown.title,
+                    Icon::Cloud,
+                    WindowAction::SyncClientMenu,
+                    Vec::new(),
+                );
+                own.push(with_extras(submenu, shown.extras.clone()).into());
+            }
+            rows.splice(at..=at, own);
+            shown.drawn = Some((number, menu.clone()));
+            shown.grayed = None;
+            let Some(popover) = shown.popover.upgrade() else {
+                return false;
+            };
+            (popover, rows)
+        };
+        popover.set_entries(rows);
+        true
     }
 
     /// Shows the context menu that waited for question `id`'s answer, if
@@ -324,6 +431,10 @@ impl BrowserWindow {
             if !popover.is_visible() && !shown.popup_waits {
                 return;
             }
+            // The client's commands drawn as rows of the menu stay.
+            if shown.flat && shown.drawn.is_some() {
+                return;
+            }
             let Some((row, outcome)) = shown.row_to_draw(number) else {
                 return;
             };
@@ -332,7 +443,11 @@ impl BrowserWindow {
         let MenuEntry::Item(item) = row else {
             return;
         };
-        match popover.replace_item(is_client_row, &item) {
+        let replaced = match popover.replace_item(is_client_row, &item) {
+            Replacement::NoSuchItem => replace_nested_client_row(&popover, &item),
+            other => other,
+        };
+        match replaced {
             Replacement::Replaced => {}
             Replacement::SubmenuOpen => {
                 let window = self.downgrade();
@@ -344,6 +459,8 @@ impl BrowserWindow {
                 return;
             }
             Replacement::NoSuchItem => {
+                // A menu that waited still shows.
+                self.popup_client_menu(id);
                 self.forget_client_menu();
                 return;
             }
@@ -385,4 +502,28 @@ impl BrowserWindow {
             cloud_sync::send_offered(&menu, index);
         }
     }
+}
+
+/// Draws `row` in place of the client's row where a submenu row of
+/// `popover`'s holds it, such as App extensions › in Compact actions
+/// (CMD-048).
+fn replace_nested_client_row(popover: &MenuPopover, row: &MenuItem) -> Replacement {
+    let holds_client_row = |item: &MenuItem| {
+        item.submenu
+            .iter()
+            .any(|entry| matches!(entry, MenuEntry::Item(child) if is_client_row(child)))
+    };
+    let parent = popover.entries().into_iter().find_map(|entry| match entry {
+        MenuEntry::Item(item) if holds_client_row(&item) => Some(item),
+        _ => None,
+    });
+    let Some(mut parent) = parent else {
+        return Replacement::NoSuchItem;
+    };
+    for entry in &mut parent.submenu {
+        if matches!(entry, MenuEntry::Item(child) if is_client_row(child)) {
+            *entry = row.clone().into();
+        }
+    }
+    popover.replace_item(holds_client_row, &parent)
 }

@@ -14027,3 +14027,31 @@ msgstr "I dispositivi Android, fotocamere/PTP e iPhone connessi vengono mostrati
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "Gli ZIP possono aprirsi come cartelle, ed Estrai tutto, le finestre di dialogo Apri e Salva e Maiusc con Canc funzionano come in Windows. Aggiunge la visualizzazione compatta di Windows 11, le sezioni Questo PC e Rete comprimibili e un'opzione per nascondere le frecce di espansione del riquadro di spostamento."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Cloud storage"
+msgstr "Archiviazione cloud"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands of {client}, and Windows' commands for the files it keeps on this device or online."
+msgstr "Comandi di {client} e comandi di Windows per i file che mantiene su questo dispositivo o online."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Sync client"
+msgstr "Client di sincronizzazione"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Keep cloud storage actions in their own section"
+msgstr "Mantieni le azioni di archiviazione cloud in una sezione separata"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "The sync client, such as Nextcloud, gets its own section instead of sitting with Windows' commands. Windows' default isn't documented."
+msgstr "Il client di sincronizzazione, come Nextcloud, ha una sezione propria invece di stare tra i comandi di Windows. Il valore predefinito di Windows non è documentato."
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keep cloud storage actions in their own section sync client nextcloud opencloud owncloud onedrive always keep on this device free up space context menu right-click windows 11"
+msgstr "mantieni azioni archiviazione cloud sezione separata client di sincronizzazione nextcloud opencloud owncloud onedrive mantieni sempre su questo dispositivo libera spazio menu contestuale clic destro windows 11"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "sync client cloud storage nextcloud opencloud owncloud"
+msgstr "client di sincronizzazione archiviazione cloud nextcloud opencloud owncloud"

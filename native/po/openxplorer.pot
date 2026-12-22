@@ -6134,11 +6134,11 @@ msgid "Keep OpenXplorer's extra keyboard shortcuts"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, always opens Settings."
+msgid "Keep cloud storage actions in their own section"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Lists the menu of the sync client that keeps a folder, such as Nextcloud or ownCloud, as a submenu of the Windows 11 right-click menu for the items in that folder, with commands such as Share options and Open in browser. Off, it is only under Show more options."
+msgid "Keys Windows doesn't have, like Ctrl+Q to quit, F9 for the navigation pane, Alt+1 to Alt+9 for tabs and Ctrl+Shift+T for the last closed tab, and a middle-click on the address bar to go to the selected text. Off: they do nothing, as in Windows. Ctrl+, always opens Settings."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6182,10 +6182,6 @@ msgid "Show more options"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "Show the sync client's menu in the context menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "Sort lists Folders first, and Permissions and User group under More; the menu you get when you right-click the column titles lists File extension, Owner and Permissions. Off: these menus look like Windows 11's, folders always come first, and those columns are under More... while hidden."
 msgstr ""
 
@@ -6195,6 +6191,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "The same switches, with the same names, as Windows 11's Settings › Personalization › Context menu."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "The sync client, such as Nextcloud, gets its own section instead of sitting with Windows' commands. Windows' default isn't documented."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6231,6 +6231,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "f6 shift+f6 keyboard focus panes regions cycle windows 11 address bar search box command bar tab"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keep cloud storage actions in their own section sync client nextcloud opencloud owncloud onedrive always keep on this device free up space context menu right-click windows 11"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6271,10 +6275,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
 msgid "sort menu folders first more permissions user group owner column titles header details columns extra items windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menus_shortcuts.rs
-msgid "sync client cloud nextcloud opencloud owncloud share options copy link open in browser activity lock submenu context menu right-click show more options classic windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menus_shortcuts.rs
@@ -6378,7 +6378,16 @@ msgid "Both"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Cloud storage"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Commands Windows doesn't have. OpenXplorer › keeps them one click away."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands of {client}, and Windows' commands for the files it keeps on this device or online."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
@@ -6471,6 +6480,10 @@ msgstr ""
 msgid "Show app extensions submenu"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/cloud_menu.rs
+msgid "Sync client"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands."
 msgstr ""
@@ -6501,6 +6514,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "sync client cloud storage nextcloud opencloud owncloud"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/row.rs
@@ -7204,10 +7221,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/closing.rs
 msgid "{len} windows have {tabs} tabs open. Close them all and quit?"
-msgstr ""
-
-#: crates/ox-app/src/window/cloud_menu.rs
-msgid "Sync client"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

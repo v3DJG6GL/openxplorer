@@ -14082,3 +14082,31 @@ msgstr "Podłączone urządzenia z systemem Android, aparaty/PTP i urządzenia i
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "Pliki ZIP mogą otwierać się jak foldery, a Wyodrębnij wszystkie, okna dialogowe Otwórz i Zapisz oraz Shift z klawiszem Delete działają jak w systemie Windows. Dodaje widok kompaktowy z systemu Windows 11, zwijane sekcje Ten komputer i Sieć oraz opcję ukrywania strzałek rozwijania w okienku nawigacji."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Cloud storage"
+msgstr "Magazyn w chmurze"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands of {client}, and Windows' commands for the files it keeps on this device or online."
+msgstr "Polecenia klienta {client} oraz polecenia systemu Windows dla plików, które przechowuje na tym urządzeniu lub online."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Sync client"
+msgstr "Klient synchronizacji"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Keep cloud storage actions in their own section"
+msgstr "Zachowaj akcje magazynu w chmurze we własnej sekcji"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "The sync client, such as Nextcloud, gets its own section instead of sitting with Windows' commands. Windows' default isn't documented."
+msgstr "Klient synchronizacji, taki jak Nextcloud, ma własną sekcję zamiast stać wśród poleceń systemu Windows. Domyślne ustawienie systemu Windows nie jest udokumentowane."
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keep cloud storage actions in their own section sync client nextcloud opencloud owncloud onedrive always keep on this device free up space context menu right-click windows 11"
+msgstr "akcje magazyn w chmurze własna sekcja klient synchronizacji nextcloud opencloud owncloud onedrive zawsze przechowuj na tym urządzeniu zwolnij miejsce menu kontekstowe prawy przycisk windows 11"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "sync client cloud storage nextcloud opencloud owncloud"
+msgstr "klient synchronizacji magazyn w chmurze nextcloud opencloud owncloud"

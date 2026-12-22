@@ -280,7 +280,8 @@ struct Received {
 /// What changed in one burst of messages.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Changes {
-    /// A client registered or unregistered folders, connected or went.
+    /// A client registered or unregistered folders, connected, said its
+    /// name or went.
     pub(crate) roots: bool,
     /// The items whose status changed, each once.
     pub(crate) statuses: Vec<PathBuf>,
@@ -601,7 +602,11 @@ fn receive(socket: &Path, messages: impl Iterator<Item = Arrived>) -> Received {
                     }
                 }
                 Message::Version(major, minor) => client.menus_known = major == 1 && minor >= 1,
-                Message::MenuTitle(title) => client.title = Some(title),
+                // Its name, which Settings' rows of it show (CMD-048).
+                Message::MenuTitle(title) => {
+                    changes.roots |= client.title.as_ref() != Some(&title);
+                    client.title = Some(title);
+                }
                 Message::MenuBegin => {
                     if client.menus.reading.is_some() || client.menus.waiting.is_empty() {
                         lost_step = true;
@@ -670,6 +675,41 @@ fn title_of(socket: &Path, client: &Client) -> String {
             .and_then(|name| client_menu::clean_text(&name.to_string_lossy(), client_menu::MAX_TITLE))
             .unwrap_or_default()
     })
+}
+
+/// The name of the client at `socket` for its submenu, such as
+/// "Nextcloud" ([`title_of`]); `None` for a socket the app does not know.
+pub(crate) fn client_title(socket: &Path) -> Option<String> {
+    CLIENTS.with_borrow(|clients| clients.get(socket).map(|client| title_of(socket, client)))
+}
+
+/// A client connected now, as Settings shows it (CMD-048).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ConnectedClient {
+    /// Its name for its submenu ([`title_of`]).
+    pub(crate) title: String,
+    /// The items of its last menu, if it answered one.
+    pub(crate) last_items: Option<Vec<OfferedItem>>,
+}
+
+/// The clients connected now that sync a folder, by name, each name once:
+/// Settings has a row for each, and its preview draws the first one's
+/// menu. [`Changes::roots`] tells of a change.
+pub(crate) fn connected_clients() -> Vec<ConnectedClient> {
+    let mut connected: Vec<ConnectedClient> = CLIENTS.with_borrow(|clients| {
+        clients
+            .iter()
+            .filter(|(_, client)| matches!(client.link, Link::Connected(_)) && !client.roots.is_empty())
+            .map(|(socket, client)| ConnectedClient {
+                title: title_of(socket, client),
+                last_items: client.menus.last.as_ref().map(|(menu, _)| menu.items.clone()),
+            })
+            .filter(|client| !client.title.is_empty())
+            .collect()
+    });
+    connected.sort_by(|a, b| a.title.cmp(&b.title));
+    connected.dedup_by(|a, b| a.title == b.title);
+    connected
 }
 
 /// The real path `path` as the client at `socket` names it, under the

@@ -759,13 +759,6 @@ pub struct Preferences {
     /// Off by default, as in Windows; stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub linux_file_manager_commands: bool,
-    /// The Windows 11 right-click menu has a sync client's own submenu
-    /// (Nextcloud, `OpenCloud`, ownCloud…) for items in its folders
-    /// (DEV-018); the classic menu has it either way, as Windows' classic
-    /// menu lists a program's own commands. On by default; stored only
-    /// when off, which Pure Windows mode sets. Stored as `syncClientMenu`.
-    #[serde(skip_serializing_if = "is_true")]
-    pub sync_client_menu: bool,
     /// The command bar's "…" menu has the app's own Select items
     /// matching… (SEL-009). On by default; stored only when off, which
     /// gives Windows 11's "…" menu. Stored as `selectMatchingInMoreMenu`.
@@ -1262,7 +1255,6 @@ impl Default for Preferences {
             text_size_in_view_menu: true,
             more_sort_and_column_items: true,
             linux_file_manager_commands: false,
-            sync_client_menu: true,
             select_matching_in_more_menu: true,
             disk_usage_analyzer: true,
             address_history_button: true,
@@ -1639,7 +1631,6 @@ impl Preferences {
             &mut self.linux_file_manager_commands,
             update.linux_file_manager_commands,
         );
-        replace_if_some(&mut self.sync_client_menu, update.sync_client_menu);
         replace_if_some(
             &mut self.select_matching_in_more_menu,
             update.select_matching_in_more_menu,
@@ -2092,9 +2083,6 @@ pub struct PreferencesUpdate {
     /// Offer the commands other Linux file managers have, or only
     /// Windows' commands.
     pub linux_file_manager_commands: Option<bool>,
-    /// List a sync client's own submenu in the Windows 11 right-click
-    /// menu, or only in the classic one.
-    pub sync_client_menu: Option<bool>,
     /// Show Select items matching… in the "…" menu.
     pub select_matching_in_more_menu: Option<bool>,
     /// Offer Analyze disk usage… in menus.
@@ -2385,7 +2373,6 @@ impl PreferencesUpdate {
             text_size_in_view_menu: flag("textSizeInViewMenu"),
             more_sort_and_column_items: flag("moreSortAndColumnItems"),
             linux_file_manager_commands: flag("linuxFileManagerCommands"),
-            sync_client_menu: flag("syncClientMenu"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
             disk_usage_analyzer: flag("diskUsageAnalyzer"),
             address_history_button: flag("addressHistoryButton"),
@@ -3497,16 +3484,6 @@ mod tests {
     fn select_matching_in_the_more_menu_starts_on_and_is_stored_when_off() {
         assert_on_by_default_and_stored_when_off("selectMatchingInMoreMenu", |preferences| {
             preferences.select_matching_in_more_menu
-        });
-    }
-
-    /// The sync client's submenu in the Windows 11 right-click menu
-    /// (DEV-018) starts on and is not stored then; turned off, as Pure
-    /// Windows mode does, it is saved and read back.
-    #[test]
-    fn the_sync_client_menu_starts_on_and_is_stored_when_off() {
-        assert_on_by_default_and_stored_when_off("syncClientMenu", |preferences| {
-            preferences.sync_client_menu
         });
     }
 

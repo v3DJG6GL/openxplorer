@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 use ox_core::settings::{Placement, SourcePlacement};
 
 use super::super::group::SettingsGroup;
@@ -14,7 +15,7 @@ use super::super::pages::{Category, SettingsView};
 use super::super::preview_host::{PreviewHost, COLUMN_WIDTH};
 use super::super::radio_cards::RadioCards;
 use super::super::row::SettingRow;
-use super::{choices_of, switch_of, SettingsTest};
+use super::{choices_of, switch_of, RowChoices, SettingsTest};
 use crate::settings_page::windows_mode::PURE_WINDOWS_MODE;
 use crate::test_support::harness::{descendants, settle, wait_for, wait_until};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
@@ -732,4 +733,111 @@ fn choices_made_in_quick_succession_are_all_kept() {
             .iter()
             .all(|key| hidden().get(*key) == Some(&Placement::Hidden))
     });
+}
+
+/// While a sync client is connected, "Cloud storage" lists its commands,
+/// its own row named as it names itself, and "Where each source goes" has
+/// a row for it, whose choice is saved under its name and drawn by the
+/// preview; with no client connected neither shows and the choice stays
+/// saved. Additional options has Windows' cloud switch, which the settings
+/// search finds by Windows' words (CMD-048).
+///
+/// parity: CMD-048
+#[gtk::test]
+fn a_connected_sync_client_gets_its_rows_and_its_part_in_the_preview() {
+    use crate::cloud_sync::fake_client::{FakeClient, MenuScript};
+    use crate::cloud_sync::{connect, use_runtime_dir_for_tests};
+
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    let cloud = group(&settings, "Cloud storage");
+    let sources = group(&settings, "Where each source goes");
+    assert!(!cloud.is_visible(), "no client, no group");
+    let source_rows = || sources.rows().into_iter().filter(WidgetExt::get_visible).count();
+    assert_eq!(source_rows(), 2);
+    assert!(!drawn_rows(&preview)
+        .iter()
+        .any(|row| row.starts_with("ExampleCloud")));
+
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    let synced = tempfile::tempdir().expect("a synced folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let client = FakeClient::start_with_menu(
+        runtime.path(),
+        "ExampleCloud",
+        vec![synced.path().to_path_buf()],
+        |_| None,
+        MenuScript {
+            protocol: Some("1.1"),
+            strings: vec!["STRING:CONTEXT_MENU_TITLE:ExampleCloud".to_owned()],
+            ..MenuScript::default()
+        },
+    );
+    connect(std::slice::from_ref(&client.socket));
+    wait_until("the client's group", || cloud.is_visible());
+    let client_row = command_row(&settings, "Sync client");
+    assert_eq!(client_row.title_label().text(), "ExampleCloud");
+    assert_eq!(
+        cloud
+            .rows()
+            .iter()
+            .filter(|row| row.get_visible())
+            .map(|row| row.title_label().text().to_string())
+            .collect::<Vec<_>>(),
+        ["ExampleCloud", "Always keep on this device", "Free up space"]
+    );
+    wait_until("the client's source row", || source_rows() == 3);
+    let row = sources.rows().into_iter().next().expect("a row");
+    assert_eq!(row.title_label().text(), "ExampleCloud", "first, as in the menus");
+    // Compact actions mixes its commands in with Windows' by default.
+    let choices = choices_of(&row);
+    assert_eq!(choices.chosen_label(), choices.options()[2]);
+    let subjects = descendants::<RadioCards>(&preview.body)
+        .into_iter()
+        .next()
+        .expect("the preview has a switcher");
+    subjects.choose_labelled("File");
+    // Mixed in: its submenu is in App extensions ›, as Windows 11 has it.
+    wait_until("the preview to draw its commands", || {
+        let drawn = drawn_rows(&preview);
+        drawn.iter().any(|row| row == "Free up space") && drawn.iter().any(|row| row == "App extensions")
+    });
+    let RowChoices::Segments(segments) = choices else {
+        panic!("a source's choices are segments");
+    };
+    segments.set_selected(1);
+    wait_until("the preview to draw its section", || {
+        drawn_rows(&preview)
+            .iter()
+            .any(|row| row.starts_with("ExampleCloud"))
+    });
+    segments.set_selected(0);
+    wait_until("the client's choice to be saved", || {
+        settings.saved_preferences().menu.sources.get("cloudExampleCloud") == Some(&SourcePlacement::Submenu)
+    });
+    wait_until("the preview to put its commands in its submenu", || {
+        !drawn_rows(&preview).iter().any(|row| row == "Free up space")
+    });
+
+    // Windows' switch, under Windows' words.
+    let switch_row = settings.row("Keep cloud storage actions in their own section");
+    assert!(switch_row.is_visible());
+    settings.page.imp().search_entry.set_text("cloud storage actions");
+    wait_until("the search to find Windows' switch", || switch_row.is_visible());
+    settings.page.imp().search_entry.set_text("");
+
+    client.quit();
+    wait_until("the client's rows to go", || {
+        !cloud.is_visible() && source_rows() == 2
+    });
+    assert!(!drawn_rows(&preview)
+        .iter()
+        .any(|row| row.starts_with("ExampleCloud")));
+    assert_eq!(
+        settings.saved_preferences().menu.sources.get("cloudExampleCloud"),
+        Some(&SourcePlacement::Submenu),
+        "the choice stays"
+    );
+    use_runtime_dir_for_tests(None);
 }

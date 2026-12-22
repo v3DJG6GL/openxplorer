@@ -14462,3 +14462,31 @@ msgstr "연결된 Android, 카메라/PTP 및 iPhone 장치를 사이드바와 �
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIP 파일을 폴더처럼 열 수 있고, 모두 압축 풀기, 열기 및 저장 대화 상자, Shift+Delete가 Windows처럼 작동합니다. Windows 11의 간단히 보기, 접을 수 있는 내 PC 및 네트워크 섹션, 탐색 창의 확장 화살표를 숨기는 옵션이 추가되었습니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Cloud storage"
+msgstr "클라우드 스토리지"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands of {client}, and Windows' commands for the files it keeps on this device or online."
+msgstr "{client}의 명령과, 이 장치 또는 온라인에 보관하는 파일에 대한 Windows 명령입니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Sync client"
+msgstr "동기화 클라이언트"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Keep cloud storage actions in their own section"
+msgstr "클라우드 스토리지 작업을 별도 섹션에 표시"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "The sync client, such as Nextcloud, gets its own section instead of sitting with Windows' commands. Windows' default isn't documented."
+msgstr "Nextcloud 같은 동기화 클라이언트가 Windows 명령 사이가 아닌 별도 섹션에 표시됩니다. Windows의 기본값은 문서화되어 있지 않습니다."
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keep cloud storage actions in their own section sync client nextcloud opencloud owncloud onedrive always keep on this device free up space context menu right-click windows 11"
+msgstr "클라우드 스토리지 작업 별도 섹션 동기화 클라이언트 nextcloud opencloud owncloud onedrive 항상 이 장치에 유지 공간 확보 상황에 맞는 메뉴 오른쪽 클릭 windows 11"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "sync client cloud storage nextcloud opencloud owncloud"
+msgstr "동기화 클라이언트 클라우드 스토리지 nextcloud opencloud owncloud"

@@ -65,6 +65,16 @@ const MENU_PROPERTIES_AT_BOTTOM: RowText = RowText {
     keywords: "properties bottom last context menu right-click windows 11 order",
 };
 
+/// Windows' own switch, named as Windows names it (CMD-048).
+const MENU_CLOUD_SECTION: RowText = RowText {
+    title: "Keep cloud storage actions in their own section",
+    description: "The sync client, such as Nextcloud, gets its own section instead of sitting with \
+                  Windows' commands. Windows' default isn't documented.",
+    keywords: "keep cloud storage actions in their own section sync client nextcloud opencloud \
+               owncloud onedrive always keep on this device free up space context menu \
+               right-click windows 11",
+};
+
 const SHIFT_F10_CLASSIC: RowText = RowText {
     title: "Shift+F10 opens the classic menu",
     description: "When on, Shift+F10 opens the Windows 10 menu. When off, it opens the same menu \
@@ -80,17 +90,6 @@ const OWN_MENU_COMMANDS: RowText = RowText {
     keywords: "context menu right-click see more extra own commands duplicate extract here compare \
                show target calculate folder size cache search sign out safely remove disks select \
                items matching rename items windows",
-};
-
-const SYNC_CLIENT_MENU: RowText = RowText {
-    title: "Show the sync client's menu in the context menu",
-    description: "Lists the menu of the sync client that keeps a folder, such as Nextcloud or \
-                  ownCloud, as a submenu of the Windows 11 right-click menu for the items in that \
-                  folder, with commands such as Share options and Open in browser. Off, it is only \
-                  under Show more options.",
-    keywords: "sync client cloud nextcloud opencloud owncloud share options copy link open in \
-               browser activity lock submenu context menu right-click show more options classic \
-               windows",
 };
 
 const SERVICE_ACTIONS: RowText = RowText {
@@ -241,21 +240,6 @@ fn menu_items_rows(page: &SettingsPage) -> [SettingRow; 2] {
         row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
         row
     })
-}
-
-/// "Show the sync client's menu in the context menu" (`syncClientMenu`,
-/// DEV-018): every Windows 11 right-click menu reads it when it opens
-/// (`src/window/cloud_menu.rs`); the classic menu lists the client's menu
-/// either way.
-fn sync_client_menu_row(page: &SettingsPage) -> SettingRow {
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.sync_client_menu,
-        write: |on| PreferencesUpdate {
-            sync_client_menu: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    page.switch_row(SYNC_CLIENT_MENU, binding)
 }
 
 /// "Shift+F10 opens the classic menu": the switch saves the choice, which
@@ -442,7 +426,6 @@ fn right_click_menu_group(page: &SettingsPage) -> SettingsGroup {
     group.add_row(&shift_f10_row(page));
     group.add_row(&own_menu_commands_row(page));
     group.add_row(&linux_commands_row(page));
-    group.add_row(&sync_client_menu_row(page));
     group.add_row(&service_actions_row(page));
     group
 }
@@ -470,6 +453,15 @@ fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
         |menu| menu.show_more_options,
         |on| MenuUpdate {
             show_more_options: Some(on),
+            ..MenuUpdate::default()
+        },
+    ));
+    group.add_row(&menu_switch_row(
+        page,
+        MENU_CLOUD_SECTION,
+        |menu| menu.cloud_section,
+        |on| MenuUpdate {
+            cloud_section: Some(on),
             ..MenuUpdate::default()
         },
     ));

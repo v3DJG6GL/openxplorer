@@ -13,6 +13,11 @@
 //! each source goes" puts the commands of those two sources in a submenu,
 //! in a section or among Windows'. Each group has a Reset group.
 //!
+//! While a sync client is connected, "Cloud storage" lists its commands
+//! and "Where each source goes" has a row of its own for each client,
+//! named as the client names itself (CMD-048); with none, neither shows,
+//! and the choices stay saved.
+//!
 //! The choices are `menuPlacements` and `menuSources`, except Windows'
 //! own switches: the App extensions, and in Windows 11 · Compact actions
 //! Send to, Create shortcut and Copy as path. The classic menu is flat, so
@@ -22,7 +27,7 @@
 //! default places, Windows' own switches keep working, and the choices
 //! stay saved.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -45,10 +50,11 @@ use super::search::{RowText, SearchQuery};
 use super::section::SettingsSection;
 use super::windows_mode::{lock_while_on, OFF_IN_WINDOWS_MODE};
 use super::SettingsPage;
+use crate::cloud_sync;
 use crate::i18n::message_id;
 use crate::window::{
-    compact_leaves_out, windows_switch, CommandItems, MenuArrangement, MenuCommand, MenuGroup, MenuSource,
-    RightClickLayout,
+    cloud_key, compact_leaves_out, windows_switch, CommandItems, MenuArrangement, MenuCommand, MenuGroup,
+    MenuSource, RightClickLayout,
 };
 
 const USE_CUSTOM_MENU: RowText = RowText {
@@ -109,7 +115,7 @@ struct ListText {
 
 /// The lists, in the menus' order. The service actions are with the apps'
 /// commands, as other programs add both.
-const LISTS: [ListText; 5] = [
+const LISTS: [ListText; 6] = [
     ListText {
         title: message_id("Primary actions"),
         description: message_id("The menu's icon row. Off, the menu leaves the command out."),
@@ -126,6 +132,12 @@ const LISTS: [ListText; 5] = [
             "Windows 11 has these switches in Settings \u{203a} Personalization \u{203a} Context menu.",
         ),
         groups: &[MenuGroup::FileActions],
+    },
+    // Shown while a client is connected, which [`show_clients`] names.
+    ListText {
+        title: message_id("Cloud storage"),
+        description: "",
+        groups: &[MenuGroup::Cloud],
     },
     ListText {
         title: message_id("App extensions"),
@@ -178,6 +190,10 @@ struct CommandList {
 struct CustomizeList {
     lists: Vec<CommandList>,
     sources: SettingsGroup,
+    /// The rows of "Where each source goes" that are always there.
+    source_rows: Vec<SettingRow>,
+    /// The sync clients connected, by name (CMD-048).
+    clients: RefCell<Vec<String>>,
     /// Whether the sources' rows apply: the changes are on and the menu is
     /// not the flat classic one.
     sources_apply: Cell<bool>,
@@ -207,6 +223,7 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
     }
     let (sources, reset_sources) = sources_group(page);
     section.append_group(&sources);
+    let source_rows = sources.rows();
     let no_match = parts::wrapped_label("", "settings-paragraph");
     no_match.set_accessible_role(gtk::AccessibleRole::Status);
     section.append_text(&in_a_box(&no_match));
@@ -214,6 +231,8 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
     let list = Rc::new(CustomizeList {
         lists,
         sources,
+        source_rows,
+        clients: RefCell::new(Vec::new()),
         sources_apply: Cell::new(true),
         reset_sources,
         reset_all,
@@ -222,7 +241,82 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
         no_match,
     });
     connect_list(page, &list, &toolbar);
+    show_clients(page, &list);
+    let page = page.downgrade();
+    let weak_list = Rc::downgrade(&list);
+    cloud_sync::subscribe(move |changes| {
+        let (Some(page), Some(list)) = (page.upgrade(), weak_list.upgrade()) else {
+            return false;
+        };
+        // The preview draws the client's part too.
+        if changes.roots {
+            show_clients(&page, &list);
+            page.show_current_preferences();
+        }
+        true
+    });
     head
+}
+
+/// Shows the sync clients connected now (CMD-048): "Cloud storage" names
+/// them, its client's row takes their names, and "Where each source goes"
+/// has a row for each, before the others, in the menus' order.
+fn show_clients(page: &SettingsPage, list: &CustomizeList) {
+    let titles: Vec<String> = cloud_sync::connected_clients()
+        .into_iter()
+        .map(|client| client.title)
+        .collect();
+    if *list.clients.borrow() == titles {
+        return;
+    }
+    let names = titles.join(", ");
+    for commands in list
+        .lists
+        .iter()
+        .filter(|commands| commands.groups == [MenuGroup::Cloud])
+    {
+        commands.group.set_description(&ox_core::i18n::format_message(
+            "Commands of {client}, and Windows' commands for the files it keeps on this device or online.",
+            &[("client", &names)],
+        ));
+        for row in commands
+            .rows
+            .iter()
+            .filter(|row| row.command == MenuCommand::SyncClient)
+        {
+            row.row.set_title(&names);
+        }
+    }
+    list.sources.remove_rows();
+    for title in &titles {
+        list.sources.add_row(&cloud_source_row(page, title));
+    }
+    for row in &list.source_rows {
+        list.sources.add_row(row);
+    }
+    list.clients.replace(titles);
+    filter(page, list);
+}
+
+/// The row of "Where each source goes" for the sync client named `title`
+/// (CMD-048), titled with its name.
+fn cloud_source_row(page: &SettingsPage, title: &str) -> SettingRow {
+    let row = SettingRow::flowing(RowText {
+        title: message_id("Sync client"),
+        description: "",
+        keywords: "sync client cloud storage nextcloud opencloud owncloud",
+    });
+    row.set_title(title);
+    row.set_icon(crate::icons::Icon::Cloud);
+    let key = cloud_key(title);
+    let read_key = key.clone();
+    let choice = page.bound_segments(
+        &SOURCE_CHOICES,
+        move |preferences| source_choice(preferences, &read_key, MenuSource::Cloud),
+        move |preferences, choice| place_source(preferences, &key, MenuSource::Cloud, choice),
+    );
+    row.add_control(&choice, ControlName::RowTitle);
+    row
 }
 
 /// Wires the list's search, filter and Reset all, and shows the
@@ -387,7 +481,7 @@ fn command_rows(page: &SettingsPage, command: MenuCommand) -> Vec<CommandRow> {
             vec![row(command_switch(page, command).upcast(), None)]
         }
         MenuGroup::Apps => vec![row(app_switch(page, command.key()).upcast(), None)],
-        MenuGroup::Services | MenuGroup::Own => {
+        MenuGroup::Cloud | MenuGroup::Services | MenuGroup::Own => {
             let places = page.bound_segments(
                 &PLACEMENTS,
                 move |preferences| shown_placement(preferences, command),
@@ -413,6 +507,10 @@ fn keywords(command: MenuCommand) -> &'static str {
         }
         MenuCommand::SendTo | MenuCommand::CreateShortcut | MenuCommand::CopyAsPath => {
             "file actions context menu right-click windows 11 customize menu"
+        }
+        MenuCommand::SyncClient | MenuCommand::KeepOnDevice | MenuCommand::FreeUpSpace => {
+            "cloud storage sync client nextcloud opencloud owncloud onedrive files on demand online only \
+             offline pin context menu right-click"
         }
         _ => "",
     }
@@ -475,11 +573,8 @@ fn sources_group(page: &SettingsPage) -> (SettingsGroup, gtk::Button) {
         });
         let choice = page.bound_segments(
             &SOURCE_CHOICES,
-            move |preferences| {
-                let chosen = preferences.menu.sources.get(source.key()).copied();
-                chosen.unwrap_or_else(|| source.default_placement(MenuArrangement::chosen(preferences)))
-            },
-            move |preferences, choice| place_source(preferences, source, choice),
+            move |preferences| source_choice(preferences, source.key(), source),
+            move |preferences, choice| place_source(preferences, source.key(), source, choice),
         );
         row.add_control(&choice, ControlName::RowTitle);
         group.add_row(&row);
@@ -575,13 +670,27 @@ fn place_command(preferences: &Preferences, command: MenuCommand, placement: Pla
     })
 }
 
-/// The change that puts `source`'s commands at `choice` together.
-fn place_source(preferences: &Preferences, source: MenuSource, choice: SourcePlacement) -> PreferencesUpdate {
+/// Where the commands of `source`, stored as `key`, go together now: where
+/// the user chose, else by default in the style chosen.
+fn source_choice(preferences: &Preferences, key: &str, source: MenuSource) -> SourcePlacement {
+    let chosen = preferences.menu.sources.get(key).copied();
+    chosen
+        .unwrap_or_else(|| source.default_placement(MenuArrangement::chosen(preferences), &preferences.menu))
+}
+
+/// The change that puts the commands of `source`, stored as `key`, at
+/// `choice` together.
+fn place_source(
+    preferences: &Preferences,
+    key: &str,
+    source: MenuSource,
+    choice: SourcePlacement,
+) -> PreferencesUpdate {
     let mut sources = preferences.menu.sources.clone();
     // The classic menu has no sources' places.
     let defaults = [MenuArrangement::Compact, MenuArrangement::AllCommands]
-        .map(|arrangement| source.default_placement(arrangement));
-    remember(&mut sources, source.key(), choice, defaults);
+        .map(|arrangement| source.default_placement(arrangement, &preferences.menu));
+    remember(&mut sources, key, choice, defaults);
     menu_update(MenuUpdate {
         sources: Some(sources),
         ..MenuUpdate::default()
@@ -633,6 +742,7 @@ fn reset_everything(preferences: &Preferences) -> MenuUpdate {
         primary_inline: Some(defaults.primary_inline),
         show_more_options: Some(defaults.show_more_options),
         properties_at_bottom: Some(defaults.properties_at_bottom),
+        cloud_section: Some(defaults.cloud_section),
         ..reset_groups(preferences, &every_group)
     }
 }
@@ -731,15 +841,19 @@ fn filter(page: &SettingsPage, list: &CustomizeList) {
     let typed = list.search.text();
     let query = SearchQuery::parse(&typed);
     let (items, _) = FILTERS[list.filter.selected() as usize];
-    let finds = |row: &SettingRow| {
-        let text = row.text();
-        query
-            .find_in_parts(&[&text.name_words(), text.keywords], &[])
-            .is_shown()
-    };
+    let finds = |row: &SettingRow| query.find_in_parts(&[&row.name_words()], &[]).is_shown();
+    let has_clients = !list.clients.borrow().is_empty();
     let mut any = false;
     for commands in &list.lists {
         let mut any_command = false;
+        // Nothing of a sync client's while none is connected.
+        if commands.groups.contains(&MenuGroup::Cloud) && !has_clients {
+            for row in &commands.rows {
+                row.row.set_offered(false);
+            }
+            commands.group.set_visible(false);
+            continue;
+        }
         for row in &commands.rows {
             let listed = row.command.items();
             let is_for = items.is_none_or(|items| listed == items || listed == CommandItems::Both);

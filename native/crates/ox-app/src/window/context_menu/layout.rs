@@ -68,6 +68,9 @@ pub(crate) enum Source {
     /// Commands apps add, which Windows 11 lists in the main menu or in
     /// App extensions ›.
     Apps,
+    /// A sync client's: its own commands and Windows' "Always keep on this
+    /// device" and "Free up space" (CMD-048).
+    Cloud,
     /// The service actions, installed programs' and scripts' commands.
     Services,
     /// the app's own commands, which Windows doesn't have.
@@ -77,7 +80,8 @@ pub(crate) enum Source {
 impl Source {
     /// The sources after Windows', in the order their sections follow
     /// Windows' commands: App extensions › last, as Windows 11 lists it.
-    pub(crate) const OTHERS: [Source; 3] = [Source::Services, Source::OpenXplorer, Source::Apps];
+    pub(crate) const OTHERS: [Source; 4] =
+        [Source::Cloud, Source::Services, Source::OpenXplorer, Source::Apps];
 
     /// The sources whose commands Settings › Customize right-click menu
     /// places together (CMD-047): App extensions follow Windows' own
@@ -89,6 +93,7 @@ impl Source {
         match self {
             Source::Windows => "windows",
             Source::Apps => "apps",
+            Source::Cloud => "cloud",
             Source::Services => "services",
             Source::OpenXplorer => "openxplorer",
         }
@@ -100,9 +105,15 @@ impl Source {
     }
 
     /// The submenu that holds the source's commands, such as
-    /// `OpenXplorer ›`, with the glyph and action of its row.
-    fn submenu(self, children: Vec<MenuEntry>) -> MenuItem {
+    /// `OpenXplorer ›`, with the glyph and action of its row; a sync
+    /// client's is named `cloud_title`, as the client names its own.
+    fn submenu(self, children: Vec<MenuEntry>, cloud_title: &str) -> MenuItem {
         match self {
+            // The cloud in the accent colour, as the client's own row.
+            Source::Cloud => {
+                MenuItem::submenu(cloud_title, Icon::Cloud, WindowAction::CustomizeMenu, children)
+                    .with_accent_glyph()
+            }
             Source::Windows | Source::Apps => MenuItem::submenu(
                 ox_core::i18n::gettext_static("App extensions"),
                 Icon::Apps,
@@ -128,9 +139,18 @@ impl Source {
     /// chose: Windows 11 · All commands puts each source in its own
     /// submenu; Compact actions keeps the app's commands where Windows
     /// 11's menu has room for them, and the service actions in their
-    /// submenu, as before.
-    pub(crate) fn default_placement(self, arrangement: Arrangement) -> SourcePlacement {
+    /// submenu, as before, and a sync client's where Windows 11 lists
+    /// them, in a section of their own while Windows' "Keep cloud storage
+    /// actions in their own section" of `menu` is on.
+    pub(crate) fn default_placement(
+        self,
+        arrangement: Arrangement,
+        menu: &MenuPreferences,
+    ) -> SourcePlacement {
         match (self, arrangement) {
+            (Source::Cloud, Arrangement::AllCommands) => SourcePlacement::Submenu,
+            (Source::Cloud, _) if menu.cloud_section => SourcePlacement::Section,
+            (Source::Cloud, _) => SourcePlacement::Mixed,
             (Source::OpenXplorer, Arrangement::Compact) | (Source::Windows | Source::Apps, _) => {
                 SourcePlacement::Mixed
             }
@@ -150,6 +170,8 @@ pub(crate) enum Group {
     FileActions,
     /// What apps add.
     Apps,
+    /// A sync client's commands (CMD-048).
+    Cloud,
     /// The service actions.
     Services,
     /// the app's own.
@@ -162,6 +184,7 @@ impl Group {
         match self {
             Group::Primary | Group::Open | Group::FileActions => Source::Windows,
             Group::Apps => Source::Apps,
+            Group::Cloud => Source::Cloud,
             Group::Services => Source::Services,
             Group::Own => Source::OpenXplorer,
         }
@@ -187,6 +210,9 @@ pub(crate) enum MenuCommand {
     SendTo,
     CreateShortcut,
     CopyAsPath,
+    SyncClient,
+    KeepOnDevice,
+    FreeUpSpace,
     Terminal,
     Editors,
     ShareWith,
@@ -230,7 +256,7 @@ struct Facts {
 
 impl MenuCommand {
     /// Every command, in the order Settings lists them.
-    pub(crate) const ALL: [MenuCommand; 34] = [
+    pub(crate) const ALL: [MenuCommand; 37] = [
         MenuCommand::Cut,
         MenuCommand::Copy,
         MenuCommand::Rename,
@@ -247,6 +273,9 @@ impl MenuCommand {
         MenuCommand::SendTo,
         MenuCommand::CreateShortcut,
         MenuCommand::CopyAsPath,
+        MenuCommand::SyncClient,
+        MenuCommand::KeepOnDevice,
+        MenuCommand::FreeUpSpace,
         MenuCommand::Terminal,
         MenuCommand::Editors,
         MenuCommand::ShareWith,
@@ -339,6 +368,25 @@ impl MenuCommand {
                 label("Copy as path"),
                 Group::FileActions,
                 &[A::CopyPath],
+            ),
+            // Settings names its row after the client, such as "Nextcloud".
+            MenuCommand::SyncClient => (
+                "syncClient",
+                label("Sync client"),
+                Group::Cloud,
+                &[A::SyncClientMenu, A::SyncClientCommand],
+            ),
+            MenuCommand::KeepOnDevice => (
+                "keepOnDevice",
+                label("Always keep on this device"),
+                Group::Cloud,
+                &[A::KeepOnDevice],
+            ),
+            MenuCommand::FreeUpSpace => (
+                "freeUpSpace",
+                label("Free up space"),
+                Group::Cloud,
+                &[A::FreeUpSpace],
             ),
             MenuCommand::Terminal => (
                 "terminal",
@@ -460,6 +508,9 @@ impl MenuCommand {
             MenuCommand::PreviousVersions => Icon::History,
             MenuCommand::CreateShortcut => Icon::Link,
             MenuCommand::CopyAsPath => Icon::CopyAsPath,
+            MenuCommand::SyncClient => Icon::Cloud,
+            MenuCommand::KeepOnDevice => Icon::CloudStatusPinned,
+            MenuCommand::FreeUpSpace => Icon::CloudStatusOnline,
             MenuCommand::Terminal => Icon::WindowConsole,
             MenuCommand::Editors => Icon::Document,
             MenuCommand::ServiceActions => Icon::Flash,
@@ -532,6 +583,9 @@ pub(crate) struct MenuLayout {
     pub(crate) placements: BTreeMap<MenuCommand, Placement>,
     /// The places the user chose for whole sources, by source.
     pub(crate) sources: BTreeMap<Source, SourcePlacement>,
+    /// The sync client of the menu's items, by its name, such as
+    /// "Nextcloud", which its submenu takes (CMD-048).
+    pub(crate) cloud_title: String,
 }
 
 impl MenuLayout {
@@ -543,6 +597,7 @@ impl MenuLayout {
             menu: MenuPreferences::default(),
             placements: BTreeMap::new(),
             sources: BTreeMap::new(),
+            cloud_title: String::new(),
         }
     }
 
@@ -571,7 +626,20 @@ impl MenuLayout {
             menu: menu.clone(),
             placements,
             sources,
+            cloud_title: String::new(),
         }
+    }
+
+    /// The layout of a menu for items the sync client named `title`
+    /// keeps: where the user put that client's commands together, while
+    /// the changes are on (CMD-048).
+    pub(crate) fn for_client(mut self, preferences: &Preferences, title: &str) -> Self {
+        let chosen = preferences.menu.sources.get(&cloud_key(title)).copied();
+        if let Some(choice) = chosen.filter(|_| preferences.menu.use_custom_menu) {
+            self.sources.insert(Source::Cloud, choice);
+        }
+        title.clone_into(&mut self.cloud_title);
+        self
     }
 
     /// Whether the user hid `command`.
@@ -590,7 +658,7 @@ impl MenuLayout {
         self.sources
             .get(&source)
             .copied()
-            .unwrap_or_else(|| source.default_placement(self.arrangement))
+            .unwrap_or_else(|| source.default_placement(self.arrangement, &self.menu))
     }
 
     /// Where `command` goes; `listed` when the style's own builder listed
@@ -615,6 +683,11 @@ impl MenuLayout {
         if self.arrangement == Arrangement::Classic {
             return Placement::Menu;
         }
+        // The client's own commands come in its submenu, as the client
+        // names it, unless the user chose.
+        if command == MenuCommand::SyncClient {
+            return chosen.unwrap_or(Placement::Submenu);
+        }
         match command.group() {
             Group::Primary | Group::Open | Group::FileActions => Placement::Menu,
             Group::Apps => {
@@ -626,7 +699,7 @@ impl MenuLayout {
                     Placement::Hidden
                 }
             }
-            Group::Services | Group::Own => {
+            Group::Cloud | Group::Services | Group::Own => {
                 if let Some(chosen) = chosen {
                     return chosen;
                 }
@@ -642,6 +715,17 @@ impl MenuLayout {
             }
         }
     }
+}
+
+/// The key the place of the sync client named `title`'s commands is
+/// stored under (`menuSources`, CMD-048): `cloud` and the letters and
+/// digits of its name, such as `cloudNextcloud`, so each client keeps its
+/// own while it is not connected.
+pub(crate) fn cloud_key(title: &str) -> String {
+    let mut key = Source::Cloud.key().to_owned();
+    key.extend(title.chars().filter(char::is_ascii_alphanumeric));
+    key.truncate(ox_core::settings::MAX_MENU_KEY);
+    key
 }
 
 /// The rows of one source beside Windows' commands: its own rows and its
@@ -880,8 +964,19 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
         let Some(SourceRows { mut rows, submenu }) = sources.remove(&source) else {
             continue;
         };
+        // A sync client's commands put in a submenu join its own submenu,
+        // wherever that is.
+        let submenu = if source == Source::Cloud {
+            let app_extensions = sources.get_mut(&Source::Apps).map(|apps| &mut apps.submenu);
+            join_client_submenu(
+                groups.iter_mut().chain([&mut rows]).chain(app_extensions),
+                submenu,
+            )
+        } else {
+            submenu
+        };
         if !submenu.is_empty() {
-            rows.push(source.submenu(submenu).into());
+            rows.push(source.submenu(submenu, &layout.cloud_title).into());
         }
         groups.push(rows);
     }
@@ -889,6 +984,30 @@ pub(crate) fn arrange(menu: ContextMenu, candidates: Vec<MenuEntry>, layout: &Me
     ContextMenu {
         entries: end_menu(joined(groups), !all && layout.menu.show_more_options),
         strip,
+    }
+}
+
+/// `extras`, a sync client's commands put in a submenu, added to the
+/// client's own submenu row among `groups`, after its own commands, as
+/// the row its answer fills in keeps them ([`super::client_menu`]).
+/// Returns `extras` when there is no such row, for a submenu of their
+/// own.
+fn join_client_submenu<'a>(
+    groups: impl Iterator<Item = &'a mut Vec<MenuEntry>>,
+    extras: Vec<MenuEntry>,
+) -> Vec<MenuEntry> {
+    let row = groups
+        .flat_map(|group| group.iter_mut())
+        .find_map(|entry| match entry {
+            MenuEntry::Item(item) if runs(item, WindowAction::SyncClientMenu) => Some(item),
+            _ => None,
+        });
+    match row {
+        Some(row) => {
+            *row = super::client_menu::with_extras(row.clone(), extras);
+            Vec::new()
+        }
+        None => extras,
     }
 }
 
@@ -915,6 +1034,34 @@ fn place(
     let source = command.source();
     let placement = layout.placement(command, listed);
     if placement == Placement::Hidden {
+        return;
+    }
+    // The sync client's row: its submenu, or its commands as rows once it
+    // answered (CMD-048). Mixed in, it stays where the menu put it, and
+    // its submenu is in App extensions › in Compact actions, where Windows
+    // 11 puts what other apps add.
+    if runs(&item, WindowAction::SyncClientMenu) {
+        let mixed = layout.source_placement(source) == SourcePlacement::Mixed;
+        let in_app_extensions = mixed
+            && placement == Placement::Submenu
+            && layout.arrangement == Arrangement::Compact
+            && layout.menu.app_extensions_submenu;
+        let rows = if in_app_extensions {
+            &mut sources.entry(Source::Apps).or_default().submenu
+        } else if mixed {
+            kept
+        } else {
+            &mut sources.entry(source).or_default().rows
+        };
+        if placement == Placement::Menu && !item.submenu.is_empty() {
+            rows.extend(
+                item.submenu
+                    .into_iter()
+                    .filter(|entry| matches!(entry, MenuEntry::Item(_))),
+            );
+        } else {
+            rows.push(item.into());
+        }
         return;
     }
     // The service actions come as their own submenu, and Configure
@@ -974,5 +1121,26 @@ mod tests {
         assert_eq!(MenuCommand::of(&share_with), Some(MenuCommand::ShareWith));
         let send_to = MenuItem::new("Send to", Icon::Share, WindowAction::SendTo);
         assert_eq!(MenuCommand::of(&send_to), Some(MenuCommand::SendTo));
+    }
+
+    /// A sync client's commands go together in its submenu in All
+    /// commands, and mixed in with Windows' in Compact actions, in a section
+    /// of their own there while Windows' cloud switch is on. Each client's
+    /// choice is stored under a key of its name.
+    ///
+    /// parity: CMD-048
+    #[test]
+    fn a_sync_clients_commands_have_their_places() {
+        let mut menu = ox_core::settings::MenuPreferences::default();
+        let default = |arrangement, menu: &_| Source::Cloud.default_placement(arrangement, menu);
+        assert_eq!(default(Arrangement::AllCommands, &menu), SourcePlacement::Submenu);
+        assert_eq!(default(Arrangement::Compact, &menu), SourcePlacement::Mixed);
+        menu.cloud_section = true;
+        assert_eq!(default(Arrangement::Compact, &menu), SourcePlacement::Section);
+        assert_eq!(cloud_key("Example Cloud!"), "cloudExampleCloud");
+        let long = cloud_key(&"x".repeat(100));
+        assert!(ox_core::settings::is_menu_key(&long), "{long}");
+        assert_eq!(MenuCommand::SyncClient.group(), Group::Cloud);
+        assert_eq!(MenuCommand::KeepOnDevice.source(), Source::Cloud);
     }
 }

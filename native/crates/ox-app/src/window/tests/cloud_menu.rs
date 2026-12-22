@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use ox_core::cloud_files::sync::register_for_tests;
-use ox_core::settings::{turn_on, PreferencesUpdate};
+use ox_core::settings::{turn_on, MenuUpdate, Placement, PreferencesUpdate, SourcePlacement};
 
 use super::cloud_status::{cloud_fixture, CloudFixture, OWNER};
 use super::context_menus::position_of;
@@ -21,7 +21,10 @@ use crate::cloud_sync::fake_client::{FakeClient, MenuLines, MenuReply, MenuScrip
 use crate::cloud_sync::{use_runtime_dir_for_tests, MENU_ANSWER_WAIT};
 use crate::test_support::harness::{settle, wait_for, wait_until, Fixture, TestWindow};
 use crate::window::context_menu::client_menu::{command_target, parse_command_target};
-use crate::window::menu_popover::{MenuEntry, MenuPopover, MenuStyle};
+use crate::window::context_menu::preview_menu;
+use crate::window::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuPopover, MenuStyle};
+use crate::window::window_action::WindowAction;
+use crate::window::PreviewSubject;
 
 /// The fake client's name, as its texts give it.
 const CLIENT: &str = "ExampleCloud";
@@ -95,6 +98,15 @@ impl CloudMenuTest {
             script,
         );
         let test = TestWindow::open(&cloud.uri(None));
+        // Its commands in a section of their own, so the client's row is
+        // in the menu itself rather than in App extensions › (CMD-048).
+        test.change_preferences(&PreferencesUpdate {
+            menu: MenuUpdate {
+                sources: Some([(format!("cloud{CLIENT}"), SourcePlacement::Section)].into()),
+                ..MenuUpdate::default()
+            },
+            ..PreferencesUpdate::default()
+        });
         let agenda = cloud.real_of("Agenda.txt");
         wait_until("the client to sync the folder", || {
             crate::cloud_sync::owner_of(&agenda).is_some()
@@ -275,16 +287,11 @@ fn the_clients_menu_is_in_both_menus_and_sends_what_it_offered() {
     assert!(cloud
         .menu_questions()
         .contains(&format!("GET_MENU_ITEMS:{}", cloud.cloud.real().display())));
+    // In the section the fixture puts its commands in (CMD-048).
     let rows = menu.row_labels();
-    let terminal = rows
-        .iter()
-        .position(|row| row == "Open in Terminal")
-        .expect("listed");
-    assert_eq!(
-        rows.get(terminal + 1).map(String::as_str),
-        Some(CLIENT),
-        "{rows:?}"
-    );
+    let client = rows.iter().position(|row| row == CLIENT).expect("listed");
+    assert_eq!(rows.get(client - 1).map(String::as_str), Some("-"), "{rows:?}");
+    assert_eq!(rows.get(client + 1).map(String::as_str), Some("-"), "{rows:?}");
 }
 
 /// A name the client would read as another's (a decomposed one, which it
@@ -656,45 +663,236 @@ fn a_client_that_offers_nothing_or_never_answers_keeps_its_row_grayed() {
     assert_eq!(cloud.menu_questions().len(), asked, "nothing is asked");
 }
 
-/// With Settings' switch off, as Pure Windows mode sets it, the Windows 11
-/// menu has no client row and asks nothing, and the classic menu behind
-/// Show more options still has it.
+/// Labels of `entries`, a divider as "-".
+fn labels_of(entries: &[MenuEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            MenuEntry::Item(item) => item.label.clone(),
+            MenuEntry::Divider => "-".to_owned(),
+        })
+        .collect()
+}
+
+/// A row of the client's, with its submenu's rows after " › ".
+fn described(item: &MenuItem) -> String {
+    if item.submenu.is_empty() {
+        item.label.clone()
+    } else {
+        format!("{} \u{203a} {}", item.label, labels_of(&item.submenu).join(" | "))
+    }
+}
+
+/// What `entries`, a menu's rows, show of the sync client (CMD-048): each
+/// of its rows, with its submenu's after " › ", one in another submenu
+/// after that submenu's name, and whether they stand in a section of their
+/// own.
+fn cloud_part(entries: &[MenuEntry]) -> (Vec<String>, bool) {
+    let is_cloud = |item: &MenuItem| {
+        [
+            WindowAction::SyncClientMenu,
+            WindowAction::SyncClientCommand,
+            WindowAction::KeepOnDevice,
+            WindowAction::FreeUpSpace,
+        ]
+        .into_iter()
+        .any(|action| item.action == MenuAction::Window(action))
+    };
+    let mut rows = Vec::new();
+    let mut alone = true;
+    for group in entries.split(|entry| matches!(entry, MenuEntry::Divider)) {
+        let items: Vec<&MenuItem> = group
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => Some(item),
+                MenuEntry::Divider => None,
+            })
+            .collect();
+        let cloud: Vec<&MenuItem> = items.iter().copied().filter(|item| is_cloud(item)).collect();
+        for item in items.iter().filter(|item| !is_cloud(item)) {
+            for inner in item.submenu.iter().filter_map(|entry| match entry {
+                MenuEntry::Item(inner) if is_cloud(inner) => Some(inner),
+                _ => None,
+            }) {
+                rows.push(format!("{} \u{203a} {}", item.label, described(inner)));
+            }
+        }
+        if cloud.is_empty() {
+            continue;
+        }
+        alone &= cloud.len() == items.len();
+        rows.extend(cloud.into_iter().map(described));
+    }
+    (rows, alone)
+}
+
+/// The client's own rows for one item, as [`example_menu`] offers them
+/// beside "Always keep on this device" and "Free up space".
+const OWN_ROWS: &str = "Locked by Demo | Share options | Copy internal link | Open in browser";
+
+/// Right-clicks Agenda.txt and returns what the menu shows of the client
+/// once its answer is drawn.
+fn clients_part_of_the_menu(cloud: &CloudMenuTest) -> (Vec<String>, bool) {
+    let menu = cloud.right_click(Some("Agenda.txt"));
+    wait_until("the client's answer", || {
+        let (rows, _) = cloud_part(&menu.entries());
+        rows.iter().any(|row| row.contains("Share options"))
+    });
+    let part = cloud_part(&menu.entries());
+    menu.popdown();
+    settle();
+    part
+}
+
+/// The client's commands go where "Where each source goes" and "Cloud
+/// storage" put them, in the right-click menu and in Settings' preview
+/// alike, built by the same code: in the client's submenu, named as it
+/// names itself, with "Always keep on this device" and "Free up space"
+/// after its own; in a section of their own; mixed in with Windows'; the
+/// client's own as rows of the menu; or hidden, its client then asked
+/// nothing, the classic menu too.
 ///
-/// parity: DEV-018
+/// parity: CMD-048
 #[gtk::test]
-fn pure_windows_mode_keeps_the_clients_menu_to_show_more_options() {
+fn the_clients_commands_go_where_settings_put_them_in_the_menu_and_its_preview() {
     let Some(cloud) = CloudMenuTest::start(example_script()) else {
         return;
     };
-    let preferences = cloud.test.context.settings_data().preferences;
-    cloud.test.change_preferences(&turn_on(&preferences));
-    assert!(!cloud.test.context.settings_data().preferences.sync_client_menu);
-    let menu = cloud.right_click(Some("Agenda.txt"));
-    assert_eq!(menu.style(), MenuStyle::Compact);
-    wait_for(Duration::from_millis(200));
-    assert!(
-        !menu.row_labels().iter().any(|row| row.starts_with(CLIENT)),
-        "{:?}",
-        menu.row_labels()
-    );
-    assert!(cloud.menu_questions().is_empty(), "nothing is asked");
-    cloud.test.window.show_more_options();
-    let classic = cloud.test.window.context_menu();
-    wait_until("the client's submenu in the classic menu", || {
-        classic.row_labels().contains(&CLIENT.to_owned())
-    });
-    classic.popdown();
-    settle();
+    let keep = "Always keep on this device";
+    let free = "Free up space";
+    let cases: [(SourcePlacement, Option<Placement>, Vec<String>, bool); 4] = [
+        (
+            SourcePlacement::Submenu,
+            None,
+            vec![format!("{CLIENT} \u{203a} {OWN_ROWS} | - | {keep} | {free}")],
+            true,
+        ),
+        (
+            SourcePlacement::Section,
+            None,
+            vec![
+                keep.to_owned(),
+                free.to_owned(),
+                format!("{CLIENT} \u{203a} {OWN_ROWS}"),
+            ],
+            true,
+        ),
+        // Compact actions has it in App extensions ›, as Windows 11 has
+        // what other apps add.
+        (
+            SourcePlacement::Mixed,
+            None,
+            vec![
+                keep.to_owned(),
+                free.to_owned(),
+                format!("App extensions \u{203a} {CLIENT} \u{203a} {OWN_ROWS}"),
+            ],
+            false,
+        ),
+        (
+            SourcePlacement::Section,
+            Some(Placement::Menu),
+            [keep, free]
+                .into_iter()
+                .chain(OWN_ROWS.split(" | "))
+                .map(str::to_owned)
+                .collect(),
+            true,
+        ),
+    ];
+    for (source, own, rows, alone) in cases {
+        let preferences = cloud.test.context.settings_data().preferences;
+        let mut placements = preferences.menu.placements.clone();
+        placements.remove("syncClient");
+        placements.extend(own.map(|own| ("syncClient".to_owned(), own)));
+        cloud.test.change_preferences(&PreferencesUpdate {
+            menu: MenuUpdate {
+                sources: Some([(format!("cloud{CLIENT}"), source)].into()),
+                placements: Some(placements),
+                ..MenuUpdate::default()
+            },
+            ..PreferencesUpdate::default()
+        });
+        let shown = clients_part_of_the_menu(&cloud);
+        assert_eq!(shown, (rows.clone(), alone), "{source:?} {own:?}");
+        let preferences = cloud.test.context.settings_data().preferences;
+        let (preview, _) = preview_menu(&preferences, PreviewSubject::File);
+        assert_eq!(
+            cloud_part(&preview.entries),
+            (rows, alone),
+            "the preview of {source:?} {own:?}"
+        );
+    }
 
-    // The switch alone does the same, and turned on again brings it back.
+    // Hidden, the client is asked nothing, and the classic menu has no row
+    // of it either.
+    let preferences = cloud.test.context.settings_data().preferences;
+    let mut placements = preferences.menu.placements.clone();
+    placements.insert("syncClient".to_owned(), Placement::Hidden);
     cloud.test.change_preferences(&PreferencesUpdate {
-        sync_client_menu: Some(true),
+        menu: MenuUpdate {
+            placements: Some(placements),
+            ..MenuUpdate::default()
+        },
         ..PreferencesUpdate::default()
     });
+    let asked = cloud.menu_questions().len();
     let menu = cloud.right_click(Some("Agenda.txt"));
-    wait_until("the client's submenu", || {
-        menu.row_labels().contains(&CLIENT.to_owned())
+    wait_for(Duration::from_millis(200));
+    let (rows, _) = cloud_part(&menu.entries());
+    assert_eq!(rows, [keep, free], "{:?}", menu.row_labels());
+    cloud.test.window.show_more_options();
+    let classic = cloud.test.window.context_menu();
+    wait_for(Duration::from_millis(200));
+    assert!(!classic.row_labels().iter().any(|row| row.starts_with(CLIENT)));
+    classic.popdown();
+    settle();
+    assert_eq!(cloud.menu_questions().len(), asked, "nothing is asked");
+    let preferences = cloud.test.context.settings_data().preferences;
+    let (preview, _) = preview_menu(&preferences, PreviewSubject::File);
+    assert_eq!(cloud_part(&preview.entries).0, [keep, free]);
+}
+
+/// In Pure Windows mode the client's commands follow Windows' "Keep cloud
+/// storage actions in their own section" alone, whatever was chosen for
+/// them: while it is off, as it starts, "Always keep on this device" and
+/// "Free up space" are among Windows' commands and the client's submenu in
+/// App extensions ›; while it is on, all three are in a section of their
+/// own.
+///
+/// parity: CMD-048
+#[gtk::test]
+fn pure_windows_mode_puts_the_clients_commands_where_windows_cloud_switch_says() {
+    let Some(cloud) = CloudMenuTest::start(example_script()) else {
+        return;
+    };
+    cloud.test.change_preferences(&PreferencesUpdate {
+        menu: MenuUpdate {
+            sources: Some([(format!("cloud{CLIENT}"), SourcePlacement::Submenu)].into()),
+            ..MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
     });
+    let preferences = cloud.test.context.settings_data().preferences;
+    cloud.test.change_preferences(&turn_on(&preferences));
+    let preferences = cloud.test.context.settings_data().preferences;
+    assert!(!preferences.menu.use_custom_menu && !preferences.menu.cloud_section);
+    let keep = "Always keep on this device".to_owned();
+    let free = "Free up space".to_owned();
+    let client = format!("{CLIENT} \u{203a} {OWN_ROWS}");
+    let in_app_extensions = format!("App extensions \u{203a} {client}");
+    assert_eq!(
+        clients_part_of_the_menu(&cloud),
+        (vec![keep.clone(), free.clone(), in_app_extensions], false)
+    );
+    cloud.test.change_preferences(&PreferencesUpdate {
+        menu: MenuUpdate {
+            cloud_section: Some(true),
+            ..MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
+    });
+    assert_eq!(clients_part_of_the_menu(&cloud), (vec![keep, free, client], true));
 }
 
 /// The client's row and its items are reached with the keyboard and named
@@ -793,6 +991,14 @@ fn a_classic_folders_client_menu_names_paths_as_the_client_does() {
         },
     );
     let test = TestWindow::open(&ox_core::location::file_uri(&named));
+    // Its row in the menu itself, rather than in App extensions › (CMD-048).
+    test.change_preferences(&PreferencesUpdate {
+        menu: MenuUpdate {
+            sources: Some([("cloudNextcloud".to_owned(), SourcePlacement::Section)].into()),
+            ..MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
+    });
     super::support::show_file_name_extensions(&test);
     let details = test.window.folder_pane().details();
     wait_until("the listing", || test.names().contains(&"Report.odt".to_owned()));

@@ -14462,3 +14462,31 @@ msgstr "在側邊欄與「本機」中顯示已連線的 Android、相機/PTP �
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIP 可以像資料夾一樣開啟，而「解壓縮全部」、開啟與儲存對話方塊以及 Shift 搭配 Delete 的運作方式都與 Windows 相同。新增 Windows 11 的精簡檢視、可摺疊的「本機」與「網路」區段，以及隱藏瀏覽窗格展開箭號的選項。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Cloud storage"
+msgstr "雲端儲存空間"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands of {client}, and Windows' commands for the files it keeps on this device or online."
+msgstr "{client} 的命令，以及 Windows 針對它保留在此裝置上或線上的檔案的命令。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Sync client"
+msgstr "同步用戶端"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "Keep cloud storage actions in their own section"
+msgstr "將雲端儲存空間動作保留在獨立的區段中"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "The sync client, such as Nextcloud, gets its own section instead of sitting with Windows' commands. Windows' default isn't documented."
+msgstr "同步用戶端（例如 Nextcloud）會有獨立的區段，而不是與 Windows 的命令放在一起。Windows 的預設值沒有公開說明。"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs
+msgid "keep cloud storage actions in their own section sync client nextcloud opencloud owncloud onedrive always keep on this device free up space context menu right-click windows 11"
+msgstr "雲端儲存空間 動作 獨立 區段 同步用戶端 nextcloud opencloud owncloud onedrive 永遠保留在此裝置上 釋放空間 內容功能表 右鍵 windows 11"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "sync client cloud storage nextcloud opencloud owncloud"
+msgstr "同步用戶端 雲端儲存空間 nextcloud opencloud owncloud"

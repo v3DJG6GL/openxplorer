@@ -80,6 +80,7 @@ pub(in crate::window) fn grayed_row(title: &str, why: Grayed) -> MenuEntry {
         Grayed::NoAnswer => NO_ANSWER,
     };
     MenuItem::new(&format!("{title}…"), Icon::Cloud, WindowAction::SyncClientMenu)
+        .with_accent_glyph()
         .disabled_because(true, ox_core::i18n::gettext_static(reason))
         .into()
 }
@@ -122,8 +123,45 @@ pub(in crate::window) fn offered_row(
             .into()
         })
         .collect();
-    (!entries.is_empty())
-        .then(|| MenuItem::submenu(title, Icon::Cloud, WindowAction::SyncClientMenu, entries).into())
+    (!entries.is_empty()).then(|| {
+        MenuItem::submenu(title, Icon::Cloud, WindowAction::SyncClientMenu, entries)
+            .with_accent_glyph()
+            .into()
+    })
+}
+
+/// The client's `row` with `extras`, the commands of its source put in a
+/// submenu, such as "Free up space" (CMD-048), after its own commands and
+/// a divider: one submenu named as the client names it. A grayed row
+/// waiting for the client's answer becomes that submenu with the extras
+/// alone, which its answer fills in.
+pub(in crate::window) fn with_extras(row: MenuItem, extras: Vec<MenuEntry>) -> MenuItem {
+    if extras.is_empty() {
+        return row;
+    }
+    let title = row.label.strip_suffix('…').unwrap_or(&row.label).to_owned();
+    let mut children = row.submenu;
+    if !children.is_empty() {
+        children.push(MenuEntry::Divider);
+    }
+    children.extend(extras);
+    MenuItem::submenu(&title, Icon::Cloud, WindowAction::SyncClientMenu, children).with_accent_glyph()
+}
+
+/// The commands of the client's `row` that are not its own: those
+/// [`with_extras`] added.
+pub(in crate::window) fn extras_of(row: &MenuItem) -> Vec<MenuEntry> {
+    let extras: Vec<MenuEntry> = row
+        .submenu
+        .iter()
+        .filter(|entry| !matches!(entry, MenuEntry::Item(item) if item.action == MenuAction::Window(WindowAction::SyncClientCommand)))
+        .cloned()
+        .collect();
+    let first = extras
+        .iter()
+        .position(|entry| matches!(entry, MenuEntry::Item(_)))
+        .unwrap_or(extras.len());
+    extras[first..].to_vec()
 }
 
 /// The index after the last of `entries` that runs one of `actions`.
@@ -137,6 +175,30 @@ fn after_last(entries: &[MenuEntry], actions: &[WindowAction]) -> Option<usize> 
 /// The index of the first of `entries` that runs `action`.
 fn before(entries: &[MenuEntry], action: WindowAction) -> Option<usize> {
     entries.iter().position(|entry| runs(entry, action))
+}
+
+/// Adds the row of the client named `title` to `entries` at `place`
+/// ([`place_row`]): its submenu of `items`, its answer drawn as number
+/// `menu` ([`offered_row`]), without its pin rows where `entries` list
+/// "Always keep on this device" or "Free up space"; else, while it has
+/// not answered, the grayed "<client>…". The right-click menu and
+/// Settings' preview of it both add it so (CMD-048). Returns whether its
+/// answer was drawn.
+pub(in crate::window) fn add_client_row(
+    entries: &mut Vec<MenuEntry>,
+    title: &str,
+    items: Option<&[OfferedItem]>,
+    menu: u64,
+    place: Place,
+) -> bool {
+    let offered = items.and_then(|items| offered_row(title, items, menu, !lists_pin_commands(entries)));
+    let drawn = offered.is_some();
+    place_row(
+        entries,
+        offered.unwrap_or_else(|| grayed_row(title, Grayed::Waiting)),
+        place,
+    );
+    drawn
 }
 
 /// Puts the client's `row` into `entries` at `place`: in an item's menu
