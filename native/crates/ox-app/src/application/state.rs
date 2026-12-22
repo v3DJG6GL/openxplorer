@@ -673,14 +673,38 @@ mod tests {
 
     use ox_core::integration::{FileManagerMethod, FileManagerRequest};
     use ox_core::location::SETTINGS_URI;
+    use ox_core::session::{SavedSession, SavedTab, SavedWindows, TabSnapshot};
     use ox_core::settings::{Appearance, PreferencesUpdate, Theme};
     use tempfile::TempDir;
 
     use super::super::command_line::CommandRequest;
     use super::*;
+    use crate::settings_page::{Category, SettingsPage, SettingsView};
     use crate::test_support::desktop_setting::DesktopSetting;
-    use crate::test_support::harness::{application, settle, skin, wait_until, Fixture, ThemeGuard};
+    use crate::test_support::harness::{
+        application, descendants, settle, skin, wait_for_frames, wait_until, Fixture, ThemeGuard,
+    };
+    use crate::test_support::pointer::Pointer;
     use crate::theme::contrast::{self, Contrast};
+    use crate::window::WindowAction;
+
+    /// A saved window with a tab for each of `uris`, tab `active_tab` in
+    /// front.
+    fn saved_window(uris: &[String], active_tab: usize) -> SavedSession {
+        SavedSession {
+            tabs: uris
+                .iter()
+                .map(|uri| SavedTab {
+                    panes: vec![TabSnapshot::from_json(
+                        &serde_json::json!({ "uri": uri, "history": [uri], "index": 0 }),
+                    )
+                    .expect("a valid tab")],
+                    active_pane: 0,
+                })
+                .collect(),
+            active_tab,
+        }
+    }
 
     /// Application state on the shared test application with its own
     /// settings. Dropping it closes every window the test opened, even
@@ -692,6 +716,23 @@ mod tests {
     }
 
     impl TestApp {
+        /// Saves `windows` as the last session, which the next start
+        /// reopens.
+        fn save_windows(&self, windows: Vec<SavedSession>) {
+            let update = PreferencesUpdate {
+                restore_session: Some(true),
+                ..PreferencesUpdate::default()
+            };
+            let context = &self.state.context;
+            context.update_preferences(update, |result| result.expect("saved"));
+            wait_until("the saved option", || {
+                context.settings_data().preferences.restore_session
+            });
+            SavedWindows { windows }
+                .save(&context.settings_directory())
+                .expect("the session is saved");
+        }
+
         fn new() -> Self {
             let settings = tempfile::tempdir().expect("the test home has room for settings");
             Self::with_settings_folder(settings)
@@ -777,42 +818,12 @@ mod tests {
     /// parity: TAB-053
     #[gtk::test]
     fn a_start_reopens_every_saved_window() {
-        use ox_core::session::{SavedSession, SavedTab, SavedWindows, TabSnapshot};
-
         let fixture = Fixture::standard();
         let app = TestApp::new();
-        let update = PreferencesUpdate {
-            restore_session: Some(true),
-            ..PreferencesUpdate::default()
-        };
-        app.state
-            .context
-            .update_preferences(update, |result| result.expect("saved"));
-        wait_until("the saved option", || {
-            app.state.context.settings_data().preferences.restore_session
-        });
-        let window = |uris: &[String]| SavedSession {
-            tabs: uris
-                .iter()
-                .map(|uri| SavedTab {
-                    panes: vec![TabSnapshot::from_json(
-                        &serde_json::json!({ "uri": uri, "history": [uri], "index": 0 }),
-                    )
-                    .expect("a valid tab")],
-                    active_pane: 0,
-                })
-                .collect(),
-            active_tab: 0,
-        };
-        let saved = SavedWindows {
-            windows: vec![
-                window(&[fixture.uri(), fixture.uri_of("Documents")]),
-                window(&[fixture.uri_of("Documents")]),
-            ],
-        };
-        saved
-            .save(&app.state.context.settings_directory())
-            .expect("the session is saved");
+        app.save_windows(vec![
+            saved_window(&[fixture.uri(), fixture.uri_of("Documents")], 0),
+            saved_window(&[fixture.uri_of("Documents")], 0),
+        ]);
 
         app.state.activate(&application());
 
@@ -832,6 +843,86 @@ mod tests {
             front.remembers_session(),
             "a restored window saves its tabs again"
         );
+    }
+
+    /// Down goes from `category`, the one Settings shows in `window`, to
+    /// `next`, and typing searches: the keyboard is on the category.
+    fn keys_go_on_from(window: &BrowserWindow, category: Category, next: Category) {
+        let page = descendants::<SettingsPage>(window).remove(0);
+        wait_until("the window to be shown", || {
+            window.is_active() && page.is_mapped()
+        });
+        // The idle callback that gives a new window its keyboard, and GTK's
+        // own first frames.
+        wait_for_frames(window, 4);
+        assert_eq!(page.view(), SettingsView::Category(category));
+        let mut keyboard = Pointer::connect();
+        keyboard.tap_key(gtk::gdk::Key::Down);
+        wait_for_frames(window, 4);
+        assert_eq!(page.view(), SettingsView::Category(next));
+        keyboard.tap_key(gtk::gdk::Key::z);
+        wait_until("the typed letter", || page.search_text() == "z");
+    }
+
+    /// A start with `--settings` leaves the keyboard on the category shown.
+    ///
+    /// parity: SET-002, ACC-006
+    #[gtk::test]
+    fn a_start_with_settings_has_the_keyboard_on_its_category() {
+        let app = TestApp::new();
+
+        app.state.run_command(&application(), CommandRequest::Settings);
+
+        let [window] = &browser_windows()[..] else {
+            panic!("one window opens");
+        };
+        keys_go_on_from(window, Category::General, Category::Appearance);
+    }
+
+    /// A start that reopens a window with its Settings tab in front puts
+    /// the keyboard on the category shown.
+    ///
+    /// parity: TAB-053, ACC-006
+    #[gtk::test]
+    fn a_reopened_settings_tab_has_the_keyboard_on_its_category() {
+        let fixture = Fixture::standard();
+        let app = TestApp::new();
+        app.save_windows(vec![saved_window(&[fixture.uri(), SETTINGS_URI.to_owned()], 1)]);
+
+        app.state.activate(&application());
+
+        let [window] = &browser_windows()[..] else {
+            panic!("one window opens");
+        };
+        keys_go_on_from(window, Category::General, Category::Appearance);
+    }
+
+    /// "Move tab to new window" on the Settings tab leaves the keyboard on
+    /// the category it showed.
+    ///
+    /// parity: TAB-029, ACC-006
+    #[gtk::test]
+    fn a_settings_tab_moved_to_a_new_window_keeps_the_keyboard_on_its_category() {
+        let app = TestApp::new();
+        app.state.activate(&application());
+        let [first] = &browser_windows()[..] else {
+            panic!("one window opens");
+        };
+        first.open_settings(Some(SettingsView::Category(Category::Search)));
+
+        WidgetExt::activate_action(
+            first,
+            &WindowAction::MoveTabToNewWindow.detailed_name(),
+            first.active_tab_target().as_ref(),
+        )
+        .expect("the window has the action");
+
+        let windows = browser_windows();
+        let moved = windows
+            .iter()
+            .find(|window| *window != first)
+            .expect("a new window");
+        keys_go_on_from(moved, Category::Search, Category::DefaultApps);
     }
 
     #[gtk::test]

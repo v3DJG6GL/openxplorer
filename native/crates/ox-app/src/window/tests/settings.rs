@@ -13,7 +13,7 @@ use ox_core::settings::{Column, ColumnWidth, PreferencesUpdate, Settings};
 use crate::folder_view::sorting::SortColumn;
 use crate::locations::Page;
 use crate::settings_page::{Category, SettingsView};
-use crate::test_support::harness::{application, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{application, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::python::python_preference;
 use crate::window::tests::file_ops_support::open_dialog;
 use crate::window::window_action::WindowAction;
@@ -228,6 +228,25 @@ fn switching_from_the_list_to_the_settings_tab_keeps_its_keyboard() {
     let page = test.window.imp().settings_page.get();
     let focus = GtkWindowExt::focus(&test.window).expect("something has focus");
     assert!(focus.is_ancestor(&page), "the focus is in Settings");
+}
+
+/// Switching to a folder's tab and straight back, before the folder's list
+/// took the keyboard, leaves it in the settings search.
+#[gtk::test]
+fn switching_to_a_folder_and_straight_back_keeps_the_keyboard_in_the_settings_search() {
+    let (_fixture, test) = window_with_settings_open();
+    test.activate("search", None);
+
+    test.activate("previous-tab", None);
+    test.activate("next-tab", None);
+    wait_for_frames(&test.window, 4);
+
+    assert!(test.window.shows_settings());
+    let focus = GtkWindowExt::focus(&test.window).expect("something has focus");
+    assert!(
+        focus.ancestor(gtk::SearchEntry::static_type()).is_some(),
+        "the settings search has focus: {focus:?}"
+    );
 }
 
 #[gtk::test]

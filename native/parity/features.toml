@@ -15174,7 +15174,7 @@ sources = ["v2.0.0:desktop/winspace.py:1553-1557", "v2.0.0:desktop/winspace.py:1
 python_tests = ["v2.0.0:desktop/tests/test_v07.py::AppManagerTests::test_open_settings_uses_window"]
 bridge = []
 native = "done"
-native_note = "native/crates/ox-app/src/application/state.rs (settings_opens_in_the_open_window, settings_opens_a_window_when_none_is_open): --settings and the app.settings launcher action."
+native_note = "native/crates/ox-app/src/application/state.rs (settings_opens_in_the_open_window, settings_opens_a_window_when_none_is_open, a_start_with_settings_has_the_keyboard_on_its_category): --settings and the app.settings launcher action."
 
 [[feature]]
 id = "SET-003"

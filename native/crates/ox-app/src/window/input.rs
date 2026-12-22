@@ -167,7 +167,8 @@ impl BrowserWindow {
     /// `settings_tab.rs`). An empty folder's page takes it as the list
     /// would. A landing page has nothing to focus, so nothing keeps focus:
     /// GTK would otherwise leave it on the first focusable widget, and a
-    /// focused crumb draws the address bar's editing line.
+    /// focused crumb draws the address bar's editing line. With Settings in
+    /// front, its chosen category takes focus, unless its search has it.
     pub(super) fn focus_new_file_list(&self) {
         if !(self.is_mapped() && self.is_listed()) {
             return;
@@ -175,6 +176,12 @@ impl BrowserWindow {
         // Only when asked for: later listings leave focus where it is.
         let awaits_focus = self.imp().file_list_awaits_focus.replace(false);
         if !awaits_focus {
+            return;
+        }
+        if self.shows_settings() {
+            if !self.focus_is_in_text_field() {
+                self.settings_page().open(None);
+            }
             return;
         }
         if matches!(
