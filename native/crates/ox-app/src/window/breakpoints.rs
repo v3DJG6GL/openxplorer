@@ -459,7 +459,7 @@ mod tests {
     /// Settings' list hides from 800 pixels down, from a wider window
     /// with larger text, and never above the narrow band's.
     ///
-    /// parity: SET-023
+    /// parity: SET-024
     #[test]
     fn larger_text_hides_the_settings_list_in_wider_windows() {
         for (scale, limit) in [(0.8, 800), (1.0, 800), (1.1, 880), (1.25, 960), (2.0, 960)] {

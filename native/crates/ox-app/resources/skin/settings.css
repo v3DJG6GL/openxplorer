@@ -377,6 +377,7 @@ window.ox .settings-line entry.settings-search { border-bottom-color: @ox_field_
   border-radius: 0 0 8px 0;
   box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
 }
+.settings-list-pane:dir(rtl) { border-width: 0 0 1px 1px; border-radius: 0 0 0 8px; }
 .settings.list-hidden .settings-navigation { min-width: 0; padding: 12px 10px; background: none; border: none; }
 .settings.list-hidden list.settings-categories { margin-top: 0; }
 .settings.list-hidden .settings-content { padding: 20px 18px 24px 18px; }

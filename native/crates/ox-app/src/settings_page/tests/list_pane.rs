@@ -2,16 +2,19 @@
 //! The category list in a narrow window: hidden behind its button, open
 //! over the page, and back beside it as the window widens.
 
-use gtk::gdk;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use gtk::{gdk, glib, pango};
 
 use ox_core::search::RootStatus;
 
 use super::super::pages::{Category, SettingsView, Subpage};
-use super::{SettingsTest, TextSizeGuard};
+use super::{settings_page_of, SettingsTest, TextSizeGuard};
 use crate::search::test_roots::enabled_root;
-use crate::test_support::harness::{descendants, skin, wait_for, wait_for_frames, wait_until};
+use crate::test_support::atspi::AtSpi;
+use crate::test_support::harness::{
+    capture, descendants, skin, wait_for, wait_for_frames, wait_until, Fixture, LeftToRight, TestWindow,
+};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::text_size::TextSize;
 
@@ -33,15 +36,7 @@ impl SettingsTest {
     /// Makes the window `width` pixels wide, narrower than its least size
     /// too, as a screen narrower than that does.
     fn resize(&self, width: i32) {
-        let window = &self.test.window;
-        window.set_size_request(-1, -1);
-        // The default size includes the frame GTK draws on a display
-        // without a compositor.
-        let surface = window.surface().expect("a shown window");
-        let frame = surface.width() - window.width();
-        window.set_default_size(width + frame, 720);
-        wait_until("the new width", || window.width() == width);
-        self.settle();
+        resize(&self.test, width);
     }
 
     fn settle(&self) {
@@ -91,11 +86,24 @@ impl SettingsTest {
     }
 }
 
+/// [`SettingsTest::resize`], before Settings opens too.
+fn resize(test: &TestWindow, width: i32) {
+    let window = &test.window;
+    window.set_size_request(-1, -1);
+    // The default size includes the frame GTK draws on a display without a
+    // compositor.
+    let surface = window.surface().expect("a shown window");
+    let frame = surface.width() - window.width();
+    window.set_default_size(width + frame, 720);
+    wait_until("the new width", || window.width() == width);
+    wait_for_frames(window, 4);
+}
+
 /// The list is beside the page above the limit and behind its button from
 /// it down: 800 pixels at 100% text and 960 at 125% and 150%, at once
 /// when only the text size changes.
 ///
-/// parity: SET-023, ACC-012
+/// parity: SET-024, ACC-012
 #[gtk::test]
 fn the_list_hides_from_the_limit_down_and_sooner_with_larger_text() {
     let _text_size = TextSizeGuard::keep();
@@ -120,7 +128,7 @@ fn the_list_hides_from_the_limit_down_and_sooner_with_larger_text() {
 /// The open list is 320 pixels wide, wider with larger text, and leaves
 /// 48 pixels of the page to click on.
 ///
-/// parity: SET-023
+/// parity: SET-024
 #[gtk::test]
 fn the_open_list_leaves_some_of_the_page_beside_it() {
     let _text_size = TextSizeGuard::keep();
@@ -147,7 +155,7 @@ fn the_open_list_leaves_some_of_the_page_beside_it() {
 /// the list, Escape, Alt+Left with no page to go back to, and a wider
 /// window all close the list; the keyboard is then on the button.
 ///
-/// parity: SET-023
+/// parity: SET-024
 #[gtk::test]
 fn every_way_out_closes_the_list_and_returns_to_its_button() {
     let settings = SettingsTest::open_in(480, Category::FilesAndFolders);
@@ -230,7 +238,7 @@ fn every_way_out_closes_the_list_and_returns_to_its_button() {
 /// category shown, the arrow keys change the page behind the list, Enter
 /// goes into it, and Tab goes from the button to the search and the page.
 ///
-/// parity: SET-023, ACC-006
+/// parity: SET-024, ACC-006
 #[gtk::test]
 fn the_keyboard_opens_the_list_moves_in_it_and_goes_into_the_page() {
     let settings = SettingsTest::open_in(480, Category::FilesAndFolders);
@@ -269,7 +277,7 @@ fn the_keyboard_opens_the_list_moves_in_it_and_goes_into_the_page() {
 /// Typing on the page, or in the open list, searches in the line at the
 /// top without opening the list, and closes it.
 ///
-/// parity: SET-023, SET-004
+/// parity: SET-024, SET-004
 #[gtk::test]
 fn typing_searches_in_the_line_and_closes_the_list() {
     let settings = SettingsTest::open_in(480, Category::FilesAndFolders);
@@ -296,7 +304,7 @@ fn typing_searches_in_the_line_and_closes_the_list() {
 /// What is typed, the cursor, the selection and the results stay as the
 /// window is resized across the limit, both ways.
 ///
-/// parity: SET-023, SET-004
+/// parity: SET-024, SET-004
 #[gtk::test]
 fn the_search_stays_as_the_window_crosses_the_limit() {
     let settings = SettingsTest::open_in(900, Category::FilesAndFolders);
@@ -323,7 +331,7 @@ fn the_search_stays_as_the_window_crosses_the_limit() {
 
 /// Leaving Settings closes the list.
 ///
-/// parity: SET-023
+/// parity: SET-024
 #[gtk::test]
 fn settings_opens_again_with_the_list_closed() {
     let settings = SettingsTest::open_in(480, Category::FilesAndFolders);
@@ -338,10 +346,185 @@ fn settings_opens_again_with_the_list_closed() {
     assert!(!settings.list_is_open());
 }
 
+/// Escape in the command palette, opened from the open list, leaves the
+/// keyboard on the list's button: the category it was on is hidden.
+///
+/// parity: SET-024, CMD-042
+#[gtk::test]
+fn the_command_palette_returns_from_the_open_list_to_its_button() {
+    let settings = SettingsTest::open_in(480, Category::FilesAndFolders);
+    let mut pointer = Pointer::connect();
+    settings.open_the_list();
+    settings.test.activate("command-palette", None);
+    settings.settle();
+    assert!(!settings.list_is_open(), "the palette closes the list");
+    assert!(
+        !settings.has_focus(&settings.page),
+        "the palette has the keyboard"
+    );
+    settings.tap(&mut pointer, gdk::Key::Escape, false);
+    assert!(settings.has_focus(&*settings.page.imp().list_button));
+}
+
+/// The keyboard stays on the folder it is on, its box or its button, as
+/// the suggested folders' columns go under their names and back.
+///
+/// parity: SET-024, SET-006
+#[gtk::test]
+fn the_suggested_folders_keep_the_keyboard_as_the_window_crosses_the_limit() {
+    let settings = SettingsTest::open_in(900, Category::Search);
+    settings
+        .page
+        .show_view(SettingsView::Subpage(Subpage::IndexedFolders));
+    settings.settle();
+    let folders = settings
+        .page
+        .imp()
+        .indexed_folders
+        .get()
+        .expect("the page is built");
+    let table = folders.suggestions();
+    let check = descendants::<gtk::CheckButton>(table)
+        .pop()
+        .expect("a folder's box");
+    let index = check
+        .parent()
+        .map(|grid| descendants::<gtk::Button>(&grid))
+        .and_then(|mut buttons| buttons.pop())
+        .expect("a folder's button");
+    let shown_texts = || {
+        let texts = descendants::<gtk::Label>(table).into_iter();
+        texts.filter(WidgetExt::is_mapped).count()
+    };
+    let in_columns = shown_texts();
+    for control in [check.upcast_ref::<gtk::Widget>(), index.upcast_ref()] {
+        control.grab_focus();
+        for width in [480, 900] {
+            settings.resize(width);
+            assert_eq!(settings.page.hides_list(), width == 480);
+            assert!(settings.has_focus(control), "{width} pixels");
+            // The headings of the two columns are not repeated.
+            let headings = if width == 480 { 2 } else { 0 };
+            assert_eq!(shown_texts(), in_columns - headings, "{width} pixels");
+        }
+    }
+}
+
+/// A long category name takes a second line in the open list, in a window
+/// that was narrow before Settings first opened too, and stays on one line
+/// beside the page.
+///
+/// parity: SET-024
+#[gtk::test]
+fn a_long_category_name_takes_a_second_line_in_the_open_list() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 700);
+    test.activate("settings", None);
+    let page = settings_page_of(&test);
+    let settings = SettingsTest { test, page, fixture };
+    settings.settle();
+    let row = settings
+        .page
+        .category_list_row(Category::MenusAndShortcuts)
+        .expect("a row");
+    let title = descendants::<gtk::Label>(&row).remove(0);
+    title.set_text("Menus, submenus, toolbars and keyboard shortcuts");
+    settings.open_the_list();
+    let lines = || (title.layout().line_count(), title.ellipsize());
+    assert_eq!(lines(), (2, pango::EllipsizeMode::None), "in the open list");
+    settings.resize(900);
+    assert_eq!(lines(), (1, pango::EllipsizeMode::End), "beside the page");
+}
+
+/// The second click of a double click on a category, which falls on the
+/// page the first uncovered, does nothing there.
+///
+/// parity: SET-024
+#[gtk::test]
+fn a_double_click_on_a_category_presses_nothing_on_the_page() {
+    let settings = SettingsTest::open_in(480, Category::DefaultApps);
+    let presses = std::rc::Rc::new(std::cell::Cell::new(0));
+    let on_page = gtk::GestureClick::new();
+    on_page.set_propagation_phase(gtk::PropagationPhase::Capture);
+    on_page.connect_pressed(glib::clone!(
+        #[strong]
+        presses,
+        move |_, _, _, _| presses.set(presses.get() + 1)
+    ));
+    let page = settings.page.imp().pages.visible_child().expect("a page");
+    page.add_controller(on_page);
+    settings.page.show_view(SettingsView::Category(Category::General));
+    settings.open_the_list();
+    let row = settings
+        .page
+        .category_list_row(Category::DefaultApps)
+        .expect("a row");
+    let mut pointer = Pointer::connect();
+    let (x, y) = screen_point(&mut pointer, &row, (100.0, 20.0), (300, 300));
+    pointer.move_to(x, y);
+    pointer.double_tap(Button::Primary);
+    settings.settle();
+    assert_eq!(
+        settings.page.view(),
+        SettingsView::Category(Category::DefaultApps)
+    );
+    assert!(!settings.list_is_open());
+    assert_eq!(presses.get(), 0, "the second click is not the page's");
+    // Longer than a double click's time.
+    wait_for(std::time::Duration::from_millis(600));
+    pointer.tap(Button::Primary);
+    settings.settle();
+    assert_eq!(presses.get(), 1, "a later click is");
+}
+
+/// From right to left the list opens at the right, under its button.
+///
+/// parity: SET-024, INT-032
+#[gtk::test]
+fn the_list_opens_on_its_buttons_side_from_right_to_left() {
+    let _left_to_right = LeftToRight;
+    gtk::Widget::set_default_direction(gtk::TextDirection::Rtl);
+    let settings = SettingsTest::open_in(480, Category::FilesAndFolders);
+    settings.open_the_list();
+    let imp = settings.page.imp();
+    let bounds = |widget: &gtk::Widget| widget.compute_bounds(&settings.page).expect("a shown widget");
+    let page = bounds(settings.page.upcast_ref());
+    let pane = bounds(imp.list_pane.upcast_ref());
+    let button = bounds(imp.list_button.upcast_ref());
+    assert!(button.x() > pane.x(), "{button:?} is over {pane:?}");
+    assert_eq!(pane.x() + pane.width(), page.width());
+    capture(&settings.test.window, "settings-list-right-to-left.png");
+}
+
+/// Screen readers hear the list's button as collapsed, and as expanded
+/// while the list is open.
+///
+/// parity: SET-024, ACC-001
+#[gtk::test]
+fn the_lists_button_is_heard_as_expanded_while_the_list_is_open() {
+    let settings = SettingsTest::open_in(480, Category::FilesAndFolders);
+    let Some(bus) = AtSpi::connect(&settings.test.window) else {
+        return;
+    };
+    let is_expanded = || {
+        let heard = bus.find("push button", "Settings categories");
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert!(heard[0].has("expandable"), "{heard:?}");
+        heard[0].has("expanded")
+    };
+    assert!(!is_expanded(), "closed");
+    settings.open_the_list();
+    assert!(is_expanded(), "open");
+    settings.page.leave_list();
+    settings.settle();
+    assert!(!is_expanded(), "closed again");
+}
+
 /// Neither a page nor the open list is wider than the window at 480 and
 /// 360 pixels, and Settings asks for no wider window.
 ///
-/// parity: SET-023, LOOK-022
+/// parity: SET-024, LOOK-022
 #[gtk::test]
 fn no_page_is_wider_than_a_narrow_window() {
     let german = std::env::var_os(GERMAN).is_some();
@@ -384,7 +567,7 @@ fn no_page_is_wider_than_a_narrow_window() {
 /// longer: the interface's language is chosen once for the whole run, so a
 /// test program of its own runs it.
 ///
-/// parity: SET-023, INT-031
+/// parity: SET-024, INT-031
 #[gtk::test]
 fn no_german_page_is_wider_than_a_narrow_window() {
     let data = tempfile::tempdir().expect("a data folder");

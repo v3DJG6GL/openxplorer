@@ -218,6 +218,9 @@ mod imp {
         pub(super) subpages: RefCell<HashMap<Subpage, SettingsSection>>,
         /// What the right side shows.
         pub(super) view: Cell<SettingsView>,
+        /// The time of the click on a category that closed the list open
+        /// over the page.
+        pub(super) category_clicked: Cell<Option<u32>>,
         /// What the settings search looks for.
         pub(super) query: RefCell<SearchQuery>,
         /// The folders the search index keeps and can take.
@@ -318,12 +321,6 @@ mod imp {
             self.obj().build_pages_once();
             self.parent_map();
             self.obj().refresh();
-        }
-
-        /// Settings is left: its hidden list is closed the next time.
-        fn unmap(&self) {
-            self.obj().close_list();
-            self.parent_unmap();
         }
     }
 

@@ -70,13 +70,19 @@ impl SettingsPage {
                 let clicked = gesture
                     .widget()
                     .and_then(|pane| pane.pick(x, y, gtk::PickFlags::DEFAULT));
-                if clicked.is_some_and(|widget| widget.ancestor(CategoryRow::static_type()).is_some()) {
-                    page.leave_list();
+                if clicked.is_some_and(|widget| widget.ancestor(CategoryRow::static_type()).is_some())
+                    && page.leave_list()
+                {
+                    page.imp()
+                        .category_clicked
+                        .set(Some(gesture.current_event_time()));
                 }
             }
         ));
         imp.list_pane.add_controller(choose);
-        // A click beside the open list only closes it.
+        // A click beside the open list only closes it, and the second of a
+        // double click on a category, which comes when the list no longer
+        // covers the page, does nothing.
         let beside = gtk::GestureClick::builder()
             .button(0)
             .propagation_phase(gtk::PropagationPhase::Capture)
@@ -85,7 +91,7 @@ impl SettingsPage {
             #[weak(rename_to = page)]
             self,
             move |gesture, _, _, _| {
-                let state = if page.leave_list() {
+                let state = if page.leave_list() || page.ends_double_click(gesture.current_event_time()) {
                     gtk::EventSequenceState::Claimed
                 } else {
                     gtk::EventSequenceState::Denied
@@ -143,9 +149,6 @@ impl SettingsPage {
         imp.heading.set_visible(!hide);
         imp.subtitle.set_visible(!hide);
         imp.back_label.set_wrap(hide);
-        for row in self.category_rows() {
-            row.wrap_title(hide);
-        }
         if let Some((cursor, selected, text)) = typed.filter(|_| in_search) {
             text.grab_focus_without_selecting();
             // The end the selection was drawn from, then the cursor's.
@@ -214,6 +217,14 @@ impl SettingsPage {
         is_open
     }
 
+    /// Whether a press at `time` is the second of a double click whose first
+    /// click, on a category, closed the list.
+    fn ends_double_click(&self, time: u32) -> bool {
+        let interval = u32::try_from(self.settings().gtk_double_click_time()).unwrap_or(0);
+        let clicked = self.imp().category_clicked.get();
+        clicked.is_some_and(|clicked| time.wrapping_sub(clicked) <= interval)
+    }
+
     /// Closes the open list, wherever the keyboard is.
     pub(super) fn close_list(&self) {
         self.imp().list_pane.set_visible(false);
@@ -229,12 +240,18 @@ impl SettingsPage {
     }
 
     /// Where the open list lies over the page: from the top to the bottom
-    /// at the left, wider with larger text, with some of the page beside
-    /// it.
+    /// on its button's side, wider with larger text, with some of the page
+    /// beside it.
     fn list_pane_place(&self, overlay: &gtk::Overlay) -> gdk::Rectangle {
         let scale = self.context().skin().drawn_text_size().scale();
         #[expect(clippy::cast_possible_truncation, reason = "pane widths are small")]
         let width = (PANE_WIDTH * scale.max(1.0)).round() as i32;
-        gdk::Rectangle::new(0, 0, width.min(overlay.width() - PAGE_BESIDE), overlay.height())
+        let width = width.min(overlay.width() - PAGE_BESIDE);
+        let x = if self.direction() == gtk::TextDirection::Rtl {
+            overlay.width() - width
+        } else {
+            0
+        };
+        gdk::Rectangle::new(x, 0, width, overlay.height())
     }
 }

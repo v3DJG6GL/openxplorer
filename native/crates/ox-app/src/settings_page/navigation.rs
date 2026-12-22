@@ -39,7 +39,9 @@ impl SettingsPage {
     pub(super) fn build_navigation(&self) {
         let imp = self.imp();
         for category in Category::ALL {
-            imp.category_list.append(&CategoryRow::new(category));
+            let row = CategoryRow::new(category);
+            self.follow_hidden_list(&row, CategoryRow::wrap_title);
+            imp.category_list.append(&row);
         }
         let no_matches = gtk::Label::builder()
             .label(ox_core::i18n::gettext("No settings match your search."))
@@ -499,7 +501,7 @@ impl SettingsPage {
 
     /// Gives the chosen category's row in the list keyboard focus, or the
     /// button that opens the list while it is hidden.
-    pub(super) fn focus_chosen_category(&self) {
+    pub(crate) fn focus_chosen_category(&self) {
         if self.hides_list() {
             self.imp().list_button.grab_focus();
             return;
