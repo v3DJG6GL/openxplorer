@@ -406,12 +406,15 @@ fn the_pages_past_5000_are_not_laid_out() {
 /// parity: PROP-012
 #[gtk::test]
 fn a_page_still_to_be_drawn_shows_the_ring() {
+    // Held from the start: the pages read on around the first one would
+    // otherwise be drawn, page 50 too, while a busy test waits for it.
+    let _limits = PageLimits;
+    DetailsPane::draw_pages_later(std::time::Duration::from_millis(2500));
     let Some((_pdfs, _fixture, _test, pane)) = open_long(60) else {
         return;
     };
-    let _limits = PageLimits;
     wait_until("the first page", || pane.preview_page_drawn(0));
-    DetailsPane::draw_pages_later(std::time::Duration::from_millis(2500));
+    assert!(!pane.preview_page_drawn(49), "page 50 still to be drawn");
     pane.show_document_page(49);
     wait_until("the ring over page 50", || pane.ring_tile_page() == Some(49));
     assert!(!pane.preview_page_drawn(49));
