@@ -136,7 +136,10 @@ impl SettingsData {
             hidden_quick: &self.hidden_quick,
             quick_order: &self.quick_order,
             recent: &self.recent,
-            preferences: &self.preferences,
+            preferences: StoredPreferences {
+                preferences: &self.preferences,
+                status_column_offered: self.preferences.has_chosen_old_default_columns(),
+            },
         }
     }
 }
@@ -151,7 +154,18 @@ struct FileLayout<'a> {
     hidden_quick: &'a [String],
     quick_order: &'a [String],
     recent: &'a [RecentEntry],
+    preferences: StoredPreferences<'a>,
+}
+
+/// The preferences as the file holds them.
+#[derive(Serialize)]
+struct StoredPreferences<'a> {
+    #[serde(flatten)]
     preferences: &'a Preferences,
+    /// The columns stored as the old default, without Status, were chosen
+    /// since Status was offered (DEV-017) and stay (`read.rs`).
+    #[serde(rename = "statusColumnOffered", skip_serializing_if = "std::ops::Not::not")]
+    status_column_offered: bool,
 }
 
 /// The first `limit` characters of `text`, like Python's `text[:limit]`.
