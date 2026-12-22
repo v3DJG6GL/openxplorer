@@ -74,9 +74,10 @@ fn stored_old_default_item_counts_turn_off_unless_chosen() {
 }
 
 /// The hover delay (PROP-010) of a file from before it existed is its
-/// default, 250 ms, at every start, and adds nothing to the file; a delay
-/// chosen here, and the pane's old switch stored off, stay through every
-/// start and every other change. Opening a file never writes it.
+/// default, 250 ms, at every start, and adds nothing to the file, also
+/// where the pane's old switch is stored off; a delay chosen here stays
+/// through every start and every other change. Opening a file never writes
+/// it.
 /// parity: PROP-010
 #[test]
 fn a_chosen_hover_delay_stays_and_the_default_is_not_stored() {
@@ -108,11 +109,12 @@ fn a_chosen_hover_delay_stays_and_the_default_is_not_stored() {
     save_preferences(&mut store, &json!({"textSize": 125}));
     assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Off; 2]);
 
+    // 2.1.5 stored the switch, off, with any other option of the pane.
     write(json!({"detailsPaneOptions": {"followHover": false, "hiddenFields": ["Size"]}}));
-    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Off; 2]);
+    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Ms250; 2]);
     save_preferences(&mut store, &json!({"textSize": 110}));
     assert!(!stored().contains("followHover"), "{}", stored());
-    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Off; 2]);
+    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Ms250; 2]);
 
     // Pure Windows mode, on since before the delay existed: the panes do
     // not follow the pointer until 250 ms is chosen on its own row.
