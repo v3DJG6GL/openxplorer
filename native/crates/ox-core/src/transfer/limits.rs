@@ -240,7 +240,7 @@ impl Incoming<'_> {
             if !self.writes(source.as_ref(), cancel) {
                 continue;
             }
-            let tree = tree_size(source.as_ref(), cancel, 0, on_folder)?;
+            let tree = measure(source.as_ref(), cancel, on_folder)?;
             needed = needed.saturating_add(tree.bytes);
             files = files.saturating_add(tree.files);
         }
@@ -285,7 +285,7 @@ fn writes_bytes(
     if mode != TransferMode::Move {
         return true;
     }
-    let source_id = source.filesystem(Some(cancel)).and_then(|info| info.id);
+    let source_id = source.filesystem_id(Some(cancel));
     matches!(
         (&source_id, &destination.id),
         (Some(source_id), Some(destination_id)) if source_id != destination_id
@@ -310,7 +310,7 @@ pub(crate) fn written_totals(
         cancel.check()?;
         return Ok(TreeTotals::default());
     }
-    tree_size(source, cancel, 0, &mut || {})
+    measure(source, cancel, &mut || {})
 }
 
 /// What the free-space check found.
@@ -384,33 +384,54 @@ impl TreeTotals {
     }
 }
 
+/// [`tree_size`] of the item `node`, walked by path where it is local.
+fn measure(
+    node: &dyn Node,
+    cancel: &Cancellation,
+    on_folder: &mut dyn FnMut(),
+) -> Result<TreeTotals, TransferError> {
+    match node.walks_by_path() {
+        Some(path) => crate::gio_node::measure_tree(&path, cancel, on_folder),
+        None => tree_size(node, None, cancel, 0, on_folder),
+    }
+}
+
 /// The bytes and the number of the files in `node`'s tree, links not
 /// followed. `on_folder` is called before each folder is listed.
 fn tree_size(
     node: &dyn Node,
+    listed: Option<(NodeKind, u64)>,
     cancel: &Cancellation,
     depth: usize,
     on_folder: &mut dyn FnMut(),
 ) -> Result<TreeTotals, TransferError> {
     cancel.check()?;
-    let Ok(info) = node.info(Some(cancel)) else {
+    let Some((kind, size)) =
+        listed.or_else(|| node.info(Some(cancel)).ok().map(|info| (info.kind, info.size)))
+    else {
+        cancel.check()?;
         return Ok(TreeTotals::default());
     };
-    match info.kind {
+    match kind {
         NodeKind::File => Ok(TreeTotals {
-            bytes: info.size,
+            bytes: size,
             files: 1,
         }),
         NodeKind::Directory if depth < MAX_DEPTH => {
             on_folder();
-            let Ok(children) = node.children(Some(cancel)) else {
+            let Ok(children) = node.planning_children(cancel) else {
+                cancel.check()?;
                 return Ok(TreeTotals::default());
             };
             let mut total = TreeTotals::default();
             for child in children {
-                let tree = tree_size(child.as_ref(), cancel, depth + 1, on_folder)?;
-                total.bytes = total.bytes.saturating_add(tree.bytes);
-                total.files = total.files.saturating_add(tree.files);
+                total = total.plus(tree_size(
+                    child.node.as_ref(),
+                    child.facts,
+                    cancel,
+                    depth + 1,
+                    on_folder,
+                )?);
             }
             Ok(total)
         }
