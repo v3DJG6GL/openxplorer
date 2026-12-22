@@ -617,7 +617,7 @@ const PDF_PAGE: &str = "page";
 
 /// How many times its width a PDF page drawn may be tall: a taller page
 /// (a long receipt, or a page made to exhaust memory) is cut there.
-const PDF_PAGE_ASPECT_LIMIT: i32 = 4;
+pub(crate) const PDF_PAGE_ASPECT_LIMIT: i32 = 4;
 
 /// The largest page [`PDF_PROGRAM`] may write: its pixels, red, green and
 /// blue, uncompressed, at [`OUTPUT_PIXEL_LIMIT`], and a short header.
@@ -681,6 +681,9 @@ fn pdf_pages_in(
         &first,
         "-l",
         &last,
+        // The page as it is shown, and as pdfinfo measures it: its crop
+        // box, not its media box.
+        "-cropbox",
         "-scale-to-x",
         &width,
         "-scale-to-y",
@@ -738,8 +741,10 @@ fn written_pages(folder: &Path, asked: &std::ops::RangeInclusive<u32>, budget: u
 /// sizes.
 const INFO_PROGRAM: &str = "pdfinfo";
 
-/// The most pages whose sizes are asked of [`INFO_PROGRAM`]: as many as
-/// the preview lays out.
+/// The most pages whose sizes are asked of [`INFO_PROGRAM`], and the
+/// most of a PDF the preview lays out, drawn or empty: positions on a
+/// longer strip of pages would become inexact when zoomed. The count
+/// shown stays the document's own.
 pub(crate) const PDF_SHAPE_LIMIT: u32 = 5_000;
 
 /// The longest answer of [`INFO_PROGRAM`] read: two lines of under 80
@@ -799,12 +804,13 @@ fn pdf_shape_in(
         .ok()?;
     fs::remove_file(&answer_path).ok()?;
     let output = answer.try_clone().ok()?;
-    let command = sandbox.command(&poppler_program(words), path, workspace.path(), 0);
-    let status = run_within_into(
-        &command,
-        sandbox.needs_runtime_dir(),
-        cancellation,
+    let status = run_poppler_into(
+        sandbox,
+        words,
+        path,
+        &workspace,
         TIMEOUT,
+        cancellation,
         output.into(),
     )?;
     if !status.success() || cancellation.is_cancelled() {
@@ -899,8 +905,28 @@ fn run_poppler(
     timeout: Duration,
     cancellation: &gio::Cancellable,
 ) -> Option<ExitStatus> {
+    let output = std::process::Stdio::null();
+    run_poppler_into(sandbox, words, path, workspace, timeout, cancellation, output)
+}
+
+/// [`run_poppler`], its standard output going to `output`.
+fn run_poppler_into(
+    sandbox: &Sandbox,
+    words: &[&str],
+    path: &Path,
+    workspace: &Workspace,
+    timeout: Duration,
+    cancellation: &gio::Cancellable,
+    output: std::process::Stdio,
+) -> Option<ExitStatus> {
     let command = sandbox.command(&poppler_program(words), path, workspace.path(), 0);
-    run_within(&command, sandbox.needs_runtime_dir(), cancellation, timeout)
+    run_within_into(
+        &command,
+        sandbox.needs_runtime_dir(),
+        cancellation,
+        timeout,
+        output,
+    )
 }
 
 /// A program of poppler's run as a thumbnailer is: `words`, with `%i` for
@@ -2833,6 +2859,18 @@ mod tests {
                 sizes: vec![(200.0, 300.0), (400.0, 100.0)]
             }
         );
+        // A page cropped narrower than its media is drawn as pdfinfo
+        // measures it, so it keeps the shape it was laid out in.
+        let cropped = folder.path().join("Cropped.pdf");
+        crate::test_support::pdfs::write_cropped(&cropped, (600, 800), (300, 800));
+        let shape = pdf_shape_in(&sandbox, &cropped, true, &gio::Cancellable::new()).expect("its shape");
+        assert_eq!(shape.sizes, vec![(300.0, 800.0)]);
+        let Some(pdf_sandbox) = documents::test_pdf_sandbox() else {
+            return;
+        };
+        let drawn =
+            pdf_pages_in(&pdf_sandbox, &cropped, 1, 1, 150, &gio::Cancellable::new()).expect("its page");
+        assert_eq!((drawn[0].width(), drawn[0].height()), (150, 400), "its crop box");
     }
 
     /// A sandboxed thumbnailer runs with its resource limits and at a

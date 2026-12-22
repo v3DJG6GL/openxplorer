@@ -62,7 +62,9 @@ pub(crate) use network_fs::is_on_network_filesystem;
 pub(crate) use slots::Slots;
 #[cfg(feature = "fuzzing")]
 pub(crate) use thumbnailers::fuzz_thumbnailer;
-pub(crate) use thumbnailers::{decoder_sandbox, pdf_pages, pdf_shape, PdfShape};
+pub(crate) use thumbnailers::{
+    decoder_sandbox, pdf_pages, pdf_shape, PdfShape, PDF_PAGE_ASPECT_LIMIT, PDF_SHAPE_LIMIT,
+};
 pub(crate) use thumbnailers::{documents, page_text};
 
 use crate::picture_guard::{self, Limits};

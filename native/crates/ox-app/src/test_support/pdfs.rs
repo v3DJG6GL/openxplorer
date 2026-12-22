@@ -92,6 +92,22 @@ fn write_contents(path: &Path, turned: u32, contents: &[String]) {
     fs::write(path, serialized(&objects, "")).expect("the PDF");
 }
 
+/// Writes a PDF at `path` of one page `media` points large, cropped to
+/// `crop` from its lower left corner, filled blue all over its media.
+pub(crate) fn write_cropped(path: &Path, media: (u32, u32), crop: (u32, u32)) {
+    let drawing = format!("0 0 1 rg 0 0 {} {} re f\n", media.0, media.1);
+    let objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /CropBox [0 0 {} {}] /Contents 4 0 R >>",
+            media.0, media.1, crop.0, crop.1
+        ),
+        format!("<< /Length {} >>\nstream\n{drawing}endstream", drawing.len()),
+    ];
+    fs::write(path, serialized(&objects, "")).expect("the PDF");
+}
+
 /// Writes a PDF at `path` locked by a password: `pdftoppm` cannot open it
 /// without one.
 pub(crate) fn write_locked(path: &Path) {
