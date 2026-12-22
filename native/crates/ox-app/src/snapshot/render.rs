@@ -36,13 +36,28 @@ pub(super) fn open_menus(window: &gtk::Window) -> Vec<OpenMenu> {
         .filter_map(|popover| {
             let popup = popover.surface()?.downcast::<gdk::Popup>().ok()?;
             let (popover_x, popover_y) = popover.surface_transform();
-            let x = f64::from(popup.position_x()) + popover_x - window_x;
-            let y = f64::from(popup.position_y()) + popover_y - window_y;
+            let (popup_x, popup_y) = position_on_window(&popup);
+            let x = popup_x + popover_x - window_x;
+            let y = popup_y + popover_y - window_y;
             #[expect(clippy::cast_possible_truncation, reason = "window measures are small")]
             let corner = graphene::Point::new(x as f32, y as f32);
             Some(OpenMenu { popover, corner })
         })
         .collect()
+}
+
+/// Where `popup` is on the window's surface. A submenu's popup is placed
+/// on its menu's popup, so the positions of the popups it opens from add
+/// up.
+fn position_on_window(popup: &gdk::Popup) -> (f64, f64) {
+    let own = (f64::from(popup.position_x()), f64::from(popup.position_y()));
+    match popup.parent().and_then(|parent| parent.downcast::<gdk::Popup>().ok()) {
+        Some(parent) => {
+            let (x, y) = position_on_window(&parent);
+            (x + own.0, y + own.1)
+        }
+        None => own,
+    }
 }
 
 /// Saves what `window` shows now as a PNG at `path`: its title bar and
