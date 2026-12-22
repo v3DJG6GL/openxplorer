@@ -1079,17 +1079,22 @@ impl DetailsPane {
         };
         glib::spawn_future_local(async move {
             reading.await;
-            // Pages it could not draw are tried again on the next rest.
             if let Some(pane) = ended.upgrade() {
-                if pane.imp().reading.get() == Some(generation) {
-                    pane.imp().reading.set(None);
-                }
-                pane.pages_read_ended(generation);
-                if pane.is_current(generation) {
-                    pane.note_page_shapes();
-                }
+                pane.page_read_ended(generation);
             }
         });
+    }
+
+    /// Notes that the read `generation` ended; pages it could not draw are
+    /// tried again on the next rest.
+    fn page_read_ended(&self, generation: u64) {
+        if self.imp().reading.get() == Some(generation) {
+            self.imp().reading.set(None);
+        }
+        self.pages_read_ended(generation);
+        if self.is_current(generation) {
+            self.note_page_shapes();
+        }
     }
 
     /// Reads the page shown again when the pane has grown wider than it
