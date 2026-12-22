@@ -304,8 +304,9 @@ impl std::fmt::Debug for Zoom {
 }
 
 /// Draws a custom target at a level, keeping a point in it (its own
-/// coordinates) in place.
-pub(super) type ApplyLevel = dyn Fn(f64, Option<(f64, f64)>);
+/// coordinates) in place, or with `true` and no point, zoomed by a
+/// button, a key or the menu, the top of its view (#79).
+pub(super) type ApplyLevel = dyn Fn(f64, Option<(f64, f64)>, bool);
 /// Told the level once a change rests.
 type Settled = dyn Fn(f64);
 /// Told any change, for the controls.
@@ -543,6 +544,16 @@ impl Zoom {
         if self.0.badges_quiet.replace(quiet) != quiet && quiet {
             for badge in self.0.badges.borrow().iter() {
                 badge.revealer.set_reveal_child(false);
+            }
+        }
+    }
+
+    /// Has the badges showing now say `text`: the level in the words of
+    /// Quick preview's bar, so both say the same (#79).
+    pub(super) fn say_in_badges(&self, text: &str) {
+        for badge in self.0.badges.borrow().iter() {
+            if badge.revealer.reveals_child() && badge.label.text() != text {
+                badge.label.set_text(text);
             }
         }
     }
@@ -926,7 +937,7 @@ impl Zoom {
         if changed {
             let before = self.level();
             self.0.level.set(Some(level));
-            self.apply_from(before, at);
+            self.apply_from(before, at, true);
         }
         self.flash_badge();
         if changed {
@@ -942,7 +953,7 @@ impl Zoom {
         self.0.wheel_rest.set(0.0);
         self.0.pinch_begin.set(None);
         if (before - 1.0).abs() > SAME || self.0.offset.get() != (0.0, 0.0) {
-            self.apply_from(before, None);
+            self.apply_from(before, None, false);
         }
         for badge in self.0.badges.borrow().iter() {
             badge.revealer.set_reveal_child(false);
@@ -961,11 +972,13 @@ impl Zoom {
 
     /// Draws what is zoomed at the level, as it was.
     fn apply(&self) {
-        self.apply_from(self.level(), None);
+        self.apply_from(self.level(), None, false);
     }
 
-    /// Draws what is zoomed at the level, from `before`, anchored at `at`.
-    fn apply_from(&self, before: f64, at: Option<&(gtk::Widget, f64, f64)>) {
+    /// Draws what is zoomed at the level, from `before`, anchored at `at`,
+    /// or a custom target at its view's top for a `zoomed` change without
+    /// one.
+    fn apply_from(&self, before: f64, at: Option<&(gtk::Widget, f64, f64)>, zoomed: bool) {
         let Some(target) = self.0.target.borrow().clone() else {
             if self.0.level.get().is_none() {
                 self.0.offset.set((0.0, 0.0));
@@ -1012,7 +1025,7 @@ impl Zoom {
             }
             Target::Custom { widget, apply } => {
                 let anchor = widget.upgrade().and_then(|widget| local(&widget));
-                apply(level, anchor);
+                apply(level, anchor, zoomed);
             }
         }
     }

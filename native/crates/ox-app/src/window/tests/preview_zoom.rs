@@ -546,8 +546,9 @@ fn quick_preview_zooms_a_picture_and_codes_letters() {
 /// (#79, owner 2026-12-22) by Ctrl+wheel, the plain wheel, ↓, Ctrl+minus
 /// and −, a step each, centred, down to a quarter of its fitted size,
 /// where − is disabled and the keyboard goes on to +; the level says its
-/// true scale, and + goes back up through Fit exactly. Pictures at 50 %
-/// in the card and Fill window, for review.
+/// true scale, as the badge does, and + goes back up through Fit
+/// exactly. Pictures at 50 %, wide and upright, in the card and Fill
+/// window, for review.
 ///
 /// parity: VIEW-078
 #[gtk::test]
@@ -558,6 +559,7 @@ fn quick_preview_zooms_a_picture_out_below_fit() {
     use crate::window::preview_controls::PreviewControls;
     let fixture = Fixture::empty();
     write_picture(&fixture, "Harbor.png", (2400, 1600));
+    write_picture(&fixture, "Tower.png", (1200, 2000));
     let test = TestWindow::open(&fixture.uri());
     test.window.set_default_size(1100, 800);
     wait_for_frames(&test.window, 3);
@@ -595,6 +597,7 @@ fn quick_preview_zooms_a_picture_out_below_fit() {
         super::super::preview_zoom::percent_text(0.5 * share),
         "its true scale"
     );
+    assert_eq!(zoom.badge_text(), Some(controls().1), "the badge says the same");
     capture(&test.window, "zoom-out-picture-card.png");
     assert!(press(&test, gdk::Key::f));
     wait_until("the card fills the window", || {
@@ -644,6 +647,39 @@ fn quick_preview_zooms_a_picture_out_below_fit() {
     assert_eq!(levels.len(), 5, "a step each: {levels:?}");
     assert!(zoom_out.is_sensitive());
     assert_eq!(controls().1, "Fit");
+    zoom_in.emit_clicked();
+    assert_eq!(zoom.badge_text(), Some(controls().1), "above Fit too");
+
+    // An upright picture at 50 %, in the card and Fill window.
+    // + has the keyboard, so Alt+→ steps, and Ctrl+minus zooms.
+    assert!(press_in_preview(
+        &test,
+        gdk::Key::Right,
+        gdk::ModifierType::ALT_MASK
+    ));
+    wait_until("the upright picture", || {
+        test.window.quick_preview_name().as_deref() == Some("Tower.png")
+            && shown().is_some_and(|(_, level)| level == "Fit")
+    });
+    for _ in 0..3 {
+        assert!(press_in_preview(&test, gdk::Key::minus, CTRL));
+    }
+    assert!(
+        same(zoom.level(), 0.5),
+        "Ctrl+minus three times: {}",
+        zoom.level()
+    );
+    wait_until("the badge says as the bar", || {
+        zoom.badge_text() == Some(controls().1)
+    });
+    capture(&test.window, "zoom-out-portrait-card.png");
+    assert!(press(&test, gdk::Key::f));
+    wait_until("the card fills the window", || {
+        test.window
+            .quick_preview_layer()
+            .is_some_and(|layer| !layer.glides())
+    });
+    capture(&test.window, "zoom-out-portrait-fill.png");
 }
 
 /// Through the X server: Ctrl with a wheel notch over a text preview makes

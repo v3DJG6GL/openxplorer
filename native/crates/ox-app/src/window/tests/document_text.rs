@@ -373,8 +373,9 @@ fn a_selection_crosses_pages_and_holds_at_any_zoom() {
 /// Zoomed out below Fit (#79, owner 2026-12-22) by Ctrl+minus, a PDF's
 /// pages are narrower than Quick preview's room and centred, more of them
 /// under each other, from the pictures drawn for Fit; the page being read
-/// stays in view and "n of m" says the first one in view; a drag still selects their words, one page
-/// and Two pages. Pictures at 50 % of a portrait PDF, Two pages and a
+/// stays the first in view through −, Ctrl+minus and Fit, "n of m" saying
+/// it, and the badge says the bar's level; a drag still selects their
+/// words, one page and Two pages. Pictures at 50 % of a portrait PDF, Two pages and a
 /// landscape document, in the card and Fill window, for review.
 ///
 /// parity: VIEW-078, VIEW-079
@@ -430,18 +431,36 @@ fn pages_zoomed_out_below_fit_are_centred_and_their_words_selected() {
     );
     centred("one page");
     assert_eq!(pane.preview_page_sizes()[0].1, drawn, "not drawn again smaller");
-    // Zoomed around the middle, the page read stays in view, and "n of m"
-    // says the first page in view, as it does at any zoom.
-    let scrolling = pane.preview_scrolling().expect("the pages scroll");
-    let top = pane.preview_page_top(4).expect("page 5");
-    assert!(
-        top >= scrolling.value() - 1.0 && top < scrolling.value() + scrolling.page_size() / 2.0,
-        "page 5 in view: {top} in {} + {}",
-        scrolling.value(),
-        scrolling.page_size()
+    // The keys zoom around the view's top, so the page read stays the
+    // first in view; Fit, and − three times, keep it too.
+    assert_eq!(pane.document_page(), Some((5, 12)), "Ctrl+minus keeps the page");
+    assert_eq!(says(), "5 of 12");
+    let (_, fit) = test
+        .window
+        .with_quick_preview_controls(crate::window::preview_controls::PreviewControls::level_and_fit)
+        .expect("the controls");
+    fit.emit_clicked();
+    wait_for(Duration::from_millis(600));
+    wait_for_frames(&test.window, 3);
+    assert!((zoom.level() - 1.0).abs() < 0.001, "Fit: {}", zoom.level());
+    assert_eq!(says(), "5 of 12", "Fit keeps the page");
+    let minus = test
+        .window
+        .with_quick_preview_controls(|controls| controls.zoom_buttons().0)
+        .expect("the controls");
+    for _ in 0..3 {
+        minus.emit_clicked();
+        wait_for_frames(&test.window, 2);
+    }
+    assert_eq!(
+        zoom.badge_text().as_deref(),
+        Some("50\u{a0}%"),
+        "the badge says as the bar"
     );
-    let (first, _) = pane.document_page().expect("a page");
-    assert_eq!(says(), format!("{first} of 12"));
+    wait_for(Duration::from_millis(600));
+    wait_for_frames(&test.window, 3);
+    assert!((zoom.level() - 0.5).abs() < 0.001, "−: {}", zoom.level());
+    assert_eq!(says(), "5 of 12", "− keeps the page");
     capture(&test.window, "zoom-out-pdf-card.png");
 
     // At a quarter, the first two pages show under each other.

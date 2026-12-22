@@ -65,6 +65,10 @@ use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
 use crate::window::preview_zoom::{is_wide, ZoomPaintable};
 
+/// A page kept at the top as the pages are laid out anew: its index and
+/// the share of it above the top, the frame clock and its layout handler.
+pub(super) type KeptPage = ((usize, f64), gdk::FrameClock, glib::SignalHandlerId);
+
 /// How long a selection must stay before its file is read.
 const SETTLE: Duration = Duration::from_millis(90);
 
@@ -1069,19 +1073,25 @@ impl DetailsPane {
     /// page read but not placed yet, as the document opens, is shown once
     /// GTK places it.
     pub(in crate::window) fn show_document_page(&self, index: usize) {
+        self.show_page_from((index, 0.0));
+    }
+
+    /// Shows the page at `index` with the share `above` of it (0 to 1)
+    /// scrolled above the view's top, once GTK has placed it.
+    fn show_page_from(&self, (index, above): (usize, f64)) {
         if !self.page_placed(index) {
             if self.shown_pages().nth(index).is_some() {
-                self.keep_page(index);
+                self.keep_page((index, above));
             }
             return;
         }
-        let Some(top) = self.preview_page_top(index) else {
+        let (Some(top), Some(page)) = (self.preview_page_top(index), self.shown_pages().nth(index)) else {
             return;
         };
         let scrolling = self.contents().pdf_scroller.vadjustment();
         // The pages' own margin is above the first.
         let room = self.imp().page_room.get();
-        let value = top + f64::from(room.top - room.covered);
+        let value = top + above * f64::from(page.height()) + f64::from(room.top - room.covered);
         scrolling.set_value(value.clamp(
             scrolling.lower(),
             (scrolling.upper() - scrolling.page_size()).max(scrolling.lower()),
@@ -1094,7 +1104,7 @@ impl DetailsPane {
     /// after GTK placed them and before they are drawn; the scroller
     /// learns their new height before it places them, so it cannot tell
     /// where the page went.
-    fn keep_page(&self, index: usize) {
+    fn keep_page(&self, page: (usize, f64)) {
         self.keep_no_page();
         let Some(clock) = self.contents().pdf_pages.frame_clock() else {
             return;
@@ -1105,16 +1115,31 @@ impl DetailsPane {
                 pane.show_kept_page();
             }
         });
-        self.imp().kept_page.replace(Some((index, clock, laid_out)));
+        self.imp().kept_page.replace(Some((page, clock, laid_out)));
     }
 
     /// Shows the page kept ([`Self::keep_page`]) once GTK has placed it.
     fn show_kept_page(&self) {
-        let kept = self.imp().kept_page.borrow().as_ref().map(|(index, ..)| *index);
-        if let Some(index) = kept.filter(|index| self.page_placed(*index)) {
+        let kept = self.imp().kept_page.borrow().as_ref().map(|(page, ..)| *page);
+        if let Some(page) = kept.filter(|(index, _)| self.page_placed(*index)) {
             self.keep_no_page();
-            self.show_document_page(index);
+            self.show_page_from(page);
         }
+    }
+
+    /// Keeps the first page in view where it is in the view's top once
+    /// the pages are laid out anew: a zoom by a button, a key or the menu
+    /// (#79), which keeps the page being read.
+    pub(super) fn keep_page_in_view(&self) {
+        let index = self.first_page_in_view();
+        let (Some(top), Some(page)) = (self.preview_page_top(index), self.shown_pages().nth(index)) else {
+            return;
+        };
+        let room = self.imp().page_room.get();
+        let view_top =
+            self.contents().pdf_scroller.vadjustment().value() + f64::from(room.covered - room.top);
+        let above = ((view_top - top) / f64::from(page.height().max(1))).clamp(0.0, 1.0);
+        self.keep_page((index, above));
     }
 
     /// Whether GTK has placed the page at `index` (from 0): one just read
@@ -1147,7 +1172,7 @@ impl DetailsPane {
         // the end, the last may not reach the top.
         if let Some((page, _)) = self.document_page() {
             let index = page - 1;
-            self.keep_page(if were_two { index - index % 2 } else { index });
+            self.keep_page((if were_two { index - index % 2 } else { index }, 0.0));
         }
         imp.page_layout.set((two_pages, fit_page));
         let contents = self.contents();

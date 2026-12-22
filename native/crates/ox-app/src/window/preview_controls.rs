@@ -275,6 +275,10 @@ impl ZoomControls {
         set_tip(&self.zoom_in, &in_tip);
         enable_zoom_out(&self.zoom_out, &self.zoom_in, zoom.can_zoom_out());
         let text = self.level_text(&zoom);
+        // The badge over the preview says the same.
+        if self.group.is_mapped() {
+            zoom.say_in_badges(&text);
+        }
         if self.level_label.label() != text {
             self.level_label.set_label(&text);
             let name = format_message("Zoom level, {level}", &[("level", &text)]);
@@ -1672,6 +1676,12 @@ impl PreviewControls {
             ],
             self.zoom.level_label.label().to_string(),
         ))
+    }
+
+    /// − and +, for tests.
+    #[cfg(test)]
+    pub(super) fn zoom_buttons(&self) -> (gtk::Button, gtk::Button) {
+        (self.zoom.zoom_out.clone(), self.zoom.zoom_in.clone())
     }
 
     /// The words of the zoom's level button, and Fit, for tests.

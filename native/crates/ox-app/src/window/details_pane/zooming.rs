@@ -263,9 +263,9 @@ impl DetailsPane {
     /// Zooms the document's pages shown.
     pub(super) fn zoom_pages(&self) {
         let pane = self.downgrade();
-        let apply = move |level: f64, at: Option<(f64, f64)>| {
+        let apply = move |level: f64, at: Option<(f64, f64)>, zoomed: bool| {
             if let Some(pane) = pane.upgrade() {
-                pane.lay_out_zoomed_pages(level, at);
+                pane.lay_out_zoomed_pages(level, at, zoomed);
             }
         };
         let scroller = self
@@ -298,11 +298,17 @@ impl DetailsPane {
     }
 
     /// Lays the pages out `level` times the pane's width, keeping the point
-    /// at `at` in the pages' scroller (the middle without one) in place.
-    fn lay_out_zoomed_pages(&self, level: f64, at: Option<(f64, f64)>) {
+    /// at `at` in the pages' scroller (the pointer's, else the middle) in
+    /// place; `zoomed` without one, by a button, a key or the menu, the
+    /// first page in view at the top instead (#79).
+    fn lay_out_zoomed_pages(&self, level: f64, at: Option<(f64, f64)>, zoomed: bool) {
         let contents = self.contents();
         let across = contents.pdf_scroller.hadjustment();
         let down = contents.pdf_scroller.vadjustment();
+        let from_top = zoomed && at.is_none();
+        if from_top {
+            self.keep_page_in_view();
+        }
         let (x, y) = at.unwrap_or((across.page_size() / 2.0, down.page_size() / 2.0));
         let anchor = |scrolling: &gtk::Adjustment, at: f64| {
             (scrolling.upper() > 0.0).then(|| PagesAnchor {
@@ -311,9 +317,8 @@ impl DetailsPane {
                 length: scrolling.upper(),
             })
         };
-        self.imp()
-            .zoom_pages_anchor
-            .set((anchor(&across, x), anchor(&down, y)));
+        let down = if from_top { None } else { anchor(&down, y) };
+        self.imp().zoom_pages_anchor.set((anchor(&across, x), down));
         self.size_zoomed_pages(level);
     }
 
