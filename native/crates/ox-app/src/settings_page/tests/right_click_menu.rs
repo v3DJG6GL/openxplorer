@@ -342,7 +342,9 @@ fn one_preview_shows_at_every_width_and_no_title_is_cut() {
     let screen = gtk::gdk::Display::default().and_then(|display| display.monitors().item(0));
     let screen = screen.and_downcast::<gtk::gdk::Monitor>().expect("a screen");
     let widest = 1600.min(screen.geometry().width() - 8);
-    let widths = (480..=widest).rev().step_by(80);
+    // Every 80 pixels down from the widest, and the narrowest, 480,
+    // whichever the screen's width.
+    let widths = (481..=widest).rev().step_by(80).chain(std::iter::once(480));
     for (width, lists_categories) in std::iter::once((widest, false)).chain(widths.map(|width| (width, true)))
     {
         navigation.set_visible(lists_categories);
