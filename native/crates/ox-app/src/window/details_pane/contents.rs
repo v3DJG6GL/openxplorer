@@ -334,24 +334,14 @@ impl DetailsPane {
         let (width, height) = self.contents_size();
         self.imp().page_read_size.set(page_read_size(page, width, height));
         let page = page.clone();
+        let picture_edge = width.max(height) * scale;
         glib::spawn_future_local(async move {
+            // An SMB picture streams through GIO, without a FUSE export.
             if let PreviewPage::Picture(ref file) = page {
-                let edge = width.max(height) * scale;
-                let file = file.clone();
-                let decoded = gio::spawn_blocking(move || {
-                    decode_picture(&file, edge, edge, &cancellation)
-                        .map(|picture| gdk::Texture::for_pixbuf(&picture.pixbuf))
-                })
-                .await;
-                if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
-                    match decoded {
-                        Ok(Ok(texture)) => {
-                            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&texture));
-                        }
-                        _ => pane.contents().show_message(NO_PREVIEW),
-                    }
+                if !local_only && ox_core::location::is_smb_location(&uri) {
+                    picture_page(pane, generation, file.clone(), picture_edge, cancellation).await;
+                    return;
                 }
-                return;
             }
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
@@ -415,10 +405,10 @@ impl DetailsPane {
                     )
                     .await;
                 }
-                PreviewPage::Message(_)
-                | PreviewPage::Media
-                | PreviewPage::OnlineOnly(_)
-                | PreviewPage::Picture(_) => {}
+                PreviewPage::Picture(ref file) => {
+                    picture_page(pane, generation, file.clone(), picture_edge, cancellation).await;
+                }
+                PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => {}
             }
         });
     }
@@ -852,6 +842,32 @@ fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
     match page {
         PreviewPage::Picture(_) => width.max(height),
         _ => 0,
+    }
+}
+
+/// Decodes the picture `file` to fit `edge` device pixels for `pane`'s
+/// selection `generation` and shows it if that is still the selection;
+/// only a plain file, and with `local_only` not on a network file system.
+async fn picture_page(
+    pane: glib::WeakRef<DetailsPane>,
+    generation: u64,
+    file: super::preview_page::PreviewFile,
+    edge: i32,
+    cancellation: gio::Cancellable,
+) {
+    let decoded = gio::spawn_blocking(move || {
+        decode_picture(&file, edge, edge, &cancellation)
+            .map(|picture| gdk::Texture::for_pixbuf(&picture.pixbuf))
+    })
+    .await;
+    let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
+        return;
+    };
+    match decoded {
+        Ok(Ok(texture)) => {
+            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&texture));
+        }
+        _ => pane.contents().show_message(NO_PREVIEW),
     }
 }
 
