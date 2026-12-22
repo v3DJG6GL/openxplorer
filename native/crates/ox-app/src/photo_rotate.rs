@@ -1050,7 +1050,7 @@ mod tests {
                         0 => 0,
                         1 => left,
                         2 => up,
-                        3 => u8::try_from((u16::from(left) + u16::from(up)) >> 1).expect("a byte"),
+                        3 => left.midpoint(up),
                         _ => {
                             let base = i16::from(left) + i16::from(up) - i16::from(corner);
                             let distance = |byte: u8| (base - i16::from(byte)).abs();
