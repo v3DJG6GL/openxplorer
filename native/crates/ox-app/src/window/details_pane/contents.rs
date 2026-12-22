@@ -691,9 +691,9 @@ impl DetailsPane {
         let imp = self.imp();
         let loading = &self.contents().loading;
         let displayed = imp.displayed_page.borrow().clone();
-        if displayed.as_ref() == Some(page) && !loading.is_shown() {
-            loading.cancel();
-            imp.loading_hold.end();
+        // Its page, or "No preview available.", still shows: content.
+        if displayed.as_ref() == Some(page) && !loading.shows_loading() {
+            self.cancel_loading();
             imp.page_outdated.set(false);
             return true;
         }
@@ -702,10 +702,9 @@ impl DetailsPane {
         if displayed
             .as_ref()
             .is_some_and(|shown| shown.is_page_of_same_file(page))
-            && !loading.is_shown()
+            && !loading.shows_loading()
         {
-            loading.cancel();
-            imp.loading_hold.end();
+            self.cancel_loading();
             return false;
         }
         let until = match imp.held_elsewhere.take() {
@@ -807,10 +806,20 @@ impl DetailsPane {
     /// file's content.
     pub(in crate::window) fn cancel_loading(&self) {
         let loading = &self.contents().loading;
-        if self.is_loading() {
+        if !loading.keep_failure() && loading.is_loading() {
             loading.cancel();
-            self.imp().loading_hold.end();
         }
+        self.imp().loading_hold.end();
+    }
+
+    /// Stops the loading of the page asked for and its read, so the page
+    /// asked for again is read anew: the step away from a file still
+    /// loading, also to the same file again.
+    pub(in crate::window) fn stop_loading(&self) {
+        if self.is_loading() {
+            self.forget_page();
+        }
+        self.cancel_loading();
     }
 
     /// Whether the loading view has taken the page's place.

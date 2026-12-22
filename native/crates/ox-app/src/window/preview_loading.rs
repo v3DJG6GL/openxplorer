@@ -264,6 +264,10 @@ mod imp {
         pub(super) first: RefCell<Option<gtk::Label>>,
         pub(super) second: RefCell<Option<gtk::Label>>,
         pub(super) state: RefCell<State>,
+        /// "No preview available." of the file before, still drawn while
+        /// the loading begun since waits for its moment: the file's
+        /// content, held as a page is.
+        pub(super) held_failure: RefCell<Option<State>>,
         /// How many loadings began, which tells a thumbnail looked up for
         /// one from those after it.
         pub(super) loadings: std::cell::Cell<u64>,
@@ -536,18 +540,31 @@ impl LoadingView {
         imp.wanted.replace(None);
         self.take_card_out();
         let now = Instant::now();
-        let shown = {
+        let until = until.filter(|until| *until > now);
+        let (shown, held) = {
             let mut state = imp.state.borrow_mut();
-            let shown = state.shown;
-            *state = State {
-                subject: Some(subject),
-                started: Some(now),
-                until: until.filter(|until| *until > now),
-                shown,
-                ..State::default()
-            };
-            shown
+            // "No preview available." is the file's content: it stays for
+            // the hold, as a page does; a loading view shown goes on.
+            let failure = state.shown && state.failed && until.is_some();
+            let shown = state.shown && !failure;
+            let before = std::mem::replace(
+                &mut *state,
+                State {
+                    subject: Some(subject),
+                    started: Some(now),
+                    until,
+                    shown,
+                    ..State::default()
+                },
+            );
+            (state.shown, failure.then_some(before))
         };
+        if let Some(before) = held {
+            imp.held_failure.replace(Some(before));
+            self.schedule();
+            return;
+        }
+        imp.held_failure.replace(None);
         self.take_ring_out();
         self.show_words();
         if shown || imp.state.borrow().until.is_none() {
@@ -555,6 +572,29 @@ impl LoadingView {
         } else {
             self.schedule();
         }
+    }
+
+    /// Keeps "No preview available." of the file shown as its content: a
+    /// loading begun since, still waiting, is dropped. True when it shows.
+    pub(in crate::window) fn keep_failure(&self) -> bool {
+        let imp = self.imp();
+        if let Some(before) = imp.held_failure.take() {
+            self.stop_timer();
+            imp.loadings.set(imp.loadings.get() + 1);
+            imp.wanted.replace(None);
+            *imp.state.borrow_mut() = before;
+            self.queue_allocate();
+            return true;
+        }
+        let state = imp.state.borrow();
+        state.shown && state.failed
+    }
+
+    /// Whether the view shows a file loading: shown, and not saying the
+    /// file has no preview.
+    pub(in crate::window) fn shows_loading(&self) -> bool {
+        let state = self.imp().state.borrow();
+        state.shown && !state.failed
     }
 
     /// Looks up the thumbnail of `uri` as of `modified` for the loading
@@ -822,6 +862,7 @@ impl LoadingView {
         self.stop_timer();
         self.take_ring_out();
         *imp.state.borrow_mut() = State::default();
+        imp.held_failure.replace(None);
         imp.wanted.replace(None);
         self.take_card_out();
         if let Some(picture) = imp.picture.take() {
@@ -854,6 +895,9 @@ impl LoadingView {
     /// The view takes the page's place.
     fn show_now(&self) {
         let imp = self.imp();
+        if imp.held_failure.take().is_some() {
+            self.show_words();
+        }
         {
             let mut state = imp.state.borrow_mut();
             state.until = None;
@@ -1167,12 +1211,16 @@ impl LoadingView {
     /// Lays the view out in a room `width` by `height`.
     fn lay_out(&self, width: i32, height: i32) {
         let imp = self.imp();
-        let thumbnail = imp
-            .state
-            .borrow()
-            .subject
-            .as_ref()
-            .and_then(|subject| subject.thumbnail.clone());
+        // What is drawn: the failure held, else the loading.
+        let held = imp.held_failure.borrow();
+        let state = imp.state.borrow();
+        let drawn = held.as_ref().unwrap_or(&state);
+        let (thumbnail, failed, art) = (
+            drawn.subject.as_ref().and_then(|subject| subject.thumbnail.clone()),
+            drawn.failed,
+            drawn.subject.as_ref().map(|subject| subject.art),
+        );
+        drop((state, held));
         let ring = imp.ring.borrow().clone();
         let words_on = |low: i32, widest: i32| self.words_fit(height >= low, widest);
         let place_words = |top: i32, sizes: Words| self.place_words(width, top, sizes);
@@ -1214,7 +1262,6 @@ impl LoadingView {
             place_words(ring_top + RING + TILE_UNDER_RING, words);
             return;
         }
-        let failed = imp.state.borrow().failed;
         let words = words_on(WORDS_LOW, width - 48);
         if let Some(card) = imp.card.borrow().as_ref() {
             // The card, the ring and the words, centred together.
@@ -1236,8 +1283,8 @@ impl LoadingView {
         // In a very low room the ring takes the icon's place.
         let ring_in_icon = height < RING_LOW && ring.is_some();
         if let Some(icon) = imp.icon.borrow().as_ref() {
-            if let Some(subject) = imp.state.borrow().subject.as_ref() {
-                icon.set_art(subject.art, size);
+            if let Some(art) = art {
+                icon.set_art(art, size);
             }
             icon.set_child_visible(!ring_in_icon);
             place(icon, (width - size) / 2, top, size, size);

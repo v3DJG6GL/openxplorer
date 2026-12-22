@@ -420,7 +420,7 @@ impl DetailsPane {
         if !self.shows_media_loading() || !view.fail(timed_out) {
             return false;
         }
-        view.set_size_request(view.width_request(), height);
+        view.set_size_request(-1, height);
         view.set_valign(gtk::Align::Center);
         true
     }
