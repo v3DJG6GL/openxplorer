@@ -17,6 +17,7 @@ use super::choices::{
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::{DetailsPaneOptions, PaneHoverDelay};
+use super::quick_preview_options::QuickPreviewOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
@@ -1045,6 +1046,11 @@ pub struct Preferences {
     /// `quickPreviewOnlyPreviewable` only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub quick_preview_only_previewable: bool,
+    /// What Quick preview's card keeps as its own controls left it: Fill
+    /// window's pins, Two pages and Fit page. Stored as
+    /// `quickPreviewOptions`, only once changed.
+    #[serde(skip_serializing_if = "QuickPreviewOptions::is_default")]
+    pub quick_preview_options: QuickPreviewOptions,
     /// Text typed in the file list goes to the search box rather than
     /// selecting the item it names (Folder Options' "When typing into
     /// list view").
@@ -1360,6 +1366,7 @@ impl Default for Preferences {
             quick_preview_in_menus: true,
             quick_preview_filmstrip: true,
             quick_preview_only_previewable: false,
+            quick_preview_options: QuickPreviewOptions::default(),
             type_into_search_box: false,
             show_search_filter_bar: false,
             search_contents: false,
@@ -1433,6 +1440,7 @@ impl Preferences {
             &mut self.quick_preview_only_previewable,
             update.quick_preview_only_previewable,
         );
+        replace_if_some(&mut self.quick_preview_options, update.quick_preview_options);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
         replace_if_some(
@@ -2263,6 +2271,8 @@ pub struct PreferencesUpdate {
     pub quick_preview_filmstrip: Option<bool>,
     /// See [`Preferences::quick_preview_only_previewable`].
     pub quick_preview_only_previewable: Option<bool>,
+    /// Replaces what Quick preview's card keeps.
+    pub quick_preview_options: Option<QuickPreviewOptions>,
     /// See [`Preferences::type_into_search_box`].
     pub type_into_search_box: Option<bool>,
     /// See [`Preferences::search_contents`].
@@ -2511,6 +2521,9 @@ impl PreferencesUpdate {
             quick_preview_in_menus: flag("quickPreviewInMenus"),
             quick_preview_filmstrip: flag("quickPreviewFilmstrip"),
             quick_preview_only_previewable: flag("quickPreviewOnlyPreviewable"),
+            quick_preview_options: values
+                .get("quickPreviewOptions")
+                .and_then(QuickPreviewOptions::from_json),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
             search_contents: flag("searchContents"),

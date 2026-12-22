@@ -677,6 +677,57 @@ fn fill_windows_controls_pin_glides_with_them() {
     }
 }
 
+/// The three pins, Two pages and Fit page are saved: a window open beside
+/// this one follows them, and so does one opened later, as after a
+/// restart (owner, "the values should be remembered").
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_pins_and_the_pages_layout_are_saved_for_every_window() {
+    let fixture = Fixture::standard();
+    fixture.write("Alpha.txt");
+    let first = TestWindow::open(&fixture.uri());
+    let beside = first.open_beside(&fixture.uri());
+    let state = |test: &TestWindow| {
+        let (_, controls, title) = test.window.quick_preview_chrome().expect("the chrome");
+        let filmstrip = test.window.quick_filmstrip().expect("the filmstrip").pin.clone();
+        let layout = test
+            .window
+            .with_quick_preview_controls(PreviewControls::page_layout)
+            .expect("the controls");
+        (
+            [&controls, &title, &filmstrip].map(ToggleButtonExt::is_active),
+            layout,
+        )
+    };
+    assert_eq!(state(&first), ([false, true, false], (false, false)));
+
+    let (_, controls_pin, title_pin) = first.window.quick_preview_chrome().expect("the chrome");
+    controls_pin.set_active(true);
+    title_pin.set_active(false);
+    first
+        .window
+        .quick_filmstrip()
+        .expect("the filmstrip")
+        .pin
+        .set_active(true);
+    let (_, _, _, two_pages) = first
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    two_pages.set_active(true);
+
+    let left = ([true, false, true], (true, false));
+    wait_until("the window beside to follow", || state(&beside) == left);
+    assert_eq!(state(&first), left);
+    let stored = ox_core::settings::Settings::open(first.settings_directory());
+    let options = stored.data().preferences.quick_preview_options;
+    assert!(options.controls_pinned && options.filmstrip_pinned && options.two_pages);
+    assert!(!options.title_bar_pinned && !options.fit_page);
+    let later = first.open_beside(&fixture.uri());
+    assert_eq!(state(&later), left, "and a window opened later");
+}
+
 /// With no controls of the file's own, here for a table, Fill window's bar
 /// is as wide as ‹ n of m ›, with the same room at both ends; a kind with
 /// controls keeps its least width.

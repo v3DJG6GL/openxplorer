@@ -1159,6 +1159,7 @@ impl BrowserWindow {
                     pane.set_page_layout(two_pages, fit_page);
                     window.show_quick_page();
                 }
+                window.save_quick_preview_options();
             }
         ));
         preview.controls.connect_video_fit(glib::clone!(
@@ -1210,6 +1211,7 @@ impl BrowserWindow {
                 move |_| {
                     window.keep_room_under_quick_bars();
                     window.refresh_quick_chrome();
+                    window.save_quick_preview_options();
                 }
             ));
         }

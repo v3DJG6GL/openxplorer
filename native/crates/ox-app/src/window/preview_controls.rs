@@ -1480,6 +1480,16 @@ impl PreviewControls {
         (self.zoom.two_pages.is_active(), self.zoom.fit_page.get())
     }
 
+    /// Lays the pages out as another window or the last run left them.
+    pub(super) fn set_page_layout(&self, two_pages: bool, fit_page: bool) {
+        if self.page_layout() != (two_pages, fit_page) {
+            self.zoom.fit_page.set(fit_page);
+            self.zoom.two_pages.set_active(two_pages);
+            self.zoom.tell_layout();
+            self.zoom.refresh();
+        }
+    }
+
     /// Calls `changed` with Two pages and Fit page whenever either changes.
     pub(super) fn connect_page_layout(&self, changed: impl Fn(bool, bool) + 'static) {
         self.zoom.layout_changed.replace(Some(Rc::new(changed)));

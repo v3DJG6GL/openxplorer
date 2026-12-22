@@ -478,6 +478,7 @@ mod tests {
             "hideInfotips": true, "hideStatusBar": true, "hideTypeOverlay": true,
             "hidePreviewHandlers": true, "spaceQuickPreview": false, "enlargedPreviewSpace": "plays-media",
             "quickPreviewInMenus": false, "quickPreviewFilmstrip": false, "quickPreviewOnlyPreviewable": true,
+            "quickPreviewOptions": {"titleBarPinned": false, "twoPages": true},
             "typeIntoSearchBox": true, "searchContents": true, "showSearchFilterBar": true,
             "pastePicturesAsFiles": false, "copyPathsAsText": false,
             "nameColumnWindowsWidth": true, "ctrlPlusMinusTextSize": false, "askForStar": false,
