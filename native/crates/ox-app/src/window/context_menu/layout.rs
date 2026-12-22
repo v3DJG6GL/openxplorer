@@ -13,7 +13,8 @@
 //!   (Settings › Personalization › Context menu since KB5127936): its File
 //!   actions, App extensions › and "Show more options";
 //! * Windows 11 · All commands keeps Windows' commands flat, then each other
-//!   source in a submenu of its own (layout B), then Properties;
+//!   source in a submenu of its own (layout B), then Properties; Windows'
+//!   per-app switches put other apps' commands beside those submenus;
 //! * the classic menu stays as Windows lists it.
 //!
 //! A new command is one more [`MenuCommand`] with its key, group and
@@ -711,17 +712,8 @@ impl MenuLayout {
         }
         match command.group() {
             Group::Primary | Group::Open | Group::FileActions => Placement::Menu,
-            // All commands lists other apps' commands in App extensions ›,
-            // as its board does, Open in Terminal aside.
-            Group::Apps
-                if self.arrangement == Arrangement::AllCommands && command != MenuCommand::Terminal =>
-            {
-                if self.menu.app_extensions_submenu {
-                    Placement::Submenu
-                } else {
-                    Placement::Hidden
-                }
-            }
+            // Windows' per-app switches, in All commands too (the owner,
+            // 2026-12-22).
             Group::Apps => {
                 if self.menu.app_in_main_menu(command.key()) {
                     Placement::Menu
@@ -1028,9 +1020,10 @@ fn add_sources(
         if !submenu.is_empty() {
             rows.push(source.submenu(submenu, &layout.cloud_title).into());
         }
-        // All commands lists the sources' submenus together, as its board
-        // does; a section stays a group of its own.
-        if all && in_a_submenu {
+        // All commands lists the sources' submenus together, other apps'
+        // commands in the menu with them, as its board does; a section
+        // stays a group of its own.
+        if all && (in_a_submenu || source == Source::Apps) {
             submenus.append(&mut rows);
         } else {
             groups.push(rows);
@@ -1144,6 +1137,14 @@ fn place(
         return;
     }
     match (placement, source) {
+        // All commands lists other apps' commands in the menu with the
+        // other sources', before App extensions ›, as its board does; Open
+        // in Terminal stays with Open.
+        (Placement::Menu, Source::Apps)
+            if layout.arrangement == Arrangement::AllCommands && command != MenuCommand::Terminal =>
+        {
+            sources.entry(source).or_default().rows.push(item.into());
+        }
         (Placement::Menu, Source::Windows | Source::Apps) => kept.push(item.into()),
         (Placement::Menu, _) if layout.source_placement(source) == SourcePlacement::Mixed => {
             kept.push(item.into());

@@ -11,7 +11,7 @@ use std::time::Duration;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::settings::{ContextMenu, PreferencesUpdate, Settings, StripPosition};
+use ox_core::settings::{ContextMenu, Placement, PreferencesUpdate, Settings, StripPosition};
 
 use super::file_ops_support::{
     dialog_over, is_enabled, is_renaming_in_place, is_triggered_by, name_editor, open_dialog,
@@ -432,15 +432,11 @@ impl Drop for TestEntries {
     }
 }
 
-/// A text file whose default application is a word processor still
-/// offers "Edit in <text editor>" with the editor's icon, in its own group
-/// above Properties and Show more options, as Windows 11 offers "Edit in
-/// Notepad" for a .txt that opens in Word; choosing it opens the file in
-/// the editor. Before, the row named only Visual Studio Code and its kin.
-///
-/// parity: OPEN-015, CMD-010
-#[gtk::test]
-fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
+/// Adds a fictional word processor, the default for plain text, and a
+/// fictional text editor, "Fictional Editor", to the private data folder:
+/// the entries to take away again, and the file the editor copies the
+/// file it opens to, so a test sees it opened.
+fn add_fictional_text_editor() -> (TestEntries, std::path::PathBuf) {
     let data = glib::user_data_dir();
     assert!(
         data.starts_with(std::env::temp_dir()),
@@ -448,7 +444,6 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
     );
     let folder = data.join("applications");
     fs::create_dir_all(&folder).expect("the data folder is writable");
-    // The editor copies the file it opens here, so the test sees it opened.
     let opened = folder.join("ox-test-text-editor.opened");
     let entries = [
         (
@@ -466,7 +461,7 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
     ];
     let mut added: Vec<_> = entries.iter().map(|(id, _)| folder.join(id)).collect();
     added.push(opened.clone());
-    let _cleanup = TestEntries(added);
+    let cleanup = TestEntries(added);
     for (id, fields) in &entries {
         let entry = format!("[Desktop Entry]\nType=Application\n{fields}\nMimeType=text/plain;\n");
         fs::write(folder.join(id), entry).expect("the data folder is writable");
@@ -483,6 +478,79 @@ fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
     app("ox-test-text-editor.desktop")
         .set_as_last_used_for_type("text/plain")
         .expect("the private mimeapps.list takes the editor");
+    (cleanup, opened)
+}
+
+/// In All commands, the text and code editors' per-app switch puts "Edit
+/// in" the text editor in the right-click menu, after the app's own
+/// submenu, and off in App extensions ›, or nowhere while "Show app
+/// extensions submenu" is off, as in Compact actions (the owner,
+/// 2026-12-22).
+///
+/// parity: CMD-046
+#[gtk::test]
+fn all_commands_follows_the_editors_per_app_switch() {
+    let (_cleanup, _) = add_fictional_text_editor();
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let edit = "Edit in Fictional Editor";
+    for (apps, submenu, place) in [
+        (vec!["editors".to_owned()], true, Placement::Menu),
+        (Vec::new(), true, Placement::Submenu),
+        (Vec::new(), false, Placement::Hidden),
+        (vec!["editors".to_owned()], false, Placement::Menu),
+    ] {
+        let update = PreferencesUpdate {
+            menu: ox_core::settings::MenuUpdate {
+                all_commands: Some(true),
+                main_menu_apps: Some(apps.clone()),
+                app_extensions_submenu: Some(submenu),
+                ..ox_core::settings::MenuUpdate::default()
+            },
+            ..PreferencesUpdate::default()
+        };
+        save_preferences(&test, &update, |preferences| {
+            preferences.menu.all_commands
+                && preferences.menu.main_menu_apps == apps
+                && preferences.menu.app_extensions_submenu == submenu
+        });
+        test.window.right_click(Some(position_of(&test, "Notes 2.txt")));
+        let menu = test.window.context_menu();
+        let rows = menu.row_labels();
+        let case = format!("{apps:?}, submenu {submenu}: {rows:?}");
+        let own = rows.iter().position(|row| row == "OpenXplorer").expect(&case);
+        match place {
+            Placement::Menu => {
+                assert_eq!(rows[own + 1], edit, "{case}");
+                assert_eq!(rows.iter().filter(|row| *row == edit).count(), 1, "{case}");
+            }
+            Placement::Submenu => {
+                assert!(!rows.iter().any(|row| row == edit), "{case}");
+                assert_eq!(rows[own + 1], "App extensions", "{case}");
+                let apps = menu.open_submenu_of("App extensions").row_labels();
+                assert!(apps.iter().any(|row| row == edit), "{case}: {apps:?}");
+            }
+            Placement::Hidden => {
+                assert!(
+                    !rows.iter().any(|row| row == edit || row == "App extensions"),
+                    "{case}"
+                );
+            }
+        }
+        menu.popdown();
+    }
+}
+
+/// A text file whose default application is a word processor still
+/// offers "Edit in <text editor>" with the editor's icon, in its own group
+/// above Properties and Show more options, as Windows 11 offers "Edit in
+/// Notepad" for a .txt that opens in Word; choosing it opens the file in
+/// the editor. Before, the row named only Visual Studio Code and its kin.
+///
+/// parity: OPEN-015, CMD-010
+#[gtk::test]
+fn a_text_file_that_opens_in_a_word_processor_offers_edit_in_the_text_editor() {
+    let (_cleanup, opened) = add_fictional_text_editor();
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
 

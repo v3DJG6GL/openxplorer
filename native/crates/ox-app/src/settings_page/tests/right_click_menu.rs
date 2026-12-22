@@ -371,6 +371,101 @@ fn the_right_click_menu_preview_follows_the_choices() {
     }
 }
 
+/// In All commands, each of Windows' per-app switches puts its app's
+/// commands in the preview's menu, on, or in App extensions ›, off, as
+/// a right-click lays them out (the preview's menu is built and laid out
+/// by the same code); "Show app extensions submenu" off leaves the apps
+/// switched off out, as in Compact actions. In the Windows 10 style,
+/// which lists every app's commands, neither the per-app switches nor
+/// the submenu switch is offered; Service actions keeps its row there.
+///
+/// parity: CMD-046, CMD-047
+#[gtk::test]
+fn all_commands_follows_each_per_app_switch_in_the_preview() {
+    use crate::window::MenuArrangement;
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    let style = choices_of(&settings.row("Right-click menu"));
+    let row_titled = |title: &str| {
+        settings
+            .page
+            .category_section(Category::MenusAndShortcuts)
+            .rows()
+            .into_iter()
+            .find(|row| row.text().title == title)
+            .unwrap_or_else(|| panic!("the page has the row {title}"))
+    };
+    let app_rows = [
+        "Show app extensions submenu",
+        "Open in Terminal",
+        "Text and code editors",
+        "Share with",
+    ];
+    let offered = || app_rows.map(|title| row_titled(title).get_visible());
+    let choose_style = |label: &str, arrangement: MenuArrangement| {
+        style.choose_labelled(label);
+        wait_until(label, || {
+            MenuArrangement::chosen(&settings.saved_preferences()) == arrangement
+        });
+        wait_until("the page to hear of it", || {
+            settings.page.imp().pending_saves.get() == 0
+        });
+    };
+    assert_eq!(offered(), [true; 4], "offered in Compact actions");
+    choose_style("All commands", MenuArrangement::AllCommands);
+    assert_eq!(offered(), [true; 4], "offered in All commands");
+    let subjects = descendants::<RadioCards>(&preview.body)
+        .into_iter()
+        .next()
+        .expect("the preview has a switcher");
+    let submenu = switch_of(&row_titled("Show app extensions submenu"));
+    for (title, subject, row) in [
+        ("Text and code editors", "File", "Open in VSCodium"),
+        ("Share with", "File", "Share with"),
+        ("Open in Terminal", "Folder", "Open in Terminal"),
+    ] {
+        subjects.choose_labelled(subject);
+        let switch = switch_of(&command_row(&settings, title));
+        assert!(switch.is_active(), "{title} on by default");
+        let key = crate::window::MenuCommand::ALL
+            .into_iter()
+            .find(|command| command.label() == title)
+            .expect("a command")
+            .key();
+        // In the menu, in App extensions ›, or neither.
+        let shows = || {
+            let drawn = drawn_rows(&preview);
+            (
+                drawn.iter().any(|drawn| drawn == row),
+                drawn.iter().any(|drawn| drawn == "App extensions"),
+            )
+        };
+        for (on, submenu_on, expected) in [
+            (false, true, (false, true)),
+            (false, false, (false, false)),
+            (true, false, (true, false)),
+            (true, true, (true, false)),
+        ] {
+            switch.set_active(on);
+            submenu.set_active(submenu_on);
+            wait_until(title, || {
+                let menu = settings.saved_preferences().menu;
+                menu.app_in_main_menu(key) == on && menu.app_extensions_submenu == submenu_on
+            });
+            wait_until(&format!("{title} {on}, submenu {submenu_on}"), || {
+                shows() == expected
+            });
+        }
+    }
+    choose_style("Windows 10", MenuArrangement::Classic);
+    assert_eq!(offered(), [false; 4], "not offered in the classic menu");
+    assert!(switch_of(&command_row(&settings, "Service actions")).is_visible());
+    assert!(group(&settings, "App extensions").get_visible());
+    choose_style("Windows 11", MenuArrangement::Compact);
+    assert_eq!(offered(), [true; 4], "offered again");
+}
+
 /// At every width one preview shows, and only one: a column of its fixed
 /// width while the settings keep enough room beside it, else the card
 /// above them. No title of the page is cut, and nothing goes past the

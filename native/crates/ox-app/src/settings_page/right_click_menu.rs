@@ -143,7 +143,7 @@ const LISTS: [ListText; 6] = [
         title: message_id("App extensions"),
         description: message_id(
             "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, \
-             or in the App extensions submenu.",
+             or in the App extensions submenu. All commands follows these switches too.",
         ),
         groups: &[MenuGroup::Apps, MenuGroup::Services],
     },
@@ -197,6 +197,9 @@ struct CustomizeList {
     /// Whether the sources' rows apply: the changes are on and the menu is
     /// not the flat classic one.
     sources_apply: Cell<bool>,
+    /// Whether Windows' switches of the app extensions apply: not in the
+    /// flat classic menu, which lists every app's commands.
+    apps_apply: Cell<bool>,
     reset_sources: gtk::Button,
     reset_all: gtk::Button,
     search: gtk::SearchEntry,
@@ -234,6 +237,7 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
         source_rows,
         clients: RefCell::new(Vec::new()),
         sources_apply: Cell::new(true),
+        apps_apply: Cell::new(true),
         reset_sources,
         reset_all,
         search,
@@ -810,8 +814,8 @@ fn pill(preferences: &Preferences, groups: &[MenuGroup]) -> (Option<&'static str
 }
 
 /// Shows `preferences` in the list: each group's pill, the rows of the
-/// style chosen, paused and changed rows, the sources' rows only while they
-/// apply, and what can be reset.
+/// style chosen, paused and changed rows, the sources' rows and the app
+/// extensions' switches only while they apply, and what can be reset.
 fn show_preferences(page: &SettingsPage, list: &CustomizeList, preferences: &Preferences) {
     let classic = MenuArrangement::chosen(preferences) == MenuArrangement::Classic;
     let defaults = defaults(preferences);
@@ -819,7 +823,8 @@ fn show_preferences(page: &SettingsPage, list: &CustomizeList, preferences: &Pre
         let (text, windows) = pill(preferences, commands.groups);
         commands.group.set_pill(text.map(gettext).as_deref(), windows);
         for row in &commands.rows {
-            let in_style = row.classic.is_none_or(|for_classic| for_classic == classic);
+            let in_style = row.classic.is_none_or(|for_classic| for_classic == classic)
+                && !(classic && row.command.group() == MenuGroup::Apps);
             let enabled = can_place(preferences, row.command);
             row.in_style.set(in_style);
             row.control.set_sensitive(enabled);
@@ -832,6 +837,7 @@ fn show_preferences(page: &SettingsPage, list: &CustomizeList, preferences: &Pre
     }
     list.sources_apply
         .set(preferences.menu.use_custom_menu && !classic);
+    list.apps_apply.set(!classic);
     list.reset_sources
         .set_sensitive(!preferences.menu.sources.is_empty());
     list.reset_all
@@ -867,7 +873,7 @@ fn filter(page: &SettingsPage, list: &CustomizeList) {
             any_command |= shown;
         }
         if let Some(row) = &commands.submenu_switch {
-            let shown = any_command || finds(row);
+            let shown = list.apps_apply.get() && (any_command || finds(row));
             row.set_offered(shown);
             any_command |= shown;
         }
