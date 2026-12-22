@@ -80,8 +80,9 @@ const _: () = assert!(LIFETIME > TIMEOUT.as_secs());
 /// of a computer's memory.
 const MEMORY_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 
-/// The largest file a thumbnailer may write: twice the largest picture
-/// read back from it ([`OUTPUT_SIZE_LIMIT`]).
+/// The largest file a thumbnailer may write: at least twice the largest
+/// picture read back from it ([`OUTPUT_SIZE_LIMIT`]) and a PDF page drawn
+/// at the largest size, uncompressed ([`PDF_PAGE_SIZE_LIMIT`]).
 const FILE_SIZE_LIMIT: u64 = 100 * 1024 * 1024;
 const _: () = assert!(FILE_SIZE_LIMIT >= 2 * OUTPUT_SIZE_LIMIT && FILE_SIZE_LIMIT >= PDF_PAGE_SIZE_LIMIT);
 
@@ -625,6 +626,10 @@ const PDF_PAGE_ASPECT_LIMIT: i32 = 4;
 /// page 1,180 pixels wide, and 634 ms for a scanned one.
 const PDF_PAGE_SIZE_LIMIT: u64 = 3 * OUTPUT_PIXEL_LIMIT + PPM_HEADER_LIMIT;
 
+/// The most bytes of pages read back from one run of [`PDF_PROGRAM`]: two
+/// of the largest pages; its first page is always read.
+const PDF_PAGES_SIZE_BUDGET: u64 = 2 * PDF_PAGE_SIZE_LIMIT;
+
 /// The longest header of a PPM page read: `P6`, the width and height and
 /// `255`, each after one blank.
 const PPM_HEADER_LIMIT: u64 = 32;
@@ -668,6 +673,7 @@ fn pdf_pages_in(
     let workspace = Workspace::new()?;
     let output = format!("{INSIDE}/{PDF_PAGE}");
     let tallest = width.saturating_mul(PDF_PAGE_ASPECT_LIMIT).to_string();
+    let asked = first..=last;
     let (first, last, width) = (first.to_string(), last.to_string(), width.to_string());
     let words = [
         PDF_PROGRAM,
@@ -685,9 +691,17 @@ fn pdf_pages_in(
         &output,
     ];
     run_poppler(sandbox, &words, path, &workspace, TIMEOUT, cancellation)?;
-    // pdftoppm names each page `page-7.ppm`, its number padded with zeros
-    // to the width of the last page's.
-    let mut pages: Vec<(u32, PathBuf)> = fs::read_dir(workspace.path())
+    let pictures = written_pages(workspace.path(), &asked, PDF_PAGES_SIZE_BUDGET)?;
+    drop(workspace);
+    (!pictures.is_empty() && !cancellation.is_cancelled()).then_some(pictures)
+}
+
+/// The pages `asked` for that [`PDF_PROGRAM`] wrote in `folder`, in turn,
+/// until they would take more than `budget` bytes. It names each page
+/// `page-7.ppm`, its number padded with zeros to the width of the last
+/// page's; any other file is never read.
+fn written_pages(folder: &Path, asked: &std::ops::RangeInclusive<u32>, budget: u64) -> Option<Vec<Pixbuf>> {
+    let mut pages: Vec<(u32, PathBuf)> = fs::read_dir(folder)
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|entry| {
@@ -698,13 +712,20 @@ fn pdf_pages_in(
                 .strip_suffix(".ppm")?
                 .parse()
                 .ok()?;
-            Some((number, entry.path()))
+            asked.contains(&number).then(|| (number, entry.path()))
         })
         .collect();
     pages.sort_unstable();
-    let pictures: Vec<Pixbuf> = pages.iter().map_while(|(_, page)| read_page(page)).collect();
-    drop(workspace);
-    (!pictures.is_empty() && !cancellation.is_cancelled()).then_some(pictures)
+    let mut budget = budget;
+    let pictures = pages
+        .iter()
+        .map_while(|(_, page)| {
+            let size = fs::symlink_metadata(page).ok()?.len();
+            budget = budget.checked_sub(size)?;
+            read_page(page)
+        })
+        .collect();
+    Some(pictures)
 }
 
 /// Runs a program of poppler's, `words` with `%i` for the PDF at `path`,
@@ -2497,7 +2518,8 @@ mod tests {
 
     /// A page `pdftoppm` wrote is read only as it writes one: `P6`, its
     /// size and 255, then exactly its pixels; and only within the limits
-    /// of a thumbnailer's picture, from a plain file.
+    /// of a thumbnailer's picture, from a plain file. Of the pages it wrote
+    /// only those asked for are read, in turn, within a budget of bytes.
     ///
     /// parity: VIEW-057
     #[test]
@@ -2543,6 +2565,17 @@ mod tests {
             .and_then(|file| file.set_len(PDF_PAGE_SIZE_LIMIT + 1))
             .expect("the large file");
         assert!(read_page(&large).is_none(), "a huge file is not read");
+
+        // Only the pages asked for are read, and no more than the budget.
+        let pages = tempfile::tempdir().expect("a temporary folder");
+        for name in ["page-01.ppm", "page-02.ppm", "page-03.ppm", "page-09.ppm", "other-2.ppm"] {
+            fs::write(pages.path().join(name), &bytes).expect("a page");
+        }
+        let size = u64::try_from(bytes.len()).expect("a size");
+        let count = |asked, budget| written_pages(pages.path(), &asked, budget).map(|read| read.len());
+        assert_eq!(count(2..=3, u64::MAX), Some(2));
+        assert_eq!(count(1..=9, u64::MAX), Some(4));
+        assert_eq!(count(1..=4, 2 * size), Some(2), "until the budget");
     }
 
     /// A sandboxed thumbnailer runs with its resource limits and at a
