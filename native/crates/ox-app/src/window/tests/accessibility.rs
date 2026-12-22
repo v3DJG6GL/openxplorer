@@ -693,6 +693,9 @@ fn frame_driven_motion() -> Vec<String> {
                 && !follows_the_setting
                 && !path.ends_with("snapshot.rs")
                 && !path.ends_with("accessibility.rs")
+                // Waits some frames for the heights of a text's lines, and
+                // moves nothing step by step.
+                && !path.ends_with("quick_preview/markdown/place.rs")
             {
                 found.push(path.display().to_string());
             }

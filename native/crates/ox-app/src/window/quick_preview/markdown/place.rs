@@ -35,15 +35,21 @@ pub(super) fn show_letter(text: &gtk::TextView, offset: usize) {
 /// Puts the letter at `offset` of `text`, which was just filled, at its top,
 /// with the share `above` of the letter's height over it. GTK measures the
 /// lines before it over some frames, and its own scrolling would go where
-/// the letter was before that.
+/// the letter was before that. A new text that comes meanwhile stays where
+/// it is.
 fn start_at(text: &gtk::TextView, offset: usize, above: f64) {
-    let letter = text
-        .buffer()
-        .iter_at_offset(i32::try_from(offset).unwrap_or(i32::MAX));
+    let buffer = text.buffer();
+    let letter = buffer.iter_at_offset(i32::try_from(offset).unwrap_or(i32::MAX));
+    let start = letter.offset();
+    // A new text takes the mark along to its end.
+    let mark = buffer.create_mark(None, &letter, false);
     // The frames it was still for, the frames in all, and where it was put.
     let state = Cell::new((0, 0, 0.0));
     text.add_tick_callback(move |text, _| {
-        let Some(down) = text.vadjustment() else {
+        let buffer = text.buffer();
+        let letter = buffer.iter_at_mark(&mark);
+        let Some(down) = text.vadjustment().filter(|_| letter.offset() == start) else {
+            buffer.delete_mark(&mark);
             return glib::ControlFlow::Break;
         };
         let (still, frames, put) = state.get();
@@ -53,6 +59,7 @@ fn start_at(text: &gtk::TextView, offset: usize, above: f64) {
         let still = if (top - put).abs() < 1.0 { still + 1 } else { 0 };
         let is_scrolled = still > 1 && (down.value() - put).abs() > 1.0;
         if still > STILL_FRAMES || frames > MOST_FRAMES || is_scrolled {
+            buffer.delete_mark(&mark);
             return glib::ControlFlow::Break;
         }
         down.set_value(top);

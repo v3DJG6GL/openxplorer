@@ -558,6 +558,47 @@ fn switching_keeps_the_place() {
     }
 }
 
+/// Switched again before its place is right, the page still keeps it; a text
+/// that comes then starts at its own top.
+///
+/// parity: PROP-046
+#[gtk::test]
+fn a_new_text_does_not_go_to_the_place_of_the_last() {
+    let fixture = Fixture::empty();
+    let part = |number: i32| format!("## Heading {number}\n\nWords of the harbour.\n\n");
+    write(&fixture, "Words.md", &(0..400).map(part).collect::<String>());
+    let test = TestWindow::open(&fixture.uri());
+    let pane = quick_pane(&test, "Words.md");
+    let page = page_of(&pane);
+    let down = page.scroller.vadjustment();
+    wait_until("the length", || down.upper() > 5_000.0);
+    down.set_value(down.upper() * 0.6);
+    wait_for(Duration::from_millis(200));
+    let at = number_at_top(page.view.upcast_ref(), "Heading ");
+
+    let source = || pane.preview_text().is_some();
+    assert!(press(&test, gdk::Key::m));
+    wait_until("the source", source);
+    assert!(press(&test, gdk::Key::m));
+    assert!(press(&test, gdk::Key::m));
+    wait_until("the source again", source);
+    wait_for(Duration::from_millis(300));
+    let text = pane.preview_text_view();
+    let kept = number_at_top(&text, "Heading ");
+    assert!((kept - at).abs() <= 2, "{kept} after {at}");
+
+    assert!(press(&test, gdk::Key::m));
+    page_of(&pane);
+    assert!(press(&test, gdk::Key::m));
+    wait_until("the source once more", source);
+    // As the pane fills it with the next file.
+    let down = text.vadjustment().expect("the scroller");
+    text.buffer().set_text(&"Another line\n".repeat(3_000));
+    down.set_value(0.0);
+    wait_for(Duration::from_millis(300));
+    assert!(down.value() < 1.0, "the new text from its top: {}", down.value());
+}
+
 /// A linked file outside the folder's list opens in its program with Enter,
 /// as one of the list; the Enter that followed the link does not open it
 /// while it is held.
