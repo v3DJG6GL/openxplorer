@@ -44,6 +44,8 @@ mod imp {
         pub(super) title_line: TemplateChild<gtk::Box>,
         /// The pill after the name, such as "Also in Windows".
         pub(super) pill: OnceCell<gtk::Label>,
+        /// The description under the heading, once it has one.
+        pub(super) description: OnceCell<gtk::Label>,
         /// The group's name.
         #[template_child]
         pub(super) title_label: TemplateChild<gtk::Label>,
@@ -238,8 +240,16 @@ impl SettingsGroup {
 
     /// Shows `description` under the title.
     pub(crate) fn set_description(&self, description: &str) {
-        let label = parts::wrapped_label(description, "setting-description");
-        self.imp().heading.append(&label);
+        let imp = self.imp();
+        let label = imp.description.get_or_init(|| {
+            let label = parts::wrapped_label("", "setting-description");
+            imp.heading.append(&label);
+            label
+        });
+        // A group whose description comes later, as "Cloud storage" names
+        // its client, keeps no empty line under its heading meanwhile.
+        label.set_label(description);
+        label.set_visible(!description.is_empty());
     }
 
     /// Shows `text` in a pill after the title, `windows` for what Windows

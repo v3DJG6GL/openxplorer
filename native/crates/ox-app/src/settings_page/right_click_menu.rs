@@ -414,7 +414,9 @@ fn reset_button(group: &SettingsGroup, title: &'static str) -> gtk::Button {
 /// The group of `text`: a row for each of its commands.
 fn command_list(page: &SettingsPage, text: &'static ListText) -> CommandList {
     let group = SettingsGroup::new(&gettext(text.title));
-    group.set_description(&gettext(text.description));
+    if !text.description.is_empty() {
+        group.set_description(&gettext(text.description));
+    }
     let reset = reset_button(&group, text.title);
     reset.connect_clicked(glib::clone!(
         #[weak]
