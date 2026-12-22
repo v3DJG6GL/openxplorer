@@ -504,6 +504,14 @@ fn drawn_width(pane: &crate::window::details_pane::DetailsPane) -> i32 {
         .map_or(0, |bounds| bounds.width().round() as i32)
 }
 
+/// Announces a new display scale as GTK does: the widget's whole scale
+/// factor, and its surface's scale, which 125 % to 150 % changes alone.
+fn announce_scale(pane: &DetailsPane) {
+    pane.notify("scale-factor");
+    let surface = pane.native().and_then(|native| native.surface());
+    surface.expect("a window on the screen").notify("scale");
+}
+
 /// A display of another scale has a document's pages drawn again for its
 /// pixels, in place; pages with enough of them are not drawn again.
 ///
@@ -525,7 +533,7 @@ fn a_new_display_scale_draws_the_pages_again() {
     wait_for_frames(&test.window, 3);
     let drawn = first_page(pane).1;
     DetailsPane::take_redrawn_batches();
-    pane.notify("scale-factor");
+    announce_scale(pane);
     wait_for(std::time::Duration::from_millis(600));
     assert_eq!(DetailsPane::take_redrawn_batches(), Vec::<u32>::new());
 
@@ -542,7 +550,7 @@ fn a_new_display_scale_draws_the_pages_again() {
             .expect("a page"),
         )));
     }
-    pane.notify("scale-factor");
+    announce_scale(pane);
     wait_until("the pages drawn again", || first_page(pane).1 == drawn);
     assert_eq!(DetailsPane::take_redrawn_batches(), [1]);
 }
