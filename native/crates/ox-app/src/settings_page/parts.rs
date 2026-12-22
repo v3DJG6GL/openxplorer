@@ -94,14 +94,9 @@ pub(crate) fn search_toolbar(search_label: &str) -> (gtk::Box, gtk::SearchEntry,
 }
 
 /// Lets the parts of `toolbar` go onto further lines in a narrow page, its
-/// search field at least 200 pixels wide.
-pub(crate) fn flow_toolbar(toolbar: &gtk::Box) {
-    flow_toolbar_from(toolbar, 200);
-}
-
-/// [`flow_toolbar`] with the search field at least `search` pixels wide
-/// before its neighbours go onto the next line.
-pub(crate) fn flow_toolbar_from(toolbar: &gtk::Box, search: i32) {
+/// search field at least `search` pixels wide before its neighbours go
+/// onto the next line.
+pub(crate) fn flow_toolbar(toolbar: &gtk::Box, search: i32) {
     flow_children_of(
         toolbar,
         Flow {
