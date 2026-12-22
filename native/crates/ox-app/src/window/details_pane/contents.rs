@@ -645,7 +645,7 @@ impl DetailsPane {
         if !self.is_mapped() || self.page_zoom(page) > 1.0 {
             return None;
         }
-        let width = self.contents_size().0 * self.scale_factor().max(1);
+        let width = self.fitted_page_width();
         let (pages, source) = kept_pages(file, width)?;
         // The page before goes as the first one shows.
         self.imp().page_outdated.set(true);
@@ -917,6 +917,7 @@ impl DetailsPane {
             .set(page_read_size(page, width, height, zoom));
         let page = page.clone();
         let ended = pane.clone();
+        self.imp().reading.set(Some(generation));
         let reading = async move {
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
@@ -1012,6 +1013,9 @@ impl DetailsPane {
             reading.await;
             // Pages it could not draw are tried again on the next rest.
             if let Some(pane) = ended.upgrade() {
+                if pane.imp().reading.get() == Some(generation) {
+                    pane.imp().reading.set(None);
+                }
                 pane.pages_read_ended(generation);
                 if pane.is_current(generation) {
                     pane.note_page_shapes();
@@ -1135,6 +1139,18 @@ impl DetailsPane {
         let width = (inside - 2 * side).max(super::PANE_WIDTH - 2 * MARGIN);
         let height = (self.height() - 2 * MARGIN).max(width);
         (width, height)
+    }
+
+    /// How many pixels wide a document's pages are drawn, fitted to the
+    /// pane's width: what pages kept must be at least.
+    pub(in crate::window) fn fitted_page_width(&self) -> i32 {
+        self.contents_size().0 * self.scale_factor().max(1)
+    }
+
+    /// Whether the page shown is waited for or being read.
+    pub(in crate::window) fn is_reading(&self) -> bool {
+        let imp = self.imp();
+        imp.page_timer.borrow().is_some() || imp.reading.get().is_some()
     }
 
     /// Shows `page` alone in the middle of the pane, in place of the one
@@ -1717,9 +1733,6 @@ async fn document_pages(
     cancellation: gio::Cancellable,
 ) {
     let local_only = how.local_only;
-    let is_spreadsheet = path
-        .file_name()
-        .is_some_and(|name| documents::is_spreadsheet(&name.to_string_lossy()));
     // A real conversion takes longer the first time: the loading view
     // says so (#77).
     let probe = path.clone();
@@ -1734,31 +1747,15 @@ async fn document_pages(
             pane.contents().loading.converts();
         }
     }
-    let cancel = cancellation.clone();
-    let converted = gio::spawn_blocking(move || {
-        if !allowed(&path, local_only) {
-            return Err(documents::Failure::Refused);
-        }
-        let converter = documents::converter().ok_or(documents::Failure::Unavailable)?;
-        let pdf = converter.pdf(&path, documents::Priority::Preview, &cancel)?;
-        Ok((pdf, converter))
-    })
-    .await
-    .unwrap_or(Err(documents::Failure::Failed));
+    let converted = converted_pdf(path, local_only, documents::Priority::Preview, cancellation.clone()).await;
     let Some(shown) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
         return;
     };
     match converted {
-        Ok((pdf, converter)) => {
+        Ok((pdf, converted)) => {
             let pages = Pages {
                 local_only: false,
-                document: Some((
-                    art,
-                    Converted {
-                        converter,
-                        is_spreadsheet,
-                    },
-                )),
+                document: Some((art, converted)),
                 ..how
             };
             pdf_pages(pane, generation, pdf, pages, cancellation).await;
@@ -1766,6 +1763,109 @@ async fn document_pages(
         Err(_) if how.redraw => {}
         Err(_) => shown.show_no_preview(Some(art)),
     }
+}
+
+/// Draws the pages `first` to `last` of the PDF at `path`, made from
+/// `converted` if one, `width` pixels wide, off the main thread, with
+/// the PDF's version; with `check`, only a plain file that may be read
+/// ([`allowed`]): pdftoppm would wait on a pipe until its time limit
+/// ([`open_plain_file`]).
+#[allow(clippy::too_many_arguments)]
+async fn draw_pages(
+    path: std::path::PathBuf,
+    first: u32,
+    last: u32,
+    width: i32,
+    check: bool,
+    local_only: bool,
+    converted: Option<Converted>,
+    cancel: gio::Cancellable,
+) -> Option<(Vec<gdk::Texture>, Option<documents::Version>)> {
+    gio::spawn_blocking(move || {
+        let version = check.then(|| documents::Version::of(&path)).flatten();
+        if check && !(version.is_some() && allowed(&path, local_only)) {
+            return None;
+        }
+        #[cfg(test)]
+        if width > FAILS_WIDER_THAN.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        let drawn = match &converted {
+            Some(converted) => converted.converter.pages(&path, first, last, width, &cancel),
+            None => crate::thumbnails::pdf_pages(&path, first, last, width, &cancel),
+        };
+        let pages = drawn?.iter().map(gdk::Texture::for_pixbuf).collect::<Vec<_>>();
+        Some((pages, version.filter(|_| converted.is_none())))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// The PDF the office document at `path` is converted to, off the main
+/// thread, in its turn for `priority`: only a file that may be read
+/// ([`allowed`]).
+async fn converted_pdf(
+    path: std::path::PathBuf,
+    local_only: bool,
+    priority: documents::Priority,
+    cancellation: gio::Cancellable,
+) -> Result<(std::path::PathBuf, Converted), documents::Failure> {
+    let is_spreadsheet = path
+        .file_name()
+        .is_some_and(|name| documents::is_spreadsheet(&name.to_string_lossy()));
+    gio::spawn_blocking(move || {
+        if !allowed(&path, local_only) {
+            return Err(documents::Failure::Refused);
+        }
+        let converter = documents::converter().ok_or(documents::Failure::Unavailable)?;
+        let pdf = converter.pdf(&path, priority, &cancellation)?;
+        Ok((pdf, Converted { converter, is_spreadsheet }))
+    })
+    .await
+    .unwrap_or(Err(documents::Failure::Failed))
+}
+
+/// Draws the first `count` pages of `page`, a PDF's or an office
+/// document's, `width` pixels wide, into the pages kept, unless they are
+/// kept already, so a step to it shows them at once (#78). Read as the
+/// pane reads it, the file found again and checked right before
+/// ([`readable_path`], [`allowed`]), an office document converted after
+/// the Preview pane's and before the views' thumbnails
+/// ([`documents::Priority::Preload`]). Whether they are kept now.
+pub(in crate::window) async fn preload_pages(
+    page: PreviewPage,
+    width: i32,
+    count: u32,
+    cancellation: gio::Cancellable,
+) -> bool {
+    let (PreviewPage::Pdf(file) | PreviewPage::Document(file, _)) = &page else {
+        return false;
+    };
+    if kept_pages(file, width).is_some() {
+        return true;
+    }
+    let Ok(path) = readable_path(file.uri.clone(), false).await else {
+        return false;
+    };
+    let local_only = file.local_only;
+    let (path, local_only, converted) = if matches!(page, PreviewPage::Document(..)) {
+        let converted = converted_pdf(path, local_only, documents::Priority::Preload, cancellation.clone()).await;
+        let Ok((pdf, converted)) = converted else {
+            return false;
+        };
+        (pdf, false, Some(converted))
+    } else {
+        (path, local_only, None)
+    };
+    let mut source = Source::new(&path, local_only, converted.as_ref());
+    let drawn = draw_pages(path, 1, count.max(1), width, true, local_only, converted, cancellation).await;
+    let Some((pages, version)) = drawn else {
+        return false;
+    };
+    source.version = version;
+    keep_pages(file, width, &pages, &source);
+    true
 }
 
 /// Draws the PDF at `path` page by page for `pane`'s selection
@@ -1840,27 +1940,7 @@ async fn pdf_pages(
             Some(kept)
         } else {
             let converted = source.document.clone();
-            let drawn = gio::spawn_blocking(move || {
-                // Only a plain file reaches pdftoppm, which would wait on a
-                // pipe until its time limit ([`open_plain_file`]).
-                let version = check.then(|| documents::Version::of(&path)).flatten();
-                if check && !(version.is_some() && allowed(&path, local_only)) {
-                    return None;
-                }
-                #[cfg(test)]
-                if width > FAILS_WIDER_THAN.load(std::sync::atomic::Ordering::Relaxed) {
-                    return None;
-                }
-                let drawn = match &converted {
-                    Some(converted) => converted.converter.pages(&path, first, last, width, &cancel),
-                    None => crate::thumbnails::pdf_pages(&path, first, last, width, &cancel),
-                };
-                let pages = drawn?.iter().map(gdk::Texture::for_pixbuf).collect::<Vec<_>>();
-                Some((pages, version.filter(|_| converted.is_none())))
-            })
-            .await
-            .ok()
-            .flatten();
+            let drawn = draw_pages(path, first, last, width, check, local_only, converted, cancel).await;
             checked |= drawn.is_some();
             let drawn = drawn.map(|(pages, version)| {
                 source.version = version.or(source.version.take());

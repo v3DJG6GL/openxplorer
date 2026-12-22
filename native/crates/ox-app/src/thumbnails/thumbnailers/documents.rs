@@ -216,11 +216,14 @@ pub(crate) enum Failure {
 }
 
 /// Who asks for a conversion: the Preview pane's selection goes before
-/// the views' thumbnails.
+/// Quick preview's next files, and they before the views' thumbnails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Priority {
     /// The Preview pane, for the selection.
     Preview,
+    /// Quick preview, for a file next to the one shown, while it rests
+    /// (#78).
+    Preload,
     /// A view, for an item's thumbnail.
     Thumbnail,
 }
@@ -931,11 +934,11 @@ impl Lane {
     /// Waits for the turn of a request of `priority` for the document whose
     /// cache name is `name`, or
     /// [`Failure::Cancelled`] when it is cancelled first or too many
-    /// thumbnails wait already. The Preview pane's request stops a
-    /// thumbnail's conversion of another document that runs, through its
-    /// `cancellation`, so a slow document scrolled past never keeps the
-    /// selection waiting; that thumbnail is asked again the next time it
-    /// is shown. A conversion of the selected document itself goes on, as
+    /// thumbnails wait already. The Preview pane's request stops a next
+    /// file's or a thumbnail's conversion of another document that runs,
+    /// through its `cancellation`, so a slow document scrolled past never
+    /// keeps the selection waiting; that thumbnail is asked again the next
+    /// time it is shown. A conversion of the selected document itself goes on, as
     /// its PDF is what the Preview pane waits for. Blocks.
     fn wait(
         &self,
@@ -963,7 +966,7 @@ impl Lane {
                 return Err(Failure::Cancelled);
             }
             if priority == Priority::Preview {
-                if let Some((Priority::Thumbnail, converting, running)) = &state.running {
+                if let Some((Priority::Preload | Priority::Thumbnail, converting, running)) = &state.running {
                     if converting != name {
                         running.cancel();
                     }
@@ -1551,7 +1554,9 @@ mod tests {
     }
 
     /// One conversion runs at a time; the Preview pane's request goes
-    /// before thumbnails that came earlier; a cancelled request leaves the
+    /// before Quick preview's next files and thumbnails that came earlier,
+    /// the next files before thumbnails, and it stops a next file's
+    /// conversion of another document; a cancelled request leaves the
     /// queue; too many thumbnails waiting are turned away.
     ///
     /// parity: VIEW-070
@@ -1563,7 +1568,11 @@ mod tests {
             .expect("the first turn");
         let (done, order) = mpsc::channel();
         let mut waiting = Vec::new();
-        for (name, priority) in [("thumbnail", Priority::Thumbnail), ("preview", Priority::Preview)] {
+        for (name, priority) in [
+            ("thumbnail", Priority::Thumbnail),
+            ("preload", Priority::Preload),
+            ("preview", Priority::Preview),
+        ] {
             let (lane, done) = (Arc::clone(&lane), done.clone());
             waiting.push(thread::spawn(move || {
                 let turn = lane
@@ -1588,13 +1597,30 @@ mod tests {
         cancelled.cancel();
         assert_eq!(leaving.join().expect("joined"), Err(Failure::Cancelled));
         drop(first);
-        let seen: Vec<&str> = (0..2)
+        let seen: Vec<&str> = (0..3)
             .map(|_| order.recv_timeout(Duration::from_secs(5)).expect("a turn"))
             .collect();
-        assert_eq!(seen, ["preview", "thumbnail"]);
+        assert_eq!(seen, ["preview", "preload", "thumbnail"]);
         for thread in waiting {
             thread.join().expect("joined");
         }
+
+        let preloading = gio::Cancellable::new();
+        let preload = lane.wait(Priority::Preload, "next.pdf", &preloading).expect("a turn");
+        let preview = {
+            let lane = Arc::clone(&lane);
+            thread::spawn(move || {
+                lane.wait(Priority::Preview, "preview.pdf", &gio::Cancellable::new())
+                    .map(|_| ())
+            })
+        };
+        let start = std::time::Instant::now();
+        while !preloading.is_cancelled() {
+            assert!(start.elapsed() < Duration::from_secs(5), "the next file's conversion stops");
+            thread::sleep(Duration::from_millis(5));
+        }
+        drop(preload);
+        assert_eq!(preview.join().expect("joined"), Ok(()));
 
         let busy = lane
             .wait(Priority::Preview, "preview.pdf", &gio::Cancellable::new())

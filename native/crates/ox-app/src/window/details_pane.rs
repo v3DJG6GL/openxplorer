@@ -52,12 +52,12 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use super::window_action::WindowAction;
 
 pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
-pub(super) use content::{container_of, describe_tiles, pane_content, PaneFacts};
+pub(super) use content::{container_of, describe_tiles, pane_content, PaneContent, PaneFacts};
 pub(super) use kept_pages::forget_kept_pages;
 #[cfg(test)]
 pub(super) use kept_pages::kept_page_count;
-use content::{MediaPreview, PaneContent, Preview};
-pub(super) use contents::{lay_out_text, PageRoom};
+use content::{MediaPreview, Preview};
+pub(super) use contents::{lay_out_text, preload_pages, PageRoom};
 pub(super) use document_text::TextKey;
 pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(feature = "fuzzing")]
@@ -157,6 +157,9 @@ mod imp {
         /// Only the first page of the document shown is drawn yet, alone,
         /// so neither how many pages it has nor their shape is known.
         pub(super) first_page_alone: Cell<bool>,
+        /// The read under way, by its selection's generation, until it
+        /// ends ([`DetailsPane::is_reading`]).
+        pub(super) reading: Cell<Option<u64>>,
         /// The wait for the pane's width to rest before the page shown is
         /// drawn again for a wider pane (`contents.rs`).
         pub(super) page_redraw_timer: RefCell<Option<glib::SourceId>>,

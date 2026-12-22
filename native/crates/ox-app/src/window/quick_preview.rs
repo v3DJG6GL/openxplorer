@@ -78,6 +78,7 @@ mod filmstrip;
 mod font;
 mod kind;
 mod layer;
+mod preload;
 mod table;
 
 use std::cell::{Cell, RefCell};
@@ -307,6 +308,9 @@ pub(super) struct QuickPreview {
     state: RefCell<State>,
     /// When the last step came ([`wait_before_reading`]).
     last_step: std::cell::Cell<Option<std::time::Instant>>,
+    /// The first pages of the files next to the one shown, drawn while
+    /// the card rests (#78).
+    preload: preload::Preloader,
     current_changed: RefCell<Vec<CurrentChanged>>,
 }
 
@@ -801,6 +805,7 @@ impl QuickPreview {
             reader: ReaderProcess::default(),
             state: RefCell::default(),
             last_step: std::cell::Cell::default(),
+            preload: preload::Preloader::default(),
             current_changed: RefCell::default(),
         }
     }
@@ -2699,6 +2704,7 @@ impl BrowserWindow {
             state.pending_tools = None;
             state.room_item = None;
         }
+        preview.preload.stop_unless(None);
         details_pane::forget_kept_pages();
         self.unwatch_quick_place();
         self.details_pane().hold_auto_play_for_viewer(false);
@@ -2970,6 +2976,7 @@ impl BrowserWindow {
         self.note_quick_step();
         let in_selection = {
             let mut state = preview.state.borrow_mut();
+            preview.preload.note_step(state.step_index, index);
             state.stepped = true;
             state.step_index = index;
             state.in_selection
@@ -3110,6 +3117,7 @@ impl BrowserWindow {
         let item = &read_through_trash(item);
         self.let_go_of_quick_player();
         preview.stop();
+        self.preload_after_step(item);
         let entry = item.entry();
         let folder_uri = self.current_uri().unwrap_or_default();
         let rules = self.preview_rules(&folder_uri, std::slice::from_ref(item));
@@ -3453,16 +3461,11 @@ impl BrowserWindow {
         }
     }
 
-    /// Shows `item` in the Preview pane's own page: its text, rich text,
-    /// PDF pages or office document, read and limited as the pane reads
-    /// them, with the controls of a text or a document.
-    fn show_in_preview_pane(&self, item: &FileItem, rules: details_pane::PreviewRules) {
-        let Some(preview) = self.quick_preview() else {
-            return;
-        };
+    /// What the card's pane shows of `item`, read as `rules` say.
+    fn quick_pane_content(&self, item: &FileItem, rules: details_pane::PreviewRules) -> details_pane::PaneContent {
         let folder_uri = self.current_uri().unwrap_or_default();
         let locations = self.imp().locations.borrow();
-        let content = details_pane::pane_content(&PaneFacts {
+        details_pane::pane_content(&PaneFacts {
             selection: std::slice::from_ref(item),
             folder_uri: &folder_uri,
             folder_item_count: 1,
@@ -3473,7 +3476,17 @@ impl BrowserWindow {
             preview_rules: rules,
             // The card shows the Preview pane's page, never a thumbnail.
             previews: crate::thumbnails::PreviewPolicy::default(),
-        });
+        })
+    }
+
+    /// Shows `item` in the Preview pane's own page: its text, rich text,
+    /// PDF pages or office document, read and limited as the pane reads
+    /// them, with the controls of a text or a document.
+    fn show_in_preview_pane(&self, item: &FileItem, rules: details_pane::PreviewRules) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let content = self.quick_pane_content(item, rules);
         let tools = match content.page {
             details_pane::PreviewPage::Text(_) | details_pane::PreviewPage::RichText(_) => Tools::Text,
             details_pane::PreviewPage::Pdf(_) | details_pane::PreviewPage::Document(..) => Tools::Document,
@@ -3524,7 +3537,6 @@ impl BrowserWindow {
         if matches!(content.page, details_pane::PreviewPage::OnlineOnly(_)) {
             preview.add_detail(&gettext(crate::online_only::ONLINE_ONLY));
         }
-        drop(locations);
         self.wrap_quick_preview_lines();
         self.show_quick_page();
     }

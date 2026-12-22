@@ -313,6 +313,46 @@ fn a_pdf_shown_again_shows_its_kept_first_page_at_once() {
     assert_eq!(crate::window::details_pane::kept_page_count(), 0, "let go as Quick preview closes");
 }
 
+/// Quick preview resting on a file draws the first pages of the PDFs
+/// next to it, the next one first, into the pages kept, so a step to one
+/// shows its first page in the step itself, with no loading view, and
+/// then the pages after it.
+///
+/// parity: VIEW-086
+#[gtk::test]
+fn quick_preview_draws_the_next_pdfs_first_page_while_it_rests() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    crate::window::details_pane::forget_kept_pages();
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("1 Notes.txt"), "Minutes of the meeting\n").expect("the text");
+    pdfs::write(
+        &fixture.path("2 Lease agreement.pdf"),
+        &[(0x33, 0x66, 0xcc), (0xcc, 0x33, 0x33), (0x33, 0xcc, 0x66)],
+    );
+    pdfs::write(&fixture.path("3 Report.pdf"), &[(0xcc, 0x33, 0x33)]);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the card");
+    wait_until("the text", || pane.preview_text().is_some());
+    // The next file, then the second one ahead: there is none behind.
+    wait_until("both PDFs' first pages", || {
+        crate::window::details_pane::kept_page_count() == 2
+    });
+
+    assert!(press_in_preview(&test, gdk::Key::Right, gdk::ModifierType::empty()));
+    assert_eq!(pane.preview_page_count(), 1, "the first page in the step");
+    let loading_seen = std::cell::Cell::new(pane.is_loading() || pane.loading_shows());
+    wait_until("the pages after it", || {
+        loading_seen.set(loading_seen.get() || pane.loading_shows());
+        pane.preview_page_count() == 3
+    });
+    assert!(!loading_seen.get(), "no loading view over a preloaded page");
+    test.window.close_quick_preview();
+    assert_eq!(crate::window::details_pane::kept_page_count(), 0);
+}
+
 /// A text's letters grow a step with each Ctrl+wheel notch and with a
 /// touchpad's smooth Ctrl+scroll, from half to three times their size;
 /// a pinch takes them to the nearest step. Plain scrolling still scrolls.
