@@ -138,6 +138,9 @@ const GLYPH: i32 = 20;
 /// The glyph in a narrow card's Open with, beside its small chevron.
 const SMALL_GLYPH: i32 = 16;
 
+/// Between the file's name and "n of m" beside it.
+const NAME_SPACING: i32 = 8;
+
 /// The least size of the header's icon buttons, a pointer's target.
 const TARGET: i32 = 40;
 
@@ -533,7 +536,7 @@ impl Header {
             .build();
         let line = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
+            .spacing(NAME_SPACING)
             .build();
         line.append(&title);
         line.append(&place);

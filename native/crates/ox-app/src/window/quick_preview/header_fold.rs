@@ -18,6 +18,10 @@ use crate::window::window_action::WindowAction;
 /// The least width of the file's name and "n of m" beside it.
 const NAME_LEAST: i32 = 160;
 
+/// The border of a card that does not fill the window
+/// (quick-preview.css).
+const CARD_BORDER: i32 = 1;
+
 /// What "…" runs (the `quick-preview-more` action's target): a toggle, or
 /// Open with's application after [`APP`], none for the chooser.
 const APP: &str = "open-with:";
@@ -129,12 +133,20 @@ impl QuickPreview {
         );
     }
 
-    /// The width a header `width` wide leaves the file's name.
+    /// The width a card `width` wide leaves the file's name: the header's
+    /// other parts take their natural widths before a long name gets more.
     fn name_room(&self, width: i32) -> i32 {
-        let least = |widget: &gtk::Widget| widget.measure(gtk::Orientation::Horizontal, -1).0;
-        let words = self.subtitle.parent().map_or(0, |words| least(&words));
-        let place = self.place_label.preferred_size().1.width();
-        width - (least(self.header.upcast_ref()) - words) - place
+        let natural = |widget: &gtk::Widget| widget.measure(gtk::Orientation::Horizontal, -1).1;
+        let words = self.subtitle.parent().map_or(0, |words| {
+            natural(&words) - words.margin_start() - words.margin_end()
+        });
+        let place = if self.place_label.is_visible() {
+            natural(self.place_label.upcast_ref()) + super::NAME_SPACING
+        } else {
+            0
+        };
+        let borders = if self.layer.fills() { 0 } else { 2 * CARD_BORDER };
+        width - borders - (natural(self.header.upcast_ref()) - words) - place
     }
 
     /// Folds the header as little as leaves the name [`NAME_LEAST`]

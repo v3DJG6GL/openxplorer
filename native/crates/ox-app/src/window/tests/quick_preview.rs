@@ -13,7 +13,7 @@ use super::command_bar::menu_of;
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::select_names;
 use super::selection::press_key;
-use crate::test_support::harness::{settle, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::menu_popover::{MenuAction, MenuItem, MenuPopover};
 use crate::window::quick_preview::Shows;
 use crate::window::window_action::WindowAction;
@@ -801,7 +801,7 @@ fn a_narrow_cards_name_keeps_its_room() {
     .expect("renamed");
     let test = TestWindow::open(&fixture.uri());
     test.window.set_default_size(1200, 800);
-    wait_until("a wide window", || test.window.width() == 1200);
+    wait_until("a wide window", || test.window.width() >= 1150);
     focus_item(&test, 2);
     space(&test);
     wait_for_frames(&test.window, 3);
@@ -815,13 +815,25 @@ fn a_narrow_cards_name_keeps_its_room() {
     assert!(words(), "a wide card says Open with");
     assert!(!more.is_visible(), "and has no …");
 
+    // The layer is narrowed, not the window, whose least width depends on
+    // the machine's fonts.
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let narrow_to = |width: i32| {
+        layer.set_margin_end(test.window.width() - width);
+        wait_until("the layer's width", || layer.width() == width);
+        wait_for_frames(&test.window, 4);
+    };
     let mut folded = false;
     for width in [900, 760, 680, 620, 560] {
-        test.window.set_default_size(width, 800);
-        wait_until("the window's width", || test.window.width() <= width);
-        wait_for_frames(&test.window, 4);
+        narrow_to(width);
         let name = test.window.quick_preview_name_width();
         assert!(name >= 160, "{name} px for the name in a {width} px window");
+        assert!(press_in_preview(&test, gdk::Key::f));
+        wait_for(std::time::Duration::from_millis(500));
+        let name = test.window.quick_preview_name_width();
+        assert!(name >= 160, "{name} px in Fill window, {width} px wide");
+        assert!(press_in_preview(&test, gdk::Key::f));
+        wait_for(std::time::Duration::from_millis(500));
         folded |= !words();
         assert!(!words() || !more.is_visible(), "the words go first ({width})");
     }
@@ -845,8 +857,7 @@ fn a_narrow_cards_name_keeps_its_room() {
         assert!(shown, "Details shows from …");
     }
 
-    test.window.set_default_size(1200, 800);
-    wait_until("a wide window again", || test.window.width() == 1200);
+    narrow_to(test.window.width());
     wait_until("the words again", words);
     assert!(!more.is_visible());
 }
