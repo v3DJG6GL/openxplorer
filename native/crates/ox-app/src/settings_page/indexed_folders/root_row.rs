@@ -20,6 +20,8 @@ use crate::settings_page::{parts, SettingsPage};
 
 /// A folder's picture in the list (`folderIcon(24)` in app.js).
 const FOLDER_ART: i32 = 28;
+/// The room between the parts of a row.
+const SPACING: i32 = 14;
 /// The glyphs of the row's buttons and tag.
 const BUTTON_GLYPH: i32 = 16;
 /// The glyph in the "Pinned" and "Frequent" tags.
@@ -90,19 +92,25 @@ pub(crate) fn status_tooltip(root: &IndexRoot) -> String {
 /// hand their command to `page`.
 pub(super) fn root_row(root: &IndexRoot, path: &str, is_network: bool, page: &SettingsPage) -> gtk::Box {
     let row = gtk::Box::builder()
-        .spacing(14)
         .css_classes(["setting-row", "folder-row", "indexed-folder"])
         .build();
+    page.wrap_beside_hidden_list(&row, SPACING);
+    let folder = gtk::Box::builder().spacing(SPACING).build();
     let art = if is_network { Art::SHARE } else { Art::Folder };
-    row.append(&ArtImage::new(art, FOLDER_ART));
-    row.append(&folder_texts(root, path));
+    folder.append(&ArtImage::new(art, FOLDER_ART));
+    folder.append(&folder_texts(root, path));
+    row.append(&folder);
     let meta = parts::value_label(&names_and_updates(root));
     meta.set_tooltip_text(Some(&status_tooltip(root)));
     row.append(&meta);
-    row.append(&status_chip(root));
+    let chip = status_chip(root);
+    page.follow_hidden_list(&chip, gtk::Label::set_wrap);
+    row.append(&chip);
+    let buttons = gtk::Box::builder().spacing(SPACING).build();
     for button in root_buttons(root, page) {
-        row.append(&button);
+        buttons.append(&button);
     }
+    row.append(&buttons);
     row
 }
 

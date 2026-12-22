@@ -42,6 +42,12 @@ const NARROW_TAB_WIDTH: i32 = 180;
 /// A tab's width from 680 pixels down (`.tab{width:150px}`).
 const COMPACT_TAB_WIDTH: i32 = 150;
 
+/// The widest window of the [`WindowWidth::Narrow`] band.
+const NARROW_WINDOW: i32 = 960;
+/// The widest window in which Settings hides its category list behind a
+/// button, at 100% text.
+const SETTINGS_LIST_HIDES: i32 = 800;
+
 /// The band of widths the window is in, narrowest last.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum WindowWidth {
@@ -82,7 +88,7 @@ const LIMITS: [WidthLimit; 4] = [
         css_class: "max-1050",
     },
     WidthLimit {
-        max_width: 960,
+        max_width: NARROW_WINDOW,
         band: WindowWidth::Narrow,
         css_class: "max-960",
     },
@@ -165,6 +171,16 @@ pub(super) fn details_pane_width_for(width: i32, scale: f64) -> i32 {
     scaled.min(room.max(base))
 }
 
+/// Whether Settings hides its category list behind a button in a window
+/// `width` pixels wide with text drawn `scale` times its 100% size: from
+/// [`SETTINGS_LIST_HIDES`] down, as Windows 11's Settings app does where
+/// the two no longer fit side by side. Larger text raises the limit in
+/// step, up to 960 pixels, above which nothing narrows.
+fn hides_settings_list(width: i32, scale: f64) -> bool {
+    let limit = f64::from(SETTINGS_LIST_HIDES) * scale.max(1.0);
+    f64::from(width) <= limit.min(f64::from(NARROW_WINDOW))
+}
+
 /// The details pane's width when the user gave it `chosen` pixels by
 /// dragging its edge and it shares `shared` pixels with the files: that
 /// width, narrower where the files would lose their room, and never
@@ -192,6 +208,7 @@ impl BrowserWindow {
     /// start it again.
     pub(super) fn follow_width(&self, width: i32) {
         self.fit_details_pane_width(width);
+        self.fit_settings_list(width);
         self.fit_sidebar_to_window();
         let band = WindowWidth::for_width(width);
         if self.imp().window_width.replace(band) == band {
@@ -247,6 +264,23 @@ impl BrowserWindow {
             #[weak(rename_to = window)]
             self,
             move || window.details_pane().set_width(wanted)
+        ));
+    }
+
+    /// Hides or shows Settings' category list for a window `width` pixels
+    /// wide at the text size drawn now ([`hides_settings_list`]), after
+    /// the allocation under way, as moving widgets during one would start
+    /// it again.
+    pub(super) fn fit_settings_list(&self, width: i32) {
+        let hides =
+            |window: &Self, width| hides_settings_list(width, window.skin().drawn_text_size().scale());
+        if self.settings_page().hides_list() == hides(self, width) {
+            return;
+        }
+        glib::idle_add_local_once(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || window.settings_page().hide_list(hides(&window, window.width()))
         ));
     }
 
@@ -420,6 +454,21 @@ mod tests {
         assert_eq!(details_pane_width_for(1000, 2.0), 378);
         // 961 - 210 - 300 leaves the pane 451 pixels.
         assert_eq!(details_pane_width_for(961, 3.0), 451);
+    }
+
+    /// Settings' list hides from 800 pixels down, from a wider window
+    /// with larger text, and never above the narrow band's.
+    ///
+    /// parity: SET-023
+    #[test]
+    fn larger_text_hides_the_settings_list_in_wider_windows() {
+        for (scale, limit) in [(0.8, 800), (1.0, 800), (1.1, 880), (1.25, 960), (2.0, 960)] {
+            assert!(hides_settings_list(limit, scale), "{limit} pixels at {scale}");
+            assert!(
+                !hides_settings_list(limit + 1, scale),
+                "{limit} + 1 pixels at {scale}"
+            );
+        }
     }
 
     /// parity: LOOK-022

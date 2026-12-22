@@ -295,6 +295,10 @@ const SCALED_HEIGHTS: &[ScaledHeight] = &[
     // (owner decision 2026-11-06; the web's was 37).
     grows("columnview.files > header > button", 31, 24.0, 7.0),
     grows(".statusbar", 29, 15.0, 9.0),
+    // Settings' line in a narrow window, 48 pixels with its padding and
+    // line as the address row, and the search in it, 32 with its border.
+    grows(".settings-line", 34, 10.0, 24.0),
+    grows("window.ox .settings-line entry.settings-search", 30, 10.0, 20.0),
     grows("window.ox.ox-dialog entry", 33, 24.0, 8.0),
     grows("window.ox.ox-dialog button.dialog-button", 30, 24.0, 6.0),
     grows(

@@ -4,110 +4,156 @@
   The Settings page (src/settings_page/mod.rs): at the left the heading,
   the settings search, the list of categories and "Back to files"; at the
   right the chosen category's page. src/settings_page/ adds the categories
-  and their pages.
+  and their pages. A narrow window has the line at the top instead, with
+  the search in it, and the list in the pane over the page while its
+  button is pressed (src/settings_page/list_pane.rs).
 -->
 <interface>
   <requires lib="gtk" version="4.14"/>
   <template class="OxSettingsPage" parent="GtkBox">
+    <property name="orientation">vertical</property>
     <style>
       <class name="settings"/>
     </style>
     <child>
-      <object class="GtkBox" id="navigation">
-        <property name="orientation">vertical</property>
+      <object class="GtkBox" id="line">
+        <property name="visible">false</property>
         <style>
-          <class name="settings-navigation"/>
+          <class name="settings-line"/>
         </style>
-        <accessibility>
-          <property name="label" translatable="yes">Settings categories</property>
-        </accessibility>
         <child>
-          <object class="GtkLabel" id="heading">
-            <property name="label" translatable="yes">Settings</property>
-            <property name="xalign">0</property>
-            <property name="accessible-role">heading</property>
-            <style>
-              <class name="settings-heading"/>
-            </style>
-          </object>
-        </child>
-        <child>
-          <object class="GtkLabel" id="subtitle">
-            <property name="xalign">0</property>
-            <property name="wrap">true</property>
-            <style>
-              <class name="settings-subtitle"/>
-            </style>
-          </object>
-        </child>
-        <child>
-          <object class="GtkSearchEntry" id="search_entry">
-            <property name="placeholder-text" translatable="yes">Search settings</property>
-            <style>
-              <class name="settings-search"/>
-            </style>
-            <accessibility>
-              <property name="label" translatable="yes">Search settings</property>
-            </accessibility>
-          </object>
-        </child>
-        <child>
-          <object class="GtkListBox" id="category_list">
-            <property name="selection-mode">browse</property>
-            <property name="activate-on-single-click">false</property>
-            <style>
-              <class name="settings-categories"/>
-            </style>
+          <object class="GtkButton" id="list_button">
+            <property name="valign">center</property>
+            <property name="focus-on-click">false</property>
+            <property name="tooltip-text" translatable="yes">Settings categories</property>
+            <property name="child">
+              <object class="GtkImage" id="list_glyph">
+                <property name="accessible-role">presentation</property>
+              </object>
+            </property>
             <accessibility>
               <property name="label" translatable="yes">Settings categories</property>
-            </accessibility>
-          </object>
-        </child>
-        <child>
-          <object class="GtkBox">
-            <property name="vexpand">true</property>
-          </object>
-        </child>
-        <child>
-          <object class="GtkButton" id="back_button">
-            <property name="halign">start</property>
-            <style>
-              <class name="settings-back"/>
-            </style>
-            <child>
-              <object class="GtkBox">
-                <property name="spacing">10</property>
-                <child>
-                  <object class="GtkImage" id="back_glyph">
-                    <property name="accessible-role">presentation</property>
-                    <style>
-                      <class name="glyph"/>
-                    </style>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="i18n_1">
-                    <property name="label" translatable="yes">Back to files</property>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <accessibility>
-              <property name="label" translatable="yes">Back to files</property>
+              <relation name="controls">list_pane</relation>
             </accessibility>
           </object>
         </child>
       </object>
     </child>
     <child>
-      <object class="GtkStack" id="pages">
-        <property name="hexpand">true</property>
-        <property name="vexpand">true</property>
-        <property name="hhomogeneous">false</property>
-        <property name="vhomogeneous">false</property>
-        <style>
-          <class name="settings-pages"/>
-        </style>
+      <object class="GtkOverlay" id="overlay">
+        <property name="child">
+          <object class="GtkBox" id="columns">
+            <child>
+              <object class="GtkBox" id="navigation">
+                <property name="orientation">vertical</property>
+                <style>
+                  <class name="settings-navigation"/>
+                </style>
+                <accessibility>
+                  <property name="label" translatable="yes">Settings categories</property>
+                </accessibility>
+                <child>
+                  <object class="GtkLabel" id="heading">
+                    <property name="label" translatable="yes">Settings</property>
+                    <property name="xalign">0</property>
+                    <property name="accessible-role">heading</property>
+                    <style>
+                      <class name="settings-heading"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="subtitle">
+                    <property name="xalign">0</property>
+                    <property name="wrap">true</property>
+                    <style>
+                      <class name="settings-subtitle"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkSearchEntry" id="search_entry">
+                    <property name="placeholder-text" translatable="yes">Search settings</property>
+                    <style>
+                      <class name="settings-search"/>
+                    </style>
+                    <accessibility>
+                      <property name="label" translatable="yes">Search settings</property>
+                    </accessibility>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkListBox" id="category_list">
+                    <property name="selection-mode">browse</property>
+                    <property name="activate-on-single-click">false</property>
+                    <style>
+                      <class name="settings-categories"/>
+                    </style>
+                    <accessibility>
+                      <property name="label" translatable="yes">Settings categories</property>
+                    </accessibility>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox">
+                    <property name="vexpand">true</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="back_button">
+                    <property name="halign">start</property>
+                    <style>
+                      <class name="settings-back"/>
+                    </style>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="spacing">10</property>
+                        <child>
+                          <object class="GtkImage" id="back_glyph">
+                            <property name="accessible-role">presentation</property>
+                            <style>
+                              <class name="glyph"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="back_label">
+                            <property name="label" translatable="yes">Back to files</property>
+                            <property name="wrap-mode">word-char</property>
+                            <property name="xalign">0</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <accessibility>
+                      <property name="label" translatable="yes">Back to files</property>
+                    </accessibility>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStack" id="pages">
+                <property name="hexpand">true</property>
+                <property name="vexpand">true</property>
+                <property name="hhomogeneous">false</property>
+                <property name="vhomogeneous">false</property>
+                <style>
+                  <class name="settings-pages"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </property>
+        <child type="overlay">
+          <object class="GtkScrolledWindow" id="list_pane">
+            <property name="visible">false</property>
+            <property name="hscrollbar-policy">never</property>
+            <style>
+              <class name="settings-list-pane"/>
+            </style>
+          </object>
+        </child>
       </object>
     </child>
   </template>

@@ -44,6 +44,7 @@ impl SettingsPage {
         let no_matches = gtk::Label::builder()
             .label(ox_core::i18n::gettext("No settings match your search."))
             .valign(gtk::Align::Start)
+            .wrap(true)
             .css_classes(["settings-no-matches"])
             .build();
         imp.pages.add_named(&no_matches, Some(NO_MATCHES_PAGE));
@@ -107,11 +108,15 @@ impl SettingsPage {
         // Enter on a category moves into its page. A click only chooses
         // it (activate-on-single-click is off in the template), so the
         // keyboard stays in the list rather than landing on the page's
-        // first ⓘ, whose bubble no pointer would then close.
+        // first ⓘ, whose bubble no pointer would then close. The hidden
+        // list closes, as the keyboard has left it.
         list.connect_row_activated(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_, _| page.focus_page()
+            move |_, _| {
+                page.focus_page();
+                page.close_list();
+            }
         ));
     }
 
@@ -183,8 +188,8 @@ impl SettingsPage {
         ));
     }
 
-    /// Escape on a sub-page returns to its category; elsewhere on the page
-    /// it ends a search.
+    /// Escape closes the hidden list; on a sub-page it returns to its
+    /// category, and elsewhere on the page it ends a search.
     fn go_back_on_escape(&self) {
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(glib::clone!(
@@ -202,8 +207,11 @@ impl SettingsPage {
         self.add_controller(keys);
     }
 
-    /// Leaves a sub-page or the search, whichever is open.
+    /// Leaves the hidden list, a sub-page or the search, whichever is open.
     pub(super) fn step_back(&self) -> glib::Propagation {
+        if self.leave_list() {
+            return glib::Propagation::Stop;
+        }
         if let SettingsView::Subpage(subpage) = self.view() {
             self.show_view(SettingsView::Category(subpage.category()));
             self.focus_chosen_category();
@@ -417,7 +425,7 @@ impl SettingsPage {
     }
 
     /// The scrolled page the right side shows now.
-    fn shown_scroller(&self) -> Option<gtk::ScrolledWindow> {
+    pub(super) fn shown_scroller(&self) -> Option<gtk::ScrolledWindow> {
         self.imp()
             .pages
             .visible_child()
@@ -489,8 +497,13 @@ impl SettingsPage {
         self.focus_chosen_category();
     }
 
-    /// Gives the chosen category's row in the list keyboard focus.
+    /// Gives the chosen category's row in the list keyboard focus, or the
+    /// button that opens the list while it is hidden.
     pub(super) fn focus_chosen_category(&self) {
+        if self.hides_list() {
+            self.imp().list_button.grab_focus();
+            return;
+        }
         if let Some(row) = self.imp().category_list.selected_row() {
             row.grab_focus();
         }
@@ -520,10 +533,12 @@ fn keep_typing_in(entry: &gtk::SearchEntry) {
     if entry.text().is_empty() || entry.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
         return;
     }
-    let Some(text) = entry.delegate().and_downcast::<gtk::Text>() else {
-        return;
-    };
-    if text.grab_focus_without_selecting() {
+    if typed_text(entry).is_some_and(|text| text.grab_focus_without_selecting()) {
         entry.set_position(-1);
     }
+}
+
+/// The field inside `entry` that holds what is typed.
+pub(super) fn typed_text(entry: &gtk::SearchEntry) -> Option<gtk::Text> {
+    entry.delegate().and_downcast::<gtk::Text>()
 }

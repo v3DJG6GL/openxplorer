@@ -35,7 +35,7 @@ const COLUMN_TITLES: [&str; 3] = [
 ];
 
 mod imp {
-    use std::cell::{OnceCell, RefCell};
+    use std::cell::{Cell, OnceCell, RefCell};
     use std::collections::BTreeSet;
 
     use gtk::glib;
@@ -57,6 +57,9 @@ mod imp {
         pub(super) listed: RefCell<Vec<IndexCandidate>>,
         /// The URIs of the folders whose boxes are checked.
         pub(super) selected: RefCell<BTreeSet<String>>,
+        /// Whether each folder's reason and location are under its name, in
+        /// a window too narrow for the table's columns.
+        pub(super) stacked: Cell<bool>,
         /// The page that runs the table's commands.
         pub(super) page: OnceCell<glib::WeakRef<SettingsPage>>,
     }
@@ -95,6 +98,11 @@ impl IndexSuggestions {
             .page
             .set(page.downgrade())
             .expect("a new table has no page yet");
+        page.follow_hidden_list(&table, |table, hidden| {
+            if table.imp().stacked.replace(hidden) != hidden {
+                table.fill_grid();
+            }
+        });
         table
     }
 
@@ -170,7 +178,12 @@ impl IndexSuggestions {
         while let Some(child) = grid.first_child() {
             grid.remove(&child);
         }
-        for (column, title) in (1..).zip(COLUMN_TITLES) {
+        let titles = if self.imp().stacked.get() {
+            1
+        } else {
+            COLUMN_TITLES.len()
+        };
+        for (column, title) in (1..).zip(COLUMN_TITLES).take(titles) {
             let heading = gtk::Label::builder()
                 .label(ox_core::i18n::gettext_static(title))
                 .xalign(0.0)
@@ -189,9 +202,12 @@ impl IndexSuggestions {
     fn attach_line(&self, line: i32, candidate: &IndexCandidate) {
         let grid = &self.imp().grid;
         grid.attach(&self.check_box(candidate), 0, line, 1, 1);
-        grid.attach(&folder_cell(candidate), 1, line, 1, 1);
-        grid.attach(&muted_label(candidate.reason.text()), 2, line, 1, 1);
-        grid.attach(&muted_label(&candidate.location), 3, line, 1, 1);
+        let stacked = self.imp().stacked.get();
+        grid.attach(&folder_cell(candidate, stacked), 1, line, 1, 1);
+        if !stacked {
+            grid.attach(&muted_label(candidate.reason.text()), 2, line, 1, 1);
+            grid.attach(&muted_label(&candidate.location), 3, line, 1, 1);
+        }
         grid.attach(&self.index_button(candidate), 4, line, 1, 1);
     }
 
@@ -295,8 +311,9 @@ impl IndexSuggestions {
     }
 }
 
-/// The folder's picture, name and path.
-fn folder_cell(candidate: &IndexCandidate) -> gtk::Box {
+/// The folder's picture, name and path, with its reason and location
+/// under them when `stacked`.
+fn folder_cell(candidate: &IndexCandidate, stacked: bool) -> gtk::Box {
     let cell = gtk::Box::builder().spacing(10).hexpand(true).build();
     let art = if candidate.is_network {
         Art::SHARE
@@ -307,6 +324,11 @@ fn folder_cell(candidate: &IndexCandidate) -> gtk::Box {
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 0);
     texts.append(&parts::wrapped_label(&candidate.label, "setting-title"));
     texts.append(&parts::wrapped_label(&candidate.path, "setting-description"));
+    if stacked {
+        for text in [candidate.reason.text(), candidate.location.as_str()] {
+            texts.append(&parts::wrapped_label(text, "setting-description"));
+        }
+    }
     cell.append(&texts);
     cell
 }
