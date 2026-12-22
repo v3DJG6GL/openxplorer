@@ -3331,9 +3331,10 @@ impl BrowserWindow {
                 if let (false, Step::To(until)) = (shown, step) {
                     self.start_quick_loading(item, &kind, until);
                 }
-                if preview.state.borrow().borrowed || (shown && kind == Kind::Archive) {
-                    // The pane's playback or list, shown larger: nothing to
-                    // read.
+                let is_listed = kind == Kind::Archive && (shown || self.keeps_archive_list(step, item));
+                if preview.state.borrow().borrowed || is_listed {
+                    // The pane's playback or list, shown larger, or the
+                    // list still there: nothing to read.
                     return;
                 }
                 let item = item.clone();
@@ -4360,8 +4361,19 @@ impl BrowserWindow {
         };
         let (width, _) = preview.room_size(0);
         let list = ArchiveList::new(contents, folder, width, false);
+        let item = preview.state.borrow().item.clone();
+        list.set_as_of(item.and_then(|item| item.entry().modified));
         preview.fill_room(&list, Shows::Archive);
         preview.controls.show_tools(Tools::None, None);
+    }
+
+    /// Whether `step`, back to the archive `item`, keeps its list, folder
+    /// and all: unless the archive changed on disk since.
+    fn keeps_archive_list(&self, step: Step, item: &FileItem) -> bool {
+        matches!(step, Step::Back)
+            && self
+                .quick_archive_list()
+                .is_some_and(|list| list.as_of() == item.entry().modified)
     }
 
     /// The archive's list the card shows, if it shows one.

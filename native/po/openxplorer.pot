@@ -1070,7 +1070,7 @@ msgid "Untracked"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/status_bar.rs
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] ""
@@ -7190,10 +7190,6 @@ msgstr ""
 msgid "Updating the archive…"
 msgstr ""
 
-#: crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/folder_pane/parts.rs
-msgid "This folder is empty."
-msgstr ""
-
 #: crates/ox-app/src/window/archive_list/line.rs
 msgid "Folders left out"
 msgstr ""
@@ -7201,10 +7197,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/archive_list/line.rs
 msgid "Up to {folder} (Backspace)"
-msgstr ""
-
-#: crates/ox-app/src/window/archive_list/reading.rs
-msgid "Loading preview…"
 msgstr ""
 
 #: crates/ox-app/src/window/archive_list/row.rs
@@ -8150,7 +8142,7 @@ msgstr ""
 msgid "Resize preview"
 msgstr ""
 
-#: crates/ox-app/src/window/details_pane/preview_page.rs crates/ox-app/src/window/preview_loading.rs
+#: crates/ox-app/src/window/details_pane/preview_page.rs crates/ox-app/src/window/preview_loading.rs crates/ox-core/src/archive/error.rs
 msgid "No preview available."
 msgstr ""
 
@@ -9367,6 +9359,10 @@ msgstr ""
 msgid "_Single-click to open an item (point to select)"
 msgstr ""
 
+#: crates/ox-app/src/window/folder_pane/parts.rs
+msgid "This folder is empty."
+msgstr ""
+
 #: crates/ox-app/src/window/folder_size_scan.rs
 msgid "A folder size calculation is already running."
 msgstr ""
@@ -10396,7 +10392,7 @@ msgstr ""
 msgid "Loading preview…"
 msgstr ""
 
-#: crates/ox-app/src/window/preview_loading.rs
+#: crates/ox-app/src/window/preview_loading.rs crates/ox-core/src/archive/error.rs
 msgid "Loading took too long."
 msgstr ""
 
@@ -12065,10 +12061,6 @@ msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
 msgid "Invalid archive folder."
-msgstr ""
-
-#: crates/ox-core/src/archive/error.rs
-msgid "Loading took too long."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs

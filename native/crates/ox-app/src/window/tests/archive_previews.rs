@@ -11,7 +11,7 @@ use gtk::gdk;
 use gtk::prelude::*;
 use ox_core::settings::PreferencesUpdate;
 
-use super::enlarged_preview::{click_at, expand, on_screen, LaterReads};
+use super::enlarged_preview::{click_at, expand, on_screen, press, LaterReads};
 use super::enlarged_preview_look::resize;
 use super::geometry::laid_out_with_details_pane;
 use super::icons::ContrastGuard;
@@ -364,6 +364,16 @@ fn the_keys_go_through_the_folders_and_the_files() {
     keys.tap_key(gdk::Key::Left);
     wait_until("the archive again", || test.window.quick_archive_list().is_some());
 
+    // Back within a moment, the list and its folder are still there.
+    let list = quick_list(&test, "Lake trip.zip");
+    list.open_for_test("Photos/");
+    wait_for_frames(&test.window, 3);
+    assert!(press(&test, gdk::Key::Right));
+    assert!(press(&test, gdk::Key::Left));
+    wait_for(Duration::from_millis(600));
+    assert_eq!(test.window.quick_archive_list().as_ref(), Some(&list));
+    assert_eq!(way(&list).0, "Lake trip.zip > Photos");
+
     // Space closes from a row too.
     let list = test.window.quick_archive_list().expect("the list");
     wait_for_frames(&test.window, 3);
@@ -622,7 +632,9 @@ fn no_file_key_acts_while_the_keyboard_is_in_an_archives_list() {
     test.select_named("Packing list.txt");
     test.activate("copy", None);
     test.activate("paste", None);
-    wait_until("the copy", || files().len() == 3 && !window.is_writing_files());
+    wait_until("the copy, selected once it is there", || {
+        test.selected_names() == ["Packing list - Copy.txt"] && !window.is_writing_files()
+    });
     let before = files();
     let clipboard = window.clipboard_generation();
 

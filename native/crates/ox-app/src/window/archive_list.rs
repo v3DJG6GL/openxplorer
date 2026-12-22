@@ -141,6 +141,8 @@ mod imp {
     #[derive(Debug, Default)]
     pub(crate) struct ArchiveList {
         pub(super) contents: OnceCell<ArchiveContents>,
+        /// When the archive listed was last changed, if known.
+        pub(super) as_of: Cell<Option<i64>>,
         /// Holds the line, the column titles and the folder shown.
         pub(super) column: OnceCell<gtk::Box>,
         pub(super) line: OnceCell<Line>,
@@ -274,6 +276,16 @@ impl ArchiveList {
     /// What it lists, for another preview of the same archive.
     pub(in crate::window) fn contents(&self) -> &ArchiveContents {
         self.imp().contents.get().expect("built with the list")
+    }
+
+    /// When the archive was last changed as it was listed, which tells one
+    /// changed on disk since.
+    pub(in crate::window) fn as_of(&self) -> Option<i64> {
+        self.imp().as_of.get()
+    }
+
+    pub(in crate::window) fn set_as_of(&self, modified: Option<i64>) {
+        self.imp().as_of.set(modified);
     }
 
     /// The folder shown: empty for the archive's top, else ending with `/`.

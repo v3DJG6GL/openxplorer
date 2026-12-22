@@ -564,10 +564,16 @@ fn quick_preview_zooms_a_picture_out_below_fit() {
     test.window.set_default_size(1100, 800);
     wait_for_frames(&test.window, 3);
     assert!(test.window.open_quick_preview(0));
+    // While the picture loads its bar says "Fit" already, and zooms nothing.
     let shown = || {
         test.window
             .with_quick_preview_controls(PreviewControls::picture_zoom)
             .flatten()
+            .filter(|_| {
+                test.window
+                    .quick_preview_loading()
+                    .is_some_and(|(loading, _)| !loading)
+            })
     };
     wait_until("fitted", || shown().is_some_and(|(_, level)| level == "Fit"));
     let controls = || shown().expect("a picture's zoom controls");
