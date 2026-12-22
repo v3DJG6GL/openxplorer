@@ -17,8 +17,11 @@ const DIRECTORY: u16 = 0x00e0;
 const STORED: u8 = 0x30;
 /// The host system whose attributes are Unix modes.
 const UNIX: u8 = 3;
-/// 2026-12-08 06:00:00 as an MS-DOS date and time.
-const MODIFIED: u32 = (46 << 25) | (12 << 21) | (8 << 16) | (6 << 11);
+/// 2026-12-08 06:00:00, in winter, as an MS-DOS date and time: local
+/// time, as RAR 4 records it.
+pub const RAR_WINTER: u32 = (46 << 25) | (12 << 21) | (8 << 16) | (6 << 11);
+/// 2026-07-08 06:00:00, in summer.
+pub const RAR_SUMMER: u32 = (46 << 25) | (7 << 21) | (8 << 16) | (6 << 11);
 
 /// One member of a test RAR.
 #[derive(Debug, Clone)]
@@ -43,8 +46,14 @@ impl RarEntry {
     }
 }
 
-/// A RAR 4 archive of `entries`, every one stored.
+/// A RAR 4 archive of `entries`, every one stored on [`RAR_WINTER`].
 pub fn rar_bytes(entries: &[RarEntry]) -> Vec<u8> {
+    rar_bytes_modified(entries, RAR_WINTER)
+}
+
+/// A RAR 4 archive of `entries`, every one stored and last modified on
+/// `modified`, an MS-DOS date and time.
+pub fn rar_bytes_modified(entries: &[RarEntry], modified: u32) -> Vec<u8> {
     let mut bytes = MARKER.to_vec();
     bytes.extend(block(MAIN_HEADER, 0, &[0; 6]));
     for entry in entries {
@@ -59,7 +68,7 @@ pub fn rar_bytes(entries: &[RarEntry]) -> Vec<u8> {
         fields.extend_from_slice(&size.to_le_bytes());
         fields.push(UNIX);
         fields.extend_from_slice(&crc32fast::hash(data).to_le_bytes());
-        fields.extend_from_slice(&MODIFIED.to_le_bytes());
+        fields.extend_from_slice(&modified.to_le_bytes());
         fields.push(20);
         fields.push(STORED);
         fields.extend_from_slice(&u16::try_from(name.len()).expect("a short name").to_le_bytes());

@@ -54,9 +54,11 @@ const FEED_CHUNK: usize = 64 * 1024;
 /// sandbox does: as links into `/usr` on a merged system.
 const SYSTEM_FOLDERS: [&str; 5] = ["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
 /// The system files and folders shown read-only when this computer has
-/// them: the linker's cache, Debian's alternatives and NixOS's store.
-const SYSTEM_EXTRAS: [&str; 4] = [
+/// them: the linker's cache, the time zone, Debian's alternatives and
+/// NixOS's store.
+const SYSTEM_EXTRAS: [&str; 5] = [
     "/etc/ld.so.cache",
+    "/etc/localtime",
     "/etc/alternatives",
     "/nix/store",
     "/run/current-system",
@@ -717,6 +719,11 @@ impl Sandbox {
         for extra in SYSTEM_EXTRAS {
             add(&[word("--ro-bind-try"), word(extra), word(extra)]);
         }
+        // A RAR 4 records local times, which the program converts in the
+        // app's time zone, as the app shows them, and not in UTC.
+        if let Some(zone) = std::env::var_os("TZ") {
+            add(&[word("--setenv"), word("TZ"), &zone]);
+        }
         for folder in SYSTEM_FOLDERS {
             if let Ok(target) = std::fs::read_link(folder) {
                 add(&[word("--symlink"), target.as_os_str(), word(folder)]);
@@ -780,9 +787,16 @@ fn sandbox() -> Option<Sandbox> {
         .clone()
 }
 
+/// The RAR writer of the integration tests.
+#[cfg(test)]
+#[allow(dead_code, reason = "the tests use only a part of it")]
+#[path = "../../tests/archive_support/rar.rs"]
+mod rar_writer;
+
 #[cfg(test)]
 mod tests {
     use super::super::ArchiveStream;
+    use super::rar_writer;
     use super::*;
 
     /// `lsar -j`'s listing of libarchive's `test_read_format_rar.rar`,
@@ -862,5 +876,66 @@ mod tests {
             Err(ArchiveError::DamagedRar)
         );
         assert_eq!(lsar_members(b"not json", 5), Err(ArchiveError::DamagedRar));
+    }
+
+    /// RAR 4 records local times. `bsdtar` converts them to the TAR's UTC
+    /// in the sandbox, which showed it no time zone, so that they showed
+    /// one hour late in Central Europe in winter and two in summer (#96).
+    /// They show and extract as recorded in every time zone: the test runs
+    /// again in each, as a child.
+    ///
+    /// parity: ARC-022
+    #[test]
+    fn a_rar_4_shows_its_local_times_in_every_time_zone() {
+        const CHILD: &str = "OX_TEST_RAR_TIME_ZONE";
+        const TEST: &str = "archive::rar::tests::a_rar_4_shows_its_local_times_in_every_time_zone";
+        if !matches!(Tool::find(), Some(Tool::Bsdtar(_))) || sandbox().is_none() {
+            eprintln!("skipped {TEST}: bsdtar or its sandbox is not available here");
+            return;
+        }
+        if std::env::var_os(CHILD).is_some() {
+            for recorded in [rar_writer::RAR_WINTER, rar_writer::RAR_SUMMER] {
+                let bytes = rar_writer::rar_bytes_modified(
+                    &[rar_writer::RarEntry::file("notes.txt", b"notes")],
+                    recorded,
+                );
+                let packed = bytes.len() as u64;
+                let opener: Arc<dyn ArchiveOpener> = Arc::new(
+                    move |_: &str, _: &Cancellation| -> Result<Box<dyn ArchiveStream>, ArchiveError> {
+                        Ok(Box::new(std::io::Cursor::new(bytes.clone())))
+                    },
+                );
+                let archive = RarArchive::open(
+                    opener,
+                    "file:///fixture/notes.rar",
+                    packed,
+                    10,
+                    &Cancellation::new(),
+                )
+                .expect("the RAR opens");
+                // Listing, Quick preview and extraction all take the
+                // member's time from these fields.
+                let fields = archive.members()[0].modified.fields();
+                assert_eq!(u32::from(fields.0) << 16 | u32::from(fields.1), recorded);
+            }
+            return;
+        }
+        for zone in ["Europe/Berlin", "America/New_York", "Asia/Kolkata", "UTC"] {
+            let run = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+                .args(["--exact", TEST, "--nocapture"])
+                .env(CHILD, zone)
+                .env("TZ", zone)
+                .output()
+                .expect("the test runs in the time zone");
+            let output = format!(
+                "{}{}",
+                String::from_utf8_lossy(&run.stdout),
+                String::from_utf8_lossy(&run.stderr)
+            );
+            assert!(
+                run.status.success() && output.contains("1 passed"),
+                "in {zone}:\n{output}"
+            );
+        }
     }
 }

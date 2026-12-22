@@ -7,6 +7,7 @@
 mod archive_support;
 
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 
 use ox_core::archive::{is_supported_archive, ArchiveBrowser, ArchiveEntryKind, ArchiveError};
 use ox_core::transfer::Cancellation;
@@ -109,6 +110,12 @@ fn a_rar_extracts_into_a_new_folder() {
         b"hello world"
     );
     assert_eq!(fs::read(folder.join("Docs/Deep/b.txt")).expect("b"), b"deep data");
+    // Every test member is dated 2026-12-08 06:00 local time.
+    let recorded = glib::DateTime::from_local(2026, 12, 8, 6, 0, 0.0)
+        .expect("a valid date")
+        .to_unix();
+    let modified = fs::metadata(folder.join("readme.txt")).expect("readme").mtime();
+    assert_eq!(modified, recorded);
 }
 
 /// Names that would lead out of the archive are left out of the listing
