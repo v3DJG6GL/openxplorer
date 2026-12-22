@@ -279,9 +279,10 @@ fn group_kept(given: rustix::io::Result<()>, mode: u32) -> Result<(), RotateErro
 }
 
 /// Copies the extended attributes of the file at `from` onto `to`: the
-/// user's (such as the app's tags and where a file was downloaded from)
-/// and the system's access control list. A label the system gives every
-/// file itself, such as `security.selinux`, is left to it.
+/// user's (such as the app's tags, where a file was downloaded from and
+/// Samba's DOS attributes) and the system's access control list. A label
+/// the system gives every file itself, such as `security.selinux`, is
+/// left to it, and so is a cloud client's record of the old contents.
 fn copy_attributes(from: &Path, to: &fs::File) -> Result<(), RotateError> {
     use rustix::fs::{fsetxattr, getxattr, getxattr_query, listxattr, listxattr_query, XattrFlags};
     use rustix::io::Errno;
@@ -305,7 +306,7 @@ fn copy_attributes(from: &Path, to: &fs::File) -> Result<(), RotateError> {
             Err(error) => return Err(RotateError::Io(error.into())),
         }
     }
-    for name in names {
+    for name in names.into_iter().filter(|name| !is_cloud_state(name)) {
         let name = OsStr::from_bytes(name);
         let value = match getxattr_query(from, name) {
             Ok(length) => {
@@ -329,6 +330,15 @@ fn copy_attributes(from: &Path, to: &fs::File) -> Result<(), RotateError> {
 
 /// The extended attribute that holds a file's access control list.
 const ACCESS_ACL: &str = "system.posix_acl_access";
+
+/// Whether the extended attribute `name` is a cloud client's record of a
+/// file's contents, such as `OpenVFS`'s `user.openvfs.data` (its version,
+/// size and state, and the user's choice to keep it on this device): on
+/// the new contents it would be false, and the client might take them for
+/// the old ones.
+fn is_cloud_state(name: &[u8]) -> bool {
+    name.starts_with(b"user.openvfs.")
+}
 
 /// Whether the extended attribute `name` is a label the system gives
 /// files itself, which a user cannot set.
@@ -1144,6 +1154,16 @@ mod tests {
             XattrFlags::empty(),
         )
         .expect("an origin");
+        setxattr(&path, "user.DOSATTRIB", b"0x20", XattrFlags::empty()).expect("DOS attributes");
+        // A cloud client's record of the old contents, as a plain
+        // attribute in a temporary folder.
+        setxattr(
+            &path,
+            "user.openvfs.data",
+            b"\x81\xa5state\x00",
+            XattrFlags::empty(),
+        )
+        .expect("a cloud state");
         let list = access_list(65534);
         let has_lists = setxattr(&path, ACCESS_ACL, &list, XattrFlags::empty()).is_ok();
         let stored_list = attribute(&path, ACCESS_ACL);
@@ -1156,6 +1176,12 @@ mod tests {
         assert_eq!(
             attribute(&path, "user.xdg.origin.url").as_deref(),
             Some(&b"https://example.invalid/pier.jpg"[..])
+        );
+        assert_eq!(attribute(&path, "user.DOSATTRIB").as_deref(), Some(&b"0x20"[..]));
+        assert_eq!(
+            attribute(&path, "user.openvfs.data"),
+            None,
+            "the cloud client's record of the old contents is left"
         );
         assert_eq!(
             attribute(&path, ACCESS_ACL),
