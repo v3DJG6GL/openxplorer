@@ -1042,6 +1042,16 @@ mod tests {
             XattrFlags::empty(),
         )
         .expect("an origin");
+        setxattr(&path, "user.DOSATTRIB", b"0x20", XattrFlags::empty()).expect("DOS attributes");
+        // A cloud client's record of the old contents, as a plain
+        // attribute in a temporary folder.
+        setxattr(
+            &path,
+            "user.openvfs.data",
+            b"\x81\xa5state\x00",
+            XattrFlags::empty(),
+        )
+        .expect("a cloud state");
         let list = access_list(65534);
         let has_lists = setxattr(&path, ACCESS_ACL, &list, XattrFlags::empty()).is_ok();
         let stored_list = attribute(&path, ACCESS_ACL);
@@ -1054,6 +1064,12 @@ mod tests {
         assert_eq!(
             attribute(&path, "user.xdg.origin.url").as_deref(),
             Some(&b"https://example.invalid/pier.jpg"[..])
+        );
+        assert_eq!(attribute(&path, "user.DOSATTRIB").as_deref(), Some(&b"0x20"[..]));
+        assert_eq!(
+            attribute(&path, "user.openvfs.data"),
+            None,
+            "the cloud client's record of the old contents is left"
         );
         assert_eq!(
             attribute(&path, ACCESS_ACL),

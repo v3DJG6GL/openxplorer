@@ -287,10 +287,11 @@ fn group_given(given: rustix::io::Result<()>, mode: u32) -> io::Result<bool> {
 const ACCESS_ACL: &str = "system.posix_acl_access";
 
 /// Copies the extended attributes of the file at `from`, never following
-/// a link, onto `to`: the user's (such as the app's tags and where a file
-/// was downloaded from) and the system's access control list. A label the
-/// system gives every file itself, such as `security.selinux`, is left to
-/// it. The new file's own list, taken from its folder's default list,
+/// a link, onto `to`: the user's (such as the app's tags, where a file
+/// was downloaded from and Samba's DOS attributes) and the system's access
+/// control list. A label the system gives every file itself, such as
+/// `security.selinux`, is left to it, and so is a cloud client's record of
+/// the old contents. The new file's own list, taken from its folder's default list,
 /// goes when `from` has none. Returns the first error of an attribute
 /// that could not be set; the others are still copied.
 ///
@@ -321,7 +322,7 @@ pub fn copy_attributes(from: &Path, to: &File) -> io::Result<io::Result<()>> {
         }
     }
     let mut unkept = Ok(());
-    for name in names {
+    for name in names.into_iter().filter(|name| !is_cloud_state(name)) {
         let name = OsStr::from_bytes(name);
         let value = match lgetxattr_query(from, name) {
             Ok(length) => {
@@ -346,6 +347,15 @@ pub fn copy_attributes(from: &Path, to: &File) -> io::Result<io::Result<()>> {
         }
     }
     Ok(unkept)
+}
+
+/// Whether the extended attribute `name` is a cloud client's record of a
+/// file's contents, such as `OpenVFS`'s `user.openvfs.data` (its version,
+/// size and state, and the user's choice to keep it on this device): on
+/// the new contents it would be false, and the client might take them for
+/// the old ones.
+fn is_cloud_state(name: &[u8]) -> bool {
+    name.starts_with(b"user.openvfs.")
 }
 
 /// Whether the extended attribute `name` is a label the system gives

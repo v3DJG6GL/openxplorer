@@ -543,6 +543,15 @@ fn an_edited_archive_keeps_its_group_attributes_and_access_list() {
         XattrFlags::empty(),
     )
     .unwrap();
+    // A cloud client's record of the old contents, as a plain attribute in
+    // a temporary folder.
+    setxattr(
+        &path,
+        "user.openvfs.data",
+        b"\x81\xa5state\x00",
+        XattrFlags::empty(),
+    )
+    .unwrap();
     let has_lists = setxattr(&path, ACCESS_ACL, &access_list(4), XattrFlags::empty()).is_ok();
     let list = attribute(&path, ACCESS_ACL);
     let before = fs::metadata(&path).unwrap();
@@ -571,6 +580,11 @@ fn an_edited_archive_keeps_its_group_attributes_and_access_list() {
         attribute(&path, ACCESS_ACL),
         list,
         "the access control list is kept"
+    );
+    assert_eq!(
+        attribute(&path, "user.openvfs.data"),
+        None,
+        "the cloud record is left"
     );
     assert!(contents(&path).contains_key("New folder/"));
     if !has_lists {
