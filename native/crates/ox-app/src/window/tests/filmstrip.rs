@@ -6,6 +6,8 @@
 //! with its pin, and Settings and Pure Windows mode. Every file is a
 //! fictional one the test writes.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::gdk;
@@ -15,7 +17,9 @@ use super::enlarged_preview::{on_screen, press, press_with};
 use super::icons::{pixel_rows, try_painted};
 use super::narrow_windows::resize;
 use super::preview_zoom::write_picture;
-use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{
+    capture_in_both_themes, wait_for, wait_for_frames, wait_until, Fixture, TestWindow,
+};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::preview_controls::PreviewControls;
 use crate::window::widget_tree::descendants;
@@ -387,6 +391,298 @@ fn the_wheel_over_the_strip_steps_and_ctrl_scrolls_it() {
     pointer.tap(Button::WheelUp);
     wait_for(Duration::from_millis(300));
     assert_eq!(shown(&test), "Beach 01.png", "stops at the first");
+}
+
+/// Thirty pictures in a row wider than the card, Quick preview open on the
+/// fifteenth, in the card or filling the window with the pill pinned, its
+/// tile in the middle.
+fn long_strip(fixture: &Fixture, fills: bool) -> TestWindow {
+    for at in 1..=30 {
+        write_picture(fixture, &format!("Beach {at:02}.png"), (64, 40));
+    }
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1280, 960);
+    wait_for_frames(&test.window, 3);
+    assert!(test.window.open_quick_preview(test.position_of("Beach 15.png")));
+    wait_until("the filmstrip", || {
+        test.window.quick_filmstrip().is_some_and(|strip| strip.shown)
+    });
+    if fills {
+        assert!(press(&test, gdk::Key::f));
+        wait_until("the card fills the window", || {
+            test.window
+                .quick_preview_layer()
+                .is_some_and(|layer| !layer.glides())
+        });
+        test.window
+            .quick_filmstrip()
+            .expect("the filmstrip")
+            .pin
+            .set_active(true);
+    }
+    wait_until("the tile in the middle", || is_centred(&test, "Beach 15.png"));
+    test
+}
+
+/// Where the tile of the file `name` starts and ends across the row, and
+/// the row's width.
+fn tile_ends(test: &TestWindow, name: &str) -> (f32, f32, f32) {
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    let bounds = tile_named(test, name)
+        .compute_bounds(&strip.root)
+        .expect("the tile's place");
+    #[expect(clippy::cast_precision_loss, reason = "a width on a screen")]
+    let width = strip.root.width() as f32;
+    (bounds.x(), bounds.x() + bounds.width(), width)
+}
+
+/// Whether the tile of `name` rests in the row's middle.
+fn is_centred(test: &TestWindow, name: &str) -> bool {
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    let has_it = strip
+        .tiles
+        .iter()
+        .any(|(_, tile)| tile.label.as_deref() == Some(name) && tile.tile.is_mapped());
+    has_it && !strip.glides && {
+        let (start, end, width) = tile_ends(test, name);
+        (f32::midpoint(start, end) - width / 2.0).abs() < 1.5
+    }
+}
+
+/// How far the row is scrolled.
+fn scrolled(test: &TestWindow) -> f64 {
+    test.window.quick_filmstrip().map_or(0.0, |strip| strip.scrolled)
+}
+
+/// Moves the pointer from the row up over the preview.
+fn leave_strip(test: &TestWindow, pointer: &mut Pointer) {
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let above = on_screen(pointer, &layer, (0.5, 0.4));
+    pointer.move_to(above.0, above.1);
+}
+
+/// A click on a tile leaves the row where it is, also one on a tile cut
+/// off at the row's end, so that a second click lands on the same tile;
+/// the tile comes to the middle once the pointer has left the row, and
+/// only if another file shows by then. In the card and in Fill window
+/// (owner, 2026-12-22). Real pointer.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_strip_stays_under_the_pointer_and_centres_once_it_left() {
+    for fills in [false, true] {
+        let fixture = Fixture::empty();
+        let test = long_strip(&fixture, fills);
+        let mut pointer = Pointer::connect();
+
+        // Only passing over it changes nothing.
+        let before = scrolled(&test);
+        let (x, y) = on_screen(&mut pointer, &tile_named(&test, "Beach 17.png"), (0.5, 0.5));
+        pointer.move_to(x, y);
+        wait_for(Duration::from_millis(100));
+        leave_strip(&test, &mut pointer);
+        wait_for(Duration::from_millis(400));
+        assert!(
+            (scrolled(&test) - before).abs() < 0.5,
+            "fills {fills}: nothing clicked"
+        );
+
+        // The last tile that starts in the row is cut off at its end.
+        let cut = (15..=30)
+            .map(|at| format!("Beach {at:02}.png"))
+            .take_while(|name| {
+                // One past the row is bound, but not laid out.
+                let (start, end, width) = tile_ends(&test, name);
+                end > start && start < width - 8.0
+            })
+            .last()
+            .expect("a tile at the end");
+        let (start, end, width) = tile_ends(&test, &cut);
+        assert!(
+            end > width,
+            "fills {fills}: {cut} is cut off: {start} to {end} of {width}"
+        );
+        let on = on_screen(
+            &mut pointer,
+            &tile_named(&test, &cut),
+            (f64::from((width - start) / 2.0 / (end - start)), 0.5),
+        );
+        pointer.move_to(on.0, on.1);
+        let picture = |step: &str| {
+            let place = if fills { "fill" } else { "card" };
+            capture_in_both_themes(&test.window, &format!("strip-{place}-{step}"));
+        };
+        picture("1-before-the-click");
+        pointer.tap(Button::Primary);
+        wait_until("the file clicked", || shown(&test) == cut);
+        for _ in 0..12 {
+            wait_for(Duration::from_millis(40));
+            assert!(
+                (scrolled(&test) - before).abs() < 0.5,
+                "fills {fills}: the row moved under the pointer: {before} to {}",
+                scrolled(&test)
+            );
+        }
+        assert_eq!(current(&test), Some(test.position_of(&cut)), "the ring moved");
+        pointer.tap(Button::Primary);
+        wait_for(Duration::from_millis(400));
+        assert_eq!(shown(&test), cut, "fills {fills}: a second click, the same file");
+        picture("2-after-the-click");
+
+        // Each place the row is at on its way.
+        let places = Rc::new(RefCell::new(Vec::new()));
+        let passed = Rc::clone(&places);
+        let strip = test.window.quick_filmstrip().expect("the filmstrip");
+        let row = descendants::<gtk::ListView>(&strip.root)[0]
+            .hadjustment()
+            .expect("the row scrolls");
+        row.connect_value_changed(move |row| passed.borrow_mut().push(row.value()));
+        leave_strip(&test, &mut pointer);
+        wait_until(&format!("fills {fills}: {cut} toward the middle"), || {
+            // The last tiles come as near it as the row goes.
+            let strip = test.window.quick_filmstrip().expect("the filmstrip");
+            !strip.glides && strip.scrolled > before + 100.0
+        });
+        let reached = scrolled(&test);
+        assert!(
+            places
+                .borrow()
+                .iter()
+                .any(|place| (before + 5.0..reached - 5.0).contains(place)),
+            "fills {fills}: it glides there: {:?}",
+            places.borrow()
+        );
+        picture("3-the-pointer-left");
+    }
+}
+
+/// With the pointer on the row, the wheel and ← → scroll it only as far
+/// as the tile shown needs to be in view, clear of the fade; once the
+/// pointer has left, it comes to the middle, at once with reduced motion.
+/// Real pointer (owner, 2026-12-22).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_wheel_and_the_arrows_only_reveal_under_the_pointer() {
+    let fixture = Fixture::empty();
+    let test = long_strip(&fixture, true);
+    let mut pointer = Pointer::connect();
+    let (x, y) = on_screen(&mut pointer, &tile_named(&test, "Beach 15.png"), (0.5, 0.5));
+    pointer.move_to(x, y);
+    wait_for(Duration::from_millis(50));
+    let before = scrolled(&test);
+    pointer.tap(Button::WheelDown);
+    wait_until("the wheel's next file", || shown(&test) == "Beach 16.png");
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("the key's next file", || shown(&test) == "Beach 17.png");
+    wait_for(Duration::from_millis(400));
+    assert!((scrolled(&test) - before).abs() < 0.5, "in view already");
+
+    // On to the end of the row: it scrolls a little, never to the middle.
+    for at in 18..=25 {
+        let name = format!("Beach {at}.png");
+        pointer.tap(Button::WheelDown);
+        wait_until(&name, || shown(&test) == name);
+        wait_for(Duration::from_millis(300));
+        let (start, end, width) = tile_ends(&test, &name);
+        assert!(
+            start >= 23.0 && end <= width - 23.0,
+            "{name} in view: {start} to {end} of {width}"
+        );
+    }
+    let (_, end, width) = tile_ends(&test, "Beach 25.png");
+    assert!(
+        (end - (width - 30.0)).abs() < 1.5,
+        "as far as needed: {end} of {width}"
+    );
+
+    let _still = super::tab_dragging::AnimationsOff::new();
+    assert!(press(&test, gdk::Key::Left));
+    wait_until("one back", || shown(&test) == "Beach 24.png");
+    for _ in 0..5 {
+        assert!(press(&test, gdk::Key::Left));
+    }
+    wait_until("Beach 19", || shown(&test) == "Beach 19.png");
+    leave_strip(&test, &mut pointer);
+    for _ in 0..5 {
+        wait_for_frames(&test.window, 1);
+        assert!(
+            !test.window.quick_filmstrip().is_some_and(|strip| strip.glides),
+            "no glide with reduced motion"
+        );
+    }
+    wait_until("in the middle", || is_centred(&test, "Beach 19.png"));
+}
+
+/// The row hidden under the pointer (Ctrl+B) keeps nothing of it: shown
+/// again, and with Quick preview closed and opened there again, the file
+/// shown is in the middle. A drag that ends outside the row leaves the
+/// tile clicked before it to come to the middle. Real pointer.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_strip_hidden_under_the_pointer_comes_back_centred() {
+    let fixture = Fixture::empty();
+    let test = long_strip(&fixture, false);
+    let mut pointer = Pointer::connect();
+    let click = |pointer: &mut Pointer, name: &str| {
+        let (x, y) = on_screen(pointer, &tile_named(&test, name), (0.5, 0.5));
+        pointer.move_to(x, y);
+        wait_for(Duration::from_millis(50));
+        pointer.tap(Button::Primary);
+        wait_until(name, || shown(&test) == name);
+        wait_for(Duration::from_millis(300));
+        assert!(!is_centred(&test, name), "{name} stays under the pointer");
+        (x, y)
+    };
+    let strip_shows = |shows: bool| {
+        assert!(press_with(&test, gdk::Key::b, gdk::ModifierType::CONTROL_MASK));
+        wait_until("the filmstrip follows", || {
+            test.window
+                .quick_filmstrip()
+                .is_some_and(|strip| strip.shown == shows)
+        });
+    };
+    click(&mut pointer, "Beach 19.png");
+    strip_shows(false);
+    leave_strip(&test, &mut pointer);
+    strip_shows(true);
+    wait_until("the tile clicked in the middle", || {
+        is_centred(&test, "Beach 19.png")
+    });
+
+    // Hidden, the pointer staying, another file shown meanwhile.
+    click(&mut pointer, "Beach 16.png");
+    strip_shows(false);
+    assert!(press(&test, gdk::Key::Left));
+    wait_until("the file before", || shown(&test) == "Beach 15.png");
+    strip_shows(true);
+    wait_until("the one shown in the middle", || {
+        is_centred(&test, "Beach 15.png")
+    });
+
+    // Closed and opened again with the pointer where the row comes.
+    click(&mut pointer, "Beach 17.png");
+    assert!(press(&test, gdk::Key::Escape));
+    wait_until("closed", || !test.window.shows_quick_preview());
+    wait_for(Duration::from_millis(200));
+    assert!(test.window.open_quick_preview(test.position_of("Beach 14.png")));
+    wait_until("opened in the middle", || {
+        test.window.quick_filmstrip().is_some_and(|strip| strip.shown) && is_centred(&test, "Beach 14.png")
+    });
+
+    // A drag out of the row: it settles as the button is let go.
+    let from = click(&mut pointer, "Beach 18.png");
+    let dragged = (from.0 + 60, from.1);
+    pointer.press(Button::Primary);
+    pointer.glide(from, dragged, 6);
+    pointer.glide(dragged, (dragged.0, dragged.1 - 200), 6);
+    wait_for(Duration::from_millis(300));
+    assert!(!is_centred(&test, "Beach 18.png"), "the drag holds the row");
+    pointer.release(Button::Primary);
+    wait_until("in the middle after the drag", || {
+        is_centred(&test, "Beach 18.png")
+    });
 }
 
 /// Ctrl+B and the title bar's toggle hide and show the filmstrip, and save the

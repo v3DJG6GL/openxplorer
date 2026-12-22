@@ -31,6 +31,12 @@
 //!   that file and bring its tile to the middle, gliding over 200 ms, at
 //!   once with reduced motion; Enter on a tile opens its file and closes
 //!   Quick preview (§9). Tiles cannot be dragged out.
+//! * The row keeps its place while the pointer is on it, as Fill window's
+//!   controls do ([`super::fill`]): a click never moves it, so a second
+//!   one lands on the same tile, and the wheel and the keys scroll it only
+//!   as far as the tile shown needs to be in view. The tile comes to the
+//!   middle once the pointer has left (owner, 2026-12-22). A finger is no
+//!   pointer: the row follows it as before.
 //! * The current tile has an accent ring; the others are a little faded
 //!   until pointed at. Grouped, a new group starts after a gap and a line,
 //!   and its first tile's tooltip names it.
@@ -100,6 +106,10 @@ const SLOP: f64 = 4.0;
 
 /// How far one notch of the wheel scrolls the row: a tile and its gap.
 const NOTCH: f64 = 60.0;
+
+/// How far from the row's ends a tile is in view: clear of the fades
+/// (resources/skin/quick-preview.css).
+const FADES: f64 = 24.0;
 
 /// How long the row glides to centre a tile.
 const GLIDE: Duration = Duration::from_millis(200);
@@ -286,6 +296,17 @@ pub(super) enum Choice {
     Enter,
 }
 
+/// A tile the row is to scroll to.
+#[derive(Debug, Clone, Copy)]
+struct Coming {
+    index: u32,
+    /// To the row's middle, or only as far as it needs to be in view.
+    to_middle: bool,
+    glides: bool,
+    /// The frames it waited for the tile's place.
+    waited: u8,
+}
+
 /// Told of a tile chosen, by its place in the strip, and how.
 type Chosen = Rc<dyn Fn(u32, Choice)>;
 
@@ -313,9 +334,12 @@ pub(super) struct Filmstrip {
     wheel_rest: Rc<Cell<f64>>,
     /// A press is dragging the row.
     dragging: Rc<Cell<bool>>,
-    /// The tile to bring to the middle, whether it glides there, and the
-    /// frames it waited for the tile's place.
-    centring: Rc<Cell<Option<(u32, bool, u8)>>>,
+    /// The tile to scroll to.
+    coming: Rc<Cell<Option<Coming>>>,
+    /// The pointer is on the row, and the tile shown is to come to the
+    /// middle once it has left.
+    under_pointer: Rc<Cell<bool>>,
+    centres_later: Cell<bool>,
     /// Where the row glides to, and the tick that moves it.
     glide: Rc<Glide>,
     aim: Rc<Cell<Option<f64>>>,
@@ -404,7 +428,9 @@ impl Filmstrip {
             stepped: Rc::default(),
             wheel_rest: Rc::default(),
             dragging: Rc::default(),
-            centring: Rc::default(),
+            coming: Rc::default(),
+            under_pointer: Rc::default(),
+            centres_later: Cell::default(),
             glide: Rc::default(),
             aim: Rc::default(),
             tick: Rc::default(),
@@ -515,7 +541,12 @@ impl Filmstrip {
         );
         let (from, list) = (Rc::clone(&start), self.list.downgrade());
         let held = adjustment.clone();
-        drag.connect_drag_begin(move |_, _, _| {
+        let under_pointer = Rc::clone(&self.under_pointer);
+        drag.connect_drag_begin(move |gesture, _, _| {
+            // A finger's press, not a mouse's or a pen's.
+            if gesture.current_sequence().is_some() {
+                under_pointer.set(false);
+            }
             from.set(held.value());
             dragging.set(false);
             stop_gliding(&glide, &tick);
@@ -642,6 +673,7 @@ impl Filmstrip {
         self.thumbnails.set(thumbnails);
         self.group_title.replace(group);
         self.scope.replace(scope);
+        self.centres_later.set(false);
         self.selection.set_selected(gtk::INVALID_LIST_POSITION);
         self.model.set_model(items);
         self.filter.changed(gtk::FilterChange::Different);
@@ -698,37 +730,91 @@ impl Filmstrip {
     }
 
     /// Marks `index` current, or none, and brings its tile to the middle,
-    /// gliding there when `glides` and motion is not reduced.
+    /// gliding there when `glides` and motion is not reduced; with the
+    /// pointer on the row, only into view until it has left.
     pub(super) fn show_current(&self, index: Option<u32>, glides: bool) {
         let index = index.unwrap_or(gtk::INVALID_LIST_POSITION);
-        if self.selection.selected() != index {
+        let is_new = self.selection.selected() != index;
+        if is_new {
             self.selection.set_selected(index);
         }
-        if index == gtk::INVALID_LIST_POSITION {
+        if !self.under_pointer.get() {
+            self.scroll_to_current(true, glides);
+        } else if is_new {
+            self.centres_later.set(true);
+            self.scroll_to_current(false, glides);
+        }
+    }
+
+    /// Marks the tile at `position` current as a click shows its file:
+    /// under the pointer the row stays where it is, also for a tile cut
+    /// off at its end.
+    fn note_click(&self, position: u32) {
+        if self.under_pointer.get() {
+            self.selection.set_selected(position);
+            self.centres_later.set(true);
+        }
+    }
+
+    /// The pointer came onto the row, or moves there: a glide to the
+    /// middle waits until it has left.
+    pub(super) fn pointer_came(&self) {
+        if self.under_pointer.replace(true) {
             return;
         }
-        let glides = glides && !layer::reduces_motion(&self.list) && !self.dragging.get();
-        self.centring.set(Some((index, glides, 0)));
-        self.keep_ticking();
+        if self.glide.is_moving() || self.coming.get().is_some_and(|coming| coming.glides) {
+            stop_gliding(&self.glide, &self.tick);
+            self.coming.set(None);
+            self.centres_later.set(true);
+        }
+    }
+
+    /// The pointer left the row, once a press on it is let go, or the row
+    /// went away under it: the current tile comes to the middle if the
+    /// pointer kept it from there.
+    pub(super) fn pointer_left(&self) {
+        self.under_pointer.set(false);
+        if self.centres_later.get() {
+            self.scroll_to_current(true, true);
+        }
     }
 
     /// Brings the current tile to the middle again once the row is another
     /// width: in Fill window's pill, docked again, or as the window grows
     /// or shrinks.
     pub(super) fn keep_centred(&self) {
-        if self.centring.get().is_none() {
-            self.show_current(Some(self.selection.selected()), false);
+        if self.coming.get().is_none() {
+            self.scroll_to_current(true, false);
         }
     }
 
-    /// Runs a tick on the row while a tile waits to be centred or the
+    /// Scrolls to the current tile, if one is: `to_middle`, or only as far
+    /// as it needs to be in view.
+    fn scroll_to_current(&self, to_middle: bool, glides: bool) {
+        let index = self.selection.selected();
+        if index == gtk::INVALID_LIST_POSITION {
+            return;
+        }
+        if to_middle {
+            self.centres_later.set(false);
+        }
+        self.coming.set(Some(Coming {
+            index,
+            to_middle,
+            glides: glides && !layer::reduces_motion(&self.list) && !self.dragging.get(),
+            waited: 0,
+        }));
+        self.keep_ticking();
+    }
+
+    /// Runs a tick on the row while a tile waits to be scrolled to or the
     /// row glides.
     fn keep_ticking(&self) {
         if self.tick.borrow().is_some() {
             return;
         }
-        let (centring, glide, aim, tick, tiles) = (
-            Rc::clone(&self.centring),
+        let (coming, glide, aim, tick, tiles) = (
+            Rc::clone(&self.coming),
             Rc::clone(&self.glide),
             Rc::clone(&self.aim),
             Rc::clone(&self.tick),
@@ -736,10 +822,10 @@ impl Filmstrip {
         );
         let id = self.list.add_tick_callback(move |list, _| {
             let adjustment = list.hadjustment();
-            if let (Some((index, glides, waited)), Some(adjustment)) = (centring.get(), &adjustment) {
-                match centre_of(&tiles, list, adjustment, index) {
-                    Some(target) if glides => {
-                        centring.set(None);
+            if let (Some(tile), Some(adjustment)) = (coming.get(), &adjustment) {
+                match place_for(&tiles, list, adjustment, tile) {
+                    Some(target) if tile.glides => {
+                        coming.set(None);
                         // From where the row is now, which the user may
                         // have scrolled.
                         let here = (adjustment.value(), 0.0, 0.0, 0.0);
@@ -749,18 +835,22 @@ impl Filmstrip {
                         aim.set(Some(target));
                     }
                     Some(target) => {
-                        centring.set(None);
+                        coming.set(None);
                         glide.forget();
                         adjustment.set_value(target);
                     }
-                    None if waited < LAYOUT_FRAMES => {
-                        if waited == 0 {
+                    None if tile.waited < LAYOUT_FRAMES => {
+                        if tile.waited == 0 {
                             // Not laid out: GTK brings it into view first.
-                            list.scroll_to(index, gtk::ListScrollFlags::NONE, None);
+                            list.scroll_to(tile.index, gtk::ListScrollFlags::NONE, None);
                         }
-                        centring.set(Some((index, false, waited + 1)));
+                        coming.set(Some(Coming {
+                            glides: false,
+                            waited: tile.waited + 1,
+                            ..tile
+                        }));
                     }
-                    None => centring.set(None),
+                    None => coming.set(None),
                 }
             }
             if glide.is_moving() {
@@ -769,7 +859,7 @@ impl Filmstrip {
                     adjustment.set_value(value);
                 }
             }
-            if centring.get().is_none() && !glide.is_moving() {
+            if coming.get().is_none() && !glide.is_moving() {
                 tick.replace(None);
                 return glib::ControlFlow::Break;
             }
@@ -904,26 +994,33 @@ fn position_at(tiles: &RefCell<Vec<Rc<Tile>>>, widget: &gtk::Widget) -> Option<u
     })
 }
 
-/// Where the row scrolls to put tile `index` in its middle, once the
-/// tile is laid out.
-fn centre_of(
+/// Where the row scrolls to for `coming`'s tile, once the tile is laid
+/// out.
+fn place_for(
     tiles: &RefCell<Vec<Rc<Tile>>>,
     list: &gtk::ListView,
     adjustment: &gtk::Adjustment,
-    index: u32,
+    coming: Coming,
 ) -> Option<f64> {
     let frame = tiles.borrow().iter().find_map(|tile| {
         let list_item = tile.list_item.upgrade()?;
-        (list_item.item().is_some() && list_item.position() == index && tile.frame.is_mapped())
+        (list_item.item().is_some() && list_item.position() == coming.index && tile.frame.is_mapped())
             .then(|| tile.frame.clone())
     })?;
     let bounds = frame.compute_bounds(list)?;
     if bounds.width() < 1.0 {
         return None;
     }
-    let middle = f64::from(bounds.x() + bounds.width() / 2.0);
-    let most = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
-    Some((adjustment.value() + middle - adjustment.page_size() / 2.0).clamp(adjustment.lower(), most))
+    let (here, page) = (adjustment.value(), adjustment.page_size());
+    let start = here + f64::from(bounds.x());
+    let end = start + f64::from(bounds.width());
+    let target = if coming.to_middle {
+        (start + end - page) / 2.0
+    } else {
+        here.max(end + FADES - page).min(start - FADES)
+    };
+    let most = (adjustment.upper() - page).max(adjustment.lower());
+    Some(target.clamp(adjustment.lower(), most))
 }
 
 /// Shows `item` in `tile`: its icon at once, its thumbnail from memory at
@@ -1003,6 +1100,9 @@ impl BrowserWindow {
             return;
         };
         let index = position as usize;
+        if choice == Choice::Click {
+            preview.filmstrip.note_click(position);
+        }
         if self.quick_preview_place().map(|(shown, _)| shown) != Some(index) {
             self.show_quick_preview_at(index);
         } else if choice == Choice::Space {

@@ -1294,6 +1294,25 @@ impl BrowserWindow {
                 }
             ));
         }
+        // The row keeps its place under the pointer.
+        let on_strip = |run: fn(&filmstrip::Filmstrip)| {
+            let window = self.downgrade();
+            move || {
+                if let Some(window) = window.upgrade() {
+                    if let Some(preview) = window.quick_preview() {
+                        run(&preview.filmstrip);
+                    }
+                }
+            }
+        };
+        let motion = gtk::EventControllerMotion::new();
+        let came = on_strip(filmstrip::Filmstrip::pointer_came);
+        let moved = came.clone();
+        motion.connect_enter(move |_, _, _| came());
+        motion.connect_motion(move |_, _, _| moved());
+        let left = on_strip(filmstrip::Filmstrip::pointer_left);
+        motion.connect_leave(move |_| left());
+        preview.filmstrip.widget().add_controller(motion);
         // Tab into the filmstrip lands on the current tile.
         let focus = gtk::EventControllerFocus::new();
         focus.connect_enter(glib::clone!(
