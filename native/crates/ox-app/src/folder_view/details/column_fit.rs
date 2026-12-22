@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Fitting and nudging the details columns: a double-click on the divider
 //! at a title's end, or Home on a focused title, fits the column to the
-//! widest text among the first 2,000 shown items; Left and Right on a focused
+//! widest text among all items the folder lists; Left and Right on a focused
 //! title make it 10 pixels narrower or wider. Dragged widths stay within
 //! the column's limits, and Name stops filling the spare width once it
 //! has a width of its own; wider columns then scroll sideways.
@@ -27,10 +27,14 @@
 //! above the header, and takes a second press on a divider before GTK
 //! sees it: neither GTK's double-click nor a title's sort click gets it.
 
+use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, glib, pango};
 
 use super::{shown_cell_text, DetailsView};
 use crate::folder_view::cells::CellOwners;
@@ -38,9 +42,10 @@ use crate::folder_view::column_widths;
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
 
-/// The most items a column is measured against (`fitColumn`): by a fit,
-/// and for the widths of a folder nobody resized.
-pub(super) const FIT_ITEM_LIMIT: u32 = 2_000;
+/// How many of a column's widest texts are laid out whole, once the sums
+/// of their characters' widths ([`CellMeasure::summed_width`]) told which
+/// they are: laying out every text of 100,000 items takes seconds.
+const WIDEST_LAID_OUT: usize = 100;
 
 /// How far either side of a title's end a press is on its divider: half
 /// of GTK's 8-pixel resize zone (`DRAG_WIDTH` in `gtkcolumnview.c`), so a
@@ -413,8 +418,8 @@ impl DetailsView {
         view_column.set_fixed_width(column_widths::fixed_width(column, Some(width)));
     }
 
-    /// Fits `column` to its widest content among the first
-    /// [`FIT_ITEM_LIMIT`] shown items (`fitColumn`), with only the room its
+    /// Fits `column` to its widest content among all items the folder
+    /// lists (`fitColumn`, which stopped at 2,000), with only the room its
     /// cells keep beside it ([`column_widths::fitted_fixed_width`]), and
     /// never narrower than its title, as Windows File Explorer fits a
     /// column. Size fits its widest size, which becomes the narrowest it
@@ -425,7 +430,6 @@ impl DetailsView {
         };
         let fitted = if column == SortColumn::Size {
             self.note_size_place();
-            // A size shown further down than the items measured too.
             let fitted = self.measured_size_floor();
             self.set_size_floor(fitted);
             fitted
@@ -519,37 +523,50 @@ impl DetailsView {
             .map(|(column, _)| column)
     }
 
-    /// The width in pixels of the widest content `column` shows for the
-    /// first [`FIT_ITEM_LIMIT`] items ([`Self::content_widths`]).
+    /// The width in pixels of the widest content `column` shows
+    /// ([`Self::content_widths`]).
     pub(crate) fn widest_content(&self, column: SortColumn) -> f64 {
         f64::from(self.content_widths(column).into_iter().max().unwrap_or_default())
     }
 
-    /// How wide `column`'s content is for each of the first
-    /// [`FIT_ITEM_LIMIT`] shown items, without the room its cells keep
-    /// beside it ([`column_widths::fitted_fixed_width`] adds that). Every
-    /// fit and the widths of a folder nobody resized measure through here
+    /// How wide `column`'s content is for each item the folder lists,
+    /// wherever it is scrolled, without the room its cells keep beside it
+    /// ([`column_widths::fitted_fixed_width`] adds that). Every fit and the
+    /// widths of a folder nobody resized measure through here
     /// ([`super::unresized`]); a column whose cells draw something else
     /// than their text measures it in [`Self::content_width`].
     pub(crate) fn content_widths(&self, column: SortColumn) -> Vec<i32> {
         let Some(model) = self.column_view().model() else {
             return Vec::new();
         };
-        let shown = model.n_items().min(FIT_ITEM_LIMIT);
         let measure = self.cell_measure();
-        (0..shown)
-            .filter_map(|position| model.item(position).and_downcast::<FileItem>())
-            .map(|item| Self::content_width(column, &item, &measure))
-            .collect()
+        let items: Vec<FileItem> = (0..model.n_items())
+            .filter_map(|position| model.item(position).and_downcast())
+            .collect();
+        let mut widths: Vec<i32> = items
+            .iter()
+            .map(|item| Self::content_width(column, item, &measure, CellMeasure::summed_width))
+            .collect();
+        // The widest decide whether a text is cut short.
+        let mut widest: Vec<usize> = (0..widths.len()).collect();
+        if widest.len() > WIDEST_LAID_OUT {
+            widest.select_nth_unstable_by_key(WIDEST_LAID_OUT, |index| Reverse(widths[*index]));
+            widest.truncate(WIDEST_LAID_OUT);
+        }
+        for index in widest {
+            widths[index] = Self::content_width(column, &items[index], &measure, CellMeasure::laid_out_width);
+        }
+        widths
     }
 
     /// What measuring the cells' content needs, once for any number of
     /// items.
-    pub(super) fn cell_measure(&self) -> CellMeasure {
+    fn cell_measure(&self) -> CellMeasure {
         CellMeasure {
             // The cells draw equal-width figures, which the column view's
             // own font may not.
             layout: self.cell_text_layout(None),
+            advances: RefCell::default(),
             dates: self.date_style(),
             owners: Rc::clone(&self.cells().owners),
             #[expect(clippy::cast_possible_truncation, reason = "a few dozen pixels")]
@@ -558,17 +575,21 @@ impl DetailsView {
     }
 
     /// How wide `column`'s content is for `item`: its text as the cells
-    /// draw it, in Name the name shown, without the extension of a known
-    /// type while extensions are hidden, and the item check box and the
-    /// folder arrows' room before the icon.
-    pub(super) fn content_width(column: SortColumn, item: &FileItem, measure: &CellMeasure) -> i32 {
+    /// draw it, as wide as `text_width` measures it, in Name the name shown,
+    /// without the extension of a known type while extensions are hidden,
+    /// and the item check box and the folder arrows' room before the icon.
+    fn content_width(
+        column: SortColumn,
+        item: &FileItem,
+        measure: &CellMeasure,
+        text_width: impl Fn(&CellMeasure, &str) -> i32,
+    ) -> i32 {
         let text = if column == SortColumn::Name {
             measure.owners.shown_name(item)
         } else {
             shown_cell_text(column, item, measure.dates, measure.owners.counts_items())
         };
-        measure.layout.set_text(&text);
-        let text = measure.layout.pixel_size().0;
+        let text = text_width(measure, &text);
         match column {
             SortColumn::Name => text + measure.name_extras,
             _ => text,
@@ -578,9 +599,12 @@ impl DetailsView {
 
 /// What measuring a column's content needs once, whichever item it
 /// measures.
-pub(super) struct CellMeasure {
+struct CellMeasure {
     /// A layout in the cells' font and figures.
-    layout: gtk::pango::Layout,
+    layout: pango::Layout,
+    /// The room a character takes before another, or as the last one, in
+    /// Pango units ([`Self::advance`]), by both characters as one number.
+    advances: RefCell<HashMap<u64, i32, BuildHasherDefault<PairHasher>>>,
     /// How dates are written.
     dates: ox_core::format::DateStyle,
     /// The cells' owners: the name Name shows, and whether folders' Size
@@ -588,6 +612,92 @@ pub(super) struct CellMeasure {
     owners: Rc<CellOwners>,
     /// The room Name's cells keep before the icon.
     name_extras: i32,
+}
+
+impl CellMeasure {
+    /// How wide the cells draw `text`, in pixels.
+    fn laid_out_width(&self, text: &str) -> i32 {
+        self.layout.set_text(text);
+        self.layout.pixel_size().0
+    }
+
+    /// [`Self::laid_out_width`] by the room each character takes before
+    /// the next, which is measured once: many times faster, and the same
+    /// but for a font that draws three or more characters as one or by
+    /// their neighbours. A text with a character of a script that joins or
+    /// stacks them is laid out.
+    fn summed_width(&self, text: &str) -> i32 {
+        if !text.chars().all(stands_alone) {
+            return self.laid_out_width(text);
+        }
+        let mut advances = self.advances.borrow_mut();
+        let mut rest = text.chars().peekable();
+        let mut width = 0;
+        while let Some(character) = rest.next() {
+            // An ideograph takes the same room before any other: thousands
+            // of them make too many pairs.
+            let next = rest
+                .peek()
+                .copied()
+                .filter(|next| *next < '\u{3400}' && character < '\u{3400}');
+            let pair = (u64::from(character) << 32) | next.map_or(0, u64::from);
+            width += *advances
+                .entry(pair)
+                .or_insert_with(|| self.advance(character, next));
+        }
+        (width + pango::SCALE - 1) / pango::SCALE
+    }
+
+    /// The room `character` takes before `next`, kerning included, or as
+    /// the last one, in Pango units.
+    fn advance(&self, character: char, next: Option<char>) -> i32 {
+        let width_of = |text: &str| {
+            self.layout.set_text(text);
+            self.layout.size().0
+        };
+        let next = next.map(String::from).unwrap_or_default();
+        width_of(&format!("{character}{next}")) - width_of(&next)
+    }
+}
+
+/// Hashes a pair of characters with one multiplication: the millions of
+/// lookups for 100,000 names take several times as long with the standard
+/// hasher.
+#[derive(Default)]
+struct PairHasher(u64);
+
+impl Hasher for PairHasher {
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_u64(u64::from(*byte));
+        }
+    }
+
+    fn write_u64(&mut self, number: u64) {
+        self.0 = (self.0 ^ number).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+/// Whether `character` is drawn beside its neighbours, neither joined to
+/// them nor stacked on them: Latin, Greek, Cyrillic, kana, Chinese and
+/// Korean characters and their punctuation.
+fn stands_alone(character: char) -> bool {
+    matches!(character,
+        ' '..='\u{2ff}'
+        | '\u{370}'..='\u{482}'
+        | '\u{48a}'..='\u{52f}'
+        | '\u{1e00}'..='\u{1fff}'
+        | '\u{2010}'..='\u{2027}'
+        | '\u{202f}'
+        | '\u{3000}'..='\u{3029}'
+        | '\u{3030}'..='\u{3098}'
+        | '\u{309b}'..='\u{30ff}'
+        | '\u{4e00}'..='\u{9fff}'
+        | '\u{ac00}'..='\u{d7a3}')
 }
 
 /// The padding and border of `title`: `width()` leaves them out, its
@@ -645,26 +755,54 @@ mod tests {
         (view, model)
     }
 
-    /// Fitting measures only the first 2,000 shown items: a longer name
-    /// sorted after them does not widen the column (`fitColumn`).
+    /// Fitting measures every item the folder lists: the widest name, the
+    /// last of 3,000, widens the column (app.js stopped at 2,000).
     ///
     /// parity: PERF-005
     #[gtk::test]
-    fn fitting_measures_at_most_the_first_2000_items() {
-        let names: Vec<String> = (0..FIT_ITEM_LIMIT)
-            .map(|number| format!("item {number:04}.txt"))
-            .collect();
-        let mut with_long_name: Vec<&str> = names.iter().map(String::as_str).collect();
-        let (bounded, _model) = view_of(&with_long_name);
-        with_long_name.push("zz a far longer name than every item before it in this folder.txt");
-        let (with_more, model) = view_of(&with_long_name);
+    fn fitting_measures_every_item() {
+        let mut names: Vec<String> = (0..2_999).map(|number| format!("item {number:04}.txt")).collect();
+        let longest = "zz a far longer name than every item before it in this folder";
+        names.push(longest.to_owned());
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (view, model) = view_of(&names);
 
-        assert_eq!(model.n_items(), FIT_ITEM_LIMIT + 1);
-        assert!(
-            (with_more.widest_content(SortColumn::Name) - bounded.widest_content(SortColumn::Name)).abs()
-                < 0.5,
-            "the 2,001st item is not measured"
-        );
+        assert_eq!(model.n_items(), 3_000);
+        let measure = view.cell_measure();
+        let whole = measure.laid_out_width(longest) + measure.name_extras;
+        assert_eq!(view.content_widths(SortColumn::Name).last(), Some(&whole));
+        assert!((view.widest_content(SortColumn::Name) - f64::from(whole)).abs() < 0.5);
+    }
+
+    /// The sum of its characters' widths is as wide as a text laid out:
+    /// kerned pairs, a ligature, sizes with every kind of digit group,
+    /// dates and other scripts, in the texts a folder's cells show.
+    ///
+    /// parity: PERF-005
+    #[gtk::test]
+    fn a_texts_characters_add_up_to_its_width() {
+        let (view, _model) = view_of(&["a.txt"]);
+        let measure = view.cell_measure();
+        for text in [
+            "",
+            "a",
+            "AVATAR To Yes, Wave.pdf",
+            "Offer final office file.docx",
+            "8\u{2019}588\u{a0}KB",
+            "4,080\u{a0}KB",
+            "4\u{202f}080\u{a0}Ko",
+            "22.12.2026 14:05",
+            "Größe der Übersicht (Kopie 2) – neu.odt",
+            "Отчёт за год.pdf",
+            "Παράδειγμα.txt",
+            "例の書類 サンプル.txt",
+            "예시 문서.txt",
+            "مثال.txt",
+            "e\u{301}te\u{301}.txt",
+        ] {
+            let (summed, whole) = (measure.summed_width(text), measure.laid_out_width(text));
+            assert!((summed - whole).abs() <= 1, "{text:?}: {summed} against {whole}");
+        }
     }
 
     /// Home fits a column to its widest name; Left and Right step it by

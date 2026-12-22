@@ -71,6 +71,16 @@ pub(crate) fn list_folder(
     on_batch: impl Fn(Vec<Entry>) + 'static,
     on_done: impl FnOnce(Result<(), EntryError>) + 'static,
 ) -> Listing {
+    list_folder_with_preload(uri, None, on_batch, on_done)
+}
+
+/// Continue a hovered folder's reader, or start one on demand.
+pub(crate) fn list_folder_with_preload(
+    uri: &str,
+    preload: Option<entry::FolderPreload>,
+    on_batch: impl Fn(Vec<Entry>) + 'static,
+    on_done: impl FnOnce(Result<(), EntryError>) + 'static,
+) -> Listing {
     let uri = uri.to_owned();
     Listing::spawn(async move {
         #[cfg(test)]
@@ -86,6 +96,8 @@ pub(crate) fn list_folder(
         };
         let result = if uri == RECENT_LOCATIONS_URI {
             list_recent_locations(&on_batch).await
+        } else if let Some(reader) = preload {
+            reader.finish(deliver).await
         } else {
             entry::enumerate_folder(&uri, deliver).await
         };
