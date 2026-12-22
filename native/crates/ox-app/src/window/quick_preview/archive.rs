@@ -86,19 +86,21 @@ fn member_art(entry: &ArchiveEntry) -> Art {
 }
 
 /// A column titled `title` showing what `cell` gives for each member: an
-/// icon, if any, and a text; `expands` for the name.
+/// icon, if any, and a text; `expands` for the name, the others' numbers
+/// end at the right, as the Details view's Size does.
 fn member_column(
     title: &str,
     expands: bool,
     cell: impl Fn(&ArchiveEntry) -> (Option<Art>, String) + 'static,
 ) -> gtk::ColumnViewColumn {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
+    factory.connect_setup(move |_, item| {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         row.append(&ArtImage::new(Art::Folder, MEMBER_ICON));
         row.append(
             &gtk::Label::builder()
-                .xalign(0.0)
+                .xalign(if expands { 0.0 } else { 1.0 })
+                .hexpand(true)
                 .ellipsize(gtk::pango::EllipsizeMode::Middle)
                 .build(),
         );

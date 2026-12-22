@@ -755,3 +755,32 @@ fn quick_previews_code_is_monospaced() {
     let width = |text: &str| code.create_pango_layout(Some(text)).pixel_size().0;
     assert_eq!(width("iiiiiiii"), width("mmmmmmmm"));
 }
+
+/// A ZIP's sizes end at one right edge in the quick preview.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn quick_previews_zip_sizes_end_at_one_edge() {
+    let fixture = super::archives::fixture_with_zip();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("Bundle.zip"));
+    space(&test);
+    wait_until("the members", || {
+        test.window.quick_preview_shows() == Some(Shows::Archive)
+    });
+    wait_for_frames(&test.window, 3);
+    let table: gtk::ColumnView = shown_in_quick_preview(&test, "quick-preview-table").expect("the members");
+    let size = crate::test_support::harness::descendants::<gtk::Label>(&table)
+        .into_iter()
+        .find(|label| label.text().ends_with("KB"))
+        .expect("a size");
+    let cell = size.parent().expect("its cell");
+    let bounds = size.compute_bounds(&cell).expect("laid out");
+    #[expect(clippy::cast_precision_loss, reason = "a width on the screen")]
+    let room = cell.width() as f32;
+    assert!(
+        (bounds.x() + bounds.width() - room).abs() < 1.0,
+        "as wide as its cell"
+    );
+    assert!((size.xalign() - 1.0).abs() < f32::EPSILON, "to its right end");
+}
