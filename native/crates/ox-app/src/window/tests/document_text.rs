@@ -128,10 +128,9 @@ fn open_quick(fixture: &Fixture, name: &str, pages: usize) -> (TestWindow, Detai
 /// `LibreOffice` may take to make them, and they are laid out.
 pub(super) fn wait_for_pages(pane: &DetailsPane, pages: usize) {
     let deadline = Instant::now() + Duration::from_secs(40);
-    // The count is known before the pages are drawn: they are waited for.
-    while pane.document_page().is_none_or(|(_, count)| count != pages)
-        || pane.preview_page_count() < pages.min(5)
-    {
+    // The count is known before the pages are drawn: those around the
+    // view are waited for.
+    while pane.document_page().is_none_or(|(_, count)| count != pages) || !pane.reading_window_drawn() {
         assert!(Instant::now() < deadline, "the pages were not shown");
         wait_for(Duration::from_millis(50));
     }
@@ -257,11 +256,10 @@ fn a_drag_selects_a_pdfs_words_and_ctrl_c_copies_them() {
     );
 
     ctrl(&mut pointer, gdk::Key::a);
-    wait_until("both pages read", || pane.document_pages_read() == 2);
-    assert_eq!(
-        copied(&test, &mut pointer),
-        "Harbour of Lindenfeld\nBoats and ropes\nPage one ends\nLamps on page two\nThe quiet pier"
-    );
+    mark_clipboard(&test);
+    ctrl(&mut pointer, gdk::Key::c);
+    let all = "Harbour of Lindenfeld\nBoats and ropes\nPage one ends\nLamps on page two\nThe quiet pier";
+    wait_until("both pages copied", || copied_text(&test) == all);
     assert!(press(&test, gdk::Key::space));
     assert!(!test.window.shows_quick_preview(), "Space closes it");
 }
@@ -559,7 +557,7 @@ fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
     ctrl(&mut pointer, gdk::Key::a);
     ctrl(&mut pointer, gdk::Key::c);
     wait_for(Duration::from_millis(20));
-    assert_eq!(pane.document_pages_read(), 0, "still to be read");
+    assert!(pane.document_pages_read() < 3, "still to be read");
     assert_eq!(copied_text(&test), "before");
     wait_until("the copy", || copied_text(&test).starts_with('&'));
 
@@ -583,6 +581,39 @@ fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
         .is_some_and(|text| text.starts_with("Harbour of")));
     assert_eq!(pane.document_selection(), []);
     assert_eq!(copied(&test, &mut pointer), "before");
+}
+
+/// Ctrl+A on a long document marks it at once, reading only the pages
+/// in view; Ctrl+C reads the rest and copies all of it.
+///
+/// parity: VIEW-079
+#[gtk::test]
+fn select_all_marks_at_once_and_copy_reads_every_page() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        return;
+    }
+    let fixture = Fixture::empty();
+    let mut pages = vec![vec![(20, 280, "Harbour notes")]; 39];
+    pages.push(vec![(20, 280, "Final words")]);
+    pdfs::write_text(&fixture.path("Logbook.pdf"), 0, &pages);
+    let mut pointer = Pointer::connect();
+    pointer.move_to(1400, 990);
+    let (test, pane) = open_quick(&fixture, "Logbook.pdf", 40);
+    read_page(&mut pointer, &pane, 0);
+    ctrl(&mut pointer, gdk::Key::a);
+    wait_for(Duration::from_millis(1000));
+    let read = pane.document_pages_read();
+    assert!(read < 10, "only the pages in view read: {read}");
+    assert!(!pane.document_selection().is_empty(), "marked at once");
+    let copied = copied(&test, &mut pointer);
+    wait_until("every page copied", || {
+        copied_text(&test).ends_with("Final words")
+    });
+    assert!(copied == "before" || copied.starts_with("Harbour notes"));
+    assert_eq!(copied_text(&test).matches("Harbour notes").count(), 39);
 }
 
 /// A drag that begins on a page still to be read selects from the word it

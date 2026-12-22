@@ -170,7 +170,10 @@ fn a_documents_fit_button_shows_what_a_click_gives() {
     for (name, pages, shape) in documents {
         test.select_named(name);
         wait_until("the pane's pages", || {
-            pane.preview_page_count() == pages.len() && pane.shown_pill().is_some()
+            pane.document_page()
+                .is_some_and(|(_, count)| count == pages.len())
+                && pane.reading_window_drawn()
+                && pane.shown_pill().is_some()
         });
         wait_for_frames(&test.window, 3);
         assert!(pane.zoom().zoom_in());
@@ -191,7 +194,9 @@ fn a_documents_fit_button_shows_what_a_click_gives() {
             let button = fit(&test);
             let wide_now = button.is_mapped() && face_of(&button).contains("landscape");
             was_wide.set(was_wide.get() || wide_now);
-            card.preview_page_count() == pages.len()
+            card.document_page()
+                .is_some_and(|(_, count)| count == pages.len())
+                && card.reading_window_drawn()
         });
         assert!(
             shape == "landscape" || !was_wide.get(),

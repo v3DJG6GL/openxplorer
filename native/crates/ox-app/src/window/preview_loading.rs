@@ -1010,7 +1010,36 @@ impl LoadingView {
             self.schedule();
         }
     }
+}
 
+/// A ring on its flyout tile, as the loading view has it over a
+/// thumbnail, for the topmost page in view of a document still to be
+/// drawn (#76); it fades in as the view's does, and stands still with
+/// the desktop's animations off ([`ProgressRing`]).
+pub(in crate::window) fn ring_tile() -> gtk::Widget {
+    let ring = ProgressRing::new(RING);
+    ring.set_halign(gtk::Align::Center);
+    ring.set_valign(gtk::Align::Center);
+    ring.set_hexpand(true);
+    let tile = gtk::Box::builder()
+        .css_classes(["preview-loading-tile", "preview-loading-fade"])
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .width_request(TILE)
+        .height_request(TILE)
+        .can_target(false)
+        .build();
+    tile.append(&ring);
+    let fading = tile.downgrade();
+    glib::idle_add_local_once(move || {
+        if let Some(tile) = fading.upgrade() {
+            tile.add_css_class("in");
+        }
+    });
+    tile.upcast()
+}
+
+impl LoadingView {
     /// Puts the ring in, fading in unless motion is reduced (`still`).
     fn put_ring_in(&self, still: bool) {
         let imp = self.imp();

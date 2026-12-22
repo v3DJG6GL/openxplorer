@@ -20,7 +20,12 @@
 //! A text file is read up to [`TEXT_LIMIT`]; a picture is decoded within
 //! the app's limits for pictures ([`picture_guard`]); a PDF's pages are
 //! drawn by `pdftoppm` in the thumbnailers' sandbox and limits a few at a
-//! time, at most [`PDF_PAGE_LIMIT`] and [`PDF_PIXEL_BUDGET`]. An office
+//! time: once `pdfinfo` gave their count, every page up to
+//! [`PDF_LAID_OUT_LIMIT`] is laid out, and those in view and a screen
+//! ahead and behind are drawn ([`DetailsPane::reading_window`]), again
+//! after each scroll; the pictures outside that window go back to empty
+//! pages past [`PDF_PIXEL_BUDGET`]. Without a count, the first
+//! [`PDF_PAGE_LIMIT`] within the budget. An office
 //! document is converted to PDF by `LibreOffice` in the same sandbox
 //! ([`documents`]), whose PDF is kept, so it is drawn as a PDF. The first
 //! page of a PDF or a document stays in memory for a while
@@ -73,11 +78,19 @@ use crate::window::preview_zoom::{is_wide, ZoomPaintable};
 /// the share of it above the top, the frame clock and its layout handler.
 pub(super) type KeptPage = ((usize, f64), gdk::FrameClock, glib::SignalHandlerId);
 
-/// The most pages of a PDF drawn.
+/// The most pages of a PDF drawn when `pdfinfo` cannot say how many it
+/// has.
 const PDF_PAGE_LIMIT: u32 = 30;
+
+/// The most pages of a PDF laid out, drawn or empty: positions on a
+/// longer strip of pages would become inexact when zoomed. The count
+/// shown stays the document's own.
+pub(super) const PDF_LAID_OUT_LIMIT: u32 = 5_000;
 
 /// The most pixels of PDF pages kept: 24 megapixels, about 96 MB, which
 /// is about 40 pages at 2x and every one of [`PDF_PAGE_LIMIT`] at 1x.
+/// Past it, pages outside the window read around the view give their
+/// pictures back; those in it are always drawn.
 const PDF_PIXEL_BUDGET: u64 = 24 * 1024 * 1024;
 
 /// How long the pane's width rests before a page shown is drawn again
@@ -861,6 +874,12 @@ impl DetailsPane {
         imp.page_read_again.set(false);
         imp.first_page_alone.set(false);
         imp.page_count.set(None);
+        if let Some((_, tile)) = imp.ring_tile.take() {
+            tile.unparent();
+        }
+        if let Some(timer) = imp.ring_timer.take() {
+            timer.remove();
+        }
         imp.loading_hold.end();
         imp.displayed_page.replace(None);
         let contents = self.contents();
@@ -1429,6 +1448,13 @@ impl DetailsPane {
             child.set_row(row);
             child.set_column(column);
         }
+        // The ring goes over the page it was on, in its new place.
+        if let Some((index, tile)) = imp.ring_tile.take() {
+            tile.unparent();
+            imp.ring_tile.replace(None);
+            drop(tile);
+            self.put_ring_tile(index);
+        }
         if self.zooms_pages() {
             self.size_zoomed_pages(imp.zoom.level());
         }
@@ -1505,7 +1531,7 @@ impl DetailsPane {
 
     /// Notes `shape`, how many pages the document shown has and their
     /// shapes, and lays out an empty page of its shape for each page up to
-    /// [`PDF_PAGE_LIMIT`] not shown yet, so the view has its length and
+    /// [`PDF_LAID_OUT_LIMIT`] not shown yet, so the view has its length and
     /// its pages their places before they are drawn; without their sizes
     /// (a file on a network share), the first page's shape.
     fn show_page_shapes(&self, shape: &crate::thumbnails::PdfShape) {
@@ -1515,7 +1541,7 @@ impl DetailsPane {
         };
         let width = first.intrinsic_width().max(1);
         let first_shape = (f64::from(width), f64::from(first.intrinsic_height().max(1)));
-        let laid_out = usize::try_from(shape.count.min(PDF_PAGE_LIMIT)).unwrap_or_default();
+        let laid_out = usize::try_from(shape.count.min(PDF_LAID_OUT_LIMIT)).unwrap_or_default();
         for index in self.shown_pages().count()..laid_out {
             let (page_width, page_height) = shape.sizes.get(index).copied().unwrap_or(first_shape);
             let height = (f64::from(width) * page_height / page_width).round();
@@ -1525,6 +1551,219 @@ impl DetailsPane {
             self.place_pdf_page(index, &gdk::Paintable::new_empty(width, height));
         }
         self.pages_shown();
+    }
+
+    /// The pages (from 1) to draw: those in view, and a screen ahead and
+    /// behind, in Two pages too, and at any zoom; none before `pdfinfo`
+    /// counted them. Before the pages are laid out, the first two batches.
+    pub(in crate::window) fn reading_window(&self) -> Option<std::ops::RangeInclusive<u32>> {
+        let count = self.imp().page_count.get()?.min(PDF_LAID_OUT_LIMIT);
+        let contents = self.contents();
+        let room = self.imp().page_room.get();
+        let scrolling = contents.pdf_scroller.vadjustment();
+        let screen = scrolling.page_size();
+        let pages: Vec<gtk::Picture> = self.shown_pages().collect();
+        // Where a page starts and ends in what scrolls.
+        let place = |page: &gtk::Picture| {
+            page.compute_bounds(&contents.pdf_pages)
+                .filter(|bounds| bounds.height() > 0.0)
+                .map(|bounds| {
+                    let top = f64::from(bounds.y()) + f64::from(room.top);
+                    (top, top + f64::from(bounds.height()))
+                })
+        };
+        if screen <= 0.0 || pages.last().and_then(place).is_none() {
+            return Some(1..=count.clamp(1, 2 * PDF_BATCH));
+        }
+        let top = scrolling.value() + f64::from(room.covered) - screen;
+        let bottom = scrolling.value() + 2.0 * screen;
+        let first = pages.partition_point(|page| place(page).is_some_and(|(_, end)| end < top));
+        let last = pages.partition_point(|page| place(page).is_some_and(|(start, _)| start <= bottom));
+        // Pages counted but not laid out yet follow the last one laid out.
+        let last = if last == pages.len() {
+            last + 2 * PDF_BATCH as usize
+        } else {
+            last
+        };
+        let first = u32::try_from(first).ok()?.saturating_add(1).min(count);
+        let last = u32::try_from(last).unwrap_or(u32::MAX).clamp(first, count);
+        Some(first..=last)
+    }
+
+    /// Whether every page of the window read around the view
+    /// ([`Self::reading_window`]) is drawn, at whatever width.
+    pub(in crate::window) fn reading_window_drawn(&self) -> bool {
+        let Some(window) = self.reading_window() else {
+            return true;
+        };
+        let from = usize::try_from(*window.start()).unwrap_or(1).saturating_sub(1);
+        let count = usize::try_from(window.end() - window.start() + 1).unwrap_or(0);
+        self.shown_pages()
+            .skip(from)
+            .take(count)
+            .all(|page| page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()))
+    }
+
+    /// Gives the pictures of the pages farthest from `window`, the pages
+    /// read around the view, back for empty pages of their shape while the
+    /// pages drawn take more than [`PDF_PIXEL_BUDGET`]; those in it stay.
+    fn let_go_outside(&self, window: &std::ops::RangeInclusive<u32>) {
+        let pages: Vec<gtk::Picture> = self.shown_pages().collect();
+        let drawn = |page: &gtk::Picture| page.paintable().and_downcast::<gdk::Texture>();
+        let budget = pixel_budget();
+        let mut total: u64 = pages
+            .iter()
+            .filter_map(drawn)
+            .map(|page| texture_pixels(&page))
+            .sum();
+        if total <= budget {
+            return;
+        }
+        let from = usize::try_from(*window.start()).unwrap_or(1).saturating_sub(1);
+        let to = usize::try_from(*window.end())
+            .unwrap_or(usize::MAX)
+            .saturating_sub(1);
+        let away = |index: usize| {
+            if index < from {
+                from - index
+            } else {
+                index.saturating_sub(to)
+            }
+        };
+        let mut outside: Vec<usize> = (0..pages.len())
+            .filter(|index| away(*index) > 0 && drawn(&pages[*index]).is_some())
+            .collect();
+        outside.sort_unstable_by_key(|index| std::cmp::Reverse(away(*index)));
+        for index in outside {
+            if total <= budget {
+                break;
+            }
+            let Some(texture) = drawn(&pages[index]) else {
+                continue;
+            };
+            total = total.saturating_sub(texture_pixels(&texture));
+            pages[index].set_paintable(Some(&gdk::Paintable::new_empty(
+                texture.width(),
+                texture.height(),
+            )));
+            self.forget_page_drawn(index);
+        }
+    }
+
+    /// Puts the ring on its tile over the topmost page in view still to be
+    /// drawn, at once if it shows over another, else once it has waited
+    /// [`preview_loading::RING_AFTER`]; takes it away once none is.
+    pub(super) fn note_missing_page(&self) {
+        let imp = self.imp();
+        let missing = self.missing_page_in_view();
+        let shown = imp.ring_tile.borrow().as_ref().map(|(index, _)| *index);
+        if missing.is_none() || (shown.is_some() && shown != missing) {
+            if let Some((_, tile)) = imp.ring_tile.take() {
+                tile.unparent();
+            }
+            if let Some(timer) = imp.ring_timer.take() {
+                timer.remove();
+            }
+        }
+        let Some(index) = missing else {
+            return;
+        };
+        if shown.is_some() {
+            self.put_ring_tile(index);
+        } else if shown.is_none() && imp.ring_timer.borrow().is_none() {
+            let pane = self.downgrade();
+            let timer = glib::timeout_add_local_once(crate::window::preview_loading::RING_AFTER, move || {
+                let Some(pane) = pane.upgrade() else {
+                    return;
+                };
+                pane.imp().ring_timer.replace(None);
+                if let Some(index) = pane.missing_page_in_view() {
+                    pane.put_ring_tile(index);
+                }
+            });
+            imp.ring_timer.replace(Some(timer));
+        }
+    }
+
+    /// The index of the topmost page in view still to be drawn, if any.
+    fn missing_page_in_view(&self) -> Option<usize> {
+        let window = self.reading_window()?;
+        let contents = self.contents();
+        let scrolling = contents.pdf_scroller.vadjustment();
+        let room = self.imp().page_room.get();
+        let (top, bottom) = (
+            scrolling.value() + f64::from(room.covered),
+            scrolling.value() + scrolling.page_size(),
+        );
+        let from = usize::try_from(*window.start()).unwrap_or(1).saturating_sub(1);
+        self.shown_pages()
+            .enumerate()
+            .skip(from)
+            .take_while(|(_, page)| {
+                page.compute_bounds(&contents.pdf_pages)
+                    .is_none_or(|bounds| f64::from(bounds.y()) + f64::from(room.top) <= bottom)
+            })
+            .find(|(_, page)| {
+                !page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>())
+                    && page.compute_bounds(&contents.pdf_pages).is_some_and(|bounds| {
+                        f64::from(bounds.y() + bounds.height()) + f64::from(room.top) > top
+                    })
+            })
+            .map(|(index, _)| index)
+    }
+
+    /// Puts the ring tile over the page at `index`, in its place in the
+    /// pages' grid.
+    fn put_ring_tile(&self, index: usize) {
+        let imp = self.imp();
+        if imp
+            .ring_tile
+            .borrow()
+            .as_ref()
+            .is_some_and(|(at, _)| *at == index)
+        {
+            return;
+        }
+        let tile = match imp.ring_tile.take() {
+            Some((_, tile)) => {
+                tile.unparent();
+                tile
+            }
+            None => crate::window::preview_loading::ring_tile(),
+        };
+        let (row, column) = page_place(index, imp.page_layout.get().0);
+        tile.set_valign(gtk::Align::Start);
+        self.contents().pdf_pages.attach(&tile, column, row, 1, 1);
+        imp.ring_tile.replace(Some((index, tile)));
+        self.place_ring_tile();
+    }
+
+    /// Keeps the ring's tile in the middle of the part of its page in
+    /// view, as the view scrolls.
+    pub(super) fn place_ring_tile(&self) {
+        let imp = self.imp();
+        let ring = imp.ring_tile.borrow();
+        let Some((index, tile)) = ring.as_ref() else {
+            return;
+        };
+        let contents = self.contents();
+        let Some(bounds) = self
+            .shown_pages()
+            .nth(*index)
+            .and_then(|page| page.compute_bounds(&contents.pdf_pages))
+        else {
+            return;
+        };
+        let room = imp.page_room.get();
+        let scrolling = contents.pdf_scroller.vadjustment();
+        let top = f64::from(bounds.y()) + f64::from(room.top);
+        let height = f64::from(bounds.height());
+        let seen_top = top.max(scrolling.value() + f64::from(room.covered));
+        let seen_bottom = (top + height).min(scrolling.value() + scrolling.page_size());
+        let size = f64::from(tile.height_request());
+        let middle = ((seen_top + seen_bottom - size) / 2.0 - top).clamp(0.0, (height - size).max(0.0));
+        #[expect(clippy::cast_possible_truncation, reason = "a place on the screen")]
+        tile.set_margin_top(middle.round() as i32);
     }
 
     /// Shows `page`, a page's picture or the empty page laid out in its
@@ -1715,19 +1954,19 @@ impl DetailsPane {
 
     /// How wide and tall each PDF or document page shown is laid out,
     /// inside its border, and how many pixels wide and tall its picture
-    /// was drawn, for tests.
+    /// was drawn, none for an empty page, for tests.
     #[cfg(test)]
     pub(in crate::window) fn preview_page_sizes(&self) -> Vec<((i32, i32), (i32, i32))> {
         if !self.shows_current(PDF) {
             return Vec::new();
         }
         self.shown_pages()
-            .filter_map(|picture| {
-                let drawn = picture.paintable().and_downcast::<gdk::Texture>()?;
-                Some((
-                    (picture.width(), picture.height()),
-                    (drawn.width(), drawn.height()),
-                ))
+            .map(|picture| {
+                let drawn = picture
+                    .paintable()
+                    .and_downcast::<gdk::Texture>()
+                    .map_or((0, 0), |drawn| (drawn.width(), drawn.height()));
+                ((picture.width(), picture.height()), drawn)
             })
             .collect()
     }
@@ -2149,10 +2388,24 @@ async fn pdf_pages(
     // pages show ([`crate::thumbnails::pdf_shape`]).
     let mut shape_asked = redraw;
     let shape_path = path.clone();
-    while let Some(first) = next.take().filter(|_| pixels < PDF_PIXEL_BUDGET) {
+    // Whether the pages laid out are this document's, as a redraw's are,
+    // so the window read around the view is its own: the file before's
+    // stay until its first page shows.
+    let mut own_shape = redraw;
+    while let Some(first) = next.take() {
         // Stopped, as the pane goes: nothing after it is read.
         if cancellation.is_cancelled() {
             return;
+        }
+        // The pages around the view, once they are laid out; until then,
+        // the first ones within the budget.
+        let window = pane
+            .upgrade()
+            .filter(|_| own_shape)
+            .and_then(|pane| pane.reading_window());
+        let end = window.as_ref().map_or(PDF_PAGE_LIMIT, |window| *window.end());
+        if window.is_none() && pixels >= PDF_PIXEL_BUDGET {
+            break;
         }
         // A read's first page is drawn alone, to show as soon as it can;
         // the batches after it end where whole batches from the first page
@@ -2162,8 +2415,13 @@ async fn pdf_pages(
         } else {
             (first - 1) / PDF_BATCH * PDF_BATCH + PDF_BATCH
         }
-        .min(PDF_PAGE_LIMIT);
-        let onwards = |whole: bool| (whole && first >= start && last < PDF_PAGE_LIMIT).then_some(last + 1);
+        .min(end);
+        // Past the window: the batches above, down to its top.
+        if first > end || window.as_ref().is_some_and(|window| last < *window.start()) {
+            next = (first >= start).then(|| earlier.next()).flatten();
+            continue;
+        }
+        let onwards = |whole: bool| (whole && first >= start && last < end).then_some(last + 1);
         if redraw {
             let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
                 return;
@@ -2252,6 +2510,10 @@ async fn pdf_pages(
         if !whole {
             pane.note_page_shapes();
         }
+        if let Some(window) = &window {
+            pane.let_go_outside(window);
+        }
+        pane.note_missing_page();
         next = onwards(whole).or_else(|| earlier.next());
         if !shape_asked && pane.imp().page_count.get().is_none() {
             shape_asked = true;
@@ -2272,6 +2534,7 @@ async fn pdf_pages(
             };
             if let Some(shape) = shape {
                 pane.show_page_shapes(&shape);
+                own_shape = true;
             }
         }
     }
@@ -2281,6 +2544,22 @@ async fn pdf_pages(
 fn texture_pixels(texture: &gdk::Texture) -> u64 {
     let size = |side: i32| u64::try_from(side).unwrap_or_default();
     size(texture.width()) * size(texture.height())
+}
+
+/// The pixels of pages kept around the view ([`PDF_PIXEL_BUDGET`]), or
+/// fewer in a test ([`DetailsPane::keep_page_pixels`]).
+fn pixel_budget() -> u64 {
+    #[cfg(test)]
+    if let Some(budget) = PIXEL_BUDGET.get() {
+        return budget;
+    }
+    PDF_PIXEL_BUDGET
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The pixels of pages kept in a test, if fewer.
+    static PIXEL_BUDGET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 /// Pages asked to be drawn wider than this many pixels are not, for tests
@@ -2315,6 +2594,31 @@ impl DetailsPane {
     /// `None`, for tests.
     pub(in crate::window) fn fail_pages_wider_than(width: Option<i32>) {
         FAILS_WIDER_THAN.store(width.unwrap_or(i32::MAX), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Keeps at most `pixels` of pages drawn around the view, or the
+    /// app's own budget with `None`, for tests.
+    pub(in crate::window) fn keep_page_pixels(pixels: Option<u64>) {
+        PIXEL_BUDGET.set(pixels);
+    }
+
+    /// Whether the page at `index` (from 0) shows its picture, not the
+    /// empty page laid out in its place, for tests.
+    pub(in crate::window) fn preview_page_drawn(&self, index: usize) -> bool {
+        self.shown_pages()
+            .nth(index)
+            .and_then(|page| page.paintable())
+            .is_some_and(|page| page.is::<gdk::Texture>())
+    }
+
+    /// The page the ring's tile is over, if it shows, for tests.
+    pub(in crate::window) fn ring_tile_page(&self) -> Option<usize> {
+        self.imp()
+            .ring_tile
+            .borrow()
+            .as_ref()
+            .filter(|(_, tile)| tile.is_mapped())
+            .map(|(index, _)| *index)
     }
 }
 

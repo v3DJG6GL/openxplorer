@@ -23,6 +23,11 @@ use super::preview_page::PreviewPage;
 use super::DetailsPane;
 use crate::window::preview_zoom::{self, Target, Zoom};
 
+/// How long a scroll of the pages rests before the pages around the view
+/// are drawn: steps that follow each other quickly draw nothing between
+/// them (owner, 2026-12-21).
+const READ_PAUSE: std::time::Duration = std::time::Duration::from_millis(90);
+
 /// The widest a zoomed document's page is drawn, in device pixels: four
 /// pages of a batch stay near the pane's pixel budget. A page shown wider
 /// is scaled up from it.
@@ -190,18 +195,23 @@ impl DetailsPane {
         }
     }
 
-    /// Once a scroll of zoomed pages rests, draws the pages in view if
-    /// they are not among those drawn for the zoom.
+    /// Once a scroll of the pages rests, draws the pages around the view
+    /// still to be drawn, or for zoomed pages those not drawn for the zoom
+    /// ([`DetailsPane::reading_window`]): after [`READ_PAUSE`], or zoomed
+    /// after the zoom's own rest.
     fn draw_pages_in_view_later(&self) {
         let imp = self.imp();
-        if !self.zooms_pages() || imp.zoom.level() <= 1.0 {
+        if imp.shown_page.borrow().is_none() {
             return;
         }
+        self.place_ring_tile();
         if let Some(timer) = imp.pages_scroll_timer.take() {
             timer.remove();
         }
+        let zoomed = self.zooms_pages() && imp.zoom.level() > 1.0;
         let pane = self.downgrade();
-        let timer = gtk::glib::timeout_add_local_once(preview_zoom::SETTLE, move || {
+        let rest = if zoomed { preview_zoom::SETTLE } else { READ_PAUSE };
+        let timer = gtk::glib::timeout_add_local_once(rest, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -211,21 +221,39 @@ impl DetailsPane {
         imp.pages_scroll_timer.replace(Some(timer));
     }
 
-    /// Draws the zoomed pages again from the one in view, unless it was
-    /// drawn for the zoom or the pages are being read for a wider pane.
+    /// Draws the pages from the one in view again, unless those around it
+    /// are drawn (zoomed: the one in view was drawn for the zoom) or the
+    /// pages are being read for a wider pane or the pane's edge is held;
+    /// the ring goes over the
+    /// topmost page in view still to be drawn, and the text of the
+    /// selection in view is read.
     fn draw_pages_in_view(&self) {
         let imp = self.imp();
-        if !self.zooms_pages() || imp.zoom.level() <= 1.0 || imp.page_timer.borrow().is_some() {
+        self.contents().pdf_pages.read_selected_in_view();
+        self.note_missing_page();
+        // While the pane's edge is held, the pages are drawn once it is
+        // let go, for the width it then has.
+        if imp.page_timer.borrow().is_some() || imp.width_drag.get().is_some() {
             return;
         }
         let Some(page) = imp.shown_page.borrow().clone() else {
             return;
         };
-        let in_view = self.first_page_in_view();
-        if imp.pages_drawn.borrow().holds(self.pages_key().as_ref(), in_view) {
-            return;
+        let drawn = if self.zooms_pages() && imp.zoom.level() > 1.0 {
+            imp.pages_drawn
+                .borrow()
+                .holds(self.pages_key().as_ref(), self.first_page_in_view())
+        } else {
+            self.reading_window_drawn()
+        };
+        if !drawn {
+            self.draw_pages_again(&page);
         }
-        self.draw_pages_again(&page);
+    }
+
+    /// Forgets that the page `index` was drawn sharp: its picture went.
+    pub(super) fn forget_page_drawn(&self, index: usize) {
+        self.imp().pages_drawn.borrow_mut().sharp.remove(&index);
     }
 
     /// The zoom of the pane's previews.

@@ -7716,6 +7716,10 @@ msgid "Preview"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Copying…"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
 msgid "Text copied"
 msgstr ""
 

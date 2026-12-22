@@ -1081,7 +1081,9 @@ fn zoomed_pages_scrolled_to_are_drawn_sharp_too() {
     let test = preview_window(&fixture);
     let pane = test.window.details_pane().clone();
     test.select_named("Handbook.pdf");
-    wait_until("the pages", || pane.preview_page_count() == 30);
+    wait_until("the pages", || {
+        pane.document_page().is_some_and(|(_, count)| count == 30) && pane.reading_window_drawn()
+    });
     wait_for_frames(&test.window, 3);
     let drawn = pane.preview_page_sizes()[0].1 .0;
     let zoom = pane.zoom().clone();
@@ -1096,7 +1098,7 @@ fn zoomed_pages_scrolled_to_are_drawn_sharp_too() {
     };
     wait_for(SETTLED);
     wait_until("the first pages drawn for the zoom", || sharp(0));
-    assert!(!sharp(25), "the pixel budget stops short of page 26");
+    assert!(!sharp(25), "page 26 is far from the view");
 
     let scroller = pane.preview_scrolling().expect("the pages scroll");
     // A read of the pages scrolled to that fails is tried again, once,

@@ -160,6 +160,11 @@ mod imp {
         /// How many pages the document shown has, once `pdfinfo` said
         /// ([`crate::thumbnails::pdf_shape`]).
         pub(super) page_count: Cell<Option<u32>>,
+        /// The ring on its tile over the topmost page in view still to be
+        /// drawn, and that page's index (`contents.rs`).
+        pub(super) ring_tile: RefCell<Option<(usize, gtk::Widget)>>,
+        /// The wait before the ring shows over a page.
+        pub(super) ring_timer: RefCell<Option<glib::SourceId>>,
         /// The read under way, by its selection's generation, until it
         /// ends ([`DetailsPane::is_reading`]).
         pub(super) reading: Cell<Option<u64>>,

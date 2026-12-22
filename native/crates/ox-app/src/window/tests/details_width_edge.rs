@@ -192,13 +192,24 @@ fn a_wider_pane_shows_a_larger_picture() {
     clear_width(&test);
 }
 
+/// Whether every page around the view ([`DetailsPane::reading_window`])
+/// is drawn at least `pixels` wide.
+fn drawn_around_the_view(pane: &DetailsPane, pixels: i32) -> bool {
+    let (Some(window), pages) = (pane.reading_window(), pane.preview_page_sizes()) else {
+        return false;
+    };
+    let from = usize::try_from(*window.start()).expect("a page") - 1;
+    let to = usize::try_from(*window.end()).expect("a page");
+    pages.len() >= to && pages[from..to].iter().all(|(_, drawn)| drawn.0 >= pixels)
+}
+
 /// A document's pages follow the pane's edge as it is dragged, without
 /// the document being selected again: each page is at once as tall as its
 /// shape needs at the new width, drawn from the picture it has meanwhile,
 /// and the pages keep their place as a share of their height. Once the
 /// edge is let go they are drawn again for the wider pane, in place, from
-/// the batch that holds the page in view, then the ones above it; a
-/// narrower pane narrows them as well.
+/// the batch that holds the page in view, then those around it within a
+/// screen (#76); a narrower pane narrows them as well.
 ///
 /// parity: PROP-041
 #[gtk::test]
@@ -212,7 +223,9 @@ fn a_documents_pages_follow_the_panes_width() {
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
     test.select_named("Lease agreement.pdf");
-    wait_until("the PDF's pages", || pane.preview_page_count() == 10);
+    wait_until("the PDF's pages", || {
+        pane.document_page().is_some_and(|(_, count)| count == 10) && pane.reading_window_drawn()
+    });
     wait_for_frames(&test.window, 3);
     let ((width, _), drawn) = first_page(pane);
     assert_page_shape(first_page(pane));
@@ -249,23 +262,17 @@ fn a_documents_pages_follow_the_panes_width() {
     let scrolled = scrolling.value();
 
     // Let go: drawn again for the wider pane, in place, from the batch in
-    // view on, then the batch above it.
+    // view on, then those around it.
     DetailsPane::take_redrawn_batches();
     pane.let_go_of_width_edge();
-    let redrawn = |pane: &DetailsPane| {
-        pane.preview_page_sizes()
-            .iter()
-            .map(|(_, drawn)| drawn.0 >= wide * scale)
-            .collect::<Vec<_>>()
-    };
-    wait_until("every page drawn for the wider pane", || {
-        redrawn(pane).iter().all(|&again| again)
+    wait_until("the pages around the view drawn for the wider pane", || {
+        drawn_around_the_view(pane, wide * scale)
     });
     assert_eq!(pane.preview_page_sizes().len(), 10, "drawn again in place");
     assert_eq!(
-        DetailsPane::take_redrawn_batches(),
-        [5, 9, 1],
-        "the batch in view, the rest after it, then the one above it"
+        DetailsPane::take_redrawn_batches().first(),
+        Some(&5),
+        "the batch in view first"
     );
     wait_for_frames(&test.window, 2);
     assert_page_shape(first_page(pane));
@@ -293,8 +300,8 @@ fn a_documents_pages_follow_the_panes_width() {
 
 /// Once the edge is let go, a document's pages are drawn again for the
 /// wider pane from the batch that holds the page in view, then the
-/// batches above it, nearest first, so the pages scrolled back up to are
-/// sharp as well; the pages stay where they were scrolled to. Pages drawn
+/// batches above it within a screen (#76), nearest first, so the pages
+/// scrolled back up to are sharp as well; the pages stay where they were scrolled to. Pages drawn
 /// at least as wide already, the last batch shown in part included, are
 /// not drawn again.
 ///
@@ -310,7 +317,9 @@ fn the_pages_above_the_one_in_view_are_drawn_again() {
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
     test.select_named("Lease agreement.pdf");
-    wait_until("the PDF's pages", || pane.preview_page_count() == 10);
+    wait_until("the PDF's pages", || {
+        pane.document_page().is_some_and(|(_, count)| count == 10) && pane.reading_window_drawn()
+    });
     wait_for_frames(&test.window, 3);
     let ((width, _), _) = first_page(pane);
     // Scrolled to the ninth page, in the third batch of four, the last
@@ -330,14 +339,14 @@ fn the_pages_above_the_one_in_view_are_drawn_again() {
     pane.let_go_of_width_edge();
 
     let scale = pane.scale_factor();
-    wait_until("every page drawn for the wider pane", || {
-        let pages = pane.preview_page_sizes();
-        pages.len() == 10 && pages.iter().all(|(_, drawn)| drawn.0 >= wide * scale)
+    wait_until("the pages around the view drawn for the wider pane", || {
+        drawn_around_the_view(pane, wide * scale)
     });
-    assert_eq!(
-        DetailsPane::take_redrawn_batches(),
-        [9, 5, 1],
-        "the batch in view first, then the ones above it, nearest first"
+    let batches = DetailsPane::take_redrawn_batches();
+    assert_eq!(batches.first(), Some(&9), "the batch in view first");
+    assert!(
+        batches.windows(2).all(|pair| pair[1] < pair[0]),
+        "then the ones above it within a screen, nearest first: {batches:?}"
     );
     wait_for_frames(&test.window, 2);
     assert_page_shape(first_page(pane));

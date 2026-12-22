@@ -160,6 +160,8 @@ mod imp {
         /// The selection is copied once the pages it covers are read,
         /// unless the clipboard, listened to here, changes before.
         pub(super) copies: RefCell<Option<(gdk::Clipboard, glib::SignalHandlerId)>>,
+        /// Says "Copying…" once a copy has waited a second for its pages.
+        pub(super) copy_timer: RefCell<Option<glib::SourceId>>,
         pub(super) drag: Cell<Option<Drag>>,
         /// The pointer moved past the drag threshold since the press.
         pub(super) dragged: Cell<bool>,
@@ -188,8 +190,25 @@ mod imp {
 
     impl WidgetImpl for DocumentPages {
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
-            self.parent_snapshot(snapshot);
-            self.obj().draw_selection(snapshot);
+            use gtk::prelude::{ObjectExt as _, WidgetExt as _};
+            // Only the pages in view, of up to 5,000 laid out, and what is
+            // over them (#76).
+            let obj = self.obj();
+            let in_view = obj.in_view_range();
+            let mut index = 0;
+            let mut child = obj.first_child();
+            while let Some(widget) = child {
+                if widget.is::<gtk::Picture>() {
+                    if in_view.contains(&index) {
+                        obj.snapshot_child(&widget, snapshot);
+                    }
+                    index += 1;
+                } else {
+                    obj.snapshot_child(&widget, snapshot);
+                }
+                child = widget.next_sibling();
+            }
+            obj.draw_selection(snapshot);
         }
     }
 
@@ -596,11 +615,25 @@ impl DocumentPages {
 
     /// The indices of the pages in view.
     fn in_view(&self) -> Vec<usize> {
-        self.pages()
-            .enumerate()
-            .filter(|(_, page)| self.is_in_view(page))
-            .map(|(index, _)| index)
-            .collect()
+        self.in_view_range().collect()
+    }
+
+    /// The indices of the pages in view, found by halving, as the pages
+    /// go down in order (two side by side in Two pages).
+    fn in_view_range(&self) -> Range<usize> {
+        let Some(room) = self.parent() else {
+            return 0..0;
+        };
+        #[expect(clippy::cast_precision_loss, reason = "a size on the screen")]
+        let height = room.height() as f32;
+        let pages: Vec<gtk::Picture> = self.pages().collect();
+        let place = |page: &gtk::Picture| {
+            page.compute_bounds(&room)
+                .map(|bounds| (bounds.y(), bounds.y() + bounds.height()))
+        };
+        let first = pages.partition_point(|page| place(page).is_some_and(|(_, end)| end <= 0.0));
+        let last = pages.partition_point(|page| place(page).is_none_or(|(start, _)| start < height));
+        first..last.max(first)
     }
 
     /// The page nearest to `point`, and its index.
@@ -651,19 +684,29 @@ impl DocumentPages {
     }
 
     /// Selects from the word the selection began at to `focus`, or
-    /// nothing; reads the pages it covers.
+    /// nothing; reads the pages it covers in view, the others as they come
+    /// into view or are copied.
     fn select(&self, focus: Option<Span>) {
         let imp = self.imp();
         self.stop_copy();
         if imp.focus.replace(focus) != focus {
             self.queue_draw();
         }
+        self.read_selected_in_view();
+    }
+
+    /// Reads the pages in view the selection covers, so it is drawn on
+    /// them.
+    pub(super) fn read_selected_in_view(&self) {
         if let Some((from, to)) = self.selection() {
-            self.want(from.0..=to.0);
+            let covered = from.0..=to.0;
+            self.want(self.in_view().into_iter().filter(|index| covered.contains(index)));
         }
     }
 
-    /// Selects all the text of the pages shown (Ctrl+A).
+    /// Selects all the text of the pages shown (Ctrl+A), at once: the
+    /// pages out of view are read only as they come into view, or are
+    /// copied.
     pub(super) fn select_all(&self) {
         self.imp().anchor.set(Some(((0, 0), (0, 0))));
         let end = (usize::MAX, usize::MAX);
@@ -707,10 +750,13 @@ impl DocumentPages {
     }
 
     /// Copies the text selected, once the pages it covers are read; not if
-    /// something else was copied by then.
+    /// something else was copied by then. A copy that waits over a second
+    /// says "Copying…".
     pub(super) fn copy(&self) {
         let imp = self.imp();
-        self.stop_copy();
+        if let Some((clipboard, handler)) = imp.copies.take() {
+            clipboard.disconnect(handler);
+        }
         let Some((from, to)) = self.selection() else {
             return;
         };
@@ -735,9 +781,25 @@ impl DocumentPages {
                     move |_| pages.stop_copy()
                 ));
                 imp.copies.replace(Some((clipboard, handler)));
+                if imp.copy_timer.borrow().is_none() {
+                    let pages = self.downgrade();
+                    let timer = glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || {
+                        let Some(pages) = pages.upgrade() else {
+                            return;
+                        };
+                        pages.imp().copy_timer.replace(None);
+                        if pages.imp().copies.borrow().is_some() {
+                            pages.say(&ox_core::i18n::gettext("Copying…"));
+                        }
+                    });
+                    imp.copy_timer.replace(Some(timer));
+                }
                 self.want(covered);
             }
             Some(pages) => {
+                if let Some(timer) = imp.copy_timer.take() {
+                    timer.remove();
+                }
                 let pages: Vec<String> = pages.into_iter().filter(|text| !text.is_empty()).collect();
                 if !pages.is_empty() {
                     self.clipboard().set_text(&pages.join("\n"));
@@ -751,6 +813,9 @@ impl DocumentPages {
     fn stop_copy(&self) {
         if let Some((clipboard, handler)) = self.imp().copies.take() {
             clipboard.disconnect(handler);
+        }
+        if let Some(timer) = self.imp().copy_timer.take() {
+            timer.remove();
         }
     }
 

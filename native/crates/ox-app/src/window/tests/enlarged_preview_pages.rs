@@ -16,6 +16,7 @@ use crate::test_support::office_documents::{self, Kind};
 use crate::test_support::pdfs;
 use crate::test_support::pointer::{Button, Pointer};
 use crate::thumbnails::documents::{self, UsedConverter, UsedPdfSandbox};
+use crate::window::details_pane::DetailsPane;
 use crate::window::preview_controls::PreviewControls;
 use crate::window::widget_tree::descendants;
 
@@ -73,8 +74,8 @@ fn wait_for_pages(test: &TestWindow, pages: usize) {
 
 /// A document says how many pages it has from its first page on, as
 /// `pdfinfo` counts them, not how many are drawn: "of 40" for one of 40
-/// pages while its first 30 are laid out. Each page not drawn yet is laid
-/// out empty in its own shape, so the view has its length at once.
+/// pages, every one laid out. Each page not drawn yet is laid out empty
+/// in its own shape, so the view has its length at once.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -94,7 +95,7 @@ fn a_documents_count_is_its_own_from_its_first_page() {
     assert!(test.window.open_quick_preview(0));
     let pane = test.window.quick_preview_pane().expect("the pages");
     wait_until("the count", || pane.document_page() == Some((1, 40)));
-    assert_eq!(pane.preview_pages_laid_out(), 30, "the first 30 laid out");
+    assert_eq!(pane.preview_pages_laid_out(), 40, "every page laid out");
     let shape = |index: usize| pane.preview_page_aspect(index).expect("a page");
     assert!(
         (shape(1) - 2.0).abs() < 0.05,
@@ -102,14 +103,107 @@ fn a_documents_count_is_its_own_from_its_first_page() {
         shape(1)
     );
     assert!(
-        (shape(29) - 2.0 / 3.0).abs() < 0.05,
+        (shape(39) - 2.0 / 3.0).abs() < 0.05,
         "the last is tall: {}",
-        shape(29)
+        shape(39)
     );
-    // As many as the pixel budget lets draw.
-    wait_until("the pages after it drawn", || pane.preview_page_count() >= 5);
+    // Those around the view.
+    wait_until("the pages after it drawn", || {
+        pane.preview_page_drawn(1) && pane.reading_window_drawn()
+    });
     assert_eq!(pane.document_page(), Some((1, 40)));
     assert!((shape(1) - 2.0).abs() < 0.05, "drawn as laid out");
+}
+
+/// Opens `pages` pages of one shape in Quick preview, once `pdfinfo` is
+/// here to count them; the window and its pages.
+fn open_long(pages: usize) -> Option<(UsedPdfSandbox, Fixture, TestWindow, DetailsPane)> {
+    let sandbox = UsedPdfSandbox::new()?;
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: no pdfinfo here");
+        return None;
+    }
+    let fixture = Fixture::empty();
+    pdfs::write_pages_of(&fixture.path("Long report.pdf"), &vec![(200, 300); pages]);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    wait_until("the count", || {
+        pane.document_page().is_some_and(|(_, count)| count == pages)
+    });
+    Some((sandbox, fixture, test, pane))
+}
+
+/// Has a test keep fewer pixels of pages, or fail pages, until dropped.
+struct PageLimits;
+
+impl Drop for PageLimits {
+    fn drop(&mut self) {
+        DetailsPane::keep_page_pixels(None);
+        DetailsPane::fail_pages_wider_than(None);
+    }
+}
+
+/// A long document is read around the view, not from its start: all its
+/// pages are laid out at once; a jump to page 100 of 120 draws it and the
+/// screen around it once the scroll rests, and pages far from the view
+/// give their pictures back once those drawn take more than the budget.
+/// In Two pages the pair in view is drawn.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_long_document_is_read_around_the_view() {
+    let Some((_pdfs, _fixture, test, pane)) = open_long(120) else {
+        return;
+    };
+    let _limits = PageLimits;
+    assert_eq!(pane.preview_pages_laid_out(), 120, "every page laid out");
+    wait_until("the first pages", || {
+        pane.preview_page_drawn(0) && pane.preview_page_drawn(1)
+    });
+    wait_for(std::time::Duration::from_millis(500));
+    assert!(!pane.preview_page_drawn(60), "nothing far below drawn");
+    let ((width, height), _) = pane.preview_page_sizes()[0];
+    let pixels = u64::try_from(width * height).expect("a size");
+    DetailsPane::keep_page_pixels(Some(3 * pixels));
+    pane.show_document_page(99);
+    wait_until("page 100 drawn", || pane.preview_page_drawn(99));
+    wait_until("page 1 given back", || !pane.preview_page_drawn(0));
+    assert_eq!(pane.document_page(), Some((100, 120)));
+    assert_eq!(pane.preview_pages_laid_out(), 120);
+
+    let (.., two_pages) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    two_pages.set_active(true);
+    wait_for_frames(&test.window, 3);
+    pane.show_document_page(40);
+    wait_until("the pair 41+42 drawn", || {
+        pane.preview_page_drawn(40) && pane.preview_page_drawn(41)
+    });
+}
+
+/// The topmost page in view still to be drawn has the ring on its tile
+/// over it after half a second; drawn, the ring goes.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_page_still_to_be_drawn_shows_the_ring() {
+    let Some((_pdfs, _fixture, _test, pane)) = open_long(60) else {
+        return;
+    };
+    let _limits = PageLimits;
+    wait_until("the first page", || pane.preview_page_drawn(0));
+    DetailsPane::fail_pages_wider_than(Some(1));
+    pane.show_document_page(49);
+    wait_until("the ring over page 50", || pane.ring_tile_page() == Some(49));
+    assert!(!pane.preview_page_drawn(49));
+    DetailsPane::fail_pages_wider_than(None);
+    pane.show_document_page(48);
+    wait_until("drawn, and no ring", || {
+        pane.preview_page_drawn(48) && pane.ring_tile_page().is_none()
+    });
 }
 
 /// With every page in view, one page or two side by side, plain text says
