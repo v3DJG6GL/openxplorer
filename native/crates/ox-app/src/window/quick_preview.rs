@@ -1222,6 +1222,9 @@ impl BrowserWindow {
         match on_bar {
             Some(control) if !control.is_mapped() && hidden_to_content => self.focus_quick_content(),
             Some(control) if !control.is_mapped() || !control.is_sensitive() => preview.controls.focus_stop(),
+            // A page field that still has the keyboard keeps it as it is:
+            // grabbed again, GTK's text loses the selection Enter made.
+            Some(control) if control.is::<gtk::Text>() && GtkWindowExt::focus(self).as_ref() == Some(&control) => {}
             Some(control) => {
                 control.grab_focus();
             }
