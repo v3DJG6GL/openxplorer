@@ -2057,13 +2057,26 @@ impl BrowserWindow {
             value.emit_copy_clipboard();
             return true;
         }
+        let name = match command {
+            TextKey::Copy => "copy",
+            TextKey::SelectAll => "select-all",
+        };
+        self.run_quick_text_choice(name)
+    }
+
+    /// Runs the text menu's choice `name`, `copy` or `select-all`, on the
+    /// table, text or code the card shows; whether it shows one.
+    pub(super) fn run_quick_text_choice(&self, name: &str) -> bool {
+        if self
+            .quick_preview_shown::<gtk::ColumnView>()
+            .is_some_and(|view| table::run_choice(&view, name))
+        {
+            return true;
+        }
         let Some(text) = self.quick_preview_shown::<gtk::TextView>() else {
             return false;
         };
-        match command {
-            TextKey::Copy => text.emit_copy_clipboard(),
-            TextKey::SelectAll => text.emit_select_all(true),
-        }
+        details_pane::run_text_view_choice(&text, name);
         true
     }
 
@@ -3779,6 +3792,14 @@ impl BrowserWindow {
             .css_classes(["quick-preview-code"])
             .build();
         view.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
+        details_pane::offer_text_menu(
+            &view,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || window.focus_quick_content()
+            ),
+        );
         // Its letters zoom, by a tag over the whole code (VIEW-078).
         let zoom_tag = gtk::TextTag::builder().scale(1.0).build();
         buffer.tag_table().add(&zoom_tag);
@@ -3813,7 +3834,17 @@ impl BrowserWindow {
         if read.truncated {
             detail = ox_core::i18n::format_message("First {rows}", &[("rows", &detail)]);
         }
-        preview.fill_room(&table::table_view(read), Shows::Table);
+        // A press on a cell leaves the keyboard with the content, as one on
+        // a document's text does.
+        let view = table::table_view(
+            read,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || window.focus_quick_content()
+            ),
+        );
+        preview.fill_room(&view, Shows::Table);
         preview.controls.show_tools(Tools::None, None);
         preview.add_detail(&detail);
     }

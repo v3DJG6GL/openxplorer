@@ -54,11 +54,13 @@ pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
 pub(super) use content::{container_of, describe_tiles, pane_content, PaneFacts};
 use content::{MediaPreview, PaneContent, Preview};
 pub(super) use contents::{lay_out_text, PageRoom};
-pub(super) use document_text::TextKey;
+pub(super) use document_text::{
+    graphene_point, offer_text_menu, run_text_view_choice, scroll_toward, text_menu, TextKey,
+};
 pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
-pub(super) use preview_page::{PreviewPage, PreviewRules, NO_PREVIEW};
+pub(super) use preview_page::{decoded_text, PreviewPage, PreviewRules, NO_PREVIEW};
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
 pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};
