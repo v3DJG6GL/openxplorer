@@ -698,6 +698,51 @@ fn full_preview_row(page: &SettingsPage) -> SettingRow {
     full_preview
 }
 
+/// How the panes' previews enlarge, show their controls, zoom and follow
+/// the pointer.
+fn add_pane_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
+    // On by default, the owner's choice; off, as Windows, whose panes
+    // cannot enlarge their preview (#40).
+    let enlarge = SettingRow::new(PREVIEW_PANE_ENLARGE).with_whole_title();
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.preview_pane_enlarge,
+        write: |on| PreferencesUpdate {
+            preview_pane_enlarge: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    enlarge.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&enlarge);
+    group.add_row(&pane_controls_row(page));
+    // On by default, the owner's choice; off, as Windows, whose Preview
+    // pane is not documented to zoom (VIEW-078).
+    let zoom = SettingRow::new(PREVIEW_ZOOM);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.preview_zoom,
+        write: |on| PreferencesUpdate {
+            preview_zoom: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    zoom.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&zoom);
+    // After 250 ms by default, the owner's choice; Off, as Windows, whose
+    // panes follow only the selection.
+    let pane_hover = SettingRow::new(PANE_HOVER_DELAY);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.pane_hover_delay,
+        write: |delay| PreferencesUpdate {
+            pane_hover_delay: Some(delay),
+            ..PreferencesUpdate::default()
+        },
+    };
+    pane_hover.add_control(
+        &page.preference_choice(&PANE_HOVER_DELAYS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&pane_hover);
+}
+
 /// What the views show of each item, and folder sizes.
 fn details_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::pgettext("settings group", "Details"));
@@ -769,46 +814,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     // On by default, the owner's choice; off, the thumbnail or icon, as
     // Windows' Details pane shows it.
     group.add_row(&full_preview_row(page));
-    // On by default, the owner's choice; off, as Windows, whose panes
-    // cannot enlarge their preview (#40).
-    let enlarge = SettingRow::new(PREVIEW_PANE_ENLARGE).with_whole_title();
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.preview_pane_enlarge,
-        write: |on| PreferencesUpdate {
-            preview_pane_enlarge: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    enlarge.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&enlarge);
-    group.add_row(&pane_controls_row(page));
-    // On by default, the owner's choice; off, as Windows, whose Preview
-    // pane is not documented to zoom (VIEW-078).
-    let zoom = SettingRow::new(PREVIEW_ZOOM);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.preview_zoom,
-        write: |on| PreferencesUpdate {
-            preview_zoom: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    zoom.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&zoom);
-    // After 250 ms by default, the owner's choice; Off, as Windows, whose
-    // panes follow only the selection.
-    let pane_hover = SettingRow::new(PANE_HOVER_DELAY);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.pane_hover_delay,
-        write: |delay| PreferencesUpdate {
-            pane_hover_delay: Some(delay),
-            ..PreferencesUpdate::default()
-        },
-    };
-    pane_hover.add_control(
-        &page.preference_choice(&PANE_HOVER_DELAYS, binding),
-        ControlName::RowTitle,
-    );
-    group.add_row(&pane_hover);
+    add_pane_preview_rows(page, &group);
     // On by default, the owner's choice; off, as Windows, which has no Git.
     let git_status = SettingRow::new(GIT_STATUS);
     let binding = PreferenceBinding {

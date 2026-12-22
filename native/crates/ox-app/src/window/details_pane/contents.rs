@@ -195,6 +195,38 @@ pub(super) struct Contents {
 }
 
 impl Contents {
+    /// A document's pages, one under the other or two side by side, and
+    /// the scroller they are in.
+    fn document_pages() -> (DocumentPages, gtk::ScrolledWindow) {
+        let pdf_pages: DocumentPages = glib::Object::builder()
+            .property("row-spacing", MARGIN)
+            .property("column-spacing", MARGIN)
+            .property("column-homogeneous", true)
+            .property("margin-start", MARGIN)
+            .property("margin-end", MARGIN)
+            .property("margin-top", MARGIN)
+            .property("margin-bottom", MARGIN)
+            .property("css-classes", ["preview-pages"].as_slice())
+            .build();
+        // The pages are given their natural height for the width they
+        // have, which is the height their shape needs at it: they follow
+        // the pane's width as it changes, rather than keep a height fixed
+        // when they were drawn.
+        let pdf_view = gtk::Viewport::builder()
+            .vscroll_policy(gtk::ScrollablePolicy::Natural)
+            .child(&pdf_pages)
+            // The scroller takes the keyboard to zoom the pages; it is
+            // not scrolled back to their top.
+            .scroll_to_focus(false)
+            .build();
+        let pdf_scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&pdf_view)
+            .vexpand(true)
+            .build();
+        (pdf_pages, pdf_scroller)
+    }
+
     /// The contents' widgets, as a page of `pages` named [`PREVIEW`].
     fn new(pages: &gtk::Stack) -> Self {
         let stack = gtk::Stack::builder()
@@ -263,32 +295,7 @@ impl Contents {
             .build();
         stack.add_named(&picture_room, Some(PICTURE));
 
-        let pdf_pages: DocumentPages = glib::Object::builder()
-            .property("row-spacing", MARGIN)
-            .property("column-spacing", MARGIN)
-            .property("column-homogeneous", true)
-            .property("margin-start", MARGIN)
-            .property("margin-end", MARGIN)
-            .property("margin-top", MARGIN)
-            .property("margin-bottom", MARGIN)
-            .property("css-classes", ["preview-pages"].as_slice())
-            .build();
-        // The pages are given their natural height for the width they
-        // have, which is the height their shape needs at it: they follow
-        // the pane's width as it changes, rather than keep a height fixed
-        // when they were drawn.
-        let pdf_view = gtk::Viewport::builder()
-            .vscroll_policy(gtk::ScrollablePolicy::Natural)
-            .child(&pdf_pages)
-            // The scroller takes the keyboard to zoom the pages; it is
-            // not scrolled back to their top.
-            .scroll_to_focus(false)
-            .build();
-        let pdf_scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&pdf_view)
-            .vexpand(true)
-            .build();
+        let (pdf_pages, pdf_scroller) = Self::document_pages();
         stack.add_named(&pdf_scroller, Some(PDF));
         let loading = LoadingView::default();
         loading.set_busy_target(&stack);
@@ -992,41 +999,11 @@ impl DetailsPane {
             match page {
                 PreviewPage::Text(_) | PreviewPage::RichText(_) => {
                     let rich = matches!(page, PreviewPage::RichText(_));
-                    let read = gio::spawn_blocking(move || {
-                        allowed(&path, local_only)
-                            .then(|| read_text(&path, rich, &cancellation))
-                            .flatten()
-                    })
-                    .await;
-                    let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
-                        return;
-                    };
-                    match read {
-                        Ok(Some(text)) => {
-                            crate::crash_guard::guarded("the Preview pane", || pane.show_text(&text));
-                        }
-                        _ => pane.show_no_preview(None),
-                    }
+                    text_page(pane, generation, (path, local_only), rich, cancellation).await;
                 }
                 PreviewPage::Picture(_) => {
                     let edge = zooming::zoomed_picture_pixels(width.max(height) * scale, zoom);
-                    let decoded = gio::spawn_blocking(move || {
-                        allowed(&path, local_only)
-                            .then(|| decode_picture(&path, edge, &cancellation))
-                            .flatten()
-                    })
-                    .await;
-                    let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
-                        return;
-                    };
-                    match decoded {
-                        Ok(Some((texture, own_width))) => {
-                            crate::crash_guard::guarded("the Preview pane", || {
-                                pane.show_picture(&texture, own_width);
-                            });
-                        }
-                        _ => pane.show_no_preview(None),
-                    }
+                    picture_page(pane, generation, (path, local_only), edge, cancellation).await;
                 }
                 PreviewPage::Pdf(ref file) => {
                     let pages = Pages {
@@ -2390,6 +2367,63 @@ pub(in crate::window) async fn preload_pages(
     keep_pages(file, width, &pages, &source);
     preloaded.drawn = true;
     preloaded
+}
+
+/// Reads the text at `path`, rich text with `rich`, for `pane`'s
+/// selection `generation` and shows it if that is still the selection;
+/// only a plain file, and with `local_only` not on a network file system.
+async fn text_page(
+    pane: glib::WeakRef<DetailsPane>,
+    generation: u64,
+    (path, local_only): (std::path::PathBuf, bool),
+    rich: bool,
+    cancellation: gio::Cancellable,
+) {
+    let read = gio::spawn_blocking(move || {
+        allowed(&path, local_only)
+            .then(|| read_text(&path, rich, &cancellation))
+            .flatten()
+    })
+    .await;
+    let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
+        return;
+    };
+    match read {
+        Ok(Some(text)) => {
+            crate::crash_guard::guarded("the Preview pane", || pane.show_text(&text));
+        }
+        _ => pane.show_no_preview(None),
+    }
+}
+
+/// Decodes the picture at `path` to fit `edge` device pixels for
+/// `pane`'s selection `generation` and shows it if that is still the
+/// selection; only a plain file, and with `local_only` not on a network
+/// file system.
+async fn picture_page(
+    pane: glib::WeakRef<DetailsPane>,
+    generation: u64,
+    (path, local_only): (std::path::PathBuf, bool),
+    edge: i32,
+    cancellation: gio::Cancellable,
+) {
+    let decoded = gio::spawn_blocking(move || {
+        allowed(&path, local_only)
+            .then(|| decode_picture(&path, edge, &cancellation))
+            .flatten()
+    })
+    .await;
+    let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
+        return;
+    };
+    match decoded {
+        Ok(Some((texture, own_width))) => {
+            crate::crash_guard::guarded("the Preview pane", || {
+                pane.show_picture(&texture, own_width);
+            });
+        }
+        _ => pane.show_no_preview(None),
+    }
 }
 
 /// Draws the PDF at `path` page by page for `pane`'s selection
