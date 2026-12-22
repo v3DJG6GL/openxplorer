@@ -919,24 +919,29 @@ fn place(
         return;
     }
     // The service actions come as their own submenu, and Configure
-    // service actions… as a row of its own after it.
+    // service actions… as a row of its own after it. In a submenu, they
+    // go in Service actions ›; in the menu, they are its rows: mixed in
+    // with Windows' commands, else a group of their own.
     if command == MenuCommand::ServiceActions {
+        let mixed_in =
+            placement == Placement::Menu && layout.source_placement(source) == SourcePlacement::Mixed;
         let rows = sources.entry(source).or_default();
-        let mut children = if item.submenu.is_empty() {
-            let configure = std::iter::once(MenuEntry::Divider).filter(|_| !rows.submenu.is_empty());
+        let into = match placement {
+            Placement::Submenu => &mut rows.submenu,
+            _ if mixed_in => kept,
+            _ => &mut rows.rows,
+        };
+        let children: Vec<MenuEntry> = if item.submenu.is_empty() {
+            let configure = std::iter::once(MenuEntry::Divider).filter(|_| !into.is_empty());
             configure.chain([item.into()]).collect()
         } else {
             item.submenu
         };
-        match layout.source_placement(source) {
-            SourcePlacement::Submenu => rows.submenu.append(&mut children),
-            SourcePlacement::Section => rows.rows.append(&mut children),
-            SourcePlacement::Mixed => kept.extend(
-                children
-                    .into_iter()
-                    .filter(|entry| matches!(entry, MenuEntry::Item(_))),
-            ),
-        }
+        into.extend(
+            children
+                .into_iter()
+                .filter(|entry| !mixed_in || matches!(entry, MenuEntry::Item(_))),
+        );
         return;
     }
     match (placement, source) {
