@@ -16,6 +16,8 @@ use super::enlarged_preview_look::resize;
 use super::geometry::laid_out_with_details_pane;
 use super::icons::ContrastGuard;
 use super::preview_zoom::{preview_window, write_picture};
+use super::shift_f10_keys::tap_with;
+use crate::properties::PropertiesWindow;
 use crate::test_support::harness::{
     capture, descendants, shown_texts, skin, wait_for, wait_for_frames, wait_until, Fixture, LeftToRight,
     TestWindow, ThemeGuard,
@@ -371,6 +373,60 @@ fn the_keys_go_through_the_folders_and_the_files() {
     wait_until("closed", || !test.window.shows_quick_preview());
 }
 
+/// The second click of a double-click, which lands on a folder in the
+/// folder just opened, opens nothing.
+///
+/// parity: PROP-045
+#[gtk::test]
+fn a_double_click_opens_one_folder() {
+    let fixture = Fixture::empty();
+    let notes = member("Trips/Coast/Harbor/Notes.txt", 1, dos(1, 9, 8, 0));
+    std::fs::write(fixture.path("Nested.zip"), zip_entries(&[notes])).expect("the archive");
+    let test = preview_window(&fixture);
+    let list = pane_list(&test, "Nested.zip");
+    let mut pointer = Pointer::connect();
+    let (x, y) = on_screen(&mut pointer, &row(&list, "Trips"), (0.3, 0.5));
+    pointer.move_to(x, y);
+
+    pointer.double_tap(Button::Primary);
+
+    wait_for_way(&list, "Nested.zip > Trips");
+    wait_for(Duration::from_millis(500));
+    assert_eq!(way(&list).0, "Nested.zip > Trips");
+    assert_eq!(names(&list), ["Coast"]);
+}
+
+/// Up in the list Expand opened, which never showed the folder above,
+/// scrolls that to the folder one came from.
+///
+/// parity: PROP-045
+#[gtk::test]
+fn up_after_expand_shows_the_folder_it_came_from() {
+    let fixture = Fixture::empty();
+    let members: Vec<Entry> = (0..200)
+        .map(|index| member(&format!("Folder {index:03}/Notes.txt"), 1, dos(1, 9, 8, 0)))
+        .collect();
+    std::fs::write(fixture.path("Many.zip"), zip_entries(&members)).expect("the archive");
+    let test = preview_window(&fixture);
+    pane_list(&test, "Many.zip").open_for_test("Folder 150/");
+    expand(&test);
+    let quick = test.window.quick_archive_list().expect("the list, at once");
+    wait_for_way(&quick, "Many.zip > Folder 150");
+
+    quick.go_up();
+
+    wait_until("the top", || way(&quick).0.is_empty());
+    wait_for_frames(&test.window, 4);
+    let from = row(&quick, "Folder 150");
+    let bounds = from.compute_bounds(&quick).expect("laid out");
+    #[expect(clippy::cast_precision_loss, reason = "a list is a few hundred pixels high")]
+    let bottom = quick.height() as f32;
+    assert!(
+        bounds.y() >= 0.0 && bounds.y() + bounds.height() <= bottom,
+        "in view: {bounds:?}"
+    );
+}
+
 /// Up comes back to the same place in a scrolled list.
 ///
 /// parity: PROP-045
@@ -436,6 +492,11 @@ fn the_panes_list_fits_its_width() {
             "39 items",
         ),
         (320, false, true, true, "Day 1 > Originals", "39 items"),
+        // The pane's own width counts, its edge included.
+        (280, false, true, true, "Originals", "39 items"),
+        (279, false, true, false, "Day 1 > Originals", ""),
+        (240, false, true, false, "Day 1 > Originals", ""),
+        (239, false, false, false, "Day 1 > Originals", ""),
         (200, false, false, false, "Originals", ""),
     ] {
         pane.give_width(width);
@@ -476,7 +537,18 @@ fn the_panes_list_fits_its_width() {
 fn backspace_goes_up_in_the_panes_list_only_with_the_keyboard_there() {
     let fixture = Fixture::standard();
     write_lake_trip(&fixture);
+    std::fs::rename(
+        fixture.path("Lake trip.zip"),
+        fixture.path("Documents/Lake trip.zip"),
+    )
+    .expect("in Documents");
     let test = preview_window(&fixture);
+    let documents = fixture.uri_of("Documents");
+    let open_documents = || {
+        test.activate("go-to", Some(&documents));
+        test.wait_for_listing("the Documents folder");
+    };
+    open_documents();
     let mut keys = Pointer::connect();
     let list = pane_list(&test, "Lake trip.zip");
     let point = on_screen(&mut keys, &row(&list, "Photos"), (0.3, 0.5));
@@ -487,17 +559,137 @@ fn backspace_goes_up_in_the_panes_list_only_with_the_keyboard_there() {
         test.window.folder_pane().view_has_focus(),
         "the files keep the keyboard"
     );
+    keys.tap_key(gdk::Key::BackSpace);
+    wait_until("the folder before", || {
+        test.window.current_uri() == Some(fixture.uri())
+    });
 
+    open_documents();
+    let list = pane_list(&test, "Lake trip.zip");
+    list.open_for_test("Photos/");
     assert!(list.grab_focus());
     keys.tap_key(gdk::Key::BackSpace);
     wait_until("the top", || way(&list).0.is_empty());
     keys.tap_key(gdk::Key::BackSpace);
     wait_for(Duration::from_millis(300));
     assert_eq!(
-        test.window.current_uri(),
-        Some(fixture.uri()),
+        test.window.current_uri().as_deref(),
+        Some(documents.as_str()),
         "nothing at the top"
     );
+}
+
+/// The keys that change files, or the clipboard.
+const FILE_KEYS: [(Option<gdk::Key>, gdk::Key); 14] = [
+    (None, gdk::Key::Delete),
+    (Some(gdk::Key::Control_L), gdk::Key::d),
+    (Some(gdk::Key::Shift_L), gdk::Key::Delete),
+    (None, gdk::Key::F2),
+    (Some(gdk::Key::Control_L), gdk::Key::x),
+    (Some(gdk::Key::Control_L), gdk::Key::c),
+    (Some(gdk::Key::Control_L), gdk::Key::Insert),
+    (Some(gdk::Key::Control_L), gdk::Key::v),
+    (Some(gdk::Key::Shift_L), gdk::Key::Insert),
+    (Some(gdk::Key::Control_L), gdk::Key::z),
+    (Some(gdk::Key::Control_L), gdk::Key::y),
+    (Some(gdk::Key::Control_L), gdk::Key::a),
+    (None, gdk::Key::Return),
+    (Some(gdk::Key::Alt_L), gdk::Key::Return),
+];
+
+/// No key changes a file while the keyboard is in an archive's list, on a
+/// row or on the line, in either pane, in Quick preview or in Fill window:
+/// it would act on the whole archive. In the file list the same key does.
+///
+/// parity: PROP-045
+#[gtk::test]
+fn no_file_key_acts_while_the_keyboard_is_in_an_archives_list() {
+    let fixture = Fixture::empty();
+    write_lake_trip(&fixture);
+    std::fs::write(fixture.path("Packing list.txt"), "Tent").expect("a file");
+    let test = preview_window(&fixture);
+    let window = &test.window;
+    let mut keys = Pointer::connect();
+    let files = || {
+        let mut names: Vec<_> = std::fs::read_dir(fixture.path(""))
+            .expect("the folder")
+            .map(|entry| entry.expect("an entry").file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    // Something to paste and to undo.
+    test.select_named("Packing list.txt");
+    test.activate("copy", None);
+    test.activate("paste", None);
+    wait_until("the copy", || files().len() == 3 && !window.is_writing_files());
+    let before = files();
+    let clipboard = window.clipboard_generation();
+
+    for place in ["Preview pane", "Details pane", "Quick preview", "Fill window"] {
+        let list = match place {
+            "Preview pane" => pane_list(&test, "Lake trip.zip"),
+            "Details pane" => {
+                test.activate("details-pane", None);
+                pane_list(&test, "Lake trip.zip")
+            }
+            _ => {
+                let list = quick_list(&test, "Lake trip.zip");
+                if place == "Fill window" {
+                    keys.tap_key(gdk::Key::f);
+                    let layer = window.quick_preview_layer().expect("the layer");
+                    wait_until("Fill window", || layer.has_css_class("fills"));
+                    wait_for_frames(window, 3);
+                }
+                list
+            }
+        };
+        list.open_for_test("Photos/");
+        for in_line in [false, true] {
+            for (modifier, key) in FILE_KEYS {
+                let case = format!("{place}, line {in_line}: {modifier:?} {key:?}");
+                window.present();
+                if in_line {
+                    line_button(&list, "Up to").grab_focus();
+                } else {
+                    list.grab_focus();
+                }
+                assert!(
+                    list.has_keyboard() && list.has_keyboard_in_line() == in_line,
+                    "{case}"
+                );
+                assert!(!window.file_keys_apply(), "{case}");
+                match modifier {
+                    Some(modifier) => tap_with(&mut keys, modifier, key, 1),
+                    None => {
+                        keys.tap_key(key);
+                        wait_for(Duration::from_millis(160));
+                    }
+                }
+                assert_eq!(files(), before, "{case}");
+                assert_eq!(window.clipboard_generation(), clipboard, "{case}");
+                assert_eq!(test.selected_names(), ["Lake trip.zip"], "{case}");
+                assert!(!window.is_writing_files(), "{case}");
+                // Enter opens the folder or goes up in the list alone, and
+                // Alt+Enter shows the archive's Properties.
+                assert_eq!(window.current_uri(), Some(fixture.uri()), "{case}");
+                let is_quick = window.quick_archive_list().is_some();
+                assert_eq!(window.dialog_in_front(), is_quick, "{case}");
+                list.open_for_test("Photos/");
+                gtk::Window::list_toplevels()
+                    .into_iter()
+                    .filter_map(|window| window.downcast::<PropertiesWindow>().ok())
+                    .for_each(|properties| properties.close());
+            }
+        }
+        if window.quick_archive_list().is_some() {
+            window.close_quick_preview();
+        }
+    }
+
+    window.folder_pane().focus_view();
+    keys.tap_key(gdk::Key::Delete);
+    wait_until("the archive to go", || files().len() == 2);
 }
 
 /// Expand opens Quick preview in the folder the pane shows, at once.

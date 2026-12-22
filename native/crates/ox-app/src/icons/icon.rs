@@ -2362,7 +2362,10 @@ mod tests {
                     .strip_suffix(".svg")
                     .expect("icons are SVG files")
                     .to_owned();
-                files.insert(name, format!("{context_name}/{file_name}"));
+                let path = format!("{context_name}/{file_name}");
+                if let Some(twin) = files.insert(name, path.clone()) {
+                    panic!("one icon in two places: {twin} and {path}");
+                }
             }
         }
         files

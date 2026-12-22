@@ -38,13 +38,16 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::archive::{clean_member_name, ArchiveContents, ArchiveEntry, ArchiveListing};
 use ox_core::format::{column_date_text, DateStyle};
-use ox_core::i18n::{gettext, ngettext};
+use ox_core::i18n::gettext;
 
 pub(in crate::window) use reading::{failure_page, read_archive, with_loading_page, Unlisted};
 
 use self::line::Line;
 pub(in crate::window) use self::row::ArchiveRow;
+use super::details_pane::DetailsPane;
+use super::folder_pane::EMPTY_NOTE;
 use crate::archive_view::{listing_notice, parent_prefix};
+use crate::folder_view::details::column_text::item_count_text;
 use crate::icons::{self, Icon};
 
 /// The narrowest list with dates and column titles, and with sizes, in
@@ -67,7 +70,8 @@ struct Columns {
 }
 
 impl Columns {
-    /// The columns of a list `width` pixels wide, its dates `date_width`.
+    /// The columns of a list in a room `width` pixels wide, its dates
+    /// `date_width`.
     fn of(width: i32, compact: bool, date_width: i32) -> Self {
         Self {
             dates: width >= LEAST_FOR_DATES,
@@ -583,7 +587,8 @@ impl ArchiveList {
     fn show_line(&self, page: &Page) {
         let locked = self.contents().is_password_protected();
         self.line().show(&page.prefix, page.count, locked);
-        self.line().fit(inner_width(self.imp().fitted.get()));
+        let width = self.imp().fitted.get();
+        self.line().fit(inner_width(width), self.room(width));
         self.show_titles(page);
     }
 
@@ -600,6 +605,18 @@ impl ArchiveList {
         }
     }
 
+    /// The width that decides what a list `width` wide has room for: in a
+    /// pane the pane's, whose edge takes a pixel of it.
+    fn room(&self, width: i32) -> i32 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a pane is a few hundred pixels wide"
+        )]
+        self.ancestor(DetailsPane::static_type())
+            .and_then(|pane| pane.compute_bounds(&pane))
+            .map_or(width, |bounds| bounds.width().round() as i32)
+    }
+
     /// Fits the columns, the line and the margins to a room `width` wide.
     fn fit(&self, width: i32) {
         let imp = self.imp();
@@ -609,7 +626,8 @@ impl ArchiveList {
         imp.fitted.set(width);
         let inner = inner_width(width);
         let side = side_width(width);
-        let columns = Columns::of(inner, imp.columns.get().compact, date_width(self.stack()));
+        let room = self.room(width);
+        let columns = Columns::of(room, imp.columns.get().compact, date_width(self.stack()));
         if imp.columns.replace(columns) != columns {
             for row in super::widget_tree::descendants::<ArchiveRow>(self.stack()) {
                 row.set_columns(columns);
@@ -632,7 +650,7 @@ impl ArchiveList {
         for page in imp.pages.borrow().iter() {
             set_side_margins(page.list.as_ref(), side);
         }
-        self.line().fit(inner);
+        self.line().fit(inner, room);
         if let Some(page) = self.shown_page() {
             self.show_titles(&page);
         }
@@ -690,8 +708,7 @@ fn archive_name(uri: &str) -> String {
 
 /// "9 items".
 fn count_text(count: usize) -> String {
-    let count = u64::try_from(count).unwrap_or(u64::MAX);
-    ngettext("{count} item", "{count} items", count).replace("{count}", &ox_core::format::group_digits(count))
+    item_count_text(position(count))
 }
 
 /// The column titles over the rows of a list with `columns`, as wide as
@@ -732,7 +749,7 @@ fn empty_folder(notice: &str) -> gtk::Widget {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.append(
         &gtk::Label::builder()
-            .label(gettext("This folder is empty."))
+            .label(gettext(EMPTY_NOTE))
             .wrap(true)
             .justify(gtk::Justification::Center)
             .css_classes(["archive-empty"])

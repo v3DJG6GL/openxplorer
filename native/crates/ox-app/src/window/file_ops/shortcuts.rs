@@ -26,6 +26,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use ox_core::clipboard::ClipboardMode;
 
+use crate::window::archive_list::ArchiveList;
 use crate::window::window_action::WindowAction;
 use crate::window::BrowserWindow;
 
@@ -126,8 +127,9 @@ impl BrowserWindow {
 
     /// False on the Settings page, in a text field, in the address bar,
     /// where the keys edit text or move between crumbs, on the pane
-    /// splitter's handle, whose keys move it, and while a dialog is in
-    /// front of the items.
+    /// splitter's handle, whose keys move it, in the list of an archive's
+    /// contents, where they would act on the whole archive (PROP-045), and
+    /// while a dialog is in front of the items.
     pub(in crate::window) fn file_keys_apply(&self) -> bool {
         if self.shows_settings() || self.focus_is_in_text_field() || self.dialog_in_front() {
             return false;
@@ -135,7 +137,9 @@ impl BrowserWindow {
         let Some(focus) = GtkWindowExt::focus(self) else {
             return true;
         };
-        !(focus.is_ancestor(self.address_bar()) || focus.is::<gtk::Paned>())
+        !(focus.is_ancestor(self.address_bar())
+            || focus.is::<gtk::Paned>()
+            || focus.ancestor(ArchiveList::static_type()).is_some())
     }
 
     /// True while keyboard focus is in a text field: the search box, the

@@ -178,7 +178,8 @@ mod imp {
         /// the Details pane" off).
         pub(super) without_full_preview: Cell<bool>,
         /// The panes list no archive, as Windows' (Settings' "Archive
-        /// contents" off).
+        /// contents" off), as last seen: the shown content follows a
+        /// change of it.
         pub(super) without_archives: Cell<bool>,
         /// The divider under the preview (`preview_divider.rs`).
         #[template_child]

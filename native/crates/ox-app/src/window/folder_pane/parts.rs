@@ -117,7 +117,7 @@ fn empty_note() -> gtk::Label {
 }
 
 /// What the note says.
-pub(super) const EMPTY_NOTE: &str = crate::i18n::message_id("This folder is empty.");
+pub(in crate::window) const EMPTY_NOTE: &str = crate::i18n::message_id("This folder is empty.");
 
 /// What the note says while a location is opened, as Windows Explorer
 /// says it in the same place (VIEW-068).

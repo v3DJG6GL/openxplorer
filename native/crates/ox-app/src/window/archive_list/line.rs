@@ -217,13 +217,15 @@ impl Line {
         settle_roving(&self.bar, true);
     }
 
-    /// Shows what a line `width` wide has room for, and settles its Tab
+    /// Shows what a line `width` wide, in a list whose room is `room` wide
+    /// ([`super::ArchiveList::room`]), has room for, and settles its Tab
     /// stop.
-    pub(super) fn fit(&self, width: i32) {
+    pub(super) fn fit(&self, width: i32, room: i32) {
+        let is_narrow = room < NARROW;
         let crumbs = self.crumbs.borrow();
         let inside = !crumbs.is_empty();
         self.count
-            .set_visible(!inside || (width >= NARROW && !self.count.text().is_empty()));
+            .set_visible(!inside || (!is_narrow && !self.count.text().is_empty()));
         for crumb in crumbs.iter() {
             crumb.parts.set_visible(true);
         }
@@ -240,14 +242,14 @@ impl Line {
         };
         // The bar's own edges with nothing in it but Up.
         let edges = 8 + 16;
-        let room = width - edges - natural(self.up.upcast_ref()) - count;
+        let free = width - edges - natural(self.up.upcast_ref()) - count;
         let left_out = natural(self.left_out.upcast_ref());
-        let hidden = hidden_crumbs(&widths, natural(self.current.upcast_ref()), left_out, room);
+        let hidden = hidden_crumbs(&widths, natural(self.current.upcast_ref()), left_out, free);
         self.hidden.set(hidden);
         for (index, crumb) in crumbs.iter().enumerate() {
             crumb.parts.set_visible(index >= hidden);
         }
-        self.left_out.set_visible(inside && hidden > 0 && width >= NARROW);
+        self.left_out.set_visible(inside && hidden > 0 && !is_narrow);
         drop(crumbs);
         settle_roving(&self.bar, false);
     }
