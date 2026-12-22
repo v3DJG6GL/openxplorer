@@ -23,7 +23,7 @@ use super::parts;
 use super::preview_card_size::{fit_menu, CardEdge, CardSize, SETTINGS_KEPT};
 use super::radio_cards::RadioCards;
 use super::SettingsPage;
-use crate::height_handle;
+use crate::height_handle::{self, HeightTarget};
 use crate::i18n::message_id;
 use crate::icons::{self, Icon};
 use crate::resizer_control::ResizerControl;
@@ -177,7 +177,7 @@ impl MenuPreview {
             handle: edge.downgrade(),
             page: page.downgrade(),
         };
-        height_handle::install(&edge, page, Rc::new(card_edge.clone()));
+        height_handle::install(&edge, page, &(Rc::new(card_edge.clone()) as Rc<dyn HeightTarget>));
         page.follow_preferences(glib::clone!(
             #[weak]
             edge,

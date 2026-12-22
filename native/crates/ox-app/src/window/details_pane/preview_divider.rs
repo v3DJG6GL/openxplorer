@@ -83,7 +83,11 @@ impl DetailsPane {
     pub(super) fn install_preview_divider(&self) {
         let handle = &*self.imp().preview_handle;
         handle.set_label(&ox_core::i18n::gettext("Resize preview"));
-        height_handle::install(handle, self, Rc::new(Divider(self.downgrade())));
+        height_handle::install(
+            handle,
+            self,
+            &(Rc::new(Divider(self.downgrade())) as Rc<dyn HeightTarget>),
+        );
         // A taller or shorter pane (the window resized) changes how tall
         // the preview may be.
         self.imp()

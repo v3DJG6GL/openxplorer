@@ -91,10 +91,14 @@ pub(crate) fn move_by_key(target: &dyn HeightTarget, key: gdk::Key, shift: bool)
 /// Has `handle` resize `target`: its drags, measured in `anchor`, which
 /// does not move as the handle does, its double-click, its keys and its
 /// focus. Returns the drag, for owners that group other gestures with it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one handler per gesture and key, which read best together"
+)]
 pub(crate) fn install(
     handle: &ResizerControl,
     anchor: &impl IsA<gtk::Widget>,
-    target: Rc<dyn HeightTarget>,
+    target: &Rc<dyn HeightTarget>,
 ) -> gtk::GestureDrag {
     handle.set_horizontal();
     handle.set_cursor_from_name(Some("ns-resize"));

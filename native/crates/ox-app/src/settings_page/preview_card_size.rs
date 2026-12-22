@@ -74,7 +74,12 @@ pub(super) struct CardSize {
     room: Cell<Option<i32>>,
     /// The wait before a height the keys moved to is saved.
     save: RefCell<Option<glib::SourceId>>,
-    /// The height this card last saved, until the settings answer.
+    /// The height this card last saved, until the settings answer: its
+    /// own height, or `None` for the menu's own size.
+    #[expect(
+        clippy::option_option,
+        reason = "nothing sent, or a height that may be the menu's own size"
+    )]
     sent: Cell<Option<Option<i32>>>,
 }
 
