@@ -1,0 +1,85 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* ---- What an archive holds: Quick preview and the panes (#93,
+   window/archive_list.rs) ---- */
+/* The line keeps its text size in the panes, whose rows are smaller. */
+archive-list .archive-line { min-height: 40px; padding: 0 16px 0 8px; font-size: 14px; }
+archive-list.compact .archive-line { min-height: 36px; }
+archive-list .archive-line button {
+  min-width: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+}
+archive-list .archive-line button.archive-up { margin-right: 4px; }
+archive-list .archive-line button.archive-up:dir(rtl) { margin-right: 0; margin-left: 4px; }
+archive-list .archive-line button.archive-crumb { min-width: 0; padding: 0 6px; }
+archive-list .archive-line button:hover { background-color: @ox_flyout_plate; }
+archive-list .archive-line button:focus-visible { outline: 2px solid @ox_item_focus_outer; outline-offset: -2px; }
+archive-list .archive-current { padding: 0 6px; font-weight: 600; }
+archive-list .archive-count { padding-left: 8px; font-size: 12px; color: @ox_flyout_muted; }
+archive-list .archive-count.alone { padding: 0 8px; }
+archive-list .archive-chevron,
+archive-list .archive-left-out {
+  min-width: 12px;
+  min-height: 12px;
+  color: @ox_flyout_muted;
+  background-image: -gtk-icontheme("ox-chevron-right-16-symbolic");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px 12px;
+}
+archive-list .archive-chevron:dir(rtl) { background-image: -gtk-icontheme("ox-chevron-left-16-symbolic"); }
+archive-list .archive-left-out {
+  min-width: 16px;
+  min-height: 16px;
+  color: @ox_text;
+  background-image: -gtk-icontheme("ox-chevron-double-left-16-symbolic");
+  background-size: 16px 16px;
+}
+archive-list .archive-left-out:dir(rtl) { background-image: -gtk-icontheme("ox-chevron-double-right-16-symbolic"); }
+/* The titles are over the rows' columns: the list's 8 px and a row's 8. */
+archive-list .archive-titles {
+  min-height: 27px;
+  margin: -2px 8px 0;
+  padding: 0 8px;
+  border-bottom: 1px solid @ox_flyout_line;
+  font-size: 12px;
+  color: @ox_flyout_muted;
+}
+archive-list .archive-column { padding-left: 16px; color: @ox_flyout_muted; }
+archive-list .archive-column:dir(rtl) { padding-left: 0; padding-right: 16px; }
+archive-list listview { padding: 2px 8px 8px; background-color: transparent; }
+archive-list listview > row {
+  min-height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  outline: none;
+  background-color: transparent;
+}
+archive-list.compact listview > row { min-height: 28px; font-size: 13px; }
+/* Only a folder does something when clicked. */
+archive-list listview > row.activatable:hover { background-color: @ox_flyout_row_hover; }
+archive-list listview > row.activatable:active { background-color: @ox_flyout_row_pressed; }
+archive-list listview > row:focus-visible { outline: 2px solid @ox_item_focus_outer; outline-offset: -2px; }
+archive-list .archive-name { margin-left: 10px; }
+archive-list .archive-name:dir(rtl) { margin-left: 0; margin-right: 10px; }
+archive-list .archive-lock { margin-left: 6px; color: @ox_flyout_muted; }
+archive-list .archive-lock:dir(rtl) { margin-left: 0; margin-right: 6px; }
+archive-list .archive-end { color: @ox_flyout_muted; }
+archive-list .archive-note { padding: 10px 0; font-size: 12px; color: @ox_flyout_muted; }
+archive-list .archive-note > image { margin-right: 8px; }
+archive-list .archive-note > image:dir(rtl) { margin-right: 0; margin-left: 8px; }
+archive-list .archive-empty { padding: 28px 16px 0; font-size: 14px; color: @ox_flyout_muted; }
+/* The list's last row scrolls clear of Fill window's controls and pinned
+   filmstrip, as a table's. */
+ox-quick-preview.fills archive-list listview { padding-bottom: 82px; }
+ox-quick-preview.fills .under-strip archive-list listview { padding-bottom: 163px; }
+/* The icon of an archive being read, or with no list, and its words. */
+.archive-page progressring { color: @ox_accent; }
+.archive-page .archive-state { font-size: 14px; }
+.archive-page .archive-reason { margin-top: 4px; font-size: 12px; color: @ox_flyout_muted; }

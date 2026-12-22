@@ -149,9 +149,9 @@ fn a_text_preview_has_the_margin_of_the_other_previews() {
 
 /// The Preview pane shows a text file's text, read-only and in a
 /// fixed-width font, and a source file's too; a file larger than the
-/// limit shows its beginning only, and a binary file, a ZIP, a folder
-/// and several items say "No preview available.", as Windows 11's
-/// Preview pane does. Nothing selected says "Select a file to preview.".
+/// limit shows its beginning only, and a binary file, a folder and several
+/// items say "No preview available.", as Windows 11's Preview pane does.
+/// Nothing selected says "Select a file to preview.".
 ///
 /// parity: VIEW-070
 #[gtk::test]
@@ -164,7 +164,6 @@ fn the_preview_pane_shows_text_and_says_when_it_cannot() {
     let mut binary = b"MZ\x90\0\x03\0\0\0".to_vec();
     binary.extend((0..4096_u32).map(|n| (n * 7 % 251) as u8));
     std::fs::write(fixture.path("setup.exe"), &binary).expect("binary");
-    std::fs::write(fixture.path("Bundle.zip"), b"PK\x03\x04\x14\0\0\0\0\0").expect("zip");
     let wide = "x".repeat(199) + "\n";
     std::fs::write(
         fixture.path("wide.log"),
@@ -209,7 +208,7 @@ fn the_preview_pane_shows_text_and_says_when_it_cannot() {
     let shown = pane.preview_text().expect("text").len();
     assert!(shown <= 1024 * 1024 && shown > 1000 * 1024, "{shown}");
 
-    for name in ["setup.exe", "Bundle.zip", "Documents"] {
+    for name in ["setup.exe", "Documents"] {
         test.select_named(name);
         wait_until(name, || {
             pane.preview_message().as_deref() == Some("No preview available.")

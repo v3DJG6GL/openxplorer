@@ -106,3 +106,8 @@ ox-quick-preview .quick-preview-filmstrip-fade { background-image: none; }
 ox-quick-preview .quick-preview-tile { opacity: 1; }
 /* The panes' pill is opaque (#43). */
 .details .preview-corner.preview-pill { background-color: @ox_flyout; border-color: @ox_text; }
+/* An archive's list: a frame instead of a faint plate marks the folder
+   under the pointer, and its line is as strong as text (#93). */
+archive-list .archive-titles { border-color: @ox_text; }
+archive-list listview > row.activatable:hover:not(:focus-visible),
+archive-list .archive-line button:hover:not(:focus-visible) { outline: 1px solid @ox_text; outline-offset: -1px; }

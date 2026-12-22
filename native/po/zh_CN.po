@@ -352,7 +352,7 @@ msgstr "为新窗口使用软件渲染"
 msgid "Save File"
 msgstr "保存文件"
 
-#: crates/ox-app/src/archive_view/browser.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/settings_page/files_folders.rs
 msgid "Archive contents"
 msgstr "压缩包内容"
 
@@ -368,7 +368,7 @@ msgstr "关闭"
 msgid "Extract all…"
 msgstr "全部解压…"
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/archive_list/row.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/details_pane/enlarge.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/quick_preview/filmstrip.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr "文件夹"
 
@@ -400,7 +400,7 @@ msgstr "仅显示前 5,000 个条目。"
 msgid "This archive folder is empty."
 msgstr "此压缩包文件夹为空。"
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/navigation_buttons.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/archive_list/line.rs crates/ox-app/src/window/navigation_buttons.rs
 msgid "Up"
 msgstr "上一级"
 
@@ -895,7 +895,7 @@ msgstr "项目"
 msgid "Maximize"
 msgstr "最大化"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Name"
 msgstr "名称"
 
@@ -917,7 +917,7 @@ msgid "Scanning… {count} item, {size}"
 msgid_plural "Scanning… {count} items, {size}"
 msgstr[0] "正在扫描… {count} 个项目，{size}"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Size"
 msgstr "大小"
 
@@ -1069,7 +1069,7 @@ msgid "Untracked"
 msgstr "未跟踪"
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/status_bar.rs
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] "{count} 个项目"
@@ -1272,7 +1272,7 @@ msgstr "用户群组"
 msgid "Date deleted"
 msgstr "删除日期"
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Date modified"
 msgstr "修改日期"
 
@@ -5079,6 +5079,10 @@ msgid "Space shows the item with focus over the window: pictures, videos, text, 
 msgstr "空格键在窗口上方显示具有焦点的项目：图片、视频、文本、代码、表格、字体、PDF 和压缩文件。按 Esc 关闭；除非在下方另行设置，空格键也会关闭它；箭头键转到下一个项目。关闭时空格键仅用于选择，与 Windows 相同。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The Preview pane, and the Details pane while it shows a full preview, list the folders and files in a ZIP or another archive; a click on a folder opens it there. Off, as in Windows, they show no preview of an archive."
+msgstr "预览窗格，以及显示完整预览时的详细信息窗格，会列出 ZIP 或其他压缩包中的文件夹和文件；单击文件夹即可就地打开。关闭时与 Windows 相同，不显示压缩包的预览。"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "按空格键在窗口上方预览拥有焦点的项目：图片、视频、文本、代码、表格、字体、PDF 和压缩包。按空格键或 Esc 关闭，按方向键切换到下一项。关闭：与 Windows 相同，空格键仅用于选择。"
 
@@ -5125,6 +5129,10 @@ msgstr "选中多个项目时，右键菜单和“…”提供“批量重命名
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Zoom previews with Ctrl+scroll or pinch"
 msgstr "使用 Ctrl+滚动或捏合缩放预览"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "archive contents list folders files zip tar 7z rar iso compressed preview pane details pane windows"
+msgstr "压缩包 内容 列表 文件夹 文件 zip tar 7z rar iso 压缩 预览窗格 详细信息窗格 windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -8915,9 +8923,26 @@ msgstr "重置文件夹(_R)"
 msgid "_Single-click to open an item (point to select)"
 msgstr "通过单击打开项目（指向时选择）(_S)"
 
-#: crates/ox-app/src/window/folder_pane/parts.rs
+#: crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/folder_pane/parts.rs
 msgid "This folder is empty."
 msgstr "此文件夹为空。"
+
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Folders left out"
+msgstr "省略的文件夹"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Up to {folder} (Backspace)"
+msgstr "上移到 {folder} (Backspace)"
+
+#: crates/ox-app/src/window/archive_list/reading.rs
+msgid "Loading preview…"
+msgstr "正在加载预览…"
+
+#: crates/ox-app/src/window/archive_list/row.rs
+msgid "Password protected"
+msgstr "受密码保护"
 
 #: crates/ox-app/src/window/folder_size_scan.rs
 msgid "A folder size calculation is already running."
@@ -9985,10 +10010,6 @@ msgstr[0] "{count} 页"
 msgid "{count} row"
 msgid_plural "{count} rows"
 msgstr[0] "{count} 行"
-
-#: crates/ox-app/src/window/quick_preview/archive.rs
-msgid "Only the first items are shown."
-msgstr "仅显示前面的项目。"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview/code.rs
@@ -11577,6 +11598,10 @@ msgid "Invalid archive folder."
 msgstr "无效的压缩包文件夹。"
 
 #: crates/ox-core/src/archive/error.rs
+msgid "Loading took too long."
+msgstr "加载时间过长。"
+
+#: crates/ox-core/src/archive/error.rs
 msgid "Open a network share before choosing it as an extraction destination."
 msgstr "请先打开网络共享，再将其选为解压目标位置。"
 
@@ -11720,6 +11745,10 @@ msgstr "此压缩包受密码保护，因此 OpenXplorer 无法修改它。请�
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive is read-only, so OpenXplorer cannot change it."
 msgstr "此压缩包为只读，因此 OpenXplorer 无法修改它。"
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive is too large to preview."
+msgstr "此压缩包太大，无法预览。"
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive member has a truncated size. Extraction stopped."

@@ -233,6 +233,8 @@ pub(crate) fn write_bomb(path: &Path, megabytes: usize) {
         crc: crc.finish(),
         size: u32::try_from(size).expect("under 4 GiB"),
         method: 8,
+        changed: DOS_START,
+        is_encrypted: false,
         bytes: deflated,
     });
     fs::write(path, zip_entries(&parts)).expect("the test document");
@@ -486,15 +488,21 @@ fn pptx(slides: &[String]) -> Parts {
 }
 
 /// A part of a ZIP archive: its name, the checksum and size of its
-/// bytes unpacked, how they are packed (0 stored, 8 deflated) and the
-/// bytes as packed.
-struct Entry {
-    name: String,
-    crc: u32,
-    size: u32,
-    method: u16,
-    bytes: Vec<u8>,
+/// bytes unpacked, how they are packed (0 stored, 8 deflated), when it
+/// changed (the date, then the time, as DOS writes them), whether it is
+/// encrypted, and the bytes as packed.
+pub(crate) struct Entry {
+    pub(crate) name: String,
+    pub(crate) crc: u32,
+    pub(crate) size: u32,
+    pub(crate) method: u16,
+    pub(crate) changed: u32,
+    pub(crate) is_encrypted: bool,
+    pub(crate) bytes: Vec<u8>,
 }
+
+/// The first day DOS can write.
+const DOS_START: u32 = 0x0021_0000;
 
 impl Entry {
     /// `bytes` stored as `name`, unpacked.
@@ -506,6 +514,8 @@ impl Entry {
             crc: crc.finish(),
             size: u32::try_from(bytes.len()).expect("a small part"),
             method: 0,
+            changed: DOS_START,
+            is_encrypted: false,
             bytes,
         }
     }
@@ -521,7 +531,7 @@ fn zip(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
 }
 
 /// A ZIP archive of `entries`, in their order.
-fn zip_entries(entries: &[Entry]) -> Vec<u8> {
+pub(crate) fn zip_entries(entries: &[Entry]) -> Vec<u8> {
     let mut archive = Vec::new();
     let mut directory = Vec::new();
     let to_u32 = |value: usize| u32::try_from(value).expect("a small archive");
@@ -531,9 +541,11 @@ fn zip_entries(entries: &[Entry]) -> Vec<u8> {
         let packed = to_u32(entry.bytes.len());
         let name_length = to_u16(entry.name.len());
         let method = entry.method.to_le_bytes();
-        // The local header: version 2.0, no flags, the method, a fixed time.
+        let flag = u8::from(entry.is_encrypted);
+        // The local header: version 2.0, the flags, the method, the time.
         archive.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
-        archive.extend_from_slice(&[20, 0, 0, 0, method[0], method[1], 0, 0, 0x21, 0x00]);
+        archive.extend_from_slice(&[20, 0, flag, 0, method[0], method[1]]);
+        archive.extend_from_slice(&entry.changed.to_le_bytes());
         archive.extend_from_slice(&entry.crc.to_le_bytes());
         archive.extend_from_slice(&packed.to_le_bytes());
         archive.extend_from_slice(&entry.size.to_le_bytes());
@@ -542,7 +554,8 @@ fn zip_entries(entries: &[Entry]) -> Vec<u8> {
         archive.extend_from_slice(entry.name.as_bytes());
         archive.extend_from_slice(&entry.bytes);
         directory.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
-        directory.extend_from_slice(&[20, 0, 20, 0, 0, 0, method[0], method[1], 0, 0, 0x21, 0x00]);
+        directory.extend_from_slice(&[20, 0, 20, 0, flag, 0, method[0], method[1]]);
+        directory.extend_from_slice(&entry.changed.to_le_bytes());
         directory.extend_from_slice(&entry.crc.to_le_bytes());
         directory.extend_from_slice(&packed.to_le_bytes());
         directory.extend_from_slice(&entry.size.to_le_bytes());

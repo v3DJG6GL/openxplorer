@@ -72,7 +72,7 @@ pub(super) fn on_screen(
 }
 
 /// Taps the primary button at `point` on the screen.
-fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
+pub(super) fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
     pointer.move_to(point.0, point.1);
     wait_for(std::time::Duration::from_millis(50));
     pointer.tap(Button::Primary);
@@ -81,7 +81,7 @@ fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
 /// Opens the enlarged preview of the file the pane shows, by its Expand
 /// button, as a click on it does, the keyboard on it: in a pill, the last
 /// of its buttons, End from its Tab stop (§7); the button.
-fn expand(test: &TestWindow) -> gtk::Button {
+pub(super) fn expand(test: &TestWindow) -> gtk::Button {
     let pane = test.window.details_pane();
     let button = pane.expand_button().expect("the Expand button");
     match pane.shown_pill() {

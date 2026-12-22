@@ -64,7 +64,7 @@ impl BrowserWindow {
                 self,
                 #[upgrade_or]
                 false,
-                move || window.takes_navigation_input()
+                move || window.takes_navigation_input() || window.quick_archive_list().is_some()
             ),
             glib::clone!(
                 #[weak(rename_to = window)]

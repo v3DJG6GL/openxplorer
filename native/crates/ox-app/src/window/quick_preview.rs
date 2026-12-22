@@ -71,7 +71,6 @@
 //! network previews are off, as thumbnails and the Preview pane decide
 //! (VIEW-058).
 
-mod archive;
 mod code;
 mod fill;
 mod filmstrip;
@@ -97,6 +96,7 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use crate::media_details::{self, MediaKind, ReaderProcess};
 use crate::picture_guard::{self, Limits};
 
+use super::archive_list::{failure_page, read_archive, with_loading_page, ArchiveList, Unlisted};
 use super::audio_card::AudioCard;
 use super::cut_name::CutName;
 use super::details_pane::{self, DetailsPane, FolderLine, PaneFacts, PaneMode, TextKey};
@@ -325,8 +325,6 @@ struct State {
     generation: u64,
     /// Cancels the read of the item shown.
     cancellable: Option<gio::Cancellable>,
-    /// Cancels the listing of the archive shown.
-    listing: Option<ox_core::transfer::Cancellation>,
     /// The wait before the item is read.
     timer: Option<glib::SourceId>,
     /// The player of the recording shown, in its own process.
@@ -768,7 +766,7 @@ impl QuickPreview {
     }
 
     /// Puts `widget` alone in the room, and says what it shows.
-    fn fill_room(&self, widget: &impl IsA<gtk::Widget>, shows: Shows) {
+    pub(super) fn fill_room(&self, widget: &impl IsA<gtk::Widget>, shows: Shows) {
         self.zoom.clear_target();
         self.state.borrow_mut().forget_picture();
         while let Some(child) = self.room.first_child() {
@@ -959,14 +957,13 @@ impl QuickPreview {
     fn stop(&self) {
         self.progress.set_visible(false);
         // Taken out first: a player's and a read's ends call back here.
-        let (timer, cancellable, listing, player, borrowed, handlers) = {
+        let (timer, cancellable, player, borrowed, handlers) = {
             let mut state = self.state.borrow_mut();
             state.generation = state.generation.wrapping_add(1);
             state.started_paused = false;
             (
                 state.timer.take(),
                 state.cancellable.take(),
-                state.listing.take(),
                 state.player.take(),
                 std::mem::take(&mut state.borrowed),
                 std::mem::take(&mut state.player_handlers),
@@ -978,9 +975,6 @@ impl QuickPreview {
         }
         if let Some(cancellable) = cancellable {
             cancellable.cancel();
-        }
-        if let Some(listing) = listing {
-            listing.cancel();
         }
         if let Some(player) = player {
             if borrowed {
@@ -1038,7 +1032,7 @@ impl BrowserWindow {
         self.connect_quick_preview_current(BrowserWindow::show_quick_place);
     }
 
-    fn quick_preview(&self) -> Option<&QuickPreview> {
+    pub(super) fn quick_preview(&self) -> Option<&QuickPreview> {
         self.imp().quick_preview.get()
     }
 
@@ -1694,6 +1688,11 @@ impl BrowserWindow {
         if only(gdk::ModifierType::CONTROL_MASK) && self.quick_filmstrip_key(key) {
             return glib::Propagation::Stop;
         }
+        // Backspace and Alt+↑ go up a folder of an archive (#93).
+        if ArchiveList::is_up_key(key, modifiers) && !self.focus_is_in_text_field() {
+            self.quick_archive_up();
+            return glib::Propagation::Stop;
+        }
         if modifiers.intersects(held) {
             // The page field cuts, copies and pastes as any text field.
             let edits = only(gdk::ModifierType::CONTROL_MASK)
@@ -1964,7 +1963,9 @@ impl BrowserWindow {
             || is_a(gtk::ScaleButton::static_type())
             || is_a(gtk::MenuButton::static_type());
         // The bar is one toolbar: ← → Home and End go between its buttons
-        // rather than to another file (§7).
+        // rather than to another file (§7). So is the line over an archive's
+        // list, whose rows keep the keys that move from row to row; ← → go
+        // to another file from there too.
         let roves = matches!(
             key,
             gdk::Key::Left
@@ -1979,6 +1980,11 @@ impl BrowserWindow {
         let in_bar = self
             .quick_preview()
             .is_some_and(|preview| focus.is_ancestor(preview.controls.widget()));
+        let list = self.quick_archive_list();
+        let in_line = list.as_ref().is_some_and(ArchiveList::has_keyboard_in_line);
+        if list.is_some_and(|list| list.row_takes(key)) {
+            return true;
+        }
         // The filmstrip's tiles take the arrows, Home, End and the pages
         // to move between them, Space to show one and Enter to open it
         // (§7, §9).
@@ -1986,7 +1992,7 @@ impl BrowserWindow {
             .quick_preview()
             .is_some_and(|preview| preview.filmstrip.has_keyboard(self));
         (in_strip && (activates || moves))
-            || (button && (activates || (roves && in_bar)))
+            || (button && (activates || (roves && (in_bar || in_line))))
             || (is_a(gtk::Range::static_type()) && moves)
     }
 
@@ -2933,11 +2939,13 @@ impl BrowserWindow {
             Kind::Withheld | Kind::Other => preview.show_icon(item.art(), Some("No preview available.")),
             Kind::OnlineOnly => self.show_quick_online_only(generation, position, item),
             _ => {
-                if !self.show_from_pane(&kind, item, target) {
+                let shown = self.show_from_pane(&kind, item, target);
+                if !shown {
                     preview.show_icon(item.art(), None);
                 }
-                if preview.state.borrow().borrowed {
-                    // The pane's playback, shown larger: nothing to read.
+                if preview.state.borrow().borrowed || (shown && kind == Kind::Archive) {
+                    // The pane's playback or list, shown larger: nothing to
+                    // read.
                     return;
                 }
                 let item = item.clone();
@@ -3058,6 +3066,16 @@ impl BrowserWindow {
                     self.put_quick_picture(texture, *own_width);
                 }
                 seen.is_some()
+            }
+            // Enlarged by the pane's button, in the folder open there.
+            Kind::Archive => {
+                let state = self.quick_preview().map(|preview| preview.state.borrow());
+                let from_pane = state.is_some_and(|state| state.invoker.is_some() && !state.stepped);
+                let list = pane.archive_list_of(target).filter(|_| from_pane);
+                if let Some(list) = &list {
+                    self.show_quick_archive(list.contents().clone(), &list.folder());
+                }
+                list.is_some()
             }
             _ => false,
         }
@@ -3280,7 +3298,7 @@ impl BrowserWindow {
         glib::spawn_future_local(async move {
             let still = |window: &glib::WeakRef<BrowserWindow>| still_showing(window, generation);
             if kind == Kind::Archive {
-                read_quick_archive(weak, generation, &item, uri, local_only).await;
+                read_quick_archive(weak, generation, &item, uri, local_only, &cancellable).await;
                 return;
             }
             let path = match readable_path(uri.clone(), local_only).await {
@@ -3840,18 +3858,28 @@ impl BrowserWindow {
         preview.add_detail(&specimen.name);
     }
 
-    /// Shows what an archive holds, or its icon when it could not be read.
-    fn show_quick_archive(&self, listing: Option<&ox_core::archive::ArchiveListing>, art: Art) {
+    /// Shows what an archive holds, from its folder `folder` on (#93).
+    fn show_quick_archive(&self, contents: ox_core::archive::ArchiveContents, folder: &str) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        preview.state.borrow_mut().listing = None;
-        let Some(listing) = listing else {
-            preview.show_icon(art, Some("No preview available."));
-            return;
-        };
-        preview.fill_room(&archive::archive_view(listing), Shows::Archive);
+        let (width, _) = preview.room_size(0);
+        let list = ArchiveList::new(contents, folder, width, false);
+        preview.fill_room(&list, Shows::Archive);
         preview.controls.show_tools(Tools::None, None);
+    }
+
+    /// The archive's list the card shows, if it shows one.
+    pub(super) fn quick_archive_list(&self) -> Option<ArchiveList> {
+        self.quick_preview_shown()
+    }
+
+    /// The mouse's Back button goes up a folder of the archive the card
+    /// shows, if it shows one.
+    pub(super) fn quick_archive_up(&self) {
+        if let Some(list) = self.quick_archive_list() {
+            list.go_up();
+        }
     }
 
     /// The name of the item the quick preview shows, for tests.
@@ -4280,42 +4308,36 @@ fn still_showing(window: &glib::WeakRef<BrowserWindow>, generation: u64) -> Opti
     })
 }
 
-/// Lists what the archive at `uri` holds and shows it if the quick
-/// preview still shows the item of `generation`; with `local_only`
-/// (network previews off), only an archive on no network file system.
+/// Reads what the archive at `uri` holds and lists it if the quick preview
+/// still shows the item of `generation`, or says why it cannot; with
+/// `local_only` (network previews off), only an archive on no network file
+/// system.
 async fn read_quick_archive(
     weak: glib::WeakRef<BrowserWindow>,
     generation: u64,
     item: &FileItem,
     uri: String,
     local_only: bool,
+    cancellable: &gio::Cancellable,
 ) {
-    let cancellation = ox_core::transfer::Cancellation::new();
-    if let Some(preview) = still_showing(&weak, generation)
-        .as_ref()
-        .and_then(BrowserWindow::quick_preview)
-    {
-        preview.state.borrow_mut().listing = Some(cancellation.clone());
-    }
-    // An archive with no path of its own is listed by GIO where network
-    // previews are on; one a cloud client keeps online only never is.
-    let allowed = match readable_path(uri.clone(), local_only).await {
-        Ok(_) => true,
-        Err(Unread::Refused) => !local_only,
-        Err(Unread::OnlineOnly) => {
-            if let Some(window) = still_showing(&weak, generation) {
-                window.show_quick_unread(generation, item, Unread::OnlineOnly);
+    let show = |page: &gtk::Widget| {
+        if let Some(window) = still_showing(&weak, generation) {
+            if let Some(preview) = window.quick_preview() {
+                preview.fill_room(page, Shows::Icon);
             }
-            return;
         }
     };
-    let listing = if allowed {
-        archive::list_archive(uri, cancellation).await
-    } else {
-        None
+    let reading = read_archive(uri, local_only, cancellable);
+    let read = with_loading_page(reading, item.art(), show).await;
+    let Some(window) = still_showing(&weak, generation) else {
+        return;
     };
-    if let Some(window) = still_showing(&weak, generation) {
-        window.show_quick_archive(listing.as_ref(), item.art());
+    match read {
+        Ok(contents) => window.show_quick_archive(contents, ""),
+        Err(Unlisted::OnlineOnly) => window.show_quick_unread(generation, item, Unread::OnlineOnly),
+        Err(Unlisted::Failed(reason)) => {
+            show(&failure_page(item.art(), reason.as_deref()));
+        }
     }
 }
 

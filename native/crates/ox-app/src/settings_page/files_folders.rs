@@ -305,6 +305,15 @@ const PREVIEW_PANE_CONTROLS: RowText = RowText {
                player play volume windows",
 };
 
+const PREVIEW_PANE_ARCHIVES: RowText = RowText {
+    title: "Archive contents",
+    description: "The Preview pane, and the Details pane while it shows a full preview, list the \
+                  folders and files in a ZIP or another archive; a click on a folder opens it \
+                  there. Off, as in Windows, they show no preview of an archive.",
+    keywords: "archive contents list folders files zip tar 7z rar iso compressed preview pane \
+               details pane windows",
+};
+
 const PREVIEW_ZOOM: RowText = RowText {
     title: "Zoom previews with Ctrl+scroll or pinch",
     description: "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a \
@@ -666,6 +675,21 @@ fn pane_controls_row(page: &SettingsPage) -> SettingRow {
     controls
 }
 
+/// The row of "Archive contents": on by default, the owner's choice; off,
+/// as Windows, whose panes list no archive (#93).
+fn pane_archives_row(page: &SettingsPage) -> SettingRow {
+    let archives = SettingRow::new(PREVIEW_PANE_ARCHIVES);
+    let switch = page.preference_switch(PreferenceBinding {
+        read: |preferences| preferences.preview_pane_archives,
+        write: |on| PreferencesUpdate {
+            preview_pane_archives: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    });
+    archives.add_control(&switch, ControlName::RowTitle);
+    archives
+}
+
 /// The row of "Show a full preview in the Details pane".
 fn full_preview_row(page: &SettingsPage) -> SettingRow {
     // Folder Options' "Show preview handlers in preview pane" off turns
@@ -782,6 +806,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     enlarge.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&enlarge);
     group.add_row(&pane_controls_row(page));
+    group.add_row(&pane_archives_row(page));
     // On by default, the owner's choice; off, as Windows, whose Preview
     // pane is not documented to zoom (VIEW-078).
     let zoom = SettingRow::new(PREVIEW_ZOOM);

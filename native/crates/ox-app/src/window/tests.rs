@@ -11,6 +11,7 @@ mod accessibility;
 mod address_bar;
 mod address_input;
 mod archive_passwords;
+mod archive_previews;
 mod archives;
 mod bulk_rename;
 mod captures;

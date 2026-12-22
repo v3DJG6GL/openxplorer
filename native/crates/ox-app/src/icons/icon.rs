@@ -122,6 +122,9 @@ pub(crate) enum Icon {
     ArrowUndo,
     /// `arrow_up_20_regular`: Up and the Ascending sort.
     ArrowUp,
+    /// `arrow_up_16_regular`: Up in the list of an archive's
+    /// contents, which previews show (#93).
+    ArrowUp16,
     /// `bluetooth_20_regular`: Send to ▸ Bluetooth device.
     Bluetooth,
     /// `braces_20_regular`: New JSON file until New took Windows 11's list (2026-11-06);
@@ -278,6 +281,9 @@ pub(crate) enum Icon {
     /// `info_20_regular`: About this build, the details pane's note, and the
     /// About settings and the notes of Settings.
     Info,
+    /// `info_16_regular`: the note at the end of the list of an
+    /// archive's contents (#93).
+    Info16,
     /// Invert selection in the "…" menu: an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -295,6 +301,9 @@ pub(crate) enum Icon {
     Link,
     /// `mail_20_color`: Send to ▸ Mail recipient, in colour as in Windows.
     MailColor20,
+    /// `lock_closed_16_regular`: a password-protected file in the list of an
+    /// archive's contents (#93).
+    LockClosed16,
     /// Map network drive in This PC's "…": an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -522,6 +531,7 @@ impl Icon {
             Icon::ArrowSwap => "ox-arrow-swap-20-symbolic",
             Icon::ArrowUndo => "ox-arrow-undo-20-symbolic",
             Icon::ArrowUp => "ox-arrow-up-20-symbolic",
+            Icon::ArrowUp16 => "ox-arrow-up-16-symbolic",
             Icon::Bluetooth => "ox-bluetooth-20-symbolic",
             Icon::Braces => "ox-braces-20-symbolic",
             Icon::CheckboxChecked => "ox-checkbox-checked-20-symbolic",
@@ -584,12 +594,14 @@ impl Icon {
             Icon::ImageColor32 => "ox-image-32-color",
             Icon::ImageColor48 => "ox-image-48-color",
             Icon::Info => "ox-info-20-symbolic",
+            Icon::Info16 => "ox-info-16-symbolic",
             Icon::InvertSelection24 => "ox-invert-selection-24-symbolic",
             Icon::Laptop => "ox-laptop-20-symbolic",
             Icon::LaptopColor20 => "ox-laptop-20-color",
             Icon::GlobeDesktop => "ox-globe-desktop-20-symbolic",
             Icon::Link | Icon::CopyAsPath => "ox-link-20-symbolic",
             Icon::MailColor20 => "ox-mail-20-color",
+            Icon::LockClosed16 => "ox-lock-closed-16-symbolic",
             Icon::MapNetworkDrive24 => "ox-map-network-drive-24-symbolic",
             Icon::Markdown => "ox-markdown-20-symbolic",
             Icon::Play20 => "ox-play-20-symbolic",
@@ -735,7 +747,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 171] = [
+pub(crate) const ALL_ICONS: [Icon; 174] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -755,6 +767,7 @@ pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::ArrowSwap,
     Icon::ArrowUndo,
     Icon::ArrowUp,
+    Icon::ArrowUp16,
     Icon::Bluetooth,
     Icon::Braces,
     Icon::CaretDown12Filled,
@@ -816,12 +829,14 @@ pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::ImageColor32,
     Icon::ImageColor48,
     Icon::Info,
+    Icon::Info16,
     Icon::InvertSelection24,
     Icon::Laptop,
     Icon::LaptopColor20,
     Icon::GlobeDesktop,
     Icon::Link,
     Icon::MailColor20,
+    Icon::LockClosed16,
     Icon::MapNetworkDrive24,
     Icon::Markdown,
     Icon::Maximize,

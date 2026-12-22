@@ -352,7 +352,7 @@ msgstr "Usar representación por software para una ventana nueva"
 msgid "Save File"
 msgstr "Guardar archivo"
 
-#: crates/ox-app/src/archive_view/browser.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/settings_page/files_folders.rs
 msgid "Archive contents"
 msgstr "Contenido del archivo comprimido"
 
@@ -368,7 +368,7 @@ msgstr "Cerrar"
 msgid "Extract all…"
 msgstr "Extraer todo…"
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/archive_list/row.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/details_pane/enlarge.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/quick_preview/filmstrip.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr "Carpeta"
 
@@ -400,7 +400,7 @@ msgstr "Se muestran las primeras 5000 entradas."
 msgid "This archive folder is empty."
 msgstr "Esta carpeta del archivo comprimido está vacía."
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/navigation_buttons.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/archive_list/line.rs crates/ox-app/src/window/navigation_buttons.rs
 msgid "Up"
 msgstr "Subir"
 
@@ -878,7 +878,7 @@ msgstr "Elementos"
 msgid "Maximize"
 msgstr "Maximizar"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Name"
 msgstr "Nombre"
 
@@ -900,7 +900,7 @@ msgid_plural "Scanning… {count} items, {size}"
 msgstr[0] "Examinando… {count} elemento, {size}"
 msgstr[1] "Examinando… {count} elementos, {size}"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Size"
 msgstr "Tamaño"
 
@@ -1042,7 +1042,7 @@ msgstr "Cambiado de nombre"
 msgid "Untracked"
 msgstr "Sin seguimiento"
 
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/status_bar.rs
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] "{count} elemento"
@@ -1243,7 +1243,7 @@ msgstr "Grupo de usuarios"
 msgid "Date deleted"
 msgstr "Fecha de eliminación"
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Date modified"
 msgstr "Fecha de modificación"
 
@@ -5047,6 +5047,10 @@ msgid "Symbolic links to folders appear above files with regular folders when Fo
 msgstr "Los vínculos simbólicos a carpetas aparecen encima de los archivos junto con las carpetas normales cuando Carpetas primero está activado. Desactivado: se ordenan entre los archivos, como en Windows 11."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The Preview pane, and the Details pane while it shows a full preview, list the folders and files in a ZIP or another archive; a click on a folder opens it there. Off, as in Windows, they show no preview of an archive."
+msgstr "El panel de vista previa, y el panel de detalles mientras muestra una vista previa completa, enumeran las carpetas y los archivos de un ZIP u otro archivo comprimido; al hacer clic en una carpeta, se abre ahí mismo. Si se desactiva, como en Windows, no muestran una vista previa de los archivos comprimidos."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
 msgstr "La columna Tamaño indica cuántos elementos contiene una carpeta de este equipo."
 
@@ -5093,6 +5097,10 @@ msgstr "Con varios elementos seleccionados, el menú contextual y … ofrecen Ca
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Zoom previews with Ctrl+scroll or pinch"
 msgstr "Ampliar las vistas previas con Ctrl+desplazamiento o pellizcando"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "archive contents list folders files zip tar 7z rar iso compressed preview pane details pane windows"
+msgstr "contenido archivo comprimido lista carpetas archivos zip tar 7z rar iso panel de vista previa panel de detalles windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -8802,9 +8810,26 @@ msgstr "_Restablecer carpetas"
 msgid "_Single-click to open an item (point to select)"
 msgstr "Un _clic para abrir un elemento (señalar para seleccionar)"
 
-#: crates/ox-app/src/window/folder_pane/parts.rs
+#: crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/folder_pane/parts.rs
 msgid "This folder is empty."
 msgstr "Esta carpeta está vacía."
+
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Folders left out"
+msgstr "Carpetas omitidas"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Up to {folder} (Backspace)"
+msgstr "Subir a {folder} (Retroceso)"
+
+#: crates/ox-app/src/window/archive_list/reading.rs
+msgid "Loading preview…"
+msgstr "Cargando vista previa…"
+
+#: crates/ox-app/src/window/archive_list/row.rs
+msgid "Password protected"
+msgstr "Protegido con contraseña"
 
 #: crates/ox-app/src/window/folder_size_scan.rs
 msgid "A folder size calculation is already running."
@@ -9828,10 +9853,6 @@ msgid "{count} row"
 msgid_plural "{count} rows"
 msgstr[0] "{count} fila"
 msgstr[1] "{count} filas"
-
-#: crates/ox-app/src/window/quick_preview/archive.rs
-msgid "Only the first items are shown."
-msgstr "Solo se muestran los primeros elementos."
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview/code.rs
@@ -11347,6 +11368,10 @@ msgid "Invalid archive folder."
 msgstr "Carpeta de archivo comprimido no válida."
 
 #: crates/ox-core/src/archive/error.rs
+msgid "Loading took too long."
+msgstr "La carga ha tardado demasiado."
+
+#: crates/ox-core/src/archive/error.rs
 msgid "Open a network share before choosing it as an extraction destination."
 msgstr "Abre un recurso compartido de red antes de elegirlo como destino de extracción."
 
@@ -11489,6 +11514,10 @@ msgstr "Este archivo comprimido está protegido con contraseña, por lo que Open
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive is read-only, so OpenXplorer cannot change it."
 msgstr "Este archivo comprimido es de solo lectura, por lo que OpenXplorer no puede cambiarlo."
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive is too large to preview."
+msgstr "Este archivo comprimido es demasiado grande para la vista previa."
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive member has a truncated size. Extraction stopped."
@@ -14973,4 +15002,3 @@ msgstr "Muestra los dispositivos Android, de cámara/PTP y iPhone conectados en 
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "Los ZIP se pueden abrir como carpetas, y Extraer todo, los cuadros de diálogo Abrir y Guardar y Mayús con Supr funcionan como en Windows. Agrega la Vista compacta de Windows 11, secciones Este equipo y Red contraíbles y una opción para ocultar las flechas de expansión del panel de navegación."
-

@@ -168,6 +168,10 @@
 @define-color ox_smoke_fill alpha(black, .88);     /* the same, filling the window */
 @define-color ox_canvas shade(@ox_flyout, .75);       /* Quick preview's picture canvas (#43) */
 @define-color ox_flyout_muted #c5c5c5;   /* second-rank words of the previews and their bars, on a flyout (#43) */
+@define-color ox_flyout_line alpha(#808080, .28);  /* under a list's column titles, on a flyout (#93) */
+@define-color ox_flyout_plate alpha(white, .06);  /* a crumb under the pointer, on a flyout (#93) */
+@define-color ox_flyout_row_hover #383838;  /* a row there under the pointer, and pressed */
+@define-color ox_flyout_row_pressed #424242;
 @define-color ox_flyout_control_fill alpha(white, .06);  /* a button on a flyout: ox_control_fill is as dark as the flyout itself (#43) */
 @define-color ox_control_fill_secondary alpha(white, .08);  /* a toggle that is on (#43) */
 @define-color ox_rule alpha(white, .12);   /* between two groups of controls on a flyout (#43) */

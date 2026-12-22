@@ -707,10 +707,13 @@ impl BrowserWindow {
 
     /// The mouse's Back or Forward side button: one step through the
     /// history, unless a dialog is open (`winspace.py` ignores the buttons
-    /// while a dialog or sign-in prompt is shown).
+    /// while a dialog or sign-in prompt is shown). Over an archive in Quick
+    /// preview Back goes up a folder there.
     pub(super) fn go_history_from_mouse(&self, direction: Direction) {
         if self.takes_navigation_input() {
             self.go_history(direction);
+        } else if direction == Direction::Backward {
+            self.quick_archive_up();
         }
     }
 

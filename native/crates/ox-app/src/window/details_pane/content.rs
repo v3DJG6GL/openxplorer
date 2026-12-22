@@ -646,6 +646,7 @@ mod tests {
             preview_rules: PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
             previews: PreviewPolicy::default(),
         })
@@ -655,6 +656,7 @@ mod tests {
     const NO_NETWORK_PREVIEWS: PreviewRules = PreviewRules {
         remote: false,
         remote_previews: false,
+        archive_contents: true,
     };
 
     fn content_with(selection: &[FileItem], folder_uri: &str, rules: PreviewRules) -> PaneContent {
@@ -689,10 +691,12 @@ mod tests {
         let on = PreviewRules {
             remote: true,
             remote_previews: true,
+            archive_contents: true,
         };
         let off = PreviewRules {
             remote: true,
             remote_previews: false,
+            archive_contents: true,
         };
         let share = "smb://studio-nas/projects/Song.mp3";
         let content = content_with(&[FileItem::new(song(share))], "smb://studio-nas/projects", on);
@@ -713,6 +717,7 @@ mod tests {
             PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
         );
         let media = content.media.expect("a player for the Recent row's song");

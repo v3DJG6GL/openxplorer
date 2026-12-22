@@ -58,9 +58,10 @@ use crate::icons::{Art, ArtImage};
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 
+use super::super::archive_list::{failure_page, read_archive, with_loading_page, ArchiveList, Unlisted};
 use super::super::quick_preview::{readable_path, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
-use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
+use super::preview_page::{decode_text, shown_text, PreviewFile, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
 use crate::window::preview_zoom::{is_wide, ZoomPaintable};
@@ -146,6 +147,8 @@ const PICTURE: &str = "picture";
 const PDF: &str = "pdf";
 /// A file kept online only ([`super::online_only_page`]).
 const ONLINE: &str = "online-only";
+/// An archive's list, or its icon while it is read or cannot be (#93).
+const ARCHIVE: &str = "archive";
 /// The pages of [`DetailsPane`]'s own stack.
 const DETAILS: &str = "details";
 const PREVIEW: &str = "preview";
@@ -332,8 +335,22 @@ impl Contents {
         }
     }
 
+    /// Shows `page` as the stack's page `name`, in place of the one before.
+    fn show_alone(&self, name: &str, page: &impl IsA<gtk::Widget>) {
+        self.remove_page(name);
+        self.stack.add_named(page, Some(name));
+        self.stack.set_visible_child_name(name);
+    }
+
+    fn remove_page(&self, name: &str) {
+        if let Some(before) = self.stack.child_by_name(name) {
+            self.stack.remove(&before);
+        }
+    }
+
     /// Empties every page, so nothing of the item before shows.
     fn clear(&self) {
+        self.remove_page(ARCHIVE);
         self.message.set_text("");
         self.remove_message_icon();
         self.stack.set_visible_child_name(MESSAGE);
@@ -664,7 +681,11 @@ impl DetailsPane {
         contents
             .stack
             .update_state(&[gtk::accessible::State::Busy(false)]);
+        let listed = self.archive_is_shown();
         contents.clear();
+        if listed {
+            self.show_pills();
+        }
     }
 
     /// Whether the Preview pane still shows the page before while the new
@@ -721,7 +742,8 @@ impl DetailsPane {
             | PreviewPage::RichText(file)
             | PreviewPage::Picture(file)
             | PreviewPage::Pdf(file)
-            | PreviewPage::Document(file, _) => file,
+            | PreviewPage::Document(file, _)
+            | PreviewPage::Archive(file, _) => file,
             PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => return,
         };
         let local_only = file.local_only;
@@ -736,6 +758,10 @@ impl DetailsPane {
         let page = page.clone();
         let ended = pane.clone();
         let reading = async move {
+            if let PreviewPage::Archive(_, art) = page {
+                read_archive_page(pane, generation, uri, local_only, art, cancellation).await;
+                return;
+            }
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
             // table and the export can take a while to find.
@@ -821,7 +847,10 @@ impl DetailsPane {
                     };
                     document_pages(pane, generation, path, pages, art, cancellation).await;
                 }
-                PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => {}
+                PreviewPage::Message(_)
+                | PreviewPage::Media
+                | PreviewPage::Archive(..)
+                | PreviewPage::OnlineOnly(_) => {}
             }
         };
         glib::spawn_future_local(async move {
@@ -955,12 +984,42 @@ impl DetailsPane {
     /// Shows `page` alone in the middle of the pane, in place of the one
     /// shown there before: the page of a file kept online only.
     pub(super) fn show_online_page(&self, page: &gtk::Widget) {
-        let contents = self.fresh_contents();
-        if let Some(before) = contents.stack.child_by_name(ONLINE) {
-            contents.stack.remove(&before);
-        }
-        contents.stack.add_named(page, Some(ONLINE));
-        contents.stack.set_visible_child_name(ONLINE);
+        self.fresh_contents().show_alone(ONLINE, page);
+    }
+
+    /// Shows `page`, an archive's list or what stands in for it.
+    fn show_archive_page(&self, page: &gtk::Widget) {
+        self.fresh_contents().show_alone(ARCHIVE, page);
+        // Expand keeps clear of the line over a list.
+        self.show_pills();
+    }
+
+    /// [`Self::show_archive_page`], for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn show_archive_page_for_test(&self, page: &gtk::Widget) {
+        self.show_archive_page(page);
+    }
+
+    /// Whether the contents are an archive's list.
+    pub(super) fn archive_is_shown(&self) -> bool {
+        let shown = self.contents().stack.visible_child();
+        shown.is_some_and(|page| page.is::<ArchiveList>())
+    }
+
+    /// The list of the archive at `uri`, while the pane shows it.
+    pub(in crate::window) fn archive_list_of(&self, uri: &str) -> Option<ArchiveList> {
+        self.archive_list()
+            .filter(|list| list.contents().archive_uri() == uri)
+    }
+
+    /// The archive's list the pane shows, if it shows one.
+    pub(in crate::window) fn archive_list(&self) -> Option<ArchiveList> {
+        let list = self
+            .contents()
+            .stack
+            .visible_child()
+            .and_downcast::<ArchiveList>()?;
+        (list.is_mapped() && !self.imp().page_outdated.get()).then_some(list)
     }
 
     /// The page of a file kept online only, while it is shown, for tests.
@@ -1520,6 +1579,51 @@ struct Pages {
     zoomed: bool,
 }
 
+/// What the archive at `uri` holds, for `pane`'s selection `generation`;
+/// its icon `art` with a ring while that takes a while, and with the reason
+/// when it cannot be listed, or in the Details pane the icon alone.
+async fn read_archive_page(
+    pane: glib::WeakRef<DetailsPane>,
+    generation: u64,
+    uri: String,
+    local_only: bool,
+    art: Art,
+    cancellation: gio::Cancellable,
+) {
+    let current = || pane.upgrade().filter(|pane| pane.is_current(generation));
+    let reading = read_archive(uri.clone(), local_only, &cancellation);
+    let read = with_loading_page(reading, art, |page| {
+        if let Some(pane) = current() {
+            pane.show_archive_page(page);
+        }
+    })
+    .await;
+    let Some(pane) = current() else {
+        return;
+    };
+    match read {
+        Ok(contents) => {
+            let list = ArchiveList::new(contents, "", pane.picture_width(), true);
+            pane.show_archive_page(list.upcast_ref());
+        }
+        Err(Unlisted::OnlineOnly) => {
+            let file = PreviewFile {
+                uri: uri.clone(),
+                modified: None,
+                local_only,
+            };
+            pane.show_online_only(
+                generation,
+                &online_only_page(uri, PreviewPage::Archive(file, art)),
+            );
+        }
+        Err(Unlisted::Failed(_)) if pane.contents_in_column() => pane.show_no_preview(Some(art)),
+        Err(Unlisted::Failed(reason)) => {
+            pane.show_archive_page(&failure_page(art, reason.as_deref()));
+        }
+    }
+}
+
 /// The office document at `path`, converted to PDF by `LibreOffice` in its
 /// sandbox (or found in the cache of PDFs made), drawn by [`pdf_pages`]
 /// for `pane`'s selection `generation`; "No preview available." under the
@@ -1773,7 +1877,7 @@ impl DetailsPane {
 /// The page of `page`'s file at `uri`, found kept online only as it was
 /// to be read: its icon by its name, or the document's own.
 fn online_only_page(uri: String, page: PreviewPage) -> super::preview_page::OnlineOnly {
-    let art = if let PreviewPage::Document(_, art) = &page {
+    let art = if let PreviewPage::Document(_, art) | PreviewPage::Archive(_, art) = &page {
         *art
     } else {
         let name = gio::File::for_uri(&uri)
@@ -1942,6 +2046,7 @@ mod tests {
             preview_rules: PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
             previews: crate::thumbnails::PreviewPolicy::default(),
         });
@@ -1992,6 +2097,7 @@ mod tests {
             preview_rules: PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
             previews: crate::thumbnails::PreviewPolicy::default(),
         });

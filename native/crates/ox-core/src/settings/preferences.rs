@@ -676,6 +676,13 @@ pub struct Preferences {
     /// value in Pure Windows mode.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_pane_controls: bool,
+    /// The Preview pane, and the Details pane with its full preview on,
+    /// list what an archive holds, folder by folder (Settings > Files &
+    /// folders > "Archive contents"). Windows 11's panes do not. On by
+    /// default, the owner's choice; stored as `previewPaneArchives`, only
+    /// when off, its value in Pure Windows mode.
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview_pane_archives: bool,
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
@@ -1296,6 +1303,7 @@ impl Default for Preferences {
             preview_zoom: true,
             preview_pane_enlarge: true,
             preview_pane_controls: true,
+            preview_pane_archives: true,
             pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
@@ -1693,6 +1701,7 @@ impl Preferences {
         replace_if_some(&mut self.preview_zoom, update.preview_zoom);
         replace_if_some(&mut self.preview_pane_enlarge, update.preview_pane_enlarge);
         replace_if_some(&mut self.preview_pane_controls, update.preview_pane_controls);
+        replace_if_some(&mut self.preview_pane_archives, update.preview_pane_archives);
         replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
@@ -2126,6 +2135,8 @@ pub struct PreferencesUpdate {
     pub preview_pane_enlarge: Option<bool>,
     /// See [`Preferences::preview_pane_controls`].
     pub preview_pane_controls: Option<bool>,
+    /// See [`Preferences::preview_pane_archives`].
+    pub preview_pane_archives: Option<bool>,
     /// See [`Preferences::pane_hover_delay`].
     pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
@@ -2445,6 +2456,7 @@ impl PreferencesUpdate {
             preview_zoom: flag("previewZoom"),
             preview_pane_enlarge: flag("previewPaneEnlarge"),
             preview_pane_controls: flag("previewPaneControls"),
+            preview_pane_archives: flag("previewPaneArchives"),
             pane_hover_delay: text("paneHoverDelay").and_then(PaneHoverDelay::from_key),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
@@ -3591,6 +3603,34 @@ mod tests {
             details_full_preview: Some(true),
             ..PreferencesUpdate::default()
         });
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// The panes list archives by default, and the choice is not stored
+    /// then; off, as in Windows, it is saved as `previewPaneArchives`, read
+    /// back, and on again unstored.
+    ///
+    /// parity: PROP-045
+    #[test]
+    fn the_panes_list_archives_by_default_and_store_only_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.preview_pane_archives);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("previewPaneArchives").is_none(), "not stored while on");
+
+        let choose = |preferences: &mut Preferences, on: bool| {
+            let update = PreferencesUpdate::from_json(&json!({ "previewPaneArchives": on }));
+            preferences.apply(&update.expect("a valid preference"));
+        };
+        choose(&mut preferences, false);
+        assert!(!preferences.preview_pane_archives);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["previewPaneArchives"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert_eq!(read, preferences, "round trip");
+
+        choose(&mut preferences, true);
         assert_eq!(preferences, Preferences::default());
     }
 

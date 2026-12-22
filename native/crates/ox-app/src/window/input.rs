@@ -17,6 +17,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
 use super::activation::{activation_for, Activation};
+use super::archive_list::ArchiveList;
 use super::file_drop::DropZone;
 use super::folder_pane::PanePage;
 use super::gestures;
@@ -122,6 +123,7 @@ impl BrowserWindow {
         }
         self.follow_keyboard_item();
         self.install_selection_keys();
+        self.install_pane_archive_keys();
         self.install_tooltip_hiding();
         self.install_typing_anywhere();
         self.install_slow_click_rename();
@@ -140,6 +142,32 @@ impl BrowserWindow {
         self.show_the_focus_ring_only_for_keyboard_moves();
         self.install_tab_order();
         super::menu_popover::close_menus_on_press(self);
+    }
+
+    /// Backspace and Alt+↑ go up in an archive a pane lists while the
+    /// keyboard is in that list (#93), before the window's own keys take
+    /// them for the folder shown.
+    fn install_pane_archive_keys(&self) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, modifiers| {
+                let list = window
+                    .details_pane()
+                    .archive_list()
+                    .filter(|list| ArchiveList::is_up_key(key, modifiers) && list.has_keyboard());
+                let Some(list) = list else {
+                    return glib::Propagation::Proceed;
+                };
+                list.go_up();
+                glib::Propagation::Stop
+            }
+        ));
+        self.add_controller(keys);
     }
 
     /// Focuses the file list once GTK has finished showing the window,

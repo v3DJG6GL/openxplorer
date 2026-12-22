@@ -49,6 +49,7 @@ use super::{
     BrowserWindow, QuickPreview, Shows, Tools, CONTROLS_HEIGHT, MARGIN, PAGE_GAP, PAGE_MARGIN, STRIP_WIDTH,
 };
 use crate::icons::{self, Icon};
+use crate::window::archive_list::ArchiveList;
 use crate::window::details_pane::{lay_out_text, PageRoom};
 use crate::window::single_click::held_now;
 use crate::window::widget_tree::show_bar;
@@ -926,6 +927,11 @@ impl QuickPreview {
             if shows == Shows::Font {
                 scrolled.set_margin_bottom(if fills { bottom } else { MARGIN });
             }
+        }
+        // An archive's line above its list stays under the title bar.
+        let list = crate::window::widget_tree::descendants::<ArchiveList>(&self.room).pop();
+        if let Some(list) = list {
+            list.set_margin_top(if fills { top } else { 0 });
         }
         let around = if shows == Shows::Picture && !fills {
             MARGIN

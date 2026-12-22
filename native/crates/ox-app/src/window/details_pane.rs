@@ -58,7 +58,7 @@ pub(super) use document_text::TextKey;
 pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
-pub(super) use preview_page::{PreviewPage, PreviewRules};
+pub(super) use preview_page::{PreviewPage, PreviewRules, NO_PREVIEW};
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
 pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};
@@ -175,6 +175,9 @@ mod imp {
         /// does, not the full preview (Settings' "Show a full preview in
         /// the Details pane" off).
         pub(super) without_full_preview: Cell<bool>,
+        /// The panes list no archive, as Windows' (Settings' "Archive
+        /// contents" off).
+        pub(super) without_archives: Cell<bool>,
         /// The divider under the preview (`preview_divider.rs`).
         #[template_child]
         pub(super) preview_handle: TemplateChild<ResizerControl>,
@@ -724,6 +727,12 @@ impl DetailsPane {
             let _ = self.place_contents();
         }
         changed
+    }
+
+    /// Whether the panes list what an archive holds (Settings' "Archive
+    /// contents"); true when that changed, so the content is shown again.
+    pub(super) fn set_lists_archives(&self, lists: bool) -> bool {
+        self.imp().without_archives.replace(!lists) == lists
     }
 
     /// Whether the Details pane shows the selection's full preview.

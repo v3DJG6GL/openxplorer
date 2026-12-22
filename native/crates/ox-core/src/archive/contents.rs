@@ -72,6 +72,11 @@ impl ArchiveContents {
         folder_prefix(prefix).map(|prefix| self.listing(prefix))
     }
 
+    /// The archive's URI.
+    pub fn archive_uri(&self) -> &str {
+        &self.archive_uri
+    }
+
     /// Whether some file in the archive is encrypted.
     pub fn is_password_protected(&self) -> bool {
         self.members.iter().any(|shown| shown.member.is_encrypted())

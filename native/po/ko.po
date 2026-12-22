@@ -348,7 +348,7 @@ msgstr "옵트인한 FileManager1 서비스 시작"
 msgid "Use software rendering for a new window"
 msgstr "새 창에 소프트웨어 렌더링 사용"
 
-#: crates/ox-app/src/archive_view/browser.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/settings_page/files_folders.rs
 msgid "Archive contents"
 msgstr "보관 파일 내용"
 
@@ -364,7 +364,7 @@ msgstr "닫기"
 msgid "Extract all…"
 msgstr "모두 압축 풀기…"
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/archive_list/row.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/details_pane/enlarge.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/quick_preview/filmstrip.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr "폴더"
 
@@ -396,7 +396,7 @@ msgstr "처음 5,000개 항목을 표시합니다."
 msgid "This archive folder is empty."
 msgstr "이 보관 파일 폴더는 비어 있습니다."
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/navigation_buttons.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/archive_list/line.rs crates/ox-app/src/window/navigation_buttons.rs
 msgid "Up"
 msgstr "위로"
 
@@ -875,7 +875,7 @@ msgstr "항목"
 msgid "Maximize"
 msgstr "최대화"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Name"
 msgstr "이름"
 
@@ -897,7 +897,7 @@ msgid "Scanning… {count} item, {size}"
 msgid_plural "Scanning… {count} items, {size}"
 msgstr[0] "검사 중… 항목 {count}개, {size}"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Size"
 msgstr "크기"
 
@@ -1049,7 +1049,7 @@ msgid "Untracked"
 msgstr "추적되지 않음"
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/status_bar.rs
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] "{count}개 항목"
@@ -1252,7 +1252,7 @@ msgstr "사용자 그룹"
 msgid "Date deleted"
 msgstr "삭제한 날짜"
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Date modified"
 msgstr "수정한 날짜"
 
@@ -5007,6 +5007,10 @@ msgid "Space shows the item with focus over the window: pictures, videos, text, 
 msgstr "Space 키를 누르면 포커스가 있는 항목을 창 위에 표시합니다. 사진, 비디오, 텍스트, 코드, 표, 글꼴, PDF 및 압축 파일을 지원합니다. Esc 키로 닫으며, 아래에서 다르게 설정하지 않으면 Space 키로도 닫습니다. 화살표 키로 다음 항목으로 이동합니다. 끄면 Windows처럼 Space 키는 선택만 합니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The Preview pane, and the Details pane while it shows a full preview, list the folders and files in a ZIP or another archive; a click on a folder opens it there. Off, as in Windows, they show no preview of an archive."
+msgstr "미리 보기 창과, 전체 미리 보기를 표시하는 동안의 세부 정보 창이 ZIP이나 다른 보관 파일에 든 폴더와 파일의 목록을 표시합니다. 폴더를 클릭하면 그 자리에서 열립니다. 끄면 Windows처럼 보관 파일의 미리 보기를 표시하지 않습니다."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Space 키를 누르면 포커스가 있는 항목을 창 위에 표시합니다. 사진, 동영상, 텍스트, 코드, 표, 글꼴, PDF 및 보관 파일을 볼 수 있습니다. Space 또는 Esc 키로 닫고, 화살표 키로 다음 항목으로 이동합니다. 끄기: Windows와 마찬가지로 Space 키는 선택만 합니다."
 
@@ -5053,6 +5057,10 @@ msgstr "여러 항목을 선택하면 바로 가기 메뉴와 …에 일괄 이�
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Zoom previews with Ctrl+scroll or pinch"
 msgstr "Ctrl+스크롤 또는 손가락 모으기로 미리 보기 확대/축소"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "archive contents list folders files zip tar 7z rar iso compressed preview pane details pane windows"
+msgstr "보관 파일 압축 내용 목록 폴더 파일 zip tar 7z rar iso 미리 보기 창 세부 정보 창 windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -8771,9 +8779,26 @@ msgstr "폴더 초기화(_R)"
 msgid "_Single-click to open an item (point to select)"
 msgstr "한 번 클릭해서 열기(가리키면 선택)(_S)"
 
-#: crates/ox-app/src/window/folder_pane/parts.rs
+#: crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/folder_pane/parts.rs
 msgid "This folder is empty."
 msgstr "이 폴더는 비어 있습니다."
+
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Folders left out"
+msgstr "생략된 폴더"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Up to {folder} (Backspace)"
+msgstr "{folder}(으)로 이동(Backspace)"
+
+#: crates/ox-app/src/window/archive_list/reading.rs
+msgid "Loading preview…"
+msgstr "미리 보기를 로드하는 중…"
+
+#: crates/ox-app/src/window/archive_list/row.rs
+msgid "Password protected"
+msgstr "암호로 보호됨"
 
 #: crates/ox-app/src/window/folder_size_scan.rs
 msgid "A folder size calculation is already running."
@@ -9813,10 +9838,6 @@ msgstr[0] "{count}페이지"
 msgid "{count} row"
 msgid_plural "{count} rows"
 msgstr[0] "{count}행"
-
-#: crates/ox-app/src/window/quick_preview/archive.rs
-msgid "Only the first items are shown."
-msgstr "처음 항목만 표시됩니다."
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview/code.rs
@@ -11385,6 +11406,10 @@ msgid "Invalid archive folder."
 msgstr "잘못된 보관 파일 폴더입니다."
 
 #: crates/ox-core/src/archive/error.rs
+msgid "Loading took too long."
+msgstr "로드하는 데 시간이 너무 오래 걸렸습니다."
+
+#: crates/ox-core/src/archive/error.rs
 msgid "Open a network share before choosing it as an extraction destination."
 msgstr "네트워크 공유를 압축 풀기 대상으로 선택하기 전에 먼저 여세요."
 
@@ -11528,6 +11553,10 @@ msgstr "이 보관 파일은 암호로 보호되어 있으므로 OpenXplorer에�
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive is read-only, so OpenXplorer cannot change it."
 msgstr "이 보관 파일은 읽기 전용이므로 OpenXplorer에서 변경할 수 없습니다."
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive is too large to preview."
+msgstr "이 보관 파일은 너무 커서 미리 볼 수 없습니다."
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive member has a truncated size. Extraction stopped."

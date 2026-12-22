@@ -400,6 +400,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Pure Windows mode (#42).
         "Show a filmstrip in Quick preview",
         "Show only files with a preview in Quick preview",
+        // An archive's contents in the panes, off in Pure Windows mode (#93).
+        "Archive contents",
     ];
     for title in added_since {
         settings.row(title);

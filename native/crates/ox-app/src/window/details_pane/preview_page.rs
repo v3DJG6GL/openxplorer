@@ -88,6 +88,9 @@ pub(in crate::window) enum PreviewPage {
     /// its sandbox ([`crate::thumbnails::documents`]); without
     /// `LibreOffice`, [`NO_PREVIEW`] under the item's `Art`, its icon.
     Document(PreviewFile, Art),
+    /// What the archive at `uri` holds, folder by folder (#93); its icon,
+    /// the item's `Art`, while it is read or when it cannot be.
+    Archive(PreviewFile, Art),
     /// The details pane's own preview: the player of an audio or video
     /// file, as the Preview pane showed it before.
     Media,
@@ -100,14 +103,19 @@ pub(in crate::window) enum PreviewPage {
 
 impl PreviewPage {
     /// Whether the Details pane shows this page in place of its art with
-    /// a full preview on: a text, a PDF's or an office document's pages,
-    /// and the page of a file kept online only, with its "Download and
+    /// a full preview on: a text, a PDF's or an office document's pages, an
+    /// archive's list, and the page of a file kept online only, with its "Download and
     /// preview". A picture and a recording keep the pane's own preview,
     /// and a message its art.
     pub(in crate::window) fn fills_details_preview(&self) -> bool {
         matches!(
             self,
-            Self::Text(_) | Self::RichText(_) | Self::Pdf(_) | Self::Document(..) | Self::OnlineOnly(_)
+            Self::Text(_)
+                | Self::RichText(_)
+                | Self::Pdf(_)
+                | Self::Document(..)
+                | Self::Archive(..)
+                | Self::OnlineOnly(_)
         )
     }
 }
@@ -147,6 +155,9 @@ pub(in crate::window) struct PreviewRules {
     /// The user lets such folders show previews (Settings' network
     /// previews, which thumbnails follow too).
     pub remote_previews: bool,
+    /// The panes list what an archive holds (Settings' "Archive contents"),
+    /// which Windows' do not.
+    pub archive_contents: bool,
 }
 
 /// What the Preview pane shows for `selection`: a file a cloud client
@@ -216,6 +227,10 @@ fn contents_page(selection: &[FileItem], rules: PreviewRules) -> PreviewPage {
         PreviewPage::Document(file, Art::for_entry(entry))
     } else if kind == "audio" || kind == "video" {
         PreviewPage::Media
+    } else if rules.archive_contents
+        && ox_core::archive::is_supported_archive(&entry.name, entry.content_type.as_deref())
+    {
+        PreviewPage::Archive(file, Art::for_entry(entry))
     } else {
         PreviewPage::Message(NO_PREVIEW)
     }
@@ -360,6 +375,7 @@ mod tests {
     const LOCAL: PreviewRules = PreviewRules {
         remote: false,
         remote_previews: false,
+        archive_contents: true,
     };
 
     fn item(name: &str, content_type: &str) -> FileItem {
@@ -405,10 +421,6 @@ mod tests {
         assert_eq!(page_of("Song.mp3", "audio/mpeg"), PreviewPage::Media);
         assert_eq!(page_of("Clip.mp4", "video/mp4"), PreviewPage::Media);
         assert_eq!(
-            page_of("Bundle.zip", "application/zip"),
-            PreviewPage::Message(NO_PREVIEW)
-        );
-        assert_eq!(
             page_of("setup.exe", "application/x-msdownload"),
             PreviewPage::Message(NO_PREVIEW)
         );
@@ -431,6 +443,32 @@ mod tests {
         assert_eq!(preview_page(&[], LOCAL), PreviewPage::Message(SELECT_A_FILE));
     }
 
+    /// Every kind of archive lists its contents with "Archive contents"
+    /// on, and none with it off, as in Windows 11.
+    ///
+    /// parity: PROP-045
+    #[test]
+    fn an_archive_lists_its_contents_unless_settings_say_not() {
+        let off = PreviewRules {
+            archive_contents: false,
+            ..LOCAL
+        };
+        for (name, content_type) in [
+            ("Bundle.zip", "application/zip"),
+            ("Bundle.7z", "application/x-7z-compressed"),
+            ("Bundle.rar", "application/vnd.rar"),
+            ("Bundle.tar.xz", "application/x-xz-compressed-tar"),
+            ("Disc.iso", "application/vnd.efi.iso"),
+        ] {
+            let listed = page_of(name, content_type);
+            assert!(matches!(listed, PreviewPage::Archive(..)), "{name}: {listed:?}");
+            assert_eq!(
+                preview_page(&[item(name, content_type)], off),
+                PreviewPage::Message(NO_PREVIEW)
+            );
+        }
+    }
+
     /// A share's file is read only while network previews are on, as its
     /// thumbnail is.
     ///
@@ -441,10 +479,12 @@ mod tests {
         let off = PreviewRules {
             remote: true,
             remote_previews: false,
+            archive_contents: true,
         };
         assert_eq!(preview_page(&notes, off), PreviewPage::Message(NO_PREVIEW));
         let on = PreviewRules {
             remote_previews: true,
+            archive_contents: true,
             ..off
         };
         assert!(matches!(preview_page(&notes, on), PreviewPage::Text(_)));
@@ -480,6 +520,7 @@ mod tests {
         let on = PreviewRules {
             remote: true,
             remote_previews: true,
+            archive_contents: true,
         };
         let PreviewPage::Text(file) = preview_page(&notes, on) else {
             panic!("the share's text");
@@ -487,6 +528,7 @@ mod tests {
         assert_eq!(file.uri, "smb://studio-nas/projects/Notes.txt");
         let off = PreviewRules {
             remote_previews: false,
+            archive_contents: true,
             ..on
         };
         assert_eq!(preview_page(&notes, off), PreviewPage::Message(NO_PREVIEW));
@@ -574,6 +616,7 @@ mod tests {
             ("Beach.jpg", "image/jpeg"),
             ("Report.pdf", "application/pdf"),
             ("Song.mp3", "audio/mpeg"),
+            ("Bundle.zip", "application/zip"),
             (
                 "Letter.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -597,8 +640,8 @@ mod tests {
                 PreviewPage::OnlineOnly(..)
             ));
         }
-        let zip = in_cloud("Bundle.zip", "application/zip", Availability::OnlineOnly);
-        assert_eq!(preview_page(&[zip], LOCAL), PreviewPage::Message(NO_PREVIEW));
+        let setup = in_cloud("setup.exe", "application/x-msdownload", Availability::OnlineOnly);
+        assert_eq!(preview_page(&[setup], LOCAL), PreviewPage::Message(NO_PREVIEW));
 
         let notes = in_cloud("Notes.txt", "text/plain", Availability::OnlineOnly);
         crate::online_only::note_downloaded(&notes.entry().uri);
@@ -620,6 +663,7 @@ mod tests {
         let on = PreviewRules {
             remote: false,
             remote_previews: true,
+            archive_contents: true,
         };
         let PreviewPage::Text(file) = preview_page(&[item("Notes.txt", "text/plain")], on) else {
             panic!("text");

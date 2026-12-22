@@ -1593,6 +1593,18 @@ fn every_settings_page_is_captured_light_and_dark() {
                 &format!("settings-{}-{theme}.png", category.as_str()),
             );
         }
+        // Down the page, what the panes list of an archive (#93).
+        let row = settings.row("Archive contents");
+        settings
+            .page
+            .show_view(SettingsView::Category(Category::FilesAndFolders));
+        let switch = crate::window::widget_tree::descendants::<gtk::Switch>(&row).remove(0);
+        assert!(switch.grab_focus());
+        crate::test_support::harness::wait_for(std::time::Duration::from_millis(500));
+        capture(
+            &settings.test.window,
+            &format!("settings-archive-contents-{theme}.png"),
+        );
     }
 }
 
@@ -2082,6 +2094,12 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
             category: Category::FilesAndFolders,
             title: "Show a full preview in the Details pane",
             key: "detailsFullPreview",
+            default: true,
+        },
+        NewSwitch {
+            category: Category::FilesAndFolders,
+            title: "Archive contents",
+            key: "previewPaneArchives",
             default: true,
         },
         NewSwitch {

@@ -22,7 +22,7 @@ use crate::test_support::harness::{capture, descendants, wait_until, Fixture, Te
 
 /// A standard fixture with `Bundle.7z` holding `Docs/a.txt` and
 /// `readme.txt`, written by the app's own Compress to › 7z File.
-fn fixture_with_7z() -> Fixture {
+pub(super) fn fixture_with_7z() -> Fixture {
     let fixture = Fixture::standard();
     let sources = tempfile::tempdir().expect("a folder for the sources");
     fs::create_dir(sources.path().join("Docs")).expect("fixture folder");

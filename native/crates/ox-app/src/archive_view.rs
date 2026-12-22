@@ -38,7 +38,7 @@ use crate::icons::Art;
 pub(crate) use browser::compressed_folder_title;
 #[cfg(test)]
 pub(crate) use browser::ArchiveBrowserView;
-pub(crate) use browser::{archive_dialog, listing_notice, ArchiveDialogActions};
+pub(crate) use browser::{archive_dialog, listing_notice, parent_prefix, ArchiveDialogActions};
 pub(crate) use compress::{
     compressed_file_name, compression_failure_text, left_out_text, COMPRESSION_STOPPED, ITEMS_LEFT_OUT,
     SEVEN_ZIP_ENDING, TAR_ENDING, ZIP_ENDING,
@@ -65,7 +65,7 @@ pub(crate) fn archive_browser() -> ArchiveBrowser {
 
 /// The picture of an archive row: a folder, or the file's type
 /// (`fileIcon(item, 25)`).
-fn archive_art(entry: &ArchiveEntry) -> Art {
+pub(crate) fn archive_art(entry: &ArchiveEntry) -> Art {
     match entry.kind {
         ArchiveEntryKind::Folder => Art::Folder,
         ArchiveEntryKind::File { .. } => Art::for_file_name(&entry.name),
