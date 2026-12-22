@@ -1207,6 +1207,13 @@ impl DetailsPane {
     pub(in crate::window) fn document_pages_read(&self) -> usize {
         self.contents().pdf_pages.imp().texts.borrow().len()
     }
+
+    /// Whether a page's text is being read, and whether a copy waits for
+    /// it, for tests.
+    pub(in crate::window) fn document_reads_and_copies(&self) -> (bool, bool) {
+        let pages = self.contents().pdf_pages.imp();
+        (pages.reading.borrow().is_some(), pages.copies.borrow().is_some())
+    }
 }
 
 #[cfg(test)]

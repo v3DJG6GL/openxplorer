@@ -160,6 +160,16 @@ DRAWN_ICON_PATTERNS = (
     re.compile(r'data:image/', re.IGNORECASE),
     re.compile(rf'\binclude_(?:bytes|str)!\s*\(\s*{_IMAGE_FILE}', re.IGNORECASE),
 )
+# Lines that match a pattern above but draw no icon, by their file under
+# crates/. Each is allowed only there and only word for word.
+DRAWN_ICON_EXCEPTIONS = {
+    # The selection over the text of a document's page, which is a picture:
+    # plain rectangles where its words are, as many as the text selected has
+    # lines. GTK draws a selection only over its own text widgets.
+    'ox-app/src/window/details_pane/document_text.rs': (
+        'snapshot.append_color(&color.with_alpha(1.0), &area);',
+    ),
+}
 
 
 class CheckError(Exception):
@@ -461,8 +471,9 @@ def drawn_icon_lines(root: Path) -> list[str]:
     sources = sorted(path for path in root.rglob('*') if path.suffix in DRAWN_ICON_SOURCE_SUFFIXES)
     for path in sources:
         lines = path.read_text(encoding='utf-8').splitlines()
+        allowed = DRAWN_ICON_EXCEPTIONS.get(path.relative_to(root).as_posix(), ())
         for number, line in enumerate(lines, start=1):
-            if any(pattern.search(line) for pattern in DRAWN_ICON_PATTERNS):
+            if line.strip() not in allowed and any(pattern.search(line) for pattern in DRAWN_ICON_PATTERNS):
                 findings.append(f'{path.relative_to(root)}:{number}: {line.strip()}')
     return findings
 
