@@ -618,6 +618,14 @@ fn select_all_marks_at_once_and_copy_reads_every_page() {
     let read = pane.document_pages_read();
     assert!(read < 20, "only the pages near the view kept: {read}");
 
+    // A copy stopped by another one reads no more pages for it.
+    ctrl(&mut pointer, gdk::Key::c);
+    test.window.clipboard().set_text("copied since");
+    wait_for(Duration::from_millis(1500));
+    assert_eq!(copied_text(&test), "copied since");
+    let read = pane.document_pages_read();
+    assert!(read < 20, "the pages it wanted are not read: {read}");
+
     // Past the limit, it is copied up to the page that would pass it.
     let _limit = CopyLimit;
     DetailsPane::copy_at_most(Some(10 * "Harbour notes\n".len()));
@@ -625,6 +633,19 @@ fn select_all_marks_at_once_and_copy_reads_every_page() {
     ctrl(&mut pointer, gdk::Key::c);
     wait_until("the first pages copied", || copied_text(&test) != "before");
     assert_eq!(copied_text(&test), ["Harbour notes"; 10].join("\n"));
+    assert_eq!(
+        test.window.shown_message(),
+        "Text copied up to page 10: the rest is too long"
+    );
+
+    // A first page past the limit copies nothing, and says so.
+    DetailsPane::copy_at_most(Some(4));
+    mark_clipboard(&test);
+    ctrl(&mut pointer, gdk::Key::c);
+    wait_until("told", || {
+        test.window.shown_message() == "Text not copied: it is too long"
+    });
+    assert_eq!(copied_text(&test), "before");
 }
 
 /// Has a test copy as much text as the app does again when dropped.

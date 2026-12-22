@@ -1702,18 +1702,27 @@ impl DetailsPane {
     fn pages_failed(&self, first: u32, last: u32, width: i32) -> bool {
         let failed = self.imp().failed_pages.borrow();
         let index = |page: u32| usize::try_from(page).unwrap_or(1).saturating_sub(1);
-        failed.0 == width && (index(first)..=index(last)).all(|page| self.page_given_up(page))
+        failed.0 == width
+            && (index(first)..=index(last))
+                .all(|page| failed.1.get(&page).is_some_and(|tries| *tries >= PAGE_TRIES))
     }
 
     /// Whether the page at `index` (from 0) could not be drawn at the width
-    /// last asked, tried again too.
+    /// a read would draw it now, tried again too.
     fn page_given_up(&self, index: usize) -> bool {
-        self.imp()
-            .failed_pages
-            .borrow()
-            .1
-            .get(&index)
-            .is_some_and(|tries| *tries >= PAGE_TRIES)
+        let failed = self.imp().failed_pages.borrow();
+        failed.1.get(&index).is_some_and(|tries| *tries >= PAGE_TRIES) && failed.0 == self.pages_read_width()
+    }
+
+    /// How wide a read of the document shown would draw its pages now,
+    /// in pixels ([`Pages::width`]).
+    fn pages_read_width(&self) -> i32 {
+        let Some(page) = self.imp().shown_page.borrow().clone() else {
+            return 0;
+        };
+        let scale = self.scale_factor().max(1);
+        let (width, _) = self.contents_size();
+        zooming::zoomed_page_pixels(width * scale, self.page_zoom(&page))
     }
 
     /// Whether the page at `index` (from 0) shows its picture, or could
@@ -1722,24 +1731,11 @@ impl DetailsPane {
         page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()) || self.page_given_up(index)
     }
 
-    /// Whether any page from `first` to `last` (from 1) shows its picture.
-    fn has_pictures(&self, first: u32, last: u32) -> bool {
-        let from = usize::try_from(first).unwrap_or(1).saturating_sub(1);
-        let count = usize::try_from(last.saturating_sub(first) + 1).unwrap_or(0);
+    /// Which pages, in order, show their picture.
+    fn pages_pictured(&self) -> Vec<bool> {
         self.shown_pages()
-            .skip(from)
-            .take(count)
-            .any(|page| page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()))
-    }
-
-    /// The last page (from 1) that shows its picture, or 0.
-    fn last_page_pictured(&self) -> u32 {
-        let pages: Vec<gtk::Picture> = self.shown_pages().collect();
-        let last = pages
-            .iter()
-            .rposition(|page| page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()))
-            .map_or(0, |index| index + 1);
-        u32::try_from(last).unwrap_or(u32::MAX)
+            .map(|page| page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()))
+            .collect()
     }
 
     /// Gives the pictures of the pages farthest from `window`, the pages
@@ -1795,7 +1791,8 @@ impl DetailsPane {
         let imp = self.imp();
         let missing = self.missing_page_in_view();
         let shown = imp.ring_tile.borrow().as_ref().map(|(index, _)| *index);
-        if missing.is_none() || (shown.is_some() && shown != missing) {
+        // Another page missing takes the tile as it is, faded in already.
+        if missing.is_none() {
             if let Some((_, tile)) = imp.ring_tile.take() {
                 tile.unparent();
             }
@@ -2539,23 +2536,57 @@ async fn pdf_pages(
         && pane
             .upgrade()
             .is_some_and(|pane| pane.imp().page_count.get().is_some());
+    // The pages around the view, once they are laid out; until then, the
+    // first ones within the budget. Found again only after a wait, as the
+    // view may have moved meanwhile, not for each batch passed.
+    let reading_window = |own_shape: bool| {
+        pane.upgrade()
+            .filter(|_| own_shape)
+            .and_then(|pane| pane.reading_window())
+    };
+    let mut window = reading_window(own_shape);
+    let mut waited = false;
+    // A redraw for another width draws again every page that shows a
+    // picture, as the budget allows, the window first: which do, from 0.
+    let pictured = pane
+        .upgrade()
+        .filter(|_| redraw)
+        .map(|pane| pane.pages_pictured())
+        .unwrap_or_default();
+    let pictured_end = u32::try_from(
+        pictured
+            .iter()
+            .rposition(|shows| *shows)
+            .map_or(0, |index| index + 1),
+    )
+    .unwrap_or(u32::MAX);
+    let has_pictures = |first: u32, last: u32| {
+        let index = |page: u32| usize::try_from(page).unwrap_or(1).saturating_sub(1);
+        pictured
+            .get(index(first)..pictured.len().min(index(last) + 1))
+            .is_some_and(|pages| pages.contains(&true))
+    };
+    // Above the window, the next batch with a picture (from 1), for a
+    // redraw; nothing for any other read.
+    let next_pictured_above = |first: u32| {
+        let below = usize::try_from(first)
+            .unwrap_or(1)
+            .saturating_sub(1)
+            .min(pictured.len());
+        let index = pictured[..below].iter().rposition(|shows| *shows)?;
+        let page = u32::try_from(index).ok()? + 1;
+        Some((page - 1) / PDF_BATCH * PDF_BATCH + 1)
+    };
     while let Some(first) = next.take() {
         // Stopped, as the pane goes: nothing after it is read.
         if cancellation.is_cancelled() {
             return;
         }
-        // The pages around the view, once they are laid out; until then,
-        // the first ones within the budget.
-        let window = pane
-            .upgrade()
-            .filter(|_| own_shape)
-            .and_then(|pane| pane.reading_window());
-        // A redraw for another width draws again every page that shows a
-        // picture, as the budget allows, the window first.
-        let pictured_end = pane
-            .upgrade()
-            .filter(|_| redraw)
-            .map_or(0, |pane| pane.last_page_pictured());
+        #[cfg(test)]
+        BATCHES_VISITED.with(|visited| visited.set(visited.get() + 1));
+        if std::mem::take(&mut waited) {
+            window = reading_window(own_shape);
+        }
         let end = window
             .as_ref()
             .map_or(PDF_PAGE_LIMIT, |window| (*window.end()).max(pictured_end));
@@ -2580,11 +2611,7 @@ async fn pdf_pages(
         let outside = window
             .as_ref()
             .is_some_and(|window| last < *window.start() || first > *window.end());
-        let drawn_again = || {
-            redraw
-                && pixels < pixel_budget()
-                && pane.upgrade().is_some_and(|pane| pane.has_pictures(first, last))
-        };
+        let drawn_again = || redraw && pixels < pixel_budget() && has_pictures(first, last);
         let failed = || {
             pane.upgrade()
                 .is_some_and(|pane| pane.pages_failed(first, last, width))
@@ -2592,6 +2619,12 @@ async fn pdf_pages(
         if (outside && !drawn_again()) || failed() {
             next = if first >= start {
                 Some(last + 1)
+            } else if outside {
+                // Above the window: only a redraw goes on, to the next
+                // batch with a picture.
+                next_pictured_above(first)
+                    .filter(|_| pixels < pixel_budget())
+                    .and_then(|batch| earlier.find(|page| *page == batch))
             } else {
                 earlier.next()
             };
@@ -2625,6 +2658,8 @@ async fn pdf_pages(
             Some(kept)
         } else {
             let converted = source.document.clone();
+            #[cfg(test)]
+            ASKED_BATCHES.with_borrow_mut(|batches| batches.push(first));
             let (drawn, version) =
                 draw_pages(path, first, last, width, check, local_only, converted, cancel).await;
             checked |= drawn.is_some();
@@ -2634,6 +2669,7 @@ async fn pdf_pages(
             }
             drawn
         };
+        waited = true;
         let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
             return;
         };
@@ -2742,6 +2778,8 @@ async fn ask_page_shapes(
         let sizes = !crate::thumbnails::is_on_network_filesystem(&probe);
         let shape = crate::thumbnails::pdf_shape(&probe, sizes, &cancel);
         #[cfg(test)]
+        let shape = shape.filter(|_| !SHAPE_FAILS.load(std::sync::atomic::Ordering::Relaxed));
+        #[cfg(test)]
         std::thread::sleep(std::time::Duration::from_millis(
             ANSWER_LATER.load(std::sync::atomic::Ordering::Relaxed),
         ));
@@ -2765,6 +2803,10 @@ async fn ask_page_shapes(
 /// How often a page that cannot be drawn at a width is read: once, and
 /// again on the next rest on it.
 const PAGE_TRIES: u8 = 2;
+
+/// `pdfinfo` fails in a test.
+#[cfg(test)]
+static SHAPE_FAILS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// How long `pdfinfo` is held back before it starts in a test, in
 /// milliseconds: a cancel then stops it.
@@ -2813,6 +2855,12 @@ thread_local! {
     /// The first page of each batch of pages drawn again, in turn, for
     /// tests ([`DetailsPane::take_redrawn_batches`]).
     static REDRAWN_BATCHES: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// How many batches the reads of pages have looked at, drawn or not,
+    /// for tests ([`DetailsPane::take_batches_visited`]).
+    static BATCHES_VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The first page of each batch asked of `pdftoppm`, in turn, for
+    /// tests ([`DetailsPane::take_asked_batches`]).
+    static ASKED_BATCHES: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[cfg(test)]
@@ -2827,6 +2875,23 @@ impl DetailsPane {
     /// tests.
     pub(in crate::window) fn take_redrawn_batches() -> Vec<u32> {
         REDRAWN_BATCHES.take()
+    }
+
+    /// How many batches the reads of pages looked at since last asked,
+    /// drawn or not, for tests.
+    pub(in crate::window) fn take_batches_visited() -> usize {
+        BATCHES_VISITED.take()
+    }
+
+    /// The first page of each batch of pages asked to be drawn since
+    /// last asked, in turn, for tests.
+    pub(in crate::window) fn take_asked_batches() -> Vec<u32> {
+        ASKED_BATCHES.take()
+    }
+
+    /// Has `pdfinfo` fail, or answer again, for tests.
+    pub(in crate::window) fn fail_page_shapes(fails: bool) {
+        SHAPE_FAILS.store(fails, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Forgets the width the page shown was read for, so the next width
@@ -2877,7 +2942,16 @@ impl DetailsPane {
             .is_some_and(|page| page.is::<gdk::Texture>())
     }
 
-    /// The page the ring's tile is over, if it shows, for tests.
+    /// The ring's tile, shown or waiting, for tests.
+    pub(in crate::window) fn ring_tile_widget(&self) -> Option<gtk::Widget> {
+        self.imp()
+            .ring_tile
+            .borrow()
+            .as_ref()
+            .map(|(_, tile)| tile.clone())
+    }
+
+    /// The page the ring's tile is over, once it shows, for tests.
     pub(in crate::window) fn ring_tile_page(&self) -> Option<usize> {
         self.imp()
             .ring_tile

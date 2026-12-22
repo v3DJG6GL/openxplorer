@@ -259,6 +259,107 @@ fn a_redraw_while_pdfinfo_counts_asks_again() {
     });
 }
 
+/// Drawn again for a wider pane far down a long document, the pages
+/// around the view and those above that have a picture are looked at,
+/// not every batch above it: the main loop stays free.
+///
+/// parity: PROP-041
+#[gtk::test]
+fn a_redraw_far_down_looks_only_at_pages_with_pictures() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: no pdfinfo here");
+        return;
+    }
+    let fixture = Fixture::standard();
+    pdfs::write_pages_of(&fixture.path("Long report.pdf"), &[(200, 300); 5_000]);
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Long report.pdf");
+    wait_until("5,000 pages", || {
+        pane.document_page() == Some((1, 5_000)) && pane.reading_window_drawn()
+    });
+    pane.show_document_page(4_799);
+    wait_until("page 4,800 drawn", || {
+        pane.preview_page_drawn(4_799) && pane.reading_window_drawn()
+    });
+    wait_for(std::time::Duration::from_millis(300));
+    DetailsPane::take_batches_visited();
+    DetailsPane::take_redrawn_batches();
+    pane.drag_width_edge_to(drawn_width(pane) + 80);
+    pane.let_go_of_width_edge();
+    wait_until("drawn again", || !DetailsPane::take_redrawn_batches().is_empty());
+    wait_for(std::time::Duration::from_millis(800));
+    let visited = DetailsPane::take_batches_visited();
+    assert!(visited < 30, "{visited} batches looked at");
+    clear_width(&test);
+}
+
+/// A page given up at one width is drawn once the pane narrows to a
+/// width it can be drawn at (#76).
+///
+/// parity: PROP-041
+#[gtk::test]
+fn a_page_given_up_is_drawn_once_the_pane_narrows() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: no pdfinfo here");
+        return;
+    }
+    let fixture = Fixture::standard();
+    pdfs::write_pages_of(&fixture.path("Long report.pdf"), &[(200, 300); 40]);
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    pane.drag_width_edge_to(600);
+    pane.let_go_of_width_edge();
+    test.select_named("Long report.pdf");
+    wait_until("40 pages", || {
+        pane.document_page() == Some((1, 40)) && pane.reading_window_drawn()
+    });
+    let _failing = FailingPages;
+    let (_, (drawn, _)) = first_page(pane);
+    DetailsPane::fail_pages_wider_than(Some(drawn - 100));
+    pane.show_document_page(30);
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    // Tried on each rest on it until given up, the second time.
+    for _ in 0..10 {
+        wait_for(std::time::Duration::from_millis(400));
+        if pane.reading_window_drawn() {
+            break;
+        }
+        scrolling.set_value(scrolling.value() + 2.0);
+    }
+    wait_until("page 31 given up", || pane.reading_window_drawn());
+    assert!(!pane.preview_page_drawn(30));
+    // Drawn again at the same width, its batch is not asked again.
+    DetailsPane::take_asked_batches();
+    let reads = pane.pages_reads();
+    pane.forget_page_read_size();
+    pane.drag_width_edge_to(drawn_width(pane));
+    pane.let_go_of_width_edge();
+    wait_until("drawn again", || pane.pages_reads() > reads);
+    wait_for(std::time::Duration::from_millis(500));
+    let asked = DetailsPane::take_asked_batches();
+    assert!(!asked.contains(&29), "page 31's batch asked again: {asked:?}");
+    pane.drag_width_edge_to(drawn_width(pane) - 200);
+    pane.let_go_of_width_edge();
+    wait_until("page 31 drawn narrower", || pane.preview_page_drawn(30));
+    clear_width(&test);
+}
+
+/// Has pages drawn again as wide as asked when dropped.
+struct FailingPages;
+
+impl Drop for FailingPages {
+    fn drop(&mut self) {
+        DetailsPane::fail_pages_wider_than(None);
+    }
+}
+
 /// Lets `pdfinfo` answer at once again when dropped.
 struct HeldShapes;
 

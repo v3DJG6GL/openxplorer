@@ -829,19 +829,31 @@ impl DocumentPages {
             return;
         };
         self.stop_copy();
-        if text.is_empty() {
-            return;
-        }
-        self.clipboard().set_text(&text);
-        let said = match cut {
-            Some(page) => ox_core::i18n::gettext("Text copied up to page {page}: the rest is too long")
-                .replace(
-                    "{page}",
-                    &ox_core::format::group_digits(u64::try_from(page).unwrap_or(u64::MAX)),
-                ),
-            None => ox_core::i18n::gettext("Text copied"),
+        // Cut short, it says so where the window says what was not done.
+        let window = self.root().and_downcast::<crate::window::BrowserWindow>();
+        let tell = |message: &str| match &window {
+            Some(window) => window.show_message(message),
+            None => self.say(message),
         };
-        self.say(&said);
+        match cut {
+            // Its first page alone is past the limit: nothing to copy.
+            Some(_) if text.is_empty() => tell(&ox_core::i18n::gettext("Text not copied: it is too long")),
+            // Copied up to the page before the one that would pass it
+            // (its index, so its number from 1).
+            Some(index) => {
+                self.clipboard().set_text(&text);
+                let page = ox_core::format::group_digits(u64::try_from(index).unwrap_or(u64::MAX));
+                tell(
+                    &ox_core::i18n::gettext("Text copied up to page {page}: the rest is too long")
+                        .replace("{page}", &page),
+                );
+            }
+            None if text.is_empty() => {}
+            None => {
+                self.clipboard().set_text(&text);
+                self.say(&ox_core::i18n::gettext("Text copied"));
+            }
+        }
     }
 
     /// Has the copy under way wait for its pages: stopped if something
@@ -875,7 +887,13 @@ impl DocumentPages {
     /// Forgets the copy that waits for pages, if one does.
     fn stop_copy(&self) {
         let imp = self.imp();
-        imp.copied.replace(None);
+        // The pages it still wanted are not read, but those in view.
+        if let Some((_, next)) = imp.copied.take() {
+            let in_view = self.in_view_range();
+            imp.wanted
+                .borrow_mut()
+                .retain(|index| *index < next || in_view.contains(index));
+        }
         if let Some((clipboard, handler)) = imp.copies.take() {
             clipboard.disconnect(handler);
         }
