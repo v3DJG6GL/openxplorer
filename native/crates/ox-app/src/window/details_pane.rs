@@ -165,9 +165,10 @@ mod imp {
         /// not say, so it is not asked again until another is shown.
         pub(super) shape_failed: Cell<bool>,
         /// The pages (from 0) of the document shown that could not be
-        /// drawn at the width (the first) they were asked for: not asked
-        /// again, nor waited for with the ring, until the width changes.
-        pub(super) failed_pages: RefCell<(i32, std::collections::BTreeSet<usize>)>,
+        /// drawn at the width (the first) they were asked for, and how
+        /// often: tried again once, then not asked again, nor waited for
+        /// with the ring, until the width changes.
+        pub(super) failed_pages: RefCell<(i32, std::collections::BTreeMap<usize, u8>)>,
         /// The ring on its tile over the topmost page in view still to be
         /// drawn, and that page's index (`contents.rs`).
         pub(super) ring_tile: RefCell<Option<(usize, gtk::Widget)>>,

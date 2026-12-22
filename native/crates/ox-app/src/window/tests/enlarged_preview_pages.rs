@@ -337,8 +337,8 @@ fn the_pages_past_5000_are_not_laid_out() {
 
 /// The topmost page in view still to be drawn has the ring on its tile
 /// over it after half a second; drawn, the ring goes. A page that cannot
-/// be drawn is not waited for: no ring stays on it, and resting on it
-/// again does not ask for it again.
+/// be drawn is tried again once on the next rest on it, then not waited
+/// for: no ring stays on it, and resting on it does not ask for it again.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -357,13 +357,18 @@ fn a_page_still_to_be_drawn_shows_the_ring() {
         pane.preview_page_drawn(49) && pane.ring_tile_page().is_none()
     });
 
+    // Tried again once on the next rest on it, then given up.
     DetailsPane::fail_pages_wider_than(Some(1));
+    let reads = pane.pages_reads();
     pane.show_document_page(29);
+    wait_until("page 30 read", || pane.pages_reads() > reads);
+    wait_for(std::time::Duration::from_millis(300));
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    scrolling.set_value(scrolling.value() + 2.0);
     wait_until("page 30 not drawn, and no ring", || {
         !pane.preview_page_drawn(29) && pane.reading_window_drawn() && pane.ring_tile_page().is_none()
     });
     let reads = pane.pages_reads();
-    let scrolling = pane.preview_scrolling().expect("the pages scroll");
     scrolling.set_value(scrolling.value() + 2.0);
     wait_for(std::time::Duration::from_millis(800));
     assert_eq!(pane.pages_reads(), reads, "not asked for again");

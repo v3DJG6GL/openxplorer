@@ -880,7 +880,7 @@ impl DetailsPane {
         imp.first_page_alone.set(false);
         imp.page_count.set(None);
         imp.shape_failed.set(false);
-        imp.failed_pages.replace((0, std::collections::BTreeSet::new()));
+        imp.failed_pages.replace((0, std::collections::BTreeMap::new()));
         if let Some((_, tile)) = imp.ring_tile.take() {
             tile.unparent();
         }
@@ -1595,25 +1595,38 @@ impl DetailsPane {
     fn note_pages_failed(&self, first: u32, last: u32, width: i32) {
         let mut failed = self.imp().failed_pages.borrow_mut();
         if failed.0 != width {
-            *failed = (width, std::collections::BTreeSet::new());
+            *failed = (width, std::collections::BTreeMap::new());
         }
         let index = |page: u32| usize::try_from(page).unwrap_or(1).saturating_sub(1);
-        failed.1.extend(index(first)..=index(last));
+        for page in index(first)..=index(last) {
+            let tries = failed.1.entry(page).or_default();
+            *tries = tries.saturating_add(1);
+        }
     }
 
     /// Whether every page from `first` to `last` (from 1) could not be
-    /// drawn `width` pixels wide.
+    /// drawn `width` pixels wide, tried again too.
     fn pages_failed(&self, first: u32, last: u32, width: i32) -> bool {
         let failed = self.imp().failed_pages.borrow();
         let index = |page: u32| usize::try_from(page).unwrap_or(1).saturating_sub(1);
-        failed.0 == width && (index(first)..=index(last)).all(|page| failed.1.contains(&page))
+        failed.0 == width && (index(first)..=index(last)).all(|page| self.page_given_up(page))
+    }
+
+    /// Whether the page at `index` (from 0) could not be drawn at the width
+    /// last asked, tried again too.
+    fn page_given_up(&self, index: usize) -> bool {
+        self.imp()
+            .failed_pages
+            .borrow()
+            .1
+            .get(&index)
+            .is_some_and(|tries| *tries >= PAGE_TRIES)
     }
 
     /// Whether the page at `index` (from 0) shows its picture, or could
     /// not be drawn at the width last asked: nothing is waited for then.
     fn page_done(&self, index: usize, page: &gtk::Picture) -> bool {
-        page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>())
-            || self.imp().failed_pages.borrow().1.contains(&index)
+        page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()) || self.page_given_up(index)
     }
 
     /// Whether any page from `first` to `last` (from 1) shows its picture.
@@ -2655,6 +2668,10 @@ async fn ask_page_shapes(
     }
     Some(false)
 }
+
+/// How often a page that cannot be drawn at a width is read: once, and
+/// again on the next rest on it.
+const PAGE_TRIES: u8 = 2;
 
 /// How long `pdfinfo` is held back before it starts in a test, in
 /// milliseconds: a cancel then stops it.
