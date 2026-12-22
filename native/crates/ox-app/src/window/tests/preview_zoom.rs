@@ -87,13 +87,13 @@ fn contents_surface(pane: &DetailsPane) -> gtk::Widget {
 #[gtk::test]
 fn ctrl_scroll_and_a_pinch_zoom_a_picture_in_the_preview_pane() {
     let fixture = Fixture::standard();
-    write_picture(&fixture, "Wide.png", (3000, 1500));
+    write_picture(&fixture, "Mast.png", (750, 3000));
     let test = preview_window(&fixture);
     let pane = test.window.details_pane().clone();
-    test.select_named("Wide.png");
+    test.select_named("Mast.png");
     wait_until("the picture", || pane.preview_picture_size().is_some());
     wait_for_frames(&test.window, 2);
-    let (decoded, _) = pane.preview_picture_size().expect("a picture");
+    let (_, decoded) = pane.preview_picture_size().expect("a picture");
     let zoom = pane.zoom().clone();
     let surface = contents_surface(&pane);
 
@@ -107,9 +107,9 @@ fn ctrl_scroll_and_a_pinch_zoom_a_picture_in_the_preview_pane() {
     assert_eq!(wheel(&zoom, &surface, CTRL, 1.0), glib::Propagation::Stop);
     assert!(same(zoom.level(), 1.25), "{}", zoom.level());
     assert!(same(zoom.drawn_level().expect("drawn"), 1.25), "drawn larger");
-    // The pane's pill says so, as a share of its own 3000 pixels (§3.5),
+    // The pane's pill says so, as a share of its own 750 pixels (§3.5),
     // and the badge keeps away (#43).
-    let share = zoom.fitted_share(3000.0).expect("laid out");
+    let share = zoom.fitted_share(750.0).expect("laid out");
     assert_eq!(
         pill_level(&pane),
         Some(super::super::preview_zoom::percent_text(1.25 * share)),
@@ -117,7 +117,7 @@ fn ctrl_scroll_and_a_pinch_zoom_a_picture_in_the_preview_pane() {
     );
     assert_eq!(pane.zoom_badge(), None, "no badge beside the pill");
 
-    // Zoomed, a plain wheel pans the picture.
+    // Zoomed taller than the pane, a plain wheel pans the picture.
     let before = zoom.offset();
     assert_eq!(
         wheel(&zoom, &surface, gdk::ModifierType::empty(), -1.0),
@@ -154,7 +154,7 @@ fn ctrl_scroll_and_a_pinch_zoom_a_picture_in_the_preview_pane() {
     wait_for(SETTLED);
     wait_until("the picture decoded larger", || {
         pane.preview_picture_size()
-            .is_some_and(|(width, _)| width > decoded)
+            .is_some_and(|(_, height)| height > decoded)
     });
     assert!(same(zoom.drawn_level().expect("drawn"), 2.5), "the zoom stays");
 
