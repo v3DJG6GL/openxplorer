@@ -135,6 +135,10 @@ pub(crate) struct ItemFacts {
     pub(crate) quick_preview: bool,
     /// The key shown beside Quick preview: Space while Space opens it.
     pub(crate) quick_preview_key: Option<NamedKey>,
+    /// Settings' "Compress to opens the Create archive dialog" is on: the
+    /// compact menu's Compress to… opens it at once instead of Windows
+    /// 11's submenu.
+    pub(crate) compress_dialog: bool,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -751,8 +755,12 @@ fn compress_to_dialog_item(label: &str) -> MenuEntry {
 /// 7z File and TAR File
 /// (a plain TAR), as Windows 11 creates 7z and TAR archives besides ZIP,
 /// and Additional options, the app's Compress dialog, which also writes
-/// TAR.XZ.
-fn compress_submenu() -> MenuEntry {
+/// TAR.XZ. While Settings says so, Compress to… opens that dialog at once
+/// instead, as it offers every format.
+fn compress_submenu(facts: &ItemFacts) -> MenuEntry {
+    if facts.compress_dialog {
+        return compress_to_dialog_item(ox_core::i18n::gettext_static("Compress to…"));
+    }
     let entries = vec![
         item(
             ox_core::i18n::gettext_static("ZIP File"),
@@ -1341,7 +1349,7 @@ fn compact_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(file_location_items(facts).into_iter().take(1));
     entries.extend(favorite_item(facts));
     entries.extend(other_open_items(facts));
-    entries.push(compress_submenu());
+    entries.push(compress_submenu(facts));
     entries.push(copy_path_item());
     entries.extend(tags_submenu(facts));
     // Properties describe several items together (PROP-002).
@@ -1404,7 +1412,7 @@ pub(crate) fn gallery_photo_menu(facts: &ItemFacts) -> ContextMenu {
     );
     entries.extend(file_location_items(facts).into_iter().take(1));
     entries.extend(favorite_item(facts));
-    entries.push(compress_submenu());
+    entries.push(compress_submenu(facts));
     entries.push(copy_path_item());
     entries.push(properties_item());
     entries.push(MenuEntry::Divider);
@@ -1913,7 +1921,7 @@ pub(crate) fn compact_recycle_bin_item_menu(facts: &ItemFacts) -> ContextMenu {
         .into(),
     );
     entries.extend(quick_preview_item(facts));
-    entries.push(restore_first(compress_submenu()));
+    entries.push(restore_first(compress_submenu(facts)));
     entries.push(properties_item());
     entries.extend([MenuEntry::Divider, show_more_options_item()]);
     ContextMenu {
@@ -2070,6 +2078,7 @@ mod tests {
             colour_tags: None,
             quick_preview: false,
             quick_preview_key: None,
+            compress_dialog: false,
         }
     }
 
@@ -3187,6 +3196,27 @@ mod tests {
         assert_eq!(strip, ["Cut", "Copy", "Rename", "Share", "Delete"]);
         let unshared = labels(&item_menu(&file(), MenuStyle::Compact).entries);
         assert!(!unshared.contains(&"Share with".to_owned()), "{unshared:?}");
+    }
+
+    /// With Settings' "Compress to opens the Create archive dialog" on,
+    /// Compress to… has no submenu and opens the dialog itself.
+    #[test]
+    fn compress_to_opens_the_dialog_once_chosen() {
+        let facts = ItemFacts {
+            compress_dialog: true,
+            ..file()
+        };
+        let menu = item_menu(&facts, MenuStyle::Compact);
+        let compress = menu
+            .entries
+            .iter()
+            .find_map(|entry| match entry {
+                MenuEntry::Item(item) if item.label == "Compress to…" => Some(item),
+                _ => None,
+            })
+            .expect("Compress to… is listed");
+        assert!(compress.submenu.is_empty(), "no submenu");
+        assert_eq!(compress.action, MenuAction::Window(WindowAction::CompressTo));
     }
 
     /// Drawn as Windows 10 File Explorer's menu (the Windows 10 choice), a
