@@ -229,7 +229,8 @@ fn pictures_are_read_only_from_the_folder() {
 #[test]
 fn a_file_too_large_to_format_is_given_as_written() {
     let place = Place::new();
-    let line = "Ferry times change on Sunday.\n";
+    // Too many bytes, in few enough lines and paragraphs.
+    let line = format!("{}\n\n", "Ferry times change on Sunday. ".repeat(10));
     let long = line.repeat(BYTE_LIMIT / line.len() + 1);
     for text in [long, format!("{} deep\n", "> ".repeat(200))] {
         let start: String = text.chars().take(20).collect();
