@@ -721,13 +721,16 @@ fn ends_as_a_pdf(pdf: &[u8]) -> bool {
 }
 
 /// A document as it is now: where it really is, its size and when it
-/// was changed, which name its PDF in the cache.
+/// was changed, which name its PDF in the cache, and when its inode last
+/// changed, which no one can set: a file written over in place with its
+/// size and time kept (`cp -p`) is another version too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Version {
     path: PathBuf,
     size: u64,
     modified: (i64, i64),
     inode: (u64, u64),
+    changed: (i64, i64),
 }
 
 impl Version {
@@ -742,11 +745,12 @@ impl Version {
             size: metadata.len(),
             modified: (metadata.mtime(), metadata.mtime_nsec()),
             inode: (metadata.dev(), metadata.ino()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
         })
     }
 
-    /// The name of its PDF in the cache: a digest of all of the above,
-    /// so a changed or replaced document gets a name of its own.
+    /// The name of its PDF in the cache: a digest of all of the above, so
+    /// a changed or replaced document gets a name of its own.
     fn cache_name(&self) -> String {
         let mut key = Vec::new();
         key.extend_from_slice(CACHE_VERSION.as_bytes());
@@ -755,8 +759,14 @@ impl Version {
         key.push(0);
         key.extend_from_slice(
             format!(
-                "{}:{}.{}:{}:{}",
-                self.size, self.modified.0, self.modified.1, self.inode.0, self.inode.1
+                "{}:{}.{}:{}:{}:{}.{}",
+                self.size,
+                self.modified.0,
+                self.modified.1,
+                self.inode.0,
+                self.inode.1,
+                self.changed.0,
+                self.changed.1
             )
             .as_bytes(),
         );

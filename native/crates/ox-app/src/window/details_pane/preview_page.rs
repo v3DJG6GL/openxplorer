@@ -130,6 +130,9 @@ pub(in crate::window) struct PreviewFile {
     pub uri: String,
     /// When it was changed, so a changed file is read again.
     pub modified: Option<u64>,
+    /// Its size as listed, so a file replaced with one of another size
+    /// in the same second, or with its time kept, is too.
+    pub size: Option<u64>,
     /// Network previews are off: the file is read only once the file
     /// system it is really on (after its links) is found to be no network
     /// one, as its thumbnail is (VIEW-058). That is asked off the main
@@ -198,6 +201,7 @@ fn contents_page(selection: &[FileItem], rules: PreviewRules) -> PreviewPage {
     let file = PreviewFile {
         uri: uri.to_owned(),
         modified: entry.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+        size: entry.size,
         local_only: !rules.remote_previews,
     };
     if is_rich_text(content_type, &entry.name) {

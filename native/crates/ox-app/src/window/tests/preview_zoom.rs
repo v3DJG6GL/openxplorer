@@ -353,6 +353,58 @@ fn quick_preview_draws_the_next_pdfs_first_page_while_it_rests() {
     assert_eq!(crate::window::details_pane::kept_page_count(), 0);
 }
 
+/// A PDF replaced with another of the same size and time, as `cp -p`
+/// leaves it, shows the kept first page of the one before only until the
+/// new file is read: then the new one from its first page, with no
+/// loading view between.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_pdf_replaced_with_its_time_kept_is_read_again_from_its_first_page() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let (blue, green) = ((0x33, 0x66, 0xcc), (0x33, 0xcc, 0x66));
+    let fixture = Fixture::standard();
+    let path = fixture.path("Lease agreement.pdf");
+    pdfs::write(&path, &[blue, (0xcc, 0x33, 0x33)]);
+    let test = preview_window(&fixture);
+    let pane = test.window.details_pane().clone();
+    let close = |color: Option<(u8, u8, u8)>, to: (u8, u8, u8)| {
+        color.is_some_and(|(r, g, b)| r.abs_diff(to.0) < 8 && g.abs_diff(to.1) < 8 && b.abs_diff(to.2) < 8)
+    };
+    test.select_named("Lease agreement.pdf");
+    wait_until("the blue pages", || pane.preview_page_count() == 2 && close(pane.first_page_color(), blue));
+    test.select_named("Notes 2.txt");
+    wait_until("the text", || pane.preview_text().is_some());
+
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let new = elsewhere.path().join("new.pdf");
+    pdfs::write(&new, &[green, (0xcc, 0x33, 0x33)]);
+    let before = std::fs::metadata(&path).expect("the PDF");
+    assert_eq!(std::fs::metadata(&new).expect("the new PDF").len(), before.len());
+    std::fs::File::options()
+        .write(true)
+        .open(&new)
+        .and_then(|file| file.set_modified(before.modified()?))
+        .expect("its time");
+    std::fs::copy(&new, &path).expect("replaced");
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(before.modified()?))
+        .expect("the time kept");
+
+    test.select_named("Lease agreement.pdf");
+    let loading_seen = std::cell::Cell::new(false);
+    wait_until("the new first page", || {
+        loading_seen.set(loading_seen.get() || pane.loading_shows());
+        close(pane.first_page_color(), green)
+    });
+    wait_until("both pages", || pane.preview_page_count() == 2);
+    assert!(!loading_seen.get(), "the old pages stay until the new ones show");
+}
+
 /// A text's letters grow a step with each Ctrl+wheel notch and with a
 /// touchpad's smooth Ctrl+scroll, from half to three times their size;
 /// a pinch takes them to the nearest step. Plain scrolling still scrolls.

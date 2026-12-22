@@ -63,7 +63,7 @@ use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
 
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
-use super::kept_pages::{keep_pages, kept_pages};
+use super::kept_pages::{forget_kept, keep_pages, kept_pages};
 use super::preview_page::{decode_text, shown_text, PreviewFile, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
@@ -1141,6 +1141,17 @@ impl DetailsPane {
         (width, height)
     }
 
+    /// Reads the page shown again from its first page, its file changed
+    /// since the pages shown were drawn: those stay until the new ones are
+    /// read, with no loading view, as for a page read again larger.
+    fn read_changed_page(&self) {
+        let imp = self.imp();
+        let wanted = imp.wanted_page.borrow().clone();
+        self.forget_page();
+        imp.page_read_again.set(true);
+        self.show_page(wanted.as_ref());
+    }
+
     /// How many pixels wide a document's pages are drawn, fitted to the
     /// pane's width: what pages kept must be at least.
     pub(in crate::window) fn fitted_page_width(&self) -> i32 {
@@ -1561,6 +1572,18 @@ impl DetailsPane {
             .filter(|text| !text.is_empty())
     }
 
+    /// The color in the middle of the first PDF or document page shown,
+    /// for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn first_page_color(&self) -> Option<(u8, u8, u8)> {
+        let texture = self.shown_pages().next()?.paintable().and_downcast::<gdk::Texture>()?;
+        let (width, height) = (usize::try_from(texture.width()).ok()?, usize::try_from(texture.height()).ok()?);
+        let mut pixels = vec![0_u8; width * height * 4];
+        texture.download(&mut pixels, width * 4);
+        let at = (height / 2 * width + width / 2) * 4;
+        Some((pixels[at + 2], pixels[at + 1], pixels[at]))
+    }
+
     /// The number of PDF or document pages shown, for tests.
     #[cfg(test)]
     pub(in crate::window) fn preview_page_count(&self) -> usize {
@@ -1767,9 +1790,9 @@ async fn document_pages(
 
 /// Draws the pages `first` to `last` of the PDF at `path`, made from
 /// `converted` if one, `width` pixels wide, off the main thread, with
-/// the PDF's version; with `check`, only a plain file that may be read
-/// ([`allowed`]): pdftoppm would wait on a pipe until its time limit
-/// ([`open_plain_file`]).
+/// the PDF's version, also when they are not drawn; with `check`, only a
+/// plain file that may be read ([`allowed`]): pdftoppm would wait on a
+/// pipe until its time limit ([`open_plain_file`]).
 #[allow(clippy::too_many_arguments)]
 async fn draw_pages(
     path: std::path::PathBuf,
@@ -1780,26 +1803,26 @@ async fn draw_pages(
     local_only: bool,
     converted: Option<Converted>,
     cancel: gio::Cancellable,
-) -> Option<(Vec<gdk::Texture>, Option<documents::Version>)> {
+) -> (Option<Vec<gdk::Texture>>, Option<documents::Version>) {
     gio::spawn_blocking(move || {
         let version = check.then(|| documents::Version::of(&path)).flatten();
         if check && !(version.is_some() && allowed(&path, local_only)) {
-            return None;
+            return (None, None);
         }
+        let version = version.filter(|_| converted.is_none());
         #[cfg(test)]
         if width > FAILS_WIDER_THAN.load(std::sync::atomic::Ordering::Relaxed) {
-            return None;
+            return (None, version);
         }
         let drawn = match &converted {
             Some(converted) => converted.converter.pages(&path, first, last, width, &cancel),
             None => crate::thumbnails::pdf_pages(&path, first, last, width, &cancel),
         };
-        let pages = drawn?.iter().map(gdk::Texture::for_pixbuf).collect::<Vec<_>>();
-        Some((pages, version.filter(|_| converted.is_none())))
+        let pages = drawn.map(|drawn| drawn.iter().map(gdk::Texture::for_pixbuf).collect());
+        (pages, version)
     })
     .await
-    .ok()
-    .flatten()
+    .unwrap_or_default()
 }
 
 /// The PDF the office document at `path` is converted to, off the main
@@ -1859,8 +1882,8 @@ pub(in crate::window) async fn preload_pages(
         (path, local_only, None)
     };
     let mut source = Source::new(&path, local_only, converted.as_ref());
-    let drawn = draw_pages(path, 1, count.max(1), width, true, local_only, converted, cancellation).await;
-    let Some((pages, version)) = drawn else {
+    let (drawn, version) = draw_pages(path, 1, count.max(1), width, true, local_only, converted, cancellation).await;
+    let Some(pages) = drawn else {
         return false;
     };
     source.version = version;
@@ -1940,12 +1963,9 @@ async fn pdf_pages(
             Some(kept)
         } else {
             let converted = source.document.clone();
-            let drawn = draw_pages(path, first, last, width, check, local_only, converted, cancel).await;
+            let (drawn, version) = draw_pages(path, first, last, width, check, local_only, converted, cancel).await;
             checked |= drawn.is_some();
-            let drawn = drawn.map(|(pages, version)| {
-                source.version = version.or(source.version.take());
-                pages
-            });
+            source.version = version.or(source.version.take());
             if let (true, Some(pages)) = (keeps, &drawn) {
                 keep_pages(&file, width, pages, &source);
             }
@@ -1954,6 +1974,15 @@ async fn pdf_pages(
         let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
             return;
         };
+        // Pages drawn again, or read on after the first ones shown (kept
+        // ones too), of a file that changed since those were drawn
+        // (replaced with its time and size kept): it is read again from
+        // its first page.
+        if (redraw || first > 1) && pane.contents().pdf_pages.shows_other_than(&source) {
+            forget_kept(&file);
+            pane.read_changed_page();
+            return;
+        }
         let Some(pages) = drawn else {
             // Pages drawn again that cannot be keep the pictures they have.
             if first == 1 && !redraw {

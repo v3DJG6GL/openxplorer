@@ -271,6 +271,16 @@ impl DocumentPages {
             .filter_map(|page| page.downcast::<gtk::Picture>().ok())
     }
 
+    /// Whether the pages shown were drawn from another version of the
+    /// document than `source`, read now: another PDF converted from an
+    /// office document, or a PDF changed or replaced since.
+    pub(super) fn shows_other_than(&self, source: &Source) -> bool {
+        self.imp().source.borrow().as_ref().is_some_and(|known| {
+            known.path != source.path
+                || matches!((&known.version, &source.version), (Some(known), Some(now)) if known != now)
+        })
+    }
+
     /// The document shown is `source`'s, unless it is known already.
     pub(super) fn set_source(&self, source: Source) {
         let known = self

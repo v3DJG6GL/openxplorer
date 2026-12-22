@@ -3,10 +3,13 @@
 //! memory so that a file shown again shows them in the step itself, with
 //! no wait and nothing read ([`super::contents`]).
 //!
-//! A file is known by its address and the time it was changed, so a
-//! changed file is never shown from here, and its pages by the width they
-//! were drawn at: a page kept at least as wide as asked is shown, scaled
-//! down, until the pages after it are drawn. Kept are at most
+//! A file is known by its address, its size and the time it was changed,
+//! so a changed file is not shown from here; one replaced with its size
+//! and time kept shows its kept pages only until the pages after them are
+//! read, which finds it changed and reads it again from its first page
+//! ([`super::document_text::Source`]'s version). Its pages are known by
+//! the width they were drawn at: a page kept at least as wide as asked is
+//! shown, scaled down, until the pages after it are drawn. Kept are at most
 //! [`KEPT_BYTES`] of pages, the ones used longest ago going first, and
 //! none once Quick preview closes ([`forget_kept_pages`]).
 
@@ -87,6 +90,12 @@ pub(super) fn keep_pages(file: &PreviewFile, width: i32, pages: &[gdk::Texture],
             total -= kept.remove(0).bytes();
         }
     });
+}
+
+/// Lets go of the pages kept of `file`, which changed since they were
+/// drawn.
+pub(super) fn forget_kept(file: &PreviewFile) {
+    KEPT.with_borrow_mut(|kept| kept.retain(|entry| entry.file.uri != file.uri));
 }
 
 /// Lets go of every kept page: Quick preview closed, and the panes keep
