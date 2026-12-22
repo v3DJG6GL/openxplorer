@@ -38,7 +38,7 @@ use super::actions::{plain_action, text_action};
 use super::command_bar::{group_by_menu, new_menu, sort_menu};
 use super::disk_tools::is_installed;
 use super::group_headings::heading_at;
-use super::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuPopover, MenuStyle, StillLook};
+use super::menu_popover::{MenuAction, MenuEntry, MenuItem, MenuPopover, MenuStyle, StillLook, StillMenu};
 use super::widget_tree::children;
 use super::window_action::WindowAction;
 use super::BrowserWindow;
@@ -56,7 +56,7 @@ pub(super) use layout::end_menu;
 use layout::{arrange, Arrangement, MenuLayout};
 pub(crate) use layout::{
     cloud_key, windows_switch, Arrangement as MenuArrangement, CommandItems, Group as MenuGroup, MenuCommand,
-    MenuLayout as RightClickLayout, Source as MenuSource,
+    MenuLayout as RightClickLayout, MenuPart, Source as MenuSource,
 };
 
 /// How far into a row, and from the view's corner without one, a menu
@@ -1090,7 +1090,7 @@ pub(crate) fn compact_leaves_out(preferences: &Preferences, command: MenuCommand
 /// made of.
 pub(crate) struct MenuPicture {
     /// The menu's own picture.
-    pub(crate) picture: gtk::Widget,
+    pub(crate) menu: StillMenu,
     /// How many rows it has.
     pub(crate) rows: usize,
     /// Whether the strip of buttons is over or under them.
@@ -1120,7 +1120,7 @@ pub(crate) fn right_click_menu_preview(
         strip_at_bottom: preferences.strip_position.at_bottom(false),
     };
     MenuPicture {
-        picture: super::menu_popover::still_menu(&menu.entries, &menu.strip, look, &summary),
+        menu: super::menu_popover::still_menu(&menu.entries, &menu.strip, look, &summary),
         rows,
         has_strip: style == MenuStyle::Compact && !menu.strip.is_empty(),
     }

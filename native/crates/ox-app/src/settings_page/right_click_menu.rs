@@ -44,6 +44,7 @@ use super::bindings::Choice;
 use super::group::SettingsGroup;
 use super::menus_shortcuts::{in_a_box, menu_switch_row, menu_update};
 use super::parts;
+use super::preview_highlight::PreviewHighlight;
 use super::radio_cards::RadioCards;
 use super::row::{ControlName, SettingRow};
 use super::search::{RowText, SearchQuery};
@@ -54,7 +55,7 @@ use crate::cloud_sync;
 use crate::i18n::message_id;
 use crate::window::{
     cloud_key, compact_leaves_out, windows_switch, CommandItems, MenuArrangement, MenuCommand, MenuGroup,
-    MenuSource, RightClickLayout,
+    MenuPart, MenuSource, RightClickLayout,
 };
 
 const USE_CUSTOM_MENU: RowText = RowText {
@@ -194,6 +195,8 @@ struct CustomizeList {
     source_rows: Vec<SettingRow>,
     /// The sync clients connected, by name (CMD-048).
     clients: RefCell<Vec<String>>,
+    /// Highlights in the preview what the rows place.
+    highlight: PreviewHighlight,
     /// Whether the sources' rows apply: the changes are on and the menu is
     /// not the flat classic one.
     sources_apply: Cell<bool>,
@@ -205,8 +208,13 @@ struct CustomizeList {
     no_match: gtk::Label,
 }
 
-/// Adds the list to `section`, and returns the group that heads it.
-pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> SettingsGroup {
+/// Adds the list to `section`, and returns the group that heads it. What a
+/// row or a group places is highlighted in the preview by `highlight`.
+pub(super) fn append_to(
+    page: &SettingsPage,
+    section: &SettingsSection,
+    highlight: &PreviewHighlight,
+) -> SettingsGroup {
     let head = SettingsGroup::new(&gettext("Customize the right-click menu"));
     head.set_description(&gettext(
         "Put each command in the menu, in a submenu, or hide it. One list covers files, folders and empty \
@@ -217,11 +225,14 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
     head.add_plain_row(&toolbar);
     section.append_group(&head);
 
-    let lists: Vec<CommandList> = LISTS.iter().map(|text| command_list(page, text)).collect();
+    let lists: Vec<CommandList> = LISTS
+        .iter()
+        .map(|text| command_list(page, text, highlight))
+        .collect();
     for list in &lists {
         section.append_group(&list.group);
     }
-    let (sources, reset_sources) = sources_group(page);
+    let (sources, reset_sources) = sources_group(page, highlight);
     section.append_group(&sources);
     let source_rows = sources.rows();
     let no_match = parts::wrapped_label("", "settings-paragraph");
@@ -233,6 +244,7 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
         sources,
         source_rows,
         clients: RefCell::new(Vec::new()),
+        highlight: highlight.clone(),
         sources_apply: Cell::new(true),
         reset_sources,
         reset_all,
@@ -288,8 +300,13 @@ fn show_clients(page: &SettingsPage, list: &CustomizeList) {
         }
     }
     list.sources.remove_rows();
-    for title in &titles {
-        list.sources.add_row(&cloud_source_row(page, title));
+    for (index, title) in titles.iter().enumerate() {
+        let row = cloud_source_row(page, title);
+        list.sources.add_row(&row);
+        // The preview draws the first client's commands alone.
+        if index == 0 {
+            list.highlight.follow(&row, source_part(MenuSource::Cloud));
+        }
     }
     for row in &list.source_rows {
         list.sources.add_row(row);
@@ -419,11 +436,13 @@ fn reset_button(group: &SettingsGroup, title: &'static str) -> gtk::Button {
 }
 
 /// The group of `text`: a row for each of its commands.
-fn command_list(page: &SettingsPage, text: &'static ListText) -> CommandList {
+fn command_list(page: &SettingsPage, text: &'static ListText, highlight: &PreviewHighlight) -> CommandList {
     let group = SettingsGroup::new(&gettext(text.title));
     if !text.description.is_empty() {
         group.set_description(&gettext(text.description));
     }
+    let is_listed = |command: MenuCommand| text.groups.contains(&command.group());
+    highlight.follow(&group.heading(), MenuPart::commands(is_listed));
     let reset = reset_button(&group, text.title);
     reset.connect_clicked(glib::clone!(
         #[weak]
@@ -443,13 +462,13 @@ fn command_list(page: &SettingsPage, text: &'static ListText) -> CommandList {
     });
     if let Some(row) = &submenu_switch {
         group.add_row(row);
+        highlight.follow(row, MenuPart::AppExtensions);
     }
-    let commands = MenuCommand::ALL
-        .into_iter()
-        .filter(|command| text.groups.contains(&command.group()));
+    let commands = MenuCommand::ALL.into_iter().filter(|command| is_listed(*command));
     let rows: Vec<CommandRow> = commands.flat_map(|command| command_rows(page, command)).collect();
     for command_row in &rows {
         group.add_row(&command_row.row);
+        highlight.follow(&command_row.row, MenuPart::Commands(vec![command_row.command]));
     }
     CommandList {
         group,
@@ -560,12 +579,17 @@ fn app_switch(page: &SettingsPage, key: &'static str) -> gtk::Switch {
 
 /// "Where each source goes": the service actions' and the app's own
 /// commands together, and its Reset group.
-fn sources_group(page: &SettingsPage) -> (SettingsGroup, gtk::Button) {
+fn sources_group(page: &SettingsPage, highlight: &PreviewHighlight) -> (SettingsGroup, gtk::Button) {
     const TITLE: &str = message_id("Where each source goes");
     let group = SettingsGroup::new(&gettext(TITLE));
     group.set_description(&gettext(
         "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands.",
     ));
+    let is_placed = |command: MenuCommand| {
+        let source = command.source();
+        source == MenuSource::Cloud || MenuSource::CHOSEN.contains(&source)
+    };
+    highlight.follow(&group.heading(), MenuPart::commands(is_placed));
     let reset = reset_button(&group, TITLE);
     reset.connect_clicked(glib::clone!(
         #[weak]
@@ -590,8 +614,14 @@ fn sources_group(page: &SettingsPage) -> (SettingsGroup, gtk::Button) {
         );
         row.add_control(&choice, ControlName::RowTitle);
         group.add_row(&row);
+        highlight.follow(&row, source_part(source));
     }
     (group, reset)
+}
+
+/// The commands of `source`, which its row places together.
+fn source_part(source: MenuSource) -> MenuPart {
+    MenuPart::commands(|command| command.source() == source)
 }
 
 /// The title of `source`'s row.

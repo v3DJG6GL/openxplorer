@@ -28,6 +28,7 @@ use crate::window::WindowAction;
 
 mod column_header;
 mod indexing;
+mod menu_highlight;
 mod moved_from_more;
 mod passwordless;
 mod redesign;

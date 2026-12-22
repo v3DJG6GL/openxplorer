@@ -152,7 +152,8 @@ pub(in crate::window) struct MenuItem {
     pub swatch: Option<ox_core::tags::TagColour>,
     /// The command the right-click menu's customize list names it by
     /// (`window::context_menu::layout`), where its action alone does not
-    /// tell, as Share with runs Send to's action.
+    /// tell, as Share with runs Send to's action, or the source whose
+    /// submenu it is.
     pub command_key: Option<&'static str>,
 }
 

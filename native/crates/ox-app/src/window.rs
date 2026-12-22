@@ -253,7 +253,7 @@ pub(crate) use closing::{QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};
 pub(crate) use compact_density::DENSITY_CLASS as COMPACT_DENSITY_CLASS;
 pub(crate) use context_menu::{
     cloud_key, compact_leaves_out, right_click_menu_preview, windows_switch, CommandItems, MenuArrangement,
-    MenuCommand, MenuGroup, MenuSource, PreviewSubject, RightClickLayout,
+    MenuCommand, MenuGroup, MenuPart, MenuSource, PreviewSubject, RightClickLayout,
 };
 #[cfg(feature = "fuzzing")]
 pub(crate) use desktop_link::fuzz_link;
@@ -269,7 +269,7 @@ pub(crate) use gestures::scrolled_value;
 #[cfg(test)]
 pub(crate) use menu_popover::row_label as menu_popover_row_label;
 pub(crate) use menu_popover::OPENING_MOTION as MENU_OPENING_MOTION;
-pub(crate) use menu_popover::SUBMENU_DELAY;
+pub(crate) use menu_popover::{StillMenu, SUBMENU_DELAY};
 #[cfg(feature = "fuzzing")]
 pub(crate) use picker::fuzz_quoted_names;
 pub(crate) use progress_window::ProgressWindow;

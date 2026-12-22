@@ -112,7 +112,8 @@ impl Source {
                 Icon::Apps,
                 WindowAction::CustomizeMenu,
                 children,
-            ),
+            )
+            .for_command(Source::Apps.key()),
             Source::Services => MenuItem::submenu(
                 ox_core::i18n::gettext_static("Service actions"),
                 Icon::Flash,
@@ -600,6 +601,45 @@ impl MenuCommand {
         Self::ALL
             .into_iter()
             .find(|command| command.facts().actions.contains(&action))
+    }
+}
+
+/// What a setting of Settings › Customize the right-click menu places,
+/// which its preview highlights (CMD-047).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum MenuPart {
+    /// The rows and buttons of these commands.
+    Commands(Vec<MenuCommand>),
+    /// The row `App extensions ›`.
+    AppExtensions,
+}
+
+impl MenuPart {
+    /// The commands `is_part` picks.
+    pub(crate) fn commands(is_part: impl Fn(MenuCommand) -> bool) -> Self {
+        let commands = MenuCommand::ALL.into_iter().filter(|command| is_part(*command));
+        Self::Commands(commands.collect())
+    }
+
+    /// Whether `item` is one of the part's, or the submenu one is in.
+    pub(in crate::window) fn is_at(&self, item: &MenuItem) -> bool {
+        let MenuPart::Commands(commands) = self else {
+            return item.command_key == Some(Source::Apps.key());
+        };
+        // A service action is a row of its own in a section or mixed in.
+        let command = MenuCommand::of(item)
+            .or_else(|| runs(item, WindowAction::RunServiceAction).then_some(MenuCommand::ServiceActions));
+        if command.is_some_and(|command| commands.contains(&command)) {
+            return true;
+        }
+        // Of the commands, only the sync client's row has others in its
+        // submenu: Send to › has rows of its own that run other
+        // commands' actions.
+        command.is_none_or(|command| command == MenuCommand::SyncClient)
+            && item
+                .submenu
+                .iter()
+                .any(|entry| matches!(entry, MenuEntry::Item(child) if self.is_at(child)))
     }
 }
 
@@ -1225,5 +1265,44 @@ mod tests {
         }
         assert_eq!(MenuCommand::SyncClient.group(), Group::Cloud);
         assert_eq!(MenuCommand::KeepOnDevice.source(), Source::Cloud);
+    }
+
+    /// A setting's part of a menu is its commands' rows and the source's
+    /// submenu they are in, not a submenu of Windows' that runs another
+    /// command's action, and App extensions › by itself.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn a_settings_part_is_its_rows_and_the_submenu_they_are_in() {
+        let row = |action| MenuItem::new("A row", Icon::Info, action);
+        let part = |command| MenuPart::Commands(vec![command]);
+        let own = Source::OpenXplorer.submenu(vec![row(WindowAction::Duplicate).into()], "");
+        assert!(part(MenuCommand::Duplicate).is_at(&own));
+        assert!(!part(MenuCommand::BulkRename).is_at(&own));
+        assert!(!MenuPart::AppExtensions.is_at(&own));
+        // The client's own submenu, itself in App extensions ›.
+        let client = MenuItem::submenu(
+            "ExampleCloud",
+            Icon::Cloud,
+            WindowAction::SyncClientMenu,
+            vec![row(WindowAction::FreeUpSpace).into()],
+        );
+        assert!(part(MenuCommand::FreeUpSpace).is_at(&client));
+        let apps = Source::Apps.submenu(vec![client.into()], "");
+        assert!(part(MenuCommand::FreeUpSpace).is_at(&apps));
+        assert!(MenuPart::AppExtensions.is_at(&apps));
+        assert!(!part(MenuCommand::Terminal).is_at(&apps));
+        let send_to = MenuItem::submenu(
+            "Send to",
+            Icon::Share,
+            WindowAction::SendTo,
+            vec![row(WindowAction::CompressTo).into()],
+        );
+        assert!(part(MenuCommand::SendTo).is_at(&send_to));
+        assert!(!part(MenuCommand::CompressTo).is_at(&send_to));
+        // A service action in a section or mixed in.
+        let action = row(WindowAction::RunServiceAction);
+        assert!(part(MenuCommand::ServiceActions).is_at(&action));
+        assert!(!part(MenuCommand::Duplicate).is_at(&action));
     }
 }

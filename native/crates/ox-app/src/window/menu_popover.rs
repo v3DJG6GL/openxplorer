@@ -71,6 +71,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib};
 
+use super::context_menu::MenuPart;
+use super::widget_tree::toggle_class;
 use crate::icons::{self, Icon};
 use crate::integration;
 
@@ -96,6 +98,10 @@ const ROW_BATCH: usize = 100;
 
 /// The class of a row whose submenu is open, which stays highlighted.
 const SUBMENU_OPEN: &str = "submenu-open";
+
+/// The class of what the setting under the pointer places, in the menu's
+/// picture in Settings.
+const SETTING_HIGHLIGHT: &str = "setting-highlight";
 
 /// The class of a system menu's grayed first row, highlighted while the
 /// keyboard is on none of the rows, as Windows highlights Restore on a
@@ -565,6 +571,46 @@ impl StillLook {
     }
 }
 
+/// The rows and buttons a menu's picture draws, each with its item.
+type DrawnItems = Vec<(gtk::Widget, MenuItem)>;
+
+/// A menu's picture ([`still_menu`]), whose rows and buttons a setting can
+/// highlight.
+pub(crate) struct StillMenu {
+    pub(crate) picture: gtk::Widget,
+    drawn: DrawnItems,
+    /// The submenu it shows.
+    submenu: Rc<RefCell<Option<StillSubmenu>>>,
+    /// What is highlighted, which a submenu that opens shows too.
+    highlighted: Rc<RefCell<Option<MenuPart>>>,
+}
+
+impl StillMenu {
+    /// Highlights the rows and buttons of `part`, in the open submenu too,
+    /// and no others, and returns the first in the menu itself.
+    pub(crate) fn highlight(&self, part: Option<&MenuPart>) -> Option<gtk::Widget> {
+        self.highlighted.replace(part.cloned());
+        if let Some(submenu) = &*self.submenu.borrow() {
+            highlight(&submenu.drawn, part);
+        }
+        highlight(&self.drawn, part)
+    }
+}
+
+/// Highlights the rows and buttons among `drawn` that are at `part`, and
+/// no others, and returns the first.
+fn highlight(drawn: &DrawnItems, part: Option<&MenuPart>) -> Option<gtk::Widget> {
+    let mut first = None;
+    for (widget, item) in drawn {
+        let is_at = part.is_some_and(|part| part.is_at(item));
+        toggle_class(widget, SETTING_HIGHLIGHT, is_at);
+        if is_at && first.is_none() {
+            first = Some(widget.clone());
+        }
+    }
+    first
+}
+
 /// A still picture of a menu of `entries` with the `strip` of buttons in
 /// `look`, drawn with the menu's own rows, strip and skin (menus.css):
 /// what Settings' preview of the right-click menu shows (CMD-047). The row
@@ -576,7 +622,7 @@ pub(crate) fn still_menu(
     strip: &[MenuItem],
     look: StillLook,
     summary: &str,
-) -> gtk::Widget {
+) -> StillMenu {
     // Named as the popover's nodes, so menus.css draws it as a menu.
     let menu = gtk::Box::builder()
         .css_name("popover")
@@ -593,21 +639,31 @@ pub(crate) fn still_menu(
         .build();
     content.update_state(&[gtk::accessible::State::Hidden(true)]);
     let buttons = strip_box();
+    let mut drawn = DrawnItems::new();
     for item in strip.iter().filter(|_| !look.is_legacy()) {
-        buttons.append(&gtk::Button::builder().child(&strip_face(item)).build());
+        let button = gtk::Button::builder().child(&strip_face(item)).build();
+        buttons.append(&button);
+        drawn.push((button.upcast(), item.clone()));
     }
     buttons.set_visible(buttons.first_child().is_some());
     content.append(&buttons);
-    let list = still_list(entries, look);
-    show_still_submenus(&menu, &list, entries, look);
+    let (list, rows) = still_list(entries, look);
+    drawn.extend(rows);
+    let highlighted = Rc::default();
+    let submenu = show_still_submenus(&menu, &list, entries, look, &highlighted);
     content.append(&list);
     place_strip(&buttons, look.strip_at_bottom);
     menu.append(&content);
-    menu.upcast()
+    StillMenu {
+        picture: menu.upcast(),
+        drawn,
+        submenu,
+        highlighted,
+    }
 }
 
-/// The rows of a menu's picture.
-fn still_list(entries: &[MenuEntry], look: StillLook) -> gtk::ListBox {
+/// The rows of a menu's picture, in their list and each with its item.
+fn still_list(entries: &[MenuEntry], look: StillLook) -> (gtk::ListBox, DrawnItems) {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .build();
@@ -617,6 +673,7 @@ fn still_list(entries: &[MenuEntry], look: StillLook) -> gtk::ListBox {
         legacy: look.is_legacy(),
         ..RowLook::default()
     };
+    let mut drawn = DrawnItems::new();
     let mut after_divider = false;
     for entry in entries {
         let MenuEntry::Item(item) = entry else {
@@ -635,22 +692,31 @@ fn still_list(entries: &[MenuEntry], look: StillLook) -> gtk::ListBox {
         }
         after_divider = false;
         list.append(&row);
+        drawn.push((row.upcast(), item.clone()));
     }
-    list
+    (list, drawn)
 }
 
-/// The submenu a menu's picture shows: its row, its popover and what hears
-/// the pointer on it.
+/// The submenu a menu's picture shows: its row, what it draws, its popover
+/// and what hears the pointer on it.
 struct StillSubmenu {
     row: gtk::ListBoxRow,
+    drawn: DrawnItems,
     popover: gtk::Popover,
     motion: gtk::EventControllerMotion,
 }
 
 /// Shows the submenu of the row of `list` under the pointer beside the
 /// picture `menu`, as a picture too, while the pointer is on the row or on
-/// the submenu, which covers the row's end.
-fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntry], look: StillLook) {
+/// the submenu, which covers the row's end. What is `highlighted` is so in
+/// the submenu too. Returns the submenu shown.
+fn show_still_submenus(
+    menu: &gtk::Box,
+    list: &gtk::ListBox,
+    entries: &[MenuEntry],
+    look: StillLook,
+    highlighted: &Rc<RefCell<Option<MenuPart>>>,
+) -> Rc<RefCell<Option<StillSubmenu>>> {
     /// How far a submenu reaches over the menu it opens from.
     const OVERLAP: i32 = 4;
     let submenus: Vec<Vec<MenuEntry>> = items_of(entries).map(|item| item.submenu.clone()).collect();
@@ -663,6 +729,8 @@ fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntr
         list,
         #[strong]
         open,
+        #[strong]
+        highlighted,
         move |rows, _, y| {
             #[expect(clippy::cast_possible_truncation, reason = "pointer positions are small")]
             let row = list.row_at_y(y as i32);
@@ -679,7 +747,9 @@ fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntr
             };
             // A menu drawn smaller draws its submenu as small.
             let scale = crate::scaled_bin::scale_of(&menu);
-            let submenu = crate::scaled_bin::ScaledBin::new(&still_list(entries, look));
+            let (submenu_list, drawn) = still_list(entries, look);
+            highlight(&drawn, highlighted.borrow().as_ref());
+            let submenu = crate::scaled_bin::ScaledBin::new(&submenu_list);
             submenu.set_scale(scale);
             let popover = gtk::Popover::builder()
                 .css_classes(look.css_classes())
@@ -711,11 +781,21 @@ fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntr
             popover.set_pointing_to(still_row_area(&menu, &row).as_ref());
             row.add_css_class(SUBMENU_OPEN);
             popover.popup();
-            open.replace(Some(StillSubmenu { row, popover, motion }));
+            open.replace(Some(StillSubmenu {
+                row,
+                drawn,
+                popover,
+                motion,
+            }));
         }
     ));
-    motion.connect_leave(move |rows| close_still_submenu_once_left(rows, &open));
+    motion.connect_leave(glib::clone!(
+        #[strong]
+        open,
+        move |rows| close_still_submenu_once_left(rows, &open)
+    ));
     list.add_controller(motion);
+    open
 }
 
 /// Closes the submenu of a menu's picture unless the pointer, which left

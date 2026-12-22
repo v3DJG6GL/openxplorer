@@ -47,6 +47,7 @@ mod navigation;
 mod pages;
 mod parts;
 mod preview_card_size;
+mod preview_highlight;
 mod preview_host;
 mod radio_cards;
 mod right_click_menu;

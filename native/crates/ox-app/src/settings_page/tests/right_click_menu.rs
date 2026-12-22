@@ -22,7 +22,7 @@ use crate::test_support::harness::{descendants, settle, wait_for, wait_until};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 
 /// The row of the command `title` that the menu style chosen offers.
-fn command_row(settings: &SettingsTest, title: &str) -> SettingRow {
+pub(super) fn command_row(settings: &SettingsTest, title: &str) -> SettingRow {
     settings
         .page
         .category_section(Category::MenusAndShortcuts)
@@ -33,7 +33,7 @@ fn command_row(settings: &SettingsTest, title: &str) -> SettingRow {
 }
 
 /// The group headed `title`.
-fn group(settings: &SettingsTest, title: &str) -> SettingsGroup {
+pub(super) fn group(settings: &SettingsTest, title: &str) -> SettingsGroup {
     settings
         .page
         .category_section(Category::MenusAndShortcuts)
@@ -52,7 +52,7 @@ fn reset_of(settings: &SettingsTest, title: &str) -> gtk::Button {
 }
 
 /// Menus & shortcuts shown, and the widget that places its preview.
-fn shown_host(settings: &SettingsTest) -> PreviewHost {
+pub(super) fn shown_host(settings: &SettingsTest) -> PreviewHost {
     settings
         .page
         .show_view(SettingsView::Category(Category::MenusAndShortcuts));
@@ -63,12 +63,12 @@ fn shown_host(settings: &SettingsTest) -> PreviewHost {
 }
 
 /// Makes the window `width` by 900 pixels, narrower than it opens too.
-fn resize(settings: &SettingsTest, width: i32) {
+pub(super) fn resize(settings: &SettingsTest, width: i32) {
     resize_to(settings, width, 900);
 }
 
 /// Makes the window `width` by `height` pixels.
-fn resize_to(settings: &SettingsTest, width: i32, height: i32) {
+pub(super) fn resize_to(settings: &SettingsTest, width: i32, height: i32) {
     let window = &settings.test.window;
     window.set_size_request(480, 470);
     // The window's frame takes 8 pixels.

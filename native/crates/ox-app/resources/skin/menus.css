@@ -193,6 +193,20 @@ popover.ox-menu.legacy.win10 list > row .submenu-arrow { color: @ox_win10_menu_t
 popover.ox-menu.legacy.win10 list > row:disabled .submenu-arrow { color: @ox_win10_menu_text_disabled; }
 popover.ox-menu.legacy.win10 list > row .legacy-arrow-slot { margin-left: 57px; margin-right: 0; }
 popover.ox-menu.legacy.win10 list > row .legacy-arrow-slot.after-shortcut { margin-left: 0; }
+/* What the setting under the pointer or the keyboard places, in the menu's
+   picture in Settings (src/settings_page/preview_highlight.rs): the accent
+   tint and bar of Settings' chosen category, also over the picture's own
+   look of the row under the pointer. A strip button's bar is under it. */
+popover.ox-menu.menu-preview list > row.setting-highlight,
+popover.ox-menu.menu-preview list > row.setting-highlight:hover,
+popover.ox-menu.menu-preview list > row.setting-highlight.submenu-open {
+  background-color: @ox_selected;
+  box-shadow: inset 3px 0 @ox_accent;
+}
+window.ox popover.ox-menu.menu-preview .context-strip button.setting-highlight {
+  background-color: @ox_selected;
+  box-shadow: inset 0 -3px @ox_accent;
+}
 /* The title bar's window menu (src/window/title_bar_menu.rs), as Windows 11
    draws its system menu (measured in the VM on 2026-11-24, 100 %): 22px
    rows (src/theme/fonts.rs), the small glyph's ink 16px in from the

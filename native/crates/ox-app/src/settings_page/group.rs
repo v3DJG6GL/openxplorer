@@ -232,6 +232,11 @@ impl SettingsGroup {
         self.show_while_it_has_rows();
     }
 
+    /// The heading: the title, its pill and buttons, and the description.
+    pub(crate) fn heading(&self) -> gtk::Box {
+        self.imp().heading.get()
+    }
+
     /// Puts `action` at the right of the heading.
     pub(crate) fn add_heading_action(&self, action: &impl IsA<gtk::Widget>) {
         self.imp().actions.append(action);

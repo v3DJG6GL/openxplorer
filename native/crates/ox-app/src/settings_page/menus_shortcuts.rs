@@ -24,6 +24,7 @@ use super::group::SettingsGroup;
 use super::menu_preview::MenuPreview;
 use super::pages::{Category, SettingsView, Subpage};
 use super::parts;
+use super::preview_highlight::PreviewHighlight;
 use super::row::{ControlName, SettingRow};
 use super::search::RowText;
 use super::section::{PageKind, SettingsSection};
@@ -340,17 +341,18 @@ pub(super) fn build(page: &SettingsPage) -> MenusPage {
     let category = Category::MenusAndShortcuts;
     let menus = SettingsSection::new(category.title(), category.lead(), PageKind::Category);
     menus.append_text(&in_a_box(&notice(page)));
+    let highlight = PreviewHighlight::default();
     let preview_place = gtk::Box::builder().margin_bottom(12).build();
     menus.append_text(&in_a_box(&preview_place));
     menus.append_group(&right_click_menu_group(page));
-    let customize = right_click_menu::append_to(page, &menus);
+    let customize = right_click_menu::append_to(page, &menus, &highlight);
     menus.append_group(&additional_options_group(page));
     menus.append_group(&command_palette_group(page));
     menus.append_group(&keyboard_shortcuts_group(page));
     menus.append_group(&other_menus_group(page));
     MenusPage {
         section: menus,
-        preview: MenuPreview::new(page),
+        preview: MenuPreview::new(page, &highlight),
         preview_place,
         customize,
     }

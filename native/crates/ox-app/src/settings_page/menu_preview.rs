@@ -21,6 +21,7 @@ use ox_core::settings::Preferences;
 use super::bindings::position_u32;
 use super::parts;
 use super::preview_card_size::{fit_menu, CardEdge, CardSize, SETTINGS_KEPT};
+use super::preview_highlight::PreviewHighlight;
 use super::radio_cards::RadioCards;
 use super::SettingsPage;
 use crate::height_handle::{self, HeightTarget};
@@ -127,10 +128,11 @@ pub(super) struct MenuPreview {
 }
 
 impl MenuPreview {
-    /// The preview, drawn again whenever the preferences change.
-    pub(super) fn new(page: &SettingsPage) -> Self {
+    /// The preview, drawn again whenever the preferences change, with
+    /// what `highlight` says highlighted.
+    pub(super) fn new(page: &SettingsPage, highlight: &PreviewHighlight) -> Self {
         let summary = parts::wrapped_label("", "setting-description");
-        let (body, scaled) = preview_body(page, &summary);
+        let (body, scaled) = preview_body(page, &summary, highlight);
         let (column, column_slot) = preview_column();
         let chevron = icons::image(Icon::ChevronDown16, SMALL_GLYPH);
         let header = card_header(&summary, &chevron);
@@ -359,8 +361,13 @@ fn card_header(summary: &gtk::Label, chevron: &gtk::Image) -> gtk::Button {
 
 /// The switcher of what the menu is for, the sample item, the menu's
 /// number of rows and whether it fits a small screen, and the menu;
-/// `summary` says in a line what it shows.
-fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> (gtk::Box, ScaledBin) {
+/// `summary` says in a line what it shows, and `highlight` highlights in
+/// it what a setting places.
+fn preview_body(
+    page: &SettingsPage,
+    summary: &gtk::Label,
+    highlight: &PreviewHighlight,
+) -> (gtk::Box, ScaledBin) {
     let ask = note("Show the menu for");
     let options = SUBJECTS.map(|subject| gettext(subject.option));
     let switcher = RadioCards::segments(&options);
@@ -421,16 +428,19 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> (gtk::Box, ScaledB
         chosen,
         #[strong]
         measure,
+        #[strong]
+        highlight,
         move |preferences: &Preferences| {
             let subject = &SUBJECTS[chosen.get()];
             while let Some(child) = picture.first_child() {
                 picture.remove(&child);
             }
-            let menu = right_click_menu_preview(preferences, subject.kind, &gettext(subject.menu));
-            picture.append(&menu.picture);
+            let drawn = right_click_menu_preview(preferences, subject.kind, &gettext(subject.menu));
+            picture.append(&drawn.menu.picture);
+            highlight.show_in(drawn.menu);
             icons::set_icon(&item_icon, subject.icon, GLYPH);
             item_name.set_text(&gettext(subject.item));
-            count.set_text(&rows_text(menu.rows, menu.has_strip));
+            count.set_text(&rows_text(drawn.rows, drawn.has_strip));
             summary.set_text(&ox_core::i18n::format_message(
                 subject.summary,
                 &[("style", &style_name(preferences))],
