@@ -511,6 +511,24 @@ struct Header {
 }
 
 impl Header {
+    /// Open with, its words, and the icon that takes their place in a
+    /// narrow card.
+    fn open_with() -> (gtk::MenuButton, gtk::Label, gtk::Image) {
+        let open_with_label = gettext("Open with");
+        let open_with_words = gtk::Label::new(Some(&open_with_label));
+        let open_with_icon = icons::image(Icon::OpenWith, SMALL_GLYPH);
+        open_with_icon.set_visible(false);
+        let open_with_content = super::drop_down_content(&open_with_words);
+        open_with_content.prepend(&open_with_icon);
+        let open_with = gtk::MenuButton::builder()
+            .child(&open_with_content)
+            .valign(gtk::Align::Center)
+            .css_classes([ButtonStyle::Bordered.css_class()])
+            .build();
+        crate::accessible_names::describe_menu_button(&open_with, Some(&open_with_label));
+        (open_with, open_with_words, open_with_icon)
+    }
+
     fn new() -> Self {
         let header = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
@@ -547,19 +565,7 @@ impl Header {
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
-        let open_with_label = gettext("Open with");
-        let open_with_words = gtk::Label::new(Some(&open_with_label));
-        // In its words' place in a narrow card.
-        let open_with_icon = icons::image(Icon::OpenWith, SMALL_GLYPH);
-        open_with_icon.set_visible(false);
-        let open_with_content = super::drop_down_content(&open_with_words);
-        open_with_content.prepend(&open_with_icon);
-        let open_with = gtk::MenuButton::builder()
-            .child(&open_with_content)
-            .valign(gtk::Align::Center)
-            .css_classes([ButtonStyle::Bordered.css_class()])
-            .build();
-        crate::accessible_names::describe_menu_button(&open_with, Some(&open_with_label));
+        let (open_with, open_with_words, open_with_icon) = Self::open_with();
         // With several files, the filter of those with a preview (#42).
         let only_previewable = header_button(
             gtk::ToggleButton::new(),
@@ -1100,6 +1106,30 @@ impl BrowserWindow {
         slider.add_controller(keys);
     }
 
+    /// Connects the header's Close, Open, Details and Fill window.
+    fn connect_quick_header(&self, preview: &QuickPreview) {
+        preview.close.connect_clicked(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.close_quick_preview()
+        ));
+        preview.open.connect_clicked(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.open_quick_previewed()
+        ));
+        preview.details.connect_toggled(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |toggle| window.show_quick_details(toggle.is_active())
+        ));
+        preview.fill.connect_toggled(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |toggle| window.fill_with_quick_preview(toggle.is_active())
+        ));
+    }
+
     /// Connects the card's keys, buttons and the click around it.
     fn connect_quick_preview(&self, preview: &QuickPreview) {
         let keys = gtk::EventControllerKey::new();
@@ -1123,26 +1153,7 @@ impl BrowserWindow {
         ));
         self.connect_quick_chrome(preview);
         self.connect_quick_smoke(preview);
-        preview.close.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.close_quick_preview()
-        ));
-        preview.open.connect_clicked(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.open_quick_previewed()
-        ));
-        preview.details.connect_toggled(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |toggle| window.show_quick_details(toggle.is_active())
-        ));
-        preview.fill.connect_toggled(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |toggle| window.fill_with_quick_preview(toggle.is_active())
-        ));
+        self.connect_quick_header(preview);
         preview.controls.connect_step(glib::clone!(
             #[weak(rename_to = window)]
             self,
