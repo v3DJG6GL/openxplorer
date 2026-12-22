@@ -3,13 +3,20 @@
 //! and [`COLUMN_LIMIT`] columns in a table whose columns are lettered A,
 //! B, C… as a spreadsheet letters them, read off the main thread by the
 //! `csv` crate within [`BYTE_LIMIT`]. The fields' separator is found in
-//! the text ([`separator`]), as a spreadsheet's import finds it.
+//! the text ([`separator`]), as a spreadsheet's import finds it. Cells
+//! are selected as in a spreadsheet and copied as text it pastes as cells
+//! ([`copied`]).
 
+use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::path::Path;
+use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
+
+use crate::announcement::announce;
+use crate::window::menu_popover::MenuPopover;
 
 /// The most rows shown.
 pub(super) const ROW_LIMIT: usize = 500;
@@ -19,6 +26,14 @@ pub(super) const COLUMN_LIMIT: usize = 50;
 const BYTE_LIMIT: u64 = 4 * 1024 * 1024;
 /// The most characters of a field shown.
 const FIELD_LIMIT: usize = 256;
+/// The most characters of a cut field its tooltip shows.
+const TOOLTIP_LIMIT: usize = 4096;
+/// A selected cell's class.
+const SELECTED: &str = "quick-table-selected";
+/// The actions of the table's selection, `quick-table.copy` and
+/// `quick-table.select-all`, as the text menu names its choices.
+const ACTIONS: &str = "quick-table";
+
 /// The separators a table's fields may have: comma, semicolon (Excel's
 /// where a comma is the decimal mark), tab and bar.
 const SEPARATORS: [u8; 4] = *b",;\t|";
@@ -28,7 +43,7 @@ const SAMPLE_ROWS: usize = 20;
 /// The rows read of a table.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct Table {
-    /// Each row's fields, at most [`COLUMN_LIMIT`].
+    /// Each row's fields, at most [`COLUMN_LIMIT`], whole.
     pub rows: Vec<Vec<String>>,
     /// The most fields of a row shown.
     pub columns: usize,
@@ -172,10 +187,7 @@ pub(super) fn parse_table(bytes: &[u8], delimiter: u8) -> Table {
         let row: Vec<String> = record
             .iter()
             .take(COLUMN_LIMIT)
-            .map(|field| {
-                let text = String::from_utf8_lossy(field);
-                text.chars().take(FIELD_LIMIT).collect()
-            })
+            .map(|field| String::from_utf8_lossy(field).into_owned())
             .collect();
         table.columns = table.columns.max(row.len());
         table.rows.push(row);
@@ -197,58 +209,384 @@ pub(super) fn column_title(index: usize) -> String {
     String::from_utf8(title).unwrap_or_default()
 }
 
-/// A scrolling table of `table`'s rows.
-pub(super) fn table_view(table: Table) -> gtk::Widget {
+/// A cell: its row and its column.
+type Place = (usize, usize);
+
+/// What the table shows, and which of its cells are selected: the
+/// rectangle from the cell a selection began at to the one it goes to.
+#[derive(Debug, Default)]
+struct Cells {
+    rows: Vec<Vec<String>>,
+    columns: usize,
+    anchor: Cell<Option<Place>>,
+    focus: Cell<Option<Place>>,
+    /// Every cell's list item made, with its column.
+    items: RefCell<Vec<(glib::WeakRef<gtk::ListItem>, usize)>>,
+}
+
+impl Cells {
+    /// The top left and bottom right cells selected.
+    fn selection(&self) -> Option<(Place, Place)> {
+        let ((a_row, a_column), (f_row, f_column)) = self.anchor.get().zip(self.focus.get())?;
+        Some((
+            (a_row.min(f_row), a_column.min(f_column)),
+            (a_row.max(f_row), a_column.max(f_column)),
+        ))
+    }
+
+    /// The whole text of the cell at `place`; empty past a short row's end.
+    fn field(&self, (row, column): Place) -> &str {
+        self.rows
+            .get(row)
+            .and_then(|fields| fields.get(column))
+            .map_or("", String::as_str)
+    }
+
+    /// The cell `item`, of `column`, shows.
+    fn place_of(item: &gtk::ListItem, column: usize) -> Option<Place> {
+        let row = item.position();
+        (row != gtk::INVALID_LIST_POSITION).then(|| (usize::try_from(row).unwrap_or(usize::MAX), column))
+    }
+
+    /// Draws `item`'s cell, of `column`, selected or not.
+    fn mark(&self, item: &gtk::ListItem, column: usize) {
+        let selected = Self::place_of(item, column).is_some_and(|(row, column)| {
+            self.selection().is_some_and(|((top, left), (bottom, right))| {
+                (top..=bottom).contains(&row) && (left..=right).contains(&column)
+            })
+        });
+        if let Some(cell) = item.child().and_then(|child| child.parent()) {
+            crate::window::widget_tree::toggle_class(&cell, SELECTED, selected);
+        }
+    }
+
+    /// Draws every cell shown, selected or not.
+    fn mark_all(&self) {
+        let items: Vec<(gtk::ListItem, usize)> = self
+            .items
+            .borrow()
+            .iter()
+            .filter_map(|(item, column)| Some((item.upgrade()?, *column)))
+            .collect();
+        for (item, column) in items {
+            self.mark(&item, column);
+        }
+    }
+
+    /// Selects from `anchor` to `focus`, or nothing.
+    fn select(&self, anchor: Option<Place>, focus: Option<Place>) {
+        self.anchor.set(anchor);
+        self.focus.set(focus);
+        self.mark_all();
+    }
+
+    /// The cell under `widget`, a cell's label or one of its ancestors.
+    fn place_under(&self, widget: &gtk::Widget) -> Option<Place> {
+        let items = self.items.borrow();
+        std::iter::successors(Some(widget.clone()), WidgetExt::parent).find_map(|widget| {
+            items.iter().find_map(|(item, column)| {
+                let item = item.upgrade()?;
+                let child = item.child()?;
+                (child == widget || child.parent().as_ref() == Some(&widget))
+                    .then(|| Self::place_of(&item, *column))
+                    .flatten()
+            })
+        })
+    }
+}
+
+/// The cells from `top_left` to `bottom_right` of `cells` as text: one
+/// cell's own, several as lines of fields between tabs, which a
+/// spreadsheet pastes as cells; a field with a tab, a line break or a
+/// quote is quoted as a spreadsheet quotes it.
+fn copied(cells: &Cells, (top, left): Place, (bottom, right): Place) -> String {
+    if (top, left) == (bottom, right) {
+        return cells.field((top, left)).to_owned();
+    }
+    let quoted = |field: &str| -> String {
+        if field.contains(['\t', '\n', '\r', '"']) {
+            format!("\"{}\"", field.replace('"', "\"\""))
+        } else {
+            field.to_owned()
+        }
+    };
+    (top..=bottom)
+        .map(|row| {
+            (left..=right)
+                .map(|column| quoted(cells.field((row, column))))
+                .collect::<Vec<_>>()
+                .join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The text of `field` a cell shows: its first [`FIELD_LIMIT`]
+/// characters.
+fn shown(field: &str) -> &str {
+    field
+        .char_indices()
+        .nth(FIELD_LIMIT)
+        .map_or(field, |(end, _)| &field[..end])
+}
+
+/// A scrolling table of `table`'s rows. A click selects a cell, a drag or
+/// Shift+click a rectangle of them; `quick-table.copy` and
+/// `quick-table.select-all` copy and select, as Ctrl+C, Ctrl+A and the
+/// right-click menu ask. A press, and the menu as it closes, give the
+/// keyboard to `take_keyboard`'s choice, so that no row of the table
+/// takes it.
+pub(super) fn table_view(table: Table, take_keyboard: impl Fn() + 'static) -> gtk::Widget {
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
-    for row in table.rows {
+    for row in 0..table.rows.len() {
         store.append(&glib::BoxedAnyObject::new(row));
     }
+    let cells = Rc::new(Cells {
+        rows: table.rows,
+        columns: table.columns,
+        ..Cells::default()
+    });
     let view = gtk::ColumnView::builder()
         .model(&gtk::NoSelection::new(Some(store)))
         .show_column_separators(true)
         .show_row_separators(true)
         .reorderable(false)
+        .can_focus(false)
         .css_classes(["quick-preview-table", "quick-preview-scrolled"])
         .build();
-    for index in 0..table.columns {
+    for index in 0..cells.columns {
         let factory = gtk::SignalListItemFactory::new();
-        factory.connect_setup(|_, item| {
+        let made = Rc::clone(&cells);
+        factory.connect_setup(move |_, item| {
+            let item = item
+                .downcast_ref::<gtk::ListItem>()
+                .expect("a column view's items are list items");
             let label = gtk::Label::builder()
                 .xalign(0.0)
                 .ellipsize(gtk::pango::EllipsizeMode::End)
                 .max_width_chars(40)
+                .has_tooltip(true)
                 .build();
-            item.downcast_ref::<gtk::ListItem>()
-                .expect("a column view's items are list items")
-                .set_child(Some(&label));
+            let tooltips = Rc::downgrade(&made);
+            label.connect_query_tooltip(move |label, _, _, _, tooltip| {
+                let Some(cells) = tooltips.upgrade() else {
+                    return false;
+                };
+                let Some(place) = cells.place_under(label.upcast_ref()) else {
+                    return false;
+                };
+                let field = cells.field(place);
+                let cut = label.layout().is_ellipsized() || shown(field).len() < field.len();
+                if cut {
+                    let mut text: String = field.chars().take(TOOLTIP_LIMIT).collect();
+                    if text.len() < field.len() {
+                        text.push('…');
+                    }
+                    tooltip.set_text(Some(&text));
+                }
+                cut
+            });
+            item.set_child(Some(&label));
+            made.items.borrow_mut().push((item.downgrade(), index));
         });
+        let bound = Rc::downgrade(&cells);
         factory.connect_bind(move |_, item| {
             let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-            let Some(label) = item.child().and_downcast::<gtk::Label>() else {
+            let (Some(cells), Some(label)) = (bound.upgrade(), item.child().and_downcast::<gtk::Label>())
+            else {
                 return;
             };
-            let text = item
-                .item()
-                .and_downcast::<glib::BoxedAnyObject>()
-                .and_then(|row| row.borrow::<Vec<String>>().get(index).cloned())
-                .unwrap_or_default();
-            label.set_text(&text);
+            if let Some(place) = Cells::place_of(item, index) {
+                label.set_text(shown(cells.field(place)));
+            }
+            cells.mark(item, index);
         });
         let column = gtk::ColumnViewColumn::builder()
             .title(column_title(index))
             .factory(&factory)
             .resizable(true)
             // The last column takes the room left, so the table fills the card.
-            .expand(index + 1 == table.columns)
+            .expand(index + 1 == cells.columns)
             .build();
         view.append_column(&column);
     }
+    let take_keyboard: Rc<dyn Fn()> = Rc::new(take_keyboard);
+    select_by_pointer(&view, &cells, Rc::clone(&take_keyboard));
+    offer_menu(&view, &cells, take_keyboard);
+    add_actions(&view, &cells);
     gtk::ScrolledWindow::builder()
         .child(&view)
         .hexpand(true)
         .vexpand(true)
         .build()
         .upcast()
+}
+
+/// The cell at `point` of `view`, if one is there.
+fn place_at(view: &gtk::ColumnView, cells: &Cells, (x, y): (f64, f64)) -> Option<Place> {
+    let picked = view.pick(x, y, gtk::PickFlags::DEFAULT)?;
+    cells.place_under(&picked)
+}
+
+/// Whether `point` of `view` is in its header, the columns' titles.
+fn is_in_header(view: &gtk::ColumnView, (x, y): (f64, f64)) -> bool {
+    view.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|picked| {
+        std::iter::successors(Some(picked), WidgetExt::parent).any(|widget| widget.css_name() == "header")
+    })
+}
+
+/// A press on a cell selects it, or with Shift the rectangle from the
+/// cell selected before; a drag selects the rectangle to the cell the
+/// pointer is over. A press beside the cells selects none; one on the
+/// columns' titles is theirs, to resize them.
+fn select_by_pointer(view: &gtk::ColumnView, cells: &Rc<Cells>, take_keyboard: Rc<dyn Fn()>) {
+    let drag = gtk::GestureDrag::new();
+    drag.set_button(gdk::BUTTON_PRIMARY);
+    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let pressed = Rc::downgrade(cells);
+    drag.connect_drag_begin(glib::clone!(
+        #[weak]
+        view,
+        move |drag, x, y| {
+            let Some(cells) = pressed.upgrade() else { return };
+            if is_in_header(&view, (x, y)) {
+                drag.set_state(gtk::EventSequenceState::Denied);
+                return;
+            }
+            take_keyboard();
+            let Some(place) = place_at(&view, &cells, (x, y)) else {
+                cells.select(None, None);
+                drag.set_state(gtk::EventSequenceState::Denied);
+                return;
+            };
+            drag.set_state(gtk::EventSequenceState::Claimed);
+            let extends = drag.current_event_state().contains(gdk::ModifierType::SHIFT_MASK)
+                && cells.anchor.get().is_some();
+            let anchor = if extends { cells.anchor.get() } else { Some(place) };
+            cells.select(anchor, Some(place));
+        }
+    ));
+    let moved = Rc::downgrade(cells);
+    drag.connect_drag_update(glib::clone!(
+        #[weak]
+        view,
+        move |drag, across, down| {
+            let (Some(cells), Some((x, y))) = (moved.upgrade(), drag.start_point()) else {
+                return;
+            };
+            if let Some(place) = place_at(&view, &cells, (x + across, y + down)) {
+                if cells.focus.get() != Some(place) {
+                    cells.select(cells.anchor.get(), Some(place));
+                }
+            }
+        }
+    ));
+    let ended = Rc::downgrade(cells);
+    drag.connect_drag_end(glib::clone!(
+        #[weak]
+        view,
+        move |_, _, _| {
+            if ended.upgrade().is_some_and(|cells| cells.selection().is_some()) {
+                announce(
+                    &view,
+                    &ox_core::i18n::gettext("Text selected"),
+                    gtk::AccessibleAnnouncementPriority::Medium,
+                );
+            }
+        }
+    ));
+    view.add_controller(drag);
+}
+
+/// A right-click on a cell selects it, unless it is selected already, and
+/// opens the text menu: Copy and Select all.
+fn offer_menu(view: &gtk::ColumnView, cells: &Rc<Cells>, take_keyboard: Rc<dyn Fn()>) {
+    let click = gtk::GestureClick::new();
+    click.set_button(gdk::BUTTON_SECONDARY);
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let clicked = Rc::downgrade(cells);
+    click.connect_pressed(glib::clone!(
+        #[weak]
+        view,
+        move |click, _, x, y| {
+            let Some(cells) = clicked.upgrade() else { return };
+            let Some((row, column)) = place_at(&view, &cells, (x, y)) else {
+                return;
+            };
+            // The table takes no keyboard, so neither would a menu of its
+            // own: its scroller keeps the menu.
+            #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in f32")]
+            let point = gtk::graphene::Point::new(x as f32, y as f32);
+            let Some((owner, at)) = view
+                .parent()
+                .and_then(|owner| Some((owner.clone(), view.compute_point(&owner, &point)?)))
+            else {
+                return;
+            };
+            click.set_state(gtk::EventSequenceState::Claimed);
+            let inside = cells.selection().is_some_and(|((top, left), (bottom, right))| {
+                (top..=bottom).contains(&row) && (left..=right).contains(&column)
+            });
+            if !inside {
+                cells.select(Some((row, column)), Some((row, column)));
+            }
+            let menu = MenuPopover::kept_by(&owner, "table-text-menu");
+            let after = Rc::clone(&take_keyboard);
+            menu.after_close(move |_| after());
+            menu.set_entries(crate::window::details_pane::text_menu(true));
+            #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
+            menu.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+            menu.popup();
+        }
+    ));
+    view.add_controller(click);
+}
+
+/// `quick-table.copy` copies the cells selected and `quick-table.select-all`
+/// selects them all, each saying so to screen readers as the document's
+/// pages do.
+fn add_actions(view: &gtk::ColumnView, cells: &Rc<Cells>) {
+    let say = |view: &gtk::ColumnView, message: &str| {
+        announce(view, message, gtk::AccessibleAnnouncementPriority::Medium);
+    };
+    let copy = gio::SimpleAction::new("copy", None);
+    let copying = Rc::downgrade(cells);
+    copy.connect_activate(glib::clone!(
+        #[weak]
+        view,
+        move |_, _| {
+            let Some(cells) = copying.upgrade() else { return };
+            if let Some((top_left, bottom_right)) = cells.selection() {
+                view.clipboard().set_text(&copied(&cells, top_left, bottom_right));
+                say(&view, &ox_core::i18n::gettext("Text copied"));
+            }
+        }
+    ));
+    let select_all = gio::SimpleAction::new("select-all", None);
+    let selecting = Rc::downgrade(cells);
+    select_all.connect_activate(glib::clone!(
+        #[weak]
+        view,
+        move |_, _| {
+            let Some(cells) = selecting.upgrade() else { return };
+            if let (Some(last_row), Some(last_column)) =
+                (cells.rows.len().checked_sub(1), cells.columns.checked_sub(1))
+            {
+                cells.select(Some((0, 0)), Some((last_row, last_column)));
+                say(&view, &ox_core::i18n::gettext("Text selected"));
+            }
+        }
+    ));
+    let actions = gio::SimpleActionGroup::new();
+    actions.add_action(&copy);
+    actions.add_action(&select_all);
+    view.insert_action_group(ACTIONS, Some(&actions));
+}
+
+/// Runs the text menu's choice `name`, `copy` or `select-all`, on the
+/// table `view` shows; whether it is a table.
+pub(super) fn run_choice(view: &gtk::ColumnView, name: &str) -> bool {
+    view.activate_action(&format!("{ACTIONS}.{name}"), None).is_ok()
 }
 
 #[cfg(test)]
@@ -327,6 +665,35 @@ mod tests {
         std::fs::write(&path, bytes).expect("written");
         let table = read_table(&path, b',', &gio::Cancellable::new()).expect("a table");
         assert_eq!(table.rows[1], ["Köln", "1,5"]);
+    }
+
+    /// One cell is copied as it is; several as lines of fields between
+    /// tabs, a field with a tab, a line break or a quote quoted, a short
+    /// row's missing fields empty.
+    ///
+    /// parity: VIEW-080
+    #[test]
+    fn cells_are_copied_as_a_spreadsheet_pastes_them() {
+        let cells = Cells {
+            rows: vec![
+                vec![
+                    "Pier".to_owned(),
+                    "Two\nlines".to_owned(),
+                    "say \"hi\"".to_owned(),
+                ],
+                vec!["a\tb".to_owned()],
+            ],
+            columns: 3,
+            ..Cells::default()
+        };
+        assert_eq!(copied(&cells, (0, 1), (0, 1)), "Two\nlines");
+        assert_eq!(
+            copied(&cells, (0, 0), (1, 2)),
+            "Pier\t\"Two\nlines\"\t\"say \"\"hi\"\"\"\n\"a\tb\"\t\t"
+        );
+        let long = "x".repeat(FIELD_LIMIT + 10);
+        assert_eq!(shown(&long).chars().count(), FIELD_LIMIT);
+        assert_eq!(shown("Pier"), "Pier");
     }
 
     #[test]

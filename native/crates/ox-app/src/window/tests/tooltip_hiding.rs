@@ -15,7 +15,7 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::widget_tree::descendants;
 
 /// The text of the tooltip `test`'s window shows now, if any.
-fn shown_tooltip(test: &TestWindow) -> Option<String> {
+pub(super) fn shown_tooltip(test: &TestWindow) -> Option<String> {
     descendants::<gtk::Widget>(&test.window)
         .into_iter()
         .find(|widget| widget.type_().name() == "GtkTooltipWindow" && widget.is_visible())

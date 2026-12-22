@@ -242,6 +242,7 @@ impl Contents {
             .margin_bottom(MARGIN)
             .build();
         stack.add_named(&text_scroller, Some(TEXT));
+        super::document_text::offer_pane_text_menu(&text);
 
         // In a scroller that never scrolls, so the picture's own size
         // never widens the pane: it takes the room the pane has.

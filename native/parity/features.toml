@@ -4911,19 +4911,21 @@ native_note = "native/crates/ox-app/src/thumbnails/thumbnailers/page_text.rs (po
 [[feature]]
 id = "VIEW-080"
 area = "VIEW"
-title = "Quick preview's table: its columns found from the text"
-behaviour = "Quick preview shows a .csv, .tsv or .tab file as a table whose fields are split where the text splits them, whatever the extension says: of comma, semicolon, tab and bar, the separator that gives more than one column most evenly over the first 20 records, quotes respected, then the one with the fewest fields holding another of them, a decimal comma such as 1,5 not counting; on a tie the extension's own. A first line sep=; names the separator, as Excel writes it, and is not shown. A file with one column stays one. UTF-8 and UTF-16 with a byte-order mark are read as the text preview reads them."
+title = "Quick preview's table: its columns found from the text, its cells selected and copied"
+behaviour = "Quick preview shows a .csv, .tsv or .tab file as a table whose fields are split where the text splits them, whatever the extension says: of comma, semicolon, tab and bar, the separator that gives more than one column most evenly over the first 20 records, quotes respected, then the one with the fewest fields holding another of them, a decimal comma such as 1,5 not counting; on a tie the extension's own. A first line sep=; names the separator, as Excel writes it, and is not shown. A file with one column stays one. UTF-8 and UTF-16 with a byte-order mark are read as the text preview reads them. A click on a cell selects it, a drag or Shift+click a rectangle of cells, Ctrl+A every cell read; Ctrl+C copies one cell's whole field, several as lines of fields between tabs, quoted as a spreadsheet quotes them, so they paste as cells; a right-click on a cell shows Copy and Select all. The cells are drawn in the colours of selected text, screen readers hear Text selected and Text copied, and a cut cell's tooltip holds its whole field. A press leaves the keyboard with the content, with no border drawn; Esc, Space and the arrows keep their meaning. A text's and code's preview, in the panes and Quick preview, shows the same Copy and Select all menu on a right-click, and Ctrl+A in the pane's text selects the text, not the files."
 origin = ["openxplorer"]
 priority = "should"
 openxplorer = "missing"
 sources = [
   "Owner report (2026-12-22, #81): a CSV file with semicolons showed as one column A",
   "Microsoft Excel and LibreOffice Calc: a CSV file's import finds the list separator, and Excel honours a first line sep=",
+  "Owner report (2026-12-22, #82): the text of a CSV preview could not be selected or copied",
+  "Microsoft Excel and LibreOffice Calc: a range of cells is selected by drag and Shift+click and copied as tab-separated lines",
 ]
 python_tests = []
 bridge = []
 native = "done"
-native_note = "native/crates/ox-app/src/window/quick_preview/table.rs (separator, Fit, named_separator; the text decoded by details_pane/preview_page.rs decoded_text; the_separator_is_found_in_the_text, utf16_tables_are_read, tables_are_read_as_their_rows_and_columns). Windows-1252 and other legacy encodings are not decoded: their bytes outside ASCII show as U+FFFD, as in the text preview. Kept in Pure Windows mode with Quick preview (ui-spec §1.2 rule 2)."
+native_note = "native/crates/ox-app/src/window/quick_preview/table.rs (separator, Fit, named_separator; the text decoded by details_pane/preview_page.rs decoded_text; the_separator_is_found_in_the_text, utf16_tables_are_read, tables_are_read_as_their_rows_and_columns; the cells' selection: Cells, copied, select_by_pointer, offer_menu, add_actions and run_choice, which quick_preview.rs run_quick_text_choice runs for the menu's win.preview-text (details_hover.rs) and for Ctrl+A and Ctrl+C (quick_text_key); cells_are_copied_as_a_spreadsheet_pastes_them), window/tests/quick_preview_table.rs (a_semicolon_table_shows_its_columns, cells_are_selected_and_copied_with_the_pointer_and_keys, the_menu_copies_and_a_cut_cell_has_its_text_as_a_tooltip, with the real pointer); the text menu of a text or code: details_pane/document_text.rs offer_text_menu, run_text_view_choice and DetailsPane::run_text_choice for the pane's text, file_ops/shortcuts.rs run_file_shortcut giving Ctrl+A to the pane's text (select_focused_document), window/tests/preview_text_menu.rs (the_panes_text_has_the_text_menu_and_its_own_ctrl_a, quick_previews_code_has_the_text_menu). The announcements are not checked with a screen reader. Windows-1252 and other legacy encodings are not decoded: their bytes outside ASCII show as U+FFFD, as in the text preview. Kept in Pure Windows mode with Quick preview (ui-spec §1.2 rule 2)."
 
 [[feature]]
 id = "SEL-001"

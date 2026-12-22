@@ -98,14 +98,18 @@ impl BrowserWindow {
     }
 
     /// Adds `win.details-pane-option`, which the pane's menu runs, and
-    /// `win.preview-text`, which the menu of a document's text runs, in the
-    /// pane or in Quick preview.
+    /// `win.preview-text`, which the text menu runs: of a document's pages, a
+    /// text or code in the panes or Quick preview, and Quick preview's table.
     pub(super) fn install_details_pane_actions(&self) {
         let option = text_action(WindowAction::DetailsPaneOption, |window, name| {
             window.details_pane().toggle_option(name);
         });
         let text = text_action(WindowAction::PreviewText, |window, name| {
-            window.text_pane().run_text_choice(name);
+            // Quick preview's table, text or code, else the pane's text or
+            // pages.
+            if !window.run_quick_text_choice(name) {
+                window.text_pane().run_text_choice(name);
+            }
         });
         self.add_action_entries([option, text]);
     }
