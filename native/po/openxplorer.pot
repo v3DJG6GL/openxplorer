@@ -6433,7 +6433,7 @@ msgid "Commands of {client}, and Windows' commands for the files it keeps on thi
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu."
+msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu. All commands follows these switches too."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs

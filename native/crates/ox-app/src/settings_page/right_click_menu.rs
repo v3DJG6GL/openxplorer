@@ -143,7 +143,7 @@ const LISTS: [ListText; 6] = [
         title: message_id("App extensions"),
         description: message_id(
             "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, \
-             or in the App extensions submenu.",
+             or in the App extensions submenu. All commands follows these switches too.",
         ),
         groups: &[MenuGroup::Apps, MenuGroup::Services],
     },
@@ -197,6 +197,9 @@ struct CustomizeList {
     /// Whether the sources' rows apply: the changes are on and the menu is
     /// not the flat classic one.
     sources_apply: Cell<bool>,
+    /// Whether Windows' switches of the app extensions apply: not in the
+    /// flat classic menu, which lists every app's commands.
+    apps_apply: Cell<bool>,
     reset_sources: gtk::Button,
     reset_all: gtk::Button,
     search: gtk::SearchEntry,
@@ -234,6 +237,7 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
         source_rows,
         clients: RefCell::new(Vec::new()),
         sources_apply: Cell::new(true),
+        apps_apply: Cell::new(true),
         reset_sources,
         reset_all,
         search,
@@ -307,7 +311,7 @@ fn cloud_source_row(page: &SettingsPage, title: &str) -> SettingRow {
         keywords: "sync client cloud storage nextcloud opencloud owncloud",
     });
     row.set_title(title);
-    row.set_icon(crate::icons::Icon::Cloud);
+    row.set_icon(MenuCommand::SyncClient);
     let key = cloud_key(title);
     let read_key = key.clone();
     let choice = page.bound_segments(
@@ -470,7 +474,7 @@ fn command_rows(page: &SettingsPage, command: MenuCommand) -> Vec<CommandRow> {
             description: "",
             keywords: keywords(command),
         });
-        row.set_icon(command.icon());
+        row.set_icon(command);
         row.set_tag(&gettext(match command.items() {
             CommandItems::Files => message_id("Files"),
             CommandItems::Folders => message_id("Folders"),
@@ -602,18 +606,21 @@ fn source_title(source: MenuSource) -> &'static str {
     }
 }
 
-/// Where `command` goes by default in `arrangement`, with Windows'
-/// switches as `preferences` set them: in Compact actions, behind Show
-/// more options when its menu leaves it out ([`compact_leaves_out`]).
+/// Where `command` goes by default in `arrangement`: where the menu puts
+/// it with `preferences` as they are, Windows' switches and where each
+/// source goes among them (the sync client's as the preview's client has
+/// it), but no command's own place; in Compact actions, behind Show more
+/// options when its menu leaves it out ([`compact_leaves_out`]).
 fn default_placement(
     preferences: &Preferences,
     command: MenuCommand,
     arrangement: MenuArrangement,
 ) -> Placement {
-    let layout = RightClickLayout {
-        menu: preferences.menu.clone(),
-        ..RightClickLayout::new(arrangement)
-    };
+    let mut layout = RightClickLayout::from_preferences(preferences, arrangement);
+    if let Some(client) = cloud_sync::connected_clients().into_iter().next() {
+        layout = layout.for_client(preferences, &client.title);
+    }
+    layout.placements.clear();
     let listed = arrangement != MenuArrangement::Compact || !compact_leaves_out(preferences, command);
     layout.placement(command, listed)
 }
@@ -811,8 +818,8 @@ fn pill(preferences: &Preferences, groups: &[MenuGroup]) -> (Option<&'static str
 }
 
 /// Shows `preferences` in the list: each group's pill, the rows of the
-/// style chosen, paused and changed rows, the sources' rows only while they
-/// apply, and what can be reset.
+/// style chosen, paused and changed rows, the sources' rows and the app
+/// extensions' switches only while they apply, and what can be reset.
 fn show_preferences(page: &SettingsPage, list: &CustomizeList, preferences: &Preferences) {
     let classic = MenuArrangement::chosen(preferences) == MenuArrangement::Classic;
     let defaults = defaults(preferences);
@@ -820,7 +827,8 @@ fn show_preferences(page: &SettingsPage, list: &CustomizeList, preferences: &Pre
         let (text, windows) = pill(preferences, commands.groups);
         commands.group.set_pill(text.map(gettext).as_deref(), windows);
         for row in &commands.rows {
-            let in_style = row.classic.is_none_or(|for_classic| for_classic == classic);
+            let in_style = row.classic.is_none_or(|for_classic| for_classic == classic)
+                && !(classic && row.command.group() == MenuGroup::Apps);
             let enabled = can_place(preferences, row.command);
             row.in_style.set(in_style);
             row.control.set_sensitive(enabled);
@@ -833,6 +841,7 @@ fn show_preferences(page: &SettingsPage, list: &CustomizeList, preferences: &Pre
     }
     list.sources_apply
         .set(preferences.menu.use_custom_menu && !classic);
+    list.apps_apply.set(!classic);
     list.reset_sources
         .set_sensitive(!preferences.menu.sources.is_empty());
     list.reset_all
@@ -868,7 +877,7 @@ fn filter(page: &SettingsPage, list: &CustomizeList) {
             any_command |= shown;
         }
         if let Some(row) = &commands.submenu_switch {
-            let shown = any_command || finds(row);
+            let shown = list.apps_apply.get() && (any_command || finds(row));
             row.set_offered(shown);
             any_command |= shown;
         }
@@ -889,4 +898,125 @@ fn filter(page: &SettingsPage, list: &CustomizeList) {
         &[("query", &typed)],
     ));
     page.search_again();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cloud_sync::fake_client::{FakeClient, MenuReply, MenuScript};
+    use crate::test_support::harness::wait_until;
+
+    /// For every source (a sync client's too), each of its places, both
+    /// Windows 11 styles and each command of the source placed in the
+    /// menu, in a submenu or hidden: the row shows the place chosen, keeps
+    /// it, and the menu a right-click builds puts the command there.
+    /// Before, the default the row compared with left out the source's
+    /// place, so Submenu under Section or Mixed in All commands was taken
+    /// for the default and forgotten, and the service actions followed
+    /// their source's place alone. The client's name is longer than the
+    /// preview shows, which read its choice under the cut name.
+    ///
+    /// parity: CMD-047, CMD-048
+    #[gtk::test]
+    fn every_place_of_every_command_is_where_the_menu_puts_it() {
+        let title = "ExampleCloud Storage Sync";
+        let runtime = tempfile::tempdir().expect("a runtime folder");
+        let synced = tempfile::tempdir().expect("a synced folder");
+        cloud_sync::use_runtime_dir_for_tests(Some(runtime.path()));
+        let client = FakeClient::start_with_menu(
+            runtime.path(),
+            "example",
+            vec![synced.path().to_path_buf()],
+            |_| None,
+            MenuScript {
+                protocol: Some("1.1"),
+                strings: vec![format!("STRING:CONTEXT_MENU_TITLE:{title}")],
+                menu: MenuReply::Items(Box::new(|_: &[&str]| {
+                    vec!["MENU_ITEM:SHARE::Share options".to_owned()]
+                })),
+                ..MenuScript::default()
+            },
+        );
+        cloud_sync::connect(std::slice::from_ref(&client.socket));
+        wait_until("the client", || {
+            cloud_sync::connected_clients()
+                .first()
+                .is_some_and(|client| client.title == title)
+        });
+        // Its last answer, which the preview draws.
+        let file = synced.path().join("Notes.txt");
+        std::fs::write(&file, "").expect("a synced file");
+        wait_until("the client's answer", || {
+            let _ = cloud_sync::ask_menu(&client.socket, std::slice::from_ref(&file), |_| {});
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(50));
+            cloud_sync::connected_clients()[0].last_items.is_some()
+        });
+
+        let places = [Placement::Menu, Placement::Submenu, Placement::Hidden];
+        let sources = [
+            (MenuSource::Services, MenuSource::Services.key().to_owned()),
+            (MenuSource::OpenXplorer, MenuSource::OpenXplorer.key().to_owned()),
+            (MenuSource::Cloud, cloud_key(title)),
+        ];
+        let mut checked = Vec::new();
+        for arrangement in [MenuArrangement::Compact, MenuArrangement::AllCommands] {
+            for (source, key) in &sources {
+                for choice in [
+                    SourcePlacement::Submenu,
+                    SourcePlacement::Section,
+                    SourcePlacement::Mixed,
+                ] {
+                    let mut preferences = Preferences::default();
+                    preferences.apply(&menu_update(MenuUpdate {
+                        all_commands: Some(arrangement == MenuArrangement::AllCommands),
+                        ..MenuUpdate::default()
+                    }));
+                    assert_eq!(MenuArrangement::chosen(&preferences), arrangement);
+                    preferences.apply(&place_source(&preferences, key, *source, choice));
+                    let commands = MenuCommand::ALL
+                        .into_iter()
+                        .filter(|command| command.group().source() == *source);
+                    for command in commands {
+                        let case = format!("{arrangement:?}, {source:?} {choice:?}, {command:?}");
+                        for place in places {
+                            let mut placed = preferences.clone();
+                            placed.apply(&place_command(&placed, command, place));
+                            assert_eq!(shown_placement(&placed, command), place, "{case} {place:?}");
+                            let found: Vec<Placement> = crate::window::placed_in_preview(&placed, command)
+                                .into_iter()
+                                .flatten()
+                                .collect();
+                            // A command no sample menu has, such as Sign
+                            // out of server…, is left out.
+                            if place == Placement::Menu && found.is_empty() {
+                                break;
+                            }
+                            let expected = if place == Placement::Hidden {
+                                Vec::new()
+                            } else {
+                                vec![place]
+                            };
+                            let mut kinds = found.clone();
+                            kinds.dedup();
+                            assert_eq!(kinds, expected, "{case} {place:?}: {found:?}");
+                            if place == Placement::Hidden {
+                                checked.push(command);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for command in [
+            MenuCommand::ServiceActions,
+            MenuCommand::Duplicate,
+            MenuCommand::SyncClient,
+            MenuCommand::KeepOnDevice,
+            MenuCommand::FreeUpSpace,
+        ] {
+            assert!(checked.contains(&command), "{command:?} in {checked:?}");
+        }
+        client.quit();
+        cloud_sync::use_runtime_dir_for_tests(None);
+    }
 }

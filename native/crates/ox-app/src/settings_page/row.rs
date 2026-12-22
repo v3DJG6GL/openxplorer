@@ -23,8 +23,8 @@ use super::info_bubble::InfoBubble;
 use super::radio_cards::RadioCards;
 use super::search::{jump_to, shown_text, RowText, SearchQuery};
 use super::wrap_layout::{flow_children_of, Flow};
-use crate::icons::{self, Icon};
-use crate::window::children;
+use crate::icons;
+use crate::window::{children, MenuCommand};
 
 /// The glyph before a command's name.
 const ROW_GLYPH: i32 = 16;
@@ -209,9 +209,14 @@ impl SettingRow {
         );
     }
 
-    /// Puts `icon` before the title, as a command's glyph.
-    pub(crate) fn set_icon(&self, icon: Icon) {
-        let image = icons::image(icon, ROW_GLYPH);
+    /// Puts `command`'s glyph before the title, in the colours its menu row
+    /// draws it in (`menus.css`).
+    pub(crate) fn set_icon(&self, command: MenuCommand) {
+        let image = icons::image(command.icon(), ROW_GLYPH);
+        image.add_css_class("command-glyph");
+        if command.glyph_look().accent {
+            image.add_css_class("accent-glyph");
+        }
         image.set_valign(gtk::Align::Center);
         self.prepend(&image);
     }

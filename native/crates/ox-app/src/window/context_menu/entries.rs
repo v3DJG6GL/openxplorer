@@ -3801,13 +3801,17 @@ mod tests {
         );
     }
 
-    /// In All commands, other apps' commands (Edit in <editor>, Share with)
-    /// are in App extensions ›, and the sources' submenus share one group,
-    /// as the board draws them; Compact actions keeps them as they were.
+    /// In All commands, Windows' per-app switches place other apps'
+    /// commands ("Edit in" an editor, Share with, a folder's Open in
+    /// Terminal) as in Compact actions (the owner, 2026-12-22): on, in the
+    /// menu, after the app's own submenu in the sources' group, Open in
+    /// Terminal with Open; off, in App extensions ›, or nowhere while "Show
+    /// app extensions submenu" is off, as in Compact actions. Each switch
+    /// counts alone; Compact actions keeps what it did.
     ///
     /// parity: CMD-046
     #[test]
-    fn all_commands_puts_other_apps_commands_in_app_extensions() {
+    fn all_commands_follows_windows_per_app_switches() {
         let facts = ItemFacts {
             text_editor: Some(EditorShortcut {
                 id: "org.example.Editor.desktop".to_owned(),
@@ -3820,28 +3824,92 @@ mod tests {
             },
             ..file()
         };
-        let menu = item_menu_in(&facts, Arrangement::AllCommands, MenuPreferences::default());
-        let rows = labels(&menu.entries);
-        let at = |label: &str| {
-            rows.iter()
-                .position(|row| row == label)
-                .unwrap_or_else(|| panic!("{label} in {rows:?}"))
+        let with_apps = |apps: &[&str], submenu: bool| MenuPreferences {
+            main_menu_apps: apps.iter().map(|app| (*app).to_owned()).collect(),
+            app_extensions_submenu: submenu,
+            ..MenuPreferences::default()
         };
+        let rows_of = |rows: &[&str]| rows.iter().map(|row| (*row).to_owned()).collect::<Vec<_>>();
+        // The rows from OpenXplorer › on, and App extensions › inside.
+        let all = |settings| {
+            let menu = item_menu_in(&facts, Arrangement::AllCommands, settings);
+            let rows = labels(&menu.entries);
+            let from = rows
+                .iter()
+                .position(|row| row == "OpenXplorer")
+                .expect("OpenXplorer");
+            let inside = menu
+                .entries
+                .iter()
+                .find_map(|entry| match entry {
+                    MenuEntry::Item(item) if item.label == "App extensions" => Some(labels(&item.submenu)),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            (rows[from - 1..].to_vec(), inside)
+        };
+        let edit = "Edit in Fictional Editor";
+        // The rows after OpenXplorer ›, and App extensions › inside.
+        let menu = |after: &[&str], inside: &[&str]| {
+            let end = ["-", "Properties", "-", "Customize menu"];
+            (
+                rows_of(&[&["-", "OpenXplorer"][..], after, &end].concat()),
+                rows_of(inside),
+            )
+        };
+        // Every switch on, the default.
+        assert_eq!(all(MenuPreferences::default()), menu(&[edit, "Share with"], &[]));
+        // Each switch alone.
         assert_eq!(
-            rows[at("OpenXplorer") - 1..=at("App extensions") + 1],
-            ["-", "OpenXplorer", "App extensions", "-"],
+            all(with_apps(&["editors"], true)),
+            menu(&[edit, "App extensions"], &["Share with"])
+        );
+        assert_eq!(
+            all(with_apps(&["shareWith"], true)),
+            menu(&["Share with", "App extensions"], &[edit])
+        );
+        // Every switch off: the board's menu; with the submenu switch off
+        // too, no other app's command.
+        assert_eq!(
+            all(with_apps(&[], true)),
+            menu(&["App extensions"], &[edit, "Share with"])
+        );
+        assert_eq!(all(with_apps(&[], false)), menu(&[], &[]));
+        assert_eq!(all(with_apps(&["editors"], false)), menu(&[edit], &[]));
+        // A folder's Open in Terminal: with Open while on, in App
+        // extensions › while off.
+        let terminal = |apps: &[&str], submenu: bool| {
+            let menu = item_menu_in(&folder(), Arrangement::AllCommands, with_apps(apps, submenu));
+            let rows = labels(&menu.entries);
+            let first_group: Vec<String> = rows.iter().take_while(|row| *row != "-").cloned().collect();
+            let in_app_extensions = menu.entries.iter().any(|entry| {
+                matches!(entry, MenuEntry::Item(item) if item.label == "App extensions"
+                    && labels(&item.submenu).contains(&"Open in Terminal".to_owned()))
+            });
+            (
+                first_group.contains(&"Open in Terminal".to_owned()),
+                in_app_extensions,
+            )
+        };
+        assert_eq!(terminal(&["terminal"], true), (true, false));
+        assert_eq!(terminal(&[], true), (false, true));
+        assert_eq!(terminal(&[], false), (false, false));
+        // Compact actions as before: in the menu while on, in App
+        // extensions › while off, hidden with the submenu switch off too.
+        let compact = |settings| item_menu_in(&facts, Arrangement::Compact, settings);
+        let rows = labels(&compact(MenuPreferences::default()).entries);
+        assert!(rows.iter().any(|row| row == edit) && rows.iter().any(|row| row == "Share with"));
+        assert_eq!(
+            submenu_of(&compact(with_apps(&[], true)).entries, "App extensions"),
+            ["Share with", edit]
+        );
+        let rows = labels(&compact(with_apps(&[], false)).entries);
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row == edit || row == "Share with" || row == "App extensions"),
             "{rows:?}"
         );
-        assert_eq!(
-            submenu_of(&menu.entries, "App extensions"),
-            ["Edit in Fictional Editor", "Share with"]
-        );
-        let compact = labels(&item_menu_in(&facts, Arrangement::Compact, MenuPreferences::default()).entries);
-        assert!(
-            compact.contains(&"Edit in Fictional Editor".to_owned()),
-            "{compact:?}"
-        );
-        assert!(compact.contains(&"Share with".to_owned()), "{compact:?}");
     }
 
     /// Several items: the commands for one item stay, grayed, and Rename

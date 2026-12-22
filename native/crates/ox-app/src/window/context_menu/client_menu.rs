@@ -20,6 +20,7 @@ use crate::icons::Icon;
 use crate::window::menu_popover::{MenuAction, MenuEntry, MenuItem};
 use crate::window::window_action::WindowAction;
 
+use super::layout::MenuCommand;
 use super::runs;
 
 /// The client's commands that DEV-017's "Always keep on this device" and
@@ -86,7 +87,7 @@ pub(in crate::window) fn grayed_row(title: &str, why: Grayed) -> MenuEntry {
         format!("{title}…")
     };
     MenuItem::new(&label, Icon::Cloud, WindowAction::SyncClientMenu)
-        .with_accent_glyph()
+        .with_glyph_look(MenuCommand::SyncClient.glyph_look())
         .disabled_because(true, ox_core::i18n::gettext_static(reason))
         .into()
 }
@@ -131,7 +132,7 @@ pub(in crate::window) fn offered_row(
         .collect();
     (!entries.is_empty()).then(|| {
         MenuItem::submenu(title, Icon::Cloud, WindowAction::SyncClientMenu, entries)
-            .with_accent_glyph()
+            .with_glyph_look(MenuCommand::SyncClient.glyph_look())
             .into()
     })
 }
@@ -150,7 +151,8 @@ pub(in crate::window) fn with_extras(row: MenuItem, title: &str, extras: Vec<Men
         children.push(MenuEntry::Divider);
     }
     children.extend(extras);
-    MenuItem::submenu(title, Icon::Cloud, WindowAction::SyncClientMenu, children).with_accent_glyph()
+    MenuItem::submenu(title, Icon::Cloud, WindowAction::SyncClientMenu, children)
+        .with_glyph_look(MenuCommand::SyncClient.glyph_look())
 }
 
 /// The commands of the client's `row` that are not its own: those
