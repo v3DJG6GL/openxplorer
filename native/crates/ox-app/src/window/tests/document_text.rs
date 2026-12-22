@@ -14,8 +14,8 @@ use super::enlarged_preview::{copied_text, press};
 use super::icons::painted_colour;
 use super::preview_zoom::preview_window;
 use crate::test_support::harness::{
-    capture_dialog, capture_in_both_themes, capture_with_menus, descendants, wait_for, wait_for_frames,
-    wait_until, Fixture, TestWindow,
+    capture, capture_dialog, capture_in_both_themes, capture_with_menus, descendants, wait_for,
+    wait_for_frames, wait_until, Fixture, TestWindow,
 };
 use crate::test_support::office_documents::{self, Kind};
 use crate::test_support::pdfs;
@@ -368,6 +368,143 @@ fn a_selection_crosses_pages_and_holds_at_any_zoom() {
         scrolling.value()
     );
     capture_in_both_themes(&test.window, "text-fit-page-dragged");
+}
+
+/// Zoomed out below Fit (#79, owner 2026-12-22) by Ctrl+minus, a PDF's
+/// pages are narrower than Quick preview's room and centred, more of them
+/// under each other, from the pictures drawn for Fit; the page being read
+/// stays in view and "n of m" says the first one in view; a drag still selects their words, one page
+/// and Two pages. Pictures at 50 % of a portrait PDF, Two pages and a
+/// landscape document, in the card and Fill window, for review.
+///
+/// parity: VIEW-078, VIEW-079
+#[gtk::test]
+fn pages_zoomed_out_below_fit_are_centred_and_their_words_selected() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    let mut pages = harbour();
+    pages.extend((0..10).map(|_| vec![(20, 250, "More of the harbour")]));
+    pdfs::write_text(&fixture.path("Harbour.pdf"), 0, &pages);
+    pdfs::write_pages_of(&fixture.path("Wide plan.pdf"), &[(842, 595); 3]);
+    let mut pointer = Pointer::connect();
+    pointer.move_to(1400, 990);
+    let (test, pane) = open_quick(&fixture, "Harbour.pdf", 12);
+    wait_for_frames(&test.window, 3);
+    let zoom = pane.zoom().clone();
+    let fitted = pane.pages_width();
+    let drawn = pane.preview_page_sizes()[0].1;
+    let says = || {
+        test.window
+            .with_quick_preview_controls(crate::window::preview_controls::PreviewControls::page_text)
+            .expect("the controls")
+    };
+    let centred = |context: &str| {
+        let (scroller, pages) = pane.pages_widgets();
+        let bounds = pages.compute_bounds(&scroller).expect("placed");
+        let left = f64::from(bounds.x());
+        let right = f64::from(scroller.width()) - left - f64::from(bounds.width());
+        assert!(
+            (left - right).abs() <= 2.0,
+            "{context}: centred, {left} and {right}"
+        );
+    };
+    let zoom_out = |pointer: &mut Pointer, steps: usize| {
+        for _ in 0..steps {
+            ctrl(pointer, gdk::Key::minus);
+        }
+        wait_for(Duration::from_millis(600));
+        wait_for_frames(&test.window, 3);
+    };
+
+    pane.show_document_page(4);
+    wait_for_frames(&test.window, 3);
+    assert_eq!(says(), "5 of 12");
+    zoom_out(&mut pointer, 3);
+    assert!((zoom.level() - 0.5).abs() < 0.001, "{}", zoom.level());
+    assert!(
+        (pane.pages_width() - fitted / 2).abs() <= 2,
+        "{} of {fitted}",
+        pane.pages_width()
+    );
+    centred("one page");
+    assert_eq!(pane.preview_page_sizes()[0].1, drawn, "not drawn again smaller");
+    // Zoomed around the middle, the page read stays in view, and "n of m"
+    // says the first page in view, as it does at any zoom.
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    let top = pane.preview_page_top(4).expect("page 5");
+    assert!(
+        top >= scrolling.value() - 1.0 && top < scrolling.value() + scrolling.page_size() / 2.0,
+        "page 5 in view: {top} in {} + {}",
+        scrolling.value(),
+        scrolling.page_size()
+    );
+    let (first, _) = pane.document_page().expect("a page");
+    assert_eq!(says(), format!("{first} of 12"));
+    capture(&test.window, "zoom-out-pdf-card.png");
+
+    // At a quarter, the first two pages show under each other.
+    zoom_out(&mut pointer, 2);
+    assert!((zoom.level() - 0.25).abs() < 0.001, "{}", zoom.level());
+    assert!(
+        (pane.pages_width() - fitted / 4).abs() <= 2,
+        "{} of {fitted}",
+        pane.pages_width()
+    );
+    centred("a quarter");
+    pane.show_document_page(0);
+    wait_for_frames(&test.window, 3);
+    read_page(&mut pointer, &pane, 1);
+    read_page(&mut pointer, &pane, 0);
+    let one = word_on_screen(&mut pointer, &pane, 0, "one");
+    let on = word_on_screen(&mut pointer, &pane, 1, "on");
+    assert!(on.1 > one.1, "under each other");
+    drag(&mut pointer, one, on);
+    assert_eq!(copied(&test, &mut pointer), "one ends\nLamps on");
+    for _ in 0..2 {
+        ctrl(&mut pointer, gdk::Key::equal);
+    }
+    wait_for(Duration::from_millis(600));
+
+    let (_, _, _, two_pages) = test
+        .window
+        .with_quick_preview_controls(crate::window::preview_controls::PreviewControls::page_controls)
+        .expect("the controls");
+    two_pages.set_active(true);
+    wait_for(Duration::from_millis(600));
+    wait_for_frames(&test.window, 3);
+    assert!(
+        (zoom.level() - 0.5).abs() < 0.001,
+        "Two pages keeps the zoom: {}",
+        zoom.level()
+    );
+    centred("Two pages");
+    let one = word_on_screen(&mut pointer, &pane, 0, "one");
+    let on = word_on_screen(&mut pointer, &pane, 1, "on");
+    assert!(on.0 > one.0 && on.1 < one.1, "side by side");
+    drag(&mut pointer, one, on);
+    assert_eq!(copied(&test, &mut pointer), "one ends\nLamps on");
+    assert!(says().starts_with("1+2"), "{}", says());
+    capture(&test.window, "zoom-out-two-pages-card.png");
+    assert!(press(&test, gdk::Key::f));
+    wait_for(Duration::from_millis(600));
+    centred("Two pages in Fill window");
+    capture(&test.window, "zoom-out-two-pages-fill.png");
+    two_pages.set_active(false);
+    wait_for(Duration::from_millis(600));
+    centred("one page in Fill window");
+    capture(&test.window, "zoom-out-pdf-fill.png");
+
+    assert!(press(&test, gdk::Key::Right));
+    wait_for_pages(&pane, 3);
+    zoom_out(&mut pointer, 3);
+    centred("landscape in Fill window");
+    capture(&test.window, "zoom-out-landscape-fill.png");
+    assert!(press(&test, gdk::Key::f));
+    wait_for(Duration::from_millis(600));
+    centred("landscape in the card");
+    capture(&test.window, "zoom-out-landscape-card.png");
 }
 
 /// A copy waits for the pages it covers to be read, but not past another

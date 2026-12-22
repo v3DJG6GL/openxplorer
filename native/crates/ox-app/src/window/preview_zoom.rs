@@ -96,22 +96,54 @@ pub(super) struct Range {
     stepped: bool,
 }
 
-/// A picture: from fitting the room to eight times that.
+/// The least a picture or a document's pages zoom to: a quarter of their
+/// fitted size (owner, 2026-12-22).
+const LEAST_FITTED: f64 = 0.25;
+
+/// A picture: from a quarter of fitting the room to eight times that,
+/// below the fitted size in the steps above it, turned over (#79).
 pub(super) const PICTURES: Range = Range {
     kind: ZoomKind::Picture,
-    least: 1.0,
+    least: LEAST_FITTED,
     most: 8.0,
-    steps: &[1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0],
+    steps: &[
+        LEAST_FITTED,
+        1.0 / 3.0,
+        0.5,
+        1.0 / 1.5,
+        1.0 / 1.25,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        3.0,
+        4.0,
+        6.0,
+        8.0,
+    ],
     stepped: false,
 };
 
-/// A document's pages: from the pane's width to four times it, which the
-/// pages are drawn at within the pane's pixel budget.
+/// A document's pages: from a quarter of the pane's width to four times
+/// it, which the pages are drawn at within the pane's pixel budget; below
+/// the fitted width as [`PICTURES`].
 pub(super) const PAGES: Range = Range {
     kind: ZoomKind::Pages,
-    least: 1.0,
+    least: LEAST_FITTED,
     most: 4.0,
-    steps: &[1.0, 1.25, 1.5, 2.0, 3.0, 4.0],
+    steps: &[
+        LEAST_FITTED,
+        1.0 / 3.0,
+        0.5,
+        1.0 / 1.5,
+        1.0 / 1.25,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        3.0,
+        4.0,
+    ],
     stepped: false,
 };
 
@@ -292,7 +324,8 @@ struct Inner {
     /// The level, 1 when unset.
     level: Cell<Option<f64>>,
     /// A picture's pan: where its left and top edges are, as shares of
-    /// its fitted size (0 to 1 - level).
+    /// its fitted size (0 to 1 - level; below 1, centred at
+    /// (1 - level) / 2).
     offset: Cell<(f64, f64)>,
     /// The range of what is zoomed now.
     range: Cell<Option<Range>>,
@@ -575,6 +608,12 @@ impl Zoom {
     /// Zooms out a step, as Ctrl+minus.
     pub(super) fn zoom_out(&self) -> bool {
         self.key(KeyStep::Out)
+    }
+
+    /// Whether a step out is left, so − is enabled: not at the least of
+    /// the range.
+    pub(super) fn can_zoom_out(&self) -> bool {
+        self.level() > self.range().least + SAME
     }
 
     /// Back to the fitted size (a text's letters to their own), as
@@ -1177,7 +1216,10 @@ const FITTED: &str = "fitted";
 /// `level` as the badge, the pill and the bar show it: "150 %", with a
 /// space that never breaks.
 pub(super) fn percent_text(level: f64) -> String {
-    #[expect(clippy::cast_possible_truncation, reason = "a percentage from 50 to 800")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a percentage, at most some thousands"
+    )]
     let percent = (level * 100.0).round() as i64;
     ox_core::i18n::format_message("{percent}\u{a0}%", &[("percent", &percent.to_string())])
 }
@@ -1193,9 +1235,13 @@ fn zoomed_offset(offset: (f64, f64), before: f64, level: f64, anchor: (f64, f64)
 }
 
 /// `offset` kept so that a picture zoomed to `level` still covers its
-/// fitted place.
+/// fitted place; one smaller than fitted is centred in it.
 fn clamp_offset(offset: (f64, f64), level: f64) -> (f64, f64) {
-    let least = (1.0 - level).min(0.0);
+    if level < 1.0 {
+        let centred = (1.0 - level) / 2.0;
+        return (centred, centred);
+    }
+    let least = 1.0 - level;
     (offset.0.clamp(least, 0.0), offset.1.clamp(least, 0.0))
 }
 
@@ -1282,7 +1328,7 @@ mod paintable {
         pub(super) inner: RefCell<Option<gdk::Paintable>>,
         /// The first picture's size and shape, which a sharper one keeps.
         pub(super) size: Cell<(i32, i32, f64)>,
-        /// The zoom, 0 or 1 unzoomed.
+        /// The zoom, 0 or 1 unzoomed; below 1, smaller than fitted.
         pub(super) level: Cell<f64>,
         /// The pan, as shares of the size drawn.
         pub(super) offset: Cell<(f64, f64)>,
@@ -1320,7 +1366,8 @@ mod paintable {
                 });
             }
             let level = self.level.get();
-            let Some(snapshot) = snapshot.downcast_ref::<gtk::Snapshot>().filter(|_| level > 1.0) else {
+            let zoomed = level > 0.0 && (level - 1.0).abs() > f64::EPSILON;
+            let Some(snapshot) = snapshot.downcast_ref::<gtk::Snapshot>().filter(|_| zoomed) else {
                 inner.snapshot(snapshot, width, height);
                 return;
             };
@@ -1434,7 +1481,12 @@ impl ZoomPaintable {
     /// The level it is drawn at, for tests.
     #[cfg(test)]
     pub(crate) fn level(&self) -> f64 {
-        self.imp().level.get().max(1.0)
+        let level = self.imp().level.get();
+        if level > 0.0 {
+            level
+        } else {
+            1.0
+        }
     }
 }
 
@@ -1455,9 +1507,20 @@ mod tests {
             "at most eight times"
         );
         assert!(
-            (PICTURES.stepped(1.0, -3) - 1.0).abs() < 1e-9,
-            "never smaller than fitted"
+            (PICTURES.stepped(1.0, -20) - 0.25).abs() < 1e-9,
+            "a quarter of fitted at least"
         );
+        assert!((PICTURES.stepped(1.0, -1) - 0.8).abs() < 1e-9);
+        assert!((PAGES.stepped(1.0, -2) - 1.0 / 1.5).abs() < 1e-9);
+        assert!(
+            (PAGES.stepped(0.25, 5) - 1.0).abs() < 1e-9,
+            "back up through Fit exactly"
+        );
+        assert!(
+            (PICTURES.stepped(0.3, 1) - 1.0 / 3.0).abs() < 1e-9,
+            "from between steps below"
+        );
+        assert!((PICTURES.scaled(1.0, 0.01) - 0.25).abs() < 1e-9);
         assert!(
             (PICTURES.stepped(1.7, -1) - 1.5).abs() < 1e-9,
             "from between steps"
@@ -1508,5 +1571,7 @@ mod tests {
         assert_eq!(zoomed_offset((0.0, 0.0), 1.0, 2.0, (0.0, 0.0)), (0.0, 0.0));
         assert_eq!(clamp_offset((0.4, -3.0), 2.0), (0.0, -1.0));
         assert_eq!(clamp_offset((-0.5, -0.5), 1.0), (0.0, 0.0), "unzoomed, unpanned");
+        assert_eq!(clamp_offset((0.0, -0.4), 0.5), (0.25, 0.25), "smaller, centred");
+        assert_eq!(zoomed_offset((0.0, 0.0), 1.0, 0.5, (0.1, 0.9)), (0.25, 0.25));
     }
 }

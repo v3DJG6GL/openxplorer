@@ -273,6 +273,7 @@ impl ZoomControls {
         };
         set_tip(&self.zoom_out, &out_tip);
         set_tip(&self.zoom_in, &in_tip);
+        enable_zoom_out(&self.zoom_out, &self.zoom_in, zoom.can_zoom_out());
         let text = self.level_text(&zoom);
         if self.level_label.label() != text {
             self.level_label.set_label(&text);
@@ -705,6 +706,19 @@ pub(super) fn connect_roving(bar: &gtk::Box) {
     });
     bar.add_controller(keys);
     settle_roving(bar, true);
+}
+
+/// Enables − while a step out is left (`can`, #79); at the least level
+/// the keyboard and the bar's Tab stop go on to +.
+pub(super) fn enable_zoom_out(zoom_out: &gtk::Button, zoom_in: &gtk::Button, can: bool) {
+    if !can && zoom_out.is_focusable() {
+        zoom_in.set_focusable(true);
+        if zoom_out.has_focus() {
+            zoom_in.grab_focus();
+        }
+        zoom_out.set_focusable(false);
+    }
+    zoom_out.set_sensitive(can);
 }
 
 /// Settles `bar`'s Tab stop once the buttons that show change: the one

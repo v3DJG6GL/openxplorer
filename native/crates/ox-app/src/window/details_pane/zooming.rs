@@ -320,17 +320,14 @@ impl DetailsPane {
     /// Makes the pages `level` times as wide as their fitted width,
     /// scrolling across them when wider than the pane's room: the room's
     /// width, or with Quick preview's Fit page the width at which the page
-    /// (or two side by side) is as tall as the room, centred (#43).
+    /// (or two side by side) is as tall as the room, centred (#43), as are
+    /// pages zoomed smaller than fitted (#79).
     pub(super) fn size_zoomed_pages(&self, level: f64) {
         let contents = self.contents();
         let margin = self.imp().page_room.get().side;
         let room = (contents.pdf_scroller.width() - 2 * margin).max(1);
         let fitted = self.fitted_pages_width(room);
-        let width = if level <= 1.0 {
-            fitted
-        } else {
-            scaled(fitted, level)
-        };
+        let width = scaled(fitted, level).max(1);
         // Narrower than the room, the pages are centred by their margins.
         let side = margin + (room - width).max(0) / 2;
         if contents.pdf_pages.margin_start() != side {
@@ -484,7 +481,9 @@ fn zoom_subject(page: &PreviewPage, media: Option<&MediaPreview>) -> Option<Stri
     }
 }
 
-/// `pixels` times `level`, at most `most` unless `pixels` is more.
+/// `pixels` times `level`, at most `most` unless `pixels` is more; never
+/// fewer than `pixels`, so what is zoomed smaller than fitted keeps the
+/// sharp picture it has.
 pub(super) fn zoomed_pixels(pixels: i32, level: f64, most: i32) -> i32 {
     if level <= 1.0 {
         return pixels;
@@ -530,6 +529,7 @@ mod tests {
     #[test]
     fn zoomed_pages_and_pictures_are_drawn_larger_within_a_limit() {
         assert_eq!(zoomed_page_pixels(500, 1.0), 500);
+        assert_eq!(zoomed_page_pixels(500, 0.25), 500, "smaller, as sharp as fitted");
         assert_eq!(zoomed_page_pixels(500, 2.0), 1000);
         assert_eq!(zoomed_page_pixels(1000, 4.0), 2560, "at most 2560 pixels wide");
         assert_eq!(zoomed_page_pixels(3000, 2.0), 3000, "never fewer than unzoomed");
