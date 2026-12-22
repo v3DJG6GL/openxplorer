@@ -90,6 +90,10 @@ type ShownFor = (Option<ZoomKind>, bool);
 
 /// What a pill shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent fact about the preview the pill controls"
+)]
 struct PillView {
     /// Its parts: the pane's controls are on and its preview shows.
     controls: bool,

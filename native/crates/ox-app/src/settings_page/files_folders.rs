@@ -415,8 +415,8 @@ const SPACE_QUICK_PREVIEW: RowText = RowText {
 const ENLARGED_PREVIEW_SPACE: RowText = RowText {
     title: "Space in the enlarged preview",
     description: "What Space does while Quick preview or the pane's enlarged preview is open: \
-                  close it, as Esc does, or play and pause a video or a song, and close any other \
-                  file. K plays and pauses either way.",
+                  Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and \
+                  closes any other file. K plays and pauses either way. Close is the default.",
     keywords: "space bar spacebar quick preview enlarged preview close play pause video audio \
                music media peek",
 };
@@ -425,11 +425,11 @@ const ENLARGED_PREVIEW_SPACE: RowText = RowText {
 const ENLARGED_PREVIEW_SPACES: [Choice<EnlargedPreviewSpace>; 2] = [
     Choice {
         value: EnlargedPreviewSpace::Closes,
-        label: crate::i18n::message_id("Closes it (default)"),
+        label: crate::i18n::message_id("Close"),
     },
     Choice {
         value: EnlargedPreviewSpace::PlaysMedia,
-        label: crate::i18n::message_id("Plays and pauses video and audio; closes other files"),
+        label: crate::i18n::message_id("Play/pause"),
     },
 ];
 
@@ -698,6 +698,51 @@ fn full_preview_row(page: &SettingsPage) -> SettingRow {
     full_preview
 }
 
+/// How the panes' previews enlarge, show their controls, zoom and follow
+/// the pointer.
+fn add_pane_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
+    // On by default, the owner's choice; off, as Windows, whose panes
+    // cannot enlarge their preview (#40).
+    let enlarge = SettingRow::new(PREVIEW_PANE_ENLARGE).with_whole_title();
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.preview_pane_enlarge,
+        write: |on| PreferencesUpdate {
+            preview_pane_enlarge: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    enlarge.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&enlarge);
+    group.add_row(&pane_controls_row(page));
+    // On by default, the owner's choice; off, as Windows, whose Preview
+    // pane is not documented to zoom (VIEW-078).
+    let zoom = SettingRow::new(PREVIEW_ZOOM);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.preview_zoom,
+        write: |on| PreferencesUpdate {
+            preview_zoom: Some(on),
+            ..PreferencesUpdate::default()
+        },
+    };
+    zoom.add_control(&page.preference_switch(binding), ControlName::RowTitle);
+    group.add_row(&zoom);
+    // After 250 ms by default, the owner's choice; Off, as Windows, whose
+    // panes follow only the selection.
+    let pane_hover = SettingRow::new(PANE_HOVER_DELAY);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.pane_hover_delay,
+        write: |delay| PreferencesUpdate {
+            pane_hover_delay: Some(delay),
+            ..PreferencesUpdate::default()
+        },
+    };
+    pane_hover.add_control(
+        &page.preference_choice(&PANE_HOVER_DELAYS, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&pane_hover);
+}
+
 /// What the views show of each item, and folder sizes.
 fn details_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::pgettext("settings group", "Details"));
@@ -769,46 +814,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     // On by default, the owner's choice; off, the thumbnail or icon, as
     // Windows' Details pane shows it.
     group.add_row(&full_preview_row(page));
-    // On by default, the owner's choice; off, as Windows, whose panes
-    // cannot enlarge their preview (#40).
-    let enlarge = SettingRow::new(PREVIEW_PANE_ENLARGE).with_whole_title();
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.preview_pane_enlarge,
-        write: |on| PreferencesUpdate {
-            preview_pane_enlarge: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    enlarge.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&enlarge);
-    group.add_row(&pane_controls_row(page));
-    // On by default, the owner's choice; off, as Windows, whose Preview
-    // pane is not documented to zoom (VIEW-078).
-    let zoom = SettingRow::new(PREVIEW_ZOOM);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.preview_zoom,
-        write: |on| PreferencesUpdate {
-            preview_zoom: Some(on),
-            ..PreferencesUpdate::default()
-        },
-    };
-    zoom.add_control(&page.preference_switch(binding), ControlName::RowTitle);
-    group.add_row(&zoom);
-    // After 250 ms by default, the owner's choice; Off, as Windows, whose
-    // panes follow only the selection.
-    let pane_hover = SettingRow::new(PANE_HOVER_DELAY);
-    let binding = PreferenceBinding {
-        read: |preferences| preferences.pane_hover_delay,
-        write: |delay| PreferencesUpdate {
-            pane_hover_delay: Some(delay),
-            ..PreferencesUpdate::default()
-        },
-    };
-    pane_hover.add_control(
-        &page.preference_choice(&PANE_HOVER_DELAYS, binding),
-        ControlName::RowTitle,
-    );
-    group.add_row(&pane_hover);
+    add_pane_preview_rows(page, &group);
     // On by default, the owner's choice; off, as Windows, which has no Git.
     let git_status = SettingRow::new(GIT_STATUS);
     let binding = PreferenceBinding {

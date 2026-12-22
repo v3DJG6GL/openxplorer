@@ -138,8 +138,8 @@ and does not "improve" them away.
    - Quick preview's own controls stay with it in Pure Windows mode, as
      part of the viewer kept above (the owner's decision, 2026-12-20):
      Settings → Files & folders → Previews and thumbnails → "Space in the
-     enlarged preview" (`enlargedPreviewSpace`: "Closes it", the default, or
-     "Plays and pauses video and audio; closes other files"), Fill window
+     enlarged preview" (`enlargedPreviewSpace`: "Close", the default, or "Play/pause",
+     which plays and pauses video and audio and closes other files), Fill window
      (F, F11) and the Details strip (I), and its controls bar (#43): a
      recording's Play, ±10 s (J, L), position, volume and 1:1, a picture's
      level menu and Fit ⇄ 1:1 (Ctrl+0, Ctrl+1), a document's pages with

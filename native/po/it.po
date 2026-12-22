@@ -4581,9 +4581,6 @@ msgstr "Controlla ogni file copiato prima che assuma il proprio nome. Rapido ne 
 msgid "Clipboard"
 msgstr "Appunti"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "La chiude (predefinito)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4771,8 +4768,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Immagini, video e documenti mostrano il loro contenuto anziché un'icona."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Riproduce e mette in pausa video e audio; chiude gli altri file"
+msgid "Play/pause"
+msgstr "Riproduci/pausa"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4931,8 +4928,8 @@ msgid "Verify copied files"
 msgstr "Verifica i file copiati"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Cosa fa Spazio mentre è aperta l'anteprima rapida o quella ingrandita di un riquadro: la chiude, come Esc, oppure riproduce e mette in pausa un video o un brano e chiude qualsiasi altro file. K riproduce e mette in pausa in entrambi i casi."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Cosa fa Spazio mentre l’anteprima rapida o l’anteprima ingrandita del riquadro è aperta: Chiudi la chiude, come Esc; Riproduci/pausa riproduce e mette in pausa un video o un brano e chiude qualsiasi altro file. K riproduce e mette in pausa in entrambi i casi. Chiudi è l’impostazione predefinita."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
