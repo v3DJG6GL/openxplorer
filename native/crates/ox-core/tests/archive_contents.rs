@@ -129,15 +129,26 @@ fn one_of_each_kind() -> Vec<(&'static str, Vec<u8>)> {
     let tar = tar_bytes("w", &[(deep, 7), (top, 5)]);
     let level = ruzstd::encoding::CompressionLevel::Fastest;
     kinds.push(("zst", ruzstd::encoding::compress_to_vec(&tar[..], level)));
-    if glib::find_program_in_path("bsdtar").is_some() {
+    if previews_rar() {
         kinds.push((
             "rar",
             rar_bytes(&[RarEntry::file(deep, b"picture"), RarEntry::file(top, b"hello")]),
         ));
-    } else {
-        eprintln!("bsdtar is not installed: the RAR is not read");
     }
     kinds
+}
+
+/// Whether this computer has `bsdtar` and a sandbox to run it in.
+fn previews_rar() -> bool {
+    let has_sandbox = Command::new("bwrap")
+        .args(["--unshare-all", "--ro-bind", "/", "/", "true"])
+        .status()
+        .is_ok_and(|status| status.success());
+    let previews = has_sandbox && glib::find_program_in_path("bsdtar").is_some();
+    if !previews {
+        eprintln!("bsdtar or a working bubblewrap is missing: the RAR is not read");
+    }
+    previews
 }
 
 /// parity: ARC-003, ARC-022
@@ -222,6 +233,19 @@ fn a_long_folder_counts_every_item_and_shows_the_first_5000() {
     assert!(!top.is_truncated);
 }
 
+/// parity: ARC-005
+#[test]
+fn a_folder_of_exactly_5000_items_shows_them_all() {
+    let members: Vec<TestMember> = (0..MAX_LISTED_ENTRIES)
+        .map(|index| TestMember::file(&format!("{index}.txt"), b"").compressed_with(Compression::Stored))
+        .collect();
+    let contents = read(zip_bytes(&members)).expect("lists");
+
+    let top = contents.folder("").expect("lists");
+    assert_eq!((top.entries.len(), top.item_count), (5000, 5000));
+    assert!(!top.is_truncated);
+}
+
 /// A compressed TAR is read through to list it, so it stops at the limit;
 /// an uncompressed one is skipped through and a ZIP read by its directory.
 ///
@@ -249,7 +273,7 @@ fn reading_stops_at_the_limit_of_bytes() {
         &Cancellation::new()
     )
     .is_ok());
-    if glib::find_program_in_path("bsdtar").is_some() {
+    if previews_rar() {
         let rar = rar_bytes(&[RarEntry::file("large.bin", &data)]);
         assert_eq!(read(rar).unwrap_err(), ArchiveError::TooLargeToPreview);
     }

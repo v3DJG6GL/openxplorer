@@ -30,6 +30,7 @@ use crate::transfer::Cancellation;
 pub struct ContentsLimits {
     /// The most bytes of the archive file read. What the bytes unpack to
     /// is bounded by `time`, and what is kept of it by ARC-005's limits.
+    /// `lsar`, which reads a RAR's file itself, is bounded by `time` alone.
     pub bytes: u64,
     /// The longest it may take.
     pub time: Duration,
@@ -154,13 +155,15 @@ impl ArchiveBrowser {
 
     /// Reads what the archive at `uri` holds for a preview, on a GIO
     /// worker thread, for the main loop to await. `cancel` belongs to this
-    /// reading alone: it is cancelled when the time is up, so the worker
-    /// stops too.
+    /// reading alone: it is cancelled when the time is up or the reading is
+    /// no longer awaited, so the worker and a RAR's program stop too. A RAR
+    /// is read only where its program runs in a sandbox.
     ///
     /// # Errors
     ///
     /// [`ArchiveError::TooLargeToPreview`] or
-    /// [`ArchiveError::TooSlowToPreview`] past `limits`, the errors of
+    /// [`ArchiveError::TooSlowToPreview`] past `limits`,
+    /// [`ArchiveError::NoSandbox`] for a RAR where none works, the errors of
     /// reading the archive, or [`ArchiveError::Cancelled`].
     pub async fn contents_in_background(
         &self,
@@ -188,11 +191,20 @@ impl ArchiveBrowser {
             }
             read
         });
-        if let Ok(result) = glib::future_with_timeout(limits.time, reading).await {
-            return result;
-        }
-        cancel.cancel();
-        Err(ArchiveError::TooSlowToPreview)
+        let _ends_with_this = CancelOnDrop(cancel);
+        glib::future_with_timeout(limits.time, reading)
+            .await
+            .unwrap_or(Err(ArchiveError::TooSlowToPreview))
+    }
+}
+
+/// Cancels a reading nobody waits for any more: its time is up, or what
+/// awaited it is gone.
+struct CancelOnDrop(Cancellation);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
     }
 }
 
@@ -220,7 +232,7 @@ impl Budget {
     }
 }
 
-/// Opens archives whose reads take from `budget`.
+/// Opens archives for a preview, whose reads take from `budget`.
 struct LimitedOpener {
     opener: Arc<dyn ArchiveOpener>,
     budget: Arc<Budget>,
@@ -232,6 +244,10 @@ impl ArchiveOpener for LimitedOpener {
             stream: self.opener.open(uri, cancel)?,
             budget: Arc::clone(&self.budget),
         }))
+    }
+
+    fn only_in_sandbox(&self) -> bool {
+        true
     }
 }
 

@@ -165,6 +165,10 @@ pub enum ArchiveError {
     /// Listing the archive for a preview took longer than it may.
     #[error("{}", crate::i18n::gettext("Loading took too long."))]
     TooSlowToPreview,
+    /// A RAR is not previewed, as its program has no sandbox to run in
+    /// here; why is in the log.
+    #[error("{}", crate::i18n::gettext("No preview available."))]
+    NoSandbox,
     /// ARC-007: the share cannot seek, which reading a ZIP needs.
     #[error(
         "{}",

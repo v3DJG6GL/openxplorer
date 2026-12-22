@@ -5,7 +5,7 @@
 //! Ports `safe_member` and `SAFE_VIEW_EXT` of `v2.0.0:desktop/archives.py` and
 //! `suggested_name` of `v2.0.0:desktop/zip_extraction.py`.
 
-use crate::location::{validate_name, LocationError};
+use crate::location::{breaks_a_line, validate_name, LocationError};
 
 /// Longest member name the browser shows, in characters.
 const MAX_MEMBER_NAME_CHARS: usize = 4096;
@@ -22,25 +22,14 @@ const PREVIEWABLE_EXTENSIONS: [&str; 30] = [
 const FALLBACK_FOLDER_NAME: &str = "Extracted files";
 
 /// True for a character that is invisible or changes how the text around
-/// it reads: a control (`Cc`, such as U+0085), a format character (`Cf`,
-/// such as the bidirectional overrides U+202E and U+2066 or a zero-width
-/// space) or a line or paragraph separator (U+2028, U+2029). The
-/// zero-width non-joiner and joiner (U+200C, U+200D) are not: they belong
-/// in ordinary Persian and Indic names and in emoji sequences.
+/// it reads: one that [`breaks_a_line`], or a format character (`Cf`, such
+/// as the bidirectional overrides U+202E and U+2066 or a zero-width space).
+/// The zero-width non-joiner and joiner (U+200C, U+200D) are not: they
+/// belong in ordinary Persian and Indic names and in emoji sequences.
 pub fn is_hidden_character(character: char) -> bool {
     use glib::Unichar;
-    const ZERO_WIDTH_NON_JOINER: char = '\u{200c}';
-    const ZERO_WIDTH_JOINER: char = '\u{200d}';
-    if matches!(character, ZERO_WIDTH_NON_JOINER | ZERO_WIDTH_JOINER) {
-        return false;
-    }
-    matches!(
-        character.unicode_type(),
-        glib::UnicodeType::Control
-            | glib::UnicodeType::Format
-            | glib::UnicodeType::LineSeparator
-            | glib::UnicodeType::ParagraphSeparator
-    )
+    let is_joiner = matches!(character, '\u{200c}' | '\u{200d}');
+    breaks_a_line(character) || (!is_joiner && character.unicode_type() == glib::UnicodeType::Format)
 }
 
 /// A member name as a preview shows it: every hidden character

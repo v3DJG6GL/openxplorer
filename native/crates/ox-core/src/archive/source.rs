@@ -49,6 +49,12 @@ pub trait ArchiveOpener: Send + Sync {
     /// The backend's error, or [`ArchiveError::NotSeekable`] for a stream
     /// that cannot seek.
     fn open(&self, uri: &str, cancel: &Cancellation) -> Result<Box<dyn ArchiveStream>, ArchiveError>;
+
+    /// Whether another program may read the archive only in a sandbox: a
+    /// preview's, which the user did not ask to open.
+    fn only_in_sandbox(&self) -> bool {
+        false
+    }
 }
 
 impl<F> ArchiveOpener for F
