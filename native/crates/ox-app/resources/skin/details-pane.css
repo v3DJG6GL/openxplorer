@@ -111,6 +111,9 @@ ox-quick-preview .details textview.markdown-text { font-size: 14px; }
 .markdown-text .markdown-line { color: @ox_table_line; }
 .markdown-text .markdown-bar { color: @ox_control_strong; }
 .markdown-text .markdown-focus { color: @ox_focus_outer; }
+/* Room for the last line: GTK measures a padding of 8.96 px as 8 and draws
+   the border under all of it. */
+.markdown-table grid { margin-bottom: 1px; }
 .markdown-table label.cell {
   padding: .64em 6px;
   border-style: none none solid solid;

@@ -218,7 +218,7 @@ fn pictures_are_named_by_their_place() {
         ("smb://server/share/a.png", "a.png"),
         ("\\\\server\\share\\a.png", "a.png"),
         ("C:\\a.png", "a.png"),
-        ("data:image/png;base64,AAAA", ""),
+        ("data:text/plain,AAAA", ""),
         ("http:a.png", "http:a.png"),
         ("https://user@example.com/a.png", "a.png"),
     ] {
