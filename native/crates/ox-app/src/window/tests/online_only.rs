@@ -376,3 +376,37 @@ fn the_folder_tree_reads_no_file_kept_online_only() {
 
     assert!(!watch.opened(), "the folder tree read a file kept online only");
 }
+
+/// A picture kept online only gets no Rotate rows in its right-click
+/// menu, as turning it would download it; the same picture that is here
+/// gets them.
+///
+/// parity: CMD-049, DEV-016
+#[gtk::test]
+fn a_picture_kept_online_only_has_no_rotate_rows() {
+    use super::context_menus::{choose_menu_style, position_of};
+    let Some((fixture, _mount)) = cloud_fixture() else {
+        return;
+    };
+    fs::write(fixture.path("Pier.png"), png_sized(40, 20, 0x66_9933)).expect("the picture");
+    cloud_files::mark_for_tests(&fixture.path("Pier.png"), 0, 0).expect("attribute");
+    let watch = watch_online_only(&fixture);
+    let test = TestWindow::open(&fixture.uri());
+    // The classic menu, where Rotate image is on by default.
+    choose_menu_style(&test, ox_core::settings::ContextMenu::Win10);
+    let rows_for = |name: &str| {
+        test.window.right_click(Some(position_of(&test, name)));
+        let menu = test.window.context_menu();
+        assert!(menu.is_visible());
+        let rows = menu.row_labels();
+        menu.popdown();
+        rows
+    };
+    let here = rows_for("Pier.png");
+    assert!(here.iter().any(|row| row == "Rotate right"), "{here:?}");
+    assert!(here.iter().any(|row| row == "Rotate left"), "{here:?}");
+    let online = rows_for("Harbor.png");
+    assert!(online.iter().any(|row| row == "Properties"), "{online:?}");
+    assert!(!online.iter().any(|row| row.starts_with("Rotate")), "{online:?}");
+    assert!(!watch.opened(), "a file kept online only was read");
+}
