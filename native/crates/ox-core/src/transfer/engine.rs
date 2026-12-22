@@ -213,6 +213,8 @@ enum ItemOutcome {
 
 /// A selected item, resolved and inspected without following links.
 struct SelectedItem {
+    /// The selected URI, spelled exactly as in `result.done`.
+    uri: String,
     node: Box<dyn Node>,
     kind: NodeKind,
     /// What it was when selected, before anything changed it.
@@ -274,8 +276,8 @@ impl TransferEngine {
 
     /// Copies up to `workers` small files of a folder at once, whatever
     /// storage they are on. Without it, the engine copies several at once
-    /// only between local solid-state drives (`parallel`); 1 copies one
-    /// file at a time. For tests and benchmarks.
+    /// between local solid-state drives or on eligible SMB transfers
+    /// (`parallel`). Use 1 for serial copies. For tests and benchmarks.
     #[doc(hidden)]
     #[must_use]
     pub fn with_copy_workers(mut self, workers: usize) -> Self {
@@ -938,6 +940,7 @@ impl TransferEngine {
             name: Some(name),
         });
         Ok(SelectedItem {
+            uri: uri.to_owned(),
             node,
             kind: info.kind,
             info,
@@ -1132,7 +1135,7 @@ impl TransferEngine {
             replaced = self.copy_item(placement, selected, destination, batch.cancel, staging, None)?;
         }
         state.result.landed.push(Landed {
-            source: source.uri(),
+            source: selected.uri.clone(),
             destination: destination.uri(),
         });
         if replaced {
