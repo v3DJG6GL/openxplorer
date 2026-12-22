@@ -19,9 +19,12 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
+use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
+use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, OperationContext, OpsError, PlannedKind, ReplacedFiles, Resolution, UndoRecord,
+    ConflictScan, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles, Resolution,
+    UndoRecord,
 };
 use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
 
@@ -71,6 +74,38 @@ fn run(scan: &ConflictScan, answers: &[Resolution]) -> ox_core::ops::TransferOut
         |_| {},
     ))
     .expect("an accepted transfer")
+}
+
+#[test]
+fn copy_preparation_keeps_only_bounded_addresses_and_paste_checks_current_files() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let locations = LocationContext::default();
+    let prepare = |mode, uris: &[String]| {
+        PreparedCopy::start(&ClipboardFiles::new(mode, uris, &locations).expect("valid selection"))
+    };
+    let uris = [file_uri(&src.join("project"))];
+    assert!(prepare(ClipboardMode::Cut, &uris).is_none());
+    let many: Vec<_> = (0..1025).map(|n| format!("file:///example/item-{n}")).collect();
+    assert!(prepare(ClipboardMode::Copy, &many).is_none());
+    let long: Vec<_> = (0..512)
+        .map(|n| format!("file:///example/{}/{n}", "a".repeat(512)))
+        .collect();
+    assert!(prepare(ClipboardMode::Copy, &long).is_none());
+
+    let copy = prepare(ClipboardMode::Copy, &uris).expect("prepared");
+    write(&src.join("project/plan.txt"), b"new");
+    write(&dst.join("project/plan.txt"), b"existing");
+    for folder in [&src, &dst] {
+        let checked = block_on(copy.clone().scan(&file_uri(folder), &Cancellation::new())).expect("scan");
+        assert_eq!(checked, scan(TransferMode::Copy, &src, &["project"], folder));
+    }
+    let cancel = Cancellation::new();
+    cancel.cancel();
+    assert!(matches!(
+        block_on(copy.scan(&file_uri(&dst), &cancel)),
+        Err(OpsError::Cancelled)
+    ));
 }
 
 /// A folder whose name is taken by a folder is merged: only the files
@@ -980,4 +1015,133 @@ fn an_overwriting_move_onto_a_hard_link_of_itself_removes_the_source_name() {
     );
     assert_eq!(fs::read(dst.join("report.png")).unwrap(), b"one file, two names");
     assert_eq!(recycled_now(&dst.join("report.png")), 0, "nothing was recycled");
+}
+
+/// 从路径包含 URI 子分隔符（如模拟 Windows SFTP `/C:/` 的 `:`，以及 `(1)+`）的
+/// 目录复制文件并替换本地同名文件时，冲突扫描、替换完成判断、选中项和 Undo
+/// 记录都使用规范化 URI，避免误判复制失败并触发回收站回滚。
+///
+/// parity: OPS-028, OPS-029
+#[test]
+fn replacing_a_file_from_a_path_with_uri_subdelimiters_succeeds_and_is_undoable() {
+    require_private_trash();
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let source_file = src.join("C:").join("release (1)+beta").join("package.appx");
+    let target_file = dst.join("package.appx");
+    write(&source_file, b"incoming");
+    write(&target_file, b"existing");
+    let context = OperationContext::default();
+
+    let source_uri = ox_core::location::file_uri(&source_file);
+    let destination_uri = ox_core::location::file_uri(&dst);
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        std::slice::from_ref(&source_uri),
+        &destination_uri,
+        &Cancellation::new(),
+    ))
+    .expect("a scan");
+    assert_eq!(scan.items[0].uri, source_uri);
+    assert_eq!(scan.conflicts[0].incoming_uri, source_uri);
+
+    let outcome = run(&scan, &[Resolution::Replace]);
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
+    assert!(outcome.result.recovery.is_empty(), "{:?}", outcome.result);
+    assert_eq!(fs::read(&target_file).unwrap(), b"incoming");
+    assert_eq!(outcome.created, [file_uri(&target_file)]);
+
+    let record = outcome
+        .undo
+        .expect("Replace is undoable while the replaced file is kept");
+    let UndoRecord::Replace { replaced, .. } = &record else {
+        panic!("expected Replace undo record: {record:?}");
+    };
+    assert_eq!(replaced, std::slice::from_ref(&target_file));
+
+    let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+    assert!(undone.result.errors.is_empty(), "{:?}", undone.result);
+    assert_eq!(fs::read(&target_file).unwrap(), b"existing");
+}
+
+/// 移动路径包含 URI 子分隔符的合并目录并替换其中的冲突文件时，
+/// 空源目录被移除，`result.done` 与 `created` 正确记录顶层项，且 Undo 能恢复。
+///
+/// parity: OPS-026, OPS-028, OPS-029
+#[test]
+fn moving_and_replacing_a_merged_folder_with_uri_subdelimiters() {
+    require_private_trash();
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let src_root = src.join("C:").join("Bundle (1)");
+    let src_conflict = src_root.join("a+b.txt");
+    let dst_conflict = dst.join("Bundle (1)").join("a+b.txt");
+    write(&src_conflict, b"incoming");
+    write(&dst_conflict, b"existing");
+    let context = OperationContext::default();
+
+    let src_root_uri = ox_core::location::file_uri(&src_root);
+    let destination_uri = ox_core::location::file_uri(&dst);
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Move,
+        std::slice::from_ref(&src_root_uri),
+        &destination_uri,
+        &Cancellation::new(),
+    ))
+    .expect("a scan");
+    assert_eq!(scan.merged_folders, std::slice::from_ref(&src_root_uri));
+
+    let outcome = run(&scan, &[Resolution::Replace]);
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
+    assert!(outcome.result.recovery.is_empty(), "{:?}", outcome.result);
+    assert!(!src_root.exists(), "the emptied merged folder should be removed");
+    assert_eq!(fs::read(&dst_conflict).unwrap(), b"incoming");
+    assert!(
+        outcome.result.done.contains(&src_root_uri),
+        "{:?}",
+        outcome.result.done
+    );
+    assert!(
+        outcome.created.contains(&file_uri(&dst.join("Bundle (1)"))),
+        "{:?}",
+        outcome.created
+    );
+
+    let record = outcome
+        .undo
+        .expect("Replace move is undoable while the replaced file is kept");
+    let undone = block_on(reverse(&record, &context, |_| {})).expect("an undo");
+    assert!(undone.result.errors.is_empty(), "{:?}", undone.result);
+    assert_eq!(fs::read(&dst_conflict).unwrap(), b"existing");
+    assert_eq!(fs::read(&src_conflict).unwrap(), b"incoming");
+}
+
+/// 即使调用方传入的 `ConflictScan` 含有未编码子分隔符的 GIO 原始 URI，
+/// 替换流程仍能匹配 `run_on_engine` 写入 `result.done` 的规范化 URI。
+///
+/// parity: OPS-028
+#[test]
+fn replace_recognises_done_when_scan_holds_raw_gio_uri() {
+    require_private_trash();
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let source_file = src.join("C:").join("release").join("package.appx");
+    let target_file = dst.join("package.appx");
+    write(&source_file, b"incoming");
+    write(&target_file, b"existing");
+
+    let mut scan = scan(TransferMode::Copy, &src, &["C:/release/package.appx"], &dst);
+    let raw_gio_uri = file_uri(&source_file);
+    assert!(raw_gio_uri.contains("/C:/"), "{raw_gio_uri}");
+    scan.items[0].uri.clone_from(&raw_gio_uri);
+    scan.conflicts[0].incoming_uri = raw_gio_uri;
+
+    let outcome = run(&scan, &[Resolution::Replace]);
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
+    assert!(outcome.result.recovery.is_empty(), "{:?}", outcome.result);
+    assert_eq!(fs::read(&target_file).unwrap(), b"incoming");
+    let Some(UndoRecord::Replace { replaced, .. }) = outcome.undo else {
+        panic!("expected Replace undo record: {:?}", outcome.undo);
+    };
+    assert_eq!(replaced, &[target_file]);
 }

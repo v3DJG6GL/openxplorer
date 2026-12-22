@@ -62,7 +62,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 use crate::icons::{Art, ArtImage};
-use crate::picture_guard::{self, Limits};
+use crate::picture_guard::{self, Decoded, Limits, Refusal};
 use crate::thumbnails::documents;
 use crate::thumbnails::{PDF_PAGE_ASPECT_LIMIT, PDF_SHAPE_LIMIT};
 use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
@@ -968,10 +968,18 @@ impl DetailsPane {
         self.imp()
             .page_read_size
             .set(page_read_size(page, width, height, zoom));
+        let picture_edge = zooming::zoomed_picture_pixels(width.max(height) * scale, zoom);
         let page = page.clone();
         let ended = pane.clone();
         self.imp().reading.set(Some(generation));
         let reading = async move {
+            // An SMB picture streams through GIO, without a FUSE export.
+            if let PreviewPage::Picture(ref file) = page {
+                if !local_only && ox_core::location::is_smb_location(&uri) {
+                    picture_page(pane, generation, file.clone(), picture_edge, cancellation).await;
+                    return;
+                }
+            }
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
             // table and the export can take a while to find.
@@ -1001,9 +1009,8 @@ impl DetailsPane {
                     let rich = matches!(page, PreviewPage::RichText(_));
                     text_page(pane, generation, (path, local_only), rich, cancellation).await;
                 }
-                PreviewPage::Picture(_) => {
-                    let edge = zooming::zoomed_picture_pixels(width.max(height) * scale, zoom);
-                    picture_page(pane, generation, (path, local_only), edge, cancellation).await;
+                PreviewPage::Picture(ref file) => {
+                    picture_page(pane, generation, file.clone(), picture_edge, cancellation).await;
                 }
                 PreviewPage::Pdf(ref file) => {
                     let pages = Pages {
@@ -2403,14 +2410,14 @@ async fn text_page(
 async fn picture_page(
     pane: glib::WeakRef<DetailsPane>,
     generation: u64,
-    (path, local_only): (std::path::PathBuf, bool),
+    file: super::preview_page::PreviewFile,
     edge: i32,
     cancellation: gio::Cancellable,
 ) {
     let decoded = gio::spawn_blocking(move || {
-        allowed(&path, local_only)
-            .then(|| decode_picture(&path, edge, &cancellation))
-            .flatten()
+        decode_picture(&file, edge, edge, &cancellation)
+            .ok()
+            .map(|picture| (gdk::Texture::for_pixbuf(&picture.pixbuf), picture.upright_width()))
     })
     .await;
     let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
@@ -2998,17 +3005,23 @@ fn worth_reading_again(room: i32, read: i32) -> bool {
         .max(read.saturating_add(read / 10))
 }
 
-/// The picture at `path` decoded to fit `edge` pixels square, or at its
-/// own size when smaller, and turned upright, within the app's limits for
-/// a picture shown ([`picture_guard`]: its pixels, a GIF's first frame
-/// only, a time limit, and `cancellation`); `None` when it is not a plain
-/// file ([`open_plain_file`]) or a picture gdk-pixbuf reads, or was
-/// refused. Blocks.
-fn decode_picture(path: &Path, edge: i32, cancellation: &gio::Cancellable) -> Option<(gdk::Texture, i32)> {
-    let file = open_plain_file(path)?;
-    let decoded =
-        picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(cancellation)).ok()?;
-    Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), decoded.upright_width()))
+/// Both panes stream SMB pictures through GIO, without requiring a
+/// FUSE export. Local paths keep the plain-file and network checks.
+pub(super) fn decode_picture(
+    file: &super::preview_page::PreviewFile,
+    width: i32,
+    height: i32,
+    cancellation: &gio::Cancellable,
+) -> Result<Decoded, Refusal> {
+    if !file.local_only && ox_core::location::is_smb_location(&file.uri) {
+        let source = gio::File::for_uri(&file.uri);
+        return picture_guard::decode_to_fit(&source, width, height, Limits::DISPLAY, Some(cancellation));
+    }
+    let path = ox_core::network::local_path(&file.uri)
+        .filter(|path| allowed(path, file.local_only))
+        .ok_or(Refusal::Unreadable)?;
+    let source = open_plain_file(&path).ok_or(Refusal::Unreadable)?;
+    picture_guard::decode_file_to_fit(source, width, height, Limits::DISPLAY, Some(cancellation))
 }
 
 #[cfg(test)]

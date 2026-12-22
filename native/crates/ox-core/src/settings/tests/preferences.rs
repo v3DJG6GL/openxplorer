@@ -74,9 +74,10 @@ fn stored_old_default_item_counts_turn_off_unless_chosen() {
 }
 
 /// The hover delay (PROP-010) of a file from before it existed is its
-/// default, 250 ms, at every start, and adds nothing to the file; a delay
-/// chosen here, and the pane's old switch stored off, stay through every
-/// start and every other change. Opening a file never writes it.
+/// default, 250 ms, at every start, and adds nothing to the file, also
+/// where the pane's old switch is stored off; a delay chosen here stays
+/// through every start and every other change. Opening a file never writes
+/// it.
 /// parity: PROP-010
 #[test]
 fn a_chosen_hover_delay_stays_and_the_default_is_not_stored() {
@@ -108,11 +109,12 @@ fn a_chosen_hover_delay_stays_and_the_default_is_not_stored() {
     save_preferences(&mut store, &json!({"textSize": 125}));
     assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Off; 2]);
 
+    // 2.1.5 stored the switch, off, with any other option of the pane.
     write(json!({"detailsPaneOptions": {"followHover": false, "hiddenFields": ["Size"]}}));
-    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Off; 2]);
+    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Ms250; 2]);
     save_preferences(&mut store, &json!({"textSize": 110}));
     assert!(!stored().contains("followHover"), "{}", stored());
-    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Off; 2]);
+    assert_eq!([delay_at_start(), delay_at_start()], [PaneHoverDelay::Ms250; 2]);
 
     // Pure Windows mode, on since before the delay existed: the panes do
     // not follow the pointer until 250 ms is chosen on its own row.
@@ -425,6 +427,40 @@ fn zip_opening_is_the_folder_until_the_window_is_chosen() {
     save_preferences(&mut store, &json!({"zipOpening": "folder"}));
     let file = std::fs::read_to_string(root.path().join("settings.json")).expect("saved");
     assert!(!file.contains("zipOpening"), "the folder is not stored");
+}
+
+/// Compress to asks for no password, as in Windows, until the user turns
+/// the question on, which is then stored; turned off again, nothing is
+/// stored.
+#[test]
+fn archive_password_is_asked_only_once_turned_on() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    assert!(!store.snapshot().preferences.ask_archive_password);
+    save_preferences(&mut store, &json!({"askArchivePassword": true}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert!(reopened.ask_archive_password);
+    save_preferences(&mut store, &json!({"askArchivePassword": false}));
+    let file = std::fs::read_to_string(root.path().join("settings.json")).expect("saved");
+    assert!(!file.contains("askArchivePassword"), "the default is not stored");
+}
+
+/// Compress to opens Windows' submenu until the user chooses the Create
+/// archive dialog, which is then stored.
+#[test]
+fn compress_to_opens_the_submenu_until_the_dialog_is_chosen() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    assert!(!store.snapshot().preferences.compress_to_opens_dialog);
+    save_preferences(&mut store, &json!({"compressToOpensDialog": true}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert!(reopened.compress_to_opens_dialog);
+    save_preferences(&mut store, &json!({"compressToOpensDialog": false}));
+    let file = std::fs::read_to_string(root.path().join("settings.json")).expect("saved");
+    assert!(
+        !file.contains("compressToOpensDialog"),
+        "the default is not stored"
+    );
 }
 
 /// The compact menu's strip sits on the pointer's side until the user
