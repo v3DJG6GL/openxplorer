@@ -34,8 +34,15 @@ impl DetailsView {
         if imp.items.borrow().as_ref() == items && shown == items.is_some() {
             return;
         }
+        let other_items = imp.items.borrow().as_ref() != items;
         imp.items.replace(items.cloned());
         self.show_model();
+        // Other items: the widths measured were theirs.
+        if other_items {
+            self.forget_measured_widths();
+            self.reset_size_floor();
+            self.lay_out_unresized_soon();
+        }
     }
 
     /// Heads each group of the listing with its title, or shows no groups

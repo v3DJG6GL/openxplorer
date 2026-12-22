@@ -223,11 +223,12 @@ fn a_rubber_band_selects_the_rows_it_crosses_as_it_moves() {
         "Ctrl toggles the crossed row"
     );
 
-    // With Name at Windows' width a row ends with its last column, as in
-    // Windows 11: a band drawn in the empty space past it touches no row,
-    // however many it passes.
+    // With Windows' fixed widths, Name at Windows' width, a row ends
+    // with its last column, as in Windows 11: a band drawn in the empty
+    // space past it touches no row, however many it passes.
     test.window.set_default_size(1320, 810);
-    pane.details().set_name_starts_at_windows_width(true);
+    pane.details()
+        .set_unresized_widths(ox_core::settings::UnresizedColumnWidths::Fixed);
     let columns_end = || {
         let shown = pane.owners().shown_items(&view);
         shown

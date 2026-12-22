@@ -6,7 +6,7 @@ use gtk::prelude::*;
 use ox_core::settings::{PreferencesUpdate, Settings};
 
 use super::geometry::{bounds, laid_out, laid_out_with_details_pane, Bounds};
-use super::icons::{pixel_rows, Pixel};
+use super::icons::{title_pixels, Pixel};
 use crate::folder_view::column_widths;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{
@@ -35,29 +35,49 @@ fn first_row(test: &TestWindow) -> gtk::Widget {
         .expect("the fixture has rows")
 }
 
-/// parity: VIEW-001
+/// Fixed widths, Windows' for a folder nobody resized, are the web
+/// design's; by default, Fit window, the columns fill the list to its
+/// end.
+///
+/// parity: VIEW-001, VIEW-076
 #[gtk::test]
 fn columns_run_from_14_pixels_in_with_the_web_widths() {
     let fixture = Fixture::standard();
     let test = laid_out(&fixture.uri());
+    let titles_now = || -> Vec<Bounds> {
+        column_titles(&test)
+            .iter()
+            .map(|title| bounds(&test, title))
+            .collect()
+    };
     let list = bounds(&test, test.window.folder_pane().details().column_view());
-    let titles: Vec<Bounds> = column_titles(&test)
-        .iter()
-        .map(|title| bounds(&test, title))
-        .collect();
+    let filled = titles_now();
+    assert_eq!(filled[0].x, list.x, "Name holds the 14 pixels before the columns");
+    assert_eq!(
+        filled[3].right(),
+        list.right(),
+        "Fit window: the columns fill the table, which stops 4 pixels before the list's end"
+    );
+
+    test.change_preferences(&PreferencesUpdate {
+        unresized_column_widths: Some(ox_core::settings::UnresizedColumnWidths::Fixed),
+        ..PreferencesUpdate::default()
+    });
+    wait_for_frames(&test.window, 3);
+    let titles = titles_now();
     let widths: Vec<i32> = titles.iter().map(|title| title.width).collect();
     // Size is as wide as its text needs in the list's font.
     let size = i32::try_from(test.window.folder_pane().details().size_minimum()).expect("a width");
     assert_eq!(
         &widths[1..],
-        [176, 135, size + 14],
-        "Date, Type, and Size with the end padding"
+        [176, 135, size],
+        "Date, Type, and Size, its divider at its end"
     );
     assert_eq!(titles[0].x, list.x, "Name holds the 14 pixels before the columns");
     assert_eq!(
-        titles[3].right(),
-        list.right(),
-        "Size holds the 14 pixels after them"
+        widths[0],
+        column_widths::fixed_width(SortColumn::Name, Some(column_widths::WINDOWS_NAME_WIDTH)),
+        "Name at Windows' width"
     );
     assert!(
         titles.iter().all(|title| title.height == 31),
@@ -77,18 +97,7 @@ struct Ink {
 /// `columns.0` up to `columns.1`, measured against its top-left pixel;
 /// `None` where it paints nothing there.
 fn ink_in(title: &gtk::Widget, columns: (i32, i32), limit: i32) -> Option<Ink> {
-    let renderer = title
-        .native()
-        .and_then(|native| native.renderer())
-        .expect("the title is on a drawn window");
-    // Drawn in place by the header, so its pixels are the title's own,
-    // unscaled.
-    let header = title.parent().expect("a title is in the header");
-    let place = title.compute_bounds(&header).expect("the title is laid out");
-    let snapshot = gtk::Snapshot::new();
-    header.snapshot_child(title, &snapshot);
-    let node = snapshot.to_node()?;
-    let rows = pixel_rows(&renderer.render_texture(&node, Some(&place)));
+    let rows = title_pixels(title)?;
     let corner = rows[1][1];
     let differs = |pixel: &Pixel| {
         pixel
@@ -520,10 +529,12 @@ fn a_selected_tile_keeps_the_text_colour() {
     );
 }
 
-/// A larger text size widens Size so a 9.5 GB size still shows whole,
-/// at 1x and at 2x alike, since the list measures in its own pixels.
+/// A larger text size widens Size so its sizes still show whole, at 1x
+/// and at 2x alike, since the list measures in its own pixels: the
+/// folder, which fits the window, measures its sizes again in the larger
+/// text.
 ///
-/// parity: VIEW-028
+/// parity: VIEW-028, VIEW-076
 #[gtk::test]
 fn a_larger_text_size_widens_size_to_its_text() {
     let fixture = Fixture::standard();
@@ -535,9 +546,11 @@ fn a_larger_text_size_widens_size_to_its_text() {
         test.activate("text-larger", None);
     }
     crate::test_support::harness::wait_until("Size to follow the larger text", || {
+        let widest = details.widest_content(SortColumn::Size);
         details.size_minimum() > before
-            && size.fixed_width()
-                >= column_widths::fixed_width(SortColumn::Size, Some(details.size_minimum()))
+            && size.fixed_width() >= details.size_floor()
+            && f64::from(size.fixed_width())
+                >= widest + f64::from(crate::folder_view::column_widths::SIZE_CELL_ROOM)
     });
     // The text size belongs to the whole app: the next test starts at 100%.
     test.activate("text-reset", None);

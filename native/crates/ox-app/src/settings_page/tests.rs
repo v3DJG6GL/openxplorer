@@ -11,7 +11,7 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::settings::{ContextMenu, Settings, Theme};
+use ox_core::settings::{ContextMenu, Settings, Theme, UnresizedColumnWidths};
 
 use super::category_row::CategoryRow;
 use super::choice_list::ChoiceList;
@@ -622,7 +622,6 @@ fn escape_leaves_the_search_and_shows_every_row_again() {
             "Show letters on mapped network folders",
             "Column header style",
             "Show a line under column titles",
-            "Name column starts at Windows' width (256 px)",
             "Folder icon",
             "Keep custom folder icons in the folder",
             "ZIP archive icon",
@@ -1484,6 +1483,28 @@ fn several_words_find_the_settings_they_all_name() {
         shown.contains(&"Index pinned folders automatically"),
         "a description's words: {shown:?}"
     );
+}
+
+/// Files & folders > Folder views offers "Column widths in folders you
+/// haven't resized": Fit window by default, Fixed, as in Windows, and
+/// Fit contents, each saved when chosen.
+///
+/// parity: VIEW-076, SET-019
+#[gtk::test]
+fn folder_views_choose_the_column_widths_of_folders_nobody_resized() {
+    let settings = SettingsTest::open();
+    let choices = choices_of(&settings.row("Column widths in folders you haven't resized"));
+    assert_eq!(choices.chosen_label(), "Fit window (default)");
+
+    choices.choose_labelled("Fixed");
+
+    wait_until("Fixed to be saved", || {
+        settings.saved_preferences().unresized_column_widths == UnresizedColumnWidths::Fixed
+    });
+    choices.choose_labelled("Fit contents");
+    wait_until("Fit contents to be saved", || {
+        settings.saved_preferences().unresized_column_widths == UnresizedColumnWidths::FitContents
+    });
 }
 
 /// Files & folders > Folder views shows and changes the hidden files and

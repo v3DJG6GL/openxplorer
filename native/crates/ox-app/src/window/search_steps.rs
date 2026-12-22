@@ -181,6 +181,17 @@ impl BrowserWindow {
         self.imp().restores_results.get()
     }
 
+    /// The search's results are all found: the columns are measured for
+    /// them, which came in batches while the search ran, unless a change on
+    /// disk only `refreshes` them (VIEW-076), and the active tab gets back
+    /// where it was in them ([`Self::restore_results_view`]).
+    pub(super) fn show_results_found(&self, refreshes: bool) {
+        if !refreshes {
+            self.folder_pane().details().measure_listed_columns();
+        }
+        self.restore_results_view();
+    }
+
     /// Puts back where the active tab was in its search results now that
     /// they are found again: what was selected, and how far they were
     /// scrolled. Nothing changes when another tab is in front; the user

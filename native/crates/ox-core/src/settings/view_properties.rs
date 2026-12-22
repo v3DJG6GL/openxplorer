@@ -28,7 +28,7 @@
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
-use super::preferences::{read_column_widths, ColumnWidths};
+use super::preferences::ColumnWidths;
 use super::view_options::read_column_keys;
 
 use crate::grouping::GroupBy;
@@ -127,10 +127,7 @@ impl ViewProperties {
                 .filter(|key| own_group_key(*key)),
             folders_first: flag("foldersFirst", defaults.folders_first),
             details_columns: values.get("detailsColumns").and_then(read_column_keys),
-            column_widths: values
-                .get("columnWidths")
-                .and_then(read_column_widths)
-                .map(|widths| ColumnWidths::from_values(&widths)),
+            column_widths: values.get("columnWidths").and_then(ColumnWidths::read),
         })
     }
 }

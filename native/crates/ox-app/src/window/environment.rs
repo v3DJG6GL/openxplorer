@@ -302,7 +302,7 @@ impl BrowserWindow {
         self.follow_expand_arrows_preference();
         self.follow_column_header_style_preference();
         self.follow_column_title_line_preference();
-        self.follow_name_column_preference();
+        self.follow_column_widths_preference();
         self.follow_places_button_preference();
         self.follow_settings_button_preference();
         self.command_bar().follow_menu_extras(self.menu_extras());

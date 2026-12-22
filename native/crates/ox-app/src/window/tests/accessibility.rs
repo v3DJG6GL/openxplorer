@@ -28,6 +28,16 @@ use crate::window::focus_regions::Region;
 use crate::window::window_action::WindowAction;
 use crate::window::ButtonStyle;
 
+/// Settings' Fixed widths for folders nobody resized, Windows' default
+/// widths, which the tests of those defaults growing with the text
+/// (ACC-012) look at.
+fn fixed_widths() -> ox_core::settings::PreferencesUpdate {
+    ox_core::settings::PreferencesUpdate {
+        unresized_column_widths: Some(ox_core::settings::UnresizedColumnWidths::Fixed),
+        ..ox_core::settings::PreferencesUpdate::default()
+    }
+}
+
 /// Emits `key` with `modifiers` on the key controller of `widget`;
 /// returns true when the widget handled it.
 fn press_on(widget: &impl IsA<gtk::Widget>, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
@@ -537,6 +547,7 @@ fn the_arrow_keys_move_between_tabs_and_only_the_front_tab_is_a_tab_stop() {
 fn column_titles_sort_and_resize_from_the_keyboard() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&fixed_widths());
     let details = test.window.folder_pane().details();
     let titles = crate::folder_view::column_titles::title_buttons(details.column_view());
     let type_index = details
@@ -753,6 +764,7 @@ fn large_text_grows_rows_and_dialogs_still_fit_800_by_600() {
 fn large_text_widens_default_columns_and_the_navigation_pane() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&fixed_widths());
     test.window.set_default_size(1800, 900);
     wait_for_frames(&test.window, 3);
     let skin = skin();
@@ -784,11 +796,11 @@ fn large_text_widens_default_columns_and_the_navigation_pane() {
         .column(SortColumn::Type)
         .expect("Type")
         .set_fixed_width(150);
-    // Size widened to 250 pixels, and its 14-pixel end gutter.
+    // Size widened to 250 pixels.
     details
         .column(SortColumn::Size)
         .expect("Size")
-        .set_fixed_width(264);
+        .set_fixed_width(250);
     skin.set_text_size(TextSize::from_percent(200));
     wait_for_frames(&test.window, 3);
     let dragged = width_of(SortColumn::Type);
@@ -807,8 +819,7 @@ fn large_text_widens_default_columns_and_the_navigation_pane() {
         "a width the user chose grows with the text, as in Windows"
     );
     assert_eq!(
-        size_dragged,
-        500 + 14,
+        size_dragged, 500,
         "Size's too, as when a window opens at that text size"
     );
 }
@@ -823,6 +834,7 @@ fn large_text_widens_default_columns_and_the_navigation_pane() {
 fn columns_of_a_folder_opened_at_large_text_shrink_after_ctrl_0() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
+    test.change_preferences(&fixed_widths());
     test.window.set_default_size(1800, 900);
     wait_for_frames(&test.window, 3);
     let skin = skin();
@@ -866,7 +878,7 @@ fn a_window_opened_at_large_text_starts_with_wide_defaults() {
     let skin = crate::theme::Skin::detached();
     skin.set_text_size(TextSize::from_percent(200));
     let fixture = Fixture::standard();
-    let test = TestWindow::open_with_skin(&fixture.uri(), &skin);
+    let test = TestWindow::open_with_skin_and_preferences(&fixture.uri(), &skin, &fixed_widths());
     wait_for_frames(&test.window, 3);
     let details = test.window.folder_pane().details();
     let width_of = |column: SortColumn| details.column(column).expect("a column").fixed_width();

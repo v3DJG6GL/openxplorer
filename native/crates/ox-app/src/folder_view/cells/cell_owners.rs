@@ -624,6 +624,11 @@ impl CellOwners {
         shown_name(&entry.name, shows_whole(entry), self.extensions.get()).to_owned()
     }
 
+    /// Whether names show the extensions of known types.
+    pub(crate) fn extensions(&self) -> Extensions {
+        self.extensions.get()
+    }
+
     /// Shows names with or without the extensions of known types; a cell
     /// bound later follows when it is bound.
     pub(crate) fn set_extensions(&self, extensions: Extensions) {

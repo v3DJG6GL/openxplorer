@@ -50,7 +50,7 @@ msgid "- This PC lists drives, USB sticks and connected phones. Click one to ope
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
-msgid "- View switches between Details, Compact list and icon sizes; its slider and Ctrl+mouse wheel adjust the size.\n- View > Split view toggles two panes in one tab. Click the pane you want to work in; the address bar and commands follow it.\n- View can show a folder tree, enable previews and group items. Folder views can keep their own layout and sorting, or share the default selected in Settings.\n- Sort offers name, modified and created dates, type, extension, size and further metadata. In Details, click a column heading to sort; the heading menu chooses visible columns and has Size Column to Fit, Size All Columns to Fit and More..., which opens Choose Details to show, hide, order and size the columns, and headings can be reordered. Ctrl+plus on the number pad also sizes all columns to fit.\n- In Details, expand a folder to browse its contents in place. Preview settings control network files and the maximum file size.\n- Right-click empty space in a folder for View, Sort by, New, Paste and the folder's other commands.\n- Ctrl+H, or View > Show > Hidden items, shows or hides hidden files. Alt+Shift+P shows the details pane and Alt+P the preview pane, which take turns in one place; F9 shows the navigation pane.\n- As in Windows, the extensions of known file types are hidden: Notes.txt shows as Notes. View > Show > File name extensions shows them. Renaming keeps the extension.\n- F11 shows the window full screen; press it again to get the window back as it was.\n- Ctrl+plus, Ctrl+minus and Ctrl+0 on the main keyboard change the text size.\n- While the navigation pane is shown, Ctrl+Shift+E opens it down to the folder you are in and moves to it there. In the navigation pane, the keypad's plus (+) opens the selected folder, its minus (-) closes it and its asterisk (*) opens every folder below it.\n- Ctrl+F5 refreshes like F5. Ctrl+Insert copies and Shift+Insert pastes, like Ctrl+C and Ctrl+V."
+msgid "- View switches between Details, Compact list and icon sizes; its slider and Ctrl+mouse wheel adjust the size.\n- View > Split view toggles two panes in one tab. Click the pane you want to work in; the address bar and commands follow it.\n- View can show a folder tree, enable previews and group items. Folder views can keep their own layout and sorting, or share the default selected in Settings.\n- Sort offers name, modified and created dates, type, extension, size and further metadata. In Details, click a column heading to sort; the heading menu chooses visible columns and has Size Column to Fit, Size All Columns to Fit and More..., which opens Choose Details to show, hide, order and size the columns, and headings can be reordered. Ctrl+plus on the number pad also sizes all columns to fit. Settings > Files & folders > Folder views > Column widths in folders you haven't resized fits a folder's columns to the window by default, Name getting room for most of its names first and the room left at the end, until you change a width there; Fit contents and Windows' Fixed widths are the other choices. Size All Columns to Fit Window in the heading menu, or Ctrl+Shift+plus on the number pad, does it once and keeps the widths.\n- In Details, expand a folder to browse its contents in place. Preview settings control network files and the maximum file size.\n- Right-click empty space in a folder for View, Sort by, New, Paste and the folder's other commands.\n- Ctrl+H, or View > Show > Hidden items, shows or hides hidden files. Alt+Shift+P shows the details pane and Alt+P the preview pane, which take turns in one place; F9 shows the navigation pane.\n- As in Windows, the extensions of known file types are hidden: Notes.txt shows as Notes. View > Show > File name extensions shows them. Renaming keeps the extension.\n- F11 shows the window full screen; press it again to get the window back as it was.\n- Ctrl+plus, Ctrl+minus and Ctrl+0 on the main keyboard change the text size.\n- While the navigation pane is shown, Ctrl+Shift+E opens it down to the folder you are in and moves to it there. In the navigation pane, the keypad's plus (+) opens the selected folder, its minus (-) closes it and its asterisk (*) opens every folder below it.\n- Ctrl+F5 refreshes like F5. Ctrl+Insert copies and Shift+Insert pastes, like Ctrl+C and Ctrl+V."
 msgstr ""
 
 #: crates/ox-app/resources/manual.md
@@ -3585,10 +3585,6 @@ msgid "Icons from Windows icon files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
-msgid "In the details view, Name starts 256 pixels wide, so the rows and their selection end after the last column, as in Windows 11. Off: Name fills the room the other columns leave."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
 msgid "In the details view, a thin line separates the column titles from the list. Windows 11 draws none."
 msgstr ""
 
@@ -3610,10 +3606,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "Menus slide and fade in as they open. Off, they appear at once, as in Windows 11 File Explorer. The desktop's animations setting can also turn it off."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "Name column starts at Windows' width (256 px)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -3864,10 +3856,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
 msgid "menu animation slide fade motion open reduced windows"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/appearance.rs
-msgid "name column width wide fill details view selection row windows 256"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/appearance.rs
@@ -4746,6 +4734,10 @@ msgstr ""
 msgid "Colour tags"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Column widths in folders you haven't resized"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs
 msgid "Compact view"
 msgstr ""
@@ -4813,6 +4805,18 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Files and folders you can't change show a small lock on their icon. Off, they look like any other item, as in Windows 11."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Fit contents"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Fit window (default)"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Fixed"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/folder_options.rs
@@ -5040,6 +5044,10 @@ msgid "The rest of File Explorer's folder options: browsing folders in one windo
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The widths of the Details columns until you change one in a folder. Fit window gives Name room for most of its names first, then makes the other columns as wide as most of their contents, so the list fits the window without scrolling sideways; Fit contents makes each column as wide as most of its contents; Fixed gives every column a fixed width, as Windows does. A folder keeps the widths you give it until Reset Folders."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Unlimited (default)"
 msgstr ""
 
@@ -5077,6 +5085,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "colour color tags tag label labels mark dot red orange yellow green blue purple gray grey xattr baloo power tools"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "column widths details view size columns to fit window contents auto fit automatic resize name wide fixed default 256 horizontal scrolling windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -9916,6 +9928,10 @@ msgid "Ctrl+Plus (numeric keypad)"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
+msgid "Ctrl+Shift+Plus (numeric keypad)"
+msgstr ""
+
+#: crates/ox-app/src/window/shortcuts_window.rs
 msgid "Ctrl+arrow keys"
 msgstr ""
 
@@ -10087,6 +10103,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
 msgid "Size all columns to fit"
+msgstr ""
+
+#: crates/ox-app/src/window/shortcuts_window.rs
+msgid "Size all columns to fit the window"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs
@@ -10881,6 +10901,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/view_options.rs
 msgid "Size All Columns to Fit"
+msgstr ""
+
+#: crates/ox-app/src/window/view_options.rs
+msgid "Size All Columns to Fit Window"
 msgstr ""
 
 #: crates/ox-app/src/window/view_options.rs

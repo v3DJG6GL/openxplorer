@@ -10,13 +10,15 @@
 //! [`DetailsView`] is the widget; it keeps its titles' sort arrows in step
 //! with the sort order and reports the column widths once a resize
 //! settles. [`column_fit`] fits and nudges columns from their titles;
-//! [`column_text`] says what each column shows.
+//! [`column_text`] says what each column shows; [`unresized`] gives the
+//! columns of a folder nobody resized their widths.
 
 mod column_choice;
 mod column_fit;
 pub(crate) mod column_text;
 mod group_headers;
 mod select_all;
+mod unresized;
 
 pub(crate) use group_headers::{GroupTitle, GROUPED_CLASS};
 
@@ -48,7 +50,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::format::DateStyle;
 use ox_core::git::GitStatus;
-use ox_core::settings::{ColumnWidth, ColumnWidths};
+use ox_core::settings::{Column, ColumnWidth, ColumnWidths, UnresizedColumnWidths};
 
 pub(crate) use column_choice::{chosen_from_keys, without_leading_name, FOLLOWING_NAME};
 pub(crate) use column_text::shown_cell_text;
@@ -67,6 +69,10 @@ use crate::window::widget_tree::toggle_class;
 /// Icon edge in details rows: 16 pixels, as Windows 11 File Explorer's
 /// (owner decision 2026-11-06; the web's `.name-cell svg` was 21).
 const ROW_ICON_SIZE: i32 = 16;
+
+/// How much wider a Name cell is while folders show arrows: the first
+/// cell pads 24 pixels at its start rather than 14 (folder-views.css).
+const NAME_ARROW_ROOM: f64 = 10.0;
 
 /// How long column widths must stay unchanged before they are saved, so a
 /// drag saves once instead of on every pixel.
@@ -106,6 +112,7 @@ fn text_factory(
     owners: &Rc<CellOwners>,
     dates: &Rc<Cell<DateStyle>>,
     positions: &PositionMap,
+    view: &glib::WeakRef<DetailsView>,
 ) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     let setup_owners = Rc::clone(owners);
@@ -128,6 +135,7 @@ fn text_factory(
     });
     let bind_owners = Rc::clone(owners);
     let dates = Rc::clone(dates);
+    let view = view.clone();
     factory.connect_bind(move |_, object| {
         let list_item = cells::as_list_item(object);
         let label = list_item.child().and_downcast::<gtk::Inscription>();
@@ -150,18 +158,18 @@ fn text_factory(
             }
         }
         if let (Some(item), Some(label)) = (cells::bound_item(list_item), label) {
-            label.set_text(Some(&shown_cell_text(
-                column,
-                &item,
-                dates.get(),
-                bind_owners.counts_items(),
-            )));
+            let text = shown_cell_text(column, &item, dates.get(), bind_owners.counts_items());
+            label.set_text(Some(&text));
             bind_owners.style_cell(&label, &item);
             if column == SortColumn::GitStatus {
                 show_git_status_class(&label, item.git_status());
             }
             if column == SortColumn::Size {
-                column_text::request_item_count(&label, &item, &bind_owners);
+                if let Some(view) = view.upgrade() {
+                    view.imp().size_cell.set(Some(&label));
+                    view.keep_size_text_whole(&text);
+                }
+                column_text::request_item_count(&label, &item, &bind_owners, &view);
             }
         }
     });
@@ -180,6 +188,9 @@ fn show_git_status_class(label: &impl IsA<gtk::Widget>, status: Option<GitStatus
 /// are written, the folders that expand, and the map from the rows to the
 /// listing, which lists group headings among the items while grouped.
 struct CellContext {
+    /// The view the cells are in, which Size cells tell of the sizes they
+    /// show.
+    view: glib::WeakRef<DetailsView>,
     owners: Rc<CellOwners>,
     dates: Rc<Cell<DateStyle>>,
     /// The day relative dates were last written from (year, month, day).
@@ -202,7 +213,7 @@ impl CellContext {
     fn factory(&self, column: SortColumn) -> gtk::SignalListItemFactory {
         match column {
             SortColumn::Name => name_factory(&self.owners, &self.tree, &self.positions),
-            _ => text_factory(column, &self.owners, &self.dates, &self.positions),
+            _ => text_factory(column, &self.owners, &self.dates, &self.positions, &self.view),
         }
     }
 }
@@ -220,6 +231,17 @@ fn new_view_column(column: SortColumn, cells: &CellContext) -> gtk::ColumnViewCo
     view_column.set_resizable(true);
     view_column.set_sorter(Some(&model::column_sorter(column)));
     view_column
+}
+
+/// A hidden column after every details column, which [`DetailsView::arrange_columns`]
+/// keeps last. GTK gives the column view's last column, shown or not, no
+/// resize edge (`i + 1 < n` in `gtkcolumnview.c`), so whichever details
+/// column shows last, Git status after a chosen Tags too, keeps a divider
+/// a drag resizes and a double-click fits.
+fn end_column() -> gtk::ColumnViewColumn {
+    let column = gtk::ColumnViewColumn::new(None, None::<gtk::ListItemFactory>);
+    column.set_visible(false);
+    column
 }
 
 /// The details columns a window has room for.
@@ -358,9 +380,69 @@ mod imp {
         /// widens the default column widths; 0 until a text size is set,
         /// which counts as 1 ([`super::DetailsView::text_scale`]).
         pub(super) text_scale: Cell<f64>,
-        /// Whether Name starts at Windows' width rather than filling the
-        /// room ([`super::DetailsView::set_name_starts_at_windows_width`]).
-        pub(super) name_windows_width: Cell<bool>,
+        /// The widths Settings give the columns of a folder nobody
+        /// resized ([`super::DetailsView::set_unresized_widths`]); with
+        /// Fixed, Name starts at Windows' width rather than filling the
+        /// room.
+        pub(super) unresized: Cell<ox_core::settings::UnresizedColumnWidths>,
+        /// Whether the folder shown has no widths the user gave it, so
+        /// its columns get [`Self::unresized`]'s widths.
+        pub(super) following: Cell<bool>,
+        /// Whether the folder shown keeps the widths Fit window gives,
+        /// whatever [`Self::unresized`] says, since "Size All Columns to
+        /// Fit Window" ([`ox_core::settings::ColumnWidths::fit_window`]).
+        pub(super) fits_window: Cell<bool>,
+        /// Whether [`Self::fits_window`] is set aside, the folder getting
+        /// [`Self::unresized`]'s widths: while Settings leave out the
+        /// app's own column items, as Pure Windows mode does.
+        pub(super) fit_window_set_aside: Cell<bool>,
+        /// The shown columns' measured widths, while they hold for the
+        /// items shown ([`super::unresized`]).
+        pub(super) needs: RefCell<super::unresized::ColumnNeeds>,
+        /// The widths the shown columns' texts take, measured with
+        /// [`Self::needs`] and kept while only a title changes.
+        pub(super) text_widths: RefCell<Vec<super::unresized::TextWidths>>,
+        /// How many times the columns were measured, for tests.
+        pub(super) measure_passes: Cell<u32>,
+        /// A layout of the columns is waiting for the next idle.
+        pub(super) layout_soon: Cell<bool>,
+        /// The view's width at its last layout.
+        pub(super) allocated_width: Cell<i32>,
+        /// The narrowest Size may get for the items shown, as a GTK fixed
+        /// width, once a fit or a saved width set it; `None` keeps room for
+        /// a 9.5 GB size ([`super::DetailsView::size_floor`]).
+        pub(super) size_floor: Cell<Option<i32>>,
+        /// Whether Size was the last column shown when it was measured,
+        /// which keeps 7 pixels less room ([`super::DetailsView::size_width_for`]).
+        pub(super) size_measured_last: Cell<Option<bool>>,
+        /// A Size cell's text bound last, whose place among its row's
+        /// cells says whether it pads as the last one
+        /// ([`super::DetailsView::note_size_place`]).
+        pub(super) size_cell: glib::WeakRef<gtk::Inscription>,
+        /// Whether Size's cells pad as the last of their row's when
+        /// last noted ([`super::DetailsView::size_is_last`]).
+        pub(super) size_last: Cell<bool>,
+        /// Size waits for the next idle to widen to a size it shows that
+        /// is wider than it.
+        pub(super) size_growth_soon: Cell<bool>,
+        /// Whether folders showed arrows when the columns were last
+        /// measured, which widens Name's cells and title.
+        pub(super) arrows_shown: Cell<bool>,
+        /// Widths the user gave the folder were applied, Size's among them,
+        /// which its sizes in the font of now widen once listed
+        /// ([`super::DetailsView::fit_restored_size_to_its_sizes`]).
+        pub(super) size_restored: Cell<bool>,
+        /// The columns are measured again once the view is laid out next:
+        /// folder arrows came or went, which change the padding of Name's
+        /// title only once it is laid out again, or the sort arrow moved
+        /// to another title.
+        pub(super) measure_after_layout: Cell<bool>,
+        /// The column the view was sorted by when its titles were last
+        /// measured: only its title keeps room for the sort arrow.
+        pub(super) sorted_column: Cell<Option<crate::folder_view::sorting::SortColumn>>,
+        /// The columns whose titles gained or lost the sort arrow, whose
+        /// needs are measured again once the titles are laid out.
+        pub(super) retitle_after_layout: RefCell<Vec<crate::folder_view::sorting::SortColumn>>,
         /// What the cells share, set by [`super::DetailsView::new`].
         pub(super) cells: OnceCell<super::CellContext>,
         /// The folder's selection model, while the view shows it.
@@ -517,6 +599,17 @@ mod imp {
             for popover in children.filter_map(|child| child.downcast::<gtk::Popover>().ok()) {
                 popover.present();
             }
+            self.obj().follow_pane_width(width);
+            if self.measure_after_layout.replace(false) {
+                // Widths measured meanwhile read the title's old padding.
+                self.obj().forget_measured_widths();
+                self.obj().lay_out_unresized_soon();
+            }
+            let retitled = self.retitle_after_layout.take();
+            if !retitled.is_empty() {
+                self.obj().forget_titles(&retitled);
+                self.obj().lay_out_unresized_soon();
+            }
             let minimum = self.obj().size_minimum();
             let old = self.size_minimum.replace(minimum);
             if old != minimum {
@@ -550,6 +643,7 @@ impl DetailsView {
         let column_view = view.column_view();
         let grouping = Rc::clone(&view.imp().grouping);
         let cells = CellContext {
+            view: view.downgrade(),
             owners: Rc::clone(owners),
             dates: Rc::default(),
             dates_day: Cell::new(today()),
@@ -562,6 +656,8 @@ impl DetailsView {
         for column in SortColumn::ALL {
             column_view.append_column(&new_view_column(column, &cells));
         }
+        column_view.append_column(&end_column());
+        column_titles::mark_end_title(column_view);
         view.imp()
             .titles
             .set(column_titles::ColumnTitles::new(column_view))
@@ -574,6 +670,7 @@ impl DetailsView {
             .cells
             .set(cells)
             .expect("DetailsView::new sets the cells' context once");
+        view.imp().following.set(true);
         view.apply_column_widths(None);
         view.show_fitting_columns();
         view.watch_column_widths();
@@ -581,6 +678,7 @@ impl DetailsView {
             model.attach_column_sorter(&sorter);
         }
         model.tree().mark_arrows_on(column_view);
+        view.watch_folder_arrows();
         view.add_sort_carets();
         view.add_select_all(model.selection());
         view.install_column_fit();
@@ -797,6 +895,7 @@ impl DetailsView {
     }
 
     /// What `column` shows for the first `limit` items the view lists.
+    #[cfg(test)]
     pub(crate) fn cell_texts(&self, column: SortColumn, limit: u32) -> Vec<String> {
         let Some(items) = self.column_view().model() else {
             return Vec::new();
@@ -807,15 +906,19 @@ impl DetailsView {
             .collect()
     }
 
-    /// The room a fitted Name keeps for the item check boxes before the
-    /// icons, besides the icon's own: none while items have no boxes.
-    pub(crate) fn name_check_room(&self) -> f64 {
+    /// The room a fitted Name keeps before the icons besides its padding:
+    /// the item check boxes', none while items have no boxes, and while
+    /// folders show arrows the 10 pixels by which the first cell's padding
+    /// grows for them (`.has-folder-arrows` in folder-views.css).
+    pub(crate) fn name_cell_extras(&self) -> f64 {
         let context = self.cells();
-        if context.owners.shows_item_checks() {
-            cells::row_check_room(context.tree.is_expandable())
+        let arrows = context.tree.is_expandable();
+        let checks = if context.owners.shows_item_checks() {
+            cells::row_check_room(arrows)
         } else {
             0.0
-        }
+        };
+        checks + if arrows { NAME_ARROW_ROOM } else { 0.0 }
     }
 
     /// The cells' shared context, which `new` sets.
@@ -836,6 +939,8 @@ impl DetailsView {
     pub(crate) fn set_date_style(&self, style: DateStyle) {
         if self.cells().dates.replace(style) != style {
             self.redraw_dates();
+            // The dates take another width now.
+            self.measure_again();
         }
     }
 
@@ -848,6 +953,7 @@ impl DetailsView {
         let changed = self.cells().dates_day.replace(today) != today;
         if changed && self.date_style() == DateStyle::Relative {
             self.redraw_dates();
+            self.measure_again();
         }
     }
 
@@ -870,6 +976,8 @@ impl DetailsView {
         if self.counts_items() != counts {
             self.cells().owners.set_counts_items(counts);
             self.redraw_column(SortColumn::Size);
+            // Folders' sizes are written or left out now.
+            self.measure_again();
         }
     }
 
@@ -950,6 +1058,10 @@ impl DetailsView {
     /// shares a saved width with in `earlier`, so a width the user set in
     /// one listing holds in the other (Date deleted and Date modified).
     fn carry_shared_widths(&self, earlier: DetailsListing, listing: DetailsListing) {
+        // Widths nobody gave the columns are laid out again as they show.
+        if self.follows_unresized_widths() {
+            return;
+        }
         for (column, view_column) in self.view_columns() {
             if !lists_column(listing, column) || lists_column(earlier, column) {
                 continue;
@@ -986,20 +1098,71 @@ impl DetailsView {
         }
     }
 
-    /// Applies saved column widths. Name keeps expanding until the user
-    /// saved a width for it, as in `applyColumnLayout`.
+    /// Applies the column widths `saved` for the folder shown. Widths the
+    /// user gave it are kept, and Name keeps expanding until the user
+    /// saved a width for it, as in `applyColumnLayout`, or starts at
+    /// Windows' width with Fixed; a folder without such widths follows
+    /// Settings' "Column widths in folders you haven't resized"
+    /// ([`unresized`]), and one that keeps fitting the window follows Fit
+    /// window, whatever Settings say.
     pub(crate) fn apply_column_widths(&self, saved: Option<&ColumnWidths>) {
+        // A width change still waiting to be reported belongs to the
+        // folder shown before, which reported it when it was left
+        // (`settle_widths_now`).
+        self.cancel_resize_report();
+        // The floor measured or saved for the folder shown before.
+        self.imp().size_floor.set(None);
+        // A folder that keeps fitting the window has no width of the
+        // user's to keep.
+        let fits_window = saved.is_some_and(|saved| saved.fit_window);
+        self.imp().fits_window.set(fits_window);
+        let following = fits_window || !self.are_users_widths(saved);
+        self.imp().following.set(following);
+        if following {
+            self.lay_out_unresized();
+            return;
+        }
+        self.set_widths(saved, self.unresized_widths() == UnresizedColumnWidths::Fixed);
+    }
+
+    /// Gives every column its default width, Name Windows' width when
+    /// `windows_name` or else the room left, as a folder nobody resized
+    /// gets with Fixed, and while a fitted choice has nothing measured.
+    pub(super) fn set_default_widths(&self, windows_name: bool) {
+        // Size's default keeps room for a 9.5 GB size.
+        self.imp().size_floor.set(None);
+        self.set_widths(None, windows_name);
+    }
+
+    /// Gives each column its width in `saved`, else its default; Name
+    /// without one starts at Windows' width when `windows_name`, else it
+    /// fills the room. Not a resize by the user.
+    fn set_widths(&self, saved: Option<&ColumnWidths>, windows_name: bool) {
         let size_minimum = self.size_minimum();
         let scale = self.text_scale();
         for (column, view_column) in self.view_columns() {
             let mut width = column_widths::start_width_at(column, saved, scale);
-            if column == SortColumn::Name && width.is_none() {
-                width = self.windows_name_width(scale);
+            if column == SortColumn::Name && width.is_none() && windows_name {
+                width = Some(column_widths::scaled_width(
+                    column_widths::WINDOWS_NAME_WIDTH,
+                    scale,
+                ));
             }
-            // Size starts wide enough for its text in the list's font, also
-            // from a saved width narrower than that.
+            // Size starts at its default for the list's font. A saved
+            // width narrower than a 9.5 GB size is kept: a fit gave it the
+            // folder's sizes, and Size widens for a wider one it shows
+            // ([`Self::keep_size_text_whole`]).
             if column == SortColumn::Size {
-                width = width.map(|width| width.max(size_minimum));
+                let has_saved = saved.is_some_and(|saved| saved.get(Column::Size).is_some());
+                self.imp().size_restored.set(has_saved);
+                if !has_saved {
+                    width = width.map(|width| width.max(size_minimum));
+                } else if let Some(width) = width {
+                    let fixed = column_widths::fixed_width(SortColumn::Size, Some(width));
+                    if fixed < self.size_narrowest() {
+                        self.set_size_floor(fixed);
+                    }
+                }
             }
             view_column.set_expand(width.is_none());
             view_column.set_fixed_width(column_widths::fixed_width(column, width));
@@ -1009,24 +1172,12 @@ impl DetailsView {
         self.cancel_resize_report();
     }
 
-    /// Name's width at `scale` while it starts at Windows' width, else
-    /// `None`: it fills the room.
-    fn windows_name_width(&self, scale: f64) -> Option<u32> {
-        self.imp()
-            .name_windows_width
-            .get()
-            .then(|| column_widths::scaled_width(column_widths::WINDOWS_NAME_WIDTH, scale))
-    }
-
-    /// Starts Name at Windows' 256 pixels (times the text size) when `on`,
-    /// so the rows, their selection and their hover end after the last
-    /// column as in Windows 11; else Name fills the room again. A width
-    /// the user gave Name stays either way.
-    pub(crate) fn set_name_starts_at_windows_width(&self, on: bool) {
-        let imp = self.imp();
-        if imp.name_windows_width.replace(on) == on {
-            return;
-        }
+    /// In a folder the user resized, starts Name at Windows' 256 pixels
+    /// (times the text size) once Fixed is chosen (`now`), so the rows,
+    /// their selection and their hover end after the last column as in
+    /// Windows 11, and lets it fill the room again once Fixed is left
+    /// (`was`). A width the user gave Name stays either way.
+    pub(super) fn follow_windows_name_width(&self, was: bool, now: bool) {
         let Some(name) = self.column(SortColumn::Name) else {
             return;
         };
@@ -1038,10 +1189,10 @@ impl DetailsView {
                 scale,
             )),
         );
-        if on && name.expands() {
+        if now && name.expands() {
             name.set_expand(false);
             name.set_fixed_width(windows);
-        } else if !on && name.fixed_width() == windows {
+        } else if was && !now && name.fixed_width() == windows {
             name.set_fixed_width(column_widths::fixed_width(SortColumn::Name, None));
             name.set_expand(true);
         }
@@ -1074,6 +1225,30 @@ impl DetailsView {
         self.keep_room_for_names(scale);
         if (old - scale).abs() < f64::EPSILON {
             return;
+        }
+        // A width the user just changed is theirs before the text grows.
+        self.settle_widths_now();
+        // Widths nobody gave the columns are measured and laid out again
+        // for the new text.
+        if self.follows_unresized_widths() {
+            self.forget_measured_widths();
+            self.lay_out_unresized();
+            return;
+        }
+        // Size's floor grows and shrinks with its sizes, as its width
+        // does; it is measured again once the new font is laid out
+        // ([`Self::follow_size_font`]).
+        if let Some(floor) = self.imp().size_floor.get() {
+            if let Some(at_old) = column_widths::saved_width(SortColumn::Size, floor) {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "a small positive width"
+                )]
+                let at_100 = (at_old / old).round() as u32;
+                let width = column_widths::scaled_width(at_100, scale);
+                self.set_size_floor(column_widths::fixed_width(SortColumn::Size, Some(width)));
+            }
         }
         // Size's default for the font laid out last, before this change.
         let size_at_default = column_widths::fixed_width(
@@ -1114,12 +1289,7 @@ impl DetailsView {
     /// so larger text scrolls the list sideways rather than squeezing the
     /// names to their first letters.
     fn keep_room_for_names(&self, scale: f64) {
-        let Some(header) = self.header() else { return };
-        let Some((_, title)) = self
-            .titles(&header)
-            .into_iter()
-            .find(|(column, _)| *column == SortColumn::Name)
-        else {
+        let Some(title) = self.titles_by_column().title(SortColumn::Name) else {
             return;
         };
         let narrowest = f64::from(*column_widths::width_limits(SortColumn::Name).start());
@@ -1135,23 +1305,262 @@ impl DetailsView {
         title.set_width_request(room);
     }
 
-    /// The narrowest width Size may have, in the pixels settings save:
-    /// room for [`column_widths::SIZE_THAT_FITS`] as the Size column writes
-    /// it, measured in the list's own font, which follows the desktop's
-    /// font and the text size ([`column_widths::size_minimum`]).
+    /// Size's default width, in the pixels settings save: room for
+    /// [`column_widths::SIZE_THAT_FITS`] as the Size column writes it,
+    /// measured in the list's own font, which follows the desktop's font
+    /// and the text size, with the room the cell kept before it padded
+    /// only 4 pixels at its end ([`column_widths::size_minimum`]).
     pub(crate) fn size_minimum(&self) -> u32 {
+        // Measured in the font's own figures, as it always was: earlier
+        // versions saved this width with a folder's untouched view, which
+        // [`unresized_widths::has_widths_of_the_users`] must recognise.
+        // Size holds no end gutter now, so it is about as wide as
+        // [`Self::size_narrowest`], which keeps the figures whole.
         let text = ox_core::format::column_size_text(Some(column_widths::SIZE_THAT_FITS));
         let width = self.column_view().create_pango_layout(Some(&text)).pixel_size().0;
-        column_widths::size_minimum(width)
+        column_widths::size_minimum(width).max(column_widths::size_room(self.size_that_fits_width()))
     }
 
-    /// Widens Size to [`Self::size_minimum`] when the list's font has grown
-    /// past it; a wider width stays as it is.
-    pub(crate) fn fit_size_to_its_font(&self) {
+    /// Where [`column_widths::SIZE_THAT_FITS`] still shows whole in the
+    /// list's font ([`column_widths::measured_size_width`]), as a GTK fixed
+    /// width: the narrowest Size may get until its sizes were measured
+    /// ([`Self::size_floor`]).
+    pub(crate) fn size_narrowest(&self) -> i32 {
+        column_widths::measured_size_width(self.size_that_fits_width())
+    }
+
+    /// The narrowest Size may get, as a GTK fixed width, whatever drags,
+    /// keys or fits ask: room for the widest size the folder shows, once a
+    /// fit, Fit window or Fit contents measured its sizes, a saved width
+    /// narrower than a 9.5 GB size kept, or a Size cell showed a wider
+    /// size ([`Self::keep_size_text_whole`]); until then room for a 9.5
+    /// GB size ([`Self::size_narrowest`]).
+    pub(crate) fn size_floor(&self) -> i32 {
+        self.imp()
+            .size_floor
+            .get()
+            .unwrap_or_else(|| self.size_narrowest())
+    }
+
+    /// Makes `floor`, a GTK fixed width, the narrowest Size may get for
+    /// the items shown.
+    pub(super) fn set_size_floor(&self, floor: i32) {
+        self.imp().size_floor.set(Some(floor));
+    }
+
+    /// Room for the widest size among the first items shown and the rows
+    /// bound now, as a fit measures it, as a GTK fixed width.
+    fn measured_size_floor(&self) -> i32 {
+        let widest = self
+            .content_widths(SortColumn::Size)
+            .into_iter()
+            .max()
+            .unwrap_or(0);
+        self.size_width_for(widest).max(self.bound_sizes_width())
+    }
+
+    /// Whether Size's cells pad as the last of their row's, only 4 at
+    /// their end (`cell:last-child` in folder-views.css), as last noted
+    /// ([`Self::note_size_place`]).
+    pub(crate) fn size_is_last(&self) -> bool {
+        self.imp().size_last.get()
+    }
+
+    /// Notes whether Size's cells pad as the last of their row's: no
+    /// shown cell follows a Size cell in its row, which is what the style
+    /// goes by, as GTK may keep a row's cells in another order than the
+    /// columns' after columns were moved or shown; before any is shown,
+    /// whether Size is the last column shown. Never while rows are bound,
+    /// whose cells are still being put in place: the measures and fits
+    /// note it before they measure Size.
+    pub(super) fn note_size_place(&self) -> bool {
+        let shown_cell = self
+            .imp()
+            .size_cell
+            .upgrade()
+            .filter(WidgetExt::is_mapped)
+            .and_then(|text| text.parent());
+        let last = if let Some(cell) = shown_cell {
+            let mut after = std::iter::successors(cell.next_sibling(), WidgetExt::next_sibling);
+            !after.any(|sibling| sibling.is_visible())
+        } else {
+            let mut shown = self.column_order().into_iter().filter(|column| {
+                self.column(*column)
+                    .is_some_and(|view_column| view_column.is_visible())
+            });
+            shown.next_back() == Some(SortColumn::Size)
+        };
+        self.imp().size_last.set(last);
+        last
+    }
+
+    /// The GTK fixed width that shows a size `text_width` pixels wide
+    /// whole in Size where it is shown now: as the last column, 7 pixels
+    /// less ([`column_widths::measured_size_width_at`]).
+    pub(crate) fn size_width_for(&self, text_width: i32) -> i32 {
+        column_widths::measured_size_width_at(text_width, self.size_is_last())
+    }
+
+    /// The GTK fixed width that shows `text` whole in Size where it is
+    /// shown now, measured as the cells draw it ([`Self::size_width_for`]).
+    pub(crate) fn size_width_for_text(&self, text: &str) -> i32 {
+        self.size_width_for(self.cell_text_layout(Some(text)).pixel_size().0)
+    }
+
+    /// Whether Size widens by itself for a wider size it shows: only while
+    /// the folder follows Fit window or Fit contents, whose sizes were
+    /// measured. Fixed, as Windows, and widths the user gave a folder cut
+    /// a wider size short, as Windows does.
+    fn size_grows_by_itself(&self) -> bool {
+        self.follows_unresized_widths()
+            && self.layout_choice() != UnresizedColumnWidths::Fixed
+            && self.imp().size_floor.get().is_some()
+    }
+
+    /// A Size cell shows `text`: in a folder whose Size grows by itself
+    /// ([`Self::size_grows_by_itself`]), when the text is wider than Size's
+    /// floor, its widest size measured, the floor grows to it and the
+    /// columns are laid out again on the next idle, as cells are bound
+    /// during a layout, which must not change widths. So a file that grows
+    /// or comes later, a folder's measured size or its item count, which a
+    /// cell counts once shown, is never cut short.
+    pub(super) fn keep_size_text_whole(&self, text: &str) {
+        if text.is_empty() || !self.size_grows_by_itself() {
+            return;
+        }
+        let Some(floor) = self.imp().size_floor.get() else {
+            return;
+        };
+        let needed = self.size_width_for_text(text);
+        if needed <= floor {
+            return;
+        }
+        self.set_size_floor(needed);
+        let imp = self.imp();
+        if imp.size_growth_soon.replace(true) {
+            return;
+        }
+        let view = self.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(view) = view.upgrade() {
+                view.imp().size_growth_soon.set(false);
+                view.widen_size_to_its_floor();
+            }
+        });
+    }
+
+    /// Lays the columns out again for Size's floor, which a size it shows
+    /// has grown: the measured Size grows to it, and Name gives up the
+    /// room. Nothing when the folder no longer grows Size by itself, or
+    /// another folder is shown, whose floor was reset. Widths laid out are
+    /// never saved.
+    fn widen_size_to_its_floor(&self) {
+        if !self.size_grows_by_itself() {
+            return;
+        }
+        let Some(floor) = self.imp().size_floor.get() else {
+            return;
+        };
+        self.widen_measured_size(floor);
+        self.lay_out_unresized();
+    }
+
+    /// The widest size the rows bound now show, as a GTK fixed width:
+    /// measuring the first items leaves out a row shown further down,
+    /// whose cell is not bound again when the columns are measured again.
+    pub(super) fn bound_sizes_width(&self) -> i32 {
+        let rows: Vec<gtk::ColumnViewRow> = self
+            .imp()
+            .bound_rows
+            .borrow()
+            .values()
+            .filter_map(glib::WeakRef::upgrade)
+            .collect();
+        let measure = self.cell_measure();
+        let widest = rows
+            .iter()
+            .filter_map(|row| row.item().and_downcast::<FileItem>())
+            .map(|item| Self::content_width(SortColumn::Size, &item, &measure))
+            .max()
+            .unwrap_or_default();
+        self.size_width_for(widest)
+    }
+
+    /// Size's floor for other items, or a folder listed again: while Size
+    /// is narrower than a 9.5 GB size, the width it has now, laid out for
+    /// a folder that follows Fit window or Fit contents, whose measure
+    /// sets it again, or in a folder the user resized the narrower of
+    /// that width and the folder's widest size, so a Size dragged wider
+    /// may be dragged back; else room for a 9.5 GB size.
+    pub(super) fn reset_size_floor(&self) {
+        let narrow = self
+            .column(SortColumn::Size)
+            .map(|size| size.fixed_width())
+            .filter(|width| *width >= 0 && *width < self.size_narrowest());
+        let floor = if self.follows_unresized_widths() {
+            narrow
+        } else {
+            narrow.map(|width| width.min(self.measured_size_floor()))
+        };
+        self.imp().size_floor.set(floor);
+    }
+
+    /// The folder's listing completed after widths the user gave it were
+    /// applied: a saved Size narrower than its sizes in the font of now,
+    /// which a larger desktop font or text size since makes wider, widens
+    /// to them once (ACC-012), as a width applied, not one of the user's,
+    /// so nothing is saved for it. Later sizes are cut short, as Windows
+    /// cuts them.
+    pub(super) fn fit_restored_size_to_its_sizes(&self) {
+        if !self.imp().size_restored.replace(false) || self.follows_unresized_widths() {
+            return;
+        }
         let Some(size) = self.column(SortColumn::Size) else {
             return;
         };
-        let narrowest = column_widths::fixed_width(SortColumn::Size, Some(self.size_minimum()));
+        self.note_size_place();
+        let needed = self.measured_size_floor();
+        if size.fixed_width() >= 0 && size.fixed_width() < needed {
+            let users = self.imp().resize_timer.borrow().is_some();
+            self.set_size_floor(needed);
+            size.set_fixed_width(needed);
+            if !users {
+                self.cancel_resize_report();
+            }
+        }
+    }
+
+    /// How wide [`column_widths::SIZE_THAT_FITS`] is as the Size cells
+    /// draw it, in the list's own font with equal-width figures.
+    pub(crate) fn size_that_fits_width(&self) -> i32 {
+        let text = ox_core::format::column_size_text(Some(column_widths::SIZE_THAT_FITS));
+        self.cell_text_layout(Some(&text)).pixel_size().0
+    }
+
+    /// A layout that measures text as the cells draw it: in the list's own
+    /// font, with the cells' equal-width figures (`"tnum" 1` in
+    /// folder-views.css), which can be several pixels wider than the
+    /// font's own figures, as in Adwaita Sans.
+    pub(crate) fn cell_text_layout(&self, text: Option<&str>) -> gtk::pango::Layout {
+        let figures = gtk::pango::AttrList::new();
+        figures.insert(gtk::pango::AttrFontFeatures::new("tnum 1"));
+        let layout = self.column_view().create_pango_layout(text);
+        layout.set_attributes(Some(&figures));
+        layout
+    }
+
+    /// Widens Size to [`Self::size_floor`] when the list's font has grown
+    /// past it; a wider width stays as it is.
+    pub(crate) fn fit_size_to_its_font(&self) {
+        // A folder nobody resized lays Size out with the others, at least
+        // as wide as its text.
+        if self.follows_unresized_widths() {
+            return;
+        }
+        let Some(size) = self.column(SortColumn::Size) else {
+            return;
+        };
+        let narrowest = self.size_floor();
         if size.fixed_width() >= 0 && size.fixed_width() < narrowest {
             size.set_fixed_width(narrowest);
         }
@@ -1163,6 +1572,11 @@ impl DetailsView {
     /// the text gets smaller (ACC-012); any other width only widens to
     /// fit ([`Self::fit_size_to_its_font`]). Not a resize by the user.
     fn follow_size_font(&self, old_minimum: u32) {
+        if self.follows_unresized_widths() {
+            self.forget_measured_widths();
+            self.lay_out_unresized();
+            return;
+        }
         let Some(size) = self.column(SortColumn::Size) else {
             return;
         };
@@ -1171,6 +1585,10 @@ impl DetailsView {
                 column_widths::start_width_at(SortColumn::Size, None, 1.0).map(|width| width.max(minimum));
             column_widths::fixed_width(SortColumn::Size, width)
         };
+        // A floor measured in the old font is measured again in the new.
+        if self.imp().size_floor.get().is_some() {
+            self.set_size_floor(self.measured_size_floor());
+        }
         let at_old_default = size.fixed_width() >= 0 && size.fixed_width() == default_for(old_minimum);
         if at_old_default {
             size.set_fixed_width(default_for(self.size_minimum()));
@@ -1182,8 +1600,13 @@ impl DetailsView {
 
     /// The widths the user set, in the form settings save them: as wide as
     /// at 100% text, whatever the text size now. Name counts only once it
-    /// has a width of its own.
+    /// has a width of its own. None while the folder has no widths the
+    /// user gave it: those it shows are laid out, never saved, so the
+    /// folder stays one nobody resized.
     pub(crate) fn widths_to_save(&self) -> Vec<ColumnWidth> {
+        if self.follows_unresized_widths() {
+            return Vec::new();
+        }
         let listing = self.imp().listing.get();
         let scale = self.text_scale();
         let saved = self
@@ -1225,9 +1648,14 @@ impl DetailsView {
             view_column.connect_visible_notify(glib::clone!(
                 #[weak(rename_to = view)]
                 self,
-                move |_| view.respan_headings()
+                move |_| {
+                    view.respan_headings();
+                    view.lay_out_unresized_soon();
+                }
             ));
         }
+        // Columns are measured once their titles have a size.
+        self.connect_map(Self::lay_out_unresized_soon);
     }
 
     /// Lays each group heading out across its row again: another column's
@@ -1249,7 +1677,7 @@ impl DetailsView {
 
     /// A column's width changed: reports the widths once they have stayed
     /// unchanged for [`RESIZE_SETTLE`].
-    fn restart_resize_timer(&self) {
+    pub(super) fn restart_resize_timer(&self) {
         self.cancel_resize_report();
         let report = glib::clone!(
             #[weak(rename_to = view)]
@@ -1264,7 +1692,21 @@ impl DetailsView {
     fn report_settled_widths(&self) {
         // The timer has fired; removing it again would be a GLib error.
         self.imp().resize_timer.take();
+        // Only the user's width changes get here: the view's own cancel
+        // the report. The folder keeps its widths from now on, and no
+        // longer fits the window.
+        self.stop_following();
         self.emit_by_name::<()>(COLUMNS_RESIZED, &[]);
+    }
+
+    /// Reports a width change of the user's that has not settled yet at
+    /// once, while the folder it was made in is still the one shown, so
+    /// it is saved there and not for the folder shown next.
+    pub(crate) fn settle_widths_now(&self) {
+        if let Some(pending) = self.imp().resize_timer.take() {
+            pending.remove();
+            self.report_settled_widths();
+        }
     }
 
     /// Drops the pending report of settled widths, if there is one.
@@ -1309,13 +1751,19 @@ impl DetailsView {
     /// sorter from now on.
     fn add_sort_carets(&self) {
         self.show_sort_caret();
+        self.imp()
+            .sorted_column
+            .set(self.primary_sort().map(|order| order.column));
         let Some(sorter) = self.column_view().sorter() else {
             return;
         };
         sorter.connect_changed(glib::clone!(
             #[weak(rename_to = view)]
             self,
-            move |_, _| view.show_sort_caret()
+            move |_, _| {
+                view.show_sort_caret();
+                view.measure_again_for_sort();
+            }
         ));
     }
 

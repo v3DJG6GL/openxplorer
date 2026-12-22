@@ -77,11 +77,26 @@ pub(crate) fn list_folder(
         crate::test_support::held::wait_while_held(&uri).await;
         #[cfg(test)]
         crate::test_support::held::wait_while_held(&crate::test_support::held::listing_key(&uri)).await;
-        let result = if uri == RECENT_LOCATIONS_URI {
-            list_recent_locations(on_batch).await
-        } else {
-            entry::enumerate_folder(&uri, on_batch).await
+        #[cfg(test)]
+        let later = std::cell::RefCell::new(Vec::new());
+        let deliver = |rows: Vec<Entry>| {
+            #[cfg(test)]
+            let rows = crate::test_support::held::folders_first(&uri, rows, &later);
+            on_batch(rows);
         };
+        let result = if uri == RECENT_LOCATIONS_URI {
+            list_recent_locations(&on_batch).await
+        } else {
+            entry::enumerate_folder(&uri, deliver).await
+        };
+        #[cfg(test)]
+        {
+            crate::test_support::held::wait_while_held(&crate::test_support::held::files_key(&uri)).await;
+            let files = later.take();
+            if !files.is_empty() {
+                on_batch(files);
+            }
+        }
         on_done(result);
     })
 }

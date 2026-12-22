@@ -358,6 +358,58 @@ impl EmptySpaceDoubleClick {
     }
 }
 
+/// The widths the Details columns get in a folder whose widths the user
+/// never changed (`preferences.unresizedColumnWidths`). A folder keeps
+/// the widths the user gives it whatever this says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnresizedColumnWidths {
+    /// Each column's fixed default width, Name 256 pixels, as in Windows
+    /// 11 File Explorer.
+    Fixed,
+    /// Each column as wide as most of its texts: the 95th percentile of
+    /// their widths.
+    FitContents,
+    /// The columns as wide as most of their texts, made to fit the pane:
+    /// Name takes the room left, and gives it back first when the pane
+    /// is too narrow (default).
+    #[default]
+    FitWindow,
+}
+
+impl UnresizedColumnWidths {
+    /// Every choice, in display order.
+    pub const ALL: [UnresizedColumnWidths; 3] = [
+        UnresizedColumnWidths::Fixed,
+        UnresizedColumnWidths::FitContents,
+        UnresizedColumnWidths::FitWindow,
+    ];
+
+    /// The value stored in `settings.json`: letters only, so Pure Windows
+    /// mode can remember it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            UnresizedColumnWidths::Fixed => "fixed",
+            UnresizedColumnWidths::FitContents => "fitContents",
+            UnresizedColumnWidths::FitWindow => "fitWindow",
+        }
+    }
+
+    /// The choice stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == key)
+    }
+
+    /// True for Fit window, the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_fit_window(&self) -> bool {
+        *self == UnresizedColumnWidths::FitWindow
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
@@ -386,6 +438,10 @@ mod tests {
         for choice in EmptySpaceDoubleClick::ALL {
             assert_eq!(stored(choice), json!(choice.as_str()));
             assert_eq!(EmptySpaceDoubleClick::from_key(choice.as_str()), Some(choice));
+        }
+        for choice in UnresizedColumnWidths::ALL {
+            assert_eq!(stored(choice), json!(choice.as_str()));
+            assert_eq!(UnresizedColumnWidths::from_key(choice.as_str()), Some(choice));
         }
     }
 

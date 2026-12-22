@@ -503,6 +503,95 @@ fn reset_folders_forgets_the_group_by_chosen_in_downloads() {
     assert_eq!(reread.downloads_group_by, None, "saved to disk");
 }
 
+/// Reset folders forgets the shared column widths too, so no folder has
+/// widths the user gave it and every folder gets the widths of one
+/// nobody resized again.
+/// parity: VIEW-020, VIEW-076
+#[test]
+fn reset_folders_forgets_the_shared_column_widths() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    store
+        .update_preferences(&PreferencesUpdate::from_json(&json!({"columnWidths": {"name": 320}})).unwrap())
+        .unwrap();
+    assert!(store.snapshot().preferences.column_widths.is_some());
+
+    let reset = store.reset_folder_views().unwrap();
+
+    assert_eq!(reset.column_widths, None);
+    assert_eq!(
+        reset.view_for("file:///home/someone/Projects").column_widths,
+        None
+    );
+    let reread = Settings::open(root.path()).snapshot().preferences;
+    assert_eq!(reread.column_widths, None, "saved to disk");
+}
+
+/// A folder that keeps fitting the window ("Size All Columns to Fit
+/// Window") stores `fitWindow` beside its column widths, in its own
+/// style and in the shared one, and keeps it after a restart; readers of
+/// the widths alone ignore the key, and Reset Folders forgets it.
+/// parity: VIEW-076
+#[test]
+fn a_folder_that_keeps_fitting_the_window_is_remembered_until_reset() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    let folder = "file:///home/someone/Projects";
+    let fitting = ViewProperties {
+        column_widths: Some(ColumnWidths {
+            fit_window: true,
+            ..ColumnWidths::default()
+        }),
+        ..ViewProperties::default()
+    };
+    store.remember_view(folder, fitting, ViewScope::Folder).unwrap();
+    store
+        .update_preferences(&PreferencesUpdate {
+            column_widths: Some(Vec::new()),
+            columns_fit_window: true,
+            ..PreferencesUpdate::default()
+        })
+        .unwrap();
+
+    let file = std::fs::read_to_string(root.path().join("settings.json")).unwrap();
+    assert!(file.contains("\"fitWindow\": true"), "{file}");
+    let reread = Settings::open(root.path()).snapshot().preferences;
+    let widths = reread
+        .view_for(folder)
+        .column_widths
+        .expect("the folder's widths");
+    assert!(widths.fit_window, "the folder's flag");
+    assert!(widths.is_empty(), "no pixel width beside it");
+    assert!(
+        reread
+            .column_widths
+            .as_ref()
+            .is_some_and(|widths| widths.fit_window),
+        "the shared flag"
+    );
+    assert_eq!(
+        crate::settings::preferences::read_column_widths(&json!({"name": 300, "fitWindow": true}))
+            .map(|widths| widths.len()),
+        Some(1),
+        "a reader of the widths alone keeps the columns' keys"
+    );
+
+    let reset = store.reset_folder_views().unwrap();
+    assert!(!reset
+        .view_for(folder)
+        .column_widths
+        .is_some_and(|widths| widths.fit_window));
+    let changed_widths = PreferencesUpdate {
+        column_widths: Some(Vec::new()),
+        ..PreferencesUpdate::default()
+    };
+    store.update_preferences(&changed_widths).unwrap();
+    assert!(
+        !store.snapshot().preferences.column_widths.unwrap().fit_window,
+        "widths saved without it clear it"
+    );
+}
+
 /// Views saved before Folder Options replaced the display style dialog
 /// still load: a folder saved "and its subfolders" still reaches below it,
 /// and the dropped "hidden items last" is ignored. Saving another change

@@ -326,6 +326,7 @@ impl BrowserWindow {
             return Ok(());
         }
         let left = self.current_uri();
+        self.folder_pane().details().settle_widths_now();
         let Some(id) = self.push_location(&uri) else {
             return self.add_tab(&uri);
         };
@@ -421,6 +422,7 @@ impl BrowserWindow {
     /// Remembers both panes of the active tab before another tab is shown,
     /// including an inactive pane scrolled without receiving focus.
     pub(super) fn save_tab_view(&self) {
+        self.folder_pane().details().settle_widths_now();
         self.save_beside_view();
         // Search results still being found again: the tab keeps where it
         // was in them.
@@ -503,6 +505,10 @@ impl BrowserWindow {
             // of them first, so clearing its search does not list them again.
             if !model.shows_store(&view.store) {
                 model.set_store(None::<&gio::ListStore>);
+                // Its columns measured the other tab's items.
+                let details = self.folder_pane().details();
+                details.forget_measured_widths();
+                details.lay_out_unresized_soon();
             }
             self.clear_search_box_quietly();
             model.set_query("");
@@ -652,6 +658,7 @@ impl BrowserWindow {
             // show may be mounted now (Try again, NET-004).
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
                 tab.waits_to_mount = false;
+                tab.measures_columns = true;
             }
             self.load_tab(id, LoadMode::Reload);
         }
@@ -676,6 +683,7 @@ impl BrowserWindow {
         if self.refuse_while_active_tab_moves() {
             return;
         }
+        self.folder_pane().details().settle_widths_now();
         let Some(id) = self.step_history(steps) else {
             return;
         };

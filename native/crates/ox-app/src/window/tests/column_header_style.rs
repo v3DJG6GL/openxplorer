@@ -12,7 +12,7 @@ use gtk::prelude::*;
 use ox_core::settings::{ColumnHeaderStyle, PreferencesUpdate, Settings};
 
 use super::geometry::laid_out;
-use super::icons::{pixel_rows, Pixel};
+use super::icons::{title_pixels, Pixel};
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{descendants, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 
@@ -59,16 +59,7 @@ fn title_of(test: &TestWindow, column: SortColumn) -> gtk::Widget {
 /// place, but for its last column: the faint divider after every title,
 /// drawn the titles' full height in either style, as Windows 11 draws it.
 fn drawn(title: &gtk::Widget) -> Vec<Vec<Pixel>> {
-    let renderer = title
-        .native()
-        .and_then(|native| native.renderer())
-        .expect("the title is on a drawn window");
-    let header = title.parent().expect("a title is in the header");
-    let place = title.compute_bounds(&header).expect("the title is laid out");
-    let snapshot = gtk::Snapshot::new();
-    header.snapshot_child(title, &snapshot);
-    let node = snapshot.to_node().expect("the title draws something");
-    let mut rows = pixel_rows(&renderer.render_texture(&node, Some(&place)));
+    let mut rows = title_pixels(title).expect("the title draws something");
     for row in &mut rows {
         row.pop();
     }

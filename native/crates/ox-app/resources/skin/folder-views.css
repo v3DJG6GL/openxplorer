@@ -10,17 +10,20 @@
 /* The web list pads its header 14px at both ends and insets its rows 12px
    with 2px of padding, so the columns run from 14px to 14px before the
    end. GTK lays columns out across the whole column view, so the 14px
-   ends belong to the Name and Size columns instead (see EDGE_GUTTER in
-   src/folder_view/details.rs), and their cells and titles pad for them. */
+   start belongs to the Name column instead (see EDGE_GUTTER in
+   src/folder_view/column_widths.rs), and its cells and title pad for it. */
 columnview.files { background-color: @ox_bg; color: @ox_text; }
 /* The table stands 12px in from the pane's left side and its rows span
    it exactly: GTK lays a row out as wide as all the columns, so a row
    inset by its own margin ran 12px past the table's end, where the list
    cut its highlight and focus ring off square. Now both ends are drawn,
-   as Windows 11 draws them. Its right end is Size's, whose 14px end
-   gutter (EDGE_GUTTER) keeps the list's end padding, so the columns take
-   as much of the pane as they did. */
-columnview.files { margin: 0 0 0 12px; }
+   as Windows 11 draws them. It stops 4px before the pane's right side,
+   outside every column: the last column draws its divider at its end, as
+   every other does, and its resize edge, 4px either side of the divider,
+   ends inside the list, clear of the pane's own edge beside it. Size used
+   to hold the list's 14px end and draw its divider 14px before it, where
+   a drag resized nothing and its sizes ran past the divider. */
+columnview.files { margin: 0 4px 0 12px; }
 columnview.files > header { border-bottom: 1px solid @ox_border; padding: 0; }
 /* "Show a line under column titles" off: no line, as in Windows 11; the
    titles keep their height. */
@@ -53,14 +56,8 @@ columnview.files > header > button:hover { background-color: @ox_hover; }
 columnview.files > header > button:first-child { padding-left: 14px; }
 columnview.files > header > button.name-title { min-width: 115px; }
 /* Every title is left-aligned, Size's too, as in Windows 11; the sizes
-   under it stay right-aligned. Size's padding holds the 14px end. */
-columnview.files > header > button:last-child { border-right: none; padding-right: 26px; }
-/* Size's divider stands 14px before the column's end, where the web
-   header's padding starts, drawn as a 1px band of the background. */
-columnview.files > header:hover > button:last-child {
-  background-image: linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
-}
-columnview.files > header > button:last-child:hover { background-color: @ox_hover; }
+   under it stay right-aligned. The last title draws its divider at its
+   end as the others do, under the pointer or not. */
 /* Only the sorted column shows an arrow: a 12px chevron right after its
    title, up while ascending and down while descending, drawn as GTK's sort
    indicator from the class src/folder_view/column_titles.rs gives the
@@ -104,8 +101,8 @@ columnview.files > header > button.custom-sort {
    keeps the others' color and weight, with no accent and no line, GTK's
    indicator stays hidden, and hover and press are Windows' subtle grays.
    The chevron is the title's background, centered on the content box,
-   whose padding is even once the 14px ends are left out, so it stands
-   over the column's middle. */
+   whose padding is even but for the first title's 14px start, so it
+   stands over the column's middle. */
 .windows-column-headers columnview.files > header > button > box { margin-bottom: 4px; }
 /* Compact view's titles are 6 pixels shorter (theme/fonts.rs), and the
    chevron keeps its place at their top: the text, centered, would come 3
@@ -135,23 +132,6 @@ window.compact-density.windows-column-headers columnview.files > header > button
   margin: 0;
 }
 .windows-column-headers columnview.files > header > button:active { background-color: @ox_pressed; }
-/* A sorted Size title under the pointer draws both its chevron and its
-   divider. */
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-ascending,
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-descending {
-  background-repeat: no-repeat, no-repeat;
-  background-origin: content-box, padding-box;
-  background-position: center -4px, left top;
-  background-size: 13px 13px, auto;
-}
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-ascending {
-  background-image: -gtk-icontheme("ox-chevron-up-16-symbolic"),
-    linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
-}
-.windows-column-headers columnview.files > header:hover > button:last-child.sort-descending {
-  background-image: -gtk-icontheme("ox-chevron-down-16-symbolic"),
-    linear-gradient(to left, transparent 14px, @ox_border 14px, @ox_border 15px, transparent 15px);
-}
 
 /* ---- Details view: rows ---- */
 /* Rows are inset 12px as in the web list. GTK places each cell at its

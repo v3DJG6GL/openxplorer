@@ -14,7 +14,6 @@
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-use crate::folder_view::column_titles::title_buttons;
 use crate::folder_view::column_widths::{self, settings_column};
 use crate::folder_view::details::DetailsView;
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
@@ -23,9 +22,6 @@ use crate::resizer_control::ResizerControl;
 /// How far an arrow key resizes a column, and with Shift held.
 const KEY_STEP: i32 = 10;
 const SHIFT_KEY_STEP: i32 = 40;
-
-/// How many listed items Home measures (`filtered().slice(0,2000)`).
-const FIT_ITEMS: u32 = 2000;
 
 /// What a key does on a focused column title.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,22 +56,6 @@ fn resized_width(column: SortColumn, current: i32, change: i32) -> u32 {
     wanted.clamp(*limits.start(), *limits.end())
 }
 
-/// The width that fits `column` to texts `text_widths` pixels wide: the
-/// widest plus room for the icon on Name (64) or the cell padding (30),
-/// within the column's limits, as `fitColumn` in app.js.
-fn fitted_width(column: SortColumn, text_widths: impl IntoIterator<Item = i32>) -> u32 {
-    let padding = if column == SortColumn::Name { 64 } else { 30 };
-    let limits = settings_column(column).width_range();
-    let widest = text_widths
-        .into_iter()
-        .map(|width| width + padding)
-        .max()
-        .unwrap_or(0);
-    u32::try_from(widest)
-        .unwrap_or(0)
-        .clamp(*limits.start(), *limits.end())
-}
-
 /// The order a sort key asks for when the view sorts by `current`.
 fn order_after_sort_key(column: SortColumn, current: SortOrder) -> SortOrder {
     let direction = if current.column == column {
@@ -90,9 +70,9 @@ fn order_after_sort_key(column: SortColumn, current: SortOrder) -> SortOrder {
 }
 
 /// Makes every column title of `view` focusable and gives it the keys.
-/// The titles are paired with their columns in the order the view lays
-/// them out now, not the order it built them in, so "Date modified" is
-/// never named or sorted as another column. The row of titles is named
+/// Each title is found by its column, not by its place in the header,
+/// whose children stop following the columns' order once a column moved,
+/// so "Date modified" is never named or sorted as another column. The row of titles is named
 /// and described once, where a screen reader would otherwise read it as
 /// every title's name and hint joined.
 pub(crate) fn make_titles_keyboard_operable(view: &DetailsView) {
@@ -103,8 +83,7 @@ pub(crate) fn make_titles_keyboard_operable(view: &DetailsView) {
             gtk::accessible::Property::Description(&hint),
         ]);
     }
-    let titles = title_buttons(view.column_view());
-    for (column, title) in view.column_order().into_iter().zip(titles) {
+    for (column, title) in view.titles() {
         // GTK gives a title the column-header role, which GTK's AT-SPI
         // bridge sends as a "filler" Orca does not read as a control
         // (through GTK 4.20). It is a button that sorts, as Narrator reads
@@ -221,23 +200,9 @@ fn run_title_key(view: &DetailsView, title: &gtk::Widget, column: SortColumn, ac
             view_column.set_expand(false);
             view_column.set_fixed_width(column_widths::fixed_width(column, Some(width)));
         }
-        TitleKey::FitToItems => {
-            let list = view.column_view();
-            #[expect(clippy::cast_possible_truncation, reason = "the room is a few pixels")]
-            let room = if column == SortColumn::Name {
-                view.name_check_room() as i32
-            } else {
-                0
-            };
-            let text_widths = view
-                .cell_texts(column, FIT_ITEMS)
-                .iter()
-                .map(|text| list.create_pango_layout(Some(text)).pixel_size().0 + room)
-                .collect::<Vec<_>>();
-            let width = fitted_width(column, text_widths);
-            view_column.set_expand(false);
-            view_column.set_fixed_width(column_widths::fixed_width(column, Some(width)));
-        }
+        // As a double-click on its divider fits it: one measure for every
+        // fit.
+        TitleKey::FitToItems => view.fit_column(column),
     }
 }
 
@@ -262,14 +227,6 @@ mod tests {
             Some(TitleKey::FitToItems)
         );
         assert_eq!(resized_width(SortColumn::Type, 135, 10), 145);
-        assert_eq!(fitted_width(SortColumn::Type, [40, 120, 90]), 150);
-        assert_eq!(fitted_width(SortColumn::Name, [300]), 364, "room for the icon");
-        assert_eq!(
-            fitted_width(SortColumn::Size, []),
-            70,
-            "at least the smallest width"
-        );
-        assert_eq!(fitted_width(SortColumn::Size, [900]), 600, "at most the widest");
         assert_eq!(
             resized_width(SortColumn::Size, 75, -10),
             70,

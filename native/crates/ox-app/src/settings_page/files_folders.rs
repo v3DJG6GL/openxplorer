@@ -17,7 +17,9 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, ViewOptions};
+use ox_core::settings::{
+    CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, UnresizedColumnWidths, ViewOptions,
+};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
@@ -96,6 +98,35 @@ const EMPTY_SPACE_DOUBLE_CLICKS: [Choice<EmptySpaceDoubleClick>; 3] = [
     Choice {
         value: EmptySpaceDoubleClick::SelectAll,
         label: crate::i18n::message_id("Select all"),
+    },
+];
+
+const UNRESIZED_COLUMN_WIDTHS: RowText = RowText {
+    title: "Column widths in folders you haven't resized",
+    description: "The widths of the Details columns until you change one in a folder. Fit window gives \
+                  Name room for most of its names first, then makes the other columns as wide as most \
+                  of their contents, so the list fits the window without scrolling sideways; Fit \
+                  contents makes each column as wide as most of its contents; Fixed gives every column \
+                  a fixed width, as Windows does. A folder keeps the widths you give it until Reset \
+                  Folders.",
+    keywords: "column widths details view size columns to fit window contents auto fit automatic \
+               resize name wide fixed default 256 horizontal scrolling windows",
+};
+
+/// The widths of the columns in a folder nobody resized, Windows' fixed
+/// widths first, Fit window the default (VIEW-076).
+const UNRESIZED_COLUMN_WIDTH_CHOICES: [Choice<UnresizedColumnWidths>; 3] = [
+    Choice {
+        value: UnresizedColumnWidths::Fixed,
+        label: crate::i18n::message_id("Fixed"),
+    },
+    Choice {
+        value: UnresizedColumnWidths::FitContents,
+        label: crate::i18n::message_id("Fit contents"),
+    },
+    Choice {
+        value: UnresizedColumnWidths::FitWindow,
+        label: crate::i18n::message_id("Fit window (default)"),
     },
 ];
 
@@ -429,8 +460,8 @@ pub(super) fn compact_view_row(page: &SettingsPage) -> SettingRow {
 /// "Remember each folder's view settings", the hidden files, the file
 /// name extensions, which Folder Options, View > Show and Ctrl+H change,
 /// the lock on items the user cannot change, what a double-click on empty
-/// space does, and the row that opens Folder Options for the rest of its
-/// options.
+/// space does, the column widths of folders nobody resized, and the row
+/// that opens Folder Options for the rest of its options.
 fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new(&ox_core::i18n::gettext("Folder views"));
     let rows = [
@@ -491,6 +522,7 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
         group.add_row(&row);
     }
     group.add_row(&empty_space_double_click_row(page));
+    group.add_row(&unresized_column_widths_row(page));
     let options = SettingRow::new(FOLDER_OPTIONS);
     let open = parts::button_with_glyph(&ox_core::i18n::gettext("Open Folder Options"), Icon::Options24);
     WindowAction::FolderOptions.assign_to(&open);
@@ -512,6 +544,24 @@ fn empty_space_double_click_row(page: &SettingsPage) -> SettingRow {
     };
     row.add_control(
         &page.preference_choice(&EMPTY_SPACE_DOUBLE_CLICKS, binding),
+        ControlName::RowTitle,
+    );
+    row
+}
+
+/// "Column widths in folders you haven't resized": Fixed, as in Windows,
+/// Fit contents or Fit window (VIEW-076).
+fn unresized_column_widths_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(UNRESIZED_COLUMN_WIDTHS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.unresized_column_widths,
+        write: |choice| PreferencesUpdate {
+            unresized_column_widths: Some(choice),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_choice(&UNRESIZED_COLUMN_WIDTH_CHOICES, binding),
         ControlName::RowTitle,
     );
     row

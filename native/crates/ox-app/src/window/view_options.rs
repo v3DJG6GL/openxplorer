@@ -70,7 +70,9 @@ fn menu_columns(listing: DetailsListing) -> Vec<SortColumn> {
 
 /// The titles' menu, as Windows 11 File Explorer's: "Size Column to Fit"
 /// for the column it was opened on (`under`, unavailable outside the
-/// titles), "Size All Columns to Fit", the columns that can be shown or
+/// titles), "Size All Columns to Fit", then, while Settings keep the
+/// app's own items (`showing` is `None`), its "Size All Columns to Fit
+/// Window" (VIEW-076), the columns that can be shown or
 /// hidden, checked while they show (Name checked and grayed, as it cannot
 /// be hidden), and "More...", which opens Choose Details. The rows show
 /// check marks only, no icons. With `showing`, the columns showing now,
@@ -98,11 +100,17 @@ fn column_menu_entries(
     .without_glyph();
     let more =
         MenuItem::new(&gettext("More..."), Icon::Document, WindowAction::ChooseDetails).without_glyph();
-    let mut entries = vec![
-        MenuEntry::Item(fit_one),
-        MenuEntry::Item(fit_all),
-        MenuEntry::Divider,
-    ];
+    let mut entries = vec![MenuEntry::Item(fit_one), MenuEntry::Item(fit_all)];
+    if showing.is_none() {
+        let fit_window = MenuItem::new(
+            &gettext("Size All Columns to Fit Window"),
+            Icon::Document,
+            WindowAction::FitColumnsToWindow,
+        )
+        .without_glyph();
+        entries.push(MenuEntry::Item(fit_window));
+    }
+    entries.push(MenuEntry::Divider);
     entries.extend(column_toggle_entries(chosen, listing, showing));
     entries.push(MenuEntry::Divider);
     entries.push(MenuEntry::Item(more));
@@ -173,8 +181,12 @@ impl BrowserWindow {
         let fit_all = plain_action(WindowAction::FitAllColumns, |window| {
             window.fit_details_columns(None);
         });
+        let fit_window = plain_action(
+            WindowAction::FitColumnsToWindow,
+            BrowserWindow::fit_details_columns_to_window,
+        );
         let choose = plain_action(WindowAction::ChooseDetails, BrowserWindow::open_choose_details);
-        self.add_action_entries([toggle, fit_one, fit_all, choose]);
+        self.add_action_entries([toggle, fit_one, fit_all, fit_window, choose]);
         for pane in self.folder_panes() {
             let details = pane.details();
             details.connect_columns_chosen(glib::clone!(
@@ -319,6 +331,19 @@ impl BrowserWindow {
         }
     }
 
+    /// "Size All Columns to Fit Window" in the active pane's details view
+    /// (VIEW-076): the folder keeps the widths Fit window gives a folder
+    /// nobody resized, laid out again whenever the window or pane changes
+    /// width, until the user changes a width; saved for the folder.
+    /// Only in Details with a listing, as "Size All Columns to Fit".
+    fn fit_details_columns_to_window(&self) {
+        let pane = self.folder_pane();
+        if pane.view() != FolderView::Details || pane.page() != Some(PanePage::Listing) {
+            return;
+        }
+        pane.details().fit_columns_to_window();
+    }
+
     /// Applies the shared view options to the folder shown: which items
     /// show previews, whether folders count their items, and the details
     /// columns.
@@ -376,7 +401,8 @@ mod tests {
     }
 
     /// The titles' menu is Windows 11 File Explorer's: "Size Column to
-    /// Fit", "Size All Columns to Fit", a divider, the columns as check
+    /// Fit", "Size All Columns to Fit" (then the app's own "Size All
+    /// Columns to Fit Window" while the app's own items show), a divider, the columns as check
     /// items (Name first, checked and grayed, as it cannot be hidden;
     /// Windows' Date modified, Type, Size and Date created in its order,
     /// then the app's own File extension, Owner and Permissions), a
@@ -385,7 +411,7 @@ mod tests {
     /// Permissions are listed only while they show. Choosing a column
     /// adds it at the end or hides it.
     ///
-    /// parity: VIEW-033, VIEW-072
+    /// parity: VIEW-033, VIEW-072, VIEW-076
     #[test]
     fn the_titles_menu_is_windows_11s_with_check_marks_only() {
         // Colour tags on, as by default: Tags is listed after Permissions.
@@ -401,6 +427,7 @@ mod tests {
             [
                 command("Size Column to Fit"),
                 command("Size All Columns to Fit"),
+                command("Size All Columns to Fit Window"),
                 None,
                 item("Name", true, true),
                 item("Date modified", true, false),
@@ -436,6 +463,15 @@ mod tests {
         };
         let windows_columns = ["Name", "Date modified", "Type", "Size", "Date created"];
         assert_eq!(windows(&chosen), windows_columns);
+        // Nor "Size All Columns to Fit Window", the app's own (VIEW-076).
+        let fits = column_menu_entries(&chosen, DetailsListing::Folder, None, Some(&chosen));
+        let fits: Vec<String> = shown(&fits)
+            .into_iter()
+            .flatten()
+            .map(|(label, ..)| label)
+            .take_while(|label| label.starts_with("Size"))
+            .collect();
+        assert_eq!(fits, ["Size Column to Fit", "Size All Columns to Fit"]);
         let with_owner = toggled(chosen.clone(), SortColumn::Owner);
         assert_eq!(windows(&with_owner), [&windows_columns[..], &["Owner"]].concat());
 

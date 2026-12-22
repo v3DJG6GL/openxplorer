@@ -331,6 +331,7 @@ impl BrowserWindow {
     /// what it had selected, from its folder pane.
     pub(super) fn save_beside_view(&self) {
         let pane = self.pane_on(self.imp().active_side.get().other());
+        pane.details().settle_widths_now();
         let scroll = pane.scroll_position();
         let selected = pane.model().selected_uris();
         let mut session = self.imp().session.borrow_mut();

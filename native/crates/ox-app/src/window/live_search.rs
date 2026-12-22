@@ -365,7 +365,7 @@ impl BrowserWindow {
         }
         self.show_searched_items();
         self.show_search_state();
-        self.restore_results_view();
+        self.show_results_found(run.refreshes);
     }
 }
 

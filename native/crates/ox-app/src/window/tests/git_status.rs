@@ -27,7 +27,7 @@ fn git(folder: &Path, arguments: &[&str]) {
 
 /// A repository with one edited file, one new file and one unchanged
 /// file, or `None` where `git` is not installed.
-fn repository() -> Option<Fixture> {
+pub(super) fn repository() -> Option<Fixture> {
     Command::new("git").arg("--version").output().ok()?;
     let fixture = Fixture::empty();
     let root = fixture.root();
