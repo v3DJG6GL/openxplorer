@@ -352,8 +352,12 @@ pub(super) fn table_view(table: Table, take_keyboard: impl Fn() + 'static) -> gt
         .show_row_separators(true)
         .reorderable(false)
         .can_focus(false)
-        .css_classes(["quick-preview-table", "quick-preview-scrolled"])
         .build();
+    // Added, not set: setting the classes would drop the `view` and
+    // `column-separators` ones GTK gives the view, and with them the lines
+    // between the columns and under the column letters.
+    view.add_css_class("quick-preview-table");
+    view.add_css_class("quick-preview-scrolled");
     for index in 0..cells.columns {
         let factory = gtk::SignalListItemFactory::new();
         let made = Rc::clone(&cells);

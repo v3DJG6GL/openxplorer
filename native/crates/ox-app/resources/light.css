@@ -194,6 +194,8 @@
 @define-color ox_text_paper_fg #000000;
 @define-color ox_text_paper_selection_bg #0078d4;
 @define-color ox_text_paper_selection_fg #ffffff;
+@define-color ox_table_line alpha(black, .16);  /* between a table's rows and columns in Quick preview, as GTK drew them (#d7d2ce) */
+@define-color ox_text_paper_line #d1d1d1;  /* the same on the white of "Text previews follow the theme" off */
 @define-color ox_document_page #ffffff;
 
 /* The classic right-click menu ("Show more options", Shift+right-click),

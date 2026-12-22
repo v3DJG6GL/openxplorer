@@ -31,6 +31,20 @@ ox-quick-preview .quick-preview-table { background-color: transparent; }
    selected text. */
 ox-quick-preview columnview.quick-preview-table cell.quick-table-selected { background-color: @ox_text_selection_bg; color: @ox_text_selection_fg; }
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table cell.quick-table-selected { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
+/* The lines around a table's cells, between the column letters too, in
+   one colour. */
+ox-quick-preview columnview.quick-preview-table.column-separators > listview > row { border-bottom-color: @ox_table_line; }
+ox-quick-preview columnview.quick-preview-table.column-separators > listview > row > cell { border-left-color: @ox_table_line; }
+ox-quick-preview columnview.quick-preview-table.column-separators > header > button {
+  border-radius: 0;
+  border-style: none none solid solid;
+  border-width: 1px;
+  border-color: @ox_table_line;
+}
+ox-quick-preview columnview.quick-preview-table.column-separators > header > button:first-child { border-left-style: none; }
+window.text-preview-paper ox-quick-preview columnview.quick-preview-table.column-separators > listview > row { border-bottom-color: @ox_text_paper_line; }
+window.text-preview-paper ox-quick-preview columnview.quick-preview-table.column-separators > listview > row > cell,
+window.text-preview-paper ox-quick-preview columnview.quick-preview-table.column-separators > header > button { border-left-color: @ox_text_paper_line; border-bottom-color: @ox_text_paper_line; }
 /* In Fill window a list runs under the bars to the window's edge, and its
    last row scrolls clear of the controls, 50 px and 12 around, and of the
    pinned filmstrip, 73 and 8 (fill.rs). */

@@ -11,10 +11,11 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use super::enlarged_preview::copied_text;
+use super::icons::ContrastGuard;
 use super::tooltip_hiding::shown_tooltip;
 use crate::test_support::harness::{
-    capture_in_both_themes, capture_with_menus, descendants, wait_for, wait_for_frames, wait_until, Fixture,
-    TestWindow,
+    capture_dialog, capture_in_both_themes, capture_with_menus, descendants, wait_for, wait_for_frames,
+    wait_until, Fixture, TestWindow,
 };
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::menu_popover::MenuPopover;
@@ -206,6 +207,11 @@ fn cells_are_selected_and_copied_with_the_pointer_and_keys() {
          Brakwater\tSouth pier\t7\t98,0\t4,8\t1923\tM. Ross\t5\t17\t\"Two lines\nhere\""
     );
     capture_in_both_themes(&test.window, "quick-preview-table-selected");
+    {
+        let _contrast = ContrastGuard::raise();
+        wait_for(Duration::from_millis(600));
+        capture_dialog(&test.window, "quick-preview-table-selected-contrast.png");
+    }
 
     ctrl(&mut pointer, gdk::Key::a);
     let all = copied(&test, &mut pointer);
@@ -321,3 +327,4 @@ fn the_menu_copies_and_a_cut_cell_has_its_text_as_a_tooltip() {
     }
     assert_eq!(shown_tooltip(&test).expect("a tooltip"), long_note());
 }
+
