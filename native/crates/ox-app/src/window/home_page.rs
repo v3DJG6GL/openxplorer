@@ -281,6 +281,7 @@ pub(super) fn file_menu(
     uri: &str,
     is_favorite: bool,
     is_recent: bool,
+    compress_dialog: bool,
     style: MenuStyle,
     quick_preview: Option<MenuEntry>,
 ) -> (Vec<MenuEntry>, Vec<MenuItem>) {
@@ -304,6 +305,7 @@ pub(super) fn file_menu(
     if is_recent {
         let extras = RecentRowExtras {
             quick_preview,
+            compress_dialog,
             ..RecentRowExtras::default()
         };
         return recent_file_menu(uri, is_favorite, extras, style);
@@ -375,6 +377,8 @@ pub(super) struct RecentRowExtras {
     pub(super) send_to: Option<MenuEntry>,
     pub(super) create_shortcut: Option<MenuEntry>,
     pub(super) quick_preview: Option<MenuEntry>,
+    /// Compress to opens the Create archive dialog at once, not the submenu.
+    pub(super) compress_dialog: bool,
 }
 
 /// The kind of file Home's Recent and Favorites list, chosen with the
@@ -573,7 +577,7 @@ pub(super) fn recent_file_menu(
                 location.into(),
                 remove.into(),
                 favorite.into(),
-                compress_to_item(uri).into(),
+                compress_to_item(uri, extras.compress_dialog).into(),
                 copy_path.into(),
                 properties.into(),
             ]);
@@ -2454,7 +2458,14 @@ impl BrowserWindow {
             .home_offers_quick_preview(uri)
             .then(|| super::context_menu::quick_preview_row(self.quick_preview_shortcut(), true));
         if !is_recent {
-            return file_menu(uri, is_favorite, false, style, quick_preview);
+            return file_menu(
+                uri,
+                is_favorite,
+                false,
+                self.compress_to_opens_dialog(),
+                style,
+                quick_preview,
+            );
         }
         let mut extras = self.recent_row_extras(&named_entry(uri));
         extras.quick_preview = quick_preview;

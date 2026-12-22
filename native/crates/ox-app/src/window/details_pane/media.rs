@@ -44,17 +44,39 @@ use crate::window::preview_zoom::ZoomPaintable;
 /// long as the Preview pane's pages wait, short enough not to be seen.
 const MEDIA_SETTLE: std::time::Duration = std::time::Duration::from_millis(90);
 
-/// A picture the pane decodes for its preview area: the image at `path`,
-/// else the cached thumbnail of the item at `uri`, else the picture at
-/// `fallback`; an image's own size joins the rows with
-/// `names_dimensions`, and `cancellation` stops the decoding once the
-/// selection moved on.
-struct PictureRequest {
-    path: Option<PathBuf>,
-    uri: Option<String>,
-    fallback: Option<PathBuf>,
-    names_dimensions: bool,
-    cancellation: gio::Cancellable,
+/// A selected picture, a folder picture, or a cached document thumbnail.
+enum PictureRequest {
+    Image(super::preview_page::PreviewFile),
+    Folder(PathBuf),
+    Thumbnail { uri: String, fallback: Option<PathBuf> },
+}
+
+impl PictureRequest {
+    fn decode(
+        &self,
+        width: i32,
+        height: i32,
+        cancel: &gio::Cancellable,
+    ) -> Result<picture_guard::Decoded, Refusal> {
+        let (path, limits, own) = match self {
+            Self::Image(file) => return super::contents::decode_picture(file, width, height, cancel),
+            Self::Folder(path) => (path.clone(), Limits::DISPLAY, true),
+            Self::Thumbnail { uri, fallback } => match cached_thumbnail(uri, cancel) {
+                Some(path) => (path, Limits::THUMBNAIL_FILE, false),
+                None => (
+                    fallback.clone().ok_or(Refusal::Unreadable)?,
+                    Limits::DISPLAY,
+                    true,
+                ),
+            },
+        };
+        // Never a file of the item's own while a cloud client keeps it
+        // online only, which reading would download (DEV-016).
+        if own && crate::online_only::is_online_only_path(&path) {
+            return Err(Refusal::Unreadable);
+        }
+        picture_guard::decode_to_fit(&gio::File::for_path(path), width, height, limits, Some(cancel))
+    }
 }
 
 /// Images larger than this are not decoded for the pane.
@@ -127,33 +149,37 @@ impl DetailsPane {
     fn read_media(&self, generation: u64, media: &MediaPreview, cancellation: &gio::Cancellable) {
         #[cfg(test)]
         self.imp().media_reads.set(self.imp().media_reads.get() + 1);
-        let picture = |path, uri, fallback, names_dimensions| PictureRequest {
-            path,
-            uri,
-            fallback,
-            names_dimensions,
-            cancellation: cancellation.clone(),
-        };
         match media {
-            MediaPreview::Image { path, size } if *size <= MAX_IMAGE_BYTES => {
-                self.load_picture(generation, picture(Some(path.clone()), None, None, true));
-            }
-            // Too many bytes to decode for the pane: the thumbnail the
-            // views made of it, when there is one, as for a document.
-            MediaPreview::Image { path, .. } => {
-                let uri = gio::File::for_path(path).uri().to_string();
-                self.load_picture(generation, picture(None, Some(uri), None, false));
+            MediaPreview::Image { file, size } => {
+                let request = if *size <= MAX_IMAGE_BYTES {
+                    PictureRequest::Image(file.clone())
+                } else {
+                    PictureRequest::Thumbnail {
+                        uri: file.uri.clone(),
+                        fallback: None,
+                    }
+                };
+                self.load_picture(generation, request, cancellation.clone());
             }
             MediaPreview::Document {
                 uri,
                 chosen,
                 thumbnail,
             } => {
-                let chosen = chosen.as_deref().and_then(local_picture_path);
-                let request = picture(None, Some(uri.clone()), chosen, false);
+                let request = PictureRequest::Thumbnail {
+                    uri: uri.clone(),
+                    fallback: chosen.as_deref().and_then(local_picture_path),
+                };
                 match thumbnail {
-                    Some(thumbnail) => self.load_or_make_thumbnail(generation, request, thumbnail.clone()),
-                    None => self.load_picture(generation, request),
+                    Some(thumbnail) => {
+                        self.load_or_make_thumbnail(
+                            generation,
+                            request,
+                            thumbnail.clone(),
+                            cancellation.clone(),
+                        );
+                    }
+                    None => self.load_picture(generation, request, cancellation.clone()),
                 }
             }
             MediaPreview::Folder { uri, chosen } => {
@@ -326,20 +352,11 @@ impl DetailsPane {
             if pane.imp().media_generation.get() != generation {
                 return;
             }
-            if path.is_none() {
+            let Some(path) = path else {
                 pane.drop_outdated_picture();
                 return;
-            }
-            pane.load_picture(
-                generation,
-                PictureRequest {
-                    path,
-                    uri: None,
-                    fallback: None,
-                    names_dimensions: false,
-                    cancellation,
-                },
-            );
+            };
+            pane.load_picture(generation, PictureRequest::Folder(path), cancellation);
         });
     }
 
@@ -387,16 +404,9 @@ impl DetailsPane {
     /// Decodes `request`'s picture scaled to the preview area, and shows
     /// it if the selection is still `generation`'s; an image's own size,
     /// from its header, joins the rows when the request names it.
-    fn load_picture(&self, generation: u64, request: PictureRequest) {
-        let PictureRequest {
-            path,
-            uri,
-            fallback,
-            names_dimensions,
-            cancellation,
-        } = request;
+    fn load_picture(&self, generation: u64, request: PictureRequest, cancellation: gio::Cancellable) {
         let pane = self.downgrade();
-        let is_image = names_dimensions;
+        let is_image = matches!(request, PictureRequest::Image(_));
         let scale = self.scale_factor().max(1);
         // As tall as the preview's room now, so a picture is never drawn
         // larger than it was decoded.
@@ -410,23 +420,8 @@ impl DetailsPane {
         let zoomed = move |pixels: i32| super::zooming::zoomed_picture_pixels(pixels, zoom);
         glib::spawn_future_local(async move {
             let decoded = gio::spawn_blocking(move || {
-                // A file of the item's own (an image, a folder's picture)
-                // may be as large as a picture shown in the app; one from
-                // the thumbnail cache no larger than a thumbnail.
-                // Never the item's own file while a cloud client keeps it
-                // online only, which reading would download (DEV-016): its
-                // thumbnail made before, if any, is drawn instead.
-                let path = path.filter(|path| !crate::online_only::is_online_only_path(path));
-                let (path, limits) = match path {
-                    Some(path) => (path, Limits::DISPLAY),
-                    None => match uri.as_deref().and_then(cached_thumbnail) {
-                        Some(thumbnail) => (thumbnail, Limits::THUMBNAIL_FILE),
-                        None => (fallback?, Limits::DISPLAY),
-                    },
-                };
                 let preview = (zoomed(shown_width * scale), zoomed(room * scale));
-                let file = gio::File::for_path(&path);
-                match picture_guard::decode_to_fit(&file, preview.0, preview.1, limits, Some(&cancellation)) {
+                match request.decode(preview.0, preview.1, &cancellation) {
                     Ok(picture) => Some((
                         Some(gdk::Texture::for_pixbuf(&picture.pixbuf)),
                         picture.upright_size(),
@@ -437,7 +432,10 @@ impl DetailsPane {
                     // one, else the type icon; the header's size is still
                     // listed.
                     Err(Refusal::TooLarge { width, height }) if width > 0 && height > 0 => {
-                        let thumbnail = cached_thumbnail(&file.uri()).and_then(|thumbnail| {
+                        let PictureRequest::Image(file) = &request else {
+                            return None;
+                        };
+                        let thumbnail = cached_thumbnail(&file.uri, &cancellation).and_then(|thumbnail| {
                             let file = gio::File::for_path(thumbnail);
                             picture_guard::decode_to_fit(
                                 &file,
@@ -524,21 +522,26 @@ impl DetailsPane {
         generation: u64,
         request: PictureRequest,
         thumbnail: crate::thumbnails::PreviewRequest,
+        cancellation: gio::Cancellable,
     ) {
         let pane = self.downgrade();
         let scale = self.scale_factor().max(1);
         let room = self.picture_room();
         let shown_width = self.picture_width();
-        let uri = request.uri.clone().unwrap_or_default();
+        let (uri, fallback) = match &request {
+            PictureRequest::Thumbnail { uri, fallback } => (uri.clone(), fallback.clone()),
+            PictureRequest::Image(_) | PictureRequest::Folder(_) => (String::new(), None),
+        };
         let making = glib::spawn_future_local(async move {
-            let cached = gio::spawn_blocking(move || cached_thumbnail(&uri).is_some())
+            let reading = cancellation.clone();
+            let cached = gio::spawn_blocking(move || cached_thumbnail(&uri, &reading).is_some())
                 .await
                 .unwrap_or(false);
             let current = |pane: &DetailsPane| pane.imp().media_generation.get() == generation;
             if cached {
                 if let Some(pane) = pane.upgrade().filter(current) {
                     pane.imp().thumbnail_making.take();
-                    pane.load_picture(generation, request);
+                    pane.load_picture(generation, request, cancellation);
                 }
                 return;
             }
@@ -558,10 +561,12 @@ impl DetailsPane {
                     pane.show_content_picture(&texture, room, shown_width);
                 }
                 // None made: the picture chosen for its kind, if any.
-                None if request.fallback.is_some() => {
-                    pane.load_picture(generation, PictureRequest { uri: None, ..request });
-                }
-                None => pane.drop_outdated_picture(),
+                None => match fallback {
+                    Some(fallback) => {
+                        pane.load_picture(generation, PictureRequest::Folder(fallback), cancellation);
+                    }
+                    None => pane.drop_outdated_picture(),
+                },
             }
         });
         self.imp().thumbnail_making.replace(Some(making));
@@ -739,13 +744,9 @@ fn local_picture_path(picture: &str) -> Option<PathBuf> {
 }
 
 /// The valid cached thumbnail of the item at `uri`.
-fn cached_thumbnail(uri: &str) -> Option<PathBuf> {
+fn cached_thumbnail(uri: &str, cancel: &gio::Cancellable) -> Option<PathBuf> {
     let info = gio::File::for_uri(uri)
-        .query_info(
-            THUMBNAIL_ATTRIBUTES,
-            gio::FileQueryInfoFlags::NONE,
-            gio::Cancellable::NONE,
-        )
+        .query_info(THUMBNAIL_ATTRIBUTES, gio::FileQueryInfoFlags::NONE, Some(cancel))
         .ok()?;
     thumbnail_path(&info)
 }
