@@ -315,6 +315,17 @@ impl TestWindow {
         folders: Option<FolderLocations>,
         prepare: impl FnOnce(&AppContext),
     ) -> Self {
+        // Each test starts with an empty clipboard: files an earlier test
+        // copied in this process would offer Paste in its menus. A second
+        // window of the same test keeps what the test put there.
+        let windows = application().windows();
+        if !windows.iter().any(|window| window.is::<BrowserWindow>()) {
+            gdk::Display::default()
+                .expect("the test display")
+                .clipboard()
+                .set_content(None::<&gdk::ContentProvider>)
+                .expect("the test empties the clipboard");
+        }
         let settings = tempfile::tempdir().expect("the test home has room for settings");
         let stored = Settings::open(settings.path());
         let context = match folders {
