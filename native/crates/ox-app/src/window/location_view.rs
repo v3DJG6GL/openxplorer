@@ -11,13 +11,13 @@
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::location::{
-    self, is_archive_location, is_device_location, is_server_location, parent_location, LocationContext,
-    VirtualPlace,
+    self, is_archive_location, is_device_location, is_server_location, parent_location, ArchiveLocation,
+    LocationContext, VirtualPlace,
 };
 use ox_core::ops::JournalDirection;
 use ox_core::places::{KnownFolder, NetworkLocation, Place};
 
-use crate::icons::{Art, Icon, Storage, Tint};
+use crate::icons::{Art, FileType, Icon, Storage, Tint};
 use crate::locations::Page;
 use crate::volumes::VolumeKind;
 
@@ -332,12 +332,21 @@ pub(in crate::window) fn tab_icon(uri: &str, locations: &LocationContext, places
         Art::SystemDrive
     } else if drives.iter().any(|drive| location::same_location(drive, uri)) {
         Art::Glyph(Icon::HardDrive)
-    } else if is_archive_location(uri) {
-        Art::ZipFolder
+    } else if let Some(inside) = ArchiveLocation::from_uri(uri) {
+        archive_art(&locations.base_name(&inside.archive_uri))
     } else if locations.is_network_location(uri) {
         Art::for_smb_location(uri, network)
     } else {
         Art::Folder
+    }
+}
+
+/// The art of the opened archive called `name`: its icon in a folder, or
+/// the ZIP folder for one whose name does not tell its type.
+fn archive_art(name: &str) -> Art {
+    match Art::for_file_name(name) {
+        Art::File(FileType::Document) => Art::ZipFolder,
+        art => art,
     }
 }
 
