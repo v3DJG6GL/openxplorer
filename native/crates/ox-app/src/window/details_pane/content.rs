@@ -854,6 +854,7 @@ mod tests {
         let on = PreviewRules {
             remote: true,
             remote_previews: true,
+            archive_contents: true,
         };
         assert!(
             matches!(MediaPreview::of(&item, on), Some(MediaPreview::Image { file, .. })
