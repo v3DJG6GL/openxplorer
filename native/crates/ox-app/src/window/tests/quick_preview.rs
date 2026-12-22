@@ -737,3 +737,21 @@ fn pure_windows_mode_takes_quick_preview_out_of_the_menus_and_keeps_space() {
     assert!(test.window.shows_quick_preview(), "Space still opens it");
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("Notes 2.txt"));
 }
+
+/// Quick preview's code is in a monospace font, as in the panes.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn quick_previews_code_is_monospaced() {
+    let (fixture, _) = mixed_fixture();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("2 main.rs"));
+    space(&test);
+    wait_until("the code", || {
+        test.window.quick_preview_shows() == Some(Shows::Code)
+    });
+    wait_for_frames(&test.window, 3);
+    let code: gtk::TextView = shown_in_quick_preview(&test, "quick-preview-code").expect("the code");
+    let width = |text: &str| code.create_pango_layout(Some(text)).pixel_size().0;
+    assert_eq!(width("iiiiiiii"), width("mmmmmmmm"));
+}
