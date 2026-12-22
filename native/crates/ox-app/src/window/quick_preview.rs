@@ -1242,14 +1242,20 @@ impl BrowserWindow {
             });
     }
 
-    /// Connects the filmstrip: a tile chosen shows its file, the title
-    /// bar's toggle shows or hides it, and its filter goes through only
-    /// the files with a preview (#42).
+    /// Connects the filmstrip: a tile chosen shows its file, the wheel over
+    /// it steps as ← and → do, the title bar's toggle shows or hides it,
+    /// and its filter goes through only the files with a preview (#42).
     fn connect_quick_filmstrip(&self, preview: &QuickPreview) {
         preview.filmstrip.connect_chosen(glib::clone!(
             #[weak(rename_to = window)]
             self,
             move |position, choice| window.show_quick_tile(position, choice)
+        ));
+        // The wheel over the strip goes as ← and → do (#80).
+        preview.filmstrip.connect_stepped(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |by| window.step_quick_preview(by)
         ));
         let on_toggled = |toggle: &gtk::ToggleButton, chosen: fn(&BrowserWindow, bool)| {
             toggle.connect_toggled(glib::clone!(

@@ -20,8 +20,11 @@
 //!   icon view's size where that covers a tile ([`Thumbnails`]), once a
 //!   tile has stayed bound a moment: a file kept online only, or one on
 //!   the network with network previews off, is never read.
-//! * The row scrolls without changing the file shown: sideways with a
-//!   touchpad or a tilting wheel, with the plain wheel over it, and by
+//! * The plain wheel over the row goes through the items as ← and → do,
+//!   a notch down to the next one, and a touchpad's swipe up or down a
+//!   step for each notch's worth (owner, 2026-12-22, #80). The row
+//!   scrolls without changing the file shown: sideways with a touchpad or
+//!   a tilting wheel, with Ctrl or Shift and the wheel over it, and by
 //!   dragging, the pointer a grabbing hand and nothing gliding while it
 //!   drags. A press that moves more than 4 px, any way, is never a click.
 //!   A click on a tile, Space on one, Alt+← and Alt+→, and ‹ and › show
@@ -286,6 +289,10 @@ pub(super) enum Choice {
 /// Told of a tile chosen, by its place in the strip, and how.
 type Chosen = Rc<dyn Fn(u32, Choice)>;
 
+/// Told of a step the wheel over the row takes: 1 to the next item, -1 to
+/// the one before.
+type Stepped = Rc<dyn Fn(i32)>;
+
 /// The filmstrip: its row, its model and its tiles.
 pub(super) struct Filmstrip {
     /// The row with its fades: docked under the controls, or the pill.
@@ -301,6 +308,9 @@ pub(super) struct Filmstrip {
     thumbnails: Rc<Cell<Thumbnails>>,
     group_title: Rc<RefCell<Option<GroupTitle>>>,
     chosen: Rc<RefCell<Option<Chosen>>>,
+    stepped: Rc<RefCell<Option<Stepped>>>,
+    /// The part of a step a touchpad's swipe over the row adds up.
+    wheel_rest: Rc<Cell<f64>>,
     /// A press is dragging the row.
     dragging: Rc<Cell<bool>>,
     /// The tile to bring to the middle, whether it glides there, and the
@@ -391,6 +401,8 @@ impl Filmstrip {
             thumbnails: Rc::default(),
             group_title: Rc::default(),
             chosen: Rc::default(),
+            stepped: Rc::default(),
+            wheel_rest: Rc::default(),
             dragging: Rc::default(),
             centring: Rc::default(),
             glide: Rc::default(),
@@ -551,18 +563,36 @@ impl Filmstrip {
         self.list.add_controller(drag);
     }
 
-    /// The plain wheel over the row scrolls it sideways (Gwenview
-    /// #508393); a touchpad's or a tilting wheel's sideways scroll is the
-    /// scroller's own.
+    /// The plain wheel over the row steps through the items as ← and →
+    /// do, a touchpad's swipe by whole notches (#80); with Ctrl or Shift
+    /// it scrolls the row sideways (Gwenview #508393), and never zooms. A
+    /// touchpad's or a tilting wheel's sideways scroll is the scroller's
+    /// own.
     fn connect_wheel(&self, scroller: &gtk::ScrolledWindow) {
         let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
         let adjustment = scroller.hadjustment();
         let (glide, tick) = (Rc::clone(&self.glide), Rc::clone(&self.tick));
+        let (stepped, rest) = (Rc::clone(&self.stepped), Rc::clone(&self.wheel_rest));
         wheel.connect_scroll(move |controller, _, down| {
             if down == 0.0 {
                 return glib::Propagation::Proceed;
             }
+            // Caps Lock and Num Lock are not held.
+            let held = controller.current_event_state() & gtk::accelerator_get_default_mod_mask();
+            if held.is_empty() {
+                // Counted as a zoom's notches are: up is a positive step.
+                let (steps, left) = crate::window::view_zoom::zoom_steps(rest.get(), down, controller.unit());
+                rest.set(left);
+                let stepped = stepped.borrow().clone();
+                if let Some(stepped) = stepped {
+                    for _ in 0..steps.unsigned_abs() {
+                        stepped(-steps.signum());
+                    }
+                }
+                return glib::Propagation::Stop;
+            }
+            rest.set(0.0);
             stop_gliding(&glide, &tick);
             let step = if controller.unit() == gtk::gdk::ScrollUnit::Wheel {
                 NOTCH
@@ -590,6 +620,12 @@ impl Filmstrip {
     /// from the keyboard, and how.
     pub(super) fn connect_chosen(&self, chosen: impl Fn(u32, Choice) + 'static) {
         self.chosen.replace(Some(Rc::new(chosen)));
+    }
+
+    /// Calls `stepped` with 1 or -1 for each step the plain wheel over the
+    /// row takes to the next or the previous item.
+    pub(super) fn connect_stepped(&self, stepped: impl Fn(i32) + 'static) {
+        self.stepped.replace(Some(Rc::new(stepped)));
     }
 
     /// Goes through `items`, the folder's items, by `scope`, its tiles'
