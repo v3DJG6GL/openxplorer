@@ -174,7 +174,9 @@ fn forget_the_old_default_network_icons(values: &Value, update: &mut Preferences
 /// unless it holds the pane's old switch off
 /// ([`PaneHoverDelay::before_the_delay`]). With Pure Windows mode on, the
 /// panes follow only the selection, and that delay is remembered, to come
-/// back with the mode off.
+/// back with the mode off. The default is not stored: where that mode
+/// already remembers a delay, a file without one was written since, and
+/// the default was chosen while the mode was on.
 fn start_at_the_hover_delay(values: &Value, update: &mut PreferencesUpdate) {
     let Some(values) = values.as_object() else {
         return;
@@ -184,9 +186,10 @@ fn start_at_the_hover_delay(values: &Value, update: &mut PreferencesUpdate) {
     }
     let mut delay = PaneHoverDelay::before_the_delay(values);
     if let Some(WindowsModeChange::On(before)) = update.windows_mode.as_mut() {
-        before
-            .entry("paneHoverDelay")
-            .or_insert_with(|| Value::from(delay.as_str()));
+        if before.contains_key("paneHoverDelay") {
+            return;
+        }
+        before.insert("paneHoverDelay".to_owned(), Value::from(delay.as_str()));
         delay = PaneHoverDelay::Off;
     }
     update.pane_hover_delay = Some(delay);

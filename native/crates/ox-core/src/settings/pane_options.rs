@@ -67,6 +67,15 @@ impl PaneHoverDelay {
         }
     }
 
+    /// Whether this is the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// The delay for the preferences `values` of a settings file written
     /// before it existed: the default for everybody who never chose, as in
     /// a new installation (the owner's rule, 2026-12-20); only a stored
@@ -220,9 +229,8 @@ mod tests {
         );
     }
 
-    /// The delay is always written, so a file without it is known to be
-    /// from before it, and reads back as written; the legacy switch is
-    /// never written.
+    /// Every delay reads back as written; the default is not stored, as in
+    /// a new installation's file. The legacy switch is never written.
     ///
     /// parity: PROP-010
     #[test]
@@ -240,7 +248,8 @@ mod tests {
                 ..Preferences::default()
             };
             let stored = serde_json::to_value(&preferences).expect("serialises");
-            assert_eq!(stored["paneHoverDelay"], json!(delay.as_str()));
+            let key = (delay != PaneHoverDelay::Ms250).then(|| json!(delay.as_str()));
+            assert_eq!(stored.get("paneHoverDelay"), key.as_ref());
             assert_eq!(read(stored).pane_hover_delay, delay, "read back");
         }
         let preferences = Preferences {
