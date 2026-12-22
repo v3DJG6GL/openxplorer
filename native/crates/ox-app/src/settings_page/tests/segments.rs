@@ -48,7 +48,7 @@ const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
 
 /// The rows whose segments are wider than the row in the narrowest
 /// window, 670 px, where their drop-down shows instead.
-const DROP_DOWNS_AT_670: [&str; 2] = ["New tabs open", "Show the item under the pointer in the panes"];
+const DROP_DOWNS_AT_670: [&str; 1] = ["New tabs open"];
 
 const NETWORK_ROW: &str = "Check network and unwatched folders every";
 
@@ -332,6 +332,132 @@ fn no_segment_wraps_and_no_title_is_cut_at_any_window_width() {
         extent_in(&segments, &network).0 < extent_in(&title_of(&network), &network).1,
         "beside the title where both fit"
     );
+}
+
+/// The width of `widget` in `ancestor` with its border and padding, which
+/// a widget's own width leaves out.
+fn border_width(widget: &impl IsA<gtk::Widget>, ancestor: &impl IsA<gtk::Widget>) -> i32 {
+    let bounds = widget.compute_bounds(ancestor).expect("laid out in it");
+    #[expect(clippy::cast_possible_truncation, reason = "whole pixels")]
+    let width = bounds.width().round() as i32;
+    width
+}
+
+/// Checks the segments `segments` as laid out (`place`): their drop-down
+/// shows only where even each label's own width is too wide; otherwise
+/// every label is whole on one line, and the segments are all as wide as
+/// each other wherever that fits, else each at least as wide as its label.
+fn assert_laid_out(segments: &RadioCards, place: &str) {
+    let cards = segments.first_child().expect("the segments");
+    let (own, equal, _, _) = cards.measure(gtk::Orientation::Horizontal, -1);
+    let room = segments.width();
+    if is_drop_down(segments) {
+        assert!(own > room, "{place}: a drop-down though {own} px fit in {room}");
+        return;
+    }
+    let radios = descendants::<gtk::CheckButton>(segments).into_iter();
+    let radios: Vec<_> = radios.filter(|radio| radio.has_css_class("segment")).collect();
+    let widths: Vec<i32> = radios.iter().map(|radio| border_width(radio, segments)).collect();
+    if equal <= room {
+        let same = widths.iter().all(|width| (width - widths[0]).abs() <= 1);
+        assert!(same, "{place}: equal widths in {room} px: {widths:?}");
+    }
+    for radio in &radios {
+        let (_, label, _, _) = radio.measure(gtk::Orientation::Horizontal, -1);
+        let width = border_width(radio, segments);
+        assert!(width >= label, "{place}: {width} px for a {label} px label");
+        for text in descendants::<gtk::Label>(radio) {
+            let layout = text.layout();
+            let whole = layout.line_count() == 1 && layout.pixel_size().0 <= text.width();
+            assert!(whole && !layout.is_ellipsized(), "{place}: {}", text.text());
+        }
+    }
+}
+
+/// Where equal segments are wider than the row, as in the narrowest
+/// window or at a larger text size, each takes its own label's width
+/// instead, and the drop-down stays for a row too narrow even for that;
+/// at every width from 670 to 1280 px and text from 100 to 150%. In the
+/// narrowest window the hover row's segments differ in width, and only
+/// "New tabs open" shows its drop-down.
+///
+/// parity: SET-019
+#[gtk::test]
+fn segments_take_their_labels_widths_where_equal_ones_do_not_fit() {
+    let _size = TextSizeGuard::keep();
+    let settings = SettingsTest::open();
+    for percent in [100, 125, 150] {
+        skin().set_text_size(TextSize::from_percent(percent));
+        settle();
+        for width in [1280, 1024, 961, 760, 670] {
+            for (title, _) in SEGMENT_ROWS {
+                let row = settings.row_at_width(title, width);
+                assert_laid_out(&segments_of(&row), &format!("{title} at {width} px, {percent}%"));
+            }
+        }
+    }
+    skin().set_text_size(TextSize::from_percent(100));
+    settle();
+    let row = settings.row_at_width("Show the item under the pointer in the panes", 670);
+    let segments = segments_of(&row);
+    assert!(!is_drop_down(&segments), "the hover row keeps its segments");
+    let radios = descendants::<gtk::CheckButton>(&segments).into_iter();
+    let widths: Vec<i32> = radios
+        .filter(|radio| radio.has_css_class("segment"))
+        .map(|radio| border_width(&radio, &segments))
+        .collect();
+    assert!(widths[0] < widths[3], "Off is narrower than 1 second: {widths:?}");
+}
+
+/// The German translation of `label` in the catalogue, or `label` where
+/// it has none yet.
+fn german(label: &str) -> String {
+    let catalogue = include_str!("../../../../../po/de.po");
+    let lines: Vec<&str> = catalogue.lines().collect();
+    let wanted = format!("msgid \"{label}\"");
+    let found = lines.windows(3).find(|lines| {
+        !lines[0].starts_with("msgctxt") && lines[1] == wanted && lines[2].starts_with("msgstr \"")
+    });
+    let translated = found.map(|lines| lines[2].trim_start_matches("msgstr \"").trim_end_matches('"'));
+    translated
+        .filter(|text| !text.is_empty())
+        .map_or_else(|| label.to_owned(), |text| text.replace("\\\"", "\""))
+}
+
+/// The German segments of every row, in the rooms a row gives them from
+/// the narrowest window's indented row up, at 100 to 150% text, keep
+/// their labels whole, equal where that fits, each its own width else,
+/// and show their drop-down only where even that is too wide.
+///
+/// parity: SET-019
+#[gtk::test]
+fn german_segments_fit_their_rooms_at_every_text_size() {
+    let _size = TextSizeGuard::keep();
+    let _settings = SettingsTest::open();
+    for percent in [100, 125, 150] {
+        skin().set_text_size(TextSize::from_percent(percent));
+        settle();
+        for (title, options) in SEGMENT_ROWS {
+            let labels: Vec<String> = options.iter().map(|option| german(option)).collect();
+            for room in [319, 351, 400, 480] {
+                let segments = RadioCards::segments(&labels);
+                segments.set_halign(gtk::Align::Start);
+                let window = gtk::Window::builder()
+                    .decorated(false)
+                    .default_width(room)
+                    .css_classes(["ox", "settings"])
+                    .child(&segments)
+                    .build();
+                window.present();
+                wait_until("the segments to be laid out", || segments.width() > 0);
+                wait_for_frames(&window, 2);
+                let place = format!("{title} in German, {room} px, {percent}%: {labels:?}");
+                assert_eq!(window.width(), room, "{place}: the window's width");
+                assert_laid_out(&segments, &place);
+                window.destroy();
+            }
+        }
+    }
 }
 
 /// How wide a 670 px window, the narrowest, leaves a row's controls.
