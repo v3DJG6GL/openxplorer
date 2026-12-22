@@ -55,6 +55,8 @@ pub struct ViewOptions {
     /// them, while the other views (Medium icons and larger, Tiles and
     /// Content) still show previews. Stored as `rowThumbnails`.
     pub row_thumbnails: bool,
+    /// Start listing one folder when the pointer rests over it.
+    pub preload_folders: bool,
     /// A folder's Size in the Details view says how many items it holds,
     /// counted for folders on this computer only (Dolphin's). Off by
     /// default: Windows Explorer leaves a folder's Size empty.
@@ -73,6 +75,7 @@ impl Default for ViewOptions {
             preview_videos: true,
             preview_documents: true,
             row_thumbnails: true,
+            preload_folders: true,
             count_folder_items: false,
             details_columns: DEFAULT_DETAILS_COLUMNS.map(str::to_owned).to_vec(),
         }
@@ -104,6 +107,7 @@ impl ViewOptions {
             preview_videos: flag("previewVideos", defaults.preview_videos),
             preview_documents: flag("previewDocuments", defaults.preview_documents),
             row_thumbnails: flag("rowThumbnails", defaults.row_thumbnails),
+            preload_folders: flag("preloadFolders", defaults.preload_folders),
             count_folder_items: flag("countFolderItems", defaults.count_folder_items),
             details_columns,
         })
@@ -146,6 +150,7 @@ mod tests {
             preview_videos: false,
             preview_documents: true,
             row_thumbnails: false,
+            preload_folders: false,
             count_folder_items: false,
             details_columns: vec!["size".to_owned(), "created".to_owned()],
         };

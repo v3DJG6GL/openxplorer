@@ -12,11 +12,21 @@ use gio::prelude::*;
 use super::error::{check_cancelled, SearchError};
 use super::root::HiddenItems;
 use super::scan::ListedItem;
-use crate::entry::{attributes_for, entry_from_info, EntryError, FolderSpelling};
+use crate::entry::{entry_from_info, CloudListing, EntryError, FolderSpelling, ATTRIBUTES};
 use crate::location::normalise;
 
 /// Items handed to the index at once.
 const BATCH_SIZE: usize = 256;
+
+/// The attributes behind the fields a [`ListedItem`] keeps, asked for in a
+/// local folder. Every other one of [`ATTRIBUTES`], such as the icon, the
+/// owner and what the user may do with the item, costs GIO system calls or
+/// look-ups for each item, and the index stores none of them.
+const LOCAL_ATTRIBUTES: &str = concat!(
+    "standard::name,standard::display-name,standard::type,standard::is-hidden,",
+    "standard::is-symlink,standard::is-virtual,standard::size,standard::content-type,",
+    "standard::target-uri,time::modified",
+);
 
 /// Reads the items of one folder, in batches.
 pub trait FolderReader: Send + Sync {
@@ -57,10 +67,20 @@ impl FolderReader for GioFolderReader {
         let folder = normalise(folder)?;
         let file = gio::File::for_uri(&folder);
         // A folder a cloud client keeps as virtual files is read by name
-        // only: the full content type reads the files.
+        // only: the full content type reads the files. A native file is
+        // one GIO reads itself: a path on a `GVfs` FUSE mount is not, and
+        // its backend may report less than was asked for.
+        let cloud = CloudListing::of(&file);
+        let attributes = if cloud.is_cloud() {
+            cloud.attributes()
+        } else if file.is_native() {
+            LOCAL_ATTRIBUTES
+        } else {
+            ATTRIBUTES
+        };
         let enumerator = file
             .enumerate_children(
-                attributes_for(&file),
+                attributes,
                 gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
                 Some(cancellable),
             )
