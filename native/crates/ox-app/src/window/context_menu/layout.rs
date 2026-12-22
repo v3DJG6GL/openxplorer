@@ -42,13 +42,6 @@ pub(crate) enum Arrangement {
 }
 
 impl Arrangement {
-    /// Every style, in Settings' order.
-    pub(crate) const ALL: [Arrangement; 3] = [
-        Arrangement::Classic,
-        Arrangement::Compact,
-        Arrangement::AllCommands,
-    ];
-
     /// The arrangement Settings › Right-click menu chose: the classic
     /// menu for Windows 10, else Compact actions or All commands.
     pub(crate) fn chosen(preferences: &Preferences) -> Self {
