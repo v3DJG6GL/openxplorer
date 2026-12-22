@@ -463,6 +463,17 @@ impl Converter {
         Version::of(path).is_some_and(|version| self.cache.find(&version.cache_name()).is_some())
     }
 
+    /// Removes `pdf`, a PDF of this cache, as a document read ahead and
+    /// never shown leaves nothing behind (#78). Any other path is left
+    /// alone. Blocks: run it off the main thread.
+    pub(crate) fn forget_converted(&self, pdf: &Path) {
+        let ours = pdf.parent() == Some(self.cache.folder.as_path())
+            && pdf.extension().is_some_and(|extension| extension == "pdf");
+        if ours {
+            let _ = fs::remove_file(pdf);
+        }
+    }
+
     /// The PDF of the document at `path`, from the cache, or converted
     /// when it is not there yet, in its turn for `priority` ([`Lane`]).
     /// Blocks: run it off the main thread.
@@ -1616,7 +1627,9 @@ mod tests {
         }
 
         let preloading = gio::Cancellable::new();
-        let preload = lane.wait(Priority::Preload, "next.pdf", &preloading).expect("a turn");
+        let preload = lane
+            .wait(Priority::Preload, "next.pdf", &preloading)
+            .expect("a turn");
         let preview = {
             let lane = Arc::clone(&lane);
             thread::spawn(move || {
@@ -1626,7 +1639,10 @@ mod tests {
         };
         let start = std::time::Instant::now();
         while !preloading.is_cancelled() {
-            assert!(start.elapsed() < Duration::from_secs(5), "the next file's conversion stops");
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "the next file's conversion stops"
+            );
             thread::sleep(Duration::from_millis(5));
         }
         drop(preload);

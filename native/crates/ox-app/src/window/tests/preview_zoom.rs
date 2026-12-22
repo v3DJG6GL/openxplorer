@@ -312,9 +312,15 @@ fn a_pdf_shown_again_shows_its_kept_first_page_at_once() {
     });
     assert!(!loading_seen.get(), "no loading view over a kept page");
 
-    assert!(test.window.open_quick_preview(test.position_of("Lease agreement.pdf")));
+    assert!(test
+        .window
+        .open_quick_preview(test.position_of("Lease agreement.pdf")));
     test.window.close_quick_preview();
-    assert_eq!(crate::window::details_pane::kept_page_count(), 0, "let go as Quick preview closes");
+    assert_eq!(
+        crate::window::details_pane::kept_page_count(),
+        0,
+        "let go as Quick preview closes"
+    );
 }
 
 /// Quick preview resting on a file draws the first pages of the PDFs
@@ -345,7 +351,11 @@ fn quick_preview_draws_the_next_pdfs_first_page_while_it_rests() {
         crate::window::details_pane::kept_page_count() == 2
     });
 
-    assert!(press_in_preview(&test, gdk::Key::Right, gdk::ModifierType::empty()));
+    assert!(press_in_preview(
+        &test,
+        gdk::Key::Right,
+        gdk::ModifierType::empty()
+    ));
     assert_eq!(pane.preview_page_count(), 1, "the first page in the step");
     let loading_seen = std::cell::Cell::new(pane.is_loading() || pane.loading_shows());
     wait_until("the pages after it", || {
@@ -355,6 +365,107 @@ fn quick_preview_draws_the_next_pdfs_first_page_while_it_rests() {
     assert!(!loading_seen.get(), "no loading view over a preloaded page");
     test.window.close_quick_preview();
     assert_eq!(crate::window::details_pane::kept_page_count(), 0);
+}
+
+/// Quick preview resting on a file reads the pictures next to it too, to
+/// fit its room, so a step to one shows it in the step itself, with no
+/// loading view and nothing read; they go as the card closes.
+///
+/// parity: VIEW-086
+#[gtk::test]
+fn quick_preview_reads_the_next_pictures_while_it_rests() {
+    crate::window::details_pane::forget_kept_pages();
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("1 Notes.txt"), "Minutes of the meeting\n").expect("the text");
+    write_picture(&fixture, "2 Harbor.png", (1600, 1000));
+    write_picture(&fixture, "3 Meadow.png", (800, 600));
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the card");
+    wait_until("the text", || pane.preview_text().is_some());
+    wait_until("both pictures", || {
+        crate::window::details_pane::kept_page_count() == 2
+    });
+
+    assert!(press_in_preview(
+        &test,
+        gdk::Key::Right,
+        gdk::ModifierType::empty()
+    ));
+    assert_eq!(
+        test.window.quick_preview_shows(),
+        Some(Shows::Picture),
+        "in the step"
+    );
+    let texture = test
+        .window
+        .quick_preview_texture()
+        .expect("the picture read ahead");
+    assert!(
+        texture.width() > 400,
+        "read to fit the room, not a thumbnail: {}",
+        texture.width()
+    );
+    assert!(
+        !test
+            .window
+            .quick_preview_loading()
+            .is_some_and(|(loading, _)| loading),
+        "no loading view over a picture read ahead"
+    );
+    test.window.close_quick_preview();
+    assert_eq!(crate::window::details_pane::kept_page_count(), 0);
+}
+
+/// An office document only read ahead, never shown, leaves nothing
+/// behind: its PDF goes from the cache as the card closes. One shown
+/// keeps it, and so does one whose PDF was there before.
+///
+/// parity: VIEW-086
+#[gtk::test]
+fn a_document_only_read_ahead_leaves_no_pdf_behind() {
+    let cache = tempfile::tempdir().expect("a cache");
+    let Some(converter) = documents::test_office(cache.path()) else {
+        return;
+    };
+    let _converter = documents::UsedConverter::new(Some(converter.clone()));
+    crate::window::details_pane::forget_kept_pages();
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("1 Notes.txt"), "Minutes of the meeting\n").expect("the text");
+    let plan = fixture.path("2 Quarterly plan.docx");
+    office_documents::write(&plan, Kind::Docx, "Quarterly plan");
+    let test = TestWindow::open(&fixture.uri());
+    let converted = || converter.has_converted(&plan);
+    let read_ahead = |test: &TestWindow| {
+        assert!(test.window.open_quick_preview(0));
+        let pane = test.window.quick_preview_pane().expect("the card");
+        wait_until("the text", || pane.preview_text().is_some());
+        wait_until("the plan read ahead", || {
+            crate::window::details_pane::kept_page_count() == 1
+        });
+        pane
+    };
+
+    read_ahead(&test);
+    assert!(converted());
+    test.window.close_quick_preview();
+    wait_until("its PDF gone", || !converted());
+
+    let pane = read_ahead(&test);
+    assert!(press_in_preview(
+        &test,
+        gdk::Key::Right,
+        gdk::ModifierType::empty()
+    ));
+    wait_until("the plan shown", || pane.document_page().is_some());
+    test.window.close_quick_preview();
+    wait_for(std::time::Duration::from_millis(300));
+    assert!(converted(), "a document shown keeps its PDF");
+
+    read_ahead(&test);
+    test.window.close_quick_preview();
+    wait_for(std::time::Duration::from_millis(300));
+    assert!(converted(), "a PDF there before stays");
 }
 
 /// A PDF replaced with another of the same size and time, as `cp -p`
@@ -378,7 +489,9 @@ fn a_pdf_replaced_with_its_time_kept_is_read_again_from_its_first_page() {
         color.is_some_and(|(r, g, b)| r.abs_diff(to.0) < 8 && g.abs_diff(to.1) < 8 && b.abs_diff(to.2) < 8)
     };
     test.select_named("Lease agreement.pdf");
-    wait_until("the blue pages", || pane.preview_page_count() == 2 && close(pane.first_page_color(), blue));
+    wait_until("the blue pages", || {
+        pane.preview_page_count() == 2 && close(pane.first_page_color(), blue)
+    });
     test.select_named("Notes 2.txt");
     wait_until("the text", || pane.preview_text().is_some());
 

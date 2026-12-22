@@ -699,23 +699,29 @@ fn pdf_pages_in(
 /// The pages `asked` for that [`PDF_PROGRAM`] wrote in `folder`, in turn,
 /// until they would take more than `budget` bytes. It names each page
 /// `page-7.ppm`, its number padded with zeros to the width of the last
-/// page's; any other file is never read.
+/// page's; any other file is never read, and none is when two name the
+/// same page (`page-1.ppm` and `page-01.ppm`), which it never writes.
 fn written_pages(folder: &Path, asked: &std::ops::RangeInclusive<u32>, budget: u64) -> Option<Vec<Pixbuf>> {
     let mut pages: Vec<(u32, PathBuf)> = fs::read_dir(folder)
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            let number = name
+            let digits = name
                 .strip_prefix(PDF_PAGE)?
                 .strip_prefix('-')?
-                .strip_suffix(".ppm")?
-                .parse()
-                .ok()?;
+                .strip_suffix(".ppm")?;
+            if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            let number = digits.parse().ok()?;
             asked.contains(&number).then(|| (number, entry.path()))
         })
         .collect();
     pages.sort_unstable();
+    if pages.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return None;
+    }
     let mut budget = budget;
     let pictures = pages
         .iter()
@@ -2576,6 +2582,14 @@ mod tests {
         assert_eq!(count(2..=3, u64::MAX), Some(2));
         assert_eq!(count(1..=9, u64::MAX), Some(4));
         assert_eq!(count(1..=4, 2 * size), Some(2), "until the budget");
+        // Only digits name a page, and only one file each.
+        for name in ["page-+04.ppm", "page--5.ppm", "page-.ppm", "page-0x6.ppm"] {
+            fs::write(pages.path().join(name), &bytes).expect("a page");
+        }
+        assert_eq!(count(4..=6, u64::MAX), Some(0), "no digits, no page");
+        fs::write(pages.path().join("page-001.ppm"), &bytes).expect("a page");
+        assert_eq!(count(1..=1, u64::MAX), None, "two files of page 1");
+        assert_eq!(count(2..=3, u64::MAX), Some(2), "page 1 not asked for");
     }
 
     /// A sandboxed thumbnailer runs with its resource limits and at a

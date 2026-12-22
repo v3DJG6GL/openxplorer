@@ -126,7 +126,10 @@ pub(super) const SETTLE: Duration = Duration::from_millis(90);
 /// single step reads at once; [`SETTLE`] while steps follow one another,
 /// or while what shows it, not `laid_out` yet, has no size to read it at.
 /// The panes and Quick preview each keep their own steps.
-pub(super) fn wait_before_reading(last_step: &std::cell::Cell<Option<std::time::Instant>>, laid_out: bool) -> Duration {
+pub(super) fn wait_before_reading(
+    last_step: &std::cell::Cell<Option<std::time::Instant>>,
+    laid_out: bool,
+) -> Duration {
     let now = std::time::Instant::now();
     let following = last_step
         .replace(Some(now))
@@ -1133,7 +1136,10 @@ impl QuickPreview {
     /// the next item loads.
     fn note_pane_content(&self) {
         let mut state = self.state.borrow_mut();
-        state.content = state.item.as_ref().map(|item| (item.entry().uri.clone(), Shows::Pane));
+        state.content = state
+            .item
+            .as_ref()
+            .map(|item| (item.entry().uri.clone(), Shows::Pane));
     }
 
     /// The pane takes the body: its loading view or its page.
@@ -1319,7 +1325,8 @@ impl BrowserWindow {
             Some(control) if !control.is_mapped() || !control.is_sensitive() => preview.controls.focus_stop(),
             // A page field that still has the keyboard keeps it as it is:
             // grabbed again, GTK's text loses the selection Enter made.
-            Some(control) if control.is::<gtk::Text>() && GtkWindowExt::focus(self).as_ref() == Some(&control) => {}
+            Some(control)
+                if control.is::<gtk::Text>() && GtkWindowExt::focus(self).as_ref() == Some(&control) => {}
             Some(control) => {
                 control.grab_focus();
             }
@@ -2808,7 +2815,7 @@ impl BrowserWindow {
             state.pending_tools = None;
             state.content = None;
         }
-        preview.preload.stop_unless(None);
+        preview.preload.close();
         details_pane::forget_kept_pages();
         self.unwatch_quick_place();
         self.details_pane().hold_auto_play_for_viewer(false);
@@ -3210,6 +3217,7 @@ impl BrowserWindow {
     /// Shows `item`, at `position` in the list if it is there: its header
     /// at once, its contents once it has stayed [`SETTLE`]; a picture the
     /// Preview or Details pane shows, and a recording it plays, at once.
+    #[expect(clippy::too_many_lines, reason = "one arm for each kind of file")]
     fn show_quick_preview_item(&self, position: Option<u32>, item: &FileItem) {
         let Some(preview) = self.quick_preview() else {
             return;
@@ -3307,6 +3315,7 @@ impl BrowserWindow {
             Kind::Folder => preview.show_icon(item.art(), None),
             Kind::Withheld | Kind::Other => preview.show_icon(item.art(), Some("No preview available.")),
             Kind::OnlineOnly => self.show_quick_online_only(generation, position, item),
+            Kind::Picture if self.show_kept_quick_picture(item, rules) => {}
             _ => {
                 if let (false, Step::To(until)) = (self.show_from_pane(&kind, item, target), step) {
                     self.start_quick_loading(item, &kind, until);
@@ -3545,7 +3554,11 @@ impl BrowserWindow {
     }
 
     /// What the card's pane shows of `item`, read as `rules` say.
-    fn quick_pane_content(&self, item: &FileItem, rules: details_pane::PreviewRules) -> details_pane::PaneContent {
+    fn quick_pane_content(
+        &self,
+        item: &FileItem,
+        rules: details_pane::PreviewRules,
+    ) -> details_pane::PaneContent {
         let folder_uri = self.current_uri().unwrap_or_default();
         let locations = self.imp().locations.borrow();
         details_pane::pane_content(&PaneFacts {
@@ -3753,7 +3766,8 @@ impl BrowserWindow {
             let scale = window.scale_factor().max(1);
             match kind {
                 Kind::Picture => {
-                    let edge = width.max(height) * scale;
+                    let edge = window.quick_picture_edge(preview);
+                    preview.preload.note_card_reads(true);
                     let request = PictureRead {
                         path,
                         local_only,
@@ -3842,6 +3856,63 @@ impl BrowserWindow {
             preview.add_detail(&size);
             preview.add_fact(DIMENSIONS, size);
         }
+    }
+
+    /// Shows `texture`, the picture read from `path` to fit `edge` device
+    /// pixels, of an image `own_width` pixels wide upright and `size` as
+    /// the file has it, and keeps where it was read from for a sharper one
+    /// when zoomed.
+    fn show_read_quick_picture(
+        &self,
+        texture: &gdk::Texture,
+        own_width: i32,
+        size: (i32, i32),
+        path: PathBuf,
+        local_only: bool,
+        edge: i32,
+    ) {
+        self.show_quick_picture(texture, own_width, Some(size));
+        if let Some(preview) = self.quick_preview() {
+            preview.state.borrow_mut().picture_source = Some(PictureSource {
+                path,
+                local_only,
+                fitted: edge,
+                drawn: edge,
+            });
+            // Zoomed while the pane's decode showed.
+            self.sharpen_quick_picture(preview.zoom.level());
+        }
+    }
+
+    /// The device pixels the card reads a picture to fit: its room's
+    /// longer side.
+    fn quick_picture_edge(&self, preview: &QuickPreview) -> i32 {
+        let (width, height) = preview.room_size(MARGIN);
+        width.max(height) * self.scale_factor().max(1)
+    }
+
+    /// Shows the picture of `item` read ahead to fit the room
+    /// ([`preload`]), if it is kept, at once: nothing is read then.
+    fn show_kept_quick_picture(&self, item: &FileItem, rules: details_pane::PreviewRules) -> bool {
+        let Some(preview) = self.quick_preview() else {
+            return false;
+        };
+        let details_pane::PreviewPage::Picture(file) = self.quick_pane_content(item, rules).page else {
+            return false;
+        };
+        let edge = self.quick_picture_edge(preview);
+        let Some(kept) = details_pane::kept_picture(&file, edge) else {
+            return false;
+        };
+        self.show_read_quick_picture(
+            &kept.texture,
+            kept.own_width,
+            kept.size,
+            kept.path,
+            file.local_only,
+            edge,
+        );
+        true
     }
 
     /// Puts `texture` in the room, as large as it allows and never larger
@@ -4805,6 +4876,22 @@ struct PictureRead {
     previews: crate::thumbnails::PreviewPolicy,
 }
 
+/// Decodes the picture `file` to fit `edge` device pixels, within the
+/// app's limits for pictures: its texture, how wide the image is upright,
+/// and its own size. Blocks: run it off the main thread.
+fn decode_picture(
+    file: std::fs::File,
+    edge: i32,
+    reading: &gio::Cancellable,
+) -> Option<(gdk::Texture, i32, (i32, i32))> {
+    let decoded = picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(reading)).ok()?;
+    Some((
+        gdk::Texture::for_pixbuf(&decoded.pixbuf),
+        decoded.upright_width(),
+        (decoded.width, decoded.height),
+    ))
+}
+
 /// Decodes the picture at `path`, `entry`'s, to fit `edge` device pixels,
 /// within the app's limits for pictures, and shows it if the quick preview
 /// still shows the item of `generation`. A type gdk-pixbuf cannot read here
@@ -4826,32 +4913,18 @@ async fn read_quick_picture(
     } = request;
     let reading = cancellable.clone();
     let source = path.clone();
-    let decoded = gio::spawn_blocking(move || {
-        let file = open_plain_file(&path)?;
-        let decoded =
-            picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading)).ok()?;
-        Some((
-            gdk::Texture::for_pixbuf(&decoded.pixbuf),
-            decoded.upright_width(),
-            (decoded.width, decoded.height),
-        ))
-    })
-    .await
-    .ok()
-    .flatten();
+    let decoded = gio::spawn_blocking(move || decode_picture(open_plain_file(&path)?, edge, &reading))
+        .await
+        .ok()
+        .flatten();
+    if let Some(window) = still_showing(&weak, generation) {
+        if let Some(preview) = window.quick_preview() {
+            preview.preload.note_card_reads(false);
+        }
+    }
     if let Some((texture, own_width, size)) = decoded {
         if let Some(window) = still_showing(&weak, generation) {
-            window.show_quick_picture(&texture, own_width, Some(size));
-            if let Some(preview) = window.quick_preview() {
-                preview.state.borrow_mut().picture_source = Some(PictureSource {
-                    path: source,
-                    local_only,
-                    fitted: edge,
-                    drawn: edge,
-                });
-                // Zoomed while the pane's decode showed.
-                window.sharpen_quick_picture(preview.zoom.level());
-            }
+            window.show_read_quick_picture(&texture, own_width, size, source, local_only, edge);
         }
         return;
     }
@@ -4899,7 +4972,11 @@ mod tests {
         assert_eq!(wait_before_reading(&last, true), Duration::ZERO, "the first step");
         assert_eq!(wait_before_reading(&last, true), SETTLE, "a step right after it");
         std::thread::sleep(SETTLE + Duration::from_millis(10));
-        assert_eq!(wait_before_reading(&last, true), Duration::ZERO, "a step after a pause");
+        assert_eq!(
+            wait_before_reading(&last, true),
+            Duration::ZERO,
+            "a step after a pause"
+        );
         std::thread::sleep(SETTLE + Duration::from_millis(10));
         assert_eq!(wait_before_reading(&last, false), SETTLE, "a step not laid out");
     }

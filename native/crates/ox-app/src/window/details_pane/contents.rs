@@ -686,7 +686,11 @@ impl DetailsPane {
         }
         // A file changed on disk is read again with no loading view: its
         // page before stays until the new one is there.
-        if displayed.as_ref().is_some_and(|shown| shown.is_page_of_same_file(page)) && !loading.is_shown() {
+        if displayed
+            .as_ref()
+            .is_some_and(|shown| shown.is_page_of_same_file(page))
+            && !loading.is_shown()
+        {
             loading.cancel();
             imp.loading_hold.end();
             return false;
@@ -1615,8 +1619,15 @@ impl DetailsPane {
     /// for tests.
     #[cfg(test)]
     pub(in crate::window) fn first_page_color(&self) -> Option<(u8, u8, u8)> {
-        let texture = self.shown_pages().next()?.paintable().and_downcast::<gdk::Texture>()?;
-        let (width, height) = (usize::try_from(texture.width()).ok()?, usize::try_from(texture.height()).ok()?);
+        let texture = self
+            .shown_pages()
+            .next()?
+            .paintable()
+            .and_downcast::<gdk::Texture>()?;
+        let (width, height) = (
+            usize::try_from(texture.width()).ok()?,
+            usize::try_from(texture.height()).ok()?,
+        );
         let mut pixels = vec![0_u8; width * height * 4];
         texture.download(&mut pixels, width * 4);
         let at = (height / 2 * width + width / 2) * 4;
@@ -1812,7 +1823,13 @@ async fn document_pages(
             pane.contents().loading.converts();
         }
     }
-    let converted = converted_pdf(path, local_only, documents::Priority::Preview, cancellation.clone()).await;
+    let converted = converted_pdf(
+        path,
+        local_only,
+        documents::Priority::Preview,
+        cancellation.clone(),
+    )
+    .await;
     let Some(shown) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
         return;
     };
@@ -1826,7 +1843,10 @@ async fn document_pages(
             pdf_pages(pane, generation, pdf, pages, cancellation).await;
         }
         Err(_) if how.redraw => {}
-        Err(_) => shown.show_no_preview(Some(art)),
+        Err(_) => {
+            forget_kept(&how.file);
+            shown.show_no_preview(Some(art));
+        }
     }
 }
 
@@ -1847,8 +1867,8 @@ async fn draw_pages(
     cancel: gio::Cancellable,
 ) -> (Option<Vec<gdk::Texture>>, Option<documents::Version>) {
     gio::spawn_blocking(move || {
-        let version = check.then(|| documents::Version::of(&path)).flatten();
-        if check && !(version.is_some() && allowed(&path, local_only)) {
+        let version = check.then(|| may_draw(&path, local_only)).flatten();
+        if check && version.is_none() {
             return (None, None);
         }
         let version = version.filter(|_| converted.is_none());
@@ -1865,6 +1885,37 @@ async fn draw_pages(
     })
     .await
     .unwrap_or_default()
+}
+
+/// Whether the PDF `file` at `path`, whose first pages kept show, is still
+/// a plain file that may be read (an office document's was checked as it
+/// was converted): one made a pipe or a folder with its listing unchanged
+/// loses its kept pages, and `pane`'s selection `generation` has no
+/// preview.
+async fn kept_may_show(
+    pane: &glib::WeakRef<DetailsPane>,
+    generation: u64,
+    file: &PreviewFile,
+    path: &Path,
+    local_only: bool,
+) -> bool {
+    let probe = path.to_owned();
+    let readable = gio::spawn_blocking(move || may_draw(&probe, local_only).is_some())
+        .await
+        .unwrap_or(false);
+    if !readable {
+        forget_kept(file);
+        if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
+            pane.show_no_preview(None);
+        }
+    }
+    readable
+}
+
+/// The version of the PDF at `path` if it is a plain file that may be
+/// read ([`allowed`]). Blocks: run it off the main thread.
+fn may_draw(path: &Path, local_only: bool) -> Option<documents::Version> {
+    documents::Version::of(path).filter(|_| allowed(path, local_only))
 }
 
 /// The PDF the office document at `path` is converted to, off the main
@@ -1885,52 +1936,112 @@ async fn converted_pdf(
         }
         let converter = documents::converter().ok_or(documents::Failure::Unavailable)?;
         let pdf = converter.pdf(&path, priority, &cancellation)?;
-        Ok((pdf, Converted { converter, is_spreadsheet }))
+        Ok((
+            pdf,
+            Converted {
+                converter,
+                is_spreadsheet,
+            },
+        ))
     })
     .await
     .unwrap_or(Err(documents::Failure::Failed))
+}
+
+/// What [`preload_pages`] did.
+#[derive(Debug, Default)]
+pub(in crate::window) struct Preloaded {
+    /// The first pages are kept now.
+    pub(in crate::window) drawn: bool,
+    /// Its size or place kept it from being read ahead.
+    pub(in crate::window) refused: bool,
+    /// The PDF this preload converted an office document to, which was
+    /// not in the cache before.
+    pub(in crate::window) converted: Option<std::path::PathBuf>,
 }
 
 /// Draws the first `count` pages of `page`, a PDF's or an office
 /// document's, `width` pixels wide, into the pages kept, unless they are
 /// kept already, so a step to it shows them at once (#78). Read as the
 /// pane reads it, the file found again and checked right before
-/// ([`readable_path`], [`allowed`]), an office document converted after
-/// the Preview pane's and before the views' thumbnails
-/// ([`documents::Priority::Preload`]). Whether they are kept now.
+/// ([`readable_path`], [`allowed`]), and only if `allows` its size, from
+/// the file opened, and whether it is on a network file system
+/// ([`crate::thumbnails::is_on_network_filesystem`]): NFS, sshfs or a
+/// `GVfs` mount the listing does not tell. An office document is converted
+/// after the Preview pane's and before the views' thumbnails
+/// ([`documents::Priority::Preload`]).
 pub(in crate::window) async fn preload_pages(
     page: PreviewPage,
     width: i32,
     count: u32,
+    allows: impl Fn(u64, bool) -> bool + Send + 'static,
     cancellation: gio::Cancellable,
-) -> bool {
+) -> Preloaded {
+    let mut preloaded = Preloaded::default();
     let (PreviewPage::Pdf(file) | PreviewPage::Document(file, _)) = &page else {
-        return false;
+        return preloaded;
     };
     if kept_pages(file, width).is_some() {
-        return true;
+        preloaded.drawn = true;
+        return preloaded;
     }
     let Ok(path) = readable_path(file.uri.clone(), false).await else {
-        return false;
+        return preloaded;
     };
+    let document = matches!(page, PreviewPage::Document(..));
+    let probe = path.clone();
+    let (fits, had) = gio::spawn_blocking(move || {
+        let size = open_plain_file(&probe)
+            .and_then(|file| file.metadata().ok())?
+            .len();
+        let fits = allows(size, crate::thumbnails::is_on_network_filesystem(&probe));
+        let had = document && documents::converter().is_some_and(|converter| converter.has_converted(&probe));
+        Some((fits, had))
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default();
+    if !fits {
+        preloaded.refused = true;
+        return preloaded;
+    }
     let local_only = file.local_only;
-    let (path, local_only, converted) = if matches!(page, PreviewPage::Document(..)) {
-        let converted = converted_pdf(path, local_only, documents::Priority::Preload, cancellation.clone()).await;
+    let (path, local_only, converted) = if document {
+        let converted = converted_pdf(
+            path,
+            local_only,
+            documents::Priority::Preload,
+            cancellation.clone(),
+        )
+        .await;
         let Ok((pdf, converted)) = converted else {
-            return false;
+            return preloaded;
         };
+        preloaded.converted = (!had).then(|| pdf.clone());
         (pdf, false, Some(converted))
     } else {
         (path, local_only, None)
     };
     let mut source = Source::new(&path, local_only, converted.as_ref());
-    let (drawn, version) = draw_pages(path, 1, count.max(1), width, true, local_only, converted, cancellation).await;
+    let (drawn, version) = draw_pages(
+        path,
+        1,
+        count.max(1),
+        width,
+        true,
+        local_only,
+        converted,
+        cancellation,
+    )
+    .await;
     let Some(pages) = drawn else {
-        return false;
+        return preloaded;
     };
     source.version = version;
     keep_pages(file, width, &pages, &source);
-    true
+    preloaded.drawn = true;
+    preloaded
 }
 
 /// Draws the PDF at `path` page by page for `pane`'s selection
@@ -1941,6 +2052,10 @@ pub(in crate::window) async fn preload_pages(
 /// nearest first, skips pages drawn at least as wide already, and ends
 /// at a batch that fails from its first page up, keeping the pictures
 /// shown.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one loop of batches: kept, drawn again or read on"
+)]
 async fn pdf_pages(
     pane: glib::WeakRef<DetailsPane>,
     generation: u64,
@@ -2001,11 +2116,16 @@ async fn pdf_pages(
         let check = !checked;
         let (path, cancel) = (path.clone(), cancellation.clone());
         let drawn = if let Some((kept, kept_source)) = kept {
+            if source.document.is_none() && !kept_may_show(&pane, generation, &file, &path, local_only).await
+            {
+                return;
+            }
             source = kept_source;
             Some(kept)
         } else {
             let converted = source.document.clone();
-            let (drawn, version) = draw_pages(path, first, last, width, check, local_only, converted, cancel).await;
+            let (drawn, version) =
+                draw_pages(path, first, last, width, check, local_only, converted, cancel).await;
             checked |= drawn.is_some();
             source.version = version.or(source.version.take());
             if let (true, Some(pages)) = (keeps, &drawn) {
@@ -2343,5 +2463,30 @@ mod tests {
             pane.preview_text().as_deref() == Some("Synthetic test data\n")
         });
         window.destroy();
+    }
+
+    /// A PDF whose first pages are kept is drawn on, and its kept pages
+    /// shown, only while it is a plain file: never once a pipe or a folder
+    /// took its place.
+    ///
+    /// parity: VIEW-086
+    #[test]
+    fn only_a_plain_file_is_drawn_on_from_its_kept_pages() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let pdf = folder.path().join("Lease agreement.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4\n%%EOF\n").expect("the PDF");
+        assert!(super::may_draw(&pdf, true).is_some(), "a plain file");
+        let pipe = folder.path().join("Pipe.pdf");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        if made.is_ok_and(|status| status.success()) {
+            assert!(super::may_draw(&pipe, true).is_none(), "a pipe");
+        }
+        let inner = folder.path().join("Folder.pdf");
+        std::fs::create_dir(&inner).expect("the folder");
+        assert!(super::may_draw(&inner, true).is_none(), "a folder");
+        assert!(
+            super::may_draw(&folder.path().join("Gone.pdf"), true).is_none(),
+            "gone"
+        );
     }
 }

@@ -13,6 +13,9 @@
 //! [`KEPT_BYTES`] of pages, the ones used longest ago going first, and
 //! none once Quick preview closes ([`forget_kept_pages`]), nor once no
 //! pane has shown a document for [`UNUSED_FOR`] ([`forget_later`]).
+//!
+//! Quick preview keeps the pictures it read ahead here too
+//! ([`keep_picture`]), within the same memory (#78).
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -39,10 +42,24 @@ struct Kept {
     file: PreviewFile,
     /// How wide they were drawn, in pixels.
     width: i32,
-    /// The pages, from the first.
+    /// The pages, from the first, or the picture.
     pages: Vec<gdk::Texture>,
-    /// Where their text is read from.
-    source: Source,
+    /// What they are.
+    held: Held,
+}
+
+/// What is kept of a file.
+#[derive(Clone)]
+enum Held {
+    /// A document's first pages, whose text is read from `Source`.
+    Pages(Source),
+    /// A picture, read to fit: how wide the image is upright, its own
+    /// size, and the path it was read from.
+    Picture {
+        own_width: i32,
+        size: (i32, i32),
+        path: std::path::PathBuf,
+    },
 }
 
 impl Kept {
@@ -90,14 +107,79 @@ pub(super) fn kept_pages(file: &PreviewFile, width: i32) -> Option<(Vec<gdk::Tex
     still_used();
     file.modified?;
     KEPT.with_borrow_mut(|kept| {
-        let at = kept
-            .iter()
-            .position(|entry| entry.file == *file && entry.width >= width)?;
+        let at = kept.iter().position(|entry| {
+            entry.file == *file && entry.width >= width && matches!(entry.held, Held::Pages(_))
+        })?;
         let entry = kept.remove(at);
-        let found = (entry.pages.clone(), entry.source.clone());
+        let found = match &entry.held {
+            Held::Pages(source) => Some((entry.pages.clone(), source.clone())),
+            Held::Picture { .. } => None,
+        };
         kept.push(entry);
-        Some(found)
+        found
     })
+}
+
+/// A picture kept ([`kept_picture`]).
+pub(in crate::window) struct KeptPicture {
+    pub texture: gdk::Texture,
+    /// How wide the image is upright.
+    pub own_width: i32,
+    /// The image's own size.
+    pub size: (i32, i32),
+    /// The path it was read from.
+    pub path: std::path::PathBuf,
+}
+
+/// The picture kept of `file` read to fit at least `edge` pixels, if
+/// any, marked as just used.
+pub(in crate::window) fn kept_picture(file: &PreviewFile, edge: i32) -> Option<KeptPicture> {
+    file.modified?;
+    KEPT.with_borrow_mut(|kept| {
+        let at = kept.iter().position(|entry| {
+            entry.file == *file && entry.width >= edge && matches!(entry.held, Held::Picture { .. })
+        })?;
+        let entry = kept.remove(at);
+        let found = match (&entry.held, entry.pages.first()) {
+            (
+                Held::Picture {
+                    own_width,
+                    size,
+                    path,
+                },
+                Some(texture),
+            ) => Some(KeptPicture {
+                texture: texture.clone(),
+                own_width: *own_width,
+                size: *size,
+                path: path.clone(),
+            }),
+            _ => None,
+        };
+        kept.push(entry);
+        found
+    })
+}
+
+/// Keeps `picture`, of `file` read to fit `edge` pixels, as
+/// [`keep_pages`] keeps pages.
+pub(in crate::window) fn keep_picture(file: &PreviewFile, edge: i32, picture: KeptPicture) {
+    let KeptPicture {
+        texture,
+        own_width,
+        size,
+        path,
+    } = picture;
+    keep(
+        file,
+        edge,
+        std::slice::from_ref(&texture),
+        Held::Picture {
+            own_width,
+            size,
+            path,
+        },
+    );
 }
 
 /// Keeps `pages`, the first ones of `file` drawn `width` pixels wide, read
@@ -105,6 +187,13 @@ pub(super) fn kept_pages(file: &PreviewFile, width: i32) -> Option<(Vec<gdk::Tex
 /// used longest ago beyond [`KEPT_BYTES`].
 pub(super) fn keep_pages(file: &PreviewFile, width: i32, pages: &[gdk::Texture], source: &Source) {
     still_used();
+    keep(file, width, pages, Held::Pages(source.clone()));
+}
+
+/// Keeps `pages` of `file`, `held` as what they are, drawn `width` pixels
+/// wide, in place of any kept of it before, dropping the ones used
+/// longest ago beyond [`KEPT_BYTES`].
+fn keep(file: &PreviewFile, width: i32, pages: &[gdk::Texture], held: Held) {
     if file.modified.is_none() {
         return;
     }
@@ -114,7 +203,7 @@ pub(super) fn keep_pages(file: &PreviewFile, width: i32, pages: &[gdk::Texture],
             file: file.clone(),
             width,
             pages: pages.to_vec(),
-            source: source.clone(),
+            held,
         });
         let mut total: u64 = kept.iter().map(Kept::bytes).sum();
         // The newest stays, whatever its size.
