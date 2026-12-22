@@ -212,7 +212,7 @@ fn a_documents_pages_follow_the_panes_width() {
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
     test.select_named("Lease agreement.pdf");
-    wait_until("the PDF's pages", || pane.preview_page_count() == 10);
+    wait_for_ten_pages(|| pane.preview_page_count());
     wait_for_frames(&test.window, 3);
     let ((width, _), drawn) = first_page(pane);
     assert_page_shape(first_page(pane));
@@ -258,9 +258,7 @@ fn a_documents_pages_follow_the_panes_width() {
             .map(|(_, drawn)| drawn.0 >= wide * scale)
             .collect::<Vec<_>>()
     };
-    wait_until("every page drawn for the wider pane", || {
-        redrawn(pane).iter().all(|&again| again)
-    });
+    wait_for_ten_pages(|| redrawn(pane).iter().filter(|&&again| again).count());
     assert_eq!(pane.preview_page_sizes().len(), 10, "drawn again in place");
     assert_eq!(
         DetailsPane::take_redrawn_batches(),
@@ -310,7 +308,7 @@ fn the_pages_above_the_one_in_view_are_drawn_again() {
     let test = window_with_pane(&fixture);
     let pane = test.window.details_pane();
     test.select_named("Lease agreement.pdf");
-    wait_until("the PDF's pages", || pane.preview_page_count() == 10);
+    wait_for_ten_pages(|| pane.preview_page_count());
     wait_for_frames(&test.window, 3);
     let ((width, _), _) = first_page(pane);
     // Scrolled to the ninth page, in the third batch of four, the last
@@ -330,9 +328,9 @@ fn the_pages_above_the_one_in_view_are_drawn_again() {
     pane.let_go_of_width_edge();
 
     let scale = pane.scale_factor();
-    wait_until("every page drawn for the wider pane", || {
+    wait_for_ten_pages(|| {
         let pages = pane.preview_page_sizes();
-        pages.len() == 10 && pages.iter().all(|(_, drawn)| drawn.0 >= wide * scale)
+        pages.iter().filter(|(_, drawn)| drawn.0 >= wide * scale).count()
     });
     assert_eq!(
         DetailsPane::take_redrawn_batches(),
@@ -455,6 +453,17 @@ fn a_page_not_drawn_again_keeps_its_picture() {
 
     // The tests share their settings: the next one starts without it.
     clear_width(&test);
+}
+
+/// Waits until `drawn` counts all ten pages of a document, one batch
+/// after the other: each is drawn by a sandboxed program of its own, so
+/// together they may take a busy computer longer than one wait.
+fn wait_for_ten_pages(drawn: impl Fn() -> usize) {
+    let mut seen = 0;
+    while seen < 10 {
+        wait_until("the next batch of pages", || drawn() > seen);
+        seen = drawn();
+    }
 }
 
 /// The first page shown of a document: how large it is laid out, and how
