@@ -114,8 +114,22 @@ pub(in crate::window) enum Placement {
     /// A picture, fitted inside `margin` and never larger than `own`, its
     /// own size, if known.
     Picture { margin: i32, own: Option<(i32, i32)> },
-    /// A video, fitted to the room's edges.
+    /// A video, or a picture across the Details pane: fitted to the
+    /// room's edges, whatever its own size.
     Video,
+}
+
+impl Placement {
+    /// A picture drawn at its `own` size, if known; anything else as it is.
+    fn owning(self, own: Option<(i32, i32)>) -> Self {
+        match self {
+            Self::Picture { margin, own: before } => Self::Picture {
+                margin,
+                own: own.or(before),
+            },
+            other => other,
+        }
+    }
 }
 
 /// The file loading: its icon, and its kept thumbnail and where to draw
@@ -209,6 +223,16 @@ struct State {
 
 type Listener = std::rc::Rc<dyn Fn()>;
 
+/// The thumbnail looked up for a loading ([`LoadingView::look_up_thumbnail`]).
+#[derive(Debug, Clone)]
+struct Wanted {
+    /// Which loading it is for.
+    loading: u64,
+    uri: String,
+    modified: u64,
+    placement: Placement,
+}
+
 /// The width and height of the first and the second line of words.
 type Words = ((i32, i32), (i32, i32));
 
@@ -230,6 +254,8 @@ mod imp {
         pub(super) page: RefCell<Option<gtk::Box>>,
         /// The thumbnail, made only while one shows.
         pub(super) picture: RefCell<Option<gtk::Picture>>,
+        /// The page shown in the icon's place, as a song's cover and title.
+        pub(super) card: RefCell<Option<gtk::Widget>>,
         pub(super) icon: RefCell<Option<ArtImage>>,
         /// The flyout tile round the ring over a thumbnail.
         pub(super) tile: RefCell<Option<gtk::Box>>,
@@ -241,6 +267,15 @@ mod imp {
         /// How many loadings began, which tells a thumbnail looked up for
         /// one from those after it.
         pub(super) loadings: std::cell::Cell<u64>,
+        /// The thumbnail looked up for the loading under way, read again
+        /// when the app writes it into the shared cache.
+        pub(super) wanted: RefCell<Option<super::Wanted>>,
+        /// It listens for the thumbnails the app writes.
+        pub(super) listens: std::cell::Cell<bool>,
+        pub(super) thumbnail_drawn: RefCell<Vec<Listener>>,
+        /// How often the shared cache answered, for tests.
+        #[cfg(test)]
+        pub(super) cache_answers: std::cell::Cell<u32>,
         /// The next moment's timer: one at a time.
         pub(super) timer: RefCell<Option<glib::SourceId>>,
         /// What is marked busy while the file loads.
@@ -498,6 +533,8 @@ impl LoadingView {
         let imp = self.imp();
         self.stop_timer();
         imp.loadings.set(imp.loadings.get() + 1);
+        imp.wanted.replace(None);
+        self.take_card_out();
         let now = Instant::now();
         let shown = {
             let mut state = imp.state.borrow_mut();
@@ -520,47 +557,81 @@ impl LoadingView {
         }
     }
 
-    /// Looks up the shared cache's thumbnail of `uri` as of `modified` for
-    /// the loading just begun, when no view keeps one
-    /// ([`crate::thumbnails::cached_preview_of`]), and draws it at
-    /// `placement` in the icon's place if it comes in time: before the
-    /// page, and before the ring shows under the icon, which would move
-    /// onto a tile over the thumbnail. `answered` is told whether it was
-    /// drawn, once the cache has answered.
-    pub(in crate::window) fn look_up_thumbnail(
-        &self,
-        uri: &str,
-        modified: Option<u64>,
-        placement: Placement,
-        answered: impl FnOnce(bool) + 'static,
-    ) {
-        let kept = self
-            .imp()
-            .state
-            .borrow()
-            .subject
-            .as_ref()
-            .is_none_or(|subject| subject.thumbnail.is_some());
-        let Some(modified) = modified.filter(|_| !kept) else {
-            answered(false);
+    /// Looks up the thumbnail of `uri` as of `modified` for the loading
+    /// just begun, to draw it at `placement` in the icon's place: the one
+    /// a view keeps in memory ([`crate::thumbnails::kept_preview_of`]) at
+    /// once, else the shared cache's, read off the main thread
+    /// ([`crate::thumbnails::cached_preview_of`]) now and again whenever
+    /// the app writes one of the file. One read in time is drawn: before
+    /// the page, and before the ring shows under the icon, which would
+    /// move onto a tile over the thumbnail.
+    pub(in crate::window) fn look_up_thumbnail(&self, uri: &str, modified: Option<u64>, placement: Placement) {
+        let imp = self.imp();
+        let loading = imp.loadings.get();
+        if let Some((texture, own)) = crate::thumbnails::kept_preview_of(uri, modified) {
+            self.take_thumbnail(loading, texture, placement.owning(own));
+            return;
+        }
+        let Some(modified) = modified.filter(|_| imp.state.borrow().subject.is_some()) else {
+            return;
+        };
+        imp.wanted.replace(Some(Wanted {
+            loading,
+            uri: uri.to_owned(),
+            modified,
+            placement,
+        }));
+        self.listen_for_thumbnails();
+        self.read_cached_thumbnail();
+    }
+
+    /// Tells `drawn` each time a thumbnail takes the icon's place.
+    pub(in crate::window) fn connect_thumbnail_drawn(&self, drawn: impl Fn() + 'static) {
+        self.imp().thumbnail_drawn.borrow_mut().push(std::rc::Rc::new(drawn));
+    }
+
+    /// Reads the shared cache's thumbnail wanted, if any.
+    fn read_cached_thumbnail(&self) {
+        let Some(wanted) = self.imp().wanted.borrow().clone() else {
             return;
         };
         let view = self.downgrade();
-        let loading = self.imp().loadings.get();
-        let uri = uri.to_owned();
         glib::spawn_future_local(async move {
-            let texture = crate::thumbnails::cached_preview_of(uri, modified).await;
-            let view = view.upgrade();
-            let drawn = texture
-                .zip(view.as_ref())
-                .is_some_and(|(texture, view)| view.take_thumbnail(loading, texture, placement));
-            answered(drawn);
+            let found = crate::thumbnails::cached_preview_of(wanted.uri.clone(), wanted.modified).await;
+            let Some(view) = view.upgrade() else {
+                return;
+            };
+            #[cfg(test)]
+            view.imp().cache_answers.set(view.imp().cache_answers.get() + 1);
+            if let Some((texture, own)) = found {
+                view.take_thumbnail(wanted.loading, texture, wanted.placement.owning(own));
+            }
+        });
+    }
+
+    /// Reads the thumbnail wanted again once the app writes one of its
+    /// file into the shared cache.
+    fn listen_for_thumbnails(&self) {
+        if self.imp().listens.replace(true) {
+            return;
+        }
+        let view = self.downgrade();
+        crate::thumbnails::written::connect(move |uri| {
+            let Some(view) = view.upgrade() else {
+                return false;
+            };
+            let wants = view.imp().wanted.borrow().as_ref().is_some_and(|wanted| wanted.uri == uri);
+            if wants {
+                view.read_cached_thumbnail();
+            }
+            true
         });
     }
 
     /// Draws `texture` in the icon's place, if `loading` is still the one
-    /// under way, without a thumbnail, its page or its ring.
-    fn take_thumbnail(&self, loading: u64, texture: gdk::Texture, placement: Placement) -> bool {
+    /// under way, without a thumbnail, its page or its ring; after those
+    /// nothing more is wanted.
+    fn take_thumbnail(&self, loading: u64, texture: gdk::Texture, placement: Placement) {
         let imp = self.imp();
         let shown = {
             let mut state = imp.state.borrow_mut();
@@ -568,20 +639,21 @@ impl LoadingView {
                 && state.started.is_some()
                 && !state.failed
                 && state.reached == 0;
-            let Some(subject) = state
-                .subject
-                .as_mut()
-                .filter(|subject| in_time && subject.thumbnail.is_none())
-            else {
-                return false;
+            if !in_time {
+                imp.wanted.replace(None);
+                return;
+            }
+            let Some(subject) = state.subject.as_mut().filter(|subject| subject.thumbnail.is_none()) else {
+                return;
             };
             subject.thumbnail = Some((texture, placement));
             state.shown
         };
+        imp.wanted.replace(None);
         if shown {
             self.show_subject();
         }
-        true
+        Self::tell(&imp.thumbnail_drawn);
     }
 
     /// A real conversion runs for the file loading, which takes longer the
@@ -665,7 +737,19 @@ impl LoadingView {
 
     /// Whether it draws a thumbnail.
     pub(in crate::window) fn shows_thumbnail(&self) -> bool {
-        self.has_thumbnail()
+        self.imp()
+            .state
+            .borrow()
+            .subject
+            .as_ref()
+            .is_some_and(|subject| subject.thumbnail.is_some())
+    }
+
+    /// The size of the thumbnail drawn, if any.
+    pub(in crate::window) fn thumbnail_size(&self) -> Option<(i32, i32)> {
+        let state = self.imp().state.borrow();
+        let (texture, _) = state.subject.as_ref()?.thumbnail.as_ref()?;
+        Some((texture.width(), texture.height()))
     }
 
     /// Whether it shows "No preview available.".
@@ -701,6 +785,25 @@ impl LoadingView {
         icon.is_visible().then(|| icon.compute_bounds(self)).flatten()
     }
 
+    /// How often the shared cache answered a look-up, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn cache_answers(&self) -> u32 {
+        self.imp().cache_answers.get()
+    }
+
+    /// Whether it shows a page in the icon's place, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn shows_card(&self) -> bool {
+        self.imp().card.borrow().as_ref().is_some_and(WidgetExt::is_visible)
+    }
+
+    /// The icon shown, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn icon_art(&self) -> Option<Art> {
+        let icon = self.imp().icon.borrow().clone()?;
+        icon.is_visible().then(|| icon.art()).flatten()
+    }
+
     /// Whether a timer is waiting for the next moment, for tests.
     #[cfg(test)]
     pub(in crate::window) fn waits(&self) -> bool {
@@ -719,6 +822,8 @@ impl LoadingView {
         self.stop_timer();
         self.take_ring_out();
         *imp.state.borrow_mut() = State::default();
+        imp.wanted.replace(None);
+        self.take_card_out();
         if let Some(picture) = imp.picture.take() {
             picture.unparent();
         }
@@ -788,10 +893,30 @@ impl LoadingView {
             page.set_visible(matches!(thumbnail, Some((_, Placement::Page { .. }))));
         }
         if let Some(icon) = imp.icon.borrow().as_ref() {
-            icon.set_visible(thumbnail.is_none());
+            icon.set_visible(thumbnail.is_none() && imp.card.borrow().is_none());
         }
         drop(state);
         self.queue_allocate();
+    }
+
+    /// Shows `card` in the icon's place for the loading just begun, the
+    /// ring and the words under it: a song's page as it will be, its cover
+    /// or icon and its title (#77).
+    pub(in crate::window) fn show_card(&self, card: &impl IsA<gtk::Widget>) {
+        let imp = self.imp();
+        self.take_card_out();
+        card.as_ref().set_parent(self);
+        imp.card.replace(Some(card.as_ref().clone()));
+        if let Some(icon) = imp.icon.borrow().as_ref() {
+            icon.set_visible(false);
+        }
+        self.queue_allocate();
+    }
+
+    fn take_card_out(&self) {
+        if let Some(card) = self.imp().card.take() {
+            card.unparent();
+        }
     }
 
     /// Waits for the next moment.
@@ -891,7 +1016,7 @@ impl LoadingView {
         let imp = self.imp();
         let ring = ProgressRing::new(RING);
         ring.set_still(still);
-        let over_thumbnail = self.has_thumbnail();
+        let over_thumbnail = self.shows_thumbnail();
         let tile = imp.tile.borrow().clone();
         // Over the picture, the tile; under the icon, after the icon.
         let after = if over_thumbnail {
@@ -944,15 +1069,6 @@ impl LoadingView {
         }
     }
 
-    /// Whether a thumbnail is drawn.
-    fn has_thumbnail(&self) -> bool {
-        self.imp()
-            .state
-            .borrow()
-            .subject
-            .as_ref()
-            .is_some_and(|subject| subject.thumbnail.is_some())
-    }
 
     /// Says the words of the moment, or none.
     fn show_words(&self) {
@@ -1069,9 +1185,24 @@ impl LoadingView {
             place_words(ring_top + RING + TILE_UNDER_RING, words);
             return;
         }
-        let size = icon_size(height);
         let failed = imp.state.borrow().failed;
         let words = words_on(WORDS_LOW, width - 48);
+        if let Some(card) = imp.card.borrow().as_ref() {
+            // The card, the ring and the words, centred together.
+            let (_, natural, _, _) = card.measure(gtk::Orientation::Vertical, width);
+            let card_height = natural.min(height);
+            let words_height = words.0 .1 + words.1 .1;
+            let below = if ring.is_some() || failed { GAP + RING } else { 0 };
+            let top = ((height - card_height - below - GAP - words_height) / 2).max(0);
+            place(card, 0, top, width, card_height);
+            let ring_top = top + card_height + GAP;
+            if let Some(ring) = &ring {
+                place(ring, (width - RING) / 2, ring_top, RING, RING);
+            }
+            place_words(if failed { ring_top } else { ring_top + RING + GAP }, words);
+            return;
+        }
+        let size = icon_size(height);
         let top = icon_top(height, size, height >= WORDS_LOW);
         // In a very low room the ring takes the icon's place.
         let ring_in_icon = height < RING_LOW && ring.is_some();
@@ -1098,38 +1229,6 @@ impl LoadingView {
         };
         place_words(words_top, words);
     }
-}
-
-/// A ring on a flyout tile, 56 px square, that fades in: over the page
-/// of a document still being drawn as it is scrolled to (#76).
-pub(in crate::window) fn ring_tile() -> gtk::Widget {
-    let tile = gtk::Box::builder()
-        .css_classes(["preview-loading-tile", "preview-loading-fade"])
-        .width_request(TILE)
-        .height_request(TILE)
-        .halign(gtk::Align::Center)
-        .valign(gtk::Align::Center)
-        .can_target(false)
-        .build();
-    let ring = ProgressRing::new(RING);
-    ring.set_halign(gtk::Align::Center);
-    ring.set_hexpand(true);
-    ring.add_css_class("preview-loading-ring");
-    tile.append(&ring);
-    let still = std::rc::Rc::new(Cell::new(false));
-    tile.connect_map(move |tile| {
-        still.set(reduces_motion(tile));
-        if let Some(ring) = tile.first_child().and_downcast::<ProgressRing>() {
-            ring.set_still(still.get());
-        }
-        let tile = tile.downgrade();
-        glib::idle_add_local_once(move || {
-            if let Some(tile) = tile.upgrade() {
-                tile.add_css_class("in");
-            }
-        });
-    });
-    tile.upcast()
 }
 
 /// How much of a thumbnail's edge is left out, in its own pixels: a page's

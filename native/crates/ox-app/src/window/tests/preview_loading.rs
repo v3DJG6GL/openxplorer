@@ -4,8 +4,6 @@
 //! second and words at two; the page replaces it all at once. Every file
 //! is a fictional one the test writes.
 
-use std::cell::Cell;
-use std::rc::Rc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use gtk::gdk;
@@ -16,6 +14,9 @@ use super::enlarged_preview::{press, LaterReads};
 use super::preview_zoom::write_picture;
 use super::quick_preview::focus_item;
 use crate::icons::Art;
+use crate::media_details::tests::{gstreamer_lock, write_song};
+use crate::test_support::pdfs;
+use crate::thumbnails::documents;
 use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
 use crate::window::preview_controls::PreviewControls;
 use crate::window::preview_loading::{LoadingView, Placement, Subject, HOLD};
@@ -122,13 +123,10 @@ const PICTURE: Placement = Placement::Picture { margin: 12, own: None };
 /// Looks up the cache's thumbnail of `uri` as of `modified` for the
 /// loading under way in `view`; whether it was drawn, once answered.
 fn look_up(view: &LoadingView, uri: &str, modified: u64) -> bool {
-    let answer = Rc::new(Cell::new(None));
-    view.look_up_thumbnail(uri, Some(modified), PICTURE, {
-        let answer = Rc::clone(&answer);
-        move |drawn| answer.set(Some(drawn))
-    });
-    wait_until("the cache's answer", || answer.get().is_some());
-    answer.get() == Some(true)
+    let answers = view.cache_answers();
+    view.look_up_thumbnail(uri, Some(modified), PICTURE);
+    wait_until("the cache's answer", || view.cache_answers() > answers);
+    view.shows_thumbnail()
 }
 
 /// A file no view keeps a thumbnail of shows the one the shared cache
@@ -173,15 +171,11 @@ fn a_cached_thumbnail_read_too_late_changes_nothing() {
     let (window, view) = view_in_window();
 
     view.begin(icon_only(), None);
-    let answer = Rc::new(Cell::new(None));
-    view.look_up_thumbnail(&uri, Some(at), PICTURE, {
-        let answer = Rc::clone(&answer);
-        move |drawn| answer.set(Some(drawn))
-    });
+    let answers = view.cache_answers();
+    view.look_up_thumbnail(&uri, Some(at), PICTURE);
     view.done();
-    wait_until("the cache's answer", || answer.get().is_some());
-    assert_eq!(answer.get(), Some(false), "after the content");
-    assert!(!view.is_loading() && !view.shows_thumbnail());
+    wait_until("the cache's answer", || view.cache_answers() > answers);
+    assert!(!view.is_loading() && !view.shows_thumbnail(), "after the content");
 
     view.begin(icon_only(), None);
     wait_until("the ring", || view.shows().1);
@@ -335,6 +329,219 @@ fn stepping_fast_shows_no_ring_and_back_changes_nothing() {
     }
 }
 
+/// One file of each kind Quick preview shows: a picture, a document in
+/// the pane's page, code, a table, a recording and a file with nothing
+/// more than its icon, in that order, and what shows each.
+fn every_kind() -> (Fixture, Vec<Shows>) {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "A Photo.png", (600, 400));
+    pdfs::write_text(&fixture.path("B Report.pdf"), 0, &[vec![(72, 720, "Ferry timetable")]]);
+    std::fs::write(fixture.path("C main.rs"), "fn main() {}\n").expect("code");
+    std::fs::write(fixture.path("D Budget.csv"), "Item,Amount\nRent,900\n").expect("a table");
+    {
+        let _gstreamer = gstreamer_lock();
+        write_song(&fixture.path("E Song.ogg"));
+    }
+    std::fs::write(fixture.path("F Data.bin"), [0_u8, 1, 2, 3]).expect("data");
+    let shows = vec![
+        Shows::Picture,
+        Shows::Pane,
+        Shows::Code,
+        Shows::Table,
+        Shows::Player,
+        Shows::Icon,
+    ];
+    (fixture, shows)
+}
+
+/// What the card shows now: the file named, what shows it, the body's
+/// part, and whether the room's or the pane's loading view shows.
+fn card(test: &TestWindow) -> (String, Option<Shows>, String, bool, bool) {
+    let window = &test.window;
+    let body = window.quick_preview_body().expect("the card");
+    let (_, room) = window.quick_preview_loading().expect("the card");
+    let pane = window.quick_preview_pane().expect("the card");
+    (
+        window.quick_preview_name().unwrap_or_default(),
+        window.quick_preview_shows(),
+        body.visible_child_name().map(|name| name.to_string()).unwrap_or_default(),
+        room.is_shown(),
+        pane.loading_shows(),
+    )
+}
+
+/// Shows the file at `index`, read at once, and waits for its content.
+fn rest_on(test: &TestWindow, index: usize, shows: Shows) {
+    test.window.show_quick_preview_at(index);
+    let start = Instant::now();
+    while test.window.quick_preview_shows() != Some(shows)
+        || test.window.quick_preview_loading().is_some_and(|(loading, _)| loading)
+    {
+        assert!(start.elapsed() < Duration::from_secs(10), "{index}: {:?}", card(test));
+        wait_for(Duration::from_millis(20));
+    }
+}
+
+/// A step from every kind of file to every other and back within the
+/// hold changes nothing: the first file shows as it was, under its own
+/// name, and no loading view of either file comes later. A message
+/// replaces the file at once, so stepping back from one is a new step.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
+    let _pdf = documents::UsedPdfSandbox::new();
+    let (fixture, shows) = every_kind();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, 0);
+    press_key_space(&test);
+    for (from, &kept) in shows.iter().enumerate() {
+        for to in (0..shows.len()).filter(|to| *to != from && shows[*to] != Shows::Icon) {
+            rest_on(&test, from, kept);
+            let before = card(&test);
+            let later = LaterReads::new();
+            test.window.show_quick_preview_at(to);
+            wait_for(Duration::from_millis(60));
+            test.window.show_quick_preview_at(from);
+            let back = Instant::now();
+            while back.elapsed() < Duration::from_millis(600) {
+                wait_for(Duration::from_millis(20));
+                assert_eq!(card(&test), before, "{from} → {to} → back at {:?}", back.elapsed());
+            }
+            drop(later);
+        }
+    }
+}
+
+/// A step back after the hold shows the first file again, never the
+/// other file's loading view, nor its content once the hold is over: the
+/// body is always the part the first file shows in.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn stepping_back_after_the_hold_shows_only_the_first_file() {
+    let _pdf = documents::UsedPdfSandbox::new();
+    let (fixture, shows) = every_kind();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, 0);
+    press_key_space(&test);
+    let part = |shows: Shows| if shows == Shows::Pane { "pane" } else { "room" };
+    for (from, &kept) in shows.iter().enumerate() {
+        for to in (0..shows.len()).filter(|to| *to != from) {
+            rest_on(&test, from, kept);
+            let name = card(&test).0;
+            let later = LaterReads::new();
+            test.window.show_quick_preview_at(to);
+            wait_for(Duration::from_millis(400));
+            test.window.show_quick_preview_at(from);
+            let back = Instant::now();
+            while back.elapsed() < Duration::from_millis(600) {
+                wait_for(Duration::from_millis(20));
+                let now = card(&test);
+                assert_eq!(now.0, name, "{from} → {to} → back");
+                // The other file's content shown stays for the hold, as any
+                // file's does: only a message shows by then.
+                let held = back.elapsed() < 2 * HOLD && shows[to] == Shows::Icon && now.2 == "room";
+                if held {
+                    continue;
+                }
+                assert_eq!(now.2, part(kept), "{from} → {to} → back at {:?}: {now:?}", back.elapsed());
+                assert!(
+                    now.1 == Some(kept) || now.1 == Some(Shows::Loading) || (kept == Shows::Pane && now.4),
+                    "{from} → {to} → back at {:?}: {now:?}",
+                    back.elapsed()
+                );
+            }
+            drop(later);
+            wait_until("the first file again", || {
+                test.window.quick_preview_shows() == Some(kept)
+                    && test.window.quick_preview_loading().is_some_and(|(loading, _)| !loading)
+            });
+        }
+    }
+}
+
 fn press_key_space(test: &TestWindow) {
     super::selection::press_key(test, gdk::Key::space, gdk::ModifierType::empty());
 }
+
+/// Reads are this much later while it lives.
+struct ReadsLater;
+
+impl ReadsLater {
+    fn by(later: Duration) -> Self {
+        crate::window::quick_preview::READ_LATER.set(later);
+        Self
+    }
+}
+
+impl Drop for ReadsLater {
+    fn drop(&mut self) {
+        crate::window::quick_preview::READ_LATER.set(Duration::ZERO);
+    }
+}
+
+/// The Details pane's "Dimensions" row, if shown.
+fn dimensions(test: &TestWindow) -> Option<String> {
+    let rows = test.window.details_pane().shown_properties();
+    rows.into_iter().find(|row| row.name == "Dimensions").map(|row| row.value)
+}
+
+/// A picture loading in the Details pane shows the shared loading view
+/// in the picture's place: its icon at once after the art, the ring at
+/// half a second, the words at two, "Dimensions" saying "–"; then the
+/// picture. The next picture keeps it for the hold, then shows its own
+/// cached thumbnail.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn the_details_pane_shows_a_loading_picture_s_view() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "A Harbor.png", (600, 400));
+    cached_picture(&fixture, "B Lighthouse.png");
+    let test = TestWindow::open(&fixture.uri());
+    if !test.window.details_pane().is_visible() {
+        test.activate("details-pane", None);
+    }
+    let pane = test.window.details_pane();
+    let later = ReadsLater::by(Duration::from_secs(3));
+    assert!(test.window.select_named("A Harbor.png"));
+    wait_until("the loading view", || pane.shown_media_loading().is_some());
+    let view = pane.shown_media_loading().expect("the view");
+    wait_until("its thumbnail, or else its icon", || view.shows_thumbnail() != view.icon_art().is_some());
+    // "–" until read, unless the file's own rows already say it.
+    wait_until("the dimensions row", || dimensions(&test).is_some());
+    wait_until("the ring", || view.shows().1);
+    wait_until("the words", || !view.shows().2.is_empty());
+    assert_eq!(view.shows().2, "Loading preview…");
+    drop(later);
+    wait_until("the picture", || pane.shown_picture_size().is_some());
+    assert!(pane.shown_media_loading().is_none(), "the picture in its place");
+    assert_ne!(dimensions(&test).as_deref(), Some("–"), "the size read");
+
+    let _later = ReadsLater::by(Duration::from_secs(2));
+    assert!(test.window.select_named("B Lighthouse.png"));
+    wait_for(Duration::from_millis(60));
+    assert!(pane.shown_media_loading().is_none(), "the picture before for the hold");
+    wait_until("the next picture's loading view", || pane.shown_media_loading().is_some());
+    wait_until("its cached thumbnail", || view.shows_thumbnail());
+}
+
+/// A song loading shows its page, its icon and title, with the ring.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_loading_song_shows_its_page_with_the_ring() {
+    let (fixture, _) = every_kind();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, 0);
+    press_key_space(&test);
+    wait_until("the picture", || test.window.quick_preview_shows() == Some(Shows::Picture));
+    let _later = ReadsLater::by(Duration::from_secs(2));
+    test.window.show_quick_preview_at(4);
+    wait_until("the loading view", || test.window.quick_preview_shows() == Some(Shows::Loading));
+    let (_, view) = test.window.quick_preview_loading().expect("the card");
+    assert!(view.shows_card() && view.icon_art().is_none(), "the song's page, not the icon");
+    wait_until("the ring", || view.shows().1);
+}
+

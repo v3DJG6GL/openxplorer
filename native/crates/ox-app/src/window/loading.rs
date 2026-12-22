@@ -789,7 +789,17 @@ impl BrowserWindow {
         if entries.iter().any(|entry| entry.is_hidden) {
             self.expect_hidden_items(&store);
         }
-        self.change_model(|| reconcile::update_in_place(&store, entries));
+        // An item changed on disk is replaced, which unselects it: it stays
+        // selected, so the panes never show the folder in between and
+        // read the item again with no loading view (#77).
+        let active = self.imp().session.borrow().is_active(id);
+        let selected = active.then(|| self.folder_pane().model().selected_uris());
+        self.change_model(|| {
+            reconcile::update_in_place(&store, entries);
+            if let Some(selected) = &selected {
+                self.folder_pane().model().select_uris(selected);
+            }
+        });
     }
 
     /// Readies the folder panes that show `store` for hidden items, before

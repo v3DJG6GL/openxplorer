@@ -263,6 +263,30 @@ fn the_preview_pane_keeps_the_page_before_until_the_next_is_read() {
     assert_eq!(pane.preview_text(), None, "nothing of the text is left");
 }
 
+/// A text changed on disk keeps its page until it is read again, with no
+/// loading view (#77).
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_text_changed_on_disk_keeps_its_page_until_read_again() {
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("Alpha.txt"), "alpha\n").expect("text");
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("Alpha.txt");
+    wait_until("the text", || pane.preview_text().as_deref() == Some("alpha\n"));
+
+    let _later = super::enlarged_preview::LaterReads::new();
+    std::fs::write(fixture.path("Alpha.txt"), "alpha again\n").expect("text");
+    let file = std::fs::File::options().write(true).open(fixture.path("Alpha.txt")).expect("the file");
+    file.set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).expect("its time");
+    wait_until("the text read again", || {
+        assert!(!pane.page_outdated().1, "no loading view");
+        assert!(pane.visible_preview_text().is_some(), "never a blank pane");
+        pane.visible_preview_text().as_deref() == Some("alpha again\n")
+    });
+}
+
 /// Arrowing through text files keeps the first one's text for 150 ms
 /// from the first change only, however often the selection changes
 /// meanwhile; then each file's loading view shows (#77), never the first

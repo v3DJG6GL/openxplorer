@@ -107,15 +107,17 @@ impl Memory {
     }
 
     /// The largest preview kept of the item at `uri`, asked at `least`
-    /// pixels or more, made from the version modified at `modified`.
-    pub(super) fn largest(&mut self, uri: &str, least: i32, modified: Option<u64>) -> Option<gdk::Texture> {
+    /// pixels or more, made from the version modified at `modified`, and
+    /// the pixels it was asked at.
+    pub(super) fn largest(&mut self, uri: &str, least: i32, modified: Option<u64>) -> Option<(gdk::Texture, i32)> {
         let key = self
             .kept
             .iter()
             .filter(|((seen, pixels), kept)| seen == uri && *pixels >= least && kept.modified == modified)
             .max_by_key(|((_, pixels), _)| *pixels)
             .map(|(key, _)| key.clone())?;
-        self.get(&key, modified, None)
+        let texture = self.get(&key, modified, None)?;
+        Some((texture, key.1))
     }
 
     /// Forgets every preview of the item at `uri`, at any size.
