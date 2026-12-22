@@ -337,7 +337,8 @@ fn keyboard_in(window: &BrowserWindow, widget: &impl IsA<gtk::Widget>) -> bool {
 }
 
 impl BrowserWindow {
-    /// Saves the pins, Two pages and Fit page as the user left them.
+    /// Saves the pins, Two pages, Fit page and how Markdown shows as the
+    /// user left them.
     pub(super) fn save_quick_preview_options(&self) {
         let Some(preview) = self
             .quick_preview()
@@ -355,6 +356,7 @@ impl BrowserWindow {
                 filmstrip_pinned,
                 two_pages,
                 fit_page,
+                markdown_source: !preview.controls.formats_markdown(),
             }),
             ..PreferencesUpdate::default()
         };
@@ -377,7 +379,8 @@ impl BrowserWindow {
         });
     }
 
-    /// Sets the pins, Two pages and Fit page as saved, by any window.
+    /// Sets the pins, Two pages, Fit page and how Markdown shows as saved,
+    /// by any window.
     pub(super) fn follow_quick_preview_options(&self, saved: QuickPreviewOptions) {
         let Some(preview) = self
             .quick_preview()
@@ -395,6 +398,9 @@ impl BrowserWindow {
             pin.set_active(pinned);
         }
         preview.controls.set_page_layout(saved.two_pages, saved.fit_page);
+        if preview.controls.set_formats_markdown(!saved.markdown_source) {
+            self.show_quick_markdown_again();
+        }
         preview.chrome.follows_saved.set(false);
     }
 

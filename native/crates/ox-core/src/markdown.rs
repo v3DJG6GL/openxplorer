@@ -232,6 +232,10 @@ pub struct Picture {
 /// Reads the Markdown `text`, or refuses it. Takes at most about a quarter
 /// of a second, for files made to be slow too (measured with 60 kinds of
 /// them at [`BYTE_LIMIT`]).
+///
+/// # Errors
+///
+/// [`TooLarge`] past the limits of its size, lines, nesting or parts.
 pub fn parse(text: &str) -> Result<Document, TooLarge> {
     if text.len() > BYTE_LIMIT || text.lines().count() > LINE_LIMIT {
         return Err(TooLarge);
@@ -343,6 +347,10 @@ struct List {
 }
 
 /// Builds the [`Document`] from the parser's events.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a state of its own of the text being read"
+)]
 #[derive(Debug, Default)]
 struct Reader {
     document: Document,
@@ -515,7 +523,7 @@ impl Reader {
             return self.end_picture();
         }
         match tag {
-            TagEnd::Paragraph => self.close(),
+            TagEnd::Paragraph | TagEnd::Table => self.close(),
             TagEnd::Heading(_) => self.end_heading(),
             TagEnd::BlockQuote(_) => {
                 self.close();
@@ -537,7 +545,6 @@ impl Reader {
                 self.close();
                 self.flush_marker()?;
             }
-            TagEnd::Table => self.close(),
             TagEnd::TableHead | TagEnd::TableRow => self.end_row(),
             TagEnd::TableCell => {
                 self.marks.clear();

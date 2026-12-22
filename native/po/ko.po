@@ -4759,6 +4759,10 @@ msgstr "폴더 크기"
 msgid "Folder views"
 msgstr "폴더 보기"
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted"
+msgstr "서식 적용"
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Full"
 msgstr "전체"
@@ -4770,6 +4774,10 @@ msgstr "알려진 파일 형식의 파일 확장명 숨기기"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
 msgstr "크기 계산 방법"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How the Preview pane, and the Details pane while it shows a full preview, show a Markdown file (.md, .markdown). Source, as in Windows, shows its text as written. Quick preview has its own button for this."
+msgstr "미리 보기 창과 전체 미리 보기를 표시하는 세부 정보 창에서 Markdown 파일(.md, .markdown)을 표시하는 방법입니다. 원본 텍스트는 Windows처럼 작성된 그대로의 텍스트를 표시합니다. 빠른 미리 보기에는 이를 위한 단추가 따로 있습니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
@@ -4802,6 +4810,10 @@ msgstr "이 컴퓨터의 파일과 폴더를 색으로 표시합니다. 이름 �
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Mark items you can't change with a lock"
 msgstr "변경할 수 없는 항목에 자물쇠 표시"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Markdown previews"
+msgstr "Markdown 미리 보기"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
@@ -4988,6 +5000,10 @@ msgid "Small items show their previews too. Off, they show type icons there, as 
 msgstr "작은 항목도 미리 보기를 표시합니다. 끄면 Windows처럼 유형 아이콘을 표시하며, 보통 아이콘 이상은 계속 썸네일을 표시합니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Source"
+msgstr "원본 텍스트"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space in the enlarged preview"
 msgstr "확대된 미리 보기의 Space 키"
 
@@ -5138,6 +5154,10 @@ msgstr "git 리포지토리 분기 상태 수정됨 추적되지 않음 스테�
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
 msgstr "자물쇠 엠블럼 오버레이 읽기 전용 사용 권한 쓰기 금지 아이콘 배지 Windows lock emblem overlay read-only readonly permissions write protected icon badge windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "markdown previews formatted source md readme text rendered raw plain preview pane details pane windows"
+msgstr "markdown 미리 보기 서식 적용 원본 텍스트 md readme 표시 그대로 미리 보기 창 세부 정보 창 windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "organizer organize rules sort tidy downloads move copy files automatically suggestion extension pattern regex age size kind date folders preview undo"
@@ -8242,6 +8262,7 @@ msgid "Skip"
 msgstr "건너뛰기"
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgctxt "copied from"
 msgid "Source"
 msgstr "원본"
 
@@ -9637,6 +9658,10 @@ msgid "Fit page"
 msgstr "페이지에 맞춤"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted (M)"
+msgstr "서식 적용(M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr "다음 (→)"
 
@@ -9671,8 +9696,16 @@ msgid "Previous (←)"
 msgstr "이전 (←)"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Source (M)"
+msgstr "원본 텍스트(M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
 msgstr "텍스트 컨트롤"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Too large to format"
+msgstr "너무 커서 서식을 적용할 수 없음"
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Two pages"
@@ -9835,6 +9868,35 @@ msgstr "필름 스트립 표시 (더 높은 창 필요)"
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Show only files with a preview"
 msgstr "미리 보기가 있는 파일만 표시"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture cannot be shown: {name}"
+msgstr "그림을 표시할 수 없음: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture from the internet ({name}), not loaded"
+msgstr "인터넷 그림({name}), 불러오지 않음"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture not found: {name}"
+msgstr "그림을 찾을 수 없음: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture outside this folder, not loaded: {name}"
+msgstr "이 폴더 밖의 그림, 불러오지 않음: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/switch.rs
+msgid "File not found: {name}"
+msgstr "파일을 찾을 수 없음: {name}"
+
+#: crates/ox-app/src/window/quick_preview/markdown/table.rs
+msgid "Only the first rows and columns are shown."
+msgstr "처음 몇 개의 행과 열만 표시됩니다."
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs

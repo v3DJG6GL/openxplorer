@@ -96,6 +96,76 @@
 window.text-preview-paper .details textview.preview-text,
 window.text-preview-paper .details textview.preview-text text { background-color: @ox_text_paper_bg; color: @ox_text_paper_fg; }
 window.text-preview-paper .details textview.preview-text text selection { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
+/* A Markdown file shown formatted (#112, window/quick_preview/markdown):
+   in the app's own font, 13 px in the panes and 14 in Quick preview. The
+   five .markdown-link to .markdown-focus are children that are never seen:
+   the page draws links, second-rank words, lines, the bar along a quote and
+   the ring around the keyboard's link in their colours. A table's letters
+   follow the zoom by a class for each of its steps. */
+.details textview.preview-text.markdown-text,
+.details textview.preview-text.markdown-text text { font-family: inherit; }
+.details textview.markdown-text { font-size: 13px; }
+ox-quick-preview .details textview.markdown-text { font-size: 14px; }
+.markdown-text .markdown-link { color: @ox_accent; }
+.markdown-text .markdown-muted { color: @ox_flyout_muted; }
+.markdown-text .markdown-line { color: @ox_table_line; }
+.markdown-text .markdown-bar { color: @ox_control_strong; }
+.markdown-text .markdown-focus { color: @ox_focus_outer; }
+.markdown-table label.cell {
+  padding: .64em 6px;
+  border-style: none none solid solid;
+  border-width: 1px;
+  border-color: @ox_table_line;
+}
+.markdown-table label.cell.first { border-left-style: none; }
+.markdown-table label.cell.head { padding-top: .36em; padding-bottom: .36em; font-weight: 600; }
+.markdown-table label.cell link,
+.markdown-table label.cell link:visited { color: @ox_accent; text-decoration: underline; }
+.markdown-table label.cell.keyboard-link { outline: 2px solid @ox_focus_outer; outline-offset: -2px; border-radius: 3px; }
+.markdown-table label.cell.quick-table-selected,
+.markdown-table.in-selection label.cell,
+.markdown-table label.cell.quick-table-selected link,
+.markdown-table.in-selection label.cell link { background-color: @ox_text_selection_bg; color: @ox_text_selection_fg; }
+.markdown-table .note { margin-top: 6px; font-size: 12px; color: @ox_flyout_muted; }
+.markdown-table.zoom-50 { font-size: 50%; }
+.markdown-table.zoom-67 { font-size: 67%; }
+.markdown-table.zoom-75 { font-size: 75%; }
+.markdown-table.zoom-80 { font-size: 80%; }
+.markdown-table.zoom-90 { font-size: 90%; }
+.markdown-table.zoom-110 { font-size: 110%; }
+.markdown-table.zoom-125 { font-size: 125%; }
+.markdown-table.zoom-150 { font-size: 150%; }
+.markdown-table.zoom-175 { font-size: 175%; }
+.markdown-table.zoom-200 { font-size: 200%; }
+.markdown-table.zoom-250 { font-size: 250%; }
+.markdown-table.zoom-300 { font-size: 300%; }
+/* A wide table's scroll bar, always shown: 3 px, 8 under the pointer. */
+window.ox .markdown-table scrollbar.horizontal slider { min-height: 3px; margin: 7px 2px 2px; transition: margin-top 167ms cubic-bezier(0, 0, 0, 1); }
+window.ox .markdown-table scrollbar.horizontal:hover slider,
+window.ox .markdown-table scrollbar.horizontal slider:active { margin-top: 2px; }
+/* In place of a picture that is not shown: its description and why; among
+   words, small, with the reason in its tooltip. */
+.markdown-picture.missing { padding: 12px 14px; border: 1px solid @ox_border; border-radius: 4px; }
+.markdown-picture.missing > image { margin-right: 12px; color: @ox_muted; }
+.markdown-picture .reason { font-size: 12px; color: @ox_flyout_muted; }
+.markdown-picture.missing.among-words { padding: 0 6px; }
+.markdown-picture.missing.among-words > image { margin-right: 6px; }
+window.text-preview-paper .markdown-text .markdown-link,
+window.text-preview-paper .markdown-table label.cell link { color: @ox_text_paper_link; }
+window.text-preview-paper .markdown-text .markdown-muted,
+window.text-preview-paper .markdown-table .note,
+window.text-preview-paper .markdown-picture .reason,
+window.text-preview-paper .markdown-picture.missing > image { color: @ox_text_paper_muted; }
+window.text-preview-paper .markdown-text .markdown-line { color: @ox_text_paper_line; }
+window.text-preview-paper .markdown-text .markdown-bar { color: @ox_text_paper_bar; }
+window.text-preview-paper .markdown-text .markdown-focus { color: @ox_text_paper_fg; }
+window.text-preview-paper .markdown-table label.cell,
+window.text-preview-paper .markdown-picture.missing { border-color: @ox_text_paper_line; }
+window.text-preview-paper .markdown-table label.cell.keyboard-link { outline-color: @ox_text_paper_fg; }
+window.text-preview-paper .markdown-table label.cell.quick-table-selected,
+window.text-preview-paper .markdown-table.in-selection label.cell,
+window.text-preview-paper .markdown-table label.cell.quick-table-selected link,
+window.text-preview-paper .markdown-table.in-selection label.cell link { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
 /* The text selected on the pages (VIEW-079), drawn over them in the
    grid's color (details_pane/document_text.rs), through which the page
    reads. */

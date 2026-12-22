@@ -114,6 +114,8 @@ archive-list .archive-line button:hover:not(:focus-visible) { outline: 1px solid
 /* The lines around a table's cells in Quick preview in the dividers'
    colour, as strong as the breadcrumb dividers. */
 ox-quick-preview columnview.quick-preview-table.column-separators > listview > row { border-bottom-color: @ox_text_tertiary; }
+.markdown-text .markdown-line { color: @ox_text_tertiary; }
+.markdown-table label.cell { border-color: @ox_text_tertiary; }
 ox-quick-preview columnview.quick-preview-table.column-separators > listview > row > cell,
 ox-quick-preview columnview.quick-preview-table.column-separators > header > button { border-left-color: @ox_text_tertiary; border-bottom-color: @ox_text_tertiary; }
 /* The loading view's tile (#77): opaque, with a 1 px line in the text colour. */

@@ -79,6 +79,8 @@ pub(in crate::window) enum PreviewPage {
     /// The text of the Rich Text Format document at `uri`, without its
     /// markup ([`super::rich_text`]).
     RichText(PreviewFile),
+    /// The Markdown file at `uri`, formatted.
+    Markdown(PreviewFile),
     /// The picture at `uri`.
     Picture(PreviewFile),
     /// The pages of the local PDF at `uri`.
@@ -103,7 +105,7 @@ pub(in crate::window) enum PreviewPage {
 
 impl PreviewPage {
     /// Whether the Details pane shows this page in place of its art with
-    /// a full preview on: a text, a PDF's or an office document's pages, an
+    /// a full preview on: a text, a formatted Markdown file, a PDF's or an office document's pages, an
     /// archive's list, and the page of a file kept online only, with its "Download and
     /// preview". A picture and a recording keep the pane's own preview,
     /// and a message its art.
@@ -112,6 +114,7 @@ impl PreviewPage {
             self,
             Self::Text(_)
                 | Self::RichText(_)
+                | Self::Markdown(_)
                 | Self::Pdf(_)
                 | Self::Document(..)
                 | Self::Archive(..)
@@ -123,7 +126,8 @@ impl PreviewPage {
     /// version of it: a file changed on disk.
     pub(in crate::window) fn is_page_of_same_file(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Text(one), Self::Text(other))
+            // A Markdown file's text is another view of it.
+            (Self::Text(one) | Self::Markdown(one), Self::Text(other) | Self::Markdown(other))
             | (Self::RichText(one), Self::RichText(other))
             | (Self::Picture(one), Self::Picture(other))
             | (Self::Pdf(one), Self::Pdf(other))
@@ -162,6 +166,7 @@ pub(in crate::window) struct PreviewFile {
 }
 
 /// What [`preview_page`] reads besides the selection.
+#[expect(clippy::struct_excessive_bools, reason = "each flag is a rule of its own")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::window) struct PreviewRules {
     /// The folder or the selected item is on a network share, a phone or
@@ -174,6 +179,9 @@ pub(in crate::window) struct PreviewRules {
     /// The panes list what an archive holds (Settings' "Archive contents"),
     /// which Windows' do not.
     pub archive_contents: bool,
+    /// Markdown files show formatted (Settings' "Markdown previews", or
+    /// Quick preview's own switch), which Windows' do not.
+    pub markdown_formatted: bool,
 }
 
 /// What the Preview pane shows for `selection`: a file a cloud client
@@ -234,6 +242,8 @@ fn contents_page(selection: &[FileItem], rules: PreviewRules) -> PreviewPage {
         // Before text: an `.xls` or `.doc` exported as HTML or XML, which
         // the system may name as text, shows as the document it is.
         PreviewPage::Document(file, Art::for_entry(entry))
+    } else if rules.markdown_formatted && is_markdown(&entry.name) {
+        PreviewPage::Markdown(file)
     } else if is_text(content_type, &entry.name) {
         PreviewPage::Text(file)
     } else if kind == "image" {
@@ -259,6 +269,11 @@ fn extension_of(name: &str) -> String {
         .filter(|(stem, _)| !stem.is_empty())
         .map(|(_, extension)| extension.to_ascii_lowercase())
         .unwrap_or_default()
+}
+
+/// Whether the file named `name` is a Markdown file, by its extension.
+pub(in crate::window) fn is_markdown(name: &str) -> bool {
+    matches!(extension_of(name).as_str(), "md" | "markdown")
 }
 
 /// Whether a file of `content_type` named `name` is a Rich Text Format
@@ -460,6 +475,7 @@ mod tests {
         remote: false,
         remote_previews: false,
         archive_contents: true,
+        markdown_formatted: true,
     };
 
     fn item(name: &str, content_type: &str) -> FileItem {
@@ -535,6 +551,7 @@ mod tests {
     fn an_archive_lists_its_contents_unless_settings_say_not() {
         let off = PreviewRules {
             archive_contents: false,
+            markdown_formatted: true,
             ..LOCAL
         };
         for (name, content_type) in [
@@ -564,11 +581,13 @@ mod tests {
             remote: true,
             remote_previews: false,
             archive_contents: true,
+            markdown_formatted: true,
         };
         assert_eq!(preview_page(&notes, off), PreviewPage::Message(NO_PREVIEW));
         let on = PreviewRules {
             remote_previews: true,
             archive_contents: true,
+            markdown_formatted: true,
             ..off
         };
         assert!(matches!(preview_page(&notes, on), PreviewPage::Text(_)));
@@ -605,6 +624,7 @@ mod tests {
             remote: true,
             remote_previews: true,
             archive_contents: true,
+            markdown_formatted: true,
         };
         let PreviewPage::Text(file) = preview_page(&notes, on) else {
             panic!("the share's text");
@@ -613,6 +633,7 @@ mod tests {
         let off = PreviewRules {
             remote_previews: false,
             archive_contents: true,
+            markdown_formatted: true,
             ..on
         };
         assert_eq!(preview_page(&notes, off), PreviewPage::Message(NO_PREVIEW));
@@ -787,6 +808,7 @@ mod tests {
             remote: false,
             remote_previews: true,
             archive_contents: true,
+            markdown_formatted: true,
         };
         let PreviewPage::Text(file) = preview_page(&[item("Notes.txt", "text/plain")], on) else {
             panic!("text");

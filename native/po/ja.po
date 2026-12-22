@@ -4759,6 +4759,10 @@ msgstr "フォルダーのサイズ"
 msgid "Folder views"
 msgstr "フォルダーの表示"
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted"
+msgstr "書式付き"
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Full"
 msgstr "完全"
@@ -4770,6 +4774,10 @@ msgstr "登録されている拡張子は表示しない"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
 msgstr "サイズの数え方"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How the Preview pane, and the Details pane while it shows a full preview, show a Markdown file (.md, .markdown). Source, as in Windows, shows its text as written. Quick preview has its own button for this."
+msgstr "プレビュー ウィンドウと、完全なプレビューを表示しているときの詳細ウィンドウで、Markdown ファイル (.md、.markdown) を表示する方法です。[ソース テキスト] は Windows と同じく、書かれたままのテキストを表示します。クイック プレビューには専用のボタンがあります。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
@@ -4802,6 +4810,10 @@ msgstr "このコンピューター上のファイルとフォルダーに色で
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Mark items you can't change with a lock"
 msgstr "変更できない項目に鍵のマークを付ける"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Markdown previews"
+msgstr "Markdown のプレビュー"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
@@ -4988,6 +5000,10 @@ msgid "Small items show their previews too. Off, they show type icons there, as 
 msgstr "小さい項目にもプレビューを表示します。オフにすると、Windows と同じく種類のアイコンを表示します。中アイコン以上では引き続きサムネイルを表示します。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Source"
+msgstr "ソース テキスト"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space in the enlarged preview"
 msgstr "拡大プレビューでの Space キー"
 
@@ -5138,6 +5154,10 @@ msgstr "Git リポジトリ ブランチ 状態 変更済み 未追跡 ステー
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
 msgstr "鍵 エンブレム オーバーレイ 読み取り専用 アクセス許可 書き込み禁止 アイコン バッジ lock emblem overlay read-only readonly permissions write protected icon badge windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "markdown previews formatted source md readme text rendered raw plain preview pane details pane windows"
+msgstr "markdown プレビュー 書式付き ソース テキスト md readme 表示 そのまま プレビュー ウィンドウ 詳細ウィンドウ windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "organizer organize rules sort tidy downloads move copy files automatically suggestion extension pattern regex age size kind date folders preview undo"
@@ -8242,6 +8262,7 @@ msgid "Skip"
 msgstr "スキップ"
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgctxt "copied from"
 msgid "Source"
 msgstr "ソース"
 
@@ -9637,6 +9658,10 @@ msgid "Fit page"
 msgstr "ページに合わせる"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted (M)"
+msgstr "書式付き (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr "次へ (→)"
 
@@ -9671,8 +9696,16 @@ msgid "Previous (←)"
 msgstr "前へ (←)"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Source (M)"
+msgstr "ソース テキスト (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
 msgstr "テキストのコントロール"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Too large to format"
+msgstr "大きすぎるため書式付きで表示できません"
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Two pages"
@@ -9835,6 +9868,35 @@ msgstr "フィルムストリップを表示する (ウィンドウの高さが�
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Show only files with a preview"
 msgstr "プレビューのあるファイルだけを表示する"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture cannot be shown: {name}"
+msgstr "画像を表示できません: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture from the internet ({name}), not loaded"
+msgstr "インターネット上の画像 ({name})、読み込まれていません"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture not found: {name}"
+msgstr "画像が見つかりません: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture outside this folder, not loaded: {name}"
+msgstr "このフォルダーの外にある画像、読み込まれていません: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/switch.rs
+msgid "File not found: {name}"
+msgstr "ファイルが見つかりません: {name}"
+
+#: crates/ox-app/src/window/quick_preview/markdown/table.rs
+msgid "Only the first rows and columns are shown."
+msgstr "最初の行と列だけが表示されています。"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs

@@ -684,6 +684,15 @@ pub struct Preferences {
     /// when off, its value in Pure Windows mode.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_pane_archives: bool,
+    /// The Preview pane, and the Details pane with its full preview on,
+    /// show a Markdown file formatted rather than its source (Settings >
+    /// Files & folders > "Markdown previews"). Windows 11's panes show the
+    /// source. On by default, the owner's choice; stored as
+    /// `previewPaneMarkdown`, only when off, its value in Pure Windows mode.
+    /// Quick preview has a choice of its own
+    /// ([`super::QuickPreviewOptions::markdown_source`]).
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview_pane_markdown: bool,
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
@@ -1323,6 +1332,7 @@ impl Default for Preferences {
             preview_pane_enlarge: true,
             preview_pane_controls: true,
             preview_pane_archives: true,
+            preview_pane_markdown: true,
             pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
@@ -1726,6 +1736,7 @@ impl Preferences {
         replace_if_some(&mut self.preview_pane_enlarge, update.preview_pane_enlarge);
         replace_if_some(&mut self.preview_pane_controls, update.preview_pane_controls);
         replace_if_some(&mut self.preview_pane_archives, update.preview_pane_archives);
+        replace_if_some(&mut self.preview_pane_markdown, update.preview_pane_markdown);
         replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
@@ -2162,6 +2173,8 @@ pub struct PreferencesUpdate {
     pub preview_pane_controls: Option<bool>,
     /// See [`Preferences::preview_pane_archives`].
     pub preview_pane_archives: Option<bool>,
+    /// See [`Preferences::preview_pane_markdown`].
+    pub preview_pane_markdown: Option<bool>,
     /// See [`Preferences::pane_hover_delay`].
     pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
@@ -2486,6 +2499,7 @@ impl PreferencesUpdate {
             preview_pane_enlarge: flag("previewPaneEnlarge"),
             preview_pane_controls: flag("previewPaneControls"),
             preview_pane_archives: flag("previewPaneArchives"),
+            preview_pane_markdown: flag("previewPaneMarkdown"),
             pane_hover_delay: text("paneHoverDelay").and_then(PaneHoverDelay::from_key),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
@@ -3659,6 +3673,34 @@ mod tests {
         assert!(!preferences.preview_pane_archives);
         let stored = serde_json::to_value(&preferences).expect("serializable preferences");
         assert_eq!(stored["previewPaneArchives"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert_eq!(read, preferences, "round trip");
+
+        choose(&mut preferences, true);
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// The panes format Markdown by default, and the choice is not stored
+    /// then; the source, as in Windows, is saved as `previewPaneMarkdown`, read
+    /// back, and formatted again unstored.
+    ///
+    /// parity: PROP-046
+    #[test]
+    fn the_panes_format_markdown_by_default_and_store_only_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.preview_pane_markdown);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("previewPaneMarkdown").is_none(), "not stored while on");
+
+        let choose = |preferences: &mut Preferences, on: bool| {
+            let update = PreferencesUpdate::from_json(&json!({ "previewPaneMarkdown": on }));
+            preferences.apply(&update.expect("a valid preference"));
+        };
+        choose(&mut preferences, false);
+        assert!(!preferences.preview_pane_markdown);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["previewPaneMarkdown"], json!(false));
         let mut read = Preferences::default();
         read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
         assert_eq!(read, preferences, "round trip");

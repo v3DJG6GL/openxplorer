@@ -51,6 +51,7 @@
 //! before hold. A file with nothing to show gives way to the item's art
 //! there, not to "No preview available.".
 
+use std::cell::RefCell;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
@@ -66,6 +67,7 @@ use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 use crate::thumbnails::{PDF_PAGE_ASPECT_LIMIT, PDF_SHAPE_LIMIT};
 use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
+use crate::window::quick_preview::markdown::MarkdownPage;
 
 use super::super::archive_list::{read_archive, ArchiveList, ReadArchive, Unlisted};
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
@@ -111,12 +113,12 @@ pub(super) const MARGIN: i32 = 12;
 
 /// The room between a text preview's edges and its text, in pixels, as
 /// Windows 11's text preview leaves it.
-const TEXT_PADDING: i32 = 6;
+pub(super) const TEXT_PADDING: i32 = 6;
 
 /// Quick preview's text sits this much further in than its pages, and its
 /// lines this much further apart, in pixels.
-const TEXT_INSET: i32 = 4;
-const TEXT_LEADING: i32 = 3;
+pub(super) const TEXT_INSET: i32 = 4;
+pub(super) const TEXT_LEADING: i32 = 3;
 
 /// The room kept around a text or a document's pages inside what scrolls,
 /// so they run to the edges of the view: the panes', or Quick preview's,
@@ -155,6 +157,8 @@ const PDF: &str = "pdf";
 const ONLINE: &str = "online-only";
 /// An archive's list (#93).
 const ARCHIVE: &str = "archive";
+/// A Markdown file, formatted ([`super::markdown_page`]).
+pub(super) const MARKDOWN: &str = "markdown";
 /// The next file's thumbnail or icon while it loads (#77).
 const LOADING: &str = "loading";
 /// The pages of [`DetailsPane`]'s own stack.
@@ -187,6 +191,9 @@ pub(super) struct Contents {
     /// characters without the hyphen Pango would put where it breaks a
     /// word, so a log's or a CSV file's text reads as it is (VIEW-070).
     no_hyphens: gtk::TextTag,
+    /// The Markdown file shown formatted, made for each file, or the last
+    /// one that was.
+    pub(super) markdown: RefCell<Option<MarkdownPage>>,
     /// Holds the picture shown, made for each picture so that no empty
     /// picture stays in the pane.
     picture_room: gtk::ScrolledWindow,
@@ -327,6 +334,7 @@ impl Contents {
             text_scroller,
             zoom_tag,
             no_hyphens,
+            markdown: RefCell::default(),
             picture_room,
             pdf_pages,
             pdf_scroller,
@@ -358,7 +366,7 @@ impl Contents {
     }
 
     /// Shows `page` as the stack's page `name`, in place of the one before.
-    fn show_alone(&self, name: &str, page: &impl IsA<gtk::Widget>) {
+    pub(super) fn show_alone(&self, name: &str, page: &impl IsA<gtk::Widget>) {
         self.remove_page(name);
         self.stack.add_named(page, Some(name));
         self.stack.set_visible_child_name(name);
@@ -373,6 +381,8 @@ impl Contents {
     /// Empties every page, so nothing of the item before shows.
     fn clear(&self) {
         self.remove_page(ARCHIVE);
+        self.markdown.replace(None);
+        self.remove_page(MARKDOWN);
         self.message.set_text("");
         self.remove_message_icon();
         self.stack.set_visible_child_name(MESSAGE);
@@ -583,7 +593,7 @@ impl DetailsPane {
     /// Preview pane, under the item's icon `art` for a document; the
     /// item's art in the Details pane, in place of its full preview (and
     /// of its loading view). A loading view says it in the ring's place.
-    fn show_no_preview(&self, art: Option<Art>) {
+    pub(super) fn show_no_preview(&self, art: Option<Art>) {
         if self.contents_in_column() {
             self.clear_contents();
             return;
@@ -884,7 +894,7 @@ impl DetailsPane {
 
     /// The contents, emptied first while they still show the page before,
     /// for the page now read to be shown in.
-    fn fresh_contents(&self) -> &Contents {
+    pub(super) fn fresh_contents(&self) -> &Contents {
         let imp = self.imp();
         if imp.page_outdated.get() {
             self.contents().loading.done();
@@ -962,7 +972,7 @@ impl DetailsPane {
     }
 
     /// Whether `generation` is still the page shown.
-    fn is_current(&self, generation: u64) -> bool {
+    pub(super) fn is_current(&self, generation: u64) -> bool {
         self.imp().page_generation.get() == generation
     }
 
@@ -981,6 +991,7 @@ impl DetailsPane {
         let file = match page {
             PreviewPage::Text(file)
             | PreviewPage::RichText(file)
+            | PreviewPage::Markdown(file)
             | PreviewPage::Picture(file)
             | PreviewPage::Pdf(file)
             | PreviewPage::Document(file, _)
@@ -1031,38 +1042,32 @@ impl DetailsPane {
                     return;
                 }
             };
+            let pages = |file: &PreviewFile| Pages {
+                file: file.clone(),
+                local_only,
+                width: zooming::zoomed_page_pixels(width * scale, zoom),
+                document: None,
+                first: redraw.unwrap_or(1),
+                redraw: redraw.is_some(),
+                zoomed: zoom > 1.0,
+            };
             match page {
                 PreviewPage::Text(_) | PreviewPage::RichText(_) => {
                     let rich = matches!(page, PreviewPage::RichText(_));
                     text_page(pane, generation, (path, local_only), rich, cancellation).await;
+                }
+                PreviewPage::Markdown(file) => {
+                    DetailsPane::markdown_page(pane, generation, path, file, cancellation).await;
                 }
                 PreviewPage::Picture(_) => {
                     let edge = zooming::zoomed_picture_pixels(width.max(height) * scale, zoom);
                     picture_page(pane, generation, (path, local_only), edge, cancellation).await;
                 }
                 PreviewPage::Pdf(ref file) => {
-                    let pages = Pages {
-                        file: file.clone(),
-                        local_only,
-                        width: zooming::zoomed_page_pixels(width * scale, zoom),
-                        document: None,
-                        first: redraw.unwrap_or(1),
-                        redraw: redraw.is_some(),
-                        zoomed: zoom > 1.0,
-                    };
-                    pdf_pages(pane, generation, path, pages, cancellation).await;
+                    pdf_pages(pane, generation, path, pages(file), cancellation).await;
                 }
                 PreviewPage::Document(ref file, art) => {
-                    let pages = Pages {
-                        file: file.clone(),
-                        local_only,
-                        width: zooming::zoomed_page_pixels(width * scale, zoom),
-                        document: None,
-                        first: redraw.unwrap_or(1),
-                        redraw: redraw.is_some(),
-                        zoomed: zoom > 1.0,
-                    };
-                    document_pages(pane, generation, path, pages, art, cancellation).await;
+                    document_pages(pane, generation, path, pages(file), art, cancellation).await;
                 }
                 PreviewPage::Message(_)
                 | PreviewPage::Media
@@ -1290,7 +1295,7 @@ impl DetailsPane {
     }
 
     /// Shows `text` from its top, wrapped without inserted hyphens.
-    fn show_text(&self, text: &str) {
+    pub(super) fn show_text(&self, text: &str) {
         let contents = self.fresh_contents();
         let buffer = contents.text.buffer();
         buffer.set_text(text);
@@ -1540,6 +1545,7 @@ impl DetailsPane {
             set_margin(&contents.text_scroller, 0);
         }
         lay_out_text(&contents.text, room);
+        self.lay_out_markdown();
         let pages = &contents.pdf_pages;
         pages.set_margin_top(room.top);
         pages.set_margin_bottom(room.bottom);
@@ -1583,6 +1589,9 @@ impl DetailsPane {
         } else {
             gtk::PolicyType::Automatic
         });
+        if let Some(page) = self.markdown_shown_now() {
+            page.set_wrapped(wrapped);
+        }
     }
 
     /// Shows `page` as the PDF page `index` (from 0): in place of the
@@ -2133,6 +2142,7 @@ impl DetailsPane {
         let contents = self.contents();
         match contents.stack.visible_child_name().as_deref() {
             Some(TEXT) => Some(contents.text_scroller.vadjustment()),
+            Some(MARKDOWN) => self.markdown_shown_now().map(|page| page.scroller.vadjustment()),
             Some(PDF) => Some(contents.pdf_scroller.vadjustment()),
             _ => None,
         }
@@ -3019,7 +3029,7 @@ fn online_only_page(uri: String, page: PreviewPage) -> super::preview_page::Onli
 /// previews off), only when the file system it is on, after its links,
 /// is no network one, as its thumbnail ([`crate::thumbnails`]); and
 /// never when a cloud client keeps it online only. Blocks.
-pub(super) fn allowed(path: &Path, local_only: bool) -> bool {
+pub(in crate::window) fn allowed(path: &Path, local_only: bool) -> bool {
     // Never a file a cloud client keeps online only, which reading would
     // download, whatever the row said of it (DEV-016).
     (!local_only || !crate::thumbnails::is_on_network_filesystem(path))
@@ -3172,6 +3182,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
                 archive_contents: true,
+                markdown_formatted: true,
             },
             previews: crate::thumbnails::PreviewPolicy::default(),
         });
@@ -3223,6 +3234,7 @@ mod tests {
                 remote: false,
                 remote_previews: false,
                 archive_contents: true,
+                markdown_formatted: true,
             },
             previews: crate::thumbnails::PreviewPolicy::default(),
         });

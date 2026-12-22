@@ -402,6 +402,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show only files with a preview in Quick preview",
         // An archive's contents in the panes, off in Pure Windows mode (#93).
         "Archive contents",
+        // Markdown in the panes, as written in Pure Windows mode (#112).
+        "Markdown previews",
         // File icons for the file types with a picture of their own
         // (owner, 2026-12-20).
         "Word-processing document icon",

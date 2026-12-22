@@ -4819,6 +4819,10 @@ msgstr "文件夹大小"
 msgid "Folder views"
 msgstr "文件夹视图"
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted"
+msgstr "带格式"
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Full"
 msgstr "完整"
@@ -4834,6 +4838,10 @@ msgstr "“计算文件夹大小”如何统计文件夹，以及会跳过哪些
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
 msgstr "大小如何计算"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How the Preview pane, and the Details pane while it shows a full preview, show a Markdown file (.md, .markdown). Source, as in Windows, shows its text as written. Quick preview has its own button for this."
+msgstr "预览窗格以及显示完整预览时的详细信息窗格如何显示 Markdown 文件(.md、.markdown)。“源文本”与 Windows 一样，按原样显示文本。快速预览有自己的按钮。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
@@ -4866,6 +4874,10 @@ msgstr "用颜色标记此电脑上的文件和文件夹：名称旁的圆点、
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Mark items you can't change with a lock"
 msgstr "用锁图标标记你无法更改的项目"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Markdown previews"
+msgstr "Markdown 预览"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
@@ -5060,6 +5072,10 @@ msgid "Small items show their previews too. Off, they show type icons there, as 
 msgstr "小项目也显示其预览。关闭时在那里显示类型图标，与 Windows 相同；中等图标及更大的图标仍显示缩略图。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Source"
+msgstr "源文本"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space in the enlarged preview"
 msgstr "放大预览中的空格键"
 
@@ -5210,6 +5226,10 @@ msgstr "git 仓库 分支 状态 已修改 未跟踪 已暂存 已忽略 冲突 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
 msgstr "锁 标志 徽章 角标 只读 权限 写保护 图标 lock emblem overlay read-only readonly permissions write protected icon badge windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "markdown previews formatted source md readme text rendered raw plain preview pane details pane windows"
+msgstr "markdown 预览 带格式 源文本 md readme 文本 渲染 原始 纯文本 预览窗格 详细信息窗格 windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "organizer organize rules sort tidy downloads move copy files automatically suggestion extension pattern regex age size kind date folders preview undo"
@@ -8386,6 +8406,7 @@ msgid "Skip"
 msgstr "跳过"
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgctxt "copied from"
 msgid "Source"
 msgstr "源位置"
 
@@ -9809,6 +9830,10 @@ msgid "Fit page"
 msgstr "适应页面"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted (M)"
+msgstr "带格式 (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr "下一个 (→)"
 
@@ -9843,8 +9868,16 @@ msgid "Previous (←)"
 msgstr "上一个 (←)"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Source (M)"
+msgstr "源文本 (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
 msgstr "文本控件"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Too large to format"
+msgstr "文件太大，无法设置格式"
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Two pages"
@@ -10007,6 +10040,35 @@ msgstr "显示胶片条 (需要更高的窗口)"
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Show only files with a preview"
 msgstr "仅显示有预览的文件"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture cannot be shown: {name}"
+msgstr "无法显示图片: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture from the internet ({name}), not loaded"
+msgstr "来自 Internet 的图片({name})，未加载"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture not found: {name}"
+msgstr "找不到图片: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture outside this folder, not loaded: {name}"
+msgstr "此文件夹之外的图片，未加载: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/switch.rs
+msgid "File not found: {name}"
+msgstr "找不到文件: {name}"
+
+#: crates/ox-app/src/window/quick_preview/markdown/table.rs
+msgid "Only the first rows and columns are shown."
+msgstr "仅显示前面的行和列。"
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs

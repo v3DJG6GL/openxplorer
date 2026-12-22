@@ -209,6 +209,8 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::SpeakerMute
         | Icon::BookOpen
         | Icon::TextWrap
+        | Icon::Markdown
+        | Icon::CheckboxUnchecked
         | Icon::ArrowMaximize16
         | Icon::DocumentFit16
         | Icon::DocumentFit20
@@ -235,7 +237,6 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         }
         Icon::ArrowSwap
         | Icon::Braces
-        | Icon::Markdown
         | Icon::SelectAllOff
         | Icon::SelectAllOn
         | Icon::Table => WindowsSource::None(UNUSED),

@@ -205,6 +205,9 @@
 @define-color ox_text_paper_selection_fg #ffffff;
 @define-color ox_table_line alpha(black, .16);  /* between a table's rows and columns in Quick preview, as GTK drew them (#d7d2ce) */
 @define-color ox_text_paper_line #d1d1d1;  /* the same on the white of "Text previews follow the theme" off */
+@define-color ox_text_paper_link #0067c0;  /* a formatted Markdown file on that white: links, */
+@define-color ox_text_paper_muted #5d5d5d;  /* second-rank words */
+@define-color ox_text_paper_bar #868686;  /* and the bar along a quote */
 @define-color ox_document_page #ffffff;
 
 /* The classic right-click menu ("Show more options", Shift+right-click),

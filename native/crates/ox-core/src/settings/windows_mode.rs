@@ -167,6 +167,8 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     // Windows 11's panes show no list of what a ZIP or another archive
     // holds.
     like_windows!("previewPaneArchives", preview_pane_archives, false, "Archive contents"),
+    // Windows 11's Preview pane shows a Markdown file as the text it is.
+    like_windows!("previewPaneMarkdown", preview_pane_markdown, false, "Markdown previews"),
     like_windows!("paneHoverDelay", pane_hover_delay, PaneHoverDelay::Off, "Show the item under the pointer in the Details and Preview panes"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
     like_windows!("formatNamesOnIcons", format_names_on_icons, false, "Show format names on file icons"),
@@ -550,10 +552,16 @@ mod tests {
         assert!(mine.preview_pane_enlarge, "on by default");
         assert!(mine.preview_pane_controls, "on by default");
         assert!(mine.preview_pane_archives, "on by default");
+        assert!(mine.preview_pane_markdown, "on by default");
         let on = after(&mine, &turn_on(&mine));
         assert!(!on.preview_pane_enlarge, "no enlarging, as Windows' panes");
         assert!(!on.preview_pane_controls, "no controls over the panes' preview");
         assert!(!on.preview_pane_archives, "no archive's list in the panes");
+        assert!(!on.preview_pane_markdown, "Markdown's source in the panes");
+        assert!(
+            !on.quick_preview_options.markdown_source,
+            "Quick preview stays formatted"
+        );
         assert!(on.space_quick_preview, "Space still quick-previews");
         assert_eq!(
             on.enlarged_preview_space,

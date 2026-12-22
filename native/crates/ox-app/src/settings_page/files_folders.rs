@@ -314,6 +314,27 @@ const PREVIEW_PANE_ARCHIVES: RowText = RowText {
                details pane windows",
 };
 
+const MARKDOWN_PREVIEWS: RowText = RowText {
+    title: "Markdown previews",
+    description: "How the Preview pane, and the Details pane while it shows a full preview, show a \
+                  Markdown file (.md, .markdown). Source, as in Windows, shows its text as written. \
+                  Quick preview has its own button for this.",
+    keywords: "markdown previews formatted source md readme text rendered raw plain preview pane \
+               details pane windows",
+};
+
+/// How the panes show a Markdown file.
+const MARKDOWN_LOOKS: [Choice<bool>; 2] = [
+    Choice {
+        value: true,
+        label: crate::i18n::message_id("Formatted"),
+    },
+    Choice {
+        value: false,
+        label: crate::i18n::message_id("Source"),
+    },
+];
+
 const PREVIEW_ZOOM: RowText = RowText {
     title: "Zoom previews with Ctrl+scroll or pinch",
     description: "In the Preview pane, the Details pane's preview and Quick preview, Ctrl+scroll, a \
@@ -690,6 +711,24 @@ fn pane_archives_row(page: &SettingsPage) -> SettingRow {
     archives
 }
 
+/// The row of "Markdown previews": formatted by default, the owner's
+/// choice; as written, as Windows, whose panes format no Markdown (#112).
+fn markdown_previews_row(page: &SettingsPage) -> SettingRow {
+    let row = SettingRow::new(MARKDOWN_PREVIEWS);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.preview_pane_markdown,
+        write: |formatted| PreferencesUpdate {
+            preview_pane_markdown: Some(formatted),
+            ..PreferencesUpdate::default()
+        },
+    };
+    row.add_control(
+        &page.preference_segments(&MARKDOWN_LOOKS, binding),
+        ControlName::RowTitle,
+    );
+    row
+}
+
 /// The row of "Show a full preview in the Details pane".
 fn full_preview_row(page: &SettingsPage) -> SettingRow {
     // Folder Options' "Show preview handlers in preview pane" off turns
@@ -739,6 +778,7 @@ fn add_pane_preview_rows(page: &SettingsPage, group: &SettingsGroup) {
     group.add_row(&enlarge);
     group.add_row(&pane_controls_row(page));
     group.add_row(&pane_archives_row(page));
+    group.add_row(&markdown_previews_row(page));
     // On by default, the owner's choice; off, as Windows, whose Preview
     // pane is not documented to zoom (VIEW-078).
     let zoom = SettingRow::new(PREVIEW_ZOOM);

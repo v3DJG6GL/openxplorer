@@ -1069,7 +1069,7 @@ impl DetailsPane {
     }
 
     /// Puts the keyboard where a click on the document's text should.
-    fn take_text_keyboard(&self) {
+    pub(super) fn take_text_keyboard(&self) {
         match self.imp().text_keyboard.borrow().as_ref() {
             Some(take) => (take.0)(),
             None => {
@@ -1127,8 +1127,9 @@ impl DetailsPane {
     /// or all the text the pane shows if it has; whether they had.
     pub(in crate::window) fn select_focused_document(&self) -> bool {
         let contents = self.contents();
-        if contents.text.has_focus() {
-            run_text_view_choice(&contents.text, SELECT_ALL);
+        let text = self.text_view();
+        if text.has_focus() {
+            run_text_view_choice(&text, SELECT_ALL);
             return true;
         }
         let focused = contents.pdf_scroller.has_focus();
@@ -1157,8 +1158,9 @@ impl DetailsPane {
     /// pane shows, as `win.preview-text` asks.
     pub(in crate::window) fn run_text_choice(&self, name: &str) {
         let contents = self.contents();
-        if contents.text.is_mapped() {
-            run_text_view_choice(&contents.text, name);
+        let text = self.text_view();
+        if text.is_mapped() {
+            run_text_view_choice(&text, name);
             return;
         }
         let pages = &contents.pdf_pages;
@@ -1184,6 +1186,16 @@ pub(in crate::window) fn offer_text_menu(view: &gtk::TextView, take_keyboard: im
         let Some(view) = click.widget().and_downcast::<gtk::TextView>() else {
             return;
         };
+        // A table in the text has its own menu.
+        let on_table = view.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|picked| {
+            let around = std::iter::successors(Some(picked), WidgetExt::parent);
+            around
+                .take_while(|widget| *widget != *view.upcast_ref::<gtk::Widget>())
+                .any(|widget| widget.has_css_class(crate::window::quick_preview::markdown::TABLE))
+        });
+        if on_table {
+            return;
+        }
         // GTK's text view takes no child of another kind: its scroller
         // keeps the menu.
         let Some(owner) = view.parent() else {

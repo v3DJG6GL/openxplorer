@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What Quick preview's card keeps as its own controls left it (#43): Fill
-//! window's pins and how a document's pages lie.
+//! window's pins, how a document's pages lie and how Markdown shows.
 
 use serde::Serialize;
 use serde_json::Value;
 
-/// The card's pins and page layout, for every window and after a restart
-/// (owner, 2026-12-20). Stored as `quickPreviewOptions`, only once changed.
-/// Part of the owner's exception for Quick preview, which Windows lacks,
-/// so no line of `WINDOWS_SETTINGS`.
+/// The card's pins, page layout and view of Markdown, for every window and
+/// after a restart (owner, 2026-12-20). Stored as `quickPreviewOptions`,
+/// only once changed. Part of the owner's exception for Quick preview,
+/// which Windows lacks, so no line of `WINDOWS_SETTINGS`.
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag is a toggle of the card with a state of its own"
@@ -26,6 +26,9 @@ pub struct QuickPreviewOptions {
     pub two_pages: bool,
     /// A document's pages are fitted to their height, not their width.
     pub fit_page: bool,
+    /// A Markdown file shows as it is written, not formatted (owner,
+    /// 2026-12-22).
+    pub markdown_source: bool,
 }
 
 impl Default for QuickPreviewOptions {
@@ -36,6 +39,7 @@ impl Default for QuickPreviewOptions {
             filmstrip_pinned: false,
             two_pages: false,
             fit_page: false,
+            markdown_source: false,
         }
     }
 }
@@ -58,6 +62,7 @@ impl QuickPreviewOptions {
             filmstrip_pinned: flag("filmstripPinned", defaults.filmstrip_pinned),
             two_pages: flag("twoPages", defaults.two_pages),
             fit_page: flag("fitPage", defaults.fit_page),
+            markdown_source: flag("markdownSource", defaults.markdown_source),
         })
     }
 }
@@ -83,6 +88,7 @@ mod tests {
             filmstrip_pinned: true,
             two_pages: true,
             fit_page: true,
+            markdown_source: true,
         };
         preferences.apply(&PreferencesUpdate {
             quick_preview_options: Some(options),

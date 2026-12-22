@@ -351,6 +351,7 @@ impl BrowserWindow {
                     })),
             remote_previews: settings.preferences.view_options.remote_previews,
             archive_contents: settings.preferences.preview_pane_archives,
+            markdown_formatted: settings.preferences.preview_pane_markdown,
         }
     }
 

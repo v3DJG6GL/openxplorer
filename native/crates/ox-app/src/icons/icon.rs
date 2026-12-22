@@ -149,8 +149,12 @@ pub(crate) enum Icon {
     /// `braces_20_regular`: New JSON file until New took Windows 11's list (2026-11-06);
     /// still bundled with the approved set, for the owner to keep or remove.
     Braces,
-    /// `checkbox_checked_20_regular`: View > Show > Item check boxes.
+    /// `checkbox_checked_20_regular`: View > Show > Item check boxes, and a
+    /// checked box in a formatted Markdown preview.
     CheckboxChecked,
+    /// `checkbox_unchecked_20_regular`: a box not checked in a formatted
+    /// Markdown preview.
+    CheckboxUnchecked,
     /// `checkmark_20_regular`: a checked menu item, the chosen option of a
     /// settings drop-down, and "Replace the file in the destination".
     Checkmark,
@@ -1024,8 +1028,8 @@ pub(crate) enum Icon {
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
     MapNetworkDrive24,
-    /// `markdown_20_regular`: New Markdown document until New took Windows 11's list (2026-11-06);
-    /// still bundled with the approved set, for the owner to keep or remove.
+    /// `markdown_20_regular`: Quick preview's Markdown button, which shows
+    /// a file formatted or as its source.
     Markdown,
     /// `maximize_20_regular`: the window's maximise button.
     Maximize,
@@ -1245,6 +1249,7 @@ impl Icon {
             Icon::Bluetooth => "ox-bluetooth-20-symbolic",
             Icon::Braces => "ox-braces-20-symbolic",
             Icon::CheckboxChecked => "ox-checkbox-checked-20-symbolic",
+            Icon::CheckboxUnchecked => "ox-checkbox-unchecked-20-symbolic",
             Icon::Checkmark => "ox-checkmark-20-symbolic",
             Icon::ChevronDown => "ox-chevron-down-20-symbolic",
             Icon::CaretDown12Filled => "ox-caret-down-12-filled-symbolic",
@@ -1829,6 +1834,7 @@ pub(crate) const ALL_ICONS: &[Icon] = &[
     Icon::CaretDown12Filled,
     Icon::CaretUp12Filled,
     Icon::CheckboxChecked,
+    Icon::CheckboxUnchecked,
     Icon::Checkmark,
     Icon::ChevronDown,
     Icon::ChevronDoubleLeft16,

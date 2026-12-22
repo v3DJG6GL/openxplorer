@@ -27,7 +27,7 @@ pub(super) const CODE_LIMIT: usize = 1024 * 1024;
 pub(super) const LINE_LIMIT: usize = 20_000;
 
 /// The most lines coloured; the rest of a long file is plain.
-const COLOURED_LINES: usize = 5_000;
+pub(super) const COLOURED_LINES: usize = 5_000;
 
 /// The theme of a light window: dark text on white, as Visual Studio's.
 const LIGHT_THEME: &str = "InspiredGitHub";
@@ -75,13 +75,15 @@ fn themes() -> &'static ThemeSet {
     THEMES.get_or_init(ThemeSet::load_defaults)
 }
 
-/// The grammar of a file found by `key`, its extension or its whole
-/// name; plain text when none is known.
+/// The grammar found by `key`, a file's extension or its whole name, or
+/// the name a Markdown file gives the language of its code; plain text
+/// when none is known.
 fn syntax_for(key: &str) -> &'static SyntaxReference {
     let syntaxes = syntaxes();
     syntaxes
         .find_syntax_by_extension(key)
         .or_else(|| syntaxes.find_syntax_by_extension(&key.to_ascii_lowercase()))
+        .or_else(|| syntaxes.find_syntax_by_token(key))
         .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
 }
 

@@ -28,6 +28,7 @@ mod drive;
 mod enlarge;
 mod hover;
 mod kept_pages;
+mod markdown_page;
 mod media;
 mod metadata;
 mod online_only_page;
@@ -54,7 +55,7 @@ use super::window_action::WindowAction;
 pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
 pub(super) use content::{container_of, describe_tiles, pane_content, PaneContent, PaneFacts};
 use content::{MediaPreview, Preview};
-pub(super) use contents::may_draw;
+pub(super) use contents::{allowed, may_draw};
 pub(super) use contents::{lay_out_text, preload_pages, PageRoom, Preloaded};
 pub(super) use document_text::{
     graphene_point, offer_text_menu, run_text_view_choice, scroll_toward, text_menu, TextKey,
@@ -65,7 +66,9 @@ pub(super) use kept_pages::kept_page_count;
 pub(super) use kept_pages::{forget_kept, forget_kept_pages, keep_picture, kept_picture, KeptPicture};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
-pub(super) use preview_page::{decoded_text, PreviewFile, PreviewPage, PreviewRules};
+pub(super) use preview_page::{
+    decoded_text, is_markdown, shown_text, PreviewFile, PreviewPage, PreviewRules,
+};
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
 pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};
@@ -210,6 +213,11 @@ mod imp {
         /// contents" off), as last seen: the shown content follows a
         /// change of it.
         pub(super) without_archives: Cell<bool>,
+        /// The panes show Markdown as written, as Windows' (Settings'
+        /// "Markdown previews"), as last seen.
+        pub(super) without_markdown: Cell<bool>,
+        /// Whom to tell how a Markdown file shows (`markdown_page.rs`).
+        pub(super) markdown_shown: RefCell<Option<super::markdown_page::MarkdownShown>>,
         /// The divider under the preview (`preview_divider.rs`).
         #[template_child]
         pub(super) preview_handle: TemplateChild<ResizerControl>,

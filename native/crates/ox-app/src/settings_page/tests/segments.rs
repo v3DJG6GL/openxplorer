@@ -23,7 +23,7 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::text_size::TextSize;
 
 /// The rows that show segments, and their options.
-const SEGMENT_ROWS: [(&str, &[&str]); 6] = [
+const SEGMENT_ROWS: [(&str, &[&str]); 7] = [
     ("Double-clicking a ZIP", &["Like a folder", "In a pop-up window"]),
     ("Column header style", &["OpenXplorer", "Windows"]),
     (
@@ -34,6 +34,7 @@ const SEGMENT_ROWS: [(&str, &[&str]); 6] = [
         "Check network and unwatched folders every",
         &["30 seconds", "1 minute", "5 minutes"],
     ),
+    ("Markdown previews", &["Formatted", "Source"]),
     ("Verify copied files", &["Off", "Quick", "Full"]),
     ("Buttons in the right-click menu", &["Pointer", "Top", "Bottom"]),
 ];

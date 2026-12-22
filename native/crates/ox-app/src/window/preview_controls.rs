@@ -1112,6 +1112,13 @@ pub(super) struct PreviewControls {
     pages: PageField,
     wrap_group: gtk::Box,
     wrap: gtk::ToggleButton,
+    /// Pressed, a Markdown file shows formatted; left of "Wrap lines".
+    markdown: gtk::ToggleButton,
+    /// Whether Markdown files show formatted: what the user chose, also
+    /// while the one shown is too large for it.
+    formats_markdown: Rc<Cell<bool>>,
+    /// The Markdown toggle is set by the app, not pressed.
+    syncing_markdown: Rc<Cell<bool>>,
     /// A picture's "…": Copy picture.
     picture_more: gtk::Box,
     copy_picture: Rc<RefCell<Option<CopyPicture>>>,
@@ -1185,7 +1192,12 @@ impl PreviewControls {
 
         let pages = PageField::new();
         let wrap = icon_toggle(Icon::TextWrap, &gettext("Wrap lines"));
-        let wrap_group = group(&[rule().upcast_ref(), wrap.upcast_ref()]);
+        let markdown = icon_toggle(Icon::Markdown, "");
+        markdown.set_visible(false);
+        // Its tooltip says what it leads to, its name what being pressed
+        // means.
+        markdown.update_property(&[gtk::accessible::Property::Label(&gettext("Formatted"))]);
+        let wrap_group = group(&[rule().upcast_ref(), markdown.upcast_ref(), wrap.upcast_ref()]);
         let media = media::MediaControls::new(BAR_GLYPH);
 
         let item_controls = ItemControls::new();
@@ -1200,6 +1212,9 @@ impl PreviewControls {
             pages,
             wrap_group,
             wrap,
+            markdown,
+            formats_markdown: Rc::new(Cell::new(true)),
+            syncing_markdown: Rc::default(),
             picture_more,
             copy_picture,
             media,
@@ -1662,6 +1677,80 @@ impl PreviewControls {
     /// The "Wrap lines" toggle.
     pub(super) fn wrap(&self) -> &gtk::ToggleButton {
         &self.wrap
+    }
+
+    /// Whether Markdown files show formatted, as the user chose.
+    pub(super) fn formats_markdown(&self) -> bool {
+        self.formats_markdown.get()
+    }
+
+    /// Has Markdown files show formatted or not, as saved; whether that
+    /// changed.
+    pub(super) fn set_formats_markdown(&self, formats: bool) -> bool {
+        let changed = self.formats_markdown.replace(formats) != formats;
+        if changed && self.markdown.is_sensitive() {
+            self.press_markdown(formats);
+        }
+        changed
+    }
+
+    /// Shows the Markdown toggle for a Markdown file, or hides it.
+    pub(super) fn show_markdown(&self, is_markdown: bool) {
+        self.markdown.set_visible(is_markdown);
+        self.markdown.set_sensitive(true);
+        self.press_markdown(self.formats_markdown());
+    }
+
+    /// The Markdown file shown is too large to format: it shows as written,
+    /// and the toggle is off.
+    pub(super) fn refuse_markdown(&self) {
+        self.press_markdown(false);
+        self.markdown.set_sensitive(false);
+        self.markdown
+            .set_tooltip_text(Some(&gettext("Too large to format")));
+    }
+
+    /// Presses the Markdown toggle or lets it go, without asking for it.
+    fn press_markdown(&self, pressed: bool) {
+        self.syncing_markdown.set(true);
+        self.markdown.set_active(pressed);
+        self.syncing_markdown.set(false);
+        let tip = if pressed {
+            gettext("Source (M)")
+        } else {
+            gettext("Formatted (M)")
+        };
+        self.markdown.set_tooltip_text(Some(&tip));
+    }
+
+    /// Calls `changed` when the user asks for a Markdown file formatted, or
+    /// as written.
+    pub(super) fn connect_markdown(&self, changed: impl Fn() + 'static) {
+        let formats = Rc::clone(&self.formats_markdown);
+        let syncing = Rc::clone(&self.syncing_markdown);
+        self.markdown.connect_toggled(move |toggle| {
+            if !syncing.get() {
+                formats.set(toggle.is_active());
+                changed();
+            }
+        });
+    }
+
+    /// M: presses the Markdown toggle; whether it is there.
+    pub(super) fn toggle_markdown(&self) -> bool {
+        if !self.markdown.is_visible() || self.zoom.tools.get() != Tools::Text {
+            return false;
+        }
+        if self.markdown.is_sensitive() {
+            self.markdown.set_active(!self.markdown.is_active());
+        }
+        true
+    }
+
+    /// The Markdown toggle, for tests.
+    #[cfg(test)]
+    pub(super) fn markdown_toggle(&self) -> &gtk::ToggleButton {
+        &self.markdown
     }
 
     /// The playing controls: Play, ±10 s, mute and the video's fit, which

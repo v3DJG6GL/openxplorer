@@ -4770,6 +4770,10 @@ msgstr "Klasör boyutları"
 msgid "Folder views"
 msgstr "Klasör görünümleri"
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted"
+msgstr "Biçimlendirilmiş"
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Full"
 msgstr "Tam"
@@ -4781,6 +4785,10 @@ msgstr "Bilinen dosya türleri için uzantıları gizle"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
 msgstr "Boyutlar nasıl sayılır"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How the Preview pane, and the Details pane while it shows a full preview, show a Markdown file (.md, .markdown). Source, as in Windows, shows its text as written. Quick preview has its own button for this."
+msgstr "Önizleme bölmesinin ve tam önizleme gösterirken Ayrıntılar bölmesinin bir Markdown dosyasını (.md, .markdown) nasıl göstereceği. Kaynak metin, Windows'ta olduğu gibi metni yazıldığı şekliyle gösterir. Hızlı önizlemenin bunun için kendi düğmesi vardır."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
@@ -4813,6 +4821,10 @@ msgstr "Bu bilgisayardaki dosya ve klasörleri bir renkle işaretleyin: adın ya
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Mark items you can't change with a lock"
 msgstr "Değiştiremeyeceğiniz öğeleri kilitle işaretle"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Markdown previews"
+msgstr "Markdown önizlemeleri"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
@@ -4999,6 +5011,10 @@ msgid "Small items show their previews too. Off, they show type icons there, as 
 msgstr "Küçük öğeler de önizlemelerini gösterir. Kapalıyken orada Windows'taki gibi tür simgeleri gösterir; orta ve daha büyük simgeler yine küçük resimleri gösterir."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Source"
+msgstr "Kaynak metin"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space in the enlarged preview"
 msgstr "Büyütülmüş önizlemede Ara Çubuğu"
 
@@ -5149,6 +5165,10 @@ msgstr "git depo dal durum değiştirildi izlenmiyor hazırlanmış yok sayıld�
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
 msgstr "kilit amblem kaplama salt okunur izinler yazma korumalı simge rozet windows lock emblem overlay read-only readonly permissions write protected icon badge"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "markdown previews formatted source md readme text rendered raw plain preview pane details pane windows"
+msgstr "markdown önizlemeleri biçimlendirilmiş kaynak metin md readme ham düz önizleme bölmesi ayrıntılar bölmesi windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "organizer organize rules sort tidy downloads move copy files automatically suggestion extension pattern regex age size kind date folders preview undo"
@@ -8262,6 +8282,7 @@ msgid "Skip"
 msgstr "Atla"
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgctxt "copied from"
 msgid "Source"
 msgstr "Kaynak"
 
@@ -9661,6 +9682,10 @@ msgid "Fit page"
 msgstr "Sayfaya sığdır"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted (M)"
+msgstr "Biçimlendirilmiş (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr "Sonraki (→)"
 
@@ -9695,8 +9720,16 @@ msgid "Previous (←)"
 msgstr "Önceki (←)"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Source (M)"
+msgstr "Kaynak metin (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
 msgstr "Metin denetimleri"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Too large to format"
+msgstr "Biçimlendirmek için çok büyük"
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Two pages"
@@ -9861,6 +9894,35 @@ msgstr "Film şeridini göster (daha yüksek bir pencere gerekir)"
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Show only files with a preview"
 msgstr "Yalnızca önizlemesi olan dosyaları göster"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture cannot be shown: {name}"
+msgstr "Resim gösterilemiyor: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture from the internet ({name}), not loaded"
+msgstr "İnternetten resim ({name}), yüklenmedi"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture not found: {name}"
+msgstr "Resim bulunamadı: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture outside this folder, not loaded: {name}"
+msgstr "Bu klasörün dışındaki resim, yüklenmedi: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/switch.rs
+msgid "File not found: {name}"
+msgstr "Dosya bulunamadı: {name}"
+
+#: crates/ox-app/src/window/quick_preview/markdown/table.rs
+msgid "Only the first rows and columns are shown."
+msgstr "Yalnızca ilk satırlar ve sütunlar gösteriliyor."
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs

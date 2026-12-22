@@ -78,6 +78,7 @@ mod font;
 mod header_fold;
 mod kind;
 mod layer;
+pub(super) mod markdown;
 mod preload;
 mod table;
 
@@ -509,6 +510,42 @@ fn open_plain_file(path: &Path) -> Option<std::fs::File> {
         .open(path)
         .ok()?;
     file.metadata().ok()?.is_file().then_some(file)
+}
+
+/// Colours the code in `buffer` by `runs`, those of one look with one tag;
+/// the tags.
+fn tag_code(buffer: &gtk::TextBuffer, runs: &[code::Run]) -> Vec<gtk::TextTag> {
+    let mut tags: Vec<(code::Run, gtk::TextTag)> = Vec::new();
+    for run in runs {
+        let same_look = |known: &code::Run| {
+            known.colour == run.colour && known.bold == run.bold && known.italic == run.italic
+        };
+        let tag = if let Some((_, tag)) = tags.iter().find(|(known, _)| same_look(known)) {
+            tag.clone()
+        } else {
+            let tag = gtk::TextTag::builder()
+                .foreground(format!(
+                    "#{:02x}{:02x}{:02x}",
+                    run.colour.0, run.colour.1, run.colour.2
+                ))
+                .build();
+            if run.bold {
+                tag.set_weight(700);
+            }
+            if run.italic {
+                tag.set_style(gtk::pango::Style::Italic);
+            }
+            buffer.tag_table().add(&tag);
+            tags.push((*run, tag.clone()));
+            tag
+        };
+        buffer.apply_tag(
+            &tag,
+            &buffer.iter_at_offset(run.start),
+            &buffer.iter_at_offset(run.end),
+        );
+    }
+    tags.into_iter().map(|(_, tag)| tag).collect()
 }
 
 /// Why a file is not read.
@@ -1526,6 +1563,7 @@ impl BrowserWindow {
                 window.wrap_quick_preview_lines();
             }
         ));
+        self.connect_quick_markdown(preview);
         preview.pane.connect_text_shown(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -2143,7 +2181,11 @@ impl BrowserWindow {
             gdk::Key::space | gdk::Key::KP_Space => self.quick_preview_space(),
             gdk::Key::Left | gdk::Key::KP_Left => self.step_quick_preview(-1),
             gdk::Key::Right | gdk::Key::KP_Right => self.step_quick_preview(1),
-            gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => self.open_quick_previewed(),
+            gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => {
+                if !self.follow_quick_link() {
+                    self.open_quick_previewed();
+                }
+            }
             gdk::Key::F11 => self.toggle_quick_fill(),
             _ if self.quick_content_key(key, up) => {}
             _ => match key.to_lower() {
@@ -2153,7 +2195,7 @@ impl BrowserWindow {
                         preview.details.set_active(!preview.details.is_active());
                     }
                 }
-                gdk::Key::m => self.mute_quick_preview(),
+                gdk::Key::m => self.m_in_quick_preview(),
                 _ => {}
             },
         }
@@ -2582,6 +2624,9 @@ impl BrowserWindow {
         else {
             return false;
         };
+        if self.tab_to_quick_link(direction) {
+            return true;
+        }
         // The card itself takes the keyboard when it opens, so its keys
         // reach it, but it is no stop of the Tab ring: while it is
         // focusable GTK would land on it again and never reach its
@@ -2635,7 +2680,7 @@ impl BrowserWindow {
         }
         let home_file = self.quick_preview_home_file();
         if let Some(uri) = &home_file {
-            self.quick_preview_file_at(uri);
+            self.quick_preview_file_at(uri, self.home_row_of(uri));
         }
         home_file.is_some()
     }
@@ -2648,7 +2693,7 @@ impl BrowserWindow {
                 if let Some(position) = window.quick_preview_target() {
                     window.open_quick_preview(position);
                 } else if let Some(uri) = window.quick_preview_home_file() {
-                    window.quick_preview_file_at(&uri);
+                    window.quick_preview_file_at(&uri, window.home_row_of(&uri));
                 }
             }),
             // The controls' level menu (#43).
@@ -2662,14 +2707,13 @@ impl BrowserWindow {
         ]);
     }
 
-    /// Shows the file at `uri`, a file of Home's Recent or Favorites, in
-    /// the quick preview, once its type and size are read, as a
-    /// double-click reads them; the row standing for it on Home has the
-    /// keyboard again once it closes. A file that cannot be read is said
-    /// so, as Open says it.
-    fn quick_preview_file_at(&self, uri: &str) {
+    /// Shows the file at `uri`, a file of Home's Recent or Favorites or one
+    /// a Markdown file links to, in the quick preview, once its type and
+    /// size are read, as a double-click reads them; `invoker`, the row
+    /// standing for it on Home, has the keyboard again once it closes. A
+    /// file that cannot be read is said so, as Open says it.
+    fn quick_preview_file_at(&self, uri: &str, invoker: Option<gtk::Widget>) {
         let file = gio::File::for_uri(uri);
-        let invoker = self.home_row_of(uri);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -3695,8 +3739,12 @@ impl BrowserWindow {
     fn quick_pane_content(
         &self,
         item: &FileItem,
-        rules: details_pane::PreviewRules,
+        mut rules: details_pane::PreviewRules,
     ) -> details_pane::PaneContent {
+        // The panes' setting is not the card's.
+        if let Some(preview) = self.quick_preview() {
+            rules.markdown_formatted = preview.controls.formats_markdown();
+        }
         let folder_uri = self.current_uri().unwrap_or_default();
         let locations = self.imp().locations.borrow();
         details_pane::pane_content(&PaneFacts {
@@ -3722,7 +3770,9 @@ impl BrowserWindow {
         };
         let content = self.quick_pane_content(item, rules);
         let tools = match content.page {
-            details_pane::PreviewPage::Text(_) | details_pane::PreviewPage::RichText(_) => Tools::Text,
+            details_pane::PreviewPage::Text(_)
+            | details_pane::PreviewPage::Markdown(_)
+            | details_pane::PreviewPage::RichText(_) => Tools::Text,
             details_pane::PreviewPage::Pdf(_) | details_pane::PreviewPage::Document(..) => Tools::Document,
             _ => Tools::None,
         };
@@ -3733,13 +3783,20 @@ impl BrowserWindow {
             Step::To(until) => until,
         };
         preview.pane.hold_next_loading_until(NextHold::Until(until));
+        preview
+            .controls
+            .show_markdown(details_pane::is_markdown(&item.entry().name));
         // Two pages and Fit page hold for every document until changed.
         let (two_pages, fit_page) = preview.controls.page_layout();
         preview.pane.set_page_layout(two_pages, fit_page);
         {
             let mut state = preview.state.borrow_mut();
             state.shows = Some(Shows::Pane);
-            state.plain_text = matches!(content.page, details_pane::PreviewPage::Text(_));
+            // A Markdown file too large to format is a text.
+            state.plain_text = matches!(
+                content.page,
+                details_pane::PreviewPage::Text(_) | details_pane::PreviewPage::Markdown(_)
+            );
             state.pending_tools = Some(tools);
             state.loading = true;
             state.pane_pages = tools == Tools::Document;
@@ -3785,7 +3842,14 @@ impl BrowserWindow {
             state.shows == Some(Shows::Pane) && state.plain_text
         };
         if plain {
-            preview.controls.set_caption(&code::caption(text));
+            self.show_quick_caption(&code::caption(text));
+        }
+    }
+
+    /// Shows `caption`, a text's, in the bar.
+    fn show_quick_caption(&self, caption: &str) {
+        if let Some(preview) = self.quick_preview() {
+            preview.controls.set_caption(caption);
             preview.add_detail(code::ENCODING);
         }
     }
@@ -4453,36 +4517,7 @@ impl BrowserWindow {
         };
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&code.text);
-        let mut tags: Vec<(code::Run, gtk::TextTag)> = Vec::new();
-        for run in &code.runs {
-            let same_look = |known: &code::Run| {
-                known.colour == run.colour && known.bold == run.bold && known.italic == run.italic
-            };
-            let tag = if let Some((_, tag)) = tags.iter().find(|(known, _)| same_look(known)) {
-                tag.clone()
-            } else {
-                let tag = gtk::TextTag::builder()
-                    .foreground(format!(
-                        "#{:02x}{:02x}{:02x}",
-                        run.colour.0, run.colour.1, run.colour.2
-                    ))
-                    .build();
-                if run.bold {
-                    tag.set_weight(700);
-                }
-                if run.italic {
-                    tag.set_style(gtk::pango::Style::Italic);
-                }
-                buffer.tag_table().add(&tag);
-                tags.push((*run, tag.clone()));
-                tag
-            };
-            buffer.apply_tag(
-                &tag,
-                &buffer.iter_at_offset(run.start),
-                &buffer.iter_at_offset(run.end),
-            );
-        }
+        tag_code(&buffer, &code.runs);
         let view = gtk::TextView::builder()
             .buffer(&buffer)
             .editable(false)

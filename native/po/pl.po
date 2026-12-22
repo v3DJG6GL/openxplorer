@@ -4666,6 +4666,10 @@ msgstr "Rozmiary folderów"
 msgid "Folder views"
 msgstr "Widoki folderów"
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted"
+msgstr "Sformatowany"
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Full"
 msgstr "Pełne"
@@ -4677,6 +4681,10 @@ msgstr "Ukryj rozszerzenia znanych typów plików"
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
 msgstr "Sposób liczenia rozmiarów"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How the Preview pane, and the Details pane while it shows a full preview, show a Markdown file (.md, .markdown). Source, as in Windows, shows its text as written. Quick preview has its own button for this."
+msgstr "Jak okienko podglądu oraz okienko szczegółów, gdy pokazuje pełny podgląd, wyświetlają plik Markdown (.md, .markdown). Tekst źródłowy, tak jak w systemie Windows, pokazuje tekst tak, jak go zapisano. Szybki podgląd ma do tego własny przycisk."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "In a folder of a Git repository on this computer, the Details view adds a Git status column (Modified, Added, Untracked, Deleted, Renamed, Conflicted or Ignored) and the status bar shows the branch; click the branch to copy its name. Uses the installed git program. Off, as in Windows, git never runs."
@@ -4709,6 +4717,10 @@ msgstr "Oznaczaj pliki i foldery na tym komputerze kolorem: kropka przy nazwie, 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Mark items you can't change with a lock"
 msgstr "Oznaczaj kłódką elementy, których nie możesz zmienić"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Markdown previews"
+msgstr "Podgląd Markdown"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Names you type may contain : * ? \" < > | as Linux allows, when renaming in place, in the Rename dialog and in Properties alike. Such a name cannot be copied to a Windows share or a USB drive as it is. Off, these are refused as in Windows."
@@ -4895,6 +4907,10 @@ msgid "Small items show their previews too. Off, they show type icons there, as 
 msgstr "Małe elementy także pokazują podgląd. Po wyłączeniu pokazują tam ikony typu, jak w systemie Windows; średnie i większe ikony nadal pokazują miniatury."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Source"
+msgstr "Tekst źródłowy"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space in the enlarged preview"
 msgstr "Spacja w powiększonym podglądzie"
 
@@ -5045,6 +5061,10 @@ msgstr "git repozytorium gałąź stan zmodyfikowany nieśledzony przygotowany z
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
 msgstr "kłódka emblemat nakładka tylko do odczytu uprawnienia ochrona przed zapisem ikona plakietka windows"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "markdown previews formatted source md readme text rendered raw plain preview pane details pane windows"
+msgstr "markdown podgląd sformatowany tekst źródłowy md readme surowy zwykły okienko podglądu okienko szczegółów windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "organizer organize rules sort tidy downloads move copy files automatically suggestion extension pattern regex age size kind date folders preview undo"
@@ -8082,6 +8102,7 @@ msgid "Skip"
 msgstr "Pomiń"
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgctxt "copied from"
 msgid "Source"
 msgstr "Źródło"
 
@@ -9429,6 +9450,10 @@ msgid "Fit page"
 msgstr "Dopasuj stronę"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted (M)"
+msgstr "Sformatowany (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr "Następny (→)"
 
@@ -9463,8 +9488,16 @@ msgid "Previous (←)"
 msgstr "Poprzedni (←)"
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Source (M)"
+msgstr "Tekst źródłowy (M)"
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
 msgstr "Sterowanie tekstem"
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Too large to format"
+msgstr "Zbyt duży, aby go sformatować"
 
 #: crates/ox-app/src/window/preview_controls.rs
 msgid "Two pages"
@@ -9627,6 +9660,35 @@ msgstr "Pokaż pasek miniatur (wymaga wyższego okna)"
 #: crates/ox-app/src/window/quick_preview.rs
 msgid "Show only files with a preview"
 msgstr "Pokaż tylko pliki z podglądem"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture cannot be shown: {name}"
+msgstr "Nie można wyświetlić obrazu: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture from the internet ({name}), not loaded"
+msgstr "Obraz z Internetu ({name}), niezaładowany"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture not found: {name}"
+msgstr "Nie znaleziono obrazu: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture outside this folder, not loaded: {name}"
+msgstr "Obraz spoza tego folderu, niezaładowany: {name}"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/switch.rs
+msgid "File not found: {name}"
+msgstr "Nie znaleziono pliku: {name}"
+
+#: crates/ox-app/src/window/quick_preview/markdown/table.rs
+msgid "Only the first rows and columns are shown."
+msgstr "Pokazano tylko pierwsze wiersze i kolumny."
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview.rs

@@ -58,7 +58,7 @@ use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{entry_from_info, Entry};
 use ox_core::format;
-use ox_core::i18n::{format_message, gettext};
+use ox_core::i18n::{format_message, gettext, pgettext};
 use ox_core::location::parent_location;
 use ox_core::ops::{permanent_delete_confirmation, DeleteSubject, FailureAsker, OpsError};
 use ox_core::system_error::SystemError;
@@ -769,7 +769,10 @@ impl BrowserWindow {
         let locations = self.imp().locations.borrow();
         let mut rows = Vec::new();
         if !item.uri.is_empty() {
-            rows.push((gettext("Source"), locations.display_location(&item.uri)));
+            rows.push((
+                pgettext("copied from", "Source"),
+                locations.display_location(&item.uri),
+            ));
         }
         if let Some(destination) = &item.destination_folder {
             rows.push((gettext("Destination"), locations.display_location(destination)));

@@ -5203,6 +5203,10 @@ msgstr ""
 msgid "Folder views"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Full"
 msgstr ""
@@ -5221,6 +5225,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How the Preview pane, and the Details pane while it shows a full preview, show a Markdown file (.md, .markdown). Source, as in Windows, shows its text as written. Quick preview has its own button for this."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5253,6 +5261,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Mark items you can't change with a lock"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Markdown previews"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5456,6 +5468,10 @@ msgid "Sort folder shortcuts with folders"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Source"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space in the enlarged preview"
 msgstr ""
 
@@ -5613,6 +5629,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "lock emblem overlay read-only readonly permissions write protected icon badge windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "markdown previews formatted source md readme text rendered raw plain preview pane details pane windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -8048,7 +8068,7 @@ msgstr[1] ""
 msgid "{selected} items selected"
 msgstr ""
 
-#: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/details_pane/player.rs crates/ox-app/src/window/quick_preview.rs
+#: crates/ox-app/src/window/details_pane/contents.rs crates/ox-app/src/window/details_pane/media.rs crates/ox-app/src/window/details_pane/player.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/markdown/view.rs
 msgid "Preview"
 msgstr ""
 
@@ -8809,6 +8829,7 @@ msgid "Skip"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/failure_dialog.rs
+msgctxt "copied from"
 msgid "Source"
 msgstr ""
 
@@ -10219,6 +10240,10 @@ msgid "Fit page"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Formatted (M)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Next (→)"
 msgstr ""
 
@@ -10253,7 +10278,15 @@ msgid "Previous (←)"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
+msgid "Source (M)"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
 msgid "Text controls"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_controls.rs
+msgid "Too large to format"
 msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs
@@ -10567,6 +10600,35 @@ msgstr ""
 
 #: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/header_fold.rs
 msgid "Show only files with a preview"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture cannot be shown: {name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture from the internet ({name}), not loaded"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture not found: {name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/pictures.rs
+msgid "Picture outside this folder, not loaded: {name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/quick_preview/markdown/switch.rs
+msgid "File not found: {name}"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview/markdown/table.rs
+msgid "Only the first rows and columns are shown."
 msgstr ""
 
 #: crates/ox-app/src/window/relocated_files.rs

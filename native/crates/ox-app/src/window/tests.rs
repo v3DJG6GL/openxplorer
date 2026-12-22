@@ -93,6 +93,7 @@ mod landing_pages;
 mod late_replies;
 mod listing;
 mod look;
+mod markdown_previews;
 mod memory;
 mod menu_sweep;
 mod middle_click;

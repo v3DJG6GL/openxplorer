@@ -275,11 +275,7 @@ impl DetailsPane {
 
     /// Zooms the text shown, with its tag.
     pub(super) fn zoom_text(&self) {
-        let contents = self.contents();
-        self.imp().zoom.show(
-            Target::text(&contents.text, &contents.zoom_tag),
-            preview_zoom::TEXT,
-        );
+        self.imp().zoom.show(self.text_target(), preview_zoom::TEXT);
     }
 
     /// Zooms `picture`, drawn through a [`preview_zoom::ZoomPaintable`].
@@ -502,6 +498,7 @@ fn zoom_subject(page: &PreviewPage, media: Option<&MediaPreview>) -> Option<Stri
     match page {
         PreviewPage::Text(file)
         | PreviewPage::RichText(file)
+        | PreviewPage::Markdown(file)
         | PreviewPage::Picture(file)
         | PreviewPage::Pdf(file)
         | PreviewPage::Document(file, _)
