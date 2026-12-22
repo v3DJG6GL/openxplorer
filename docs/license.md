@@ -20,7 +20,7 @@ The original Winspace MIT notice is retained in licenses/Winspace-MIT.txt and pa
 
 ## An independent project
 
-Windows, Windows File Explorer, Zorin OS, Ubuntu, Debian and Vercel are names of their respective owners. OpenXplorer is not affiliated with or endorsed by those projects. The design directions are inspired by familiar interaction and visual styles; no Microsoft or Zorin artwork or proprietary fonts is bundled.
+Windows, Windows File Explorer, Zorin OS, Ubuntu, Debian and Vercel are names of their respective owners. OpenXplorer is not affiliated with or endorsed by those projects. The design directions are inspired by familiar interaction and visual styles; no artwork or proprietary fonts from Windows or Zorin OS are bundled. The app's icons include Microsoft's open-source Fluent UI System Icons and Fluent Emoji, under the MIT licence, and file-type pictures the project builds from Fluent's files, with format names drawn from the letters of Microsoft's open Selawik font (SIL Open Font License 1.1); see THIRD_PARTY_NOTICES.md.
 
 ## Project identity before publication
 

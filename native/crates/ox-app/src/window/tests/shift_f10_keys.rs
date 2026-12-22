@@ -444,7 +444,7 @@ fn show_more_options_shows_shift_f10_only_when_it_opens_the_classic_menu() {
 }
 
 /// Taps `key` with `modifier` held on the real keyboard, `times` times.
-fn tap_with(pointer: &mut Pointer, modifier: gdk::Key, key: gdk::Key, times: usize) {
+pub(super) fn tap_with(pointer: &mut Pointer, modifier: gdk::Key, key: gdk::Key, times: usize) {
     pointer.hold_key(modifier);
     for _ in 0..times {
         pointer.tap_key(key);

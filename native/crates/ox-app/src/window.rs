@@ -55,6 +55,7 @@ mod administrator;
 mod appearance;
 mod archive_actions;
 mod archive_edit;
+mod archive_list;
 mod archive_password;
 mod audio_card;
 mod breakpoints;

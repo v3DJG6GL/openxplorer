@@ -3,13 +3,32 @@
 //!
 //! Replaces the `paths` table and the art functions of `v2.0.0:desktop/ui/app.js`
 //! (`icon()`, `folderIcon`, `fileIcon`), which drew their own SVG, with the
-//! Fluent icons the product owner approved. They are vendored unmodified in
+//! Fluent icons the product owner approved, vendored unmodified, the
+//! project's own drawings in their style, and the file-type pictures built
+//! from Fluent's colour page and glyphs, in
 //! `resources/icons/hicolor/scalable/<context>/`; `resources/icons/SOURCES.md`
 //! records where each comes from.
 
 use ox_core::places::KnownFolder;
 
-/// An icon bundled with the app, named after its upstream Fluent file.
+/// An icon bundled with the app, named after its upstream Fluent file, or
+/// for the file-type pictures, `Type<Kind>[<Format>]` after their files
+/// `ox-type-<kind>[-<format>]`, `<kind>` being the key Settings > File
+/// icons saves for the type (so [`Icon::TypeScriptColor20`] is the script
+/// picture, not a `TypeScript` file's).
+///
+/// Each file-type picture is Fluent's colour page in the type's colours with
+/// a white Fluent glyph, or a zipper drawn for the project, written by
+/// `native/tools/build_file_type_icons.py`. `Type<Kind>` is the family's
+/// picture, which Settings > File icons offers for the kind and formats
+/// without a picture of their own show at every size. A format with one,
+/// `Type<Kind><Format>`, adds its name as a label from 32 pixels up, or at 48
+/// only where the name is too wide for 32; at the sizes it has no design for,
+/// and with "Show format names on file icons" off, the format shows its
+/// family's picture. Design formats differ: each keeps its own colour and
+/// glyph at every size, labelled from 32 pixels up, and
+/// `TypeDesign<Format>Plain` is its 32- and 48-pixel design without the
+/// label, for format names off.
 ///
 /// Monochrome glyphs (Fluent's regular and filled styles) are symbolic
 /// icons: GTK paints them in the CSS `color` of their image, so they follow
@@ -122,6 +141,9 @@ pub(crate) enum Icon {
     ArrowUndo,
     /// `arrow_up_20_regular`: Up and the Ascending sort.
     ArrowUp,
+    /// `arrow_up_16_regular`: Up in the list of an archive's
+    /// contents, which previews show (#93).
+    ArrowUp16,
     /// `bluetooth_20_regular`: Send to ▸ Bluetooth device.
     Bluetooth,
     /// `braces_20_regular`: New JSON file until New took Windows 11's list (2026-11-06);
@@ -173,11 +195,6 @@ pub(crate) enum Icon {
     /// `cloud_20_regular`: Google Drive and `OneDrive` (DEV-013), as Windows
     /// 11 draws `OneDrive` in the navigation pane.
     Cloud,
-    /// `code_20_color`: code, HTML and JSON files at small sizes.
-    CodeColor20,
-    /// `code_24_color`: code, HTML and JSON files at larger sizes, the
-    /// largest design of this picture.
-    CodeColor24,
     /// `content_view_20_regular`: View > Content.
     ContentView,
     /// `copy_20_regular`: Copy, and the details pane's picture of several
@@ -218,8 +235,8 @@ pub(crate) enum Icon {
     Document,
     /// `document_add_20_regular`: the panel of a file being created.
     DocumentAdd,
-    /// `document_20_color`: documents, PDFs, slides and unknown files at
-    /// small sizes, and Send to ▸ Documents.
+    /// `document_20_color`: files of no other type at small sizes, and
+    /// Send to ▸ Documents.
     DocumentColor20,
     /// `document_32_color`: the same at medium sizes.
     DocumentColor32,
@@ -230,12 +247,714 @@ pub(crate) enum Icon {
     DocumentCopy,
     /// `document_text_20_regular`: New text document.
     DocumentText,
-    /// `document_text_20_color`: text and Markdown files at small sizes.
-    DocumentTextColor20,
-    /// `document_text_32_color`: the same at medium sizes.
-    DocumentTextColor32,
-    /// `document_text_48_color`: the same at large sizes.
-    DocumentTextColor48,
+    /// Other plain text: three lines, at small sizes.
+    TypeTextColor20,
+    /// The same at medium sizes.
+    TypeTextColor32,
+    /// The same at large sizes.
+    TypeTextColor48,
+    /// Plain text with the label "TXT" at medium sizes.
+    TypeTextTxtColor32,
+    /// The same at large sizes.
+    TypeTextTxtColor48,
+    /// Markdown and `reStructuredText`: a hash sign, at small sizes.
+    TypeTextMarkupColor20,
+    /// The same at medium sizes.
+    TypeTextMarkupColor32,
+    /// The same at large sizes.
+    TypeTextMarkupColor48,
+    /// Markdown with the label "MD" at medium sizes.
+    TypeTextMarkupMdColor32,
+    /// The same at large sizes.
+    TypeTextMarkupMdColor48,
+    /// `reStructuredText` with the label "RST" at medium sizes.
+    TypeTextMarkupRstColor32,
+    /// The same at large sizes.
+    TypeTextMarkupRstColor48,
+    /// Logs: a clock, at small sizes.
+    TypeTextLogColor20,
+    /// The same at medium sizes.
+    TypeTextLogColor32,
+    /// The same at large sizes.
+    TypeTextLogColor48,
+    /// Log files with the label "LOG" at medium sizes.
+    TypeTextLogLogColor32,
+    /// The same at large sizes.
+    TypeTextLogLogColor48,
+    /// Other source code: `</>`, at small sizes.
+    TypeCodeColor20,
+    /// The same at medium sizes.
+    TypeCodeColor32,
+    /// The same at large sizes.
+    TypeCodeColor48,
+    /// JSON: braces, at small sizes.
+    TypeCodeJsonColor20,
+    /// The same at medium sizes.
+    TypeCodeJsonColor32,
+    /// The same at large sizes.
+    TypeCodeJsonColor48,
+    /// JSON with the label "JSON" at medium sizes.
+    TypeCodeJsonJsonColor32,
+    /// The same at large sizes.
+    TypeCodeJsonJsonColor48,
+    /// YAML: an indented list, at small sizes.
+    TypeCodeYamlColor20,
+    /// The same at medium sizes.
+    TypeCodeYamlColor32,
+    /// The same at large sizes.
+    TypeCodeYamlColor48,
+    /// YAML with the label "YAML" at medium sizes.
+    TypeCodeYamlYamlColor32,
+    /// The same at large sizes.
+    TypeCodeYamlYamlColor48,
+    /// TOML: braces, at small sizes.
+    TypeCodeTomlColor20,
+    /// The same at medium sizes.
+    TypeCodeTomlColor32,
+    /// The same at large sizes.
+    TypeCodeTomlColor48,
+    /// TOML with the label "TOML" at medium sizes.
+    TypeCodeTomlTomlColor32,
+    /// The same at large sizes.
+    TypeCodeTomlTomlColor48,
+    /// XML: `</>`, at small sizes.
+    TypeCodeXmlColor20,
+    /// The same at medium sizes.
+    TypeCodeXmlColor32,
+    /// The same at large sizes.
+    TypeCodeXmlColor48,
+    /// XML with the label "XML" at medium sizes.
+    TypeCodeXmlXmlColor32,
+    /// The same at large sizes.
+    TypeCodeXmlXmlColor48,
+    /// CSS: a paint bucket, at small sizes.
+    TypeCodeCssColor20,
+    /// The same at medium sizes.
+    TypeCodeCssColor32,
+    /// The same at large sizes.
+    TypeCodeCssColor48,
+    /// CSS style sheets with the label "CSS" at medium sizes.
+    TypeCodeCssCssColor32,
+    /// The same at large sizes.
+    TypeCodeCssCssColor48,
+    /// Sass: a paint bucket, at small sizes.
+    TypeCodeSassColor20,
+    /// The same at medium sizes.
+    TypeCodeSassColor32,
+    /// The same at large sizes.
+    TypeCodeSassColor48,
+    /// Sass style sheets (.scss) with the label "SCSS" at medium sizes.
+    TypeCodeSassScssColor32,
+    /// The same at large sizes.
+    TypeCodeSassScssColor48,
+    /// Sass style sheets (.sass) with the label "SASS" at medium sizes.
+    TypeCodeSassSassColor32,
+    /// The same at large sizes.
+    TypeCodeSassSassColor48,
+    /// Less: a paint bucket, at small sizes.
+    TypeCodeLessColor20,
+    /// The same at medium sizes.
+    TypeCodeLessColor32,
+    /// The same at large sizes.
+    TypeCodeLessColor48,
+    /// Less style sheets with the label "LESS" at medium sizes.
+    TypeCodeLessLessColor32,
+    /// The same at large sizes.
+    TypeCodeLessLessColor48,
+    /// JavaScript: `</>`, at small sizes.
+    TypeCodeJsColor20,
+    /// The same at medium sizes.
+    TypeCodeJsColor32,
+    /// The same at large sizes.
+    TypeCodeJsColor48,
+    /// JavaScript with the label "JS" at medium sizes.
+    TypeCodeJsJsColor32,
+    /// The same at large sizes.
+    TypeCodeJsJsColor48,
+    /// JavaScript with JSX with the label "JSX" at medium sizes.
+    TypeCodeJsJsxColor32,
+    /// The same at large sizes.
+    TypeCodeJsJsxColor48,
+    /// TypeScript: `</>`, at small sizes.
+    TypeCodeTsColor20,
+    /// The same at medium sizes.
+    TypeCodeTsColor32,
+    /// The same at large sizes.
+    TypeCodeTsColor48,
+    /// TypeScript with the label "TS" at medium sizes.
+    TypeCodeTsTsColor32,
+    /// The same at large sizes.
+    TypeCodeTsTsColor48,
+    /// TypeScript with JSX with the label "TSX" at medium sizes.
+    TypeCodeTsTsxColor32,
+    /// The same at large sizes.
+    TypeCodeTsTsxColor48,
+    /// PHP: `</>`, at small sizes.
+    TypeCodePhpColor20,
+    /// The same at medium sizes.
+    TypeCodePhpColor32,
+    /// The same at large sizes.
+    TypeCodePhpColor48,
+    /// PHP with the label "PHP" at medium sizes.
+    TypeCodePhpPhpColor32,
+    /// The same at large sizes.
+    TypeCodePhpPhpColor48,
+    /// Python: `</>`, at small sizes.
+    TypeCodePyColor20,
+    /// The same at medium sizes.
+    TypeCodePyColor32,
+    /// The same at large sizes.
+    TypeCodePyColor48,
+    /// Python with the label "PY" at medium sizes.
+    TypeCodePyPyColor32,
+    /// The same at large sizes.
+    TypeCodePyPyColor48,
+    /// Rust: `</>`, at small sizes.
+    TypeCodeRsColor20,
+    /// The same at medium sizes.
+    TypeCodeRsColor32,
+    /// The same at large sizes.
+    TypeCodeRsColor48,
+    /// Rust with the label "RS" at medium sizes.
+    TypeCodeRsRsColor32,
+    /// The same at large sizes.
+    TypeCodeRsRsColor48,
+    /// C and its headers: `</>`, at small sizes.
+    TypeCodeCColor20,
+    /// The same at medium sizes.
+    TypeCodeCColor32,
+    /// The same at large sizes.
+    TypeCodeCColor48,
+    /// C with the label "C" at medium sizes.
+    TypeCodeCCColor32,
+    /// The same at large sizes.
+    TypeCodeCCColor48,
+    /// C and C++ headers (.h) with the label "H" at medium sizes.
+    TypeCodeCHColor32,
+    /// The same at large sizes.
+    TypeCodeCHColor48,
+    /// C++: `</>`, at small sizes.
+    TypeCodeCppColor20,
+    /// The same at medium sizes.
+    TypeCodeCppColor32,
+    /// The same at large sizes.
+    TypeCodeCppColor48,
+    /// C++ with the label "C++" at medium sizes.
+    TypeCodeCppCppColor32,
+    /// The same at large sizes.
+    TypeCodeCppCppColor48,
+    /// C++ headers (.hpp) with the label "HPP" at medium sizes.
+    TypeCodeCppHppColor32,
+    /// The same at large sizes.
+    TypeCodeCppHppColor48,
+    /// C#: `</>`, at small sizes.
+    TypeCodeCsColor20,
+    /// The same at medium sizes.
+    TypeCodeCsColor32,
+    /// The same at large sizes.
+    TypeCodeCsColor48,
+    /// C# with the label "C#" at medium sizes.
+    TypeCodeCsCsharpColor32,
+    /// The same at large sizes.
+    TypeCodeCsCsharpColor48,
+    /// Go: `</>`, at small sizes.
+    TypeCodeGoColor20,
+    /// The same at medium sizes.
+    TypeCodeGoColor32,
+    /// The same at large sizes.
+    TypeCodeGoColor48,
+    /// Go with the label "GO" at medium sizes.
+    TypeCodeGoGoColor32,
+    /// The same at large sizes.
+    TypeCodeGoGoColor48,
+    /// Java: `</>`, at small sizes.
+    TypeCodeJavaColor20,
+    /// The same at medium sizes.
+    TypeCodeJavaColor32,
+    /// The same at large sizes.
+    TypeCodeJavaColor48,
+    /// Java with the label "JAVA" at medium sizes.
+    TypeCodeJavaJavaColor32,
+    /// The same at large sizes.
+    TypeCodeJavaJavaColor48,
+    /// Kotlin: `</>`, at small sizes.
+    TypeCodeKtColor20,
+    /// The same at medium sizes.
+    TypeCodeKtColor32,
+    /// The same at large sizes.
+    TypeCodeKtColor48,
+    /// Kotlin with the label "KT" at medium sizes.
+    TypeCodeKtKtColor32,
+    /// The same at large sizes.
+    TypeCodeKtKtColor48,
+    /// Swift: `</>`, at small sizes.
+    TypeCodeSwiftColor20,
+    /// The same at medium sizes.
+    TypeCodeSwiftColor32,
+    /// The same at large sizes.
+    TypeCodeSwiftColor48,
+    /// Swift with the label "SWIFT" at medium sizes.
+    TypeCodeSwiftSwiftColor32,
+    /// The same at large sizes.
+    TypeCodeSwiftSwiftColor48,
+    /// Ruby: `</>`, at small sizes.
+    TypeCodeRbColor20,
+    /// The same at medium sizes.
+    TypeCodeRbColor32,
+    /// The same at large sizes.
+    TypeCodeRbColor48,
+    /// Ruby with the label "RB" at medium sizes.
+    TypeCodeRbRbColor32,
+    /// The same at large sizes.
+    TypeCodeRbRbColor48,
+    /// Lua: `</>`, at small sizes.
+    TypeCodeLuaColor20,
+    /// The same at medium sizes.
+    TypeCodeLuaColor32,
+    /// The same at large sizes.
+    TypeCodeLuaColor48,
+    /// Lua with the label "LUA" at medium sizes.
+    TypeCodeLuaLuaColor32,
+    /// The same at large sizes.
+    TypeCodeLuaLuaColor48,
+    /// Vue components: `</>`, at small sizes.
+    TypeCodeVueColor20,
+    /// The same at medium sizes.
+    TypeCodeVueColor32,
+    /// The same at large sizes.
+    TypeCodeVueColor48,
+    /// Vue components with the label "VUE" at medium sizes.
+    TypeCodeVueVueColor32,
+    /// The same at large sizes.
+    TypeCodeVueVueColor48,
+    /// SQL: a cylinder, at small sizes.
+    TypeCodeSqlColor20,
+    /// The same at medium sizes.
+    TypeCodeSqlColor32,
+    /// The same at large sizes.
+    TypeCodeSqlColor48,
+    /// SQL queries with the label "SQL" at medium sizes.
+    TypeCodeSqlSqlColor32,
+    /// The same at large sizes.
+    TypeCodeSqlSqlColor48,
+    /// PDFs: text lines without "PDF", at small sizes.
+    TypePdfColor20,
+    /// The same at medium sizes.
+    TypePdfColor32,
+    /// The same at large sizes.
+    TypePdfColor48,
+    /// PDFs with the label "PDF" at medium sizes.
+    TypePdfPdfColor32,
+    /// The same at large sizes.
+    TypePdfPdfColor48,
+    /// Word-processing documents (and `.pages`, `.abw`, `.wpd`): a paragraph mark, at small sizes.
+    TypeWordProcessingColor20,
+    /// The same at medium sizes.
+    TypeWordProcessingColor32,
+    /// The same at large sizes.
+    TypeWordProcessingColor48,
+    /// Word's documents with the label "DOC" at medium sizes.
+    TypeWordProcessingDocColor32,
+    /// The same at large sizes.
+    TypeWordProcessingDocColor48,
+    /// `OpenDocument` text with the label "ODT" at medium sizes.
+    TypeWordProcessingOdtColor32,
+    /// The same at large sizes.
+    TypeWordProcessingOdtColor48,
+    /// Rich Text Format documents with the label "RTF" at medium sizes.
+    TypeWordProcessingRtfColor32,
+    /// The same at large sizes.
+    TypeWordProcessingRtfColor48,
+    /// Spreadsheets (and `.numbers`, `.tsv`): a table, at small sizes.
+    TypeSpreadsheetColor20,
+    /// The same at medium sizes.
+    TypeSpreadsheetColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetColor48,
+    /// Excel's spreadsheets with the label "XLS" at medium sizes.
+    TypeSpreadsheetXlsColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetXlsColor48,
+    /// `OpenDocument` spreadsheets with the label "ODS" at medium sizes.
+    TypeSpreadsheetOdsColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetOdsColor48,
+    /// Comma-separated values with the label "CSV" at medium sizes.
+    TypeSpreadsheetCsvColor32,
+    /// The same at large sizes.
+    TypeSpreadsheetCsvColor48,
+    /// Presentations (and Keynote): a bar chart, at small sizes.
+    TypePresentationColor20,
+    /// The same at medium sizes.
+    TypePresentationColor32,
+    /// The same at large sizes.
+    TypePresentationColor48,
+    /// `PowerPoint`'s presentations with the label "PPT" at medium sizes.
+    TypePresentationPptColor32,
+    /// The same at large sizes.
+    TypePresentationPptColor48,
+    /// `OpenDocument` presentations with the label "ODP" at medium sizes.
+    TypePresentationOdpColor32,
+    /// The same at large sizes.
+    TypePresentationOdpColor48,
+    /// Design files: a drawn shape, at small sizes.
+    TypeDesignColor20,
+    /// The same at medium sizes.
+    TypeDesignColor32,
+    /// The same at large sizes.
+    TypeDesignColor48,
+    /// Photoshop documents: a picture, at small sizes.
+    TypeDesignPsdColor20,
+    /// The same at medium sizes.
+    TypeDesignPsdColor32,
+    /// The same at large sizes.
+    TypeDesignPsdColor48,
+    /// Photoshop documents without "PSD", for format names off, at medium sizes.
+    TypeDesignPsdPlainColor32,
+    /// The same at large sizes.
+    TypeDesignPsdPlainColor48,
+    /// Illustrator drawings: a pen, at small sizes.
+    TypeDesignAiColor20,
+    /// The same at medium sizes.
+    TypeDesignAiColor32,
+    /// The same at large sizes.
+    TypeDesignAiColor48,
+    /// Illustrator drawings without "AI", for format names off, at medium sizes.
+    TypeDesignAiPlainColor32,
+    /// The same at large sizes.
+    TypeDesignAiPlainColor48,
+    /// Encapsulated `PostScript` files: shapes, at small sizes.
+    TypeDesignEpsColor20,
+    /// The same at medium sizes.
+    TypeDesignEpsColor32,
+    /// The same at large sizes.
+    TypeDesignEpsColor48,
+    /// Encapsulated `PostScript` files without "EPS", for format names off, at medium sizes.
+    TypeDesignEpsPlainColor32,
+    /// The same at large sizes.
+    TypeDesignEpsPlainColor48,
+    /// `InDesign` layouts: two text columns, at small sizes.
+    TypeDesignInddColor20,
+    /// The same at medium sizes.
+    TypeDesignInddColor32,
+    /// The same at large sizes.
+    TypeDesignInddColor48,
+    /// `InDesign` layouts without "INDD", for format names off, at medium sizes.
+    TypeDesignInddPlainColor32,
+    /// The same at large sizes.
+    TypeDesignInddPlainColor48,
+    /// GIMP images: a paint brush, at small sizes.
+    TypeDesignXcfColor20,
+    /// The same at medium sizes.
+    TypeDesignXcfColor32,
+    /// The same at large sizes.
+    TypeDesignXcfColor48,
+    /// GIMP images without "XCF", for format names off, at medium sizes.
+    TypeDesignXcfPlainColor32,
+    /// The same at large sizes.
+    TypeDesignXcfPlainColor48,
+    /// Krita images: a palette, at small sizes.
+    TypeDesignKraColor20,
+    /// The same at medium sizes.
+    TypeDesignKraColor32,
+    /// The same at large sizes.
+    TypeDesignKraColor48,
+    /// Krita images without "KRA", for format names off, at medium sizes.
+    TypeDesignKraPlainColor32,
+    /// The same at large sizes.
+    TypeDesignKraPlainColor48,
+    /// `OpenRaster` images: layers, at small sizes.
+    TypeDesignOraColor20,
+    /// The same at medium sizes.
+    TypeDesignOraColor32,
+    /// The same at large sizes.
+    TypeDesignOraColor48,
+    /// `OpenRaster` images without "ORA", for format names off, at medium sizes.
+    TypeDesignOraPlainColor32,
+    /// The same at large sizes.
+    TypeDesignOraPlainColor48,
+    /// Archives (and `.Z`, `.taz`): a zipper, at small sizes.
+    TypeArchiveColor20,
+    /// The same at medium sizes.
+    TypeArchiveColor32,
+    /// The same at large sizes.
+    TypeArchiveColor48,
+    /// 7z archives with the label "7Z" at medium sizes.
+    TypeArchive7zColor32,
+    /// The same at large sizes.
+    TypeArchive7zColor48,
+    /// RAR archives with the label "RAR" at medium sizes.
+    TypeArchiveRarColor32,
+    /// The same at large sizes.
+    TypeArchiveRarColor48,
+    /// TAR archives with the label "TAR" at medium sizes.
+    TypeArchiveTarColor32,
+    /// The same at large sizes.
+    TypeArchiveTarColor48,
+    /// gzip files, `.tar.gz` ones too, with the label "GZ" at medium sizes.
+    TypeArchiveGzColor32,
+    /// The same at large sizes.
+    TypeArchiveGzColor48,
+    /// `.tgz` archives with the label "TGZ" at medium sizes.
+    TypeArchiveTgzColor32,
+    /// The same at large sizes.
+    TypeArchiveTgzColor48,
+    /// bzip2 files, `.tar.bz2` ones too, with the label "BZ2" at medium sizes.
+    TypeArchiveBz2Color32,
+    /// The same at large sizes.
+    TypeArchiveBz2Color48,
+    /// `.tbz2` archives with the label "TBZ2" at medium sizes.
+    TypeArchiveTbz2Color32,
+    /// The same at large sizes.
+    TypeArchiveTbz2Color48,
+    /// xz files, `.tar.xz` ones too, with the label "XZ" at medium sizes.
+    TypeArchiveXzColor32,
+    /// The same at large sizes.
+    TypeArchiveXzColor48,
+    /// `.txz` archives with the label "TXZ" at medium sizes.
+    TypeArchiveTxzColor32,
+    /// The same at large sizes.
+    TypeArchiveTxzColor48,
+    /// Zstandard files, `.tar.zst` ones too, with the label "ZST" at medium sizes.
+    TypeArchiveZstColor32,
+    /// The same at large sizes.
+    TypeArchiveZstColor48,
+    /// `.tzst` archives with the label "TZST" at medium sizes.
+    TypeArchiveTzstColor32,
+    /// The same at large sizes.
+    TypeArchiveTzstColor48,
+    /// lzip files with the label "LZ" at medium sizes.
+    TypeArchiveLzColor32,
+    /// The same at large sizes.
+    TypeArchiveLzColor48,
+    /// LZ4 files with the label "LZ4" at medium sizes.
+    TypeArchiveLz4Color32,
+    /// The same at large sizes.
+    TypeArchiveLz4Color48,
+    /// Cabinet files with the label "CAB" at medium sizes.
+    TypeArchiveCabColor32,
+    /// The same at large sizes.
+    TypeArchiveCabColor48,
+    /// LZMA files with the label "LZMA", at large sizes only.
+    TypeArchiveLzmaColor48,
+    /// .tar.xz archives with the label "TAR.XZ", at large sizes only.
+    TypeArchiveTarXzColor48,
+    /// .tar.gz archives with the label "TAR.GZ", at large sizes only.
+    TypeArchiveTarGzColor48,
+    /// .tar.bz2 archives with the label "TAR.BZ2", at large sizes only.
+    TypeArchiveTarBz2Color48,
+    /// .tar.zst archives with the label "TAR.ZST", at large sizes only.
+    TypeArchiveTarZstColor48,
+    /// The document with a zipper File icons offers, at small sizes.
+    TypeZipDocumentColor20,
+    /// The same at medium sizes.
+    TypeZipDocumentColor32,
+    /// The same at large sizes.
+    TypeZipDocumentColor48,
+    /// ZIP archives: the folder with a zipper, at small sizes.
+    TypeZipFolderColor20,
+    /// The same at medium sizes.
+    TypeZipFolderColor32,
+    /// The same at large sizes.
+    TypeZipFolderColor48,
+    /// ZIP archives with the label "ZIP" at medium sizes.
+    TypeZipFolderZipColor32,
+    /// The same at large sizes.
+    TypeZipFolderZipColor48,
+    /// Disc and disk images (and `.qcow2`): a disc, at small sizes.
+    TypeDiscImageColor20,
+    /// The same at medium sizes.
+    TypeDiscImageColor32,
+    /// The same at large sizes.
+    TypeDiscImageColor48,
+    /// ISO disc images with the label "ISO" at medium sizes.
+    TypeDiscImageIsoColor32,
+    /// The same at large sizes.
+    TypeDiscImageIsoColor48,
+    /// Raw disk images with the label "IMG" at medium sizes.
+    TypeDiscImageImgColor32,
+    /// The same at large sizes.
+    TypeDiscImageImgColor48,
+    /// Virtual hard disks with the label "VHD" at medium sizes.
+    TypeDiscImageVhdColor32,
+    /// The same at large sizes.
+    TypeDiscImageVhdColor48,
+    /// `VirtualBox` disk images with the label "VDI" at medium sizes.
+    TypeDiscImageVdiColor32,
+    /// The same at large sizes.
+    TypeDiscImageVdiColor48,
+    /// Apple disk images with the label "DMG" at medium sizes.
+    TypeDiscImageDmgColor32,
+    /// The same at large sizes.
+    TypeDiscImageDmgColor48,
+    /// Hyper-V virtual hard disks with the label "VHDX", at large sizes only.
+    TypeDiscImageVhdxColor48,
+    /// `VMware` virtual disks with the label "VMDK", at large sizes only.
+    TypeDiscImageVmdkColor48,
+    /// QEMU disk images (`.qcow`) with the label "QCOW", at large sizes only.
+    TypeDiscImageQcowColor48,
+    /// Fonts: "Aa", at small sizes.
+    TypeFontColor20,
+    /// The same at medium sizes.
+    TypeFontColor32,
+    /// The same at large sizes.
+    TypeFontColor48,
+    /// Settings and system files: a gear, at small sizes.
+    TypeConfigColor20,
+    /// The same at medium sizes.
+    TypeConfigColor32,
+    /// The same at large sizes.
+    TypeConfigColor48,
+    /// INI files with the label "INI" at medium sizes.
+    TypeConfigIniColor32,
+    /// The same at large sizes.
+    TypeConfigIniColor48,
+    /// Configuration files (.cfg) with the label "CFG" at medium sizes.
+    TypeConfigCfgColor32,
+    /// The same at large sizes.
+    TypeConfigCfgColor48,
+    /// Configuration files (.conf) with the label "CONF" at medium sizes.
+    TypeConfigConfColor32,
+    /// The same at large sizes.
+    TypeConfigConfColor48,
+    /// Registry files with the label "REG" at medium sizes.
+    TypeConfigRegColor32,
+    /// The same at large sizes.
+    TypeConfigRegColor48,
+    /// Setup information files with the label "INF" at medium sizes.
+    TypeConfigInfColor32,
+    /// The same at large sizes.
+    TypeConfigInfColor48,
+    /// Windows libraries with the label "DLL" at medium sizes.
+    TypeConfigDllColor32,
+    /// The same at large sizes.
+    TypeConfigDllColor48,
+    /// Linux libraries with the label "SO" at medium sizes.
+    TypeConfigSoColor32,
+    /// The same at large sizes.
+    TypeConfigSoColor48,
+    /// Windows system files with the label "SYS" at medium sizes.
+    TypeConfigSysColor32,
+    /// The same at large sizes.
+    TypeConfigSysColor48,
+    /// Certificates and keys: a certificate, at small sizes.
+    TypeCertificateColor20,
+    /// The same at medium sizes.
+    TypeCertificateColor32,
+    /// The same at large sizes.
+    TypeCertificateColor48,
+    /// Shortcuts: a link, at small sizes.
+    TypeShortcutColor20,
+    /// The same at medium sizes.
+    TypeShortcutColor32,
+    /// The same at large sizes.
+    TypeShortcutColor48,
+    /// Programs: an application window, at small sizes.
+    TypeProgramColor20,
+    /// The same at medium sizes.
+    TypeProgramColor32,
+    /// The same at large sizes.
+    TypeProgramColor48,
+    /// Scripts: a console window, at small sizes.
+    TypeScriptColor20,
+    /// The same at medium sizes.
+    TypeScriptColor32,
+    /// The same at large sizes.
+    TypeScriptColor48,
+    /// Shell scripts with the label "SH" at medium sizes.
+    TypeScriptShColor32,
+    /// The same at large sizes.
+    TypeScriptShColor48,
+    /// Bash scripts with the label "BASH" at medium sizes.
+    TypeScriptBashColor32,
+    /// The same at large sizes.
+    TypeScriptBashColor48,
+    /// Z shell scripts with the label "ZSH" at medium sizes.
+    TypeScriptZshColor32,
+    /// The same at large sizes.
+    TypeScriptZshColor48,
+    /// fish scripts with the label "FISH" at medium sizes.
+    TypeScriptFishColor32,
+    /// The same at large sizes.
+    TypeScriptFishColor48,
+    /// Batch files with the label "BAT" at medium sizes.
+    TypeScriptBatColor32,
+    /// The same at large sizes.
+    TypeScriptBatColor48,
+    /// Command scripts with the label "CMD" at medium sizes.
+    TypeScriptCmdColor32,
+    /// The same at large sizes.
+    TypeScriptCmdColor48,
+    /// `VBScript` with the label "VBS" at medium sizes.
+    TypeScriptVbsColor32,
+    /// The same at large sizes.
+    TypeScriptVbsColor48,
+    /// `PowerShell` scripts: a console window, at small sizes.
+    TypeScriptPs1Color20,
+    /// The same at medium sizes.
+    TypeScriptPs1Color32,
+    /// The same at large sizes.
+    TypeScriptPs1Color48,
+    /// `PowerShell` scripts with the label "PS1" at medium sizes.
+    TypeScriptPs1Ps1Color32,
+    /// The same at large sizes.
+    TypeScriptPs1Ps1Color48,
+    /// Web pages and Internet shortcuts: a globe, at small sizes.
+    TypeWebColor20,
+    /// The same at medium sizes.
+    TypeWebColor32,
+    /// The same at large sizes.
+    TypeWebColor48,
+    /// Web pages with the label "HTML" at medium sizes.
+    TypeWebHtmlColor32,
+    /// The same at large sizes.
+    TypeWebHtmlColor48,
+    /// Internet shortcuts with the label "URL" at medium sizes.
+    TypeWebUrlColor32,
+    /// The same at large sizes.
+    TypeWebUrlColor48,
+    /// Installer packages: a box, at small sizes.
+    TypePackageColor20,
+    /// The same at medium sizes.
+    TypePackageColor32,
+    /// The same at large sizes.
+    TypePackageColor48,
+    /// E-books: a book, at small sizes.
+    TypeEbookColor20,
+    /// The same at medium sizes.
+    TypeEbookColor32,
+    /// The same at large sizes.
+    TypeEbookColor48,
+    /// Calendars: a calendar, at small sizes.
+    TypeCalendarColor20,
+    /// The same at medium sizes.
+    TypeCalendarColor32,
+    /// The same at large sizes.
+    TypeCalendarColor48,
+    /// Contacts: a contact card, at small sizes.
+    TypeContactColor20,
+    /// The same at medium sizes.
+    TypeContactColor32,
+    /// The same at large sizes.
+    TypeContactColor48,
+    /// E-mail messages and mailboxes: an envelope, at small sizes.
+    TypeMailColor20,
+    /// The same at medium sizes.
+    TypeMailColor32,
+    /// The same at large sizes.
+    TypeMailColor48,
+    /// Databases: a database, at small sizes.
+    TypeDatabaseColor20,
+    /// The same at medium sizes.
+    TypeDatabaseColor32,
+    /// The same at large sizes.
+    TypeDatabaseColor48,
+    /// 3D models: a cube, at small sizes.
+    Type3dModelColor20,
+    /// The same at medium sizes.
+    Type3dModelColor32,
+    /// The same at large sizes.
+    Type3dModelColor48,
     /// `eye_20_regular`: Show hidden files and Quick preview.
     Eye,
     /// Fluent Emoji `file_folder_flat`: the yellow folder of folders, tabs,
@@ -278,6 +997,9 @@ pub(crate) enum Icon {
     /// `info_20_regular`: About this build, the details pane's note, and the
     /// About settings and the notes of Settings.
     Info,
+    /// `info_16_regular`: the note at the end of the list of an
+    /// archive's contents (#93).
+    Info16,
     /// Invert selection in the "…" menu: an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -295,6 +1017,9 @@ pub(crate) enum Icon {
     Link,
     /// `mail_20_color`: Send to ▸ Mail recipient, in colour as in Windows.
     MailColor20,
+    /// `lock_closed_16_regular`: a password-protected file in the list of an
+    /// archive's contents (#93).
+    LockClosed16,
     /// Map network drive in This PC's "…": an original icon
     /// made for `OpenXplorer` to match Windows 11's command-bar glyph
     /// (`native/icon-sources`).
@@ -395,12 +1120,6 @@ pub(crate) enum Icon {
     /// `table_20_regular`: New CSV file until New took Windows 11's list (2026-11-06);
     /// still bundled with the approved set, for the owner to keep or remove.
     Table,
-    /// `table_20_color`: spreadsheets and CSV files at small sizes.
-    TableColor20,
-    /// `table_32_color`: the same at medium sizes.
-    TableColor32,
-    /// `table_48_color`: the same at large sizes.
-    TableColor48,
     /// `text_bullet_list_ltr_20_regular`: the details view.
     TextBulletList,
     /// `text_description_ltr_20_regular`: the View button in Details, four
@@ -522,6 +1241,7 @@ impl Icon {
             Icon::ArrowSwap => "ox-arrow-swap-20-symbolic",
             Icon::ArrowUndo => "ox-arrow-undo-20-symbolic",
             Icon::ArrowUp => "ox-arrow-up-20-symbolic",
+            Icon::ArrowUp16 => "ox-arrow-up-16-symbolic",
             Icon::Bluetooth => "ox-bluetooth-20-symbolic",
             Icon::Braces => "ox-braces-20-symbolic",
             Icon::CheckboxChecked => "ox-checkbox-checked-20-symbolic",
@@ -540,8 +1260,6 @@ impl Icon {
             Icon::ClipboardPaste => "ox-clipboard-paste-20-symbolic",
             Icon::Clock => "ox-clock-20-symbolic",
             Icon::Cloud => "ox-cloud-20-symbolic",
-            Icon::CodeColor20 => "ox-code-20-color",
-            Icon::CodeColor24 => "ox-code-24-color",
             Icon::ContentView => "ox-content-view-20-symbolic",
             Icon::Copy => "ox-copy-20-symbolic",
             Icon::Cut => "ox-cut-20-symbolic",
@@ -563,9 +1281,360 @@ impl Icon {
             Icon::DocumentColor48 => "ox-document-48-color",
             Icon::DocumentCopy => "ox-document-copy-20-symbolic",
             Icon::DocumentText => "ox-document-text-20-symbolic",
-            Icon::DocumentTextColor20 => "ox-document-text-20-color",
-            Icon::DocumentTextColor32 => "ox-document-text-32-color",
-            Icon::DocumentTextColor48 => "ox-document-text-48-color",
+            Icon::TypeTextColor20 => "ox-type-text-20-color",
+            Icon::TypeTextColor32 => "ox-type-text-32-color",
+            Icon::TypeTextColor48 => "ox-type-text-48-color",
+            Icon::TypeTextTxtColor32 => "ox-type-text-txt-32-color",
+            Icon::TypeTextTxtColor48 => "ox-type-text-txt-48-color",
+            Icon::TypeTextMarkupColor20 => "ox-type-text-markup-20-color",
+            Icon::TypeTextMarkupColor32 => "ox-type-text-markup-32-color",
+            Icon::TypeTextMarkupColor48 => "ox-type-text-markup-48-color",
+            Icon::TypeTextMarkupMdColor32 => "ox-type-text-markup-md-32-color",
+            Icon::TypeTextMarkupMdColor48 => "ox-type-text-markup-md-48-color",
+            Icon::TypeTextMarkupRstColor32 => "ox-type-text-markup-rst-32-color",
+            Icon::TypeTextMarkupRstColor48 => "ox-type-text-markup-rst-48-color",
+            Icon::TypeTextLogColor20 => "ox-type-text-log-20-color",
+            Icon::TypeTextLogColor32 => "ox-type-text-log-32-color",
+            Icon::TypeTextLogColor48 => "ox-type-text-log-48-color",
+            Icon::TypeTextLogLogColor32 => "ox-type-text-log-log-32-color",
+            Icon::TypeTextLogLogColor48 => "ox-type-text-log-log-48-color",
+            Icon::TypeCodeColor20 => "ox-type-code-20-color",
+            Icon::TypeCodeColor32 => "ox-type-code-32-color",
+            Icon::TypeCodeColor48 => "ox-type-code-48-color",
+            Icon::TypeCodeJsonColor20 => "ox-type-code-json-20-color",
+            Icon::TypeCodeJsonColor32 => "ox-type-code-json-32-color",
+            Icon::TypeCodeJsonColor48 => "ox-type-code-json-48-color",
+            Icon::TypeCodeJsonJsonColor32 => "ox-type-code-json-json-32-color",
+            Icon::TypeCodeJsonJsonColor48 => "ox-type-code-json-json-48-color",
+            Icon::TypeCodeYamlColor20 => "ox-type-code-yaml-20-color",
+            Icon::TypeCodeYamlColor32 => "ox-type-code-yaml-32-color",
+            Icon::TypeCodeYamlColor48 => "ox-type-code-yaml-48-color",
+            Icon::TypeCodeYamlYamlColor32 => "ox-type-code-yaml-yaml-32-color",
+            Icon::TypeCodeYamlYamlColor48 => "ox-type-code-yaml-yaml-48-color",
+            Icon::TypeCodeTomlColor20 => "ox-type-code-toml-20-color",
+            Icon::TypeCodeTomlColor32 => "ox-type-code-toml-32-color",
+            Icon::TypeCodeTomlColor48 => "ox-type-code-toml-48-color",
+            Icon::TypeCodeTomlTomlColor32 => "ox-type-code-toml-toml-32-color",
+            Icon::TypeCodeTomlTomlColor48 => "ox-type-code-toml-toml-48-color",
+            Icon::TypeCodeXmlColor20 => "ox-type-code-xml-20-color",
+            Icon::TypeCodeXmlColor32 => "ox-type-code-xml-32-color",
+            Icon::TypeCodeXmlColor48 => "ox-type-code-xml-48-color",
+            Icon::TypeCodeXmlXmlColor32 => "ox-type-code-xml-xml-32-color",
+            Icon::TypeCodeXmlXmlColor48 => "ox-type-code-xml-xml-48-color",
+            Icon::TypeCodeCssColor20 => "ox-type-code-css-20-color",
+            Icon::TypeCodeCssColor32 => "ox-type-code-css-32-color",
+            Icon::TypeCodeCssColor48 => "ox-type-code-css-48-color",
+            Icon::TypeCodeCssCssColor32 => "ox-type-code-css-css-32-color",
+            Icon::TypeCodeCssCssColor48 => "ox-type-code-css-css-48-color",
+            Icon::TypeCodeSassColor20 => "ox-type-code-sass-20-color",
+            Icon::TypeCodeSassColor32 => "ox-type-code-sass-32-color",
+            Icon::TypeCodeSassColor48 => "ox-type-code-sass-48-color",
+            Icon::TypeCodeSassScssColor32 => "ox-type-code-sass-scss-32-color",
+            Icon::TypeCodeSassScssColor48 => "ox-type-code-sass-scss-48-color",
+            Icon::TypeCodeSassSassColor32 => "ox-type-code-sass-sass-32-color",
+            Icon::TypeCodeSassSassColor48 => "ox-type-code-sass-sass-48-color",
+            Icon::TypeCodeLessColor20 => "ox-type-code-less-20-color",
+            Icon::TypeCodeLessColor32 => "ox-type-code-less-32-color",
+            Icon::TypeCodeLessColor48 => "ox-type-code-less-48-color",
+            Icon::TypeCodeLessLessColor32 => "ox-type-code-less-less-32-color",
+            Icon::TypeCodeLessLessColor48 => "ox-type-code-less-less-48-color",
+            Icon::TypeCodeJsColor20 => "ox-type-code-js-20-color",
+            Icon::TypeCodeJsColor32 => "ox-type-code-js-32-color",
+            Icon::TypeCodeJsColor48 => "ox-type-code-js-48-color",
+            Icon::TypeCodeJsJsColor32 => "ox-type-code-js-js-32-color",
+            Icon::TypeCodeJsJsColor48 => "ox-type-code-js-js-48-color",
+            Icon::TypeCodeJsJsxColor32 => "ox-type-code-js-jsx-32-color",
+            Icon::TypeCodeJsJsxColor48 => "ox-type-code-js-jsx-48-color",
+            Icon::TypeCodeTsColor20 => "ox-type-code-ts-20-color",
+            Icon::TypeCodeTsColor32 => "ox-type-code-ts-32-color",
+            Icon::TypeCodeTsColor48 => "ox-type-code-ts-48-color",
+            Icon::TypeCodeTsTsColor32 => "ox-type-code-ts-ts-32-color",
+            Icon::TypeCodeTsTsColor48 => "ox-type-code-ts-ts-48-color",
+            Icon::TypeCodeTsTsxColor32 => "ox-type-code-ts-tsx-32-color",
+            Icon::TypeCodeTsTsxColor48 => "ox-type-code-ts-tsx-48-color",
+            Icon::TypeCodePhpColor20 => "ox-type-code-php-20-color",
+            Icon::TypeCodePhpColor32 => "ox-type-code-php-32-color",
+            Icon::TypeCodePhpColor48 => "ox-type-code-php-48-color",
+            Icon::TypeCodePhpPhpColor32 => "ox-type-code-php-php-32-color",
+            Icon::TypeCodePhpPhpColor48 => "ox-type-code-php-php-48-color",
+            Icon::TypeCodePyColor20 => "ox-type-code-py-20-color",
+            Icon::TypeCodePyColor32 => "ox-type-code-py-32-color",
+            Icon::TypeCodePyColor48 => "ox-type-code-py-48-color",
+            Icon::TypeCodePyPyColor32 => "ox-type-code-py-py-32-color",
+            Icon::TypeCodePyPyColor48 => "ox-type-code-py-py-48-color",
+            Icon::TypeCodeRsColor20 => "ox-type-code-rs-20-color",
+            Icon::TypeCodeRsColor32 => "ox-type-code-rs-32-color",
+            Icon::TypeCodeRsColor48 => "ox-type-code-rs-48-color",
+            Icon::TypeCodeRsRsColor32 => "ox-type-code-rs-rs-32-color",
+            Icon::TypeCodeRsRsColor48 => "ox-type-code-rs-rs-48-color",
+            Icon::TypeCodeCColor20 => "ox-type-code-c-20-color",
+            Icon::TypeCodeCColor32 => "ox-type-code-c-32-color",
+            Icon::TypeCodeCColor48 => "ox-type-code-c-48-color",
+            Icon::TypeCodeCCColor32 => "ox-type-code-c-c-32-color",
+            Icon::TypeCodeCCColor48 => "ox-type-code-c-c-48-color",
+            Icon::TypeCodeCHColor32 => "ox-type-code-c-h-32-color",
+            Icon::TypeCodeCHColor48 => "ox-type-code-c-h-48-color",
+            Icon::TypeCodeCppColor20 => "ox-type-code-cpp-20-color",
+            Icon::TypeCodeCppColor32 => "ox-type-code-cpp-32-color",
+            Icon::TypeCodeCppColor48 => "ox-type-code-cpp-48-color",
+            Icon::TypeCodeCppCppColor32 => "ox-type-code-cpp-cpp-32-color",
+            Icon::TypeCodeCppCppColor48 => "ox-type-code-cpp-cpp-48-color",
+            Icon::TypeCodeCppHppColor32 => "ox-type-code-cpp-hpp-32-color",
+            Icon::TypeCodeCppHppColor48 => "ox-type-code-cpp-hpp-48-color",
+            Icon::TypeCodeCsColor20 => "ox-type-code-cs-20-color",
+            Icon::TypeCodeCsColor32 => "ox-type-code-cs-32-color",
+            Icon::TypeCodeCsColor48 => "ox-type-code-cs-48-color",
+            Icon::TypeCodeCsCsharpColor32 => "ox-type-code-cs-csharp-32-color",
+            Icon::TypeCodeCsCsharpColor48 => "ox-type-code-cs-csharp-48-color",
+            Icon::TypeCodeGoColor20 => "ox-type-code-go-20-color",
+            Icon::TypeCodeGoColor32 => "ox-type-code-go-32-color",
+            Icon::TypeCodeGoColor48 => "ox-type-code-go-48-color",
+            Icon::TypeCodeGoGoColor32 => "ox-type-code-go-go-32-color",
+            Icon::TypeCodeGoGoColor48 => "ox-type-code-go-go-48-color",
+            Icon::TypeCodeJavaColor20 => "ox-type-code-java-20-color",
+            Icon::TypeCodeJavaColor32 => "ox-type-code-java-32-color",
+            Icon::TypeCodeJavaColor48 => "ox-type-code-java-48-color",
+            Icon::TypeCodeJavaJavaColor32 => "ox-type-code-java-java-32-color",
+            Icon::TypeCodeJavaJavaColor48 => "ox-type-code-java-java-48-color",
+            Icon::TypeCodeKtColor20 => "ox-type-code-kt-20-color",
+            Icon::TypeCodeKtColor32 => "ox-type-code-kt-32-color",
+            Icon::TypeCodeKtColor48 => "ox-type-code-kt-48-color",
+            Icon::TypeCodeKtKtColor32 => "ox-type-code-kt-kt-32-color",
+            Icon::TypeCodeKtKtColor48 => "ox-type-code-kt-kt-48-color",
+            Icon::TypeCodeSwiftColor20 => "ox-type-code-swift-20-color",
+            Icon::TypeCodeSwiftColor32 => "ox-type-code-swift-32-color",
+            Icon::TypeCodeSwiftColor48 => "ox-type-code-swift-48-color",
+            Icon::TypeCodeSwiftSwiftColor32 => "ox-type-code-swift-swift-32-color",
+            Icon::TypeCodeSwiftSwiftColor48 => "ox-type-code-swift-swift-48-color",
+            Icon::TypeCodeRbColor20 => "ox-type-code-rb-20-color",
+            Icon::TypeCodeRbColor32 => "ox-type-code-rb-32-color",
+            Icon::TypeCodeRbColor48 => "ox-type-code-rb-48-color",
+            Icon::TypeCodeRbRbColor32 => "ox-type-code-rb-rb-32-color",
+            Icon::TypeCodeRbRbColor48 => "ox-type-code-rb-rb-48-color",
+            Icon::TypeCodeLuaColor20 => "ox-type-code-lua-20-color",
+            Icon::TypeCodeLuaColor32 => "ox-type-code-lua-32-color",
+            Icon::TypeCodeLuaColor48 => "ox-type-code-lua-48-color",
+            Icon::TypeCodeLuaLuaColor32 => "ox-type-code-lua-lua-32-color",
+            Icon::TypeCodeLuaLuaColor48 => "ox-type-code-lua-lua-48-color",
+            Icon::TypeCodeVueColor20 => "ox-type-code-vue-20-color",
+            Icon::TypeCodeVueColor32 => "ox-type-code-vue-32-color",
+            Icon::TypeCodeVueColor48 => "ox-type-code-vue-48-color",
+            Icon::TypeCodeVueVueColor32 => "ox-type-code-vue-vue-32-color",
+            Icon::TypeCodeVueVueColor48 => "ox-type-code-vue-vue-48-color",
+            Icon::TypeCodeSqlColor20 => "ox-type-code-sql-20-color",
+            Icon::TypeCodeSqlColor32 => "ox-type-code-sql-32-color",
+            Icon::TypeCodeSqlColor48 => "ox-type-code-sql-48-color",
+            Icon::TypeCodeSqlSqlColor32 => "ox-type-code-sql-sql-32-color",
+            Icon::TypeCodeSqlSqlColor48 => "ox-type-code-sql-sql-48-color",
+            Icon::TypePdfColor20 => "ox-type-pdf-20-color",
+            Icon::TypePdfColor32 => "ox-type-pdf-32-color",
+            Icon::TypePdfColor48 => "ox-type-pdf-48-color",
+            Icon::TypePdfPdfColor32 => "ox-type-pdf-pdf-32-color",
+            Icon::TypePdfPdfColor48 => "ox-type-pdf-pdf-48-color",
+            Icon::TypeWordProcessingColor20 => "ox-type-word-processing-20-color",
+            Icon::TypeWordProcessingColor32 => "ox-type-word-processing-32-color",
+            Icon::TypeWordProcessingColor48 => "ox-type-word-processing-48-color",
+            Icon::TypeWordProcessingDocColor32 => "ox-type-word-processing-doc-32-color",
+            Icon::TypeWordProcessingDocColor48 => "ox-type-word-processing-doc-48-color",
+            Icon::TypeWordProcessingOdtColor32 => "ox-type-word-processing-odt-32-color",
+            Icon::TypeWordProcessingOdtColor48 => "ox-type-word-processing-odt-48-color",
+            Icon::TypeWordProcessingRtfColor32 => "ox-type-word-processing-rtf-32-color",
+            Icon::TypeWordProcessingRtfColor48 => "ox-type-word-processing-rtf-48-color",
+            Icon::TypeSpreadsheetColor20 => "ox-type-spreadsheet-20-color",
+            Icon::TypeSpreadsheetColor32 => "ox-type-spreadsheet-32-color",
+            Icon::TypeSpreadsheetColor48 => "ox-type-spreadsheet-48-color",
+            Icon::TypeSpreadsheetXlsColor32 => "ox-type-spreadsheet-xls-32-color",
+            Icon::TypeSpreadsheetXlsColor48 => "ox-type-spreadsheet-xls-48-color",
+            Icon::TypeSpreadsheetOdsColor32 => "ox-type-spreadsheet-ods-32-color",
+            Icon::TypeSpreadsheetOdsColor48 => "ox-type-spreadsheet-ods-48-color",
+            Icon::TypeSpreadsheetCsvColor32 => "ox-type-spreadsheet-csv-32-color",
+            Icon::TypeSpreadsheetCsvColor48 => "ox-type-spreadsheet-csv-48-color",
+            Icon::TypePresentationColor20 => "ox-type-presentation-20-color",
+            Icon::TypePresentationColor32 => "ox-type-presentation-32-color",
+            Icon::TypePresentationColor48 => "ox-type-presentation-48-color",
+            Icon::TypePresentationPptColor32 => "ox-type-presentation-ppt-32-color",
+            Icon::TypePresentationPptColor48 => "ox-type-presentation-ppt-48-color",
+            Icon::TypePresentationOdpColor32 => "ox-type-presentation-odp-32-color",
+            Icon::TypePresentationOdpColor48 => "ox-type-presentation-odp-48-color",
+            Icon::TypeDesignColor20 => "ox-type-design-20-color",
+            Icon::TypeDesignColor32 => "ox-type-design-32-color",
+            Icon::TypeDesignColor48 => "ox-type-design-48-color",
+            Icon::TypeDesignPsdColor20 => "ox-type-design-psd-20-color",
+            Icon::TypeDesignPsdColor32 => "ox-type-design-psd-32-color",
+            Icon::TypeDesignPsdColor48 => "ox-type-design-psd-48-color",
+            Icon::TypeDesignPsdPlainColor32 => "ox-type-design-psd-plain-32-color",
+            Icon::TypeDesignPsdPlainColor48 => "ox-type-design-psd-plain-48-color",
+            Icon::TypeDesignAiColor20 => "ox-type-design-ai-20-color",
+            Icon::TypeDesignAiColor32 => "ox-type-design-ai-32-color",
+            Icon::TypeDesignAiColor48 => "ox-type-design-ai-48-color",
+            Icon::TypeDesignAiPlainColor32 => "ox-type-design-ai-plain-32-color",
+            Icon::TypeDesignAiPlainColor48 => "ox-type-design-ai-plain-48-color",
+            Icon::TypeDesignEpsColor20 => "ox-type-design-eps-20-color",
+            Icon::TypeDesignEpsColor32 => "ox-type-design-eps-32-color",
+            Icon::TypeDesignEpsColor48 => "ox-type-design-eps-48-color",
+            Icon::TypeDesignEpsPlainColor32 => "ox-type-design-eps-plain-32-color",
+            Icon::TypeDesignEpsPlainColor48 => "ox-type-design-eps-plain-48-color",
+            Icon::TypeDesignInddColor20 => "ox-type-design-indd-20-color",
+            Icon::TypeDesignInddColor32 => "ox-type-design-indd-32-color",
+            Icon::TypeDesignInddColor48 => "ox-type-design-indd-48-color",
+            Icon::TypeDesignInddPlainColor32 => "ox-type-design-indd-plain-32-color",
+            Icon::TypeDesignInddPlainColor48 => "ox-type-design-indd-plain-48-color",
+            Icon::TypeDesignXcfColor20 => "ox-type-design-xcf-20-color",
+            Icon::TypeDesignXcfColor32 => "ox-type-design-xcf-32-color",
+            Icon::TypeDesignXcfColor48 => "ox-type-design-xcf-48-color",
+            Icon::TypeDesignXcfPlainColor32 => "ox-type-design-xcf-plain-32-color",
+            Icon::TypeDesignXcfPlainColor48 => "ox-type-design-xcf-plain-48-color",
+            Icon::TypeDesignKraColor20 => "ox-type-design-kra-20-color",
+            Icon::TypeDesignKraColor32 => "ox-type-design-kra-32-color",
+            Icon::TypeDesignKraColor48 => "ox-type-design-kra-48-color",
+            Icon::TypeDesignKraPlainColor32 => "ox-type-design-kra-plain-32-color",
+            Icon::TypeDesignKraPlainColor48 => "ox-type-design-kra-plain-48-color",
+            Icon::TypeDesignOraColor20 => "ox-type-design-ora-20-color",
+            Icon::TypeDesignOraColor32 => "ox-type-design-ora-32-color",
+            Icon::TypeDesignOraColor48 => "ox-type-design-ora-48-color",
+            Icon::TypeDesignOraPlainColor32 => "ox-type-design-ora-plain-32-color",
+            Icon::TypeDesignOraPlainColor48 => "ox-type-design-ora-plain-48-color",
+            Icon::TypeArchiveColor20 => "ox-type-archive-20-color",
+            Icon::TypeArchiveColor32 => "ox-type-archive-32-color",
+            Icon::TypeArchiveColor48 => "ox-type-archive-48-color",
+            Icon::TypeArchive7zColor32 => "ox-type-archive-7z-32-color",
+            Icon::TypeArchive7zColor48 => "ox-type-archive-7z-48-color",
+            Icon::TypeArchiveRarColor32 => "ox-type-archive-rar-32-color",
+            Icon::TypeArchiveRarColor48 => "ox-type-archive-rar-48-color",
+            Icon::TypeArchiveTarColor32 => "ox-type-archive-tar-32-color",
+            Icon::TypeArchiveTarColor48 => "ox-type-archive-tar-48-color",
+            Icon::TypeArchiveGzColor32 => "ox-type-archive-gz-32-color",
+            Icon::TypeArchiveGzColor48 => "ox-type-archive-gz-48-color",
+            Icon::TypeArchiveTgzColor32 => "ox-type-archive-tgz-32-color",
+            Icon::TypeArchiveTgzColor48 => "ox-type-archive-tgz-48-color",
+            Icon::TypeArchiveBz2Color32 => "ox-type-archive-bz2-32-color",
+            Icon::TypeArchiveBz2Color48 => "ox-type-archive-bz2-48-color",
+            Icon::TypeArchiveTbz2Color32 => "ox-type-archive-tbz2-32-color",
+            Icon::TypeArchiveTbz2Color48 => "ox-type-archive-tbz2-48-color",
+            Icon::TypeArchiveXzColor32 => "ox-type-archive-xz-32-color",
+            Icon::TypeArchiveXzColor48 => "ox-type-archive-xz-48-color",
+            Icon::TypeArchiveTxzColor32 => "ox-type-archive-txz-32-color",
+            Icon::TypeArchiveTxzColor48 => "ox-type-archive-txz-48-color",
+            Icon::TypeArchiveZstColor32 => "ox-type-archive-zst-32-color",
+            Icon::TypeArchiveZstColor48 => "ox-type-archive-zst-48-color",
+            Icon::TypeArchiveTzstColor32 => "ox-type-archive-tzst-32-color",
+            Icon::TypeArchiveTzstColor48 => "ox-type-archive-tzst-48-color",
+            Icon::TypeArchiveLzColor32 => "ox-type-archive-lz-32-color",
+            Icon::TypeArchiveLzColor48 => "ox-type-archive-lz-48-color",
+            Icon::TypeArchiveLz4Color32 => "ox-type-archive-lz4-32-color",
+            Icon::TypeArchiveLz4Color48 => "ox-type-archive-lz4-48-color",
+            Icon::TypeArchiveCabColor32 => "ox-type-archive-cab-32-color",
+            Icon::TypeArchiveCabColor48 => "ox-type-archive-cab-48-color",
+            Icon::TypeArchiveLzmaColor48 => "ox-type-archive-lzma-48-color",
+            Icon::TypeArchiveTarXzColor48 => "ox-type-archive-tar-xz-48-color",
+            Icon::TypeArchiveTarGzColor48 => "ox-type-archive-tar-gz-48-color",
+            Icon::TypeArchiveTarBz2Color48 => "ox-type-archive-tar-bz2-48-color",
+            Icon::TypeArchiveTarZstColor48 => "ox-type-archive-tar-zst-48-color",
+            Icon::TypeZipDocumentColor20 => "ox-type-zip-document-20-color",
+            Icon::TypeZipDocumentColor32 => "ox-type-zip-document-32-color",
+            Icon::TypeZipDocumentColor48 => "ox-type-zip-document-48-color",
+            Icon::TypeZipFolderColor20 => "ox-type-zip-folder-20-color",
+            Icon::TypeZipFolderColor32 => "ox-type-zip-folder-32-color",
+            Icon::TypeZipFolderColor48 => "ox-type-zip-folder-48-color",
+            Icon::TypeZipFolderZipColor32 => "ox-type-zip-folder-zip-32-color",
+            Icon::TypeZipFolderZipColor48 => "ox-type-zip-folder-zip-48-color",
+            Icon::TypeDiscImageColor20 => "ox-type-disc-image-20-color",
+            Icon::TypeDiscImageColor32 => "ox-type-disc-image-32-color",
+            Icon::TypeDiscImageColor48 => "ox-type-disc-image-48-color",
+            Icon::TypeDiscImageIsoColor32 => "ox-type-disc-image-iso-32-color",
+            Icon::TypeDiscImageIsoColor48 => "ox-type-disc-image-iso-48-color",
+            Icon::TypeDiscImageImgColor32 => "ox-type-disc-image-img-32-color",
+            Icon::TypeDiscImageImgColor48 => "ox-type-disc-image-img-48-color",
+            Icon::TypeDiscImageVhdColor32 => "ox-type-disc-image-vhd-32-color",
+            Icon::TypeDiscImageVhdColor48 => "ox-type-disc-image-vhd-48-color",
+            Icon::TypeDiscImageVdiColor32 => "ox-type-disc-image-vdi-32-color",
+            Icon::TypeDiscImageVdiColor48 => "ox-type-disc-image-vdi-48-color",
+            Icon::TypeDiscImageDmgColor32 => "ox-type-disc-image-dmg-32-color",
+            Icon::TypeDiscImageDmgColor48 => "ox-type-disc-image-dmg-48-color",
+            Icon::TypeDiscImageVhdxColor48 => "ox-type-disc-image-vhdx-48-color",
+            Icon::TypeDiscImageVmdkColor48 => "ox-type-disc-image-vmdk-48-color",
+            Icon::TypeDiscImageQcowColor48 => "ox-type-disc-image-qcow-48-color",
+            Icon::TypeFontColor20 => "ox-type-font-20-color",
+            Icon::TypeFontColor32 => "ox-type-font-32-color",
+            Icon::TypeFontColor48 => "ox-type-font-48-color",
+            Icon::TypeConfigColor20 => "ox-type-config-20-color",
+            Icon::TypeConfigColor32 => "ox-type-config-32-color",
+            Icon::TypeConfigColor48 => "ox-type-config-48-color",
+            Icon::TypeConfigIniColor32 => "ox-type-config-ini-32-color",
+            Icon::TypeConfigIniColor48 => "ox-type-config-ini-48-color",
+            Icon::TypeConfigCfgColor32 => "ox-type-config-cfg-32-color",
+            Icon::TypeConfigCfgColor48 => "ox-type-config-cfg-48-color",
+            Icon::TypeConfigConfColor32 => "ox-type-config-conf-32-color",
+            Icon::TypeConfigConfColor48 => "ox-type-config-conf-48-color",
+            Icon::TypeConfigRegColor32 => "ox-type-config-reg-32-color",
+            Icon::TypeConfigRegColor48 => "ox-type-config-reg-48-color",
+            Icon::TypeConfigInfColor32 => "ox-type-config-inf-32-color",
+            Icon::TypeConfigInfColor48 => "ox-type-config-inf-48-color",
+            Icon::TypeConfigDllColor32 => "ox-type-config-dll-32-color",
+            Icon::TypeConfigDllColor48 => "ox-type-config-dll-48-color",
+            Icon::TypeConfigSoColor32 => "ox-type-config-so-32-color",
+            Icon::TypeConfigSoColor48 => "ox-type-config-so-48-color",
+            Icon::TypeConfigSysColor32 => "ox-type-config-sys-32-color",
+            Icon::TypeConfigSysColor48 => "ox-type-config-sys-48-color",
+            Icon::TypeCertificateColor20 => "ox-type-certificate-20-color",
+            Icon::TypeCertificateColor32 => "ox-type-certificate-32-color",
+            Icon::TypeCertificateColor48 => "ox-type-certificate-48-color",
+            Icon::TypeShortcutColor20 => "ox-type-shortcut-20-color",
+            Icon::TypeShortcutColor32 => "ox-type-shortcut-32-color",
+            Icon::TypeShortcutColor48 => "ox-type-shortcut-48-color",
+            Icon::TypeProgramColor20 => "ox-type-program-20-color",
+            Icon::TypeProgramColor32 => "ox-type-program-32-color",
+            Icon::TypeProgramColor48 => "ox-type-program-48-color",
+            Icon::TypeScriptColor20 => "ox-type-script-20-color",
+            Icon::TypeScriptColor32 => "ox-type-script-32-color",
+            Icon::TypeScriptColor48 => "ox-type-script-48-color",
+            Icon::TypeScriptShColor32 => "ox-type-script-sh-32-color",
+            Icon::TypeScriptShColor48 => "ox-type-script-sh-48-color",
+            Icon::TypeScriptBashColor32 => "ox-type-script-bash-32-color",
+            Icon::TypeScriptBashColor48 => "ox-type-script-bash-48-color",
+            Icon::TypeScriptZshColor32 => "ox-type-script-zsh-32-color",
+            Icon::TypeScriptZshColor48 => "ox-type-script-zsh-48-color",
+            Icon::TypeScriptFishColor32 => "ox-type-script-fish-32-color",
+            Icon::TypeScriptFishColor48 => "ox-type-script-fish-48-color",
+            Icon::TypeScriptBatColor32 => "ox-type-script-bat-32-color",
+            Icon::TypeScriptBatColor48 => "ox-type-script-bat-48-color",
+            Icon::TypeScriptCmdColor32 => "ox-type-script-cmd-32-color",
+            Icon::TypeScriptCmdColor48 => "ox-type-script-cmd-48-color",
+            Icon::TypeScriptVbsColor32 => "ox-type-script-vbs-32-color",
+            Icon::TypeScriptVbsColor48 => "ox-type-script-vbs-48-color",
+            Icon::TypeScriptPs1Color20 => "ox-type-script-ps1-20-color",
+            Icon::TypeScriptPs1Color32 => "ox-type-script-ps1-32-color",
+            Icon::TypeScriptPs1Color48 => "ox-type-script-ps1-48-color",
+            Icon::TypeScriptPs1Ps1Color32 => "ox-type-script-ps1-ps1-32-color",
+            Icon::TypeScriptPs1Ps1Color48 => "ox-type-script-ps1-ps1-48-color",
+            Icon::TypeWebColor20 => "ox-type-web-20-color",
+            Icon::TypeWebColor32 => "ox-type-web-32-color",
+            Icon::TypeWebColor48 => "ox-type-web-48-color",
+            Icon::TypeWebHtmlColor32 => "ox-type-web-html-32-color",
+            Icon::TypeWebHtmlColor48 => "ox-type-web-html-48-color",
+            Icon::TypeWebUrlColor32 => "ox-type-web-url-32-color",
+            Icon::TypeWebUrlColor48 => "ox-type-web-url-48-color",
+            Icon::TypePackageColor20 => "ox-type-package-20-color",
+            Icon::TypePackageColor32 => "ox-type-package-32-color",
+            Icon::TypePackageColor48 => "ox-type-package-48-color",
+            Icon::TypeEbookColor20 => "ox-type-ebook-20-color",
+            Icon::TypeEbookColor32 => "ox-type-ebook-32-color",
+            Icon::TypeEbookColor48 => "ox-type-ebook-48-color",
+            Icon::TypeCalendarColor20 => "ox-type-calendar-20-color",
+            Icon::TypeCalendarColor32 => "ox-type-calendar-32-color",
+            Icon::TypeCalendarColor48 => "ox-type-calendar-48-color",
+            Icon::TypeContactColor20 => "ox-type-contact-20-color",
+            Icon::TypeContactColor32 => "ox-type-contact-32-color",
+            Icon::TypeContactColor48 => "ox-type-contact-48-color",
+            Icon::TypeMailColor20 => "ox-type-mail-20-color",
+            Icon::TypeMailColor32 => "ox-type-mail-32-color",
+            Icon::TypeMailColor48 => "ox-type-mail-48-color",
+            Icon::TypeDatabaseColor20 => "ox-type-database-20-color",
+            Icon::TypeDatabaseColor32 => "ox-type-database-32-color",
+            Icon::TypeDatabaseColor48 => "ox-type-database-48-color",
+            Icon::Type3dModelColor20 => "ox-type-3d-model-20-color",
+            Icon::Type3dModelColor32 => "ox-type-3d-model-32-color",
+            Icon::Type3dModelColor48 => "ox-type-3d-model-48-color",
             Icon::Eye => "ox-eye-20-symbolic",
             Icon::FileFolder => "ox-file-folder-flat",
             Icon::Folder => "ox-folder-20-symbolic",
@@ -584,12 +1653,14 @@ impl Icon {
             Icon::ImageColor32 => "ox-image-32-color",
             Icon::ImageColor48 => "ox-image-48-color",
             Icon::Info => "ox-info-20-symbolic",
+            Icon::Info16 => "ox-info-16-symbolic",
             Icon::InvertSelection24 => "ox-invert-selection-24-symbolic",
             Icon::Laptop => "ox-laptop-20-symbolic",
             Icon::LaptopColor20 => "ox-laptop-20-color",
             Icon::GlobeDesktop => "ox-globe-desktop-20-symbolic",
             Icon::Link | Icon::CopyAsPath => "ox-link-20-symbolic",
             Icon::MailColor20 => "ox-mail-20-color",
+            Icon::LockClosed16 => "ox-lock-closed-16-symbolic",
             Icon::MapNetworkDrive24 => "ox-map-network-drive-24-symbolic",
             Icon::Markdown => "ox-markdown-20-symbolic",
             Icon::Play20 => "ox-play-20-symbolic",
@@ -659,9 +1730,6 @@ impl Icon {
             Icon::Subtract => "ox-subtract-20-symbolic",
             Icon::Tag => "ox-tag-20-symbolic",
             Icon::Table => "ox-table-20-symbolic",
-            Icon::TableColor20 => "ox-table-20-color",
-            Icon::TableColor32 => "ox-table-32-color",
-            Icon::TableColor48 => "ox-table-48-color",
             Icon::TextBulletList => "ox-text-bullet-list-ltr-20-symbolic",
             Icon::TextColumnTwo => "ox-text-column-two-20-symbolic",
             Icon::Video => "ox-video-20-symbolic",
@@ -735,7 +1803,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 171] = [
+pub(crate) const ALL_ICONS: &[Icon] = &[
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -755,6 +1823,7 @@ pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::ArrowSwap,
     Icon::ArrowUndo,
     Icon::ArrowUp,
+    Icon::ArrowUp16,
     Icon::Bluetooth,
     Icon::Braces,
     Icon::CaretDown12Filled,
@@ -773,8 +1842,6 @@ pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::ClipboardPaste,
     Icon::Clock,
     Icon::Cloud,
-    Icon::CodeColor20,
-    Icon::CodeColor24,
     Icon::ContentView,
     Icon::Copy,
     Icon::Cut,
@@ -794,9 +1861,360 @@ pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::DocumentColor48,
     Icon::DocumentCopy,
     Icon::DocumentText,
-    Icon::DocumentTextColor20,
-    Icon::DocumentTextColor32,
-    Icon::DocumentTextColor48,
+    Icon::TypeTextColor20,
+    Icon::TypeTextColor32,
+    Icon::TypeTextColor48,
+    Icon::TypeTextTxtColor32,
+    Icon::TypeTextTxtColor48,
+    Icon::TypeTextMarkupColor20,
+    Icon::TypeTextMarkupColor32,
+    Icon::TypeTextMarkupColor48,
+    Icon::TypeTextMarkupMdColor32,
+    Icon::TypeTextMarkupMdColor48,
+    Icon::TypeTextMarkupRstColor32,
+    Icon::TypeTextMarkupRstColor48,
+    Icon::TypeTextLogColor20,
+    Icon::TypeTextLogColor32,
+    Icon::TypeTextLogColor48,
+    Icon::TypeTextLogLogColor32,
+    Icon::TypeTextLogLogColor48,
+    Icon::TypeCodeColor20,
+    Icon::TypeCodeColor32,
+    Icon::TypeCodeColor48,
+    Icon::TypeCodeJsonColor20,
+    Icon::TypeCodeJsonColor32,
+    Icon::TypeCodeJsonColor48,
+    Icon::TypeCodeJsonJsonColor32,
+    Icon::TypeCodeJsonJsonColor48,
+    Icon::TypeCodeYamlColor20,
+    Icon::TypeCodeYamlColor32,
+    Icon::TypeCodeYamlColor48,
+    Icon::TypeCodeYamlYamlColor32,
+    Icon::TypeCodeYamlYamlColor48,
+    Icon::TypeCodeTomlColor20,
+    Icon::TypeCodeTomlColor32,
+    Icon::TypeCodeTomlColor48,
+    Icon::TypeCodeTomlTomlColor32,
+    Icon::TypeCodeTomlTomlColor48,
+    Icon::TypeCodeXmlColor20,
+    Icon::TypeCodeXmlColor32,
+    Icon::TypeCodeXmlColor48,
+    Icon::TypeCodeXmlXmlColor32,
+    Icon::TypeCodeXmlXmlColor48,
+    Icon::TypeCodeCssColor20,
+    Icon::TypeCodeCssColor32,
+    Icon::TypeCodeCssColor48,
+    Icon::TypeCodeCssCssColor32,
+    Icon::TypeCodeCssCssColor48,
+    Icon::TypeCodeSassColor20,
+    Icon::TypeCodeSassColor32,
+    Icon::TypeCodeSassColor48,
+    Icon::TypeCodeSassScssColor32,
+    Icon::TypeCodeSassScssColor48,
+    Icon::TypeCodeSassSassColor32,
+    Icon::TypeCodeSassSassColor48,
+    Icon::TypeCodeLessColor20,
+    Icon::TypeCodeLessColor32,
+    Icon::TypeCodeLessColor48,
+    Icon::TypeCodeLessLessColor32,
+    Icon::TypeCodeLessLessColor48,
+    Icon::TypeCodeJsColor20,
+    Icon::TypeCodeJsColor32,
+    Icon::TypeCodeJsColor48,
+    Icon::TypeCodeJsJsColor32,
+    Icon::TypeCodeJsJsColor48,
+    Icon::TypeCodeJsJsxColor32,
+    Icon::TypeCodeJsJsxColor48,
+    Icon::TypeCodeTsColor20,
+    Icon::TypeCodeTsColor32,
+    Icon::TypeCodeTsColor48,
+    Icon::TypeCodeTsTsColor32,
+    Icon::TypeCodeTsTsColor48,
+    Icon::TypeCodeTsTsxColor32,
+    Icon::TypeCodeTsTsxColor48,
+    Icon::TypeCodePhpColor20,
+    Icon::TypeCodePhpColor32,
+    Icon::TypeCodePhpColor48,
+    Icon::TypeCodePhpPhpColor32,
+    Icon::TypeCodePhpPhpColor48,
+    Icon::TypeCodePyColor20,
+    Icon::TypeCodePyColor32,
+    Icon::TypeCodePyColor48,
+    Icon::TypeCodePyPyColor32,
+    Icon::TypeCodePyPyColor48,
+    Icon::TypeCodeRsColor20,
+    Icon::TypeCodeRsColor32,
+    Icon::TypeCodeRsColor48,
+    Icon::TypeCodeRsRsColor32,
+    Icon::TypeCodeRsRsColor48,
+    Icon::TypeCodeCColor20,
+    Icon::TypeCodeCColor32,
+    Icon::TypeCodeCColor48,
+    Icon::TypeCodeCCColor32,
+    Icon::TypeCodeCCColor48,
+    Icon::TypeCodeCHColor32,
+    Icon::TypeCodeCHColor48,
+    Icon::TypeCodeCppColor20,
+    Icon::TypeCodeCppColor32,
+    Icon::TypeCodeCppColor48,
+    Icon::TypeCodeCppCppColor32,
+    Icon::TypeCodeCppCppColor48,
+    Icon::TypeCodeCppHppColor32,
+    Icon::TypeCodeCppHppColor48,
+    Icon::TypeCodeCsColor20,
+    Icon::TypeCodeCsColor32,
+    Icon::TypeCodeCsColor48,
+    Icon::TypeCodeCsCsharpColor32,
+    Icon::TypeCodeCsCsharpColor48,
+    Icon::TypeCodeGoColor20,
+    Icon::TypeCodeGoColor32,
+    Icon::TypeCodeGoColor48,
+    Icon::TypeCodeGoGoColor32,
+    Icon::TypeCodeGoGoColor48,
+    Icon::TypeCodeJavaColor20,
+    Icon::TypeCodeJavaColor32,
+    Icon::TypeCodeJavaColor48,
+    Icon::TypeCodeJavaJavaColor32,
+    Icon::TypeCodeJavaJavaColor48,
+    Icon::TypeCodeKtColor20,
+    Icon::TypeCodeKtColor32,
+    Icon::TypeCodeKtColor48,
+    Icon::TypeCodeKtKtColor32,
+    Icon::TypeCodeKtKtColor48,
+    Icon::TypeCodeSwiftColor20,
+    Icon::TypeCodeSwiftColor32,
+    Icon::TypeCodeSwiftColor48,
+    Icon::TypeCodeSwiftSwiftColor32,
+    Icon::TypeCodeSwiftSwiftColor48,
+    Icon::TypeCodeRbColor20,
+    Icon::TypeCodeRbColor32,
+    Icon::TypeCodeRbColor48,
+    Icon::TypeCodeRbRbColor32,
+    Icon::TypeCodeRbRbColor48,
+    Icon::TypeCodeLuaColor20,
+    Icon::TypeCodeLuaColor32,
+    Icon::TypeCodeLuaColor48,
+    Icon::TypeCodeLuaLuaColor32,
+    Icon::TypeCodeLuaLuaColor48,
+    Icon::TypeCodeVueColor20,
+    Icon::TypeCodeVueColor32,
+    Icon::TypeCodeVueColor48,
+    Icon::TypeCodeVueVueColor32,
+    Icon::TypeCodeVueVueColor48,
+    Icon::TypeCodeSqlColor20,
+    Icon::TypeCodeSqlColor32,
+    Icon::TypeCodeSqlColor48,
+    Icon::TypeCodeSqlSqlColor32,
+    Icon::TypeCodeSqlSqlColor48,
+    Icon::TypePdfColor20,
+    Icon::TypePdfColor32,
+    Icon::TypePdfColor48,
+    Icon::TypePdfPdfColor32,
+    Icon::TypePdfPdfColor48,
+    Icon::TypeWordProcessingColor20,
+    Icon::TypeWordProcessingColor32,
+    Icon::TypeWordProcessingColor48,
+    Icon::TypeWordProcessingDocColor32,
+    Icon::TypeWordProcessingDocColor48,
+    Icon::TypeWordProcessingOdtColor32,
+    Icon::TypeWordProcessingOdtColor48,
+    Icon::TypeWordProcessingRtfColor32,
+    Icon::TypeWordProcessingRtfColor48,
+    Icon::TypeSpreadsheetColor20,
+    Icon::TypeSpreadsheetColor32,
+    Icon::TypeSpreadsheetColor48,
+    Icon::TypeSpreadsheetXlsColor32,
+    Icon::TypeSpreadsheetXlsColor48,
+    Icon::TypeSpreadsheetOdsColor32,
+    Icon::TypeSpreadsheetOdsColor48,
+    Icon::TypeSpreadsheetCsvColor32,
+    Icon::TypeSpreadsheetCsvColor48,
+    Icon::TypePresentationColor20,
+    Icon::TypePresentationColor32,
+    Icon::TypePresentationColor48,
+    Icon::TypePresentationPptColor32,
+    Icon::TypePresentationPptColor48,
+    Icon::TypePresentationOdpColor32,
+    Icon::TypePresentationOdpColor48,
+    Icon::TypeDesignColor20,
+    Icon::TypeDesignColor32,
+    Icon::TypeDesignColor48,
+    Icon::TypeDesignPsdColor20,
+    Icon::TypeDesignPsdColor32,
+    Icon::TypeDesignPsdColor48,
+    Icon::TypeDesignPsdPlainColor32,
+    Icon::TypeDesignPsdPlainColor48,
+    Icon::TypeDesignAiColor20,
+    Icon::TypeDesignAiColor32,
+    Icon::TypeDesignAiColor48,
+    Icon::TypeDesignAiPlainColor32,
+    Icon::TypeDesignAiPlainColor48,
+    Icon::TypeDesignEpsColor20,
+    Icon::TypeDesignEpsColor32,
+    Icon::TypeDesignEpsColor48,
+    Icon::TypeDesignEpsPlainColor32,
+    Icon::TypeDesignEpsPlainColor48,
+    Icon::TypeDesignInddColor20,
+    Icon::TypeDesignInddColor32,
+    Icon::TypeDesignInddColor48,
+    Icon::TypeDesignInddPlainColor32,
+    Icon::TypeDesignInddPlainColor48,
+    Icon::TypeDesignXcfColor20,
+    Icon::TypeDesignXcfColor32,
+    Icon::TypeDesignXcfColor48,
+    Icon::TypeDesignXcfPlainColor32,
+    Icon::TypeDesignXcfPlainColor48,
+    Icon::TypeDesignKraColor20,
+    Icon::TypeDesignKraColor32,
+    Icon::TypeDesignKraColor48,
+    Icon::TypeDesignKraPlainColor32,
+    Icon::TypeDesignKraPlainColor48,
+    Icon::TypeDesignOraColor20,
+    Icon::TypeDesignOraColor32,
+    Icon::TypeDesignOraColor48,
+    Icon::TypeDesignOraPlainColor32,
+    Icon::TypeDesignOraPlainColor48,
+    Icon::TypeArchiveColor20,
+    Icon::TypeArchiveColor32,
+    Icon::TypeArchiveColor48,
+    Icon::TypeArchive7zColor32,
+    Icon::TypeArchive7zColor48,
+    Icon::TypeArchiveRarColor32,
+    Icon::TypeArchiveRarColor48,
+    Icon::TypeArchiveTarColor32,
+    Icon::TypeArchiveTarColor48,
+    Icon::TypeArchiveGzColor32,
+    Icon::TypeArchiveGzColor48,
+    Icon::TypeArchiveTgzColor32,
+    Icon::TypeArchiveTgzColor48,
+    Icon::TypeArchiveBz2Color32,
+    Icon::TypeArchiveBz2Color48,
+    Icon::TypeArchiveTbz2Color32,
+    Icon::TypeArchiveTbz2Color48,
+    Icon::TypeArchiveXzColor32,
+    Icon::TypeArchiveXzColor48,
+    Icon::TypeArchiveTxzColor32,
+    Icon::TypeArchiveTxzColor48,
+    Icon::TypeArchiveZstColor32,
+    Icon::TypeArchiveZstColor48,
+    Icon::TypeArchiveTzstColor32,
+    Icon::TypeArchiveTzstColor48,
+    Icon::TypeArchiveLzColor32,
+    Icon::TypeArchiveLzColor48,
+    Icon::TypeArchiveLz4Color32,
+    Icon::TypeArchiveLz4Color48,
+    Icon::TypeArchiveCabColor32,
+    Icon::TypeArchiveCabColor48,
+    Icon::TypeArchiveLzmaColor48,
+    Icon::TypeArchiveTarXzColor48,
+    Icon::TypeArchiveTarGzColor48,
+    Icon::TypeArchiveTarBz2Color48,
+    Icon::TypeArchiveTarZstColor48,
+    Icon::TypeZipDocumentColor20,
+    Icon::TypeZipDocumentColor32,
+    Icon::TypeZipDocumentColor48,
+    Icon::TypeZipFolderColor20,
+    Icon::TypeZipFolderColor32,
+    Icon::TypeZipFolderColor48,
+    Icon::TypeZipFolderZipColor32,
+    Icon::TypeZipFolderZipColor48,
+    Icon::TypeDiscImageColor20,
+    Icon::TypeDiscImageColor32,
+    Icon::TypeDiscImageColor48,
+    Icon::TypeDiscImageIsoColor32,
+    Icon::TypeDiscImageIsoColor48,
+    Icon::TypeDiscImageImgColor32,
+    Icon::TypeDiscImageImgColor48,
+    Icon::TypeDiscImageVhdColor32,
+    Icon::TypeDiscImageVhdColor48,
+    Icon::TypeDiscImageVdiColor32,
+    Icon::TypeDiscImageVdiColor48,
+    Icon::TypeDiscImageDmgColor32,
+    Icon::TypeDiscImageDmgColor48,
+    Icon::TypeDiscImageVhdxColor48,
+    Icon::TypeDiscImageVmdkColor48,
+    Icon::TypeDiscImageQcowColor48,
+    Icon::TypeFontColor20,
+    Icon::TypeFontColor32,
+    Icon::TypeFontColor48,
+    Icon::TypeConfigColor20,
+    Icon::TypeConfigColor32,
+    Icon::TypeConfigColor48,
+    Icon::TypeConfigIniColor32,
+    Icon::TypeConfigIniColor48,
+    Icon::TypeConfigCfgColor32,
+    Icon::TypeConfigCfgColor48,
+    Icon::TypeConfigConfColor32,
+    Icon::TypeConfigConfColor48,
+    Icon::TypeConfigRegColor32,
+    Icon::TypeConfigRegColor48,
+    Icon::TypeConfigInfColor32,
+    Icon::TypeConfigInfColor48,
+    Icon::TypeConfigDllColor32,
+    Icon::TypeConfigDllColor48,
+    Icon::TypeConfigSoColor32,
+    Icon::TypeConfigSoColor48,
+    Icon::TypeConfigSysColor32,
+    Icon::TypeConfigSysColor48,
+    Icon::TypeCertificateColor20,
+    Icon::TypeCertificateColor32,
+    Icon::TypeCertificateColor48,
+    Icon::TypeShortcutColor20,
+    Icon::TypeShortcutColor32,
+    Icon::TypeShortcutColor48,
+    Icon::TypeProgramColor20,
+    Icon::TypeProgramColor32,
+    Icon::TypeProgramColor48,
+    Icon::TypeScriptColor20,
+    Icon::TypeScriptColor32,
+    Icon::TypeScriptColor48,
+    Icon::TypeScriptShColor32,
+    Icon::TypeScriptShColor48,
+    Icon::TypeScriptBashColor32,
+    Icon::TypeScriptBashColor48,
+    Icon::TypeScriptZshColor32,
+    Icon::TypeScriptZshColor48,
+    Icon::TypeScriptFishColor32,
+    Icon::TypeScriptFishColor48,
+    Icon::TypeScriptBatColor32,
+    Icon::TypeScriptBatColor48,
+    Icon::TypeScriptCmdColor32,
+    Icon::TypeScriptCmdColor48,
+    Icon::TypeScriptVbsColor32,
+    Icon::TypeScriptVbsColor48,
+    Icon::TypeScriptPs1Color20,
+    Icon::TypeScriptPs1Color32,
+    Icon::TypeScriptPs1Color48,
+    Icon::TypeScriptPs1Ps1Color32,
+    Icon::TypeScriptPs1Ps1Color48,
+    Icon::TypeWebColor20,
+    Icon::TypeWebColor32,
+    Icon::TypeWebColor48,
+    Icon::TypeWebHtmlColor32,
+    Icon::TypeWebHtmlColor48,
+    Icon::TypeWebUrlColor32,
+    Icon::TypeWebUrlColor48,
+    Icon::TypePackageColor20,
+    Icon::TypePackageColor32,
+    Icon::TypePackageColor48,
+    Icon::TypeEbookColor20,
+    Icon::TypeEbookColor32,
+    Icon::TypeEbookColor48,
+    Icon::TypeCalendarColor20,
+    Icon::TypeCalendarColor32,
+    Icon::TypeCalendarColor48,
+    Icon::TypeContactColor20,
+    Icon::TypeContactColor32,
+    Icon::TypeContactColor48,
+    Icon::TypeMailColor20,
+    Icon::TypeMailColor32,
+    Icon::TypeMailColor48,
+    Icon::TypeDatabaseColor20,
+    Icon::TypeDatabaseColor32,
+    Icon::TypeDatabaseColor48,
+    Icon::Type3dModelColor20,
+    Icon::Type3dModelColor32,
+    Icon::Type3dModelColor48,
     Icon::Eye,
     Icon::FileFolder,
     Icon::Folder,
@@ -816,12 +2234,14 @@ pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::ImageColor32,
     Icon::ImageColor48,
     Icon::Info,
+    Icon::Info16,
     Icon::InvertSelection24,
     Icon::Laptop,
     Icon::LaptopColor20,
     Icon::GlobeDesktop,
     Icon::Link,
     Icon::MailColor20,
+    Icon::LockClosed16,
     Icon::MapNetworkDrive24,
     Icon::Markdown,
     Icon::Maximize,
@@ -860,9 +2280,6 @@ pub(crate) const ALL_ICONS: [Icon; 171] = [
     Icon::Subtract,
     Icon::Tag,
     Icon::Table,
-    Icon::TableColor20,
-    Icon::TableColor32,
-    Icon::TableColor48,
     Icon::TextBulletList,
     Icon::TextDescription,
     Icon::Desktop16,
@@ -945,7 +2362,10 @@ mod tests {
                     .strip_suffix(".svg")
                     .expect("icons are SVG files")
                     .to_owned();
-                files.insert(name, format!("{context_name}/{file_name}"));
+                let path = format!("{context_name}/{file_name}");
+                if let Some(twin) = files.insert(name, path.clone()) {
+                    panic!("one icon in two places: {twin} and {path}");
+                }
             }
         }
         files
@@ -981,7 +2401,7 @@ mod tests {
     /// follow the text colour.
     #[test]
     fn only_colour_art_is_not_symbolic() {
-        for icon in ALL_ICONS {
+        for &icon in ALL_ICONS {
             let is_colour_art = icon.name().ends_with("-color") || icon == Icon::FileFolder;
             assert_eq!(!icon.name().ends_with("-symbolic"), is_colour_art, "{icon:?}");
         }

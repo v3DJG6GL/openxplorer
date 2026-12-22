@@ -504,7 +504,8 @@ fn zoom_subject(page: &PreviewPage, media: Option<&MediaPreview>) -> Option<Stri
         | PreviewPage::RichText(file)
         | PreviewPage::Picture(file)
         | PreviewPage::Pdf(file)
-        | PreviewPage::Document(file, _) => Some(file.uri.clone()),
+        | PreviewPage::Document(file, _)
+        | PreviewPage::Archive(file, _) => Some(file.uri.clone()),
         PreviewPage::OnlineOnly(online) => Some(online.uri.clone()),
         PreviewPage::Message(_) | PreviewPage::Media => match media? {
             MediaPreview::Image { path, .. } => Some(path.to_string_lossy().into_owned()),

@@ -770,6 +770,8 @@ impl Zoom {
                 let weak = Rc::downgrade(&self.0);
                 paintable.connect_local(FITTED, false, move |_| {
                     if let Some(zoom) = weak.upgrade().map(Zoom) {
+                        // Centred again where it fits the new room.
+                        zoom.apply();
                         zoom.notify_changed();
                     }
                     None
@@ -1002,8 +1004,8 @@ impl Zoom {
                     return;
                 };
                 picture.set_overflow(gtk::Overflow::Hidden);
+                let rect = drawn_rect(&picture, &paintable);
                 let anchor = local(picture.upcast_ref()).map(|(x, y)| {
-                    let rect = drawn_rect(&picture, &paintable);
                     (
                         ((x - rect.0) / rect.2.max(1.0)).clamp(0.0, 1.0),
                         ((y - rect.1) / rect.3.max(1.0)).clamp(0.0, 1.0),
@@ -1012,7 +1014,13 @@ impl Zoom {
                 let offset = if self.0.level.get().is_none() {
                     (0.0, 0.0)
                 } else {
-                    zoomed_offset(self.0.offset.get(), before, level, anchor.unwrap_or((0.5, 0.5)))
+                    zoomed_offset(
+                        self.0.offset.get(),
+                        before,
+                        level,
+                        anchor.unwrap_or((0.5, 0.5)),
+                        room_beside(rect),
+                    )
                 };
                 self.0.offset.set(offset);
                 paintable.set_view(level, offset);
@@ -1076,6 +1084,7 @@ impl Zoom {
         let offset = clamp_offset(
             (start.0 + dx / rect.2.max(1.0), start.1 + dy / rect.3.max(1.0)),
             level,
+            room_beside(rect),
         );
         self.0.offset.set(offset);
         paintable.set_view(level, offset);
@@ -1238,24 +1247,48 @@ pub(super) fn percent_text(level: f64) -> String {
 }
 
 /// A picture's pan `offset` zoomed from `before` to `level` with the point
-/// at `anchor` (shares of the fitted picture) kept in place.
-fn zoomed_offset(offset: (f64, f64), before: f64, level: f64, anchor: (f64, f64)) -> (f64, f64) {
+/// at `anchor` (shares of the fitted picture) kept in place, with the room
+/// `beside` it.
+fn zoomed_offset(
+    offset: (f64, f64),
+    before: f64,
+    level: f64,
+    anchor: (f64, f64),
+    beside: (f64, f64),
+) -> (f64, f64) {
     let keep = |offset: f64, anchor: f64| {
         let content = (anchor - offset) / before.max(SAME);
         anchor - content * level
     };
-    clamp_offset((keep(offset.0, anchor.0), keep(offset.1, anchor.1)), level)
+    clamp_offset(
+        (keep(offset.0, anchor.0), keep(offset.1, anchor.1)),
+        level,
+        beside,
+    )
 }
 
-/// `offset` kept so that a picture zoomed to `level` still covers its
-/// fitted place; one smaller than fitted is centred in it.
-fn clamp_offset(offset: (f64, f64), level: f64) -> (f64, f64) {
-    if level < 1.0 {
-        let centred = (1.0 - level) / 2.0;
-        return (centred, centred);
-    }
-    let least = 1.0 - level;
-    (offset.0.clamp(least, 0.0), offset.1.clamp(least, 0.0))
+/// `offset` kept so that a picture zoomed to `level` still covers its room,
+/// which has `beside` free at each side of the fitted picture, and above
+/// and below it; the way it fits the room, as one smaller than fitted
+/// does both ways, it is centred.
+fn clamp_offset(offset: (f64, f64), level: f64, beside: (f64, f64)) -> (f64, f64) {
+    let keep = |offset: f64, beside: f64| {
+        if level <= 1.0 + 2.0 * beside {
+            (1.0 - level) / 2.0
+        } else {
+            offset.clamp(1.0 - level + beside, -beside)
+        }
+    };
+    (keep(offset.0, beside.0), keep(offset.1, beside.1))
+}
+
+/// The room free at each side of a picture drawn fitted in `rect`, and
+/// above and below it, as shares of its size.
+fn room_beside(rect: (f64, f64, f64, f64)) -> (f64, f64) {
+    (
+        rect.0.max(0.0) / rect.2.max(1.0),
+        rect.1.max(0.0) / rect.3.max(1.0),
+    )
 }
 
 /// Where `picture` draws `paintable` unzoomed, as GTK places it for its
@@ -1577,14 +1610,36 @@ mod tests {
     /// parity: VIEW-078
     #[test]
     fn a_picture_zooms_around_the_pointer_within_its_edges() {
-        let (x, y) = zoomed_offset((0.0, 0.0), 1.0, 2.0, (0.25, 0.5));
+        let (x, y) = zoomed_offset((0.0, 0.0), 1.0, 2.0, (0.25, 0.5), (0.0, 0.0));
         assert!((x + 0.25).abs() < 1e-9 && (y + 0.5).abs() < 1e-9, "{x}, {y}");
         // The point at a quarter across stays a quarter across.
         assert!(((0.25 - x) / 2.0 * 2.0 + x - 0.25).abs() < 1e-9);
-        assert_eq!(zoomed_offset((0.0, 0.0), 1.0, 2.0, (0.0, 0.0)), (0.0, 0.0));
-        assert_eq!(clamp_offset((0.4, -3.0), 2.0), (0.0, -1.0));
-        assert_eq!(clamp_offset((-0.5, -0.5), 1.0), (0.0, 0.0), "unzoomed, unpanned");
-        assert_eq!(clamp_offset((0.0, -0.4), 0.5), (0.25, 0.25), "smaller, centred");
-        assert_eq!(zoomed_offset((0.0, 0.0), 1.0, 0.5, (0.1, 0.9)), (0.25, 0.25));
+        let filled = (0.0, 0.0);
+        assert_eq!(
+            zoomed_offset((0.0, 0.0), 1.0, 2.0, (0.0, 0.0), filled),
+            (0.0, 0.0)
+        );
+        assert_eq!(clamp_offset((0.4, -3.0), 2.0, filled), (0.0, -1.0));
+        assert_eq!(
+            clamp_offset((-0.5, -0.5), 1.0, filled),
+            (0.0, 0.0),
+            "unzoomed, unpanned"
+        );
+        // An upright picture with its own width free at each side: twice
+        // as large it fits across, and stays centred; four times it covers
+        // the room to both edges.
+        let upright = (1.0, 0.0);
+        assert_eq!(clamp_offset((0.3, -0.4), 2.0, upright), (-0.5, -0.4));
+        assert_eq!(clamp_offset((0.3, 0.3), 4.0, upright), (-1.0, 0.0));
+        assert_eq!(clamp_offset((-9.0, -9.0), 4.0, upright), (-2.0, -3.0));
+        assert_eq!(
+            clamp_offset((0.0, -0.4), 0.5, filled),
+            (0.25, 0.25),
+            "smaller, centred"
+        );
+        assert_eq!(
+            zoomed_offset((0.0, 0.0), 1.0, 0.5, (0.1, 0.9), filled),
+            (0.25, 0.25)
+        );
     }
 }

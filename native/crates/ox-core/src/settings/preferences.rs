@@ -17,6 +17,7 @@ use super::choices::{
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::{DetailsPaneOptions, PaneHoverDelay};
+use super::quick_preview_options::QuickPreviewOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
 use super::view_options::ViewOptions;
@@ -676,13 +677,19 @@ pub struct Preferences {
     /// value in Pure Windows mode.
     #[serde(skip_serializing_if = "is_true")]
     pub preview_pane_controls: bool,
+    /// The Preview pane, and the Details pane with its full preview on,
+    /// list what an archive holds, folder by folder (Settings > Files &
+    /// folders > "Archive contents"). Windows 11's panes do not. On by
+    /// default, the owner's choice; stored as `previewPaneArchives`, only
+    /// when off, its value in Pure Windows mode.
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview_pane_archives: bool,
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
-    /// second by default for a new installation, the owner's choice;
-    /// always stored as `paneHoverDelay`, as a file without it was
-    /// written before it existed, and keeps what the pane did then
-    /// (`read.rs`).
+    /// second by default, the owner's choice; always stored as
+    /// `paneHoverDelay`, as a file without it was written before it
+    /// existed, and may hold the pane's old switch off (`read.rs`).
     #[serde(rename = "paneHoverDelay")]
     pub pane_hover_delay: PaneHoverDelay,
     /// Choosing a date, kind or size in Search options writes
@@ -737,6 +744,13 @@ pub struct Preferences {
     /// Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub lock_emblems: bool,
+    /// File-type pictures name their format, "PDF", "XLS" or "ISO", from
+    /// 32 pixels up (LOOK-015). On by default; stored as
+    /// `formatNamesOnIcons` only when off, which shows every type's
+    /// unlabelled picture, as Windows 11 adds no name to the icons apps
+    /// give their types.
+    #[serde(skip_serializing_if = "is_true")]
+    pub format_names_on_icons: bool,
     /// Symbolic links to folders sort with folders instead of among files
     /// when Folders first is on. Off by default, matching Windows 11
     /// (VIEW-074). Stored as `sortFolderShortcutsWithFolders`, only when on.
@@ -889,6 +903,13 @@ pub struct Preferences {
     /// one.
     #[serde(skip_serializing_if = "FileIcons::is_empty")]
     pub file_icons: FileIcons,
+    /// [`Self::file_icons`] names the kinds of file split out of
+    /// "document", "code", "text" and "image" in 2026-12 (a PDF, a script
+    /// and so on, each a kind of its own), so a reader copies no older
+    /// choice into them again; see `read::split_the_old_file_icon_kinds`.
+    /// Stored with any chosen icon.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub file_icon_kinds_split: bool,
     /// A start without locations reopens the tabs of the last window
     /// closed (Dolphin's `RememberOpenedTabs`, Explorer's "Restore
     /// previous folder windows at logon"); off, as in Explorer.
@@ -1046,6 +1067,11 @@ pub struct Preferences {
     /// `quickPreviewOnlyPreviewable` only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub quick_preview_only_previewable: bool,
+    /// What Quick preview's card keeps as its own controls left it: Fill
+    /// window's pins, Two pages and Fit page. Stored as
+    /// `quickPreviewOptions`, only once changed.
+    #[serde(skip_serializing_if = "QuickPreviewOptions::is_default")]
+    pub quick_preview_options: QuickPreviewOptions,
     /// Text typed in the file list goes to the search box rather than
     /// selecting the item it names (Folder Options' "When typing into
     /// list view").
@@ -1296,6 +1322,7 @@ impl Default for Preferences {
             preview_zoom: true,
             preview_pane_enlarge: true,
             preview_pane_controls: true,
+            preview_pane_archives: true,
             pane_hover_delay: PaneHoverDelay::default(),
             search_options_in_box: false,
             open_with_search_field: true,
@@ -1307,6 +1334,7 @@ impl Default for Preferences {
             show_settings_button: true,
             status_bar_notes: true,
             lock_emblems: true,
+            format_names_on_icons: true,
             sort_folder_shortcuts_with_folders: false,
             empty_space_double_click: EmptySpaceDoubleClick::Nothing,
             show_git_status: true,
@@ -1334,6 +1362,7 @@ impl Default for Preferences {
             symbol_font: None,
             explorer_icons: None,
             file_icons: FileIcons::new(),
+            file_icon_kinds_split: false,
             restore_session: false,
             ask_to_make_default: true,
             startup_folder: None,
@@ -1361,6 +1390,7 @@ impl Default for Preferences {
             quick_preview_in_menus: true,
             quick_preview_filmstrip: true,
             quick_preview_only_previewable: false,
+            quick_preview_options: QuickPreviewOptions::default(),
             type_into_search_box: false,
             show_search_filter_bar: false,
             search_contents: false,
@@ -1434,6 +1464,7 @@ impl Preferences {
             &mut self.quick_preview_only_previewable,
             update.quick_preview_only_previewable,
         );
+        replace_if_some(&mut self.quick_preview_options, update.quick_preview_options);
         replace_if_some(&mut self.type_into_search_box, update.type_into_search_box);
         replace_if_some(&mut self.search_contents, update.search_contents);
         replace_if_some(
@@ -1579,6 +1610,7 @@ impl Preferences {
         if let Some(icons) = &update.file_icons {
             self.file_icons = canonical_file_icons(icons);
         }
+        self.file_icon_kinds_split = !self.file_icons.is_empty();
     }
 
     /// Whether `uri` is among the Favorites, compared by its canonical
@@ -1693,6 +1725,7 @@ impl Preferences {
         replace_if_some(&mut self.preview_zoom, update.preview_zoom);
         replace_if_some(&mut self.preview_pane_enlarge, update.preview_pane_enlarge);
         replace_if_some(&mut self.preview_pane_controls, update.preview_pane_controls);
+        replace_if_some(&mut self.preview_pane_archives, update.preview_pane_archives);
         replace_if_some(&mut self.pane_hover_delay, update.pane_hover_delay);
         replace_if_some(&mut self.search_options_in_box, update.search_options_in_box);
         replace_if_some(&mut self.open_with_search_field, update.open_with_search_field);
@@ -1828,6 +1861,7 @@ impl Preferences {
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
+        replace_if_some(&mut self.format_names_on_icons, update.format_names_on_icons);
         replace_if_some(
             &mut self.sort_folder_shortcuts_with_folders,
             update.sort_folder_shortcuts_with_folders,
@@ -2126,6 +2160,8 @@ pub struct PreferencesUpdate {
     pub preview_pane_enlarge: Option<bool>,
     /// See [`Preferences::preview_pane_controls`].
     pub preview_pane_controls: Option<bool>,
+    /// See [`Preferences::preview_pane_archives`].
+    pub preview_pane_archives: Option<bool>,
     /// See [`Preferences::pane_hover_delay`].
     pub pane_hover_delay: Option<PaneHoverDelay>,
     /// Write Search options' choices into the search box, as Windows.
@@ -2148,6 +2184,8 @@ pub struct PreferencesUpdate {
     pub status_bar_notes: Option<bool>,
     /// Mark items the user cannot change with a lock, or not.
     pub lock_emblems: Option<bool>,
+    /// Name formats on file-type pictures, or not.
+    pub format_names_on_icons: Option<bool>,
     /// See [`Preferences::sort_folder_shortcuts_with_folders`].
     pub sort_folder_shortcuts_with_folders: Option<bool>,
     /// See [`Preferences::empty_space_double_click`].
@@ -2264,6 +2302,8 @@ pub struct PreferencesUpdate {
     pub quick_preview_filmstrip: Option<bool>,
     /// See [`Preferences::quick_preview_only_previewable`].
     pub quick_preview_only_previewable: Option<bool>,
+    /// Replaces what Quick preview's card keeps.
+    pub quick_preview_options: Option<QuickPreviewOptions>,
     /// See [`Preferences::type_into_search_box`].
     pub type_into_search_box: Option<bool>,
     /// See [`Preferences::search_contents`].
@@ -2445,6 +2485,7 @@ impl PreferencesUpdate {
             preview_zoom: flag("previewZoom"),
             preview_pane_enlarge: flag("previewPaneEnlarge"),
             preview_pane_controls: flag("previewPaneControls"),
+            preview_pane_archives: flag("previewPaneArchives"),
             pane_hover_delay: text("paneHoverDelay").and_then(PaneHoverDelay::from_key),
             search_options_in_box: flag("searchOptionsInBox"),
             open_with_search_field: flag("openWithSearchField"),
@@ -2456,6 +2497,7 @@ impl PreferencesUpdate {
             show_settings_button: flag("showSettingsButton"),
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
+            format_names_on_icons: flag("formatNamesOnIcons"),
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
             empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
             show_git_status: flag("showGitStatus"),
@@ -2512,6 +2554,9 @@ impl PreferencesUpdate {
             quick_preview_in_menus: flag("quickPreviewInMenus"),
             quick_preview_filmstrip: flag("quickPreviewFilmstrip"),
             quick_preview_only_previewable: flag("quickPreviewOnlyPreviewable"),
+            quick_preview_options: values
+                .get("quickPreviewOptions")
+                .and_then(QuickPreviewOptions::from_json),
             type_into_search_box: flag("typeIntoSearchBox"),
             show_search_filter_bar: flag("showSearchFilterBar"),
             search_contents: flag("searchContents"),
@@ -3591,6 +3636,34 @@ mod tests {
             details_full_preview: Some(true),
             ..PreferencesUpdate::default()
         });
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    /// The panes list archives by default, and the choice is not stored
+    /// then; off, as in Windows, it is saved as `previewPaneArchives`, read
+    /// back, and on again unstored.
+    ///
+    /// parity: PROP-045
+    #[test]
+    fn the_panes_list_archives_by_default_and_store_only_off() {
+        let mut preferences = Preferences::default();
+        assert!(preferences.preview_pane_archives);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get("previewPaneArchives").is_none(), "not stored while on");
+
+        let choose = |preferences: &mut Preferences, on: bool| {
+            let update = PreferencesUpdate::from_json(&json!({ "previewPaneArchives": on }));
+            preferences.apply(&update.expect("a valid preference"));
+        };
+        choose(&mut preferences, false);
+        assert!(!preferences.preview_pane_archives);
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored["previewPaneArchives"], json!(false));
+        let mut read = Preferences::default();
+        read.apply(&PreferencesUpdate::from_json(&stored).expect("read back"));
+        assert_eq!(read, preferences, "round trip");
+
+        choose(&mut preferences, true);
         assert_eq!(preferences, Preferences::default());
     }
 

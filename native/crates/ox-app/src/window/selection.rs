@@ -329,9 +329,10 @@ impl BrowserWindow {
 
     /// What the Preview pane and the quick preview read besides
     /// `selection` in the folder at `folder_uri`: whether it is on a
-    /// network share, a phone or a camera, and whether Settings lets such
-    /// items show previews.
+    /// network share, a phone or a camera, whether Settings lets such
+    /// items show previews, and whether archives are listed.
     pub(super) fn preview_rules(&self, folder_uri: &str, selection: &[FileItem]) -> PreviewRules {
+        let settings = self.context().settings_data();
         PreviewRules {
             // A recent item or a search result is judged by its own
             // location too, as its thumbnail is.
@@ -348,12 +349,8 @@ impl BrowserWindow {
                                 .as_deref()
                                 .is_some_and(|target| self.is_remote_folder(target))
                     })),
-            remote_previews: self
-                .context()
-                .settings_data()
-                .preferences
-                .view_options
-                .remote_previews,
+            remote_previews: settings.preferences.view_options.remote_previews,
+            archive_contents: settings.preferences.preview_pane_archives,
         }
     }
 

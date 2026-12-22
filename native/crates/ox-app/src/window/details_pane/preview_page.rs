@@ -88,6 +88,9 @@ pub(in crate::window) enum PreviewPage {
     /// its sandbox ([`crate::thumbnails::documents`]); without
     /// `LibreOffice`, [`NO_PREVIEW`] under the item's `Art`, its icon.
     Document(PreviewFile, Art),
+    /// What the archive at `uri` holds, folder by folder (#93); its icon,
+    /// the item's `Art`, while it is read or when it cannot be.
+    Archive(PreviewFile, Art),
     /// The details pane's own preview: the player of an audio or video
     /// file, as the Preview pane showed it before.
     Media,
@@ -100,14 +103,19 @@ pub(in crate::window) enum PreviewPage {
 
 impl PreviewPage {
     /// Whether the Details pane shows this page in place of its art with
-    /// a full preview on: a text, a PDF's or an office document's pages,
-    /// and the page of a file kept online only, with its "Download and
+    /// a full preview on: a text, a PDF's or an office document's pages, an
+    /// archive's list, and the page of a file kept online only, with its "Download and
     /// preview". A picture and a recording keep the pane's own preview,
     /// and a message its art.
     pub(in crate::window) fn fills_details_preview(&self) -> bool {
         matches!(
             self,
-            Self::Text(_) | Self::RichText(_) | Self::Pdf(_) | Self::Document(..) | Self::OnlineOnly(_)
+            Self::Text(_)
+                | Self::RichText(_)
+                | Self::Pdf(_)
+                | Self::Document(..)
+                | Self::Archive(..)
+                | Self::OnlineOnly(_)
         )
     }
 
@@ -163,6 +171,9 @@ pub(in crate::window) struct PreviewRules {
     /// The user lets such folders show previews (Settings' network
     /// previews, which thumbnails follow too).
     pub remote_previews: bool,
+    /// The panes list what an archive holds (Settings' "Archive contents"),
+    /// which Windows' do not.
+    pub archive_contents: bool,
 }
 
 /// What the Preview pane shows for `selection`: a file a cloud client
@@ -233,6 +244,10 @@ fn contents_page(selection: &[FileItem], rules: PreviewRules) -> PreviewPage {
         PreviewPage::Document(file, Art::for_entry(entry))
     } else if kind == "audio" || kind == "video" {
         PreviewPage::Media
+    } else if rules.archive_contents
+        && ox_core::archive::is_supported_archive(&entry.name, entry.content_type.as_deref())
+    {
+        PreviewPage::Archive(file, Art::for_entry(entry))
     } else {
         PreviewPage::Message(NO_PREVIEW)
     }
@@ -265,24 +280,35 @@ fn is_text(content_type: &str, name: &str) -> bool {
 }
 
 /// The text the Preview pane shows for `bytes`, the first bytes of a file
-/// (`truncated` when the file goes on), or `None` for a binary file: one
-/// with a NUL byte, or with more than one byte in [`BINARY_SHARE`] that is
-/// no UTF-8 or a control character. A byte-order mark picks UTF-16 or is
-/// dropped; a character cut by the limit is left out; a few invalid bytes
-/// show as replacement characters.
+/// (`truncated` when the file goes on), or `None` for a binary file
+/// ([`decoded_text`]).
 pub(in crate::window) fn decode_text(bytes: &[u8], truncated: bool) -> Option<String> {
+    decoded_text(bytes, truncated).map(|text| shown_text(&text))
+}
+
+/// `bytes`, the first bytes of a file (`truncated` when the file goes
+/// on), as text, or `None` for a binary file: one with a NUL byte, or with
+/// more than one byte in [`BINARY_SHARE`] that is no text or a control
+/// character. A byte-order mark picks UTF-16 or is dropped. Without one,
+/// text whose characters beyond ASCII are mostly no UTF-8 is read as
+/// Windows-1252, as Excel still saves CSV files in Western Europe;
+/// otherwise a character cut by the limit is left out and a few invalid
+/// bytes show as replacement characters.
+pub(in crate::window) fn decoded_text(bytes: &[u8], truncated: bool) -> Option<String> {
     let text = if let Some(rest) = bytes.strip_prefix(b"\xff\xfe") {
         utf16(rest, u16::from_le_bytes)
     } else if let Some(rest) = bytes.strip_prefix(b"\xfe\xff") {
         utf16(rest, u16::from_be_bytes)
+    } else if let Some(rest) = bytes.strip_prefix(b"\xef\xbb\xbf") {
+        utf8(rest, truncated)?
     } else {
-        utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes), truncated)?
+        unmarked(bytes, truncated)?
     };
     let controls = text.chars().filter(|&c| is_binary_control(c)).count();
     if text.contains('\0') || controls * BINARY_SHARE > text.chars().count().max(1) {
         return None;
     }
-    Some(shown_text(&text))
+    Some(text)
 }
 
 /// `text` as the pane shows it: long lines broken and only the first
@@ -316,15 +342,65 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
         .collect()
 }
 
+/// `bytes`, with no byte-order mark, as UTF-8 or else as Windows-1252:
+/// Windows-1252 when more of the characters beyond ASCII are invalid
+/// UTF-8 than valid, so that a UTF-8 file with a broken byte stays UTF-8.
+/// `None` with a NUL byte or too many invalid bytes.
+fn unmarked(bytes: &[u8], truncated: bool) -> Option<String> {
+    let read = read_utf8(bytes, truncated)?;
+    if read.broken > read.beyond_ascii {
+        if let Some(text) = windows_1252(bytes) {
+            return Some(text);
+        }
+    }
+    read.text_if_mostly_valid(bytes)
+}
+
+/// `bytes` in Windows-1252, through the system's converters; `None` when
+/// they lack it or a byte is one Windows-1252 leaves unassigned.
+fn windows_1252(bytes: &[u8]) -> Option<String> {
+    let (converted, _) = gtk::glib::convert(bytes, "UTF-8", "CP1252").ok()?;
+    String::from_utf8(converted.to_vec()).ok()
+}
+
 /// `bytes` as UTF-8, or `None` with too many invalid bytes or any NUL.
 fn utf8(bytes: &[u8], truncated: bool) -> Option<String> {
+    read_utf8(bytes, truncated)?.text_if_mostly_valid(bytes)
+}
+
+/// Bytes read as UTF-8 ([`read_utf8`]).
+struct Utf8 {
+    /// The text, with a replacement character for each invalid sequence.
+    text: String,
+    /// The invalid sequences.
+    broken: usize,
+    /// Their bytes.
+    invalid: usize,
+    /// The valid characters beyond ASCII.
+    beyond_ascii: usize,
+}
+
+impl Utf8 {
+    /// The text, or `None` with more than one invalid byte in
+    /// [`BINARY_SHARE`] of `bytes`.
+    fn text_if_mostly_valid(self, bytes: &[u8]) -> Option<String> {
+        (self.invalid * BINARY_SHARE <= bytes.len().max(1)).then_some(self.text)
+    }
+}
+
+/// `bytes` read as UTF-8, or `None` with a NUL byte. A character cut by
+/// the limit (`truncated`) is left out.
+fn read_utf8(bytes: &[u8], truncated: bool) -> Option<Utf8> {
     if bytes.contains(&0) {
         return None;
     }
     let mut text = String::with_capacity(bytes.len());
     let mut invalid = 0_usize;
+    let mut broken_count = 0_usize;
+    let mut beyond_ascii = 0_usize;
     for chunk in bytes.utf8_chunks() {
         text.push_str(chunk.valid());
+        beyond_ascii += chunk.valid().chars().filter(|c| !c.is_ascii()).count();
         let broken = chunk.invalid();
         if broken.is_empty() {
             continue;
@@ -335,9 +411,15 @@ fn utf8(bytes: &[u8], truncated: bool) -> Option<String> {
             break;
         }
         invalid += broken.len();
+        broken_count += 1;
         text.push(char::REPLACEMENT_CHARACTER);
     }
-    (invalid * BINARY_SHARE <= bytes.len().max(1)).then_some(text)
+    Some(Utf8 {
+        text,
+        broken: broken_count,
+        invalid,
+        beyond_ascii,
+    })
 }
 
 /// Whether `c` is a control character no text file holds: not a tab, a
@@ -377,6 +459,7 @@ mod tests {
     const LOCAL: PreviewRules = PreviewRules {
         remote: false,
         remote_previews: false,
+        archive_contents: true,
     };
 
     fn item(name: &str, content_type: &str) -> FileItem {
@@ -422,10 +505,6 @@ mod tests {
         assert_eq!(page_of("Song.mp3", "audio/mpeg"), PreviewPage::Media);
         assert_eq!(page_of("Clip.mp4", "video/mp4"), PreviewPage::Media);
         assert_eq!(
-            page_of("Bundle.zip", "application/zip"),
-            PreviewPage::Message(NO_PREVIEW)
-        );
-        assert_eq!(
             page_of("setup.exe", "application/x-msdownload"),
             PreviewPage::Message(NO_PREVIEW)
         );
@@ -448,6 +527,32 @@ mod tests {
         assert_eq!(preview_page(&[], LOCAL), PreviewPage::Message(SELECT_A_FILE));
     }
 
+    /// Every kind of archive lists its contents with "Archive contents"
+    /// on, and none with it off, as in Windows 11.
+    ///
+    /// parity: PROP-045
+    #[test]
+    fn an_archive_lists_its_contents_unless_settings_say_not() {
+        let off = PreviewRules {
+            archive_contents: false,
+            ..LOCAL
+        };
+        for (name, content_type) in [
+            ("Bundle.zip", "application/zip"),
+            ("Bundle.7z", "application/x-7z-compressed"),
+            ("Bundle.rar", "application/vnd.rar"),
+            ("Bundle.tar.xz", "application/x-xz-compressed-tar"),
+            ("Disc.iso", "application/vnd.efi.iso"),
+        ] {
+            let listed = page_of(name, content_type);
+            assert!(matches!(listed, PreviewPage::Archive(..)), "{name}: {listed:?}");
+            assert_eq!(
+                preview_page(&[item(name, content_type)], off),
+                PreviewPage::Message(NO_PREVIEW)
+            );
+        }
+    }
+
     /// A share's file is read only while network previews are on, as its
     /// thumbnail is.
     ///
@@ -458,10 +563,12 @@ mod tests {
         let off = PreviewRules {
             remote: true,
             remote_previews: false,
+            archive_contents: true,
         };
         assert_eq!(preview_page(&notes, off), PreviewPage::Message(NO_PREVIEW));
         let on = PreviewRules {
             remote_previews: true,
+            archive_contents: true,
             ..off
         };
         assert!(matches!(preview_page(&notes, on), PreviewPage::Text(_)));
@@ -497,6 +604,7 @@ mod tests {
         let on = PreviewRules {
             remote: true,
             remote_previews: true,
+            archive_contents: true,
         };
         let PreviewPage::Text(file) = preview_page(&notes, on) else {
             panic!("the share's text");
@@ -504,6 +612,7 @@ mod tests {
         assert_eq!(file.uri, "smb://studio-nas/projects/Notes.txt");
         let off = PreviewRules {
             remote_previews: false,
+            archive_contents: true,
             ..on
         };
         assert_eq!(preview_page(&notes, off), PreviewPage::Message(NO_PREVIEW));
@@ -537,11 +646,50 @@ mod tests {
         let text = decode_text(&cafe, true).expect("text");
         assert!(text.ends_with("caf"), "{:?}", &text[text.len() - 8..]);
         assert!(!text.contains(char::REPLACEMENT_CHARACTER));
-        let one_slip = [&b"x".repeat(200)[..], b"\xe9", &b"y".repeat(200)[..]].concat();
+        let one_slip = [&"é".repeat(100).into_bytes()[..], b"\xe9", &b"y".repeat(200)[..]].concat();
         assert!(decode_text(&one_slip, false).is_some_and(|t| t.contains('\u{fffd}')));
         let controls = "\x01\x02\x03\x04".repeat(10);
         assert_eq!(decode_text(controls.as_bytes(), false), None);
         assert!(decode_text(b"\x1b[31mred\x1b[0m\tok\r\n", false).is_some());
+    }
+
+    /// Text with no byte-order mark that is no UTF-8 is read as
+    /// Windows-1252, as Excel saves CSV files in German; UTF-8 cut by the
+    /// limit or with a broken byte stays UTF-8.
+    ///
+    /// parity: VIEW-070
+    #[test]
+    fn windows_1252_text_is_read_and_utf8_stays_utf8() {
+        let words = "Ort;Grösse;Preis\nZürich;Straße;12 € „gut“ ‘so’\n";
+        let (ansi, _) = gtk::glib::convert(words.as_bytes(), "CP1252", "UTF-8").expect("Windows-1252");
+        assert_eq!(decoded_text(&ansi, false).as_deref(), Some(words));
+        assert_eq!(
+            decoded_text(&ansi, true).as_deref(),
+            Some(words),
+            "cut after a line"
+        );
+        assert_eq!(
+            decoded_text(b"Z\xfcrich\n", false).as_deref(),
+            Some("Zürich\n"),
+            "one byte beyond ASCII"
+        );
+
+        let long = words.repeat(40);
+        let euro = long.rfind('€').expect("a euro sign");
+        let cut = &long.as_bytes()[..=euro];
+        let text = decoded_text(cut, true).expect("text");
+        assert_eq!(text, long[..euro], "the cut euro sign is left out");
+
+        let slip = [long.as_bytes(), b"\xfc", words.as_bytes()].concat();
+        let text = decoded_text(&slip, false).expect("text");
+        assert_eq!(text, format!("{long}\u{fffd}{words}"), "one broken byte");
+
+        let unassigned = [&ansi[..], b"\x81\x8d\x8f\x90\x9d"].concat();
+        assert_eq!(
+            decoded_text(&unassigned, false),
+            None,
+            "bytes Windows-1252 leaves unassigned"
+        );
     }
 
     /// parity: VIEW-070
@@ -591,6 +739,7 @@ mod tests {
             ("Beach.jpg", "image/jpeg"),
             ("Report.pdf", "application/pdf"),
             ("Song.mp3", "audio/mpeg"),
+            ("Bundle.zip", "application/zip"),
             (
                 "Letter.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -614,8 +763,8 @@ mod tests {
                 PreviewPage::OnlineOnly(..)
             ));
         }
-        let zip = in_cloud("Bundle.zip", "application/zip", Availability::OnlineOnly);
-        assert_eq!(preview_page(&[zip], LOCAL), PreviewPage::Message(NO_PREVIEW));
+        let setup = in_cloud("setup.exe", "application/x-msdownload", Availability::OnlineOnly);
+        assert_eq!(preview_page(&[setup], LOCAL), PreviewPage::Message(NO_PREVIEW));
 
         let notes = in_cloud("Notes.txt", "text/plain", Availability::OnlineOnly);
         crate::online_only::note_downloaded(&notes.entry().uri);
@@ -637,6 +786,7 @@ mod tests {
         let on = PreviewRules {
             remote: false,
             remote_previews: true,
+            archive_contents: true,
         };
         let PreviewPage::Text(file) = preview_page(&[item("Notes.txt", "text/plain")], on) else {
             panic!("text");

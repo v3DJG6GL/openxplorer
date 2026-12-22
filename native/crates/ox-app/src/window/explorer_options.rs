@@ -35,6 +35,10 @@ impl BrowserWindow {
         if pane.set_full_preview(preferences.details_full_preview) && pane.mode() == PaneMode::Details {
             self.update_details_pane();
         }
+        // An archive's list in the panes, or no preview, as Windows (#93).
+        if pane.set_lists_archives(preferences.preview_pane_archives) {
+            self.update_details_pane();
+        }
         self.follow_preview_zoom(preferences.preview_zoom);
         if self
             .details_pane()

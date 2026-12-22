@@ -6,7 +6,8 @@
 //! way.
 //!
 //! A TAR has no directory, so opening one reads every header once, which
-//! decompresses the whole archive. Reading a member then decompresses up
+//! decompresses the whole archive; the data of an uncompressed one is
+//! skipped by seeking. Reading a member then decompresses up
 //! to it; going back starts again from the beginning. Extraction reads the
 //! members in order, so it decompresses the archive once more.
 
@@ -165,6 +166,9 @@ pub(crate) struct TarArchive {
     /// The decompressed stream and how far it has been read.
     reader: Box<dyn Read>,
     position: u64,
+    /// The length of an uncompressed TAR that can seek, whose data is
+    /// skipped without reading it; `None` for one that is read through.
+    seekable_length: Option<u64>,
     cancel: Cancellation,
 }
 
@@ -195,6 +199,11 @@ impl TarArchive {
     ) -> Result<Self, ArchiveError> {
         let source = SharedStream(Rc::new(RefCell::new(source)));
         let reader = decoder(&source, compression);
+        // The TAR a program converts a RAR into cannot say its length.
+        let seekable_length = match compression {
+            TarCompression::None => source.length().ok(),
+            _ => None,
+        };
         let mut archive = Self {
             source,
             compression,
@@ -206,6 +215,7 @@ impl TarArchive {
             owners: Vec::new(),
             reader,
             position: 0,
+            seekable_length,
             cancel: cancel.clone(),
         };
         archive.read_headers(max_members)?;
@@ -439,6 +449,21 @@ impl TarArchive {
 
     /// Skips `count` bytes of the decompressed stream.
     fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
+        if let Some(length) = self.seekable_length {
+            self.cancel.check()?;
+            let target = self
+                .position
+                .checked_add(count)
+                .filter(|target| *target <= length)
+                .ok_or(ArchiveError::DamagedArchive)?;
+            self.source
+                .0
+                .borrow_mut()
+                .seek(SeekFrom::Start(target))
+                .map_err(damaged)?;
+            self.position = target;
+            return Ok(());
+        }
         let mut left = count;
         let mut buffer = vec![0u8; 64 * 1024];
         while left > 0 {

@@ -583,8 +583,8 @@ fn is_zip_top(uri: &str) -> bool {
 
 /// The picture of the folder itself, as its tab pictures it: This PC's,
 /// Network's or the Recycle Bin's icon, a standard folder's, Home's for
-/// the home folder, a ZIP's top as a compressed folder, on an SMB share
-/// the art its tab shows, else the folder. Home and Network take the
+/// the home folder, an archive's top as the archive's own icon, on an SMB
+/// share the art its tab shows, else the folder. Home and Network take the
 /// colors of their navigation pane rows, as This PC does, since the pane
 /// draws them as large as Windows draws their icons; a folder inside a
 /// ZIP is a folder.
@@ -652,6 +652,7 @@ mod tests {
             preview_rules: PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
             previews: PreviewPolicy::default(),
         })
@@ -661,6 +662,7 @@ mod tests {
     const NO_NETWORK_PREVIEWS: PreviewRules = PreviewRules {
         remote: false,
         remote_previews: false,
+        archive_contents: true,
     };
 
     fn content_with(selection: &[FileItem], folder_uri: &str, rules: PreviewRules) -> PaneContent {
@@ -695,10 +697,12 @@ mod tests {
         let on = PreviewRules {
             remote: true,
             remote_previews: true,
+            archive_contents: true,
         };
         let off = PreviewRules {
             remote: true,
             remote_previews: false,
+            archive_contents: true,
         };
         let share = "smb://studio-nas/projects/Song.mp3";
         let content = content_with(&[FileItem::new(song(share))], "smb://studio-nas/projects", on);
@@ -719,6 +723,7 @@ mod tests {
             PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
         );
         let media = content.media.expect("a player for the Recent row's song");
@@ -909,6 +914,17 @@ mod tests {
         assert_eq!(content.preview, Preview::Art(Art::ZipFolder));
         let inside = content_for(&[], &top.member("Docs/").uri());
         assert_eq!(inside.preview, Preview::Art(Art::Folder));
+        let tar = ArchiveLocation::root("file:///tmp/ox-test/Harbour%201.0.tar.xz");
+        let content = content_for(&[], &tar.uri());
+        assert_eq!(
+            content.preview,
+            Preview::Art(Art::for_file_name("Harbour 1.0.tar.xz")),
+            "another archive keeps the icon of its type"
+        );
+        assert_ne!(content.preview, Preview::Art(Art::ZipFolder));
+        let unnamed = ArchiveLocation::root("file:///tmp/ox-test/Bundle");
+        let content = content_for(&[], &unnamed.uri());
+        assert_eq!(content.preview, Preview::Art(Art::ZipFolder));
         let member = FileItem::new(file_entry("Read me.txt"));
         let content = content_for(&[member], &top.uri());
         assert!(!content.has_properties, "a ZIP's item has no Properties");

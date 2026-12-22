@@ -71,11 +71,11 @@
 //! network previews are off, as thumbnails and the Preview pane decide
 //! (VIEW-058).
 
-mod archive;
 mod code;
 mod fill;
 mod filmstrip;
 mod font;
+mod header_fold;
 mod kind;
 mod layer;
 mod preload;
@@ -98,6 +98,7 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use crate::media_details::{self, MediaKind, ReaderProcess};
 use crate::picture_guard::{self, Limits};
 
+use super::archive_list::{read_archive, ArchiveList, Unlisted};
 use super::audio_card::AudioCard;
 use super::cut_name::CutName;
 use super::details_pane::{self, DetailsPane, FolderLine, PaneFacts, PaneMode, TextKey};
@@ -156,6 +157,12 @@ const LARGE_ICON: i32 = 96;
 
 /// The header's buttons' glyphs.
 const GLYPH: i32 = 20;
+
+/// The glyph in a narrow card's Open with, beside its small chevron.
+const SMALL_GLYPH: i32 = 16;
+
+/// Between the file's name and "n of m" beside it.
+const NAME_SPACING: i32 = 8;
 
 /// The least size of the header's icon buttons, a pointer's target.
 const TARGET: i32 = 40;
@@ -286,6 +293,8 @@ pub(super) struct QuickPreview {
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
+    /// What the header gives up in a narrow card.
+    header_fold: header_fold::HeaderFold,
     /// The header, which floats over the preview in Fill window.
     header: gtk::Box,
     /// The body and the Details strip.
@@ -369,8 +378,6 @@ struct State {
     generation: u64,
     /// Cancels the read of the item shown.
     cancellable: Option<gio::Cancellable>,
-    /// Cancels the listing of the archive shown.
-    listing: Option<ox_core::transfer::Cancellation>,
     /// The wait before the item is read.
     timer: Option<glib::SourceId>,
     /// The player of the recording shown, in its own process.
@@ -552,6 +559,7 @@ struct Header {
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
+    fold: header_fold::HeaderFold,
 }
 
 impl Header {
@@ -580,7 +588,7 @@ impl Header {
             .build();
         let line = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
+            .spacing(NAME_SPACING)
             .build();
         line.append(&title);
         line.append(&place);
@@ -593,8 +601,13 @@ impl Header {
             .build();
         let open_with_label = gettext("Open with");
         let open_with_words = gtk::Label::new(Some(&open_with_label));
+        // In its words' place in a narrow card.
+        let open_with_icon = icons::image(Icon::OpenWith, SMALL_GLYPH);
+        open_with_icon.set_visible(false);
+        let open_with_content = super::drop_down_content(&open_with_words);
+        open_with_content.prepend(&open_with_icon);
         let open_with = gtk::MenuButton::builder()
-            .child(&super::drop_down_content(&open_with_words))
+            .child(&open_with_content)
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
@@ -640,6 +653,8 @@ impl Header {
         header.append(&only_previewable);
         header.append(&strip_toggle);
         header.append(&details);
+        let fold = header_fold::HeaderFold::new(open_with_words, open_with_icon);
+        header.append(&fold.more);
         header.append(&fill);
         header.append(&close);
         Self {
@@ -655,6 +670,7 @@ impl Header {
             details,
             fill,
             close,
+            fold,
         }
     }
 }
@@ -721,6 +737,7 @@ impl QuickPreview {
             details,
             fill,
             close,
+            fold: header_fold,
         } = Header::new();
         card.append(&header);
 
@@ -803,6 +820,7 @@ impl QuickPreview {
             details,
             fill,
             close,
+            header_fold,
             header,
             middle,
             body,
@@ -829,7 +847,7 @@ impl QuickPreview {
 
     /// Puts `widget` alone in the room, and says what it shows: the
     /// loading view, or what the file loading shows in its place.
-    fn fill_room(&self, widget: &impl IsA<gtk::Widget>, shows: Shows) {
+    pub(super) fn fill_room(&self, widget: &impl IsA<gtk::Widget>, shows: Shows) {
         if shows != Shows::Loading {
             self.content_shown(shows);
         }
@@ -885,6 +903,15 @@ impl QuickPreview {
         }
         self.fill_room(&column, Shows::Icon);
         self.controls.show_tools(Tools::None, None);
+    }
+
+    /// "No preview available." under an archive's icon `art`, and why, if
+    /// known.
+    fn say_no_list(&self, art: Art, reason: Option<String>) {
+        match reason {
+            Some(reason) => self.loading.fail_because(art, reason),
+            None => self.show_icon(art, Some("No preview available.")),
+        }
     }
 
     /// The body's size in logical pixels, less `margin` all around, once
@@ -1029,14 +1056,13 @@ impl QuickPreview {
     fn stop(&self) {
         self.progress.set_visible(false);
         // Taken out first: a player's and a read's ends call back here.
-        let (timer, cancellable, listing, player, borrowed, handlers) = {
+        let (timer, cancellable, player, borrowed, handlers) = {
             let mut state = self.state.borrow_mut();
             state.generation = state.generation.wrapping_add(1);
             state.started_paused = false;
             (
                 state.timer.take(),
                 state.cancellable.take(),
-                state.listing.take(),
                 state.player.take(),
                 std::mem::take(&mut state.borrowed),
                 std::mem::take(&mut state.player_handlers),
@@ -1048,9 +1074,6 @@ impl QuickPreview {
         }
         if let Some(cancellable) = cancellable {
             cancellable.cancel();
-        }
-        if let Some(listing) = listing {
-            listing.cancel();
         }
         if let Some(player) = player {
             if borrowed {
@@ -1236,7 +1259,7 @@ impl BrowserWindow {
         self.connect_quick_preview_current(BrowserWindow::show_quick_place);
     }
 
-    fn quick_preview(&self) -> Option<&QuickPreview> {
+    pub(super) fn quick_preview(&self) -> Option<&QuickPreview> {
         self.imp().quick_preview.get()
     }
 
@@ -1471,6 +1494,7 @@ impl BrowserWindow {
                     pane.set_page_layout(two_pages, fit_page);
                     window.show_quick_page();
                 }
+                window.save_quick_preview_options();
             }
         ));
         preview.controls.connect_video_fit(glib::clone!(
@@ -1484,6 +1508,7 @@ impl BrowserWindow {
             move || window.copy_quick_picture()
         ));
         self.connect_quick_open_with(preview);
+        self.connect_quick_more(preview);
         let window = self.downgrade();
         preview.zoom.connect_settled(move |level| {
             if let Some(window) = window.upgrade() {
@@ -1522,6 +1547,7 @@ impl BrowserWindow {
                 move |_| {
                     window.keep_room_under_quick_bars();
                     window.refresh_quick_chrome();
+                    window.save_quick_preview_options();
                 }
             ));
         }
@@ -1641,6 +1667,7 @@ impl BrowserWindow {
             move || {
                 window.place_quick_details();
                 if let Some(preview) = window.quick_preview() {
+                    preview.fit_header(Some(card_width));
                     preview.fit_player(window.scale_factor().max(1));
                 }
             }
@@ -1933,17 +1960,23 @@ impl BrowserWindow {
                 let Some(choice) = choice else {
                     return;
                 };
-                let item = window
-                    .quick_preview()
-                    .and_then(|preview| preview.state.borrow().item.clone());
-                window.close_quick_preview();
-                match (item, choice) {
-                    (Some(item), Some(app)) => window.open_item_with_app(&item, &app.id),
-                    (Some(item), None) => window.open_item_with_chooser(&item),
-                    (None, _) => {}
-                }
+                window.open_quick_previewed_with(choice.as_ref().map(|app| app.id.as_str()));
             }
         ));
+    }
+
+    /// Closes the card and opens its item with the application `id`, or
+    /// one chosen in Open with.
+    fn open_quick_previewed_with(&self, id: Option<&str>) {
+        let item = self
+            .quick_preview()
+            .and_then(|preview| preview.state.borrow().item.clone());
+        self.close_quick_preview();
+        match (item, id) {
+            (Some(item), Some(id)) => self.open_item_with_app(&item, id),
+            (Some(item), None) => self.open_item_with_chooser(&item),
+            (None, _) => {}
+        }
     }
 
     /// A key pressed while the quick preview is shown (see the module's
@@ -2014,6 +2047,11 @@ impl BrowserWindow {
         }
         // Ctrl+B, Ctrl+Home and Ctrl+End (#42).
         if only(gdk::ModifierType::CONTROL_MASK) && self.quick_filmstrip_key(key) {
+            return glib::Propagation::Stop;
+        }
+        // Backspace and Alt+↑ go up a folder of an archive (#93).
+        if ArchiveList::is_up_key(key, modifiers) && !self.focus_is_in_text_field() {
+            self.quick_archive_up();
             return glib::Propagation::Stop;
         }
         if modifiers.intersects(held) {
@@ -2328,7 +2366,9 @@ impl BrowserWindow {
             || is_a(gtk::ScaleButton::static_type())
             || is_a(gtk::MenuButton::static_type());
         // The bar is one toolbar: ← → Home and End go between its buttons
-        // rather than to another file (§7).
+        // rather than to another file (§7). So is the line over an archive's
+        // list, whose rows keep the keys that move from row to row; ← → go
+        // to another file from there too.
         let roves = matches!(
             key,
             gdk::Key::Left
@@ -2343,6 +2383,11 @@ impl BrowserWindow {
         let in_bar = self
             .quick_preview()
             .is_some_and(|preview| focus.is_ancestor(preview.controls.widget()));
+        let list = self.quick_archive_list();
+        let in_line = list.as_ref().is_some_and(ArchiveList::has_keyboard_in_line);
+        if list.is_some_and(|list| list.row_takes(key)) {
+            return true;
+        }
         // The filmstrip's tiles take the arrows, Home, End and the pages
         // to move between them, Space to show one and Enter to open it
         // (§7, §9).
@@ -2350,7 +2395,7 @@ impl BrowserWindow {
             .quick_preview()
             .is_some_and(|preview| preview.filmstrip.has_keyboard(self));
         (in_strip && (activates || moves))
-            || (button && (activates || (roves && in_bar)))
+            || (button && (activates || (roves && (in_bar || in_line))))
             || (is_a(gtk::Range::static_type()) && moves)
     }
 
@@ -2415,18 +2460,31 @@ impl BrowserWindow {
             value.emit_copy_clipboard();
             return true;
         }
+        let name = match command {
+            TextKey::Copy => "copy",
+            TextKey::SelectAll => "select-all",
+        };
+        self.run_quick_text_choice(name)
+    }
+
+    /// Runs the text menu's choice `name`, `copy` or `select-all`, on the
+    /// table, text or code the card shows; whether it shows one.
+    pub(super) fn run_quick_text_choice(&self, name: &str) -> bool {
         // The text or code shown is that of the file before while the
         // next one loads (#77).
         if self.quick_preview_loads() {
             return false;
         }
+        if self
+            .quick_preview_shown::<gtk::ColumnView>()
+            .is_some_and(|view| table::run_choice(&view, name))
+        {
+            return true;
+        }
         let Some(text) = self.quick_preview_shown::<gtk::TextView>() else {
             return false;
         };
-        match command {
-            TextKey::Copy => text.emit_copy_clipboard(),
-            TextKey::SelectAll => text.emit_select_all(true),
-        }
+        details_pane::run_text_view_choice(&text, name);
         true
     }
 
@@ -2542,6 +2600,8 @@ impl BrowserWindow {
                     preview.controls.choose_level(value);
                 }
             }),
+            // The header's "…" in a narrow card.
+            super::actions::text_action(WindowAction::QuickPreviewMore, BrowserWindow::choose_quick_more),
         ]);
     }
 
@@ -2974,8 +3034,12 @@ impl BrowserWindow {
             .filmstrip
             .show_current(current, preview.state.borrow().stepped);
         let several = preview.filmstrip.unfiltered_count() > 1;
-        preview.only_previewable.set_visible(several);
-        preview.strip_toggle.set_visible(several);
+        let holds = preview.header_fold.holds.get();
+        preview
+            .header_fold
+            .holds
+            .set(header_fold::Holds { several, ..holds });
+        preview.fit_header(None);
         self.show_quick_filmstrip();
     }
 
@@ -3251,9 +3315,11 @@ impl BrowserWindow {
         preview.title.set_text(&entry.name);
         // A trashed file and a ZIP's member are read through a stand-in,
         // which no application should open in their place.
-        preview
-            .open_with
-            .set_visible(!entry.is_dir && stand_in_place(&entry.uri).is_none());
+        let holds = preview.header_fold.holds.get();
+        preview.header_fold.holds.set(header_fold::Holds {
+            open_with: !entry.is_dir && stand_in_place(&entry.uri).is_none(),
+            ..holds
+        });
         let generation = {
             let mut state = preview.state.borrow_mut();
             state.position = position;
@@ -3317,11 +3383,14 @@ impl BrowserWindow {
             Kind::OnlineOnly => self.show_quick_online_only(generation, position, item),
             Kind::Picture if self.show_kept_quick_picture(generation, item, rules) => {}
             _ => {
-                if let (false, Step::To(until)) = (self.show_from_pane(&kind, item, target), step) {
+                let shown = self.show_from_pane(&kind, item, target);
+                if let (false, Step::To(until)) = (shown, step) {
                     self.start_quick_loading(item, &kind, until);
                 }
-                if preview.state.borrow().borrowed {
-                    // The pane's playback, shown larger: nothing to read.
+                let is_listed = kind == Kind::Archive && (shown || self.keeps_archive_list(step, item));
+                if preview.state.borrow().borrowed || is_listed {
+                    // The pane's playback or list, shown larger, or the
+                    // list still there: nothing to read.
                     return;
                 }
                 let item = item.clone();
@@ -3488,6 +3557,16 @@ impl BrowserWindow {
                     self.put_quick_picture(texture, *own_width);
                 }
                 seen.is_some()
+            }
+            // Enlarged by the pane's button, in the folder open there.
+            Kind::Archive => {
+                let state = self.quick_preview().map(|preview| preview.state.borrow());
+                let from_pane = state.is_some_and(|state| state.invoker.is_some() && !state.stepped);
+                let list = pane.archive_list_of(target).filter(|_| from_pane);
+                if let Some(list) = &list {
+                    self.show_quick_archive(list.contents().clone(), &list.folder());
+                }
+                list.is_some()
             }
             _ => false,
         }
@@ -3741,7 +3820,21 @@ impl BrowserWindow {
         glib::spawn_future_local(async move {
             let still = |window: &glib::WeakRef<BrowserWindow>| still_showing(window, generation);
             if kind == Kind::Archive {
-                read_quick_archive(weak, generation, &item, uri, local_only).await;
+                let read = read_archive(uri, local_only, &cancellable).await;
+                let Some(window) = still(&weak) else {
+                    return;
+                };
+                match read {
+                    Ok(contents) => window.show_quick_archive(contents, ""),
+                    Err(Unlisted::OnlineOnly) => {
+                        window.show_quick_unread(generation, &item, Unread::OnlineOnly);
+                    }
+                    Err(Unlisted::Failed(reason)) => {
+                        if let Some(preview) = window.quick_preview() {
+                            preview.say_no_list(art, reason);
+                        }
+                    }
+                }
                 return;
             }
             let path = match readable_path(uri.clone(), local_only).await {
@@ -3836,7 +3929,7 @@ impl BrowserWindow {
     }
 
     /// Shows `texture`, the picture read for the card, of an image
-    /// `own_width` pixels wide (0 unknown); `size`, as the file has it,
+    /// `own_width` pixels wide (0 unknown); `size`, its own as shown,
     /// joins the subtitle. The pane's decode shown meanwhile gives way to
     /// it in place, laid out as before.
     fn show_quick_picture(&self, texture: &gdk::Texture, own_width: i32, size: Option<(i32, i32)>) {
@@ -4307,6 +4400,14 @@ impl BrowserWindow {
             .css_classes(["quick-preview-code"])
             .build();
         view.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
+        details_pane::offer_text_menu(
+            &view,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || window.focus_quick_content()
+            ),
+        );
         // Its letters zoom, by a tag over the whole code (VIEW-078).
         let zoom_tag = gtk::TextTag::builder().scale(1.0).build();
         buffer.tag_table().add(&zoom_tag);
@@ -4341,7 +4442,17 @@ impl BrowserWindow {
         if read.truncated {
             detail = ox_core::i18n::format_message("First {rows}", &[("rows", &detail)]);
         }
-        preview.fill_room(&table::table_view(read), Shows::Table);
+        // A press on a cell leaves the keyboard with the content, as one on
+        // a document's text does.
+        let view = table::table_view(
+            read,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || window.focus_quick_content()
+            ),
+        );
+        preview.fill_room(&view, Shows::Table);
         preview.controls.show_tools(Tools::None, None);
         preview.add_detail(&detail);
     }
@@ -4386,18 +4497,40 @@ impl BrowserWindow {
         preview.add_detail(&specimen.name);
     }
 
-    /// Shows what an archive holds, or its icon when it could not be read.
-    fn show_quick_archive(&self, listing: Option<&ox_core::archive::ArchiveListing>, art: Art) {
+    /// Shows what an archive holds, from its folder `folder` on (#93).
+    fn show_quick_archive(&self, contents: ox_core::archive::ArchiveContents, folder: &str) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        preview.state.borrow_mut().listing = None;
-        let Some(listing) = listing else {
-            preview.show_icon(art, Some("No preview available."));
-            return;
-        };
-        preview.fill_room(&archive::archive_view(listing), Shows::Archive);
+        let (width, _) = preview.room_size(0);
+        let list = ArchiveList::new(contents, folder, width, false);
+        let item = preview.state.borrow().item.clone();
+        list.set_as_of(item.map_or((None, None), |item| archive_version(&item)));
+        preview.fill_room(&list, Shows::Archive);
         preview.controls.show_tools(Tools::None, None);
+    }
+
+    /// Whether `step`, back to the archive `item`, keeps its list, folder
+    /// and all: unless the archive changed on disk since, its time or its
+    /// size.
+    fn keeps_archive_list(&self, step: Step, item: &FileItem) -> bool {
+        matches!(step, Step::Back)
+            && self
+                .quick_archive_list()
+                .is_some_and(|list| list.as_of() == archive_version(item))
+    }
+
+    /// The archive's list the card shows, if it shows one.
+    pub(super) fn quick_archive_list(&self) -> Option<ArchiveList> {
+        self.quick_preview_shown()
+    }
+
+    /// The mouse's Back button goes up a folder of the archive the card
+    /// shows, if it shows one.
+    pub(super) fn quick_archive_up(&self) {
+        if let Some(list) = self.quick_archive_list() {
+            list.go_up();
+        }
     }
 
     /// The name of the item the quick preview shows, for tests.
@@ -4735,16 +4868,17 @@ fn open_with_rows(item: &FileItem) -> Vec<Option<crate::integration::Application
     rows
 }
 
+/// What "Open with" calls `choice` ([`open_with_rows`]).
+fn open_with_label(choice: Option<&crate::integration::ApplicationChoice>) -> String {
+    choice.map_or_else(|| gettext("Choose another app"), |app| app.name.clone())
+}
+
 /// Puts `choices` ([`open_with_rows`]) in "Open with"'s `list`: a row per
 /// application, then, after a divider, "Choose another app".
 fn fill_open_with(list: &gtk::ListBox, choices: &[Option<crate::integration::ApplicationChoice>]) {
     list.remove_all();
     for choice in choices {
-        let label = match choice {
-            Some(app) => app.name.clone(),
-            None => gettext("Choose another app"),
-        };
-        let row = super::preview_controls::small_menu_row(&label);
+        let row = super::preview_controls::small_menu_row(&open_with_label(choice.as_ref()));
         if choice.is_none() && choices.len() > 1 {
             row.add_css_class(super::preview_controls::AFTER_DIVIDER);
         }
@@ -4852,45 +4986,6 @@ fn still_showing(window: &glib::WeakRef<BrowserWindow>, generation: u64) -> Opti
     })
 }
 
-/// Lists what the archive at `uri` holds and shows it if the quick
-/// preview still shows the item of `generation`; with `local_only`
-/// (network previews off), only an archive on no network file system.
-async fn read_quick_archive(
-    weak: glib::WeakRef<BrowserWindow>,
-    generation: u64,
-    item: &FileItem,
-    uri: String,
-    local_only: bool,
-) {
-    let cancellation = ox_core::transfer::Cancellation::new();
-    if let Some(preview) = still_showing(&weak, generation)
-        .as_ref()
-        .and_then(BrowserWindow::quick_preview)
-    {
-        preview.state.borrow_mut().listing = Some(cancellation.clone());
-    }
-    // An archive with no path of its own is listed by GIO where network
-    // previews are on; one a cloud client keeps online only never is.
-    let allowed = match readable_path(uri.clone(), local_only).await {
-        Ok(_) => true,
-        Err(Unread::Refused) => !local_only,
-        Err(Unread::OnlineOnly) => {
-            if let Some(window) = still_showing(&weak, generation) {
-                window.show_quick_unread(generation, item, Unread::OnlineOnly);
-            }
-            return;
-        }
-    };
-    let listing = if allowed {
-        archive::list_archive(uri, cancellation).await
-    } else {
-        None
-    };
-    if let Some(window) = still_showing(&weak, generation) {
-        window.show_quick_archive(listing.as_ref(), item.art());
-    }
-}
-
 /// What [`read_quick_picture`] reads: the picture at `path`, found
 /// readable with network previews off (`local_only`) or on, to fit `edge`
 /// device pixels, with the icon `art` if it cannot, and the folder views'
@@ -4903,20 +4998,25 @@ struct PictureRead {
     previews: crate::thumbnails::PreviewPolicy,
 }
 
+/// When the archive `item` was last changed and its size, as its list
+/// keeps them ([`ArchiveList::as_of`]).
+fn archive_version(item: &FileItem) -> (Option<i64>, Option<u64>) {
+    let entry = item.entry();
+    (entry.modified, entry.size)
+}
+
 /// Decodes the picture `file` to fit `edge` device pixels, within the
 /// app's limits for pictures: its texture, how wide the image is upright,
-/// and its own size. Blocks: run it off the main thread.
+/// and its size upright. Blocks: run it off the main thread.
 fn decode_picture(
     file: std::fs::File,
     edge: i32,
     reading: &gio::Cancellable,
 ) -> Option<(gdk::Texture, i32, (i32, i32))> {
     let decoded = picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(reading)).ok()?;
-    Some((
-        gdk::Texture::for_pixbuf(&decoded.pixbuf),
-        decoded.upright_width(),
-        (decoded.width, decoded.height),
-    ))
+    // The size it is shown with: a photo taken on its side is upright.
+    let size = decoded.upright_size();
+    Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), size.0, size))
 }
 
 /// Decodes the picture at `path`, `entry`'s, to fit `edge` device pixels,

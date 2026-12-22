@@ -32,6 +32,7 @@ use crate::text_size::TextSize;
 use super::empty_page::EmptyState;
 
 use parts::PaneParts;
+pub(super) use parts::EMPTY_NOTE;
 pub(crate) use view::FolderView;
 
 /// The name of Gallery's page in the pane's view stack (HOME-026).

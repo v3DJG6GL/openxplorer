@@ -15,7 +15,8 @@
 //!
 //! Below [`NARROW`] px only the level and Expand stay. While the pill
 //! shows the level, the zoom's badge does not. With no part of its own to
-//! show, the Expand button keeps its place at the preview's top right.
+//! show, the Expand button keeps its place at the preview's top right, or
+//! over an archive's list at the bottom right.
 //! The pill is a toolbar named for its kind, one Tab stop with ← → Home
 //! and End between its buttons (§7). It shows while the pointer is over
 //! the pill's own place and [`NEAR`] px around it, not over the rest of the
@@ -99,6 +100,9 @@ struct PillView {
     controls: bool,
     /// The Expand button.
     expand: bool,
+    /// The preview is a list, whose top says where one is in it: Expand
+    /// alone is at the bottom too.
+    lists: bool,
     /// What the zoom zooms, and whether zooming is on.
     kind: Option<ZoomKind>,
     zooms: bool,
@@ -268,10 +272,15 @@ impl PanePill {
         }
         let parts = pages || zoom;
         self.expand_rule.set_visible(parts && view.expand);
-        // A pill at the bottom; Expand alone keeps the top right.
-        toggle_class(&self.corner, "preview-pill", parts);
-        self.corner
-            .set_valign(if parts { gtk::Align::End } else { gtk::Align::Start });
+        // A pill at the bottom; Expand alone keeps the top right, but over
+        // a list.
+        let at_bottom = parts || view.lists;
+        toggle_class(&self.corner, "preview-pill", at_bottom);
+        self.corner.set_valign(if at_bottom {
+            gtk::Align::End
+        } else {
+            gtk::Align::Start
+        });
         self.corner.set_visible(parts || view.expand);
         self.corner
             .update_property(&[gtk::accessible::Property::Label(&pill_name(
@@ -554,6 +563,7 @@ impl DetailsPane {
         let mut view = PillView {
             controls: false,
             expand: false,
+            lists: self.archive_is_shown(),
             kind: zoom.kind(),
             zooms: zoom.is_enabled(),
             level: zoom.level(),
@@ -633,15 +643,16 @@ fn pill_name(kind: Option<ZoomKind>) -> String {
     })
 }
 
-/// The level as the pill says it: a picture's share of its own pixels,
-/// fitted or zoomed, such as "37%" (§3.5), once `fitted_share` is known;
-/// else Fit, Fit width, or the zoom's badge's percentage of the fitted
-/// size (a text's letters of their own).
+/// The level as the pill says it: unzoomed, a picture's Fit and a
+/// document's Fit width; a picture zoomed the share of its own pixels it
+/// shows, such as "37%" (§3.5), once `fitted_share` is known; else the
+/// zoom's badge's percentage of the fitted size (a text's letters of
+/// their own).
 fn level_text(kind: ZoomKind, level: f64, fitted_share: Option<f64>) -> String {
     match (kind, fitted_share) {
-        (ZoomKind::Picture, Some(share)) => percent_text(level * share),
-        (ZoomKind::Picture, None) if fitted(level) => gettext("Fit"),
+        (ZoomKind::Picture, _) if fitted(level) => gettext("Fit"),
         (ZoomKind::Pages, _) if fitted(level) => gettext("Fit width"),
+        (ZoomKind::Picture, Some(share)) => percent_text(level * share),
         _ => percent_text(level),
     }
 }
@@ -662,5 +673,16 @@ mod tests {
         assert_eq!(pill_name(Some(ZoomKind::Pages)), "Page controls");
         assert_eq!(pill_name(Some(ZoomKind::Text)), "Text controls");
         assert_eq!(pill_name(None), "Preview controls");
+    }
+
+    /// An unzoomed picture reads "Fit", its share known or not, and a
+    /// zoomed one the share of its own pixels it shows.
+    #[test]
+    fn an_unzoomed_picture_reads_fit() {
+        assert_eq!(level_text(ZoomKind::Picture, 1.0, Some(0.17)), "Fit");
+        assert_eq!(level_text(ZoomKind::Picture, 1.0, None), "Fit");
+        assert_eq!(level_text(ZoomKind::Picture, 2.0, Some(0.2)), percent_text(0.4));
+        assert_eq!(level_text(ZoomKind::Pages, 1.0, None), "Fit width");
+        assert_eq!(level_text(ZoomKind::Text, 1.0, None), percent_text(1.0));
     }
 }

@@ -348,7 +348,7 @@ msgstr "Iniciar o serviço FileManager1 ativado pelo usuário"
 msgid "Use software rendering for a new window"
 msgstr "Usar renderização por software em uma nova janela"
 
-#: crates/ox-app/src/archive_view/browser.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/settings_page/files_folders.rs
 msgid "Archive contents"
 msgstr "Conteúdo do arquivo compactado"
 
@@ -364,7 +364,7 @@ msgstr "Fechar"
 msgid "Extract all…"
 msgstr "Extrair tudo…"
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/dialogs/network_map.rs crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/settings_page/indexed_folders/suggestions.rs crates/ox-app/src/window/archive_list/row.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/conflict_window.rs crates/ox-app/src/window/details_pane/enlarge.rs crates/ox-app/src/window/organizer_dialog.rs crates/ox-app/src/window/quick_preview/filmstrip.rs crates/ox-core/src/search/facets.rs
 msgid "Folder"
 msgstr "Pasta"
 
@@ -396,7 +396,7 @@ msgstr "Mostrando as primeiras 5.000 entradas."
 msgid "This archive folder is empty."
 msgstr "Esta pasta do arquivo compactado está vazia."
 
-#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/navigation_buttons.rs
+#: crates/ox-app/src/archive_view/browser.rs crates/ox-app/src/window/archive_list/line.rs crates/ox-app/src/window/navigation_buttons.rs
 msgid "Up"
 msgstr "Acima"
 
@@ -858,7 +858,7 @@ msgstr "Itens"
 msgid "Maximize"
 msgstr "Maximizar"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/security_tab/advanced.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/file_ops/batch_rename.rs crates/ox-app/src/window/file_ops/bulk_rename.rs crates/ox-app/src/window/file_ops/name_dialog.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/service_actions.rs crates/ox-app/src/window/this_pc_views.rs crates/ox-core/src/grouping.rs
 msgid "Name"
 msgstr "Nome"
 
@@ -880,7 +880,7 @@ msgid_plural "Scanning… {count} items, {size}"
 msgstr[0] "Examinando… {count} item, {size}"
 msgstr[1] "Examinando… {count} itens, {size}"
 
-#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/disk_usage/window.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/properties/selection_view.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/title_bar_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Size"
 msgstr "Tamanho"
 
@@ -1022,7 +1022,7 @@ msgstr "Renomeado"
 msgid "Untracked"
 msgstr "Não rastreado"
 
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/quick_preview/archive.rs crates/ox-app/src/window/status_bar.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/search/report.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/status_bar.rs
 msgid "{count} item"
 msgid_plural "{count} items"
 msgstr[0] "{count} item"
@@ -1223,7 +1223,7 @@ msgstr "Grupo de usuários"
 msgid "Date deleted"
 msgstr "Data de exclusão"
 
-#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Date modified"
 msgstr "Data de modificação"
 
@@ -4554,16 +4554,16 @@ msgid "Above the file's details, the Details pane shows what the Preview pane sh
 msgstr "Acima dos detalhes do arquivo, o painel de detalhes mostra o mesmo que o painel de visualização: o texto de um arquivo de texto e as páginas de um PDF ou documento do Office, que podem ser roladas. Desativado, mostra a miniatura ou o ícone do arquivo, como no Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 1 second"
-msgstr "Após 1 segundo"
+msgid "1000 ms"
+msgstr "1000 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 250 ms (default)"
-msgstr "Após 250 ms (padrão)"
+msgid "250 ms"
+msgstr "250 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 500 ms"
-msgstr "Após 500 ms"
+msgid "500 ms"
+msgstr "500 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
@@ -4900,6 +4900,10 @@ msgid "Space shows the item with focus over the window: pictures, videos, text, 
 msgstr "Espaço mostra sobre a janela o item com foco: imagens, vídeos, texto, código, tabelas, fontes, PDFs e arquivos compactados. Esc a fecha, assim como Espaço, a menos que definido de outra forma abaixo; as teclas de seta vão para o próximo item. Desativado: Espaço apenas seleciona, como no Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "The Preview pane, and the Details pane while it shows a full preview, list the folders and files in a ZIP or another archive; a click on a folder opens it there. Off, as in Windows, they show no preview of an archive."
+msgstr "O painel de visualização, e o painel de detalhes enquanto mostra uma visualização completa, listam as pastas e os arquivos de um ZIP ou de outro arquivo compactado; um clique em uma pasta a abre ali mesmo. Desativado, como no Windows, eles não mostram a visualização de um arquivo compactado."
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Space shows the item with focus over the window: pictures, videos, text, code, tables, fonts, PDFs and archives. Space or Esc closes it, the arrow keys go to the next item. Off: Space only selects, as in Windows."
 msgstr "Espaço mostra o item com foco sobre a janela: imagens, vídeos, texto, código, tabelas, fontes, PDFs e arquivos compactados. Espaço ou Esc o fecha, e as teclas de direção vão para o próximo item. Desativado: Espaço apenas seleciona, como no Windows."
 
@@ -4946,6 +4950,10 @@ msgstr "Com vários itens selecionados, o menu de contexto e … oferecem Renome
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Zoom previews with Ctrl+scroll or pinch"
 msgstr "Zoom nas visualizações com Ctrl+rolagem ou pinça"
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "archive contents list folders files zip tar 7z rar iso compressed preview pane details pane windows"
+msgstr "conteúdo arquivo compactado lista pastas arquivos zip tar 7z rar iso painel de visualização painel de detalhes windows"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "bulk rename batch multiple several items template regex regular expression find replace case number counter date prefix suffix preview power tools"
@@ -8595,9 +8603,26 @@ msgstr "_Redefinir Pastas"
 msgid "_Single-click to open an item (point to select)"
 msgstr "_Clicar uma vez para abrir um item (apontar para selecionar)"
 
-#: crates/ox-app/src/window/folder_pane/parts.rs
+#: crates/ox-app/src/window/archive_list.rs crates/ox-app/src/window/folder_pane/parts.rs
 msgid "This folder is empty."
 msgstr "Esta pasta está vazia."
+
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Folders left out"
+msgstr "Pastas omitidas"
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/archive_list/line.rs
+msgid "Up to {folder} (Backspace)"
+msgstr "Acima para {folder} (Backspace)"
+
+#: crates/ox-app/src/window/archive_list/reading.rs
+msgid "Loading preview…"
+msgstr "Carregando visualização…"
+
+#: crates/ox-app/src/window/archive_list/row.rs
+msgid "Password protected"
+msgstr "Protegido por senha"
 
 #: crates/ox-app/src/window/folder_size_scan.rs
 msgid "A folder size calculation is already running."
@@ -9601,10 +9626,6 @@ msgid "{count} row"
 msgid_plural "{count} rows"
 msgstr[0] "{count} linha"
 msgstr[1] "{count} linhas"
-
-#: crates/ox-app/src/window/quick_preview/archive.rs
-msgid "Only the first items are shown."
-msgstr "Somente os primeiros itens são mostrados."
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/quick_preview/code.rs
@@ -11096,6 +11117,10 @@ msgid "Invalid archive folder."
 msgstr "Pasta de arquivo compactado inválida."
 
 #: crates/ox-core/src/archive/error.rs
+msgid "Loading took too long."
+msgstr "O carregamento demorou demais."
+
+#: crates/ox-core/src/archive/error.rs
 msgid "Open a network share before choosing it as an extraction destination."
 msgstr "Abra um compartilhamento de rede antes de escolhê-lo como destino da extração."
 
@@ -11238,6 +11263,10 @@ msgstr "Este arquivo compactado é protegido por senha; por isso, o OpenXplorer 
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive is read-only, so OpenXplorer cannot change it."
 msgstr "Este arquivo compactado é somente leitura; por isso, o OpenXplorer não pode alterá-lo."
+
+#: crates/ox-core/src/archive/error.rs
+msgid "This archive is too large to preview."
+msgstr "Este arquivo compactado é grande demais para visualização."
 
 #: crates/ox-core/src/archive/error.rs
 msgid "This archive member has a truncated size. Extraction stopped."

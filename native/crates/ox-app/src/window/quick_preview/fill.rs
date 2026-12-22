@@ -18,7 +18,8 @@
 //!   once.
 //! * Each has a pin on its top-right corner, a 20 px round button 4 px
 //!   outside it that takes no width: pinned, it never fades. The title
-//!   bar starts pinned; the pins are kept until the window closes.
+//!   bar starts pinned; the pins are saved, for every window and after a
+//!   restart (`QuickPreviewOptions`).
 //! * The controls sit centred at their own width. While in use (the
 //!   pointer in their band, the keyboard in them, or a step in the last
 //!   1.5 s) their right end stays put, so ‹ and › never move under the
@@ -43,12 +44,14 @@ use std::time::{Duration, Instant};
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::i18n::gettext;
+use ox_core::settings::{PreferencesUpdate, QuickPreviewOptions};
 
 use super::layer::{self, Glide};
 use super::{
     BrowserWindow, QuickPreview, Shows, Tools, CONTROLS_HEIGHT, MARGIN, PAGE_GAP, PAGE_MARGIN, STRIP_WIDTH,
 };
 use crate::icons::{self, Icon};
+use crate::window::archive_list::ArchiveList;
 use crate::window::details_pane::{lay_out_text, PageRoom};
 use crate::window::single_click::held_now;
 use crate::window::widget_tree::show_bar;
@@ -84,6 +87,10 @@ const LEAST_WIDTH: i32 = 296;
 /// A pin's size, and how far it stands outside its bar's corner.
 const PIN: i32 = 20;
 const PIN_OUT: i32 = 4;
+
+/// How long a file's own controls may take to be whole, their caption and
+/// level said, before their right end is one to keep.
+const SETTLED: Duration = Duration::from_millis(500);
 
 /// How long the controls glide to a new width or place.
 const GLIDE: Duration = Duration::from_millis(220);
@@ -157,6 +164,11 @@ pub(super) struct Chrome {
     /// Where the controls go, and where they are drawn now.
     controls_place: Cell<Option<(i32, i32, i32, i32)>>,
     controls_glide: Glide,
+    /// When a file's own controls were first placed since the card opened:
+    /// they have a right end to keep [`SETTLED`] after it. Before that only
+    /// ‹ n of m › shows while the file is read, then the caption and the
+    /// level come, even with the pointer resting there.
+    controls_since: Cell<Option<Instant>>,
     /// The controls show.
     controls_shown: Cell<bool>,
     /// Where the filmstrip's pill goes, whether that is the hidden
@@ -170,6 +182,12 @@ pub(super) struct Chrome {
     /// The wait while the pill fades at the hidden controls' place, before
     /// it goes back above them unseen.
     strip_fade: RefCell<Option<glib::SourceId>>,
+    /// The pins and the pages' layout are being set as saved, not by the
+    /// user.
+    follows_saved: Cell<bool>,
+    /// How many saves of them are still under way: what an earlier one
+    /// saved is not taken back over a later choice.
+    saving: Cell<u32>,
 }
 
 /// A pin: a small round button, its pin filled in the accent while on.
@@ -230,12 +248,15 @@ impl Chrome {
             last_step: Cell::new(None),
             controls_place: Cell::new(None),
             controls_glide: Glide::default(),
+            controls_since: Cell::new(None),
             controls_shown: Cell::new(false),
             strip_place: Cell::new(None),
             strip_low: Cell::new(false),
             strip_glide: Glide::default(),
             strip_rise: Cell::new(None),
             strip_fade: RefCell::default(),
+            follows_saved: Cell::new(false),
+            saving: Cell::new(0),
         }
     }
 
@@ -257,6 +278,7 @@ impl Chrome {
         self.last_step.set(None);
         self.controls_glide.forget();
         self.controls_place.set(None);
+        self.controls_since.set(None);
         self.strip_place.set(None);
         self.strip_low.set(false);
         self.strip_glide.forget();
@@ -315,6 +337,67 @@ fn keyboard_in(window: &BrowserWindow, widget: &impl IsA<gtk::Widget>) -> bool {
 }
 
 impl BrowserWindow {
+    /// Saves the pins, Two pages and Fit page as the user left them.
+    pub(super) fn save_quick_preview_options(&self) {
+        let Some(preview) = self
+            .quick_preview()
+            .filter(|preview| !preview.chrome.follows_saved.get())
+        else {
+            return;
+        };
+        let [controls_pinned, title_bar_pinned, filmstrip_pinned] =
+            preview.chrome.pins().map(ToggleButtonExt::is_active);
+        let (two_pages, fit_page) = preview.controls.page_layout();
+        let update = PreferencesUpdate {
+            quick_preview_options: Some(QuickPreviewOptions {
+                controls_pinned,
+                title_bar_pinned,
+                filmstrip_pinned,
+                two_pages,
+                fit_page,
+            }),
+            ..PreferencesUpdate::default()
+        };
+        let saving = &preview.chrome.saving;
+        saving.set(saving.get() + 1);
+        let failed = self.preference_failure_reply();
+        let window = self.downgrade();
+        self.context().update_preferences(update, move |result| {
+            if let Some(window) = window.upgrade() {
+                let saved = window.context().settings_data().preferences.quick_preview_options;
+                if let Some(preview) = window.quick_preview() {
+                    let saving = &preview.chrome.saving;
+                    saving.set(saving.get().saturating_sub(1));
+                }
+                if result.is_ok() {
+                    window.follow_quick_preview_options(saved);
+                }
+            }
+            failed(result);
+        });
+    }
+
+    /// Sets the pins, Two pages and Fit page as saved, by any window.
+    pub(super) fn follow_quick_preview_options(&self, saved: QuickPreviewOptions) {
+        let Some(preview) = self
+            .quick_preview()
+            .filter(|preview| preview.chrome.saving.get() == 0)
+        else {
+            return;
+        };
+        preview.chrome.follows_saved.set(true);
+        let pinned = [
+            saved.controls_pinned,
+            saved.title_bar_pinned,
+            saved.filmstrip_pinned,
+        ];
+        for (pin, pinned) in preview.chrome.pins().into_iter().zip(pinned) {
+            pin.set_active(pinned);
+        }
+        preview.controls.set_page_layout(saved.two_pages, saved.fit_page);
+        preview.chrome.follows_saved.set(false);
+    }
+
     /// Makes the card fill the window, edge to edge on a heavy smoke, its
     /// header and controls floating over the preview, or sit inside its
     /// margins again; a recording's frames follow its size.
@@ -414,7 +497,8 @@ impl BrowserWindow {
             || chrome.top.wants()
             || keyboard_in(self, &preview.header)
             || keyboard_in(self, &chrome.title_pin)
-            || preview.open_with.is_active();
+            || preview.open_with.is_active()
+            || preview.header_fold.more.is_active();
         let filmstrip = chrome.strip_pin.is_active()
             || chrome.strip.wants()
             || keyboard_in(self, strip)
@@ -741,10 +825,11 @@ impl BrowserWindow {
             return Some(self.place_quick_controls(stage, bar));
         }
         if child == chrome.controls_pin.upcast_ref::<gtk::Widget>() {
-            let (x, y, width, _) = chrome.controls_place.get()?;
+            // On the controls' corner while they glide, too.
+            let drawn = layer::whole(chrome.controls_glide.drawn()?);
             return Some(gtk::Allocation::new(
-                x + width - PIN + PIN_OUT,
-                y - PIN_OUT,
+                drawn.x() + drawn.width() - PIN + PIN_OUT,
+                drawn.y() - PIN_OUT,
                 PIN,
                 PIN,
             ));
@@ -797,7 +882,15 @@ impl BrowserWindow {
         };
         let mut width = wanted.min(room).max(least);
         let in_use = chrome.in_bottom.get() || keyboard_in(self, bar) || chrome.stepped_lately();
-        let place = chrome.controls_place.get().filter(|_| in_use);
+        if chrome.controls_since.get().is_none() && preview.controls.shown_tools() != Tools::None {
+            chrome.controls_since.set(Some(Instant::now()));
+        }
+        let settled = chrome.last_step.get().is_some()
+            || chrome
+                .controls_since
+                .get()
+                .is_some_and(|since| since.elapsed() >= SETTLED);
+        let place = chrome.controls_place.get().filter(|_| in_use && settled);
         let x = if let Some((x, _, before, _)) = place {
             let right = x + before;
             width = width.max(before).min(room).max(least);
@@ -926,6 +1019,11 @@ impl QuickPreview {
             if shows == Shows::Font {
                 scrolled.set_margin_bottom(if fills { bottom } else { MARGIN });
             }
+        }
+        // An archive's line above its list stays under the title bar.
+        let list = crate::window::widget_tree::descendants::<ArchiveList>(&self.room).pop();
+        if let Some(list) = list {
+            list.set_margin_top(if fills { top } else { 0 });
         }
         let around = if shows == Shows::Picture && !fills {
             MARGIN

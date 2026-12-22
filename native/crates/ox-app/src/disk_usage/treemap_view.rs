@@ -23,7 +23,7 @@ use gtk::{gdk, glib};
 use ox_core::sizes::{has_header, nested_layout, DiskUsageKind, DiskUsageNode, NestedOptions, Rect};
 
 use super::SharedTree;
-use crate::icons::FileType;
+use crate::icons::{is_zip, FileType};
 
 /// An RGBA colour, not premultiplied.
 type Rgba = [u8; 4];
@@ -68,18 +68,33 @@ impl Category {
         match node.kind {
             DiskUsageKind::Folder => Category::Folder,
             DiskUsageKind::OtherFiles => Category::Other,
-            DiskUsageKind::File if is_archive_like(&node.name) => Category::Archive,
+            // The file types leave ZIP files their own icon; the treemap colours them as archives.
+            DiskUsageKind::File if is_zip(&node.name, None) => Category::Archive,
             DiskUsageKind::File => match FileType::of(&node.name, None) {
-                FileType::Image => Category::Image,
+                FileType::Image | FileType::Design(_) => Category::Image,
                 FileType::Video => Category::Video,
                 FileType::Audio => Category::Audio,
-                FileType::Archive => Category::Archive,
-                FileType::Code | FileType::Script | FileType::Executable => Category::Code,
+                FileType::Archive(_) | FileType::DiscImage(_) | FileType::Package => Category::Archive,
+                FileType::Code(_)
+                | FileType::Script(_)
+                | FileType::Executable
+                | FileType::Web(_)
+                | FileType::Config(_)
+                | FileType::Database => Category::Code,
                 FileType::Document
-                | FileType::Text
-                | FileType::Spreadsheet
+                | FileType::Text(_)
+                | FileType::Spreadsheet(_)
                 | FileType::Pdf
-                | FileType::Shortcut => Category::Document,
+                | FileType::Shortcut
+                | FileType::WordProcessing(_)
+                | FileType::Presentation(_)
+                | FileType::Font
+                | FileType::Ebook
+                | FileType::Calendar
+                | FileType::Contact
+                | FileType::Mail
+                | FileType::Certificate
+                | FileType::Model3D => Category::Document,
             },
         }
     }
@@ -97,15 +112,6 @@ impl Category {
             Category::Other => "other",
         }
     }
-}
-
-/// True for a ZIP archive or a disk image, which the file types leave
-/// to their own icons but the treemap colours as archives.
-fn is_archive_like(name: &str) -> bool {
-    let name = name.to_lowercase();
-    [".zip", ".iso", ".img"]
-        .iter()
-        .any(|extension| name.ends_with(extension))
 }
 
 /// The treemap's colours.

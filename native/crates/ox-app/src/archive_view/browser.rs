@@ -451,10 +451,13 @@ impl ArchiveBrowserView {
 }
 
 /// The notices under the list, also shown in the message line of a tab
-/// that lists a ZIP: hidden unsafe members and truncation. Empty when
-/// there is neither.
+/// that lists a ZIP, and at the end of a preview's list: truncation and
+/// hidden unsafe members. Empty when there is neither.
 pub(crate) fn listing_notice(listing: &ArchiveListing) -> String {
     let mut notices = Vec::new();
+    if listing.is_truncated {
+        notices.push(ox_core::i18n::gettext_static("Showing the first 5,000 entries.").to_owned());
+    }
     if listing.hidden_unsafe_count > 0 {
         let count = listing.hidden_unsafe_count as u64;
         notices.push(
@@ -466,14 +469,11 @@ pub(crate) fn listing_notice(listing: &ArchiveListing) -> String {
             .replace("{hidden_unsafe_count}", &ox_core::format::group_digits(count)),
         );
     }
-    if listing.is_truncated {
-        notices.push(ox_core::i18n::gettext_static("Showing the first 5,000 entries.").to_owned());
-    }
     notices.join(" ")
 }
 
 /// The folder above `prefix`: `a/b/` gives `a/`, `a/` gives the top.
-fn parent_prefix(prefix: &str) -> String {
+pub(crate) fn parent_prefix(prefix: &str) -> String {
     let trimmed = prefix.trim_end_matches('/');
     match trimmed.rsplit_once('/') {
         Some((parent, _)) => format!("{parent}/"),
@@ -530,12 +530,13 @@ mod tests {
             prefix: String::new(),
             entries: Vec::new(),
             hidden_unsafe_count: 2,
+            item_count: 5_001,
             is_truncated: true,
         };
 
         assert_eq!(
             listing_notice(&listing),
-            "2 unsafe names or links are hidden. Showing the first 5,000 entries."
+            "Showing the first 5,000 entries. 2 unsafe names or links are hidden."
         );
         let one = ArchiveListing {
             hidden_unsafe_count: 1,

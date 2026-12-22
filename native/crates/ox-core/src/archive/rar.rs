@@ -24,13 +24,25 @@
 //! seeing the archive only through its standard input; and within
 //! `prlimit` and `nice` when this computer has them. Without either
 //! program, opening a RAR says which package to install.
+//!
+//! A preview reads a RAR because it was selected, not because the user
+//! opened it, so it reads none where bubblewrap does not work
+//! ([`ArchiveOpener::only_in_sandbox`]). A program runs in a process group
+//! of its own and is ended with it once the reading is cancelled, whether
+//! or not it writes anything, as a thumbnailer is ([`Running`]).
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
+use rustix::process::{kill_process_group, Pid, Signal};
+
+use super::contents::ContentsLimits;
 use super::source::ArchiveOpener;
 use super::tar::{TarArchive, TarCompression, TarMemberReader};
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
@@ -50,6 +62,13 @@ const MEMORY_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const NICENESS: &str = "10";
 /// How much of the archive is fed to the program at a time.
 const FEED_CHUNK: usize = 64 * 1024;
+/// How long a program is waited for before its reading's cancellation is
+/// looked at again.
+const POLL: Duration = Duration::from_millis(50);
+/// How long, in seconds, a preview's program lasts when the app does not
+/// end it: longer than a preview reads, so the app is always the first to.
+const LIFETIME: u64 = 35;
+const _: () = assert!(LIFETIME > ContentsLimits::PREVIEW.time.as_secs());
 /// The system folders the sandbox shows read-only, as the thumbnailers'
 /// sandbox does: as links into `/usr` on a merged system.
 const SYSTEM_FOLDERS: [&str; 5] = ["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
@@ -122,7 +141,8 @@ impl RarArchive {
     /// # Errors
     ///
     /// [`ArchiveError::RarToolMissing`] when neither program is
-    /// installed, [`ArchiveError::DamagedRar`] when the program cannot
+    /// installed, [`ArchiveError::NoSandbox`] for an `opener` that wants
+    /// one where none works, [`ArchiveError::DamagedRar`] when the program cannot
     /// read the archive (damaged, encrypted or of a kind it lacks),
     /// [`ArchiveError::RarNotLocal`] for `unar` and an archive without a
     /// local path, [`ArchiveError::TooManyMembers`], the source's error or
@@ -134,22 +154,40 @@ impl RarArchive {
         max_members: usize,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
-        Self::open_with(Tool::find(), opener, uri, packed, max_members, cancel)
+        let runner = Runner {
+            sandbox: sandbox(),
+            ends_itself: opener.only_in_sandbox(),
+        };
+        Self::open_with(Tool::find(), runner, opener, uri, packed, max_members, cancel)
     }
 
-    /// [`Self::open`] with `tool`, the program found.
+    /// [`Self::open`] with `tool`, the program found, run by `runner`.
     fn open_with(
         tool: Option<Tool>,
+        runner: Runner,
         opener: Arc<dyn ArchiveOpener>,
         uri: &str,
         packed: u64,
         max_members: usize,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
-        match tool.ok_or(ArchiveError::RarToolMissing)? {
+        let tool = tool.ok_or(ArchiveError::RarToolMissing)?;
+        if opener.only_in_sandbox() && runner.sandbox.is_none() {
+            return Err(ArchiveError::NoSandbox);
+        }
+        match tool {
             Tool::Bsdtar(bsdtar) => {
                 let failure = Failure::default();
-                let stream = Converted::new(bsdtar, opener, uri.to_owned(), cancel.clone(), failure.clone());
+                let stream = Converted {
+                    bsdtar,
+                    runner,
+                    opener,
+                    uri: uri.to_owned(),
+                    cancel: cancel.clone(),
+                    failure: failure.clone(),
+                    running: None,
+                    position: 0,
+                };
                 // A RAR cut short or failing its checks still makes a
                 // well-formed TAR, and `bsdtar` says so only by how it
                 // ends, after the TAR's end blocks.
@@ -164,6 +202,7 @@ impl RarArchive {
             Tool::Unar { lsar, unar } => Ok(Self::Unar(UnarArchive::open(
                 &lsar,
                 unar,
+                runner,
                 uri,
                 max_members,
                 cancel,
@@ -282,6 +321,7 @@ impl Failure {
 /// from its start: going back to the start converts again.
 struct Converted {
     bsdtar: PathBuf,
+    runner: Runner,
     opener: Arc<dyn ArchiveOpener>,
     uri: String,
     cancel: Cancellation,
@@ -290,40 +330,76 @@ struct Converted {
     position: u64,
 }
 
-/// A running program and its output.
+/// A running program and its output, ended with this.
 struct Running {
     child: Child,
     stdout: ChildStdout,
 }
 
+impl Running {
+    /// Starts `command` in a process group of its own, so that ending it
+    /// ends the programs it started too.
+    fn start(command: &mut Command) -> io::Result<Self> {
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("no standard output"))?;
+        Ok(Self { child, stdout })
+    }
+
+    /// Reads the next bytes of its output into `buffer`, 0 at its end,
+    /// or stops waiting for them once `cancel` is cancelled.
+    fn read(&mut self, buffer: &mut [u8], cancel: &Cancellation) -> Result<usize, ArchiveError> {
+        let wait = Timespec::try_from(POLL).map_err(io::Error::other)?;
+        loop {
+            cancel.check()?;
+            let mut output = [PollFd::new(&self.stdout, PollFlags::IN)];
+            match poll(&mut output, Some(&wait)) {
+                Ok(0) | Err(rustix::io::Errno::INTR) => {}
+                Ok(_) => return Ok(self.stdout.read(buffer)?),
+                Err(error) => return Err(io::Error::from(error).into()),
+            }
+        }
+    }
+
+    /// Waits until the program ended, after its output did, or `cancel`
+    /// is cancelled.
+    fn finish(&mut self, cancel: &Cancellation) -> Result<ExitStatus, ArchiveError> {
+        loop {
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(status);
+            }
+            cancel.check()?;
+            std::thread::sleep(POLL);
+        }
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         // The sandbox ends with bubblewrap (`--die-with-parent`); the
-        // thread feeding it ends at its next write.
-        let _ = self.child.kill();
+        // thread feeding it ends at its next write. A program that ended
+        // has been waited for, so its number may be another's by now.
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        let group = i32::try_from(self.child.id())
+            .ok()
+            .and_then(Pid::from_raw)
+            .is_some_and(|group| kill_process_group(group, Signal::KILL).is_ok());
+        if !group {
+            let _ = self.child.kill();
+        }
         let _ = self.child.wait();
     }
 }
 
 impl Converted {
-    fn new(
-        bsdtar: PathBuf,
-        opener: Arc<dyn ArchiveOpener>,
-        uri: String,
-        cancel: Cancellation,
-        failure: Failure,
-    ) -> Self {
-        Self {
-            bsdtar,
-            opener,
-            uri,
-            cancel,
-            failure,
-            running: None,
-            position: 0,
-        }
-    }
-
     /// Starts `bsdtar`, writing the RAR on its standard input as a pax
     /// TAR to its standard output, and a thread that feeds it the
     /// archive.
@@ -332,19 +408,16 @@ impl Converted {
         // hides and refuses unsafe ones by the rules of every archive
         // (ARC-004), rather than `bsdtar` rewriting them.
         let arguments = ["-c", "-P", "-f", "-", "--format", "pax", "@-"].map(OsStr::new);
-        let mut child = command(&self.bsdtar, &arguments)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdin = child
+        let mut running = Running::start(
+            self.runner
+                .command(&self.bsdtar, &arguments)
+                .stdin(Stdio::piped()),
+        )?;
+        let stdin = running
+            .child
             .stdin
             .take()
             .ok_or_else(|| io::Error::other("no standard input"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no standard output"))?;
         let (opener, uri, cancel, failure) = (
             Arc::clone(&self.opener),
             self.uri.clone(),
@@ -358,7 +431,7 @@ impl Converted {
                     failure.set(error);
                 }
             })?;
-        Ok(Running { child, stdout })
+        Ok(running)
     }
 }
 
@@ -395,10 +468,11 @@ impl Read for Converted {
         let Some(running) = self.running.as_mut() else {
             return Ok(0);
         };
-        let count = running.stdout.read(buffer)?;
+        // [`Failure::explain`] tells a cancellation from a failure.
+        let count = running.read(buffer, &self.cancel).map_err(io::Error::other)?;
         if count == 0 && !buffer.is_empty() {
             // The output ended: well only when the program succeeded.
-            let status = running.child.wait()?;
+            let status = running.finish(&self.cancel).map_err(io::Error::other)?;
             if !status.success() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -435,6 +509,7 @@ pub(crate) struct UnarArchive {
     /// the archive records one.
     indexes: Vec<UnarIndex>,
     unar: PathBuf,
+    runner: Runner,
     path: PathBuf,
     cancel: Cancellation,
 }
@@ -444,6 +519,7 @@ impl UnarArchive {
     fn open(
         lsar: &Path,
         unar: PathBuf,
+        runner: Runner,
         uri: &str,
         max_members: usize,
         cancel: &Cancellation,
@@ -451,31 +527,20 @@ impl UnarArchive {
         let path = crate::network::local_path(uri).ok_or(ArchiveError::RarNotLocal)?;
         let archive = std::fs::File::open(&path)?;
         let arguments = ["-nr", "-j", "/dev/stdin"].map(OsStr::new);
-        let mut child = command(lsar, &arguments)
-            .stdin(archive)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(ArchiveError::from)?;
+        let mut running = Running::start(runner.command(lsar, &arguments).stdin(archive))?;
         let mut listing = Vec::new();
-        let read = child
-            .stdout
-            .take()
-            .map(|stdout| stdout.take(MAX_LISTING_BYTES + 1).read_to_end(&mut listing));
-        // At the end of its output `lsar` is ending: it is stopped only when
-        // it wrote too much or could not be read, so a listing that ends
-        // well is never cut short by a kill.
-        let is_whole = matches!(read, Some(Ok(_))) && listing.len() as u64 <= MAX_LISTING_BYTES;
-        if !is_whole {
-            let _ = child.kill();
+        let mut buffer = vec![0u8; FEED_CHUNK];
+        loop {
+            let count = running.read(&mut buffer, cancel)?;
+            if count == 0 {
+                break;
+            }
+            listing.extend_from_slice(&buffer[..count]);
+            if listing.len() as u64 > MAX_LISTING_BYTES {
+                return Err(ArchiveError::TarNamesTooLarge);
+            }
         }
-        let status = child.wait()?;
-        cancel.check()?;
-        read.transpose()?;
-        if listing.len() as u64 > MAX_LISTING_BYTES {
-            return Err(ArchiveError::TarNamesTooLarge);
-        }
-        if !status.success() {
+        if !running.finish(cancel)?.success() {
             return Err(ArchiveError::DamagedRar);
         }
         let (members, indexes) = lsar_members(&listing, max_members)?;
@@ -483,6 +548,7 @@ impl UnarArchive {
             members,
             indexes,
             unar,
+            runner,
             path,
             cancel: cancel.clone(),
         })
@@ -504,14 +570,9 @@ impl UnarArchive {
         let archive = std::fs::File::open(&self.path)?;
         let member = member.to_string();
         let arguments = ["-q", "-nr", "-D", "-o", "-", "-i", "/dev/stdin", &member].map(OsStr::new);
-        let mut child = command(&self.unar, &arguments)
-            .stdin(archive)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdout = child.stdout.take().ok_or(ArchiveError::DamagedRar)?;
+        let running = Running::start(self.runner.command(&self.unar, &arguments).stdin(archive))?;
         Ok(UnarMemberReader {
-            running: Some(Running { child, stdout }),
+            running: Some(running),
             remaining,
             checksum,
             hasher: crc32fast::Hasher::new(),
@@ -539,12 +600,11 @@ impl UnarMemberReader {
         if self.remaining == 0 {
             return Ok(0);
         }
-        self.cancel.check()?;
         let Some(running) = self.running.as_mut() else {
             return Ok(0);
         };
         let wanted = usize::try_from(self.remaining.min(buffer.len() as u64)).unwrap_or(buffer.len());
-        let count = running.stdout.read(&mut buffer[..wanted])?;
+        let count = running.read(&mut buffer[..wanted], &self.cancel)?;
         if count == 0 {
             // Fewer bytes than listed: the program failed, or the archive
             // is damaged.
@@ -650,26 +710,52 @@ fn lsar_time(text: &str) -> Option<u64> {
     u64::try_from(time.to_unix()).ok()
 }
 
-/// The command that runs `program` with `arguments` in the sandbox,
-/// within the limits, with a clean environment.
-fn command(program: &Path, arguments: &[&OsStr]) -> Command {
-    let mut words: Vec<OsString> = limits();
-    match sandbox() {
-        Some(sandbox) => {
+/// How the programs run.
+#[derive(Debug, Clone)]
+struct Runner {
+    /// The sandbox they run in, where one works.
+    sandbox: Option<Sandbox>,
+    /// Whether they end after [`LIFETIME`] by themselves: a sandbox whose
+    /// bubblewrap is ended while starting is not tied to it yet.
+    ends_itself: bool,
+}
+
+impl Runner {
+    /// The command that runs `program` with `arguments` in the sandbox,
+    /// within the limits, with a clean environment.
+    fn command(&self, program: &Path, arguments: &[&OsStr]) -> Command {
+        let mut words: Vec<OsString> = limits();
+        if let Some(sandbox) = &self.sandbox {
             words.extend(sandbox.arguments(program));
-            words.push(program.as_os_str().to_owned());
+            if let Some(timeout) = self.ends_itself.then(lifetime).flatten() {
+                words.extend([timeout, "-s".into(), "KILL".into(), LIFETIME.to_string().into()]);
+            }
         }
-        None => words.push(program.as_os_str().to_owned()),
+        words.push(program.as_os_str().to_owned());
+        words.extend(arguments.iter().map(|word| (*word).to_owned()));
+        let mut command = Command::new(&words[0]);
+        command
+            .args(&words[1..])
+            .env_clear()
+            .env("LC_ALL", "C.UTF-8")
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir("/");
+        command
     }
-    words.extend(arguments.iter().map(|word| (*word).to_owned()));
-    let mut command = Command::new(&words[0]);
-    command
-        .args(&words[1..])
-        .env_clear()
-        .env("LC_ALL", "C.UTF-8")
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir("/");
-    command
+}
+
+/// coreutils' `timeout`, when the sandbox shows it.
+fn lifetime() -> Option<OsString> {
+    let timeout = glib::find_program_in_path("timeout")?.canonicalize().ok()?;
+    is_in_system(&timeout).then(|| timeout.into_os_string())
+}
+
+/// Whether `program` lives where the sandbox shows the system's programs.
+fn is_in_system(program: &Path) -> bool {
+    let program = program.as_os_str().as_encoded_bytes();
+    SYSTEM_PREFIXES
+        .iter()
+        .any(|prefix| program.starts_with(prefix.as_bytes()))
 }
 
 /// The words that start the next program within `prlimit`'s and
@@ -724,13 +810,7 @@ impl Sandbox {
                 add(&[word("--ro-bind"), word(folder), word(folder)]);
             }
         }
-        let in_system = SYSTEM_PREFIXES.iter().any(|prefix| {
-            program
-                .as_os_str()
-                .as_encoded_bytes()
-                .starts_with(prefix.as_bytes())
-        });
-        if !in_system {
+        if !is_in_system(program) {
             add(&[word("--ro-bind"), program.as_os_str(), program.as_os_str()]);
         }
         add(&[
@@ -752,12 +832,19 @@ impl Sandbox {
 /// The sandbox of this computer, tried once with `true`, since a
 /// container or a strict kernel may refuse the namespaces bubblewrap
 /// needs; `None` runs the programs within their limits alone, as inside
-/// a Flatpak, which is a sandbox itself.
+/// a Flatpak, which is a sandbox itself, for an archive the user opened,
+/// and not at all for a preview.
 fn sandbox() -> Option<Sandbox> {
     static SANDBOX: OnceLock<Option<Sandbox>> = OnceLock::new();
     SANDBOX
         .get_or_init(|| {
-            let bwrap = glib::find_program_in_path("bwrap")?;
+            let Some(bwrap) = glib::find_program_in_path("bwrap") else {
+                glib::g_message!(
+                    crate::LOG_DOMAIN,
+                    "bubblewrap is not installed: RAR archives are opened without it and not previewed"
+                );
+                return None;
+            };
             let probe = glib::find_program_in_path("true")?.canonicalize().ok()?;
             let sandbox = Sandbox { bwrap };
             let mut words = sandbox.arguments(&probe);
@@ -772,7 +859,8 @@ fn sandbox() -> Option<Sandbox> {
             if !works {
                 glib::g_warning!(
                     crate::LOG_DOMAIN,
-                    "bubblewrap cannot make its sandbox here: RAR archives are read without it"
+                    "bubblewrap cannot make its sandbox here (a kernel or AppArmor setting may forbid \
+                     user namespaces): RAR archives are opened without it and not previewed"
                 );
             }
             works.then_some(sandbox)
@@ -841,13 +929,147 @@ mod tests {
                 Ok(Box::new(std::io::Cursor::new(b"Rar!\x1a\x07\x00".to_vec())))
             },
         );
-        let opened =
-            RarArchive::open_with(None, opener, "file:///fixture/a.rar", 7, 10, &Cancellation::new());
+        let opened = RarArchive::open_with(
+            None,
+            UNSANDBOXED,
+            opener,
+            "file:///fixture/a.rar",
+            7,
+            10,
+            &Cancellation::new(),
+        );
         assert_eq!(opened.map(|_| ()), Err(ArchiveError::RarToolMissing));
         assert_eq!(
             ArchiveError::RarToolMissing.to_string(),
             "Install libarchive-tools (bsdtar) or unar to open RAR archives."
         );
+    }
+
+    /// Programs within their limits alone, as where bubblewrap fails.
+    const UNSANDBOXED: Runner = Runner {
+        sandbox: None,
+        ends_itself: false,
+    };
+
+    /// Opens a RAR's first bytes, only for a sandbox as a preview does.
+    struct Preview;
+
+    impl ArchiveOpener for Preview {
+        fn open(&self, _: &str, _: &Cancellation) -> Result<Box<dyn ArchiveStream>, ArchiveError> {
+            Ok(Box::new(io::Cursor::new(b"Rar!\x1a\x07\x00".to_vec())))
+        }
+
+        fn only_in_sandbox(&self) -> bool {
+            true
+        }
+    }
+
+    /// parity: ARC-022
+    #[test]
+    fn a_preview_runs_no_program_without_a_sandbox() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let (program, started) = hanging_program(folder.path());
+        for tool in [
+            Tool::Bsdtar(program.clone()),
+            Tool::Unar {
+                lsar: program.clone(),
+                unar: program,
+            },
+        ] {
+            let opened = RarArchive::open_with(
+                Some(tool),
+                UNSANDBOXED,
+                Arc::new(Preview),
+                "file:///fixture/a.rar",
+                7,
+                10,
+                &Cancellation::new(),
+            );
+            assert_eq!(opened.map(|_| ()), Err(ArchiveError::NoSandbox));
+        }
+        assert!(!started.exists());
+        assert_eq!(ArchiveError::NoSandbox.to_string(), "No preview available.");
+    }
+
+    /// A program in `folder` that reads nothing, writes nothing and waits
+    /// for one it started, whose number it leaves in the file returned.
+    fn hanging_program(folder: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let (program, started) = (folder.join("hangs"), folder.join("started"));
+        let script = format!(
+            "#!/bin/sh\n/bin/sleep 60 &\necho $! > '{0}.new'\n/bin/mv '{0}.new' '{0}'\nwait\n",
+            started.display()
+        );
+        std::fs::write(&program, script).expect("the program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).expect("a program");
+        (program, started)
+    }
+
+    /// Whether the process `number` still runs; one ended may wait for
+    /// its new parent to notice.
+    fn runs(number: &str) -> bool {
+        std::fs::read_to_string(format!("/proc/{number}/stat"))
+            .is_ok_and(|stat| !stat.rsplit(')').next().unwrap_or_default().starts_with(" Z"))
+    }
+
+    /// Waits up to ten seconds for `done`.
+    fn wait_for(done: impl Fn() -> bool) -> bool {
+        (0..200).any(|_| {
+            let is_done = done();
+            if !is_done {
+                std::thread::sleep(POLL);
+            }
+            is_done
+        })
+    }
+
+    /// Cancelling ends a program that never writes, the one it started
+    /// and the thread feeding it.
+    ///
+    /// parity: ARC-022
+    #[test]
+    fn a_program_that_hangs_ends_with_the_reading() {
+        for by_lsar in [false, true] {
+            let folder = tempfile::tempdir().expect("a temporary folder");
+            let (program, started) = hanging_program(folder.path());
+            let archive = folder.path().join("a.rar");
+            std::fs::write(&archive, SIGNATURE).expect("the RAR");
+            let uri = glib::filename_to_uri(&archive, None).expect("a file URI");
+            let tool = if by_lsar {
+                Tool::Unar {
+                    lsar: program.clone(),
+                    unar: program,
+                }
+            } else {
+                Tool::Bsdtar(program)
+            };
+            // More than a pipe holds, so feeding it waits for the program.
+            let opener: Arc<dyn ArchiveOpener> = Arc::new(
+                |_: &str, _: &Cancellation| -> Result<Box<dyn ArchiveStream>, ArchiveError> {
+                    Ok(Box::new(io::Cursor::new(vec![0; 1024 * 1024])))
+                },
+            );
+            let cancel = Cancellation::new();
+            let reading = {
+                let (opener, cancel) = (Arc::clone(&opener), cancel.clone());
+                std::thread::spawn(move || {
+                    RarArchive::open_with(Some(tool), UNSANDBOXED, opener, &uri, 6, 10, &cancel)
+                        .map(|_| ())
+                        .map_err(|error| error.unless_cancelled(&cancel))
+                })
+            };
+            assert!(wait_for(|| started.exists()), "it starts");
+            let number = std::fs::read_to_string(&started).expect("its number");
+            assert!(runs(number.trim()));
+
+            cancel.cancel();
+
+            assert!(wait_for(|| reading.is_finished()), "the reading stops");
+            let read = reading.join().expect("no panic");
+            assert_eq!(read, Err(ArchiveError::Cancelled));
+            assert!(wait_for(|| !runs(number.trim())), "the program ends");
+            assert!(wait_for(|| Arc::strong_count(&opener) == 1), "the feeder ends");
+        }
     }
 
     /// parity: ARC-005

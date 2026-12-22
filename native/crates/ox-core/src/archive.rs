@@ -41,6 +41,7 @@
 //! | Module | Responsibility | Ports |
 //! |---|---|---|
 //! | `browse` | Listing an archive folder | `archives.py` |
+//! | `contents` | What an archive holds, read once, within a preview's limits | new |
 //! | `preview` | Opening one member as a private copy | `archives.py` |
 //! | `copies` | Copies of members taken out of a ZIP browsed as a folder | new (Explorer) |
 //! | `extract` | Checking and extracting a whole archive | `zip_extraction.py`, `winspace.py` |
@@ -59,6 +60,7 @@
 //! | `error` | [`ArchiveError`] with the app's messages | all of them |
 
 mod browse;
+mod contents;
 mod copies;
 mod create;
 mod edit;
@@ -85,6 +87,7 @@ const MAX_DECODER_MEMORY_KIB: u32 = 128 * 1024;
 pub use browse::{
     default_preview_root, ArchiveBrowser, ArchiveEntry, ArchiveEntryKind, ArchiveListing, MAX_LISTED_ENTRIES,
 };
+pub use contents::{ArchiveContents, ContentsLimits};
 pub use copies::{
     copied_member, copies_root, copy_folder_name, prepare_copies_root, remove_old_copies, COPY_LIFETIME,
 };
@@ -97,8 +100,8 @@ pub use extract::{
 };
 pub use gio_reader::GioArchiveReader;
 pub use member_names::{
-    is_previewable as is_previewable_member, is_safe_member as is_safe_member_name, is_supported_archive,
-    suggested_folder_name,
+    clean_member_name, is_previewable as is_previewable_member, is_safe_member as is_safe_member_name,
+    is_supported_archive, suggested_folder_name,
 };
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};

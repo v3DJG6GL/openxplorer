@@ -67,6 +67,7 @@ use crate::thumbnails::documents;
 use crate::thumbnails::{PDF_PAGE_ASPECT_LIMIT, PDF_SHAPE_LIMIT};
 use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
 
+use super::super::archive_list::{read_archive, ArchiveList, Unlisted};
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
 use super::kept_pages::{forget_kept, forget_later, keep_pages, kept_pages, still_used};
@@ -152,6 +153,8 @@ const PICTURE: &str = "picture";
 const PDF: &str = "pdf";
 /// A file kept online only ([`super::online_only_page`]).
 const ONLINE: &str = "online-only";
+/// An archive's list (#93).
+const ARCHIVE: &str = "archive";
 /// The next file's thumbnail or icon while it loads (#77).
 const LOADING: &str = "loading";
 /// The pages of [`DetailsPane`]'s own stack.
@@ -252,6 +255,7 @@ impl Contents {
             .margin_bottom(MARGIN)
             .build();
         stack.add_named(&text_scroller, Some(TEXT));
+        super::document_text::offer_pane_text_menu(&text);
 
         // In a scroller that never scrolls, so the picture's own size
         // never widens the pane: it takes the room the pane has.
@@ -346,8 +350,22 @@ impl Contents {
         }
     }
 
+    /// Shows `page` as the stack's page `name`, in place of the one before.
+    fn show_alone(&self, name: &str, page: &impl IsA<gtk::Widget>) {
+        self.remove_page(name);
+        self.stack.add_named(page, Some(name));
+        self.stack.set_visible_child_name(name);
+    }
+
+    fn remove_page(&self, name: &str) {
+        if let Some(before) = self.stack.child_by_name(name) {
+            self.stack.remove(&before);
+        }
+    }
+
     /// Empties every page, so nothing of the item before shows.
     fn clear(&self) {
+        self.remove_page(ARCHIVE);
         self.message.set_text("");
         self.remove_message_icon();
         self.stack.set_visible_child_name(MESSAGE);
@@ -719,7 +737,7 @@ impl DetailsPane {
     fn loading_subject(&self, page: &PreviewPage) -> Subject {
         let imp = self.imp();
         let art = match page {
-            PreviewPage::Document(_, art) => *art,
+            PreviewPage::Document(_, art) | PreviewPage::Archive(_, art) => *art,
             _ => imp.loading_art.get().unwrap_or(Art::Folder),
         };
         Subject { art, thumbnail: None }
@@ -781,13 +799,18 @@ impl DetailsPane {
     /// Says the file loading has no preview in the loading view's place,
     /// `timed_out` or not, if the view shows: true then.
     fn loading_failed(&self, timed_out: bool) -> bool {
-        let imp = self.imp();
-        if !self.contents().loading.fail(timed_out) {
-            return false;
+        let failed = self.contents().loading.fail(timed_out);
+        if failed {
+            self.failure_shown();
         }
+        failed
+    }
+
+    /// The loading view says the file has no preview: that is its page.
+    fn failure_shown(&self) {
+        let imp = self.imp();
         imp.page_outdated.set(false);
         imp.displayed_page.replace(imp.shown_page.borrow().clone());
-        true
     }
 
     /// How long the loading view of the next file waits for the content
@@ -892,7 +915,11 @@ impl DetailsPane {
         let contents = self.contents();
         contents.loading.cancel();
         self.stop_zooming_in(&contents.stack);
+        let listed = self.archive_is_shown();
         contents.clear();
+        if listed {
+            self.show_pills();
+        }
     }
 
     /// Whether the new page is still being read, and whether the loading
@@ -949,7 +976,8 @@ impl DetailsPane {
             | PreviewPage::RichText(file)
             | PreviewPage::Picture(file)
             | PreviewPage::Pdf(file)
-            | PreviewPage::Document(file, _) => file,
+            | PreviewPage::Document(file, _)
+            | PreviewPage::Archive(file, _) => file,
             PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => return,
         };
         let local_only = file.local_only;
@@ -965,6 +993,13 @@ impl DetailsPane {
         let ended = pane.clone();
         self.imp().reading.set(Some(generation));
         let reading = async move {
+            if let PreviewPage::Archive(_, art) = page {
+                let read = read_archive(uri.clone(), local_only, &cancellation).await;
+                if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
+                    pane.show_archive(generation, art, read, &online_only_page(uri, page));
+                }
+                return;
+            }
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
             // table and the export can take a while to find.
@@ -1052,7 +1087,10 @@ impl DetailsPane {
                     };
                     document_pages(pane, generation, path, pages, art, cancellation).await;
                 }
-                PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::OnlineOnly(_) => {}
+                PreviewPage::Message(_)
+                | PreviewPage::Media
+                | PreviewPage::Archive(..)
+                | PreviewPage::OnlineOnly(_) => {}
             }
         };
         glib::spawn_future_local(async move {
@@ -1098,9 +1136,7 @@ impl DetailsPane {
             // A document that showed no pages is not tried again, and one
             // still read with the page before kept is drawn at the width
             // it was asked for.
-            if shows_this_page && self.contents().stack.visible_child_name().as_deref() == Some(PDF) {
-                self.draw_pages_again(&page);
-            }
+            self.draw_shown_pages_again();
             return;
         }
         let wanted = imp.wanted_page.borrow().clone();
@@ -1111,6 +1147,18 @@ impl DetailsPane {
         // page of the item before stays outdated.
         imp.page_read_again
             .set(shows_this_page && imp.page_outdated.get());
+    }
+
+    /// Draws the document's pages shown again, if there are any, for the
+    /// pane's width and its display's scale now.
+    pub(super) fn draw_shown_pages_again(&self) {
+        let imp = self.imp();
+        let page = imp.shown_page.borrow().clone();
+        let shows_pages =
+            !imp.page_outdated.get() && self.contents().stack.visible_child_name().as_deref() == Some(PDF);
+        if let Some(page @ (PreviewPage::Pdf(_) | PreviewPage::Document(..))) = page.filter(|_| shows_pages) {
+            self.draw_pages_again(&page);
+        }
     }
 
     /// Draws the pages of `page`, the document shown, again for the
@@ -1202,12 +1250,57 @@ impl DetailsPane {
     /// Shows `page` alone in the middle of the pane, in place of the one
     /// shown there before: the page of a file kept online only.
     pub(super) fn show_online_page(&self, page: &gtk::Widget) {
-        let contents = self.fresh_contents();
-        if let Some(before) = contents.stack.child_by_name(ONLINE) {
-            contents.stack.remove(&before);
+        self.fresh_contents().show_alone(ONLINE, page);
+    }
+
+    /// Shows what was read of the archive with the icon `art`, the
+    /// selection of `generation`: its list, `online_only` when it is kept
+    /// online only, or why it has no list; the Details pane shows the icon
+    /// alone then.
+    fn show_archive(
+        &self,
+        generation: u64,
+        art: Art,
+        read: Result<ox_core::archive::ArchiveContents, Unlisted>,
+        online_only: &super::preview_page::OnlineOnly,
+    ) {
+        match read {
+            Ok(contents) => {
+                let list = ArchiveList::new(contents, "", self.picture_width(), true);
+                self.fresh_contents()
+                    .show_alone(ARCHIVE, list.upcast_ref::<gtk::Widget>());
+                // Expand keeps clear of the line over a list.
+                self.show_pills();
+            }
+            Err(Unlisted::OnlineOnly) => self.show_online_only(generation, online_only),
+            Err(Unlisted::Failed(Some(reason))) if !self.contents_in_column() => {
+                self.contents().loading.fail_because(art, reason);
+                self.failure_shown();
+            }
+            Err(Unlisted::Failed(_)) => self.show_no_preview(Some(art)),
         }
-        contents.stack.add_named(page, Some(ONLINE));
-        contents.stack.set_visible_child_name(ONLINE);
+    }
+
+    /// Whether the contents are an archive's list.
+    pub(super) fn archive_is_shown(&self) -> bool {
+        let shown = self.contents().stack.visible_child();
+        shown.is_some_and(|page| page.is::<ArchiveList>())
+    }
+
+    /// The list of the archive at `uri`, while the pane shows it.
+    pub(in crate::window) fn archive_list_of(&self, uri: &str) -> Option<ArchiveList> {
+        self.archive_list()
+            .filter(|list| list.contents().archive_uri() == uri)
+    }
+
+    /// The archive's list the pane shows, if it shows one.
+    pub(in crate::window) fn archive_list(&self) -> Option<ArchiveList> {
+        let list = self
+            .contents()
+            .stack
+            .visible_child()
+            .and_downcast::<ArchiveList>()?;
+        (list.is_mapped() && !self.imp().page_outdated.get()).then_some(list)
     }
 
     /// The page of a file kept online only, while it is shown, for tests.
@@ -2724,6 +2817,11 @@ thread_local! {
 
 #[cfg(test)]
 impl DetailsPane {
+    /// The pages shown, for tests.
+    pub(in crate::window) fn shown_pages_of_test(&self) -> Vec<gtk::Picture> {
+        self.shown_pages().collect()
+    }
+
     /// The first page of each batch of pages drawn again for a wider
     /// pane since it was last asked, in the order they were drawn, for
     /// tests.
@@ -2793,7 +2891,7 @@ impl DetailsPane {
 /// The page of `page`'s file at `uri`, found kept online only as it was
 /// to be read: its icon by its name, or the document's own.
 fn online_only_page(uri: String, page: PreviewPage) -> super::preview_page::OnlineOnly {
-    let art = if let PreviewPage::Document(_, art) = &page {
+    let art = if let PreviewPage::Document(_, art) | PreviewPage::Archive(_, art) = &page {
         *art
     } else {
         let name = gio::File::for_uri(&uri)
@@ -2900,7 +2998,10 @@ fn decode_picture(path: &Path, edge: i32, cancellation: &gio::Cancellable) -> Op
     let file = open_plain_file(path)?;
     let decoded =
         picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(cancellation)).ok()?;
-    Some((gdk::Texture::for_pixbuf(&decoded.pixbuf), decoded.upright_width()))
+    Some((
+        gdk::Texture::for_pixbuf(&decoded.pixbuf),
+        decoded.upright_size().0,
+    ))
 }
 
 #[cfg(test)]
@@ -2962,6 +3063,7 @@ mod tests {
             preview_rules: PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
             previews: crate::thumbnails::PreviewPolicy::default(),
         });
@@ -3012,6 +3114,7 @@ mod tests {
             preview_rules: PreviewRules {
                 remote: false,
                 remote_previews: false,
+                archive_contents: true,
             },
             previews: crate::thumbnails::PreviewPolicy::default(),
         });

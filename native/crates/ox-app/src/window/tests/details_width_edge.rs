@@ -608,3 +608,54 @@ fn drawn_width(pane: &crate::window::details_pane::DetailsPane) -> i32 {
     pane.compute_bounds(pane)
         .map_or(0, |bounds| bounds.width().round() as i32)
 }
+
+/// Announces a new display scale as GTK does: the widget's whole scale
+/// factor, and its surface's scale, which 125 % to 150 % changes alone.
+fn announce_scale(pane: &DetailsPane) {
+    pane.notify("scale-factor");
+    let surface = pane.native().and_then(|native| native.surface());
+    surface.expect("a window on the screen").notify("scale");
+}
+
+/// A display of another scale has a document's pages drawn again for its
+/// pixels, in place; pages with enough of them are not drawn again.
+///
+/// parity: PROP-041
+#[gtk::test]
+fn a_new_display_scale_draws_the_pages_again() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::standard();
+    pdfs::write(
+        &fixture.path("Lease agreement.pdf"),
+        &[(0x33, 0x66, 0xcc), (0xcc, 0x33, 0x33)],
+    );
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Lease agreement.pdf");
+    wait_until("the PDF's pages", || pane.preview_page_count() == 2);
+    wait_for_frames(&test.window, 3);
+    let drawn = first_page(pane).1;
+    DetailsPane::take_redrawn_batches();
+    announce_scale(pane);
+    wait_for(std::time::Duration::from_millis(600));
+    assert_eq!(DetailsPane::take_redrawn_batches(), Vec::<u32>::new());
+
+    // Pages of half the pixels stand for ones drawn at half the scale.
+    for page in pane.shown_pages_of_test() {
+        page.set_paintable(Some(&gtk::gdk::Texture::for_pixbuf(
+            &gtk::gdk_pixbuf::Pixbuf::new(
+                gtk::gdk_pixbuf::Colorspace::Rgb,
+                false,
+                8,
+                drawn.0 / 2,
+                drawn.1 / 2,
+            )
+            .expect("a page"),
+        )));
+    }
+    announce_scale(pane);
+    wait_until("the pages drawn again", || first_page(pane).1 == drawn);
+    assert_eq!(DetailsPane::take_redrawn_batches(), [1]);
+}

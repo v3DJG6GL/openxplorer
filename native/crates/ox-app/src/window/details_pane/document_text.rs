@@ -11,7 +11,8 @@
 //!   extends, and a click beside the text clears. A drag from there pans
 //!   zoomed pages.
 //! * Ctrl+C and Ctrl+Insert copy, Ctrl+A selects the pages shown, and a
-//!   right-click on text offers both ([`DetailsPane::show_text_menu`]).
+//!   right-click on text offers both ([`DetailsPane::show_text_menu`]); a
+//!   text or code preview offers them too ([`offer_text_menu`]).
 //! * A page's text is read off the main thread, once the pointer is over
 //!   the pages in view or the selection reaches it, never to show a page:
 //!   [`PDF_BATCH`] pages a run, one run at a time. A page without text, as
@@ -24,6 +25,7 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gtk::prelude::*;
@@ -37,7 +39,7 @@ use crate::icons::Icon;
 use crate::thumbnails::documents::{Converter, Version};
 use crate::thumbnails::page_text::{self, Area, PageText};
 use crate::window::file_drop::{scroll_step, SCROLL_EDGE, SCROLL_TICK};
-use crate::window::menu_popover::{ItemAvailability, MenuItem, MenuPopover};
+use crate::window::menu_popover::{ItemAvailability, MenuEntry, MenuItem, MenuPopover};
 use crate::window::window_action::WindowAction;
 
 /// How close to the room's edge a drag scrolls the pages, in pixels: less
@@ -538,13 +540,7 @@ impl DocumentPages {
                 move || {
                     pages.extend();
                     if let Some((across, down)) = pages.scrolling() {
-                        let (x, y) = pages.imp().pointer.get();
-                        let nearer = SCROLL_EDGE / EDGE;
-                        let step = |at: f64, room: f64| scroll_step(at * nearer, room * nearer);
-                        pages.scroll_to((
-                            across.value() + step(x, across.page_size()),
-                            down.value() + step(y, down.page_size()),
-                        ));
+                        scroll_toward(pages.imp().pointer.get(), &across, &down);
                     }
                     glib::ControlFlow::Continue
                 }
@@ -1017,8 +1013,18 @@ impl DocumentPages {
     }
 }
 
+/// Scrolls `across` and `down` one tick of a drag held at `point` of the
+/// room they scroll: toward the edge the pointer is near or past, faster
+/// the nearer or further past it is.
+pub(in crate::window) fn scroll_toward((x, y): (f64, f64), across: &gtk::Adjustment, down: &gtk::Adjustment) {
+    let nearer = SCROLL_EDGE / EDGE;
+    let step = |at: f64, room: f64| scroll_step(at * nearer, room * nearer);
+    across.set_value(across.value() + step(x, across.page_size()));
+    down.set_value(down.value() + step(y, down.page_size()));
+}
+
 /// `point` as a widget's coordinates are given.
-fn graphene_point((x, y): (f64, f64)) -> graphene::Point {
+pub(in crate::window) fn graphene_point((x, y): (f64, f64)) -> graphene::Point {
     #[expect(clippy::cast_possible_truncation, reason = "a place on the screen")]
     graphene::Point::new(x as f32, y as f32)
 }
@@ -1099,10 +1105,14 @@ impl DetailsPane {
         self.contents().pdf_pages.text_key(key, modifiers)
     }
 
-    /// Selects all the document's text if its pages have the keyboard;
-    /// whether they had.
+    /// Selects all the document's text if its pages have the keyboard,
+    /// or all the text the pane shows if it has; whether they had.
     pub(in crate::window) fn select_focused_document(&self) -> bool {
         let contents = self.contents();
+        if contents.text.has_focus() {
+            run_text_view_choice(&contents.text, SELECT_ALL);
+            return true;
+        }
         let focused = contents.pdf_scroller.has_focus();
         if focused {
             contents.pdf_pages.select_all();
@@ -1118,35 +1128,109 @@ impl DetailsPane {
             return;
         };
         contents.pdf_scroller.grab_focus();
-        let item = |label: &str, glyph: Icon, name: &str, keys: &'static str| {
-            MenuItem::with_text_target(label, glyph, WindowAction::PreviewText, name).with_shortcut(keys)
-        };
-        let mut copy = item(&ox_core::i18n::gettext("Copy"), Icon::Copy, COPY, "Ctrl+C");
-        if !contents.pdf_pages.has_selection() {
-            copy.availability = ItemAvailability::Disabled;
-        }
-        let select_all = item(
-            &ox_core::i18n::gettext("Select all"),
-            Icon::SelectAll24,
-            SELECT_ALL,
-            "Ctrl+A",
-        );
         let menu = MenuPopover::kept_by(self, "document-text-menu");
-        menu.set_entries(vec![copy.into(), select_all.into()]);
+        menu.set_entries(text_menu(contents.pdf_pages.has_selection()));
         #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
         menu.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
         menu.popup();
     }
 
-    /// Runs the text menu's choice `name`, as `win.preview-text` asks.
+    /// Runs the text menu's choice `name` on the text or the pages the
+    /// pane shows, as `win.preview-text` asks.
     pub(in crate::window) fn run_text_choice(&self, name: &str) {
-        let pages = &self.contents().pdf_pages;
+        let contents = self.contents();
+        if contents.text.is_mapped() {
+            run_text_view_choice(&contents.text, name);
+            return;
+        }
+        let pages = &contents.pdf_pages;
         match name {
             COPY => pages.copy(),
             SELECT_ALL => pages.select_all(),
             _ => {}
         }
     }
+}
+
+/// Gives `view`, a preview's text or code, the text menu on a
+/// right-click, in place of GTK's own menu or the pane's: Copy and Select
+/// all, as the pages' text has, which `win.preview-text` runs on the text
+/// shown ([`run_text_view_choice`]). The click, and the menu as it closes,
+/// give the keyboard to `take_keyboard`'s choice.
+pub(in crate::window) fn offer_text_menu(view: &gtk::TextView, take_keyboard: impl Fn() + 'static) {
+    let take_keyboard: Rc<dyn Fn()> = Rc::new(take_keyboard);
+    let click = gtk::GestureClick::new();
+    click.set_button(gdk::BUTTON_SECONDARY);
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    click.connect_pressed(move |click, _, x, y| {
+        let Some(view) = click.widget().and_downcast::<gtk::TextView>() else {
+            return;
+        };
+        // GTK's text view takes no child of another kind: its scroller
+        // keeps the menu.
+        let Some(owner) = view.parent() else {
+            return;
+        };
+        let Some(at) = view.compute_point(&owner, &graphene_point((x, y))) else {
+            return;
+        };
+        click.set_state(gtk::EventSequenceState::Claimed);
+        take_keyboard();
+        let menu = MenuPopover::kept_by(&owner, "text-view-menu");
+        // Else GTK gives the keyboard back to the menu's owner.
+        let after = Rc::clone(&take_keyboard);
+        menu.after_close(move |_| after());
+        menu.set_entries(text_menu(view.buffer().has_selection()));
+        #[expect(clippy::cast_possible_truncation, reason = "a pointer position fits in i32")]
+        menu.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+        menu.popup();
+    });
+    view.add_controller(click);
+}
+
+/// [`offer_text_menu`] for the pane's text, which takes the keyboard
+/// itself.
+pub(super) fn offer_pane_text_menu(text: &gtk::TextView) {
+    offer_text_menu(
+        text,
+        glib::clone!(
+            #[weak]
+            text,
+            move || {
+                text.grab_focus();
+            }
+        ),
+    );
+}
+
+/// Runs the text menu's choice `name` on `view`, as `win.preview-text`
+/// asks.
+pub(in crate::window) fn run_text_view_choice(view: &gtk::TextView, name: &str) {
+    match name {
+        COPY => view.emit_copy_clipboard(),
+        SELECT_ALL => view.emit_select_all(true),
+        _ => {}
+    }
+}
+
+/// The entries of a text's menu, Copy and Select all, which run
+/// [`WindowAction::PreviewText`]; Copy is disabled without `selected`
+/// text. Quick preview's table offers them too.
+pub(in crate::window) fn text_menu(selected: bool) -> Vec<MenuEntry> {
+    let item = |label: &str, glyph: Icon, name: &str, keys: &'static str| {
+        MenuItem::with_text_target(label, glyph, WindowAction::PreviewText, name).with_shortcut(keys)
+    };
+    let mut copy = item(&ox_core::i18n::gettext("Copy"), Icon::Copy, COPY, "Ctrl+C");
+    if !selected {
+        copy.availability = ItemAvailability::Disabled;
+    }
+    let select_all = item(
+        &ox_core::i18n::gettext("Select all"),
+        Icon::SelectAll24,
+        SELECT_ALL,
+        "Ctrl+A",
+    );
+    vec![copy.into(), select_all.into()]
 }
 
 #[cfg(test)]

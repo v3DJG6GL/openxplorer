@@ -27,7 +27,10 @@ use super::search::RowText;
 use super::{SettingsPage, MESSAGE};
 use crate::folder_view::icon_texture;
 use crate::icons::file_icons::{ChosenIcon, ART_CHOICES};
-use crate::icons::{Art, ArtImage, FileType};
+use crate::icons::{
+    self, ArchiveFormat, Art, ArtImage, CodeFormat, ConfigFormat, DesignFormat, DiscFormat, FileType,
+    PlainFormat, ScriptFormat, SheetFormat, SlideFormat, TextFormat, WebFormat,
+};
 use crate::window::{drop_down_content, ButtonStyle};
 
 /// Names the kind a chooser saves its choice for, when there is one.
@@ -45,7 +48,7 @@ struct Kind {
 }
 
 /// The kinds, in the list's order.
-static KINDS: [Kind; 9] = [
+static KINDS: [Kind; 29] = [
     Kind {
         key: "folder",
         usual: Art::Folder,
@@ -71,13 +74,13 @@ static KINDS: [Kind; 9] = [
         usual: Art::File(FileType::Document),
         text: RowText {
             title: "Document icon",
-            description: "PDFs, Word and OpenDocument files, slides, and files of no other type.",
-            keywords: "file icons icon document documents pdf docx odt word kind type change",
+            description: "Files of no other type.",
+            keywords: "file icons icon document documents unknown other generic kind type change",
         },
     },
     Kind {
         key: "text",
-        usual: Art::File(FileType::Text),
+        usual: Art::File(FileType::Text(PlainFormat::Other)),
         text: RowText {
             title: "Text file icon",
             description: ".txt, .md, .log and .rst files.",
@@ -85,12 +88,41 @@ static KINDS: [Kind; 9] = [
         },
     },
     Kind {
+        key: "word-processing",
+        usual: Art::File(FileType::WordProcessing(TextFormat::Other)),
+        text: RowText {
+            title: "Word-processing document icon",
+            description: ".docx, .doc, .odt, .rtf and other word-processing documents.",
+            keywords: "file icons icon word processing document documents docx doc odt rtf writer \
+                       kind type change",
+        },
+    },
+    Kind {
         key: "spreadsheet",
-        usual: Art::File(FileType::Spreadsheet),
+        usual: Art::File(FileType::Spreadsheet(SheetFormat::Other)),
         text: RowText {
             title: "Spreadsheet icon",
-            description: ".ods, .xlsx, .xls, .csv and .tsv files.",
+            description: ".ods, .xlsx, .xls, .csv, .tsv and other spreadsheets.",
             keywords: "file icons icon spreadsheet spreadsheets excel calc csv xlsx ods kind type change",
+        },
+    },
+    Kind {
+        key: "presentation",
+        usual: Art::File(FileType::Presentation(SlideFormat::Other)),
+        text: RowText {
+            title: "Presentation icon",
+            description: ".pptx, .ppt, .odp and other slide presentations.",
+            keywords: "file icons icon presentation presentations slides slide show pptx ppt odp \
+                       impress kind type change",
+        },
+    },
+    Kind {
+        key: "pdf",
+        usual: Art::File(FileType::Pdf),
+        text: RowText {
+            title: "PDF icon",
+            description: ".pdf files.",
+            keywords: "file icons icon pdf portable document kind type change",
         },
     },
     Kind {
@@ -100,6 +132,16 @@ static KINDS: [Kind; 9] = [
             title: "Picture icon",
             description: "Pictures that show no preview.",
             keywords: "file icons icon picture pictures image images photo png jpg kind type change",
+        },
+    },
+    Kind {
+        key: "design",
+        usual: Art::File(FileType::Design(DesignFormat::Other)),
+        text: RowText {
+            title: "Design file icon",
+            description: ".psd, .ai, .eps, .indd, .xcf, .kra and .ora design files.",
+            keywords: "file icons icon design drawing layout layers psd ai eps postscript indd xcf gimp \
+                       kra krita ora openraster kind type change",
         },
     },
     Kind {
@@ -122,11 +164,167 @@ static KINDS: [Kind; 9] = [
     },
     Kind {
         key: "code",
-        usual: Art::File(FileType::Code),
+        usual: Art::File(FileType::Code(CodeFormat::Other)),
         text: RowText {
             title: "Code icon",
-            description: "Source code, HTML, JSON, XML and similar files.",
-            keywords: "file icons icon code source script html json xml kind type change",
+            description: "Source code, JSON, XML and similar files.",
+            keywords: "file icons icon code source json xml yaml toml kind type change",
+        },
+    },
+    Kind {
+        key: "script",
+        usual: Art::File(FileType::Script(ScriptFormat::Other)),
+        text: RowText {
+            title: "Script icon",
+            description: "Shell, batch and PowerShell scripts, such as .sh, .bat and .ps1 files.",
+            keywords: "file icons icon script scripts shell bash batch powershell sh bat ps1 terminal \
+                       kind type change",
+        },
+    },
+    Kind {
+        key: "web",
+        usual: Art::File(FileType::Web(WebFormat::Other)),
+        text: RowText {
+            title: "Web page icon",
+            description: ".html and .htm pages, saved web pages and Internet shortcuts (.url).",
+            keywords: "file icons icon web page pages html htm internet shortcut url browser globe \
+                       kind type change",
+        },
+    },
+    Kind {
+        key: "program",
+        usual: Art::File(FileType::Executable),
+        text: RowText {
+            title: "Program icon",
+            description: ".exe files, AppImages and other programs.",
+            keywords: "file icons icon program programs application app executable exe appimage kind \
+                       type change",
+        },
+    },
+    Kind {
+        key: "package",
+        usual: Art::File(FileType::Package),
+        text: RowText {
+            title: "Installer package icon",
+            description: ".msi, .deb, .rpm, Flatpak and other installer packages.",
+            keywords: "file icons icon installer package packages setup msi deb rpm flatpak snap apk \
+                       kind type change",
+        },
+    },
+    Kind {
+        key: "archive",
+        usual: Art::File(FileType::Archive(ArchiveFormat::Other)),
+        text: RowText {
+            title: "Archive icon",
+            description: ".7z, .tar.gz, .rar and other archives except ZIP archives.",
+            keywords: "file icons icon archive archives compressed 7z tar gz rar zipper kind type \
+                       change",
+        },
+    },
+    Kind {
+        key: "disc-image",
+        usual: Art::File(FileType::DiscImage(DiscFormat::Other)),
+        text: RowText {
+            title: "Disc image icon",
+            description: ".iso and .img disc images and virtual disks.",
+            keywords: "file icons icon disc disk image images iso img vhd qcow2 dmg cd dvd kind type \
+                       change",
+        },
+    },
+    Kind {
+        key: "font",
+        usual: Art::File(FileType::Font),
+        text: RowText {
+            title: "Font icon",
+            description: ".ttf, .otf, .woff and other fonts.",
+            keywords: "file icons icon font fonts typeface ttf otf woff kind type change",
+        },
+    },
+    Kind {
+        key: "ebook",
+        usual: Art::File(FileType::Ebook),
+        text: RowText {
+            title: "E-book icon",
+            description: ".epub, .mobi and other e-books and comic books.",
+            keywords: "file icons icon ebook ebooks e-book book books epub mobi comic kind type \
+                       change",
+        },
+    },
+    Kind {
+        key: "mail",
+        usual: Art::File(FileType::Mail),
+        text: RowText {
+            title: "E-mail icon",
+            description: ".eml and .msg messages and .mbox mailboxes.",
+            keywords: "file icons icon email e-mail mail message messages eml msg mbox envelope kind \
+                       type change",
+        },
+    },
+    Kind {
+        key: "calendar",
+        usual: Art::File(FileType::Calendar),
+        text: RowText {
+            title: "Calendar icon",
+            description: ".ics calendars and events.",
+            keywords: "file icons icon calendar calendars event events ics ical kind type change",
+        },
+    },
+    Kind {
+        key: "contact",
+        usual: Art::File(FileType::Contact),
+        text: RowText {
+            title: "Contact icon",
+            description: ".vcf contacts.",
+            keywords: "file icons icon contact contacts vcard vcf address card kind type change",
+        },
+    },
+    Kind {
+        key: "certificate",
+        usual: Art::File(FileType::Certificate),
+        text: RowText {
+            title: "Certificate and key icon",
+            description: ".crt, .pem and .p12 certificates, keys and signatures.",
+            keywords: "file icons icon certificate certificates key keys signature crt pem p12 pfx \
+                       gpg seal kind type change",
+        },
+    },
+    Kind {
+        key: "database",
+        usual: Art::File(FileType::Database),
+        text: RowText {
+            title: "Database icon",
+            description: ".db, .sqlite, .mdb and .odb databases.",
+            keywords: "file icons icon database databases db sqlite mdb access base kind type change",
+        },
+    },
+    Kind {
+        key: "3d-model",
+        usual: Art::File(FileType::Model3D),
+        text: RowText {
+            title: "3D model icon",
+            description: ".stl, .obj, .3mf, .gltf and other 3D models.",
+            keywords: "file icons icon 3d model models stl obj 3mf gltf blend cube print kind type \
+                       change",
+        },
+    },
+    Kind {
+        key: "config",
+        usual: Art::File(FileType::Config(ConfigFormat::Other)),
+        text: RowText {
+            title: "Settings file icon",
+            description:
+                ".ini, .conf and .cfg settings files, and system files such as .dll and .so libraries.",
+            keywords: "file icons icon settings configuration config ini conf cfg system dll so \
+                       library gear kind type change",
+        },
+    },
+    Kind {
+        key: "shortcut",
+        usual: Art::File(FileType::Shortcut),
+        text: RowText {
+            title: "Shortcut icon",
+            description: ".desktop launchers and Windows shortcuts (.lnk).",
+            keywords: "file icons icon shortcut shortcuts launcher desktop lnk link kind type change",
         },
     },
 ];
@@ -141,6 +339,15 @@ const DIRECTORY_FILE_ICONS: RowText = RowText {
     keywords: "folder icon custom directory .directory dolphin kde desktop entry keep in folder portable",
 };
 
+const FORMAT_NAMES: RowText = RowText {
+    title: "Show format names on file icons",
+    description: "Icons name the file's format, such as PDF, XLS or ISO, at medium sizes and up. Off, \
+                  every file shows its type's icon without a name, as Windows 11 does, so this is off \
+                  in Pure Windows mode.",
+    keywords: "file icons icon format name names label labels type pdf docx xlsx iso 7z \
+               letters text windows",
+};
+
 const ENDINGS: RowText = RowText {
     title: "File name endings",
     description: "Give files whose names end a certain way, such as .iso or .tar.gz, an icon of their \
@@ -151,6 +358,8 @@ const ENDINGS: RowText = RowText {
 /// The Icons group, folded away: what most people never change.
 pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
     let group = SettingsGroup::new_folded(&ox_core::i18n::gettext("Icons"));
+    // Before the rows' own followers, which draw file-type pictures.
+    page.follow_preferences(follow_format_names);
     for kind in &KINDS {
         group.add_row(&kind_row(page, kind));
         if kind.key == "folder" {
@@ -168,6 +377,17 @@ pub(super) fn group(page: &SettingsPage) -> SettingsGroup {
             ));
         }
     }
+    // After the kinds' icons, whose pictures it changes (LOOK-015).
+    group.add_row(&page.switch_row(
+        FORMAT_NAMES,
+        PreferenceBinding {
+            read: |preferences| preferences.format_names_on_icons,
+            write: |on| PreferencesUpdate {
+                format_names_on_icons: Some(on),
+                ..PreferencesUpdate::default()
+            },
+        },
+    ));
     group.add_row(&endings_row(page));
     // Windows icon files, one more source of the same icons, after the
     // choices above, which win over them (LOOK-030).
@@ -283,7 +503,7 @@ fn show_endings(page: &SettingsPage, lines: &gtk::Box, preferences: &Preferences
             .spacing(8)
             .css_classes(["file-icon-ending"])
             .build();
-        let shown = ShownIcon::new(Art::File(FileType::Document));
+        let shown = ShownIcon::new(usual_art(ending));
         shown.show(Some(icon));
         line.append(&shown.widget);
         let name = gtk::Label::builder()
@@ -318,6 +538,23 @@ fn show_endings(page: &SettingsPage, lines: &gtk::Box, preferences: &Preferences
         line.append(&remove);
         lines.append(&line);
     }
+}
+
+/// Follows "Show format names on file icons" before the page draws a
+/// file-type picture, whether the window's follower (`view_style.rs`) ran
+/// before this page's or not: the pictures read the setting as they are
+/// drawn, and following it twice counts one change.
+fn follow_format_names(preferences: &Preferences) {
+    icons::follow_format_names(preferences.format_names_on_icons);
+}
+
+/// The art items of `kind`, a kind of the list or a file name ending, show
+/// when no icon is chosen.
+fn usual_art(kind: &str) -> Art {
+    KINDS
+        .iter()
+        .find(|listed| listed.key == kind)
+        .map_or_else(|| Art::usual_for_file_name(kind), |listed| listed.usual)
 }
 
 /// The icon a row shows: the app's art, or a picture of the user's.
@@ -385,7 +622,7 @@ impl ShownIcon {
                     }
                 });
             }
-            Some(ChosenIcon::Art(art)) => self.show_art(art),
+            Some(ChosenIcon::Art(art)) => self.show_art(art.chosen_for(self.usual)),
             None => self.show_art(self.usual),
         }
     }
@@ -434,7 +671,7 @@ fn chooser(page: &SettingsPage, label: &str, kind: KindOf) -> gtk::MenuButton {
         .row_spacing(4)
         .column_spacing(4)
         .build();
-    let mut choices = Vec::new();
+    let mut choices = ChoiceTiles::new();
     for choice in ART_CHOICES {
         let name = ox_core::i18n::gettext(choice.name);
         let tile = gtk::Button::builder()
@@ -457,7 +694,7 @@ fn chooser(page: &SettingsPage, label: &str, kind: KindOf) -> gtk::MenuButton {
             }
         ));
         grid.append(&tile);
-        choices.push((choice.key, tile.downgrade()));
+        choices.push((choice.key, choice.art, tile.downgrade()));
     }
     content.append(&grid);
     let browse = parts::button(
@@ -480,36 +717,53 @@ fn chooser(page: &SettingsPage, label: &str, kind: KindOf) -> gtk::MenuButton {
     ));
     content.append(&browse);
     popover.set_child(Some(&content));
-    // The icon chosen now is marked each time the chooser opens.
+    // The icon chosen now is marked each time the chooser opens, and the
+    // pictures are drawn as "Show format names on file icons" says now.
     let marking = kind;
     popover.connect_show(glib::clone!(
         #[weak]
         page,
         move |_| {
-            let icons = page.context().settings_data().preferences.file_icons;
-            let chosen = marking().and_then(|kind| icons.get(&kind).cloned());
-            for (key, tile) in choices
-                .iter()
-                .filter_map(|(key, tile)| Some((key, tile.upgrade()?)))
-            {
-                let is_chosen = chosen.as_deref() == Some(*key);
-                if is_chosen {
-                    tile.add_css_class("chosen");
-                } else {
-                    tile.remove_css_class("chosen");
-                }
-                // Screen readers tell the chosen one by its state.
-                let pressed = if is_chosen {
-                    gtk::AccessibleTristate::True
-                } else {
-                    gtk::AccessibleTristate::False
-                };
-                tile.update_state(&[gtk::accessible::State::Pressed(pressed)]);
-            }
+            let preferences = page.context().settings_data().preferences;
+            follow_format_names(&preferences);
+            let kind = marking();
+            let usual = kind.as_deref().map(usual_art);
+            let chosen = kind.and_then(|kind| preferences.file_icons.get(&kind).cloned());
+            show_choices(&choices, usual, chosen.as_deref());
         }
     ));
     button.set_popover(Some(&popover));
     button
+}
+
+/// The chooser's tiles, each the key `fileIcons` saves it under, its art
+/// and its button.
+type ChoiceTiles = Vec<(&'static str, Art, glib::WeakRef<gtk::Button>)>;
+
+/// Draws the chooser's `choices` as items whose usual art is `usual` show
+/// them now, and marks the one `fileIcons` holds as `chosen`.
+fn show_choices(choices: &ChoiceTiles, usual: Option<Art>, chosen: Option<&str>) {
+    for (key, art, tile) in choices
+        .iter()
+        .filter_map(|(key, art, tile)| Some((key, *art, tile.upgrade()?)))
+    {
+        if let Some(image) = tile.child().and_downcast::<ArtImage>() {
+            image.set_art(usual.map_or(art, |usual| art.chosen_for(usual)), ICON_SIZE);
+        }
+        let is_chosen = chosen == Some(*key);
+        if is_chosen {
+            tile.add_css_class("chosen");
+        } else {
+            tile.remove_css_class("chosen");
+        }
+        // Screen readers tell the chosen one by its state.
+        let pressed = if is_chosen {
+            gtk::AccessibleTristate::True
+        } else {
+            gtk::AccessibleTristate::False
+        };
+        tile.update_state(&[gtk::accessible::State::Pressed(pressed)]);
+    }
 }
 
 thread_local! {
@@ -529,8 +783,11 @@ fn ask_for_icon(kind: &str) -> u32 {
 
 impl SettingsPage {
     /// Gives the items of `kind` the icon `icon`, or their usual one with
-    /// `None`; every window draws its items again once it is saved.
+    /// `None` or the kind's own picture
+    /// ([`saved_choice`](crate::icons::file_icons::saved_choice)); every
+    /// window draws its items again once it is saved.
     fn save_file_icon(&self, kind: String, icon: Option<String>) {
+        let icon = icon.and_then(|icon| crate::icons::file_icons::saved_choice(&kind, &icon));
         ask_for_icon(&kind);
         let page = self.downgrade();
         let change: crate::settings_store::Change =

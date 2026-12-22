@@ -15,9 +15,9 @@ use super::preview_zoom::write_picture;
 use super::quick_preview::focus_item;
 use crate::icons::Art;
 use crate::media_details::tests::{gstreamer_lock, write_song};
+use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::pdfs;
 use crate::thumbnails::documents;
-use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::preview_controls::PreviewControls;
 use crate::window::preview_loading::{LoadingView, Placement, Subject, HOLD};
 use crate::window::quick_preview::Shows;
@@ -118,7 +118,10 @@ fn modified(fixture: &Fixture, name: &str) -> u64 {
     changed.duration_since(UNIX_EPOCH).expect("after 1970").as_secs()
 }
 
-const PICTURE: Placement = Placement::Picture { margin: 12, own: None };
+const PICTURE: Placement = Placement::Picture {
+    margin: 12,
+    own: None,
+};
 
 /// Looks up the cache's thumbnail of `uri` as of `modified` for the
 /// loading under way in `view`; whether it was drawn, once answered.
@@ -149,7 +152,10 @@ fn a_cached_thumbnail_takes_the_icon_s_place_when_it_is_current() {
     write_picture(&fixture, "Lighthouse.png", (60, 40));
     view.begin(icon_only(), None);
     let missing = fixture.uri_of("Lighthouse.png");
-    assert!(!look_up(&view, &missing, modified(&fixture, "Lighthouse.png")), "missing");
+    assert!(
+        !look_up(&view, &missing, modified(&fixture, "Lighthouse.png")),
+        "missing"
+    );
     assert!(!view.shows_thumbnail() && !view.shows().0);
 
     // The file replaced since: the cache's entry is of the one before.
@@ -336,7 +342,11 @@ fn stepping_fast_shows_no_ring_and_back_changes_nothing() {
 fn every_kind() -> Fixture {
     let fixture = Fixture::empty();
     write_picture(&fixture, "A Photo.png", (600, 400));
-    pdfs::write_text(&fixture.path("B Report.pdf"), 0, &[vec![(72, 720, "Ferry timetable")]]);
+    pdfs::write_text(
+        &fixture.path("B Report.pdf"),
+        0,
+        &[vec![(72, 720, "Ferry timetable")]],
+    );
     std::fs::write(fixture.path("C main.rs"), "fn main() {}\n").expect("code");
     std::fs::write(fixture.path("D Budget.csv"), "Item,Amount\nRent,900\n").expect("a table");
     {
@@ -356,7 +366,15 @@ const KINDS: usize = 9;
 /// What the card shows now: the file named, what shows it, the body's
 /// part, whether the room's or the pane's loading view shows, and what
 /// the pane's view draws (its words and its icon).
-type Card = (String, Option<Shows>, String, bool, bool, (bool, bool, String, String), Option<Art>);
+type Card = (
+    String,
+    Option<Shows>,
+    String,
+    bool,
+    bool,
+    (bool, bool, String, String),
+    Option<Art>,
+);
 
 fn card(test: &TestWindow) -> Card {
     let window = &test.window;
@@ -367,7 +385,9 @@ fn card(test: &TestWindow) -> Card {
     (
         window.quick_preview_name().unwrap_or_default(),
         window.quick_preview_shows(),
-        body.visible_child_name().map(|name| name.to_string()).unwrap_or_default(),
+        body.visible_child_name()
+            .map(|name| name.to_string())
+            .unwrap_or_default(),
         room.is_shown(),
         pane.loading_shows(),
         drawn.shows(),
@@ -377,7 +397,9 @@ fn card(test: &TestWindow) -> Card {
 
 /// Whether the file shown still loads.
 fn loads(test: &TestWindow) -> bool {
-    test.window.quick_preview_loading().is_some_and(|(loading, _)| loading)
+    test.window
+        .quick_preview_loading()
+        .is_some_and(|(loading, _)| loading)
 }
 
 /// Shows the file at `index`, waits until it is read and rests 300 ms;
@@ -387,7 +409,11 @@ fn rest_on(test: &TestWindow, index: usize) -> Option<Shows> {
     let start = Instant::now();
     wait_for(Duration::from_millis(100));
     while loads(test) {
-        assert!(start.elapsed() < Duration::from_secs(10), "{index}: {:?}", card(test));
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{index}: {:?}",
+            card(test)
+        );
         wait_for(Duration::from_millis(20));
     }
     wait_for(Duration::from_millis(300));
@@ -437,7 +463,10 @@ fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
                         break;
                     }
                     if (now.3, &now.5, now.6) != (before.3, &before.5, before.6) {
-                        changed.push(format!("{later} {from} → {to} at {:?}: {before:?} became {now:?}", away.elapsed()));
+                        changed.push(format!(
+                            "{later} {from} → {to} at {:?}: {before:?} became {now:?}",
+                            away.elapsed()
+                        ));
                         break;
                     }
                 }
@@ -449,14 +478,18 @@ fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
                     // is the pane's or the loading view's, as the read ends
                     // before or after the view shows.
                     drop(reads);
-                    let again = |now: &Card| !loads(&test) && (&now.0, now.1, &now.2) == (&before.0, before.1, &before.2);
+                    let again = |now: &Card| {
+                        !loads(&test) && (&now.0, now.1, &now.2) == (&before.0, before.1, &before.2)
+                    };
                     let (mut now, start) = (card(&test), Instant::now());
                     while !again(&now) && start.elapsed() < Duration::from_secs(5) {
                         wait_for(Duration::from_millis(20));
                         now = card(&test);
                     }
                     if !again(&now) {
-                        changed.push(format!("{later} {from} → {to} (shown) → back: {before:?} became {now:?}"));
+                        changed.push(format!(
+                            "{later} {from} → {to} (shown) → back: {before:?} became {now:?}"
+                        ));
                     }
                     continue;
                 }
@@ -464,7 +497,10 @@ fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
                     wait_for(Duration::from_millis(15));
                     let now = card(&test);
                     if now != before {
-                        changed.push(format!("{later} {from} → {to} → back at {:?}: {before:?} became {now:?}", back.elapsed()));
+                        changed.push(format!(
+                            "{later} {from} → {to} → back at {:?}: {before:?} became {now:?}",
+                            back.elapsed()
+                        ));
                         break;
                     }
                 }
@@ -485,7 +521,13 @@ fn stepping_back_after_the_hold_shows_only_the_first_file() {
     let _pdf = documents::UsedPdfSandbox::new();
     let fixture = every_kind();
     let (test, kinds) = open_every_kind(&fixture);
-    let part = |shows: Option<Shows>| if shows == Some(Shows::Pane) { "pane" } else { "room" };
+    let part = |shows: Option<Shows>| {
+        if shows == Some(Shows::Pane) {
+            "pane"
+        } else {
+            "room"
+        }
+    };
     for (from, &kept) in kinds.iter().enumerate() {
         for to in (0..KINDS).filter(|to| *to != from) {
             rest_on(&test, from);
@@ -507,7 +549,12 @@ fn stepping_back_after_the_hold_shows_only_the_first_file() {
                 if held {
                     continue;
                 }
-                assert_eq!(now.2, part(kept), "{from} → {to} → back at {:?}: {now:?}", back.elapsed());
+                assert_eq!(
+                    now.2,
+                    part(kept),
+                    "{from} → {to} → back at {:?}: {now:?}",
+                    back.elapsed()
+                );
                 assert!(
                     now.1 == kept || now.1 == Some(Shows::Loading) || (kept == Some(Shows::Pane) && now.4),
                     "{from} → {to} → back at {:?}: {now:?}",
@@ -517,7 +564,10 @@ fn stepping_back_after_the_hold_shows_only_the_first_file() {
             drop(later);
             wait_until("the first file again", || {
                 test.window.quick_preview_shows() == kept
-                    && test.window.quick_preview_loading().is_some_and(|(loading, _)| !loading)
+                    && test
+                        .window
+                        .quick_preview_loading()
+                        .is_some_and(|(loading, _)| !loading)
             });
         }
     }
@@ -546,7 +596,9 @@ impl Drop for ReadsLater {
 /// The Details pane's "Dimensions" row, if shown.
 fn dimensions(test: &TestWindow) -> Option<String> {
     let rows = test.window.details_pane().shown_properties();
-    rows.into_iter().find(|row| row.name == "Dimensions").map(|row| row.value)
+    rows.into_iter()
+        .find(|row| row.name == "Dimensions")
+        .map(|row| row.value)
 }
 
 /// A picture loading in the Details pane shows the shared loading view
@@ -570,7 +622,9 @@ fn the_details_pane_shows_a_loading_picture_s_view() {
     assert!(test.window.select_named("A Harbor.png"));
     wait_until("the loading view", || pane.shown_media_loading().is_some());
     let view = pane.shown_media_loading().expect("the view");
-    wait_until("its thumbnail, or else its icon", || view.shows_thumbnail() != view.icon_art().is_some());
+    wait_until("its thumbnail, or else its icon", || {
+        view.shows_thumbnail() != view.icon_art().is_some()
+    });
     // "–" until read, unless the file's own rows already say it.
     wait_until("the dimensions row", || dimensions(&test).is_some());
     wait_until("the ring", || view.shows().1);
@@ -584,8 +638,13 @@ fn the_details_pane_shows_a_loading_picture_s_view() {
     let _later = ReadsLater::by(Duration::from_secs(2));
     assert!(test.window.select_named("B Lighthouse.png"));
     wait_for(Duration::from_millis(60));
-    assert!(pane.shown_media_loading().is_none(), "the picture before for the hold");
-    wait_until("the next picture's loading view", || pane.shown_media_loading().is_some());
+    assert!(
+        pane.shown_media_loading().is_none(),
+        "the picture before for the hold"
+    );
+    wait_until("the next picture's loading view", || {
+        pane.shown_media_loading().is_some()
+    });
     wait_until("its cached thumbnail", || view.shows_thumbnail());
 }
 
@@ -598,16 +657,21 @@ fn a_loading_song_shows_its_page_with_the_ring() {
     let test = TestWindow::open(&fixture.uri());
     focus_item(&test, 0);
     press_key_space(&test);
-    wait_until("the picture", || test.window.quick_preview_shows() == Some(Shows::Picture));
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
     let _later = ReadsLater::by(Duration::from_secs(2));
     test.window.show_quick_preview_at(4);
-    wait_until("the loading view", || test.window.quick_preview_shows() == Some(Shows::Loading));
+    wait_until("the loading view", || {
+        test.window.quick_preview_shows() == Some(Shows::Loading)
+    });
     let (_, view) = test.window.quick_preview_loading().expect("the card");
-    assert!(view.shows_card() && view.icon_art().is_none(), "the song's page, not the icon");
+    assert!(
+        view.shows_card() && view.icon_art().is_none(),
+        "the song's page, not the icon"
+    );
     wait_until("the ring", || view.shows().1);
 }
-
-
 
 /// A picture that cannot be read once its loading view shows in the
 /// Details pane says so in the same room: nothing under it moves, and the

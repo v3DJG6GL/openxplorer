@@ -24,10 +24,74 @@ License: CC0-1.0
 Files: native/crates/ox-app/resources/icons/hicolor/*
 Copyright: Microsoft Corporation
 License: MIT
- The application icon and the icons compiled into the program are
- unmodified files from Microsoft's Fluent Emoji and Fluent UI System Icons.
- Their MIT notices are in licenses/Fluent-Emoji-MIT.txt and
+ The application icon and the other icons compiled into the program, except
+ the project's own drawings and the pictures built from Fluent's files,
+ listed in the next paragraphs, are unmodified
+ files from Microsoft's Fluent Emoji and Fluent UI System Icons. Their MIT
+ notices are in licenses/Fluent-Emoji-MIT.txt and
  licenses/Fluent-UI-System-Icons-MIT.txt.
+
+Files:
+ native/crates/ox-app/resources/icons/hicolor/scalable/actions/ox-add-network-location-24-symbolic.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/actions/ox-disconnect-network-drive-24-symbolic.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/actions/ox-invert-selection-24-symbolic.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/actions/ox-map-network-drive-24-symbolic.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/actions/ox-options-24-symbolic.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/actions/ox-select-all-24-symbolic.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/actions/ox-select-none-24-symbolic.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/places/ox-desktop-20-color.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/places/ox-downloads-20-color.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/places/ox-music-20-color.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/places/ox-network-20-color.svg
+Copyright: 2026 OpenXplorer contributors
+License: AGPL-3.0-only
+ Original icons drawn for OpenXplorer in the colour style of Fluent, with no
+ third-party drawing as their source; SOURCES.md beside them lists each as
+ "OpenXplorer, original" and the drawing in native/icon-sources/ it is a copy
+ of. The complete licence is in LICENSE in this directory.
+
+Files:
+ native/icon-sources/file-types/*-color.svg
+ native/crates/ox-app/resources/icons/hicolor/scalable/mimetypes/ox-type-*-color.svg
+Copyright: 2020 Microsoft Corporation
+ 2026 OpenXplorer contributors
+License: AGPL-3.0-only and MIT
+ The file-type pictures, built by native/tools/build_file_type_icons.py from
+ Microsoft's Fluent UI System Icons (npm @fluentui/svg-icons 1.1.348, MIT):
+ Fluent's colour document page recoloured, with a Fluent glyph on it. The
+ Fluent parts keep Microsoft's MIT notice, in
+ licenses/Fluent-UI-System-Icons-MIT.txt; the composition is the project's,
+ under the AGPL in LICENSE in this directory. SOURCES.md beside them lists
+ each as "OpenXplorer, from Fluent UI System Icons 1.1.348", and each is a
+ copy of its file in native/icon-sources/file-types/.
+ .
+ The ZIP archive's pictures (type-zip-folder) are instead built from the
+ folder of Microsoft's Fluent Emoji (commit 1ffb34c, MIT) with a zipper drawn
+ on it; SOURCES.md lists them as "OpenXplorer, from Fluent Emoji 1ffb34c", and
+ the notice is in licenses/Fluent-Emoji-MIT.txt.
+ .
+ Format names such as "PDF" are the outlines of letters of Selawik Semibold
+ 1.01 (Copyright 2015 Microsoft Corporation, SIL Open Font License 1.1, text
+ in licenses/Selawik-OFL-1.1.txt). The OFL does not apply to artwork made
+ with a font (OFL FAQ 1.1, 1.1.1 and 1.13); the font is named here as an
+ acknowledgement.
+
+Files: native/icon-sources/file-types/fonts/selawksb.ttf
+Copyright: 2015 Microsoft Corporation, with Reserved Font Name Selawik
+License: OFL-1.1
+ Selawik Semibold 1.01, unmodified, from
+ https://github.com/microsoft/Selawik (release 1.01). It is an input of
+ native/tools/build_file_type_icons.py, which writes the file-type pictures'
+ format names as its letters' outlines; it is not installed and the program
+ does not load it. Selawik is a trademark of Microsoft Corporation. The
+ complete SIL Open Font License 1.1 is in licenses/Selawik-OFL-1.1.txt.
+
+Files: native/icon-sources/file-types/fluent/*
+Copyright: 2020 Microsoft Corporation
+License: MIT
+ The inputs of the file-type pictures: files of Microsoft's Fluent UI System
+ Icons (npm @fluentui/svg-icons 1.1.348), unmodified, with their SHA-256 in
+ SHA256SUMS. The MIT notice is in licenses/Fluent-UI-System-Icons-MIT.txt.
 
 Files: licenses/Winspace-MIT.txt
 Copyright: 2026 Winspace contributors

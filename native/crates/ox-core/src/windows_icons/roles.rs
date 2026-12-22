@@ -141,15 +141,17 @@ pub enum IconRole {
     AudioFile,
     /// A video.
     VideoFile,
-    /// A program.
+    /// A program, and an installer package.
     Executable,
     /// A script: shell, batch or `PowerShell`.
     Script,
     /// A shortcut: a `.desktop` launcher or a Windows `.lnk`.
     Shortcut,
     /// A file of a type without an icon of its own in these files: PDFs,
-    /// office documents, spreadsheets, code and unknown files, as Windows
-    /// shows a file no installed app claims.
+    /// spreadsheets, code and unknown files, as Windows shows a file no
+    /// installed app claims. The other types the app draws on its own,
+    /// such as word-processing documents and fonts, keep the app's
+    /// pictures.
     GenericFile,
     /// The Settings page.
     Settings,

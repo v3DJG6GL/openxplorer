@@ -155,15 +155,24 @@ pub(crate) struct Decoded {
 }
 
 impl Decoded {
-    /// The picture's own width as it is shown, turned upright: its
-    /// header's height for a photo taken on its side.
-    pub(crate) fn upright_width(&self) -> i32 {
+    /// The picture's own width and height as it is shown, turned upright:
+    /// its header's the other way round for a photo taken on its side.
+    pub(crate) fn upright_size(&self) -> (i32, i32) {
         let landscape = |width: i32, height: i32| width >= height;
         if landscape(self.pixbuf.width(), self.pixbuf.height()) == landscape(self.width, self.height) {
-            self.width
+            (self.width, self.height)
         } else {
-            self.height
+            (self.height, self.width)
         }
+    }
+}
+
+/// `size`, a picture's width and height in its header, as it is shown
+/// turned upright by its EXIF `orientation`.
+pub(crate) fn turned_upright<T>(size: (T, T), orientation: Option<u32>) -> (T, T) {
+    match orientation {
+        Some(5..=8) => (size.1, size.0),
+        _ => size,
     }
 }
 

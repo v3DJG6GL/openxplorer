@@ -489,6 +489,9 @@ pub(crate) enum WindowAction {
     /// (`preview_controls.rs`, #43): "fit", "actual", "fit-width",
     /// "fit-page" or a share of the fitted size.
     QuickPreviewLevel,
+    /// Runs what Quick preview's header gave up in a narrow card, from its
+    /// "…" (`quick_preview/header_fold.rs`).
+    QuickPreviewMore,
     /// Explicit `GVfs` administrator access; never runs the app as root.
     OpenAsAdministrator,
     /// Enable installed service actions, each initially disabled.
@@ -849,6 +852,7 @@ impl WindowAction {
             WindowAction::ShowTarget => "show-target",
             WindowAction::QuickPreview => "quick-preview",
             WindowAction::QuickPreviewLevel => "quick-preview-level",
+            WindowAction::QuickPreviewMore => "quick-preview-more",
             WindowAction::OpenAsAdministrator => "open-as-administrator",
             WindowAction::ManageServiceActions => "manage-service-actions",
             WindowAction::RunServiceAction => "run-service-action",

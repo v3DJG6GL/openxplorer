@@ -13,7 +13,7 @@ use super::command_bar::menu_of;
 use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::select_names;
 use super::selection::press_key;
-use crate::test_support::harness::{settle, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::window::menu_popover::{MenuAction, MenuItem, MenuPopover};
 use crate::window::quick_preview::Shows;
 use crate::window::window_action::WindowAction;
@@ -736,4 +736,128 @@ fn pure_windows_mode_takes_quick_preview_out_of_the_menus_and_keeps_space() {
     space(&test);
     assert!(test.window.shows_quick_preview(), "Space still opens it");
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("Notes 2.txt"));
+}
+
+/// Quick preview's code is in a monospace font, as in the panes.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn quick_previews_code_is_monospaced() {
+    let (fixture, _) = mixed_fixture();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("2 main.rs"));
+    space(&test);
+    wait_until("the code", || {
+        test.window.quick_preview_shows() == Some(Shows::Code)
+    });
+    wait_for_frames(&test.window, 3);
+    let code: gtk::TextView = shown_in_quick_preview(&test, "quick-preview-code").expect("the code");
+    // "fn main() {": the m and the i.
+    let width = |at: i32| code.iter_location(&code.buffer().iter_at_offset(at)).width();
+    assert_eq!(width(3), width(5));
+}
+
+/// A ZIP's sizes end at one right edge in the quick preview.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn quick_previews_zip_sizes_end_at_one_edge() {
+    use crate::test_support::harness::descendants;
+
+    let fixture = super::archives::fixture_with_zip();
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, test.position_of("Bundle.zip"));
+    space(&test);
+    wait_until("the members", || {
+        test.window.quick_preview_shows() == Some(Shows::Archive)
+    });
+    wait_for_frames(&test.window, 3);
+    let body = test.window.quick_preview_body().expect("the body");
+    let list = descendants::<crate::window::archive_list::ArchiveList>(&body).remove(0);
+    let ends: Vec<f32> = descendants::<gtk::Label>(&list)
+        .into_iter()
+        .filter(|label| label.is_mapped() && label.text().ends_with("KB"))
+        .map(|size| {
+            let bounds = size.compute_bounds(&list).expect("laid out");
+            bounds.x() + bounds.width()
+        })
+        .collect();
+    assert!(!ends.is_empty(), "sizes show");
+    assert!(ends.iter().all(|end| (end - ends[0]).abs() < 1.0), "{ends:?}");
+}
+
+/// A narrow card's file name keeps 160 px: Open with loses its words
+/// first, then goes into "…", as do the list's two toggles and Details
+/// when that is not enough; what "…" lists works from there.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_narrow_cards_name_keeps_its_room() {
+    let (fixture, _) = mixed_fixture();
+    std::fs::rename(
+        fixture.path("2 main.rs"),
+        fixture.path("2 a long name for the harbor station's timetable.rs"),
+    )
+    .expect("renamed");
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1200, 800);
+    wait_until("a wide window", || test.window.width() >= 1150);
+    focus_item(&test, 2);
+    space(&test);
+    wait_for_frames(&test.window, 3);
+    let words = || {
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        crate::test_support::harness::descendants::<gtk::Label>(&layer)
+            .into_iter()
+            .any(|label| label.text() == "Open with" && label.is_mapped())
+    };
+    let more = test.window.quick_preview_more().expect("the header's …");
+    assert!(words(), "a wide card says Open with");
+    assert!(!more.is_visible(), "and has no …");
+
+    // The layer is narrowed, not the window, whose least width depends on
+    // the machine's fonts.
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let narrow_to = |width: i32| {
+        layer.set_margin_end(test.window.width() - width);
+        wait_until("the layer's width", || layer.width() == width);
+        wait_for_frames(&test.window, 4);
+    };
+    let mut folded = false;
+    for width in [900, 760, 680, 620, 560] {
+        narrow_to(width);
+        let name = test.window.quick_preview_name_width();
+        assert!(name >= 160, "{name} px for the name in a {width} px window");
+        assert!(press_in_preview(&test, gdk::Key::f));
+        wait_for(std::time::Duration::from_millis(500));
+        let name = test.window.quick_preview_name_width();
+        assert!(name >= 160, "{name} px in Fill window, {width} px wide");
+        assert!(press_in_preview(&test, gdk::Key::f));
+        wait_for(std::time::Duration::from_millis(500));
+        folded |= !words();
+        assert!(!words() || !more.is_visible(), "the words go first ({width})");
+    }
+    assert!(folded, "Open with lost its words");
+    assert!(more.is_visible(), "the least window has a …");
+    more.popup();
+    wait_until("the menu", || more.popover().is_some_and(|menu| menu.is_mapped()));
+    let menu = more.popover().and_downcast::<MenuPopover>().expect("the menu");
+    let labels = || {
+        menu.items()
+            .into_iter()
+            .map(|item| item.label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels()[0], "Open with", "{:?}", labels());
+    menu.popdown();
+    if labels().iter().any(|label| label == "Details") {
+        test.activate("quick-preview-more", Some("details"));
+        wait_for_frames(&test.window, 2);
+        let (shown, _) = test.window.quick_preview_strip().expect("the Details strip");
+        assert!(shown, "Details shows from …");
+    }
+
+    narrow_to(test.window.width());
+    wait_until("the words again", words);
+    assert!(!more.is_visible());
 }

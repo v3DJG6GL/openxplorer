@@ -17,7 +17,8 @@
 //! held arrow key never shows a ring. A page ready at any moment replaces
 //! all of it at once ([`LoadingView::done`]); a failure puts "No preview
 //! available." in the ring's place under the icon, which does not move
-//! ([`LoadingView::fail`]).
+//! ([`LoadingView::fail`]), and under it why, if known
+//! ([`LoadingView::fail_because`]).
 //!
 //! One timer runs at a time, and nothing is drawn once the page is there:
 //! the ring is taken out, not hidden, and the thumbnail let go. The words
@@ -184,13 +185,15 @@ pub(in crate::window) enum NextHold {
 }
 
 /// What the view shows besides the picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 enum Second {
     #[default]
     None,
     FirstTime,
     Longer,
     TooLong,
+    /// Why the file has no preview, translated.
+    Reason(String),
 }
 
 /// The loading under way.
@@ -605,7 +608,12 @@ impl LoadingView {
     /// the app writes one of the file. One read in time is drawn: before
     /// the page, and before the ring shows under the icon, which would
     /// move onto a tile over the thumbnail.
-    pub(in crate::window) fn look_up_thumbnail(&self, uri: &str, modified: Option<u64>, placement: Placement) {
+    pub(in crate::window) fn look_up_thumbnail(
+        &self,
+        uri: &str,
+        modified: Option<u64>,
+        placement: Placement,
+    ) {
         let imp = self.imp();
         let loading = imp.loadings.get();
         if let Some((texture, own)) = crate::thumbnails::kept_preview_of(uri, modified) {
@@ -627,7 +635,10 @@ impl LoadingView {
 
     /// Tells `drawn` each time a thumbnail takes the icon's place.
     pub(in crate::window) fn connect_thumbnail_drawn(&self, drawn: impl Fn() + 'static) {
-        self.imp().thumbnail_drawn.borrow_mut().push(std::rc::Rc::new(drawn));
+        self.imp()
+            .thumbnail_drawn
+            .borrow_mut()
+            .push(std::rc::Rc::new(drawn));
     }
 
     /// Reads the shared cache's thumbnail wanted, if any.
@@ -660,7 +671,12 @@ impl LoadingView {
             let Some(view) = view.upgrade() else {
                 return false;
             };
-            let wants = view.imp().wanted.borrow().as_ref().is_some_and(|wanted| wanted.uri == uri);
+            let wants = view
+                .imp()
+                .wanted
+                .borrow()
+                .as_ref()
+                .is_some_and(|wanted| wanted.uri == uri);
             if wants {
                 view.read_cached_thumbnail();
             }
@@ -683,7 +699,11 @@ impl LoadingView {
                 imp.wanted.replace(None);
                 return;
             }
-            let Some(subject) = state.subject.as_mut().filter(|subject| subject.thumbnail.is_none()) else {
+            let Some(subject) = state
+                .subject
+                .as_mut()
+                .filter(|subject| subject.thumbnail.is_none())
+            else {
                 return;
             };
             subject.thumbnail = Some((texture, placement));
@@ -742,6 +762,22 @@ impl LoadingView {
     /// `timed_out` "Loading took too long." under it. False when the
     /// view had not shown yet: the owner says it as it always did.
     pub(in crate::window) fn fail(&self, timed_out: bool) -> bool {
+        self.fail_saying(if timed_out { Second::TooLong } else { Second::None })
+    }
+
+    /// The file with the icon `art` has no preview, for `reason`, which
+    /// shows under "No preview available." as [`Self::fail`] has it: also
+    /// when the view had not shown yet, which then takes the page's place.
+    pub(in crate::window) fn fail_because(&self, art: Art, reason: String) {
+        if !self.is_shown() {
+            let subject = Subject { art, thumbnail: None };
+            self.begin(subject, None);
+        }
+        self.fail_saying(Second::Reason(reason));
+    }
+
+    /// [`Self::fail`], with `second` under it.
+    fn fail_saying(&self, second: Second) -> bool {
         let imp = self.imp();
         if !self.is_shown() || imp.state.borrow().failed {
             return false;
@@ -752,7 +788,7 @@ impl LoadingView {
             let mut state = imp.state.borrow_mut();
             state.failed = true;
             state.words = false;
-            state.second = if timed_out { Second::TooLong } else { Second::None };
+            state.second = second;
             if let Some(subject) = &mut state.subject {
                 subject.thumbnail = None;
             }
@@ -834,7 +870,11 @@ impl LoadingView {
     /// Whether it shows a page in the icon's place, for tests.
     #[cfg(test)]
     pub(in crate::window) fn shows_card(&self) -> bool {
-        self.imp().card.borrow().as_ref().is_some_and(WidgetExt::is_visible)
+        self.imp()
+            .card
+            .borrow()
+            .as_ref()
+            .is_some_and(WidgetExt::is_visible)
     }
 
     /// The icon shown, for tests.
@@ -1145,7 +1185,6 @@ impl LoadingView {
         }
     }
 
-
     /// Says the words of the moment, or none.
     fn show_words(&self) {
         let imp = self.imp();
@@ -1157,11 +1196,12 @@ impl LoadingView {
         } else {
             String::new()
         };
-        let second = match state.second {
+        let second = match &state.second {
             Second::None => String::new(),
             Second::FirstTime => ox_core::i18n::gettext(FIRST_TIME),
             Second::Longer => ox_core::i18n::gettext(LONGER),
             Second::TooLong => ox_core::i18n::gettext(TOO_LONG),
+            Second::Reason(reason) => reason.clone(),
         };
         let second = if state.words || state.failed {
             second
@@ -1219,7 +1259,10 @@ impl LoadingView {
         let state = imp.state.borrow();
         let drawn = held.as_ref().unwrap_or(&state);
         let (thumbnail, failed, art) = (
-            drawn.subject.as_ref().and_then(|subject| subject.thumbnail.clone()),
+            drawn
+                .subject
+                .as_ref()
+                .and_then(|subject| subject.thumbnail.clone()),
             drawn.failed,
             drawn.subject.as_ref().map(|subject| subject.art),
         );
@@ -1351,7 +1394,12 @@ fn trimmed_bounds(texture: (i32, i32), trim: f64, width: f64, height: f64) -> (f
         return (0.0, 0.0, width, height);
     }
     let (x_scale, y_scale) = (width / kept_width, height / kept_height);
-    (-trim * x_scale, -trim * y_scale, own_width * x_scale, own_height * y_scale)
+    (
+        -trim * x_scale,
+        -trim * y_scale,
+        own_width * x_scale,
+        own_height * y_scale,
+    )
 }
 
 mod trimmed {
@@ -1395,8 +1443,12 @@ mod trimmed {
                 texture.snapshot(snapshot, width, height);
                 return;
             };
-            let (x, y, w, h) =
-                super::trimmed_bounds((texture.width(), texture.height()), self.trim.get(), width, height);
+            let (x, y, w, h) = super::trimmed_bounds(
+                (texture.width(), texture.height()),
+                self.trim.get(),
+                width,
+                height,
+            );
             #[expect(clippy::cast_possible_truncation, reason = "sizes on the screen")]
             let (clip, bounds) = (
                 graphene::Rect::new(0.0, 0.0, width as f32, height as f32),
@@ -1428,9 +1480,15 @@ mod tests {
     fn a_thumbnail_s_trimmed_edge_falls_outside_its_place() {
         let (x, y, w, h) = trimmed_bounds((103, 203), 1.5, 500.0, 1000.0);
         assert!((x + 7.5).abs() < 1e-9 && (y + 7.5).abs() < 1e-9, "{x} {y}");
-        assert!((x + w - 507.5).abs() < 1e-9 && (y + h - 1007.5).abs() < 1e-9, "{w} {h}");
+        assert!(
+            (x + w - 507.5).abs() < 1e-9 && (y + h - 1007.5).abs() < 1e-9,
+            "{w} {h}"
+        );
         // A picture loses half a pixel; one too small to trim is drawn whole.
-        assert_eq!(trimmed_bounds((10, 10), 0.5, 90.0, 90.0), (-5.0, -5.0, 100.0, 100.0));
+        assert_eq!(
+            trimmed_bounds((10, 10), 0.5, 90.0, 90.0),
+            (-5.0, -5.0, 100.0, 100.0)
+        );
         assert_eq!(trimmed_bounds((2, 2), 1.5, 90.0, 90.0), (0.0, 0.0, 90.0, 90.0));
     }
 

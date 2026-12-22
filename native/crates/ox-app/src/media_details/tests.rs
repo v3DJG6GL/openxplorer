@@ -621,3 +621,42 @@ fn the_reader_starts_the_running_program_even_once_its_file_is_replaced() {
     assert_eq!(program, Path::new("/proc/self/exe"));
     assert_eq!((running.dev(), running.ino()), (named.dev(), named.ino()));
 }
+
+/// A photo taken on its side has the width and height it is shown with,
+/// turned upright, in its details as in its decoded picture; one turned
+/// upside down keeps its own.
+///
+/// parity: PROP-034
+#[test]
+fn a_photo_taken_on_its_side_has_its_upright_size() {
+    let photo = |orientation: u16| {
+        let field = Field {
+            tag: Tag::Orientation,
+            ifd_num: In::PRIMARY,
+            value: Value::Short(vec![orientation]),
+        };
+        let mut writer = Writer::new();
+        writer.push_field(&field);
+        let mut tiff = std::io::Cursor::new(Vec::new());
+        writer.write(&mut tiff, false).expect("the EXIF");
+        jpeg_with_exif(48, 32, &tiff.into_inner())
+    };
+    let folder = tempfile::tempdir().expect("a folder");
+    for (orientation, size) in [(1, (48, 32)), (3, (48, 32)), (6, (32, 48)), (8, (32, 48))] {
+        let bytes = photo(orientation);
+        let mut details = MediaDetails::default();
+        picture::read_picture(&bytes, &mut details);
+        assert_eq!(
+            details.width.zip(details.height),
+            Some(size),
+            "orientation {orientation}"
+        );
+        let path = folder.path().join("Harbor.jpg");
+        std::fs::write(&path, bytes).expect("the photo");
+        let file = std::fs::File::open(&path).expect("the photo");
+        let limits = crate::picture_guard::Limits::DISPLAY;
+        let decoded = crate::picture_guard::decode_file_to_fit(file, 16, 16, limits, None).expect("decoded");
+        let (width, height) = decoded.upright_size();
+        assert_eq!((width.cast_unsigned(), height.cast_unsigned()), size);
+    }
+}

@@ -242,14 +242,25 @@ impl FileCell {
             let badge = badge.clone();
             let binding = self.imp().binding.get();
             Reading(Some(glib::spawn_future_local(async move {
-                let texture = thumbnails::preview(request).await.filter(is_big_enough_to_see)?;
+                let texture = thumbnails::preview(request.clone())
+                    .await
+                    .filter(is_big_enough_to_see);
                 // Shown only on a cell that still shows this item.
                 let same_item = |cell: &FileCell| cell.imp().binding.get() == binding;
                 if let Some(cell) = cell.upgrade().filter(|cell| same_item(cell) && !own_found.get()) {
-                    thumbnails::trace::event("shown", &uri);
-                    cell.show_preview(&texture, badge.as_ref());
+                    if let Some(texture) = &texture {
+                        thumbnails::trace::event("shown", &uri);
+                        cell.show_preview(texture, badge.as_ref());
+                    } else if !thumbnails::is_made(&request) {
+                        cell.await_preview(AwaitedPreview {
+                            request,
+                            badge,
+                            binding,
+                            own_found,
+                        });
+                    }
                 }
-                Some(texture)
+                texture
             })))
         });
         PreviewStart {
@@ -257,6 +268,46 @@ impl FileCell {
             shown_at_once,
             reading,
             own_found,
+        }
+    }
+
+    /// Shows `awaited` once a larger view, a pane or the filmstrip made
+    /// its thumbnail, while the cell still shows its item.
+    fn await_preview(&self, awaited: AwaitedPreview) {
+        let imp = self.imp();
+        imp.awaited_preview.replace(Some(awaited));
+        // One listener a cell, however many items it shows in turn.
+        if imp.awaits_previews.replace(true) {
+            return;
+        }
+        let cell = self.downgrade();
+        thumbnails::written::connect(move |made| {
+            let Some(cell) = cell.upgrade() else {
+                return false;
+            };
+            let awaited = &cell.imp().awaited_preview;
+            let is_awaited = awaited
+                .borrow()
+                .as_ref()
+                .is_some_and(|awaited| awaited.request.uri == made);
+            if let Some(awaited) = is_awaited.then(|| awaited.take()).flatten() {
+                glib::spawn_future_local(glib::clone!(
+                    #[weak]
+                    cell,
+                    async move { cell.show_awaited_preview(awaited).await }
+                ));
+            }
+            true
+        });
+    }
+
+    async fn show_awaited_preview(&self, awaited: AwaitedPreview) {
+        let texture = thumbnails::preview(awaited.request)
+            .await
+            .filter(is_big_enough_to_see);
+        let same_item = self.imp().binding.get() == awaited.binding && !awaited.own_found.get();
+        if let Some(texture) = texture.filter(|_| same_item) {
+            self.show_preview(&texture, awaited.badge.as_ref());
         }
     }
 
@@ -518,6 +569,18 @@ const SMALLEST_THUMBNAIL: i32 = 8;
 fn is_big_enough_to_see(texture: &gdk::Texture) -> bool {
     let (width, height) = (texture.width(), texture.height());
     width.min(height) >= THINNEST_THUMBNAIL && width.max(height) >= SMALLEST_THUMBNAIL
+}
+
+/// The preview of an office document in a row, whose thumbnail nobody made
+/// yet: none is made for the row itself ([`thumbnails::is_made`]).
+#[derive(Debug)]
+pub(crate) struct AwaitedPreview {
+    request: PreviewRequest,
+    badge: Option<Badged>,
+    /// The cell's binding it was asked for.
+    binding: u32,
+    /// Whether the item turned out to have a picture of its own.
+    own_found: Rc<Cell<bool>>,
 }
 
 /// The pictures a local item names for itself: its custom icon and, for

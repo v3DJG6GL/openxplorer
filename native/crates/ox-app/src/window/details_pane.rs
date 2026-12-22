@@ -56,14 +56,16 @@ pub(super) use content::{container_of, describe_tiles, pane_content, PaneContent
 use content::{MediaPreview, Preview};
 pub(super) use contents::may_draw;
 pub(super) use contents::{lay_out_text, preload_pages, PageRoom, Preloaded};
-pub(super) use document_text::TextKey;
+pub(super) use document_text::{
+    graphene_point, offer_text_menu, run_text_view_choice, scroll_toward, text_menu, TextKey,
+};
 pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(test)]
 pub(super) use kept_pages::kept_page_count;
 pub(super) use kept_pages::{forget_kept, forget_kept_pages, keep_picture, kept_picture, KeptPicture};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
-pub(super) use preview_page::{PreviewFile, PreviewPage, PreviewRules};
+pub(super) use preview_page::{decoded_text, PreviewFile, PreviewPage, PreviewRules};
 #[cfg(feature = "fuzzing")]
 pub(crate) use rich_text::fuzz_rtf;
 pub(super) use width_edge::{LEAST_WIDTH as LEAST_PANE_WIDTH, MOST_WIDTH as MOST_PANE_WIDTH};
@@ -204,6 +206,10 @@ mod imp {
         /// does, not the full preview (Settings' "Show a full preview in
         /// the Details pane" off).
         pub(super) without_full_preview: Cell<bool>,
+        /// The panes list no archive, as Windows' (Settings' "Archive
+        /// contents" off), as last seen: the shown content follows a
+        /// change of it.
+        pub(super) without_archives: Cell<bool>,
         /// The divider under the preview (`preview_divider.rs`).
         #[template_child]
         pub(super) preview_handle: TemplateChild<ResizerControl>,
@@ -501,6 +507,9 @@ mod imp {
                 pane.show_new_thumbnail_of(uri);
                 true
             });
+            // On a display of a larger scale a document's pages are drawn
+            // again for its pixels.
+            pane.connect_scale_factor_notify(super::DetailsPane::draw_shown_pages_again);
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the
@@ -763,6 +772,12 @@ impl DetailsPane {
             let _ = self.place_contents();
         }
         changed
+    }
+
+    /// Whether the panes list what an archive holds (Settings' "Archive
+    /// contents"); true when that changed, so the content is shown again.
+    pub(super) fn set_lists_archives(&self, lists: bool) -> bool {
+        self.imp().without_archives.replace(!lists) == lists
     }
 
     /// Whether the Details pane shows the selection's full preview.

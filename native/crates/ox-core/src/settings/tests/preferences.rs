@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::grouping::GroupBy;
+use crate::settings::file_icons::split_old_file_icon_kinds;
 
 /// Ported from `v2.0.0:desktop/tests/test_v05.py::SettingsWindowsTests::test_default_context_menu_classic`,
 /// whose classic default became Windows 11's compact menu, as Windows 11
@@ -1141,4 +1142,116 @@ fn recent_places_default_to_accessed_descending_even_with_shared_view() {
     let folder = saved.view_in("file:///home/someone/Projects", None);
     assert_eq!((folder.sort.as_str(), folder.descending), ("name", false));
     assert!(folder.folders_first);
+}
+
+/// A full list of file icons from before the split, 60 endings and the
+/// four kinds that were split, keeps every ending and gains every kind
+/// split out: the kinds come first and the limit grew by the kinds the
+/// split added, so nothing the user chose is dropped.
+/// parity: LOOK-029
+#[test]
+fn splitting_a_full_list_of_file_icons_drops_none_of_them() {
+    let root = temporary_folder();
+    let mut chosen = serde_json::Map::new();
+    for n in 0..60 {
+        chosen.insert(format!(".e{n:02}"), json!("zip-folder"));
+    }
+    for kind in ["document", "code", "text", "image"] {
+        chosen.insert(kind.to_owned(), json!("zip-document"));
+    }
+    let older = json!({"version": 2, "preferences": {"fileIcons": chosen}});
+    std::fs::write(root.path().join("settings.json"), older.to_string()).unwrap();
+    let icons = Settings::open(root.path()).snapshot().preferences.file_icons;
+    for n in 0..60 {
+        assert_eq!(
+            icons.get(&format!(".e{n:02}")).map(String::as_str),
+            Some("zip-folder"),
+            ".e{n:02}"
+        );
+    }
+    for kind in [
+        "word-processing",
+        "3d-model",
+        "web",
+        "contact",
+        "design",
+        "shortcut",
+    ] {
+        assert_eq!(
+            icons.get(kind).map(String::as_str),
+            Some("zip-document"),
+            "{kind}"
+        );
+    }
+    assert_eq!(
+        icons.len(),
+        84,
+        "60 endings, 4 kinds and the 20 split out of them"
+    );
+}
+
+/// File icons chosen before PDFs, scripts, web pages and the other kinds
+/// of file became kinds of their own keep showing on them: an icon of
+/// "document", "code", "text" or "image" is copied once to each kind split
+/// out of it that has none, a kind with its own keeps it, and the file
+/// saved since is marked, so an icon reset there stays reset after a
+/// restart. Reading it twice copies nothing more.
+/// parity: LOOK-029
+#[test]
+fn file_icons_chosen_before_the_kinds_were_split_keep_showing() {
+    let root = temporary_folder();
+    let older = json!({"version": 2, "preferences": {"fileIcons": {
+        "document": "zip-document",
+        "pdf": "file:///home/demo/Pictures/pdf.png",
+        "code": "text",
+        "image": "video",
+        "folder": "zip-folder",
+    }}});
+    std::fs::write(root.path().join("settings.json"), older.to_string()).unwrap();
+    let mut store = Settings::open(root.path());
+    let icons = store.snapshot().preferences.file_icons;
+    for kind in [
+        "word-processing",
+        "presentation",
+        "program",
+        "package",
+        "archive",
+        "shortcut",
+    ] {
+        assert_eq!(
+            icons.get(kind).map(String::as_str),
+            Some("zip-document"),
+            "{kind}"
+        );
+    }
+    assert_eq!(
+        icons.get("pdf").map(String::as_str),
+        Some("file:///home/demo/Pictures/pdf.png"),
+        "a kind with an icon of its own keeps it"
+    );
+    assert_eq!(icons.get("script").map(String::as_str), Some("text"));
+    assert_eq!(icons.get("web").map(String::as_str), Some("text"));
+    assert_eq!(icons.get("design").map(String::as_str), Some("video"));
+    assert!(!icons.contains_key("calendar"), "nothing was chosen for text");
+    assert!(
+        !icons.contains_key("spreadsheet"),
+        "spreadsheets were never split"
+    );
+
+    let mut reset = icons.clone();
+    reset.remove("web");
+    let reset_json = serde_json::to_value(&reset).unwrap();
+    save_preferences(&mut store, &json!({"fileIcons": reset_json}));
+    let file = std::fs::read_to_string(root.path().join("settings.json")).unwrap();
+    assert!(file.contains("\"fileIconKindsSplit\": true"), "{file}");
+    let reread = Settings::open(root.path()).snapshot().preferences.file_icons;
+    assert_eq!(reread, reset, "split once: the reset icon stays reset");
+
+    let mut twice = icons.clone();
+    split_old_file_icon_kinds(&mut twice);
+    assert_eq!(twice, icons, "splitting again changes nothing");
+
+    save_preferences(&mut store, &json!({"fileIcons": {}}));
+    let file = std::fs::read_to_string(root.path().join("settings.json")).unwrap();
+    assert!(!file.contains("fileIconKindsSplit"), "no icons, no mark: {file}");
 }

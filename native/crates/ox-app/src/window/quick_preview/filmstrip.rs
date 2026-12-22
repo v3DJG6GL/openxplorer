@@ -1104,12 +1104,14 @@ impl BrowserWindow {
         }
     }
 
-    /// Follows Settings' filmstrip and "only files with a preview".
+    /// Follows Settings' filmstrip and "only files with a preview", and
+    /// the pins and the pages' layout as saved.
     pub(in crate::window) fn follow_quick_preview_preferences(
         &self,
         preferences: &ox_core::settings::Preferences,
     ) {
         self.follow_quick_only_previewable(preferences.quick_preview_only_previewable);
+        self.follow_quick_preview_options(preferences.quick_preview_options);
         self.show_quick_filmstrip();
     }
 

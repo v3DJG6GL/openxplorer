@@ -95,12 +95,13 @@ const NETWORK_MAKING_AT_ONCE: usize = 2;
 const MEMORY_BUDGET: usize = 64 * 1024 * 1024;
 /// How long whether a folder is on the network is remembered.
 const NETWORK_ANSWER_LIFE: Duration = Duration::from_secs(30);
-/// The smallest edge, in device pixels, at which an office document shows
-/// its thumbnail: Medium icons and larger. A row of Details, List or
-/// Small icons keeps the document's type icon, as Windows draws it there,
-/// even when the cache has its thumbnail: a page 16 pixels tall shows
-/// nothing of it, and would cost a run of `LibreOffice` to make.
-const SMALLEST_DOCUMENT_THUMBNAIL: i32 = 40;
+/// The smallest edge, in device pixels, an office document's thumbnail is
+/// made for: Medium icons and larger. A row of Details, List or Small
+/// icons shows the thumbnail the cache has (VIEW-058), which the larger
+/// views, the panes and Quick preview's filmstrip make; for a row alone
+/// none is made, as it would cost a run of `LibreOffice` for each document
+/// of a list.
+const SMALLEST_DOCUMENT_MADE: i32 = 40;
 
 /// Which items of the folder shown get previews.
 #[expect(
@@ -412,11 +413,6 @@ fn making(request: &PreviewRequest) -> Rc<Slots> {
 /// which is written to the cache for the next visit, and for the other
 /// programs of the desktop.
 pub(crate) async fn preview(request: PreviewRequest) -> Option<gdk::Texture> {
-    // An office document in a row keeps its type icon: nothing is even
-    // looked up for it.
-    if keeps_type_icon(&request) {
-        return None;
-    }
     // A file of this computer's tree may be on a share mounted there (a
     // kernel share, sshfs, GVfs's FUSE folder): it keeps its icon with
     // network previews off, and is made on the network's slots with them on.
@@ -1125,6 +1121,9 @@ async fn look_up_or_make(request: &PreviewRequest) -> Option<gdk::Texture> {
         }
         Cached::Missing => {}
     }
+    if !is_made(request) {
+        return None;
+    }
     // Making it reads the file, which downloads one a cloud client keeps
     // online only: a row listed without its state (a Recent files row, a
     // folder's picture) is asked here, and nothing is recorded, so it is
@@ -1243,9 +1242,6 @@ async fn make_thumbnail(
             if !is_document(request) {
                 return Err(Missing::Failed);
             }
-            if keeps_type_icon(request) {
-                return Err(Missing::Later);
-            }
         }
     }
     // Test safety: tests write thumbnails only into a private cache.
@@ -1297,10 +1293,6 @@ async fn make_thumbnail_with(
         // gave up on it, and it is on this computer: LibreOffice may draw
         // it.
         Err(Missing::Failed | Missing::Broken) if is_document(request) && !request.on_network => {
-            if keeps_type_icon(request) {
-                // Asked again at a size it is drawn for.
-                return Err(Missing::Later);
-            }
             by_document(request, cache_dir, modified, flavor).await
         }
         // Nor a PDF, as on KDE Plasma: the app draws its first page itself.
@@ -1311,10 +1303,10 @@ async fn make_thumbnail_with(
     }
 }
 
-/// Whether `request`'s item keeps its type icon at its size: an office
-/// document in a row smaller than [`SMALLEST_DOCUMENT_THUMBNAIL`].
-fn keeps_type_icon(request: &PreviewRequest) -> bool {
-    request.pixels < SMALLEST_DOCUMENT_THUMBNAIL && is_document(request)
+/// Whether a missing thumbnail is made at `request`'s size: not of an
+/// office document in a row ([`SMALLEST_DOCUMENT_MADE`]).
+pub(crate) fn is_made(request: &PreviewRequest) -> bool {
+    request.pixels >= SMALLEST_DOCUMENT_MADE || !is_document(request)
 }
 
 /// Whether `request` is for an office document ([`documents::is_document`]).
@@ -1756,7 +1748,96 @@ mod tests {
 
         assert!(!is_document(&text));
         assert!(is_document(&document));
-        assert!(keeps_type_icon(&document), "a small tile keeps the type's icon");
+        assert!(!is_made(&document), "none is made for a row");
+        assert!(is_made(&text));
+    }
+
+    /// Writes a green thumbnail of the file at `uri`, modified at
+    /// `modified` and `size` bytes long, to `cache`, and answers where.
+    fn write_green_entry(cache: &Path, uri: &str, modified: u64, size: u64) -> PathBuf {
+        let cached = Pixbuf::new(Colorspace::Rgb, false, 8, 128, 64).expect("a thumbnail");
+        cached.fill(0x00ff_00ff);
+        let entry = thumbnail_file(cache, uri, ThumbnailFlavor::Normal);
+        fs::create_dir_all(entry.parent().expect("a folder")).expect("the folder");
+        cached
+            .savev(
+                &entry,
+                "png",
+                &[
+                    ("tEXt::Thumb::URI", uri),
+                    ("tEXt::Thumb::MTime", &modified.to_string()),
+                    ("tEXt::Thumb::Size", &size.to_string()),
+                ],
+            )
+            .expect("the entry");
+        entry
+    }
+
+    /// An office document in a row shows the thumbnail the cache has, and
+    /// without one keeps its icon: none is made, and nothing is recorded,
+    /// so a larger view still makes it.
+    ///
+    /// parity: VIEW-058
+    #[gtk::test]
+    fn a_row_shows_a_documents_thumbnail_once_the_cache_has_it() {
+        let Some(cache) = private_cache() else {
+            return;
+        };
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let item = folder.path().join("Harbor plan.odt");
+        fs::write(&item, "no real document").expect("the document");
+        let request = PreviewRequest {
+            size: Some(4096),
+            pixels: 16,
+            ..request_of(&item, "application/vnd.oasis.opendocument.text")
+        };
+        let context = glib::MainContext::default();
+
+        assert!(context.block_on(preview(request.clone())).is_none(), "none made");
+        let failed_key = (request.uri.clone(), request.modified);
+        assert!(
+            !FAILED.with_borrow(|failed| failed.contains(&failed_key)),
+            "a larger view may still make it"
+        );
+
+        write_green_entry(&cache, &request.uri, 1_700_000_000, 4096);
+        let shown = context.block_on(preview(request)).expect("the cached thumbnail");
+        assert_eq!(first_pixel(&shown), (0, 255, 0));
+    }
+
+    /// A row on the screen shows its document's thumbnail as soon as it is
+    /// made elsewhere, as by Quick preview's filmstrip.
+    ///
+    /// parity: VIEW-058
+    #[gtk::test]
+    fn a_row_on_the_screen_shows_a_documents_thumbnail_once_it_is_made() {
+        use crate::folder_view::cells::FileCell;
+        use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow};
+        let Some(cache) = private_cache() else {
+            return;
+        };
+        let fixture = Fixture::empty();
+        fixture.write("Harbor plan.odt");
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("view", Some("details"));
+        test.wait_for_listing("the document");
+        let shown = || {
+            descendants::<FileCell>(&test.window)
+                .into_iter()
+                .find(|cell| cell.is_mapped() && cell.name().starts_with("Harbor"))
+                .expect("its row")
+                .shown_preview()
+        };
+        wait_for(Duration::from_millis(600));
+        assert!(shown().is_none(), "none is made for the row");
+
+        let file = fs::metadata(fixture.path("Harbor plan.odt")).expect("the document");
+        let modified = file.modified().expect("a time");
+        let modified = modified.duration_since(std::time::UNIX_EPOCH).expect("a time");
+        let uri = fixture.uri_of("Harbor plan.odt");
+        write_green_entry(&cache, &uri, modified.as_secs(), file.len());
+        written::announce(&uri);
+        wait_until("the thumbnail in the row", || shown().is_some());
     }
 
     /// The request for the file at `path`, of `content_type` at the normal
@@ -2163,21 +2244,7 @@ mod tests {
             ..request_of(&item, "image/png")
         };
         let version = request.version().expect("a version");
-        let cached = Pixbuf::new(Colorspace::Rgb, false, 8, 128, 64).expect("a thumbnail");
-        cached.fill(0x00ff_00ff);
-        let entry = thumbnail_file(&cache, &request.uri, ThumbnailFlavor::Normal);
-        fs::create_dir_all(entry.parent().expect("a folder")).expect("the folder");
-        cached
-            .savev(
-                &entry,
-                "png",
-                &[
-                    ("tEXt::Thumb::URI", request.uri.as_str()),
-                    ("tEXt::Thumb::MTime", "1700000000"),
-                    ("tEXt::Thumb::Size", "4096"),
-                ],
-            )
-            .expect("the entry");
+        let entry = write_green_entry(&cache, &request.uri, 1_700_000_000, 4096);
         let context = glib::MainContext::default();
 
         let shown = context

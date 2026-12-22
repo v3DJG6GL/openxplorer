@@ -25,7 +25,12 @@ pub(super) struct LaterReads;
 
 impl LaterReads {
     pub(super) fn new() -> Self {
-        READ_LATER.set(std::time::Duration::from_secs(1));
+        Self::by(std::time::Duration::from_secs(1))
+    }
+
+    /// Reads them `later`.
+    pub(super) fn by(later: std::time::Duration) -> Self {
+        READ_LATER.set(later);
         Self
     }
 }
@@ -72,7 +77,7 @@ pub(super) fn on_screen(
 }
 
 /// Taps the primary button at `point` on the screen.
-fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
+pub(super) fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
     pointer.move_to(point.0, point.1);
     wait_for(std::time::Duration::from_millis(50));
     pointer.tap(Button::Primary);
@@ -81,7 +86,7 @@ fn click_at(pointer: &mut Pointer, point: (i32, i32)) {
 /// Opens the enlarged preview of the file the pane shows, by its Expand
 /// button, as a click on it does, the keyboard on it: in a pill, the last
 /// of its buttons, End from its Tab stop (§7); the button.
-fn expand(test: &TestWindow) -> gtk::Button {
+pub(super) fn expand(test: &TestWindow) -> gtk::Button {
     let pane = test.window.details_pane();
     let button = pane.expand_button().expect("the Expand button");
     match pane.shown_pill() {
@@ -412,7 +417,7 @@ fn a_photo_turned_by_its_exif_shows_at_its_own_size() {
             assert!(test.window.open_quick_preview(test.position_of("Mast.jpg")));
         }
         wait_until("the photo", || {
-            test.window.quick_preview_subtitle().contains("1600 × 1200")
+            test.window.quick_preview_subtitle().contains("1200 × 1600")
         });
         wait_for_frames(&test.window, 3);
         let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
@@ -1060,7 +1065,9 @@ fn the_arrows_step_and_shift_pans_a_zoomed_picture() {
             test.window.quick_preview_name().as_deref() == Some(name) && zoom.has_target()
         });
         wait_for_frames(&test.window, 3);
-        assert!(zoom.zoom_in() && zoom.zoom_in());
+        // To three times the fitted size, larger than the room both ways:
+        // the way it still fits, it stays centred.
+        assert!((0..4).all(|_| zoom.zoom_in()));
         zoom
     };
     assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));

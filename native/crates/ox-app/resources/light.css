@@ -121,7 +121,6 @@
 
 /* Composed icons (skin/icons.css; icon mapping, 2026-09-27 and 2026-09-28) */
 @define-color ox_network_bar #35a854;  /* the green network bar, the current app's pipe in both themes */
-@define-color ox_zip_badge #6b4e00;    /* the zip badge, on the yellow folder in both themes */
 @define-color ox_mapped_drive #5f6368;  /* a mapped network drive's glyph */
 
 /* The Settings page (skin/settings.css; the settings mockup) */
@@ -163,6 +162,10 @@
 @define-color ox_smoke_fill alpha(black, .88);     /* the same, filling the window */
 @define-color ox_canvas shade(@ox_flyout, .95);       /* Quick preview's picture canvas (#43) */
 @define-color ox_flyout_muted #5d5d5d;   /* second-rank words of the previews and their bars, on a flyout (#43) */
+@define-color ox_flyout_line alpha(#808080, .28);  /* under a list's column titles, on a flyout (#93) */
+@define-color ox_flyout_plate alpha(black, .04);  /* a crumb under the pointer, on a flyout (#93) */
+@define-color ox_flyout_row_hover alpha(black, .05);  /* a row there under the pointer, and pressed */
+@define-color ox_flyout_row_pressed alpha(black, .08);
 @define-color ox_flyout_control_fill alpha(white, .35);  /* a button on a flyout: ox_control_fill is as dark as the flyout itself (#43) */
 @define-color ox_control_fill_secondary alpha(black, .06);  /* a toggle that is on (#43) */
 @define-color ox_rule alpha(black, .1);   /* between two groups of controls on a flyout (#43) */
@@ -194,6 +197,8 @@
 @define-color ox_text_paper_fg #000000;
 @define-color ox_text_paper_selection_bg #0078d4;
 @define-color ox_text_paper_selection_fg #ffffff;
+@define-color ox_table_line alpha(black, .16);  /* between a table's rows and columns in Quick preview, as GTK drew them (#d7d2ce) */
+@define-color ox_text_paper_line #d1d1d1;  /* the same on the white of "Text previews follow the theme" off */
 @define-color ox_document_page #ffffff;
 
 /* The classic right-click menu ("Show more options", Shift+right-click),

@@ -109,7 +109,12 @@ impl Memory {
     /// The largest preview kept of the item at `uri`, asked at `least`
     /// pixels or more, made from the version modified at `modified`, and
     /// the pixels it was asked at.
-    pub(super) fn largest(&mut self, uri: &str, least: i32, modified: Option<u64>) -> Option<(gdk::Texture, i32)> {
+    pub(super) fn largest(
+        &mut self,
+        uri: &str,
+        least: i32,
+        modified: Option<u64>,
+    ) -> Option<(gdk::Texture, i32)> {
         let key = self
             .kept
             .iter()
