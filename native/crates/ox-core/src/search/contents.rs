@@ -13,6 +13,7 @@
 
 use std::fs::OpenOptions;
 use std::io::Read;
+use std::path::Path;
 
 use gio::prelude::*;
 use rustix::fs::OFlags;
@@ -55,6 +56,11 @@ pub(super) fn lowercase_text(entry: &Entry) -> Option<String> {
     if entry.meta.cloud.is_none() && crate::cloud_files::is_online_only(&path) {
         return None;
     }
+    lowercase_text_at(&path)
+}
+
+/// [`lowercase_text`] of the local file at `path`.
+pub(super) fn lowercase_text_at(path: &Path) -> Option<String> {
     // The item may have changed since enumeration. Refuse a replacement
     // symlink and open a replacement FIFO without waiting for a writer;
     // validate the opened file before reading any of its contents.
@@ -80,7 +86,6 @@ pub(super) fn lowercase_text(entry: &Entry) -> Option<String> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
-    use std::path::Path;
 
     use super::*;
     use crate::entry::inspect;

@@ -71,6 +71,11 @@ impl BrowserWindow {
             return;
         }
         let pane = self.details_pane();
+        let pane_model = self.folder_pane();
+        let item = point
+            .and_then(|(x, y)| pane_model.owners().position_at(view, x, y))
+            .and_then(|position| pane_model.model().item(position));
+        self.hover_folder(item.as_ref().map(crate::folder_view::item::FileItem::entry));
         if pane.hover_delay() == PaneHoverDelay::Off {
             return;
         }
@@ -79,10 +84,6 @@ impl BrowserWindow {
         if !shown {
             pane.forget_hover();
         }
-        let pane_model = self.folder_pane();
-        let item = point
-            .and_then(|(x, y)| pane_model.owners().position_at(view, x, y))
-            .and_then(|position| pane_model.model().item(position));
         // A rubber band or a drag: the selection it makes is shown, and
         // the item the button is let go over is not followed.
         pane.pointer_over(item, point, shown && !held);
