@@ -398,9 +398,13 @@ fn a_double_click_opens_one_folder() {
     let (x, y) = on_screen(&mut pointer, &row(&list, "Trips"), (0.3, 0.5));
     pointer.move_to(x, y);
 
-    pointer.double_tap(Button::Primary);
-
+    // The second click comes as the folder opened by the first is laid out,
+    // on the row there.
+    pointer.tap(Button::Primary);
     wait_for_way(&list, "Nested.zip > Trips");
+    assert_eq!(names(&list), ["Coast"]);
+    pointer.tap(Button::Primary);
+
     wait_for(Duration::from_millis(500));
     assert_eq!(way(&list).0, "Nested.zip > Trips");
     assert_eq!(names(&list), ["Coast"]);
