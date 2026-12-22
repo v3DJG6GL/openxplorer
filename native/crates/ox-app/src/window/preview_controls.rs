@@ -204,6 +204,49 @@ impl std::fmt::Debug for ZoomControls {
 }
 
 impl ZoomControls {
+    /// − / level / + after `zoom_rule`, and a document's Two pages and the
+    /// fit, nothing shown zoomed yet.
+    fn new(zoom_rule: &gtk::Separator) -> Rc<Self> {
+        let zoom_out = icon_button(Icon::Subtract, BAR_GLYPH, &gettext("Zoom out (Ctrl+Minus)"));
+        let level_label = gtk::Label::new(Some(&percent_text(1.0)));
+        let level = gtk::MenuButton::builder()
+            .child(&super::drop_down_content(&level_label))
+            .width_request(64)
+            .height_request(TARGET)
+            .valign(gtk::Align::Center)
+            .direction(gtk::ArrowType::Up)
+            .popover(&MenuPopover::new(Vec::new()))
+            .css_classes(["flat", "preview-tool", "preview-level"])
+            .build();
+        let zoom_in = icon_button(Icon::Add, BAR_GLYPH, &gettext("Zoom in (Ctrl+Plus)"));
+        let zoom_group = group(&[
+            zoom_rule.upcast_ref(),
+            zoom_out.upcast_ref(),
+            level.upcast_ref(),
+            zoom_in.upcast_ref(),
+        ]);
+        let fit = text_button("1:1", "");
+        FitAction::ActualSize.show_on(&fit, BAR_GLYPH);
+        let two_pages = icon_toggle(Icon::BookOpen, &gettext("Two pages"));
+        // A document's Two pages comes before its fit (V1).
+        let fit_group = group(&[rule().upcast_ref(), two_pages.upcast_ref(), fit.upcast_ref()]);
+        Rc::new(Self {
+            group: zoom_group,
+            zoom_out,
+            level,
+            level_label,
+            zoom_in,
+            fit_group,
+            fit,
+            tools: Cell::new(Tools::None),
+            zooms: RefCell::default(),
+            natural_width: Cell::new(None),
+            fit_page: Cell::new(false),
+            two_pages,
+            layout_changed: RefCell::default(),
+        })
+    }
+
     /// The zoom that zooms what the bar's kind of file shows, if any.
     fn active(&self) -> Option<Zoom> {
         let kind = self.tools.get().zoom_kind()?;
@@ -1073,29 +1116,7 @@ impl PreviewControls {
 
         let zoom_rule = rule();
         zoom_rule.set_visible(false);
-        let zoom_out = icon_button(Icon::Subtract, BAR_GLYPH, &gettext("Zoom out (Ctrl+Minus)"));
-        let level_label = gtk::Label::new(Some(&percent_text(1.0)));
-        let level = gtk::MenuButton::builder()
-            .child(&super::drop_down_content(&level_label))
-            .width_request(64)
-            .height_request(TARGET)
-            .valign(gtk::Align::Center)
-            .direction(gtk::ArrowType::Up)
-            .popover(&MenuPopover::new(Vec::new()))
-            .css_classes(["flat", "preview-tool", "preview-level"])
-            .build();
-        let zoom_in = icon_button(Icon::Add, BAR_GLYPH, &gettext("Zoom in (Ctrl+Plus)"));
-        let zoom_group = group(&[
-            zoom_rule.upcast_ref(),
-            zoom_out.upcast_ref(),
-            level.upcast_ref(),
-            zoom_in.upcast_ref(),
-        ]);
-        let fit = text_button("1:1", "");
-        FitAction::ActualSize.show_on(&fit, BAR_GLYPH);
-        let two_pages = icon_toggle(Icon::BookOpen, &gettext("Two pages"));
-        // A document's Two pages comes before its fit (V1).
-        let fit_group = group(&[rule().upcast_ref(), two_pages.upcast_ref(), fit.upcast_ref()]);
+        let zoom = ZoomControls::new(&zoom_rule);
         let (picture_more, copy_picture) = picture_more();
 
         let pages = PageField::new();
@@ -1104,22 +1125,6 @@ impl PreviewControls {
         let media = media::MediaControls::new(BAR_GLYPH);
 
         let item_controls = ItemControls::new();
-
-        let zoom = Rc::new(ZoomControls {
-            group: zoom_group,
-            zoom_out: zoom_out.clone(),
-            level: level.clone(),
-            level_label,
-            zoom_in: zoom_in.clone(),
-            fit_group,
-            fit: fit.clone(),
-            tools: Cell::new(Tools::None),
-            zooms: RefCell::default(),
-            natural_width: Cell::new(None),
-            fit_page: Cell::new(false),
-            two_pages: two_pages.clone(),
-            layout_changed: RefCell::default(),
-        });
         let controls = Self {
             bar,
             seek_row,
@@ -1146,7 +1151,14 @@ impl PreviewControls {
             page_moved: Rc::default(),
         };
         controls.lay_out();
-        controls.connect_zoom(&zoom_out, &zoom_in, &fit, &level, &two_pages);
+        let zoom = controls.zoom.clone();
+        controls.connect_zoom(
+            &zoom.zoom_out,
+            &zoom.zoom_in,
+            &zoom.fit,
+            &zoom.level,
+            &zoom.two_pages,
+        );
         controls.connect_pages();
         // A click leaves the keyboard where it was, so Space and Enter go
         // on doing the card's own job rather than press the button again;
