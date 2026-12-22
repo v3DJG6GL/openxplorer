@@ -319,7 +319,7 @@ impl TestWindow {
         // copied in this process would offer Paste in its menus. A second
         // window of the same test keeps what the test put there.
         let windows = application().windows();
-        if !windows.iter().any(|window| window.is::<BrowserWindow>()) {
+        if windows.iter().all(|window| !window.is::<BrowserWindow>()) {
             gdk::Display::default()
                 .expect("the test display")
                 .clipboard()
