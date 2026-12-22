@@ -247,6 +247,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show hidden files, folders, and drives",
         "Hide extensions for known file types",
         "Folder Options",
+        "Preload folders on hover",
         // File icons (LOOK-029).
         "Folder icon",
         "ZIP archive icon",
@@ -429,6 +430,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Format names on file-type pictures, off in Pure Windows mode
         // (LOOK-015).
         "Show format names on file icons",
+        // Passwords for new ZIP and 7z archives, and Compress to opening
+        // the Create archive dialog, both off in Pure Windows mode.
+        "Ask for a password when compressing to ZIP or 7z",
+        "Compress to opens the Create archive dialog",
     ];
     for title in added_since {
         settings.row(title);
