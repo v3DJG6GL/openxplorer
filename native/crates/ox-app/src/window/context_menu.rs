@@ -477,7 +477,18 @@ impl BrowserWindow {
             } else {
                 self.cloud_menu_for(entry)
             },
+            compress_dialog: self.compress_to_opens_dialog(),
         }
+    }
+
+    /// Whether Compress to opens the Create archive dialog at once rather
+    /// than Windows 11's submenu: the Settings switch
+    /// `compressToOpensDialog`, read each time a menu opens.
+    pub(super) fn compress_to_opens_dialog(&self) -> bool {
+        self.context()
+            .settings_data()
+            .preferences
+            .compress_to_opens_dialog
     }
 
     /// Whether the menus list the app's own commands beside Windows 11's:
@@ -504,6 +515,7 @@ impl BrowserWindow {
             classic_open_with: entries::classic_application_items(&facts),
             send_to: Some(entries::send_to_item(&facts)),
             create_shortcut: Some(entries::create_shortcut_item()),
+            compress_dialog: facts.compress_dialog,
         }
     }
 
