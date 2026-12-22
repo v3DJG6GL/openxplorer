@@ -23,6 +23,7 @@ use crate::media_details::tests::{gstreamer_lock, write_song, write_video};
 use crate::test_support::harness::{
     descendants, wait_for, wait_for_frames, wait_until, Fixture, LeftToRight, TestWindow, ThemeGuard,
 };
+use crate::text_size::TextSize;
 use crate::window::cut_name::CutName;
 use crate::window::preview_controls::PreviewControls;
 use crate::window::quick_preview::Shows;
@@ -202,6 +203,71 @@ fn the_header_dates_the_file_and_follows_it() {
         values.contains(&format::size_text(Some(27))) && values.contains(&second),
         "{values:?}"
     );
+}
+
+/// Fill window's title bar has the header's second line under the name,
+/// as high as without it, and it follows a step to another file. Large
+/// text puts it beside the name; in a narrow window it goes before any
+/// button would, and comes back in the card.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_windows_title_bar_has_the_second_line_where_it_fits() {
+    let skin = crate::test_support::harness::skin();
+    let size_before = skin.text_size();
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "Harbor.png", (1200, 800));
+    std::fs::write(fixture.path("Notes.txt"), "Synthetic test data\n").expect("a text");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    resize(&test, 1100, 700);
+    assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
+    assert!(press(&test, gdk::Key::f));
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    let with_class = |class: &str| {
+        descendants::<gtk::Widget>(&layer)
+            .into_iter()
+            .find(|widget| widget.has_css_class(class))
+            .expect(class)
+    };
+    let (bar, facts) = (
+        with_class("quick-preview-header"),
+        with_class("quick-preview-subtitle"),
+    );
+    let name = with_class("quick-preview-title");
+    let says = |end: &str| {
+        let text = test.window.quick_preview_subtitle();
+        facts.is_mapped() && text.contains(" · Modified: ") && text.ends_with(end)
+    };
+    wait_until("the picture's facts", || says(" · 1200 × 800"));
+    let under = || edges(&test, &facts)[1] >= edges(&test, &name)[3] - 1.0;
+    assert!(under(), "under the name");
+    let height = bar.height();
+    facts.set_visible(false);
+    wait_for_frames(&test.window, 3);
+    assert_eq!(bar.height(), height, "no higher than without it");
+    facts.set_visible(true);
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("the text's facts", || says(" · UTF-8"));
+
+    skin.set_text_size(TextSize::from_percent(150));
+    wait_until("beside the name", || facts.is_mapped() && !under());
+    assert!(
+        edges(&test, &facts)[0] >= edges(&test, &name)[2],
+        "after the name"
+    );
+    skin.set_text_size(size_before);
+
+    resize(&test, 670, 700);
+    wait_until("no room for it", || !facts.is_mapped());
+    let end = edges(&test, &bar)[2];
+    for button in descendants::<gtk::Widget>(&bar) {
+        if button.is_mapped() && (button.is::<gtk::Button>() || button.is::<gtk::MenuButton>()) {
+            assert!(edges(&test, &button)[2] <= end, "a button in the bar");
+        }
+    }
+    assert!(press(&test, gdk::Key::f));
+    wait_until("under the name in the card", || facts.is_mapped() && under());
 }
 
 /// The Details strip is beside the preview from 760 px on, and over its

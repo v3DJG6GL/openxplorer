@@ -378,6 +378,7 @@ impl BrowserWindow {
             pin.set_visible(fills);
         }
         preview.place_label.set_visible(fills);
+        super::title_lines::float(&preview.subtitle, fills);
         self.show_quick_header_lines();
         self.show_quick_bars_at_first();
         self.show_quick_filmstrip();

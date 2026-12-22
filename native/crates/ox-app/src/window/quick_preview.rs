@@ -79,6 +79,7 @@ mod font;
 mod kind;
 mod layer;
 mod table;
+mod title_lines;
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -159,6 +160,9 @@ const CONTROLS_HEIGHT: i32 = 49;
 
 /// A card shorter than this drops its header's second line (§4).
 const SHORT_CARD: i32 = 440;
+
+/// Between the file's name and what stands after it in the header.
+const NAME_SPACING: i32 = 8;
 
 /// The floating controls' least and most width in Fill window (§3.1),
 /// which their controls are dropped for.
@@ -526,7 +530,7 @@ impl Header {
             .build();
         let line = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(8)
+            .spacing(NAME_SPACING)
             .build();
         line.append(&title);
         line.append(&place);
@@ -1370,8 +1374,9 @@ impl BrowserWindow {
         preview.fit_player(self.scale_factor().max(1));
     }
 
-    /// The header's second line, the type and size, shows unless the card
-    /// is short or fills the window, whose title bar has "n of m" instead.
+    /// The header's second line, what is known of the file, shows unless
+    /// the card is short; in Fill window's title bar as far as there is
+    /// room ([`title_lines`]).
     pub(super) fn show_quick_header_lines(&self) {
         let Some(preview) = self.quick_preview() else {
             return;
@@ -1380,7 +1385,7 @@ impl BrowserWindow {
             .layer
             .card()
             .is_some_and(|card| card.has_css_class("short"));
-        preview.subtitle.set_visible(!short && !preview.layer.fills());
+        preview.subtitle.set_visible(!short || preview.layer.fills());
     }
 
     /// Moves through a document's pages as the bar's buttons or field
