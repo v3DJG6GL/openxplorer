@@ -91,6 +91,22 @@ pub(in crate::window) enum PreviewPage {
     /// The details pane's own preview: the player of an audio or video
     /// file, as the Preview pane showed it before.
     Media,
+    /// A file a cloud client keeps online only (DEV-016), whose page
+    /// would read and so download it: "Available when online" under its
+    /// icon, with "Download and preview", which downloads it and then shows
+    /// its page. Nothing is read before.
+    OnlineOnly(OnlineOnly),
+}
+
+/// A file kept online only, as the Preview pane shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::window) struct OnlineOnly {
+    /// The file.
+    pub uri: String,
+    /// Its icon.
+    pub art: Art,
+    /// The page shown once it is downloaded.
+    pub page: Box<PreviewPage>,
 }
 
 /// The file a page shows.
@@ -119,8 +135,28 @@ pub(in crate::window) struct PreviewRules {
     pub remote_previews: bool,
 }
 
-/// What the Preview pane shows for `selection`.
+/// What the Preview pane shows for `selection`: a file a cloud client
+/// keeps online only that has a page of its own waits for the user to
+/// download it ([`PreviewPage::OnlineOnly`]).
 pub(in crate::window) fn preview_page(selection: &[FileItem], rules: PreviewRules) -> PreviewPage {
+    let page = contents_page(selection, rules);
+    match selection {
+        [item]
+            if !matches!(page, PreviewPage::Message(_))
+                && crate::online_only::is_online_only(item.entry()) =>
+        {
+            PreviewPage::OnlineOnly(OnlineOnly {
+                uri: item.entry().item_uri().to_owned(),
+                art: Art::for_entry(item.entry()),
+                page: Box::new(page),
+            })
+        }
+        _ => page,
+    }
+}
+
+/// The page of `selection`'s contents.
+fn contents_page(selection: &[FileItem], rules: PreviewRules) -> PreviewPage {
     let item = match selection {
         [] => return PreviewPage::Message(SELECT_A_FILE),
         [item] => item,
@@ -497,6 +533,64 @@ mod tests {
         assert_eq!(text.lines().count(), LINE_COUNT_LIMIT);
         assert!(text.ends_with('\n'));
         assert_eq!(first_lines("a\nb"), "a\nb");
+    }
+
+    /// A file a cloud client keeps online only that has a page waits for
+    /// the user to download it, whatever its kind; one whose contents are
+    /// here, and one of a type with no preview, keep their pages, and one
+    /// downloaded in this run shows its page at once.
+    ///
+    /// parity: DEV-016
+    #[test]
+    fn a_file_kept_online_only_waits_to_be_downloaded() {
+        use ox_core::cloud_files::{Availability, CloudState, Pin};
+
+        let in_cloud = |name: &str, content_type: &str, availability| {
+            let mut entry = file_entry(name);
+            entry.uri = format!("file:///tmp/ox-test/Cloud/{name}");
+            entry.content_type = Some(content_type.to_owned());
+            entry.meta.cloud = Some(CloudState {
+                availability,
+                pin: Pin::Unspecified,
+            });
+            FileItem::new(entry)
+        };
+        for (name, content_type) in [
+            ("Notes.txt", "text/plain"),
+            ("Beach.jpg", "image/jpeg"),
+            ("Report.pdf", "application/pdf"),
+            ("Song.mp3", "audio/mpeg"),
+            (
+                "Letter.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+        ] {
+            for availability in [
+                Availability::OnlineOnly,
+                Availability::Downloading,
+                Availability::Unknown,
+            ] {
+                let item = in_cloud(name, content_type, availability);
+                let PreviewPage::OnlineOnly(online) = preview_page(std::slice::from_ref(&item), LOCAL) else {
+                    panic!("{name} waits to be downloaded");
+                };
+                assert_eq!(online.uri, format!("file:///tmp/ox-test/Cloud/{name}"));
+                assert!(!matches!(*online.page, PreviewPage::Message(_)), "{name}");
+            }
+            let here = in_cloud(name, content_type, Availability::Local);
+            assert!(!matches!(
+                preview_page(&[here], LOCAL),
+                PreviewPage::OnlineOnly(..)
+            ));
+        }
+        let zip = in_cloud("Bundle.zip", "application/zip", Availability::OnlineOnly);
+        assert_eq!(preview_page(&[zip], LOCAL), PreviewPage::Message(NO_PREVIEW));
+
+        let notes = in_cloud("Notes.txt", "text/plain", Availability::OnlineOnly);
+        crate::online_only::note_downloaded(&notes.entry().uri);
+        let page = preview_page(std::slice::from_ref(&notes), LOCAL);
+        crate::online_only::forget_downloads();
+        assert!(matches!(page, PreviewPage::Text(_)), "downloaded: {page:?}");
     }
 
     /// With network previews off a file is checked for a network file

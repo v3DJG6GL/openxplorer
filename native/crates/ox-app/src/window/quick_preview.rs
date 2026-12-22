@@ -100,6 +100,9 @@ pub(super) enum Shows {
     Archive,
     /// The Preview pane's own page.
     Pane,
+    /// A file kept online only: its icon, "Available when online" and
+    /// "Download and preview" (DEV-016).
+    OnlineOnly,
 }
 
 /// The quick preview of a window: its layer, card and what it shows.
@@ -162,17 +165,34 @@ fn open_plain_file(path: &Path) -> Option<std::fs::File> {
     file.metadata().ok()?.is_file().then_some(file)
 }
 
+/// Why a file is not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unread {
+    /// A cloud client keeps it online only, so reading it would download
+    /// it (DEV-016): it waits for "Download and preview".
+    OnlineOnly,
+    /// It has no path to read, or is on a network file system with
+    /// network previews off.
+    Refused,
+}
+
 /// The path the file at `uri` is read through, if it may be read: its
 /// own, or for an SMB file a kernel mount's or `GVfs`'s FUSE export's; with
-/// `local_only` (network previews off) only one on no network file system.
-async fn readable_path(uri: String, local_only: bool) -> Option<PathBuf> {
+/// `local_only` (network previews off) only one on no network file system,
+/// and never one a cloud client keeps online only, whatever its row said
+/// of it, asked of the file system now.
+pub(super) async fn readable_path(uri: String, local_only: bool) -> Result<PathBuf, Unread> {
     gio::spawn_blocking(move || {
-        ox_core::network::local_path(&uri)
+        let path = ox_core::network::local_path(&uri)
             .filter(|path| !local_only || !crate::thumbnails::is_on_network_filesystem(path))
+            .ok_or(Unread::Refused)?;
+        if crate::online_only::is_online_only_path(&path) {
+            return Err(Unread::OnlineOnly);
+        }
+        Ok(path)
     })
     .await
-    .ok()
-    .flatten()
+    .unwrap_or(Err(Unread::Refused))
 }
 
 impl QuickPreview {
@@ -752,6 +772,7 @@ impl BrowserWindow {
         match kind {
             Kind::Folder => preview.show_icon(item.art(), None),
             Kind::Withheld | Kind::Other => preview.show_icon(item.art(), Some("No preview available.")),
+            Kind::OnlineOnly => self.show_quick_online_only(generation, position, item),
             _ => {
                 preview.show_icon(item.art(), None);
                 let window = self.downgrade();
@@ -768,6 +789,65 @@ impl BrowserWindow {
                 });
                 preview.state.borrow_mut().timer = Some(timer);
             }
+        }
+    }
+
+    /// Shows `item`, at `position`, a file a cloud client keeps online
+    /// only, as the item of `generation`: its icon, "Available when
+    /// online" and "Download and preview", which downloads it and shows
+    /// its preview. Nothing of it is read before (DEV-016).
+    fn show_quick_online_only(&self, generation: u64, position: u32, item: &FileItem) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let window = self.downgrade();
+        let start = move || {
+            let window = window.upgrade()?;
+            let preview = window
+                .quick_preview()
+                .filter(|preview| preview.is_current(generation))?;
+            let cancellable = gio::Cancellable::new();
+            preview.state.borrow_mut().cancellable = Some(cancellable.clone());
+            Some(cancellable)
+        };
+        let window = self.downgrade();
+        let shown = item.clone();
+        // Showing another item stops waiting for it; the client may still
+        // finish the download.
+        let downloaded = move |ok| {
+            let window = still_showing(&window, generation)?;
+            if ok {
+                window.show_quick_preview_item(position, &shown);
+            }
+            Some(window)
+        };
+        let column = crate::online_only::download_page(
+            item.art(),
+            item.entry().item_uri().to_owned(),
+            "quick-preview-note",
+            -1,
+            start,
+            downloaded,
+        );
+        column.set_hexpand(true);
+        column.set_vexpand(true);
+        preview.fill_room(&column, Shows::OnlineOnly);
+    }
+
+    /// Shows `item`, the item of `generation`, which was not read: a file
+    /// kept online only waits for "Download and preview", even when its
+    /// row said nothing of it; another says "No preview available.".
+    fn show_quick_unread(&self, generation: u64, item: &FileItem, unread: Unread) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let position = preview.state.borrow().position;
+        match (unread, position) {
+            (Unread::OnlineOnly, Some(position)) => {
+                preview.state.borrow_mut().kind = Some(Kind::OnlineOnly);
+                self.show_quick_online_only(generation, position, item);
+            }
+            _ => preview.show_icon(item.art(), Some("No preview available.")),
         }
     }
 
@@ -816,19 +896,21 @@ impl BrowserWindow {
         let art = item.art();
         let kind = kind.clone();
         let weak = self.downgrade();
+        let item = item.clone();
         glib::spawn_future_local(async move {
             let still = |window: &glib::WeakRef<BrowserWindow>| still_showing(window, generation);
             if kind == Kind::Archive {
-                read_quick_archive(weak, generation, uri, art, local_only).await;
+                read_quick_archive(weak, generation, &item, uri, local_only).await;
                 return;
             }
-            let Some(path) = readable_path(uri.clone(), local_only).await else {
-                if let Some(window) = still(&weak) {
-                    if let Some(preview) = window.quick_preview() {
-                        preview.show_icon(art, Some("No preview available."));
+            let path = match readable_path(uri.clone(), local_only).await {
+                Ok(path) => path,
+                Err(unread) => {
+                    if let Some(window) = still(&weak) {
+                        window.show_quick_unread(generation, &item, unread);
                     }
+                    return;
                 }
-                return;
             };
             let Some(window) = still(&weak) else {
                 return;
@@ -886,7 +968,12 @@ impl BrowserWindow {
                         window.show_quick_font(read, art, scale);
                     }
                 }
-                Kind::Folder | Kind::Withheld | Kind::Other | Kind::Pane | Kind::Archive => {}
+                Kind::Folder
+                | Kind::Withheld
+                | Kind::Other
+                | Kind::Pane
+                | Kind::Archive
+                | Kind::OnlineOnly => {}
             }
         });
     }
@@ -1146,6 +1233,24 @@ impl BrowserWindow {
         self.quick_preview()?.state.borrow().shows
     }
 
+    /// The words and the button of the quick preview's page of a file
+    /// kept online only, while it shows one, for tests.
+    #[cfg(test)]
+    pub(super) fn quick_preview_online_only(&self) -> Option<(String, gtk::Button)> {
+        let preview = self.quick_preview()?;
+        if preview.state.borrow().shows != Some(Shows::OnlineOnly) {
+            return None;
+        }
+        let column = preview.room.first_child()?;
+        let note = super::widget_tree::descendants::<gtk::Label>(&column)
+            .into_iter()
+            .next()?;
+        let button = super::widget_tree::descendants::<gtk::Button>(&column)
+            .into_iter()
+            .next()?;
+        Some((note.text().to_string(), button))
+    }
+
     /// The quick preview's subtitle, for tests.
     #[cfg(test)]
     pub(super) fn quick_preview_subtitle(&self) -> String {
@@ -1189,8 +1294,8 @@ fn still_showing(window: &glib::WeakRef<BrowserWindow>, generation: u64) -> Opti
 async fn read_quick_archive(
     weak: glib::WeakRef<BrowserWindow>,
     generation: u64,
+    item: &FileItem,
     uri: String,
-    art: Art,
     local_only: bool,
 ) {
     let cancellation = ox_core::transfer::Cancellation::new();
@@ -1200,14 +1305,25 @@ async fn read_quick_archive(
     {
         preview.state.borrow_mut().listing = Some(cancellation.clone());
     }
-    let allowed = !local_only || readable_path(uri.clone(), true).await.is_some();
+    // An archive with no path of its own is listed by GIO where network
+    // previews are on; one a cloud client keeps online only never is.
+    let allowed = match readable_path(uri.clone(), local_only).await {
+        Ok(_) => true,
+        Err(Unread::Refused) => !local_only,
+        Err(Unread::OnlineOnly) => {
+            if let Some(window) = still_showing(&weak, generation) {
+                window.show_quick_unread(generation, item, Unread::OnlineOnly);
+            }
+            return;
+        }
+    };
     let listing = if allowed {
         archive::list_archive(uri, cancellation).await
     } else {
         None
     };
     if let Some(window) = still_showing(&weak, generation) {
-        window.show_quick_archive(listing.as_ref(), art);
+        window.show_quick_archive(listing.as_ref(), item.art());
     }
 }
 

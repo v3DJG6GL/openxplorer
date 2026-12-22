@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use ox_core::location::file_uri;
@@ -127,6 +128,19 @@ pub(crate) fn wait_for(duration: Duration) {
 }
 
 pub(crate) use crate::window::widget_tree::descendants;
+
+/// Emits `key` with `modifiers` on the key controller of `widget`;
+/// returns true when the widget handled it.
+pub(crate) fn press_on(widget: &impl IsA<gtk::Widget>, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    let controller = widget
+        .observe_controllers()
+        .iter::<glib::Object>()
+        .filter_map(Result::ok)
+        .find_map(|controller| controller.downcast::<gtk::EventControllerKey>().ok())
+        .expect("the widget has a key controller");
+    let no_keycode = 0_u32;
+    controller.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &no_keycode, &modifiers])
+}
 
 /// The texts `widget` shows in labels and inscriptions, each with the
 /// widget that shows it, in tree order: a Details row's Name is a label,

@@ -260,6 +260,11 @@ pub(crate) struct MediaDetails {
 /// thread. This is what the reader process runs.
 pub(crate) fn read_details(uri: &str, kind: MediaKind, size: Option<u64>) -> MediaDetails {
     let mut details = MediaDetails::default();
+    // A file a cloud client keeps online only would be downloaded by
+    // reading it (DEV-016): it has no details until it is here.
+    if crate::online_only::is_online_only_uri(uri) {
+        return details;
+    }
     match kind {
         MediaKind::Picture => {
             if let Some(head) = read_head(uri, picture::HEAD_LIMIT) {

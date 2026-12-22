@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use gio::prelude::*;
 
-use super::{entry_from_info, Entry, EntryError, ATTRIBUTES};
+use super::{entry_from_info, CloudListing, Entry, EntryError, ATTRIBUTES};
 
 /// Rows in the first batch, shown before the rest of the folder is read.
 const FIRST_BATCH_SIZE: usize = 64;
@@ -255,11 +255,13 @@ fn list_shortcuts_own_facts(row: &mut Entry, child: &gio::File) {
 }
 
 /// 仅在枚举 `recent:` 时附带请求 `recent::modified`，避免对普通目录增加属性查询开销。
-fn listing_attributes(uri: &str) -> Cow<'static, str> {
+/// A folder a cloud client keeps as virtual files is listed without the
+/// full content type, which reads the files ([`CloudListing`]).
+fn listing_attributes(uri: &str, cloud: CloudListing) -> Cow<'static, str> {
     if crate::location::scheme(uri).as_deref() == Some("recent") {
         Cow::Owned(format!("{ATTRIBUTES},recent::modified"))
     } else {
-        Cow::Borrowed(ATTRIBUTES)
+        Cow::Borrowed(cloud.attributes())
     }
 }
 
@@ -268,7 +270,9 @@ fn listing_attributes(uri: &str) -> Cow<'static, str> {
 /// time, until the end, a failure or the listing is dropped.
 fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbox>) {
     let folder = gio::File::for_uri(uri);
-    let attributes = listing_attributes(uri);
+    // The listing follows links, which may lead into an `OpenVFS` mount.
+    let cloud = CloudListing::following_links(&folder);
+    let attributes = listing_attributes(uri, cloud);
     let enumerator =
         match folder.enumerate_children(&attributes, gio::FileQueryInfoFlags::NONE, Some(cancellable)) {
             Ok(enumerator) => enumerator,
@@ -285,6 +289,7 @@ fn read_folder(uri: &str, cancellable: &gio::Cancellable, mailbox: &Mutex<Mailbo
             Ok(Some(info)) => {
                 let child = enumerator.child(&info);
                 let mut row = entry_from_info(&child, &info);
+                cloud.read(&mut row, &child, gio::FileQueryInfoFlags::NONE);
                 super::info::read_colour_tags(&mut row, &child);
                 list_shortcuts_own_facts(&mut row, &child);
                 spelling.apply(&mut row, &info);
@@ -448,6 +453,144 @@ mod tests {
             Some(300_000),
             "a link named for a type is a file"
         );
+    }
+
+    /// A folder a cloud client keeps as virtual files is listed without
+    /// opening any file kept online only, even one whose name does not
+    /// settle its type, which GIO reads elsewhere: such a file is typed by
+    /// its name and carries its state, while one whose contents are here
+    /// is typed by its contents as anywhere else. A single item is
+    /// inspected the same way.
+    ///
+    /// parity: DEV-016
+    #[test]
+    fn a_cloud_folder_is_listed_without_opening_online_only_files() {
+        use crate::cloud_files::{self, Availability, OpenWatch};
+
+        let folder = tempfile::tempdir().expect("temporary folder");
+        if !crate::tags::keeps_user_attributes(folder.path()) {
+            return;
+        }
+        let pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\n";
+        let online = folder.path().join("minutes");
+        let here = folder.path().join("agenda");
+        let photo = folder.path().join("Harbor.jpg");
+        for file in [&online, &here, &photo] {
+            fs::write(file, pdf).expect("fixture file");
+        }
+        let set = |file: &std::path::Path, state| {
+            cloud_files::mark_for_tests(file, state, 0).expect("attribute");
+        };
+        set(&online, 1);
+        set(&here, 0);
+        set(&photo, 1);
+        let pinned = folder.path().join("Pinned");
+        fs::create_dir(&pinned).expect("fixture folder");
+        cloud_files::mark_for_tests(&pinned, 0, 2).expect("attribute");
+        let list = || {
+            let rows = std::cell::RefCell::new(Vec::new());
+            glib::MainContext::new()
+                .block_on(enumerate_folder(&folder_uri(&folder), |batch| {
+                    rows.borrow_mut().extend(batch);
+                }))
+                .expect("listed");
+            rows.into_inner()
+        };
+
+        // Elsewhere GIO reads a file it cannot type by its name.
+        let watch = OpenWatch::new(&[&online, &photo]);
+        let rows = list();
+        assert!(watch.opened(), "the watch sees GIO's read");
+        let row =
+            |rows: &[Entry], name: &str| rows.iter().find(|row| row.name == name).expect("listed").clone();
+        assert_eq!(
+            row(&rows, "minutes").content_type.as_deref(),
+            Some("application/pdf")
+        );
+        assert_eq!(row(&rows, "minutes").meta.cloud, None);
+
+        let mount = cloud_files::pretend_openvfs_mount(folder.path());
+        let rows = list();
+        let minutes = row(&rows, "minutes");
+        assert!(!watch.opened(), "listing opened a file kept online only");
+        assert!(minutes.is_online_only());
+        assert_eq!(
+            minutes.content_type, None,
+            "typed by its name, which says nothing"
+        );
+        assert_eq!(
+            minutes.meta.cloud.map(|state| state.availability),
+            Some(Availability::OnlineOnly)
+        );
+        let harbor = row(&rows, "Harbor.jpg");
+        assert!(harbor.is_online_only());
+        assert_eq!(harbor.content_type.as_deref(), Some("image/jpeg"));
+        let agenda = row(&rows, "agenda");
+        assert!(!agenda.is_online_only());
+        assert_eq!(
+            agenda.content_type.as_deref(),
+            Some("application/pdf"),
+            "a file that is here is typed by its contents"
+        );
+        // A folder keeps its state, for the Status column (DEV-017), and is
+        // never online only.
+        let pinned = row(&rows, "Pinned");
+        assert_eq!(
+            pinned.meta.cloud.map(|state| state.pin),
+            Some(cloud_files::Pin::AlwaysLocal)
+        );
+        assert!(!pinned.is_online_only());
+
+        let inspected = crate::entry::inspect(&gio::File::for_path(&online).uri(), None).expect("inspected");
+        assert!(inspected.is_online_only());
+        assert!(!watch.opened(), "inspecting opened a file kept online only");
+        drop(mount);
+    }
+
+    /// A link in a folder elsewhere that leads to a file kept online only
+    /// on an `OpenVFS` mount is listed without opening that file: it is
+    /// typed by its name and carries its target's state. A file of the
+    /// folder's own whose name does not settle its type is typed by its
+    /// contents as before.
+    ///
+    /// parity: DEV-016
+    #[test]
+    fn a_link_into_a_cloud_folder_is_listed_without_opening_its_target() {
+        use crate::cloud_files::{self, OpenWatch};
+
+        let root = tempfile::tempdir().expect("temporary folder");
+        if !crate::tags::keeps_user_attributes(root.path()) {
+            return;
+        }
+        let pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\n";
+        let cloud = root.path().join("Cloud");
+        let elsewhere = root.path().join("Projects");
+        fs::create_dir_all(&cloud).expect("fixture folder");
+        fs::create_dir_all(&elsewhere).expect("fixture folder");
+        let minutes = cloud.join("minutes");
+        fs::write(&minutes, pdf).expect("fixture file");
+        fs::write(elsewhere.join("notes"), pdf).expect("fixture file");
+        std::os::unix::fs::symlink(&minutes, elsewhere.join("minutes link")).expect("link");
+        cloud_files::mark_for_tests(&minutes, 1, 1).expect("attribute");
+        let _mount = cloud_files::pretend_openvfs_mount(&cloud);
+        let watch = OpenWatch::new(&[&minutes]);
+
+        let rows = std::cell::RefCell::new(Vec::new());
+        glib::MainContext::new()
+            .block_on(enumerate_folder(
+                &gio::File::for_path(&elsewhere).uri(),
+                |batch| {
+                    rows.borrow_mut().extend(batch);
+                },
+            ))
+            .expect("listed");
+
+        assert!(!watch.opened(), "listing opened the target kept online only");
+        let rows = rows.into_inner();
+        let row = |name: &str| rows.iter().find(|row| row.name == name).expect("listed").clone();
+        assert!(row("minutes link").is_online_only());
+        assert_eq!(row("notes").content_type.as_deref(), Some("application/pdf"));
+        assert_eq!(row("notes").meta.cloud, None);
     }
 
     /// [`FIRST_BATCH_SIZE`] as a row count.

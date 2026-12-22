@@ -53,6 +53,7 @@
 //! begins does not count ([`MenuPopover::pointer_is_on_it`]).
 
 mod height;
+mod in_place;
 #[cfg(test)]
 mod inspection;
 #[cfg(test)]
@@ -73,6 +74,7 @@ use gtk::{gdk, glib};
 use crate::icons::{self, Icon};
 use crate::integration;
 
+pub(super) use in_place::Replacement;
 pub(super) use items::{ItemAvailability, ItemCheck, MenuAction, MenuEntry, MenuItem, MenuStyle};
 #[cfg(test)]
 pub(crate) use motion::Slide;
@@ -244,6 +246,9 @@ mod imp {
         /// What a kept menu does once it has closed, for its current
         /// opening only ([`super::MenuPopover::after_close`]).
         pub(super) after_close: RefCell<AfterClose>,
+        /// What runs once the submenu open beside a row closes
+        /// ([`super::MenuPopover::after_submenu_closes`]).
+        pub(super) after_submenu_closes: RefCell<AfterClose>,
     }
 
     /// What a kept menu runs as it closes.
@@ -1841,6 +1846,7 @@ impl MenuPopover {
                 row.grab_focus();
             }
         }
+        self.run_after_submenu_closes();
     }
 
     /// Whether GTK laid this submenu's popup out smaller than the submenu
@@ -2433,6 +2439,26 @@ fn items_of(entries: &[MenuEntry]) -> impl Iterator<Item = &MenuItem> {
     })
 }
 
+/// The columns every row of `entries` keeps: for marks, and for glyphs.
+fn columns(entries: &[MenuEntry]) -> (MarkColumn, GlyphColumn) {
+    // A menu with a choice or toggle keeps a column for the marks, as
+    // Windows 11 does, so every glyph lines up.
+    let marks = if items_of(entries).any(|item| item.check != ItemCheck::Plain) {
+        MarkColumn::Shown
+    } else {
+        MarkColumn::None
+    };
+    // A row without a glyph keeps the glyph's column empty where other
+    // rows have one, as Windows' classic menu lines up text-only rows
+    // with those that show an icon.
+    let glyphs = if items_of(entries).any(shows_a_glyph) {
+        GlyphColumn::Shown
+    } else {
+        GlyphColumn::None
+    };
+    (marks, glyphs)
+}
+
 /// The tooltip of `item`: its label, which a narrow menu may cut short.
 fn item_tooltip(item: &MenuItem) -> String {
     item.label.clone()
@@ -2514,25 +2540,6 @@ fn strip_face(item: &MenuItem) -> gtk::Box {
         .build();
     face.append(&label);
     face
-}
-
-/// The columns the rows of `entries` keep. A menu with a choice or toggle
-/// keeps a column for the marks, as Windows 11 does, so every glyph lines
-/// up. A row without a glyph keeps the glyph's column empty where other
-/// rows have one, as Windows' classic menu lines up text-only rows with
-/// those that show an icon.
-fn columns(entries: &[MenuEntry]) -> (MarkColumn, GlyphColumn) {
-    let marks = if items_of(entries).any(|item| item.check != ItemCheck::Plain) {
-        MarkColumn::Shown
-    } else {
-        MarkColumn::None
-    };
-    let glyphs = if items_of(entries).any(shows_a_glyph) {
-        GlyphColumn::Shown
-    } else {
-        GlyphColumn::None
-    };
-    (marks, glyphs)
 }
 
 /// Whether `item`'s row draws a glyph: its own, or its application's icon.

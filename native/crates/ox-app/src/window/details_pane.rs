@@ -26,6 +26,7 @@ mod contents;
 mod drive;
 mod media;
 mod metadata;
+mod online_only_page;
 mod options_menu;
 mod player;
 mod preview_divider;

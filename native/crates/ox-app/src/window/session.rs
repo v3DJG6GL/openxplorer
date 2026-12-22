@@ -192,6 +192,8 @@ pub(super) struct Tab {
     pub side: PaneSide,
     /// What Git says of the tab's folder, when it is in a repository.
     pub git: super::git_status::TabGit,
+    /// Whether a cloud client keeps the tab's folder (DEV-017).
+    pub cloud: super::cloud_status::TabCloud,
     /// The other pane of a split tab (VIEW-059), while this pane is the
     /// active one; see [`split`].
     beside: Option<Box<Tab>>,
@@ -227,6 +229,7 @@ impl Tab {
             busy_clock: BusyClock::default(),
             side: PaneSide::Start,
             git: super::git_status::TabGit::default(),
+            cloud: super::cloud_status::TabCloud::default(),
             beside: None,
         }
     }

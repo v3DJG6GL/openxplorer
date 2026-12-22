@@ -106,6 +106,15 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::Branch => WindowsSource::None("Windows 11 File Explorer shows no Git branch"),
         Icon::Clock => glyph(0xE917, "Clock"),
         Icon::Cloud => glyph(0xE753, "Cloud"),
+        // Windows draws OneDrive's status icons from its own art, not
+        // the symbol font.
+        Icon::CloudStatusOnline
+        | Icon::CloudStatusLocal
+        | Icon::CloudStatusPinned
+        | Icon::CloudStatusSyncing
+        | Icon::CloudStatusWarning
+        | Icon::CloudStatusError
+        | Icon::CloudStatusShared => WindowsSource::None("Windows draws cloud status icons as art"),
         Icon::Copy => glyph(0xE8C8, "Copy"),
         Icon::Cut => glyph(0xE8C6, "Cut"),
         Icon::Delete => glyph(0xE74D, "Delete"),

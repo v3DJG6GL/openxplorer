@@ -447,7 +447,7 @@ mod tests {
             "searchCompressedFiles": true, "enabledServiceActions": ["0123abcd"],
             "desktopFont": true, "sharpText": true, "hideSidebar": true, "hideExpandArrows": true,
             "moreNavigationPaneItems": false, "moreTabMenuItems": false, "ownMenuCommands": false,
-            "linuxFileManagerCommands": true, "selectMatchingInMoreMenu": false, "diskUsageAnalyzer": false,
+            "linuxFileManagerCommands": true, "syncClientMenu": false, "selectMatchingInMoreMenu": false, "diskUsageAnalyzer": false,
             "addressHistoryButton": false, "fileOrganizer": false, "sidebarIconSize": 32,
             "folderTreeAndTerminalInViewMenu": false, "textSizeInViewMenu": false,
             "moreSortAndColumnItems": false,
@@ -456,7 +456,7 @@ mod tests {
             "middleClickDuplicatesTab": true, "doubleClickDuplicatesTab": false, "namedTabSessions": false, "markPreviousVersions": false,
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "emptySpaceDoubleClick": "go-up",
-            "showGitStatus": false,
+            "showGitStatus": false, "classicSyncStatusColumn": false,
             "lockEmblems": false, "colourTags": true,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
@@ -573,6 +573,10 @@ mod tests {
             assert_ne!(changed_file[section], exported_file[section], "{section} changed");
         }
         for (key, value) in exported_file["preferences"].as_object().unwrap() {
+            if key == "statusColumnOffered" {
+                // A mark every read sets (`offer_the_status_column`).
+                continue;
+            }
             assert_ne!(changed_file["preferences"].get(key), Some(value), "{key} changed");
         }
 

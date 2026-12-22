@@ -54,7 +54,7 @@ thiserror.workspace = true
 # own session as v2.0.0:desktop/winspace.py does (`update::SessionLauncher`), and the
 # user IDs the mount helper checks. `termios` turns echo off while the mount
 # helper reads the SMB password.
-rustix = { workspace = true, features = ["event", "process", "termios"] }
+rustix = { workspace = true, features = ["event", "net", "process", "termios"] }
 # The search cache; [workspace.dependencies] says why it links the system
 # SQLite.
 rusqlite.workspace = true

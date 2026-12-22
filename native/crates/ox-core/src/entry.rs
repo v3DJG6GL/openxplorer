@@ -42,6 +42,7 @@ pub use error::EntryError;
 pub use extension::known_extension;
 pub use info::entry_from_info;
 pub(crate) use info::read_colour_tags;
+pub use info::CloudListing;
 pub use inspect::{inspect, pin_target, verify_pin, PinTarget};
 pub use meta::EntryMeta;
 pub use thumbnail::{
@@ -71,6 +72,30 @@ pub const ATTRIBUTES: &str = concat!(
     // EntryMeta, for the further sort keys (VIEW-019).
     "time::created,time::access,owner::user,owner::group,unix::mode,standard::symlink-target",
 );
+
+/// [`ATTRIBUTES`] without `standard::content-type`, for a folder a cloud
+/// client keeps as virtual files ([`crate::cloud_files`]). GIO reads the
+/// first bytes of a file whose name does not settle its type to find
+/// its full content type and its icon, which downloads a file kept
+/// online only; with the fast type asked for instead, GIO takes the type
+/// and the icon from the name alone. A file whose contents are here is
+/// typed by its contents afterwards ([`CloudListing::read`]).
+pub const CLOUD_ATTRIBUTES: &str = concat!(
+    "standard::name,standard::display-name,standard::type,standard::is-hidden,",
+    "standard::is-symlink,standard::size,standard::target-uri,",
+    "standard::fast-content-type,",
+    "standard::is-virtual,standard::icon,time::modified,time::created,owner::user,unix::mode,",
+    "access::can-rename,access::can-trash,access::can-delete,access::can-write,",
+    "trash::orig-path,trash::deletion-date,",
+    "time::created,time::access,owner::user,owner::group,unix::mode,standard::symlink-target",
+);
+
+/// The attributes to list the folder `folder` with, or to query the item
+/// `folder` with: [`CLOUD_ATTRIBUTES`] on an `OpenVFS` mount, else
+/// [`ATTRIBUTES`]. Blocks: asks the file system.
+pub fn attributes_for(folder: &gio::File) -> &'static str {
+    CloudListing::of(folder).attributes()
+}
 
 /// What GIO says an item is (`standard::type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,6 +228,13 @@ impl Entry {
     /// or ask about, and its Type reads "Shortcut".
     pub fn is_shortcut(&self) -> bool {
         is_shortcut(&self.uri, &self.name, self.is_symlink, self.is_virtual)
+    }
+
+    /// Whether the item is a file a cloud client keeps online only, by
+    /// the state its listing read ([`EntryMeta::cloud`]): reading it would
+    /// download it.
+    pub fn is_online_only(&self) -> bool {
+        !self.is_dir && self.meta.cloud.is_some_and(|state| !state.is_local())
     }
 
     /// The GIO icon for the item's type, for when there is no thumbnail and
@@ -407,6 +439,21 @@ mod tests {
         assert!(!ATTRIBUTES.contains("thumbnail::"), "{ATTRIBUTES}");
         assert!(THUMBNAIL_ATTRIBUTES.contains("thumbnail::path"));
         assert!(THUMBNAIL_ATTRIBUTES.contains("thumbnail::is-valid"));
+    }
+
+    /// A cloud folder's listing asks for everything a listing asks for
+    /// but the full content type, which reads the file.
+    ///
+    /// parity: DEV-016
+    #[test]
+    fn a_cloud_listing_asks_for_all_but_the_full_content_type() {
+        assert_eq!(
+            CLOUD_ATTRIBUTES,
+            ATTRIBUTES.replace("standard::content-type,", ""),
+            "the two lists differ in the content type only"
+        );
+        assert!(!CLOUD_ATTRIBUTES.contains("standard::content-type"));
+        assert!(CLOUD_ATTRIBUTES.contains("standard::fast-content-type"));
     }
 
     #[test]

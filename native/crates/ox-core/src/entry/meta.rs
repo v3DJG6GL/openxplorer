@@ -51,6 +51,11 @@ pub struct EntryMeta {
     /// colour tags are on and the item is on this computer; `None` when
     /// they were not read.
     pub colour_tags: Option<crate::tags::ColourTags>,
+    /// For an item in a folder a cloud client keeps as virtual files
+    /// ([`crate::cloud_files`]), whether its contents are on this computer
+    /// and what the user chose for it (a folder's, for the Status column);
+    /// `None` anywhere else, and where it was not read.
+    pub cloud: Option<crate::cloud_files::CloudState>,
 }
 
 impl EntryMeta {
@@ -81,6 +86,7 @@ impl EntryMeta {
             taken: None,
             pixel_size: None,
             colour_tags: None,
+            cloud: None,
         }
     }
 

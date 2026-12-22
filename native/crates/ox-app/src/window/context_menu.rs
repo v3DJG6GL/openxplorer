@@ -17,6 +17,7 @@
 //! menu's "New…" open their menus at the same point. What the menus list
 //! is in [`entries`].
 
+pub(super) mod client_menu;
 mod entries;
 mod layout;
 
@@ -264,12 +265,17 @@ impl BrowserWindow {
                 .into(),
             );
         }
+        add_extras(&mut menu.entries, extras);
+        // The sync client's own submenu (DEV-018): the menu may wait a
+        // moment for the client's answer before it shows. Its row is the
+        // client's, with no key of the layout's, so the layout keeps it
+        // where it is put.
+        let waits_for_client = self.add_client_menu(&mut menu.entries, &popover, style);
         let preferences = self.context().settings_data().preferences;
         let windows_10 = style == MenuStyle::Classic && self.menus_look_like_windows_10();
         let menu = finished_menu(
             menu,
             candidates,
-            extras,
             &MenuLayout::from_preferences(&preferences, arrangement),
             style,
             windows_10,
@@ -279,7 +285,9 @@ impl BrowserWindow {
         popover.set_entries(menu.entries);
         popover.set_style_and_strip(style, menu.strip);
         popover.set_pointing_to(Some(point));
-        popover.popup();
+        if !waits_for_client {
+            popover.popup();
+        }
     }
 
     /// What the menu lists for the selection now, in `style` laid out as
@@ -496,6 +504,11 @@ impl BrowserWindow {
             } else {
                 self.colour_tags_for_menu(entry)
             },
+            cloud: if is_recent_row(entry) {
+                None
+            } else {
+                self.cloud_menu_for(entry)
+            },
         }
     }
 
@@ -686,6 +699,8 @@ impl BrowserWindow {
         let Some(popover) = context_menu_of(&view) else {
             return;
         };
+        // Its rows go, the sync client's with them (DEV-018).
+        self.forget_client_menu();
         popover.set_legacy_look(false, false);
         popover.set_entries(entries);
         popover.set_style_and_strip(MenuStyle::Classic, Vec::new());
@@ -1007,8 +1022,8 @@ pub(super) fn menu_style_for(preferred: MenuStyle, modifiers: gdk::ModifierType)
     }
 }
 
-/// `menu` as the right-click menu shows it: with `extras` (the service
-/// actions, Open as administrator…) added; laid out as `layout` when it
+/// `menu`, with its extras added ([`add_extras`]), as the right-click
+/// menu shows it: laid out as `layout` when it
 /// is the folder view's own (`candidates`, see [`compact_candidates`]),
 /// the pages', Gallery's, the Recycle Bin's and a ZIP's staying Windows
 /// 11's with its ending ([`end_menu`]); in the classic look for the
@@ -1018,12 +1033,10 @@ pub(super) fn menu_style_for(preferred: MenuStyle, modifiers: gdk::ModifierType)
 fn finished_menu(
     mut menu: ContextMenu,
     candidates: Option<Vec<MenuEntry>>,
-    extras: Vec<MenuEntry>,
     layout: &MenuLayout,
     style: MenuStyle,
     windows_10: bool,
 ) -> ContextMenu {
-    add_extras(&mut menu.entries, extras);
     match candidates {
         // The folder views' own menus follow the layout Settings chose,
         // the classic one too, which drops the commands chosen hidden.
@@ -1160,7 +1173,7 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
     };
     let windows_10 = style == MenuStyle::Classic && preferences.context_menu == MenuStyleChoice::Win10;
     let own = preferences.own_menu_commands;
-    let (menu, candidates) = match subject {
+    let (mut menu, candidates) = match subject {
         PreviewSubject::Drive => {
             let (entries, strip) = super::place_menus::sample_drive_menu(preferences, style, windows_10);
             return (ContextMenu { entries, strip }, style);
@@ -1186,11 +1199,17 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
     let configure = arrangement != Arrangement::Compact && own;
     let extras =
         super::service_actions::service_action_entries(preferences, &[(&example, "example")], configure);
+    add_extras(&mut menu.entries, extras);
     let layout = MenuLayout::from_preferences(preferences, arrangement);
     (
-        finished_menu(menu, Some(candidates), extras, &layout, style, windows_10),
+        finished_menu(menu, Some(candidates), &layout, style, windows_10),
         style,
     )
+}
+
+/// Whether `entry` runs `action`.
+fn runs(entry: &MenuEntry, action: WindowAction) -> bool {
+    matches!(entry, MenuEntry::Item(item) if item.action == MenuAction::Window(action))
 }
 
 /// Adds `extras`, the service actions and "Open as administrator…", in a
@@ -1202,13 +1221,9 @@ fn add_extras(entries: &mut Vec<MenuEntry>, extras: Vec<MenuEntry>) {
     if extras.is_empty() {
         return;
     }
-    let more = entries.iter().rposition(|entry| {
-        matches!(
-            entry,
-            MenuEntry::Item(item)
-                if item.action == super::menu_popover::MenuAction::Window(WindowAction::ShowMoreOptions)
-        )
-    });
+    let more = entries
+        .iter()
+        .rposition(|entry| runs(entry, WindowAction::ShowMoreOptions));
     if let Some(at) = more {
         let group = std::iter::once(MenuEntry::Divider).chain(extras);
         // Before the divider that sets "Show more options" apart.
@@ -1220,13 +1235,9 @@ fn add_extras(entries: &mut Vec<MenuEntry>, extras: Vec<MenuEntry>) {
         entries.splice(before..before, group);
     } else {
         // The classic menu ends with Properties, as Windows' does.
-        let properties = entries.iter().rposition(|entry| {
-            matches!(
-                entry,
-                MenuEntry::Item(item)
-                    if item.action == super::menu_popover::MenuAction::Window(WindowAction::Properties)
-            )
-        });
+        let properties = entries
+            .iter()
+            .rposition(|entry| runs(entry, WindowAction::Properties));
         match properties {
             Some(at) => {
                 let after_divider = at == 0 || matches!(entries[at - 1], MenuEntry::Divider);

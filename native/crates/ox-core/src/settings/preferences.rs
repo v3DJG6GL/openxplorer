@@ -123,12 +123,14 @@ pub enum Column {
     GitStatus,
     /// The colour tags (`ox_core::tags`), while colour tags are on.
     Tags,
+    /// The sync status of items in a cloud folder (`ox_core::cloud_files`).
+    Status,
 }
 
 impl Column {
     /// Every column: the Python app's, in the order it stores them, then
     /// the native app's own.
-    pub const ALL: [Column; 11] = [
+    pub const ALL: [Column; 12] = [
         Column::Name,
         Column::Modified,
         Column::ParentUri,
@@ -140,6 +142,7 @@ impl Column {
         Column::Permissions,
         Column::GitStatus,
         Column::Tags,
+        Column::Status,
     ];
 
     /// The key used in `columnWidths` and by the UI (`parentUri`, ...).
@@ -156,6 +159,7 @@ impl Column {
             Column::Permissions => "permissions",
             Column::GitStatus => "gitStatus",
             Column::Tags => "tags",
+            Column::Status => "status",
         }
     }
 
@@ -166,6 +170,7 @@ impl Column {
             Column::Modified | Column::Created => 100..=1000,
             Column::Type | Column::Owner | Column::Permissions | Column::Tags => 80..=1000,
             Column::Size | Column::Extension | Column::GitStatus => 70..=600,
+            Column::Status => 40..=600,
         }
     }
 }
@@ -217,6 +222,9 @@ pub struct ColumnWidths {
     /// Width of [`Column::Tags`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<u32>,
+    /// Width of [`Column::Status`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<u32>,
 }
 
 impl ColumnWidths {
@@ -234,6 +242,7 @@ impl ColumnWidths {
             Column::Permissions => self.permissions,
             Column::GitStatus => self.git_status,
             Column::Tags => self.tags,
+            Column::Status => self.status,
         }
     }
 
@@ -267,6 +276,7 @@ impl ColumnWidths {
             Column::Permissions => &mut self.permissions,
             Column::GitStatus => &mut self.git_status,
             Column::Tags => &mut self.tags,
+            Column::Status => &mut self.status,
         }
     }
 }
@@ -362,6 +372,13 @@ pub struct Preferences {
     /// set.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub classic_menu_chosen: bool,
+    /// The settings were started, read or changed by a release that offers
+    /// the Status column (DEV-017). In a file without this mark, a stored
+    /// list equal to the old default gives way to the new one, which adds
+    /// Status, once (`read.rs`); reading sets it, so the next save stores
+    /// it and a list chosen since, in any folder, stays. Stored when set.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub status_column_offered: bool,
     /// Seconds between network location refreshes: 30, 60 or 300.
     pub network_interval: u32,
     /// Mapped network folders show the drive letter Map network drive
@@ -703,6 +720,15 @@ pub struct Preferences {
     /// has not. On by default; stored only when off.
     #[serde(skip_serializing_if = "is_true")]
     pub show_git_status: bool,
+    /// A plain folder a sync client keeps without virtual files (such as
+    /// `~/Documents` synced by Nextcloud) shows the Details view's Status
+    /// column (DEV-017), as a folder of virtual files does; Windows 11
+    /// shows such a folder's sync state only as the client's emblems over
+    /// icons, with an empty Status column. Off, the emblems stay and the
+    /// column hides. On by default; stored only when off, which Pure
+    /// Windows mode sets. Stored as `classicSyncStatusColumn`.
+    #[serde(skip_serializing_if = "is_true")]
+    pub classic_sync_status_column: bool,
     /// Items can be marked with colour tags kept in their `user.xdg.tags`
     /// attribute ([`crate::tags`]): a dot by the name, the Tags column,
     /// the item menu's Tags, the navigation pane's Tags and `tag:` in
@@ -733,6 +759,13 @@ pub struct Preferences {
     /// Off by default, as in Windows; stored only when on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub linux_file_manager_commands: bool,
+    /// The Windows 11 right-click menu has a sync client's own submenu
+    /// (Nextcloud, `OpenCloud`, ownCloud…) for items in its folders
+    /// (DEV-018); the classic menu has it either way, as Windows' classic
+    /// menu lists a program's own commands. On by default; stored only
+    /// when off, which Pure Windows mode sets. Stored as `syncClientMenu`.
+    #[serde(skip_serializing_if = "is_true")]
+    pub sync_client_menu: bool,
     /// The command bar's "…" menu has the app's own Select items
     /// matching… (SEL-009). On by default; stored only when off, which
     /// gives Windows 11's "…" menu. Stored as `selectMatchingInMoreMenu`.
@@ -1155,6 +1188,8 @@ impl Default for Preferences {
             shift_f10_classic: false,
             f6_like_windows: false,
             classic_menu_chosen: false,
+            // A first start has the new default columns: nothing to offer.
+            status_column_offered: true,
             item_counts_chosen: false,
             remote_previews_off_chosen: false,
             network_interval: DEFAULT_NETWORK_INTERVAL,
@@ -1221,11 +1256,13 @@ impl Default for Preferences {
             sort_folder_shortcuts_with_folders: false,
             empty_space_double_click: EmptySpaceDoubleClick::Nothing,
             show_git_status: true,
+            classic_sync_status_column: true,
             colour_tags: false,
             folder_tree_and_terminal_in_view_menu: true,
             text_size_in_view_menu: true,
             more_sort_and_column_items: true,
             linux_file_manager_commands: false,
+            sync_client_menu: true,
             select_matching_in_more_menu: true,
             disk_usage_analyzer: true,
             address_history_button: true,
@@ -1602,6 +1639,7 @@ impl Preferences {
             &mut self.linux_file_manager_commands,
             update.linux_file_manager_commands,
         );
+        replace_if_some(&mut self.sync_client_menu, update.sync_client_menu);
         replace_if_some(
             &mut self.select_matching_in_more_menu,
             update.select_matching_in_more_menu,
@@ -1730,6 +1768,10 @@ impl Preferences {
             update.empty_space_double_click,
         );
         replace_if_some(&mut self.show_git_status, update.show_git_status);
+        replace_if_some(
+            &mut self.classic_sync_status_column,
+            update.classic_sync_status_column,
+        );
         replace_if_some(&mut self.colour_tags, update.colour_tags);
     }
 
@@ -1741,6 +1783,7 @@ impl Preferences {
             return false;
         };
         let columns_changed = options.details_columns != self.view_options.details_columns;
+        self.status_column_offered |= columns_changed;
         self.view_options = options.clone();
         self.item_counts_chosen = options.count_folder_items;
         self.remote_previews_off_chosen = !options.remote_previews;
@@ -2035,6 +2078,9 @@ pub struct PreferencesUpdate {
     pub empty_space_double_click: Option<EmptySpaceDoubleClick>,
     /// Show Git status and the branch in repositories, or not.
     pub show_git_status: Option<bool>,
+    /// Show the Status column in folders synced without virtual files, or
+    /// only the emblems.
+    pub classic_sync_status_column: Option<bool>,
     /// Offer colour tags, or not.
     pub colour_tags: Option<bool>,
     /// List Folder tree and Terminal in the View menu, or not.
@@ -2046,6 +2092,9 @@ pub struct PreferencesUpdate {
     /// Offer the commands other Linux file managers have, or only
     /// Windows' commands.
     pub linux_file_manager_commands: Option<bool>,
+    /// List a sync client's own submenu in the Windows 11 right-click
+    /// menu, or only in the classic one.
+    pub sync_client_menu: Option<bool>,
     /// Show Select items matching… in the "…" menu.
     pub select_matching_in_more_menu: Option<bool>,
     /// Offer Analyze disk usage… in menus.
@@ -2330,11 +2379,13 @@ impl PreferencesUpdate {
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
             empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
             show_git_status: flag("showGitStatus"),
+            classic_sync_status_column: flag("classicSyncStatusColumn"),
             colour_tags: flag("colourTags"),
             folder_tree_and_terminal_in_view_menu: flag("folderTreeAndTerminalInViewMenu"),
             text_size_in_view_menu: flag("textSizeInViewMenu"),
             more_sort_and_column_items: flag("moreSortAndColumnItems"),
             linux_file_manager_commands: flag("linuxFileManagerCommands"),
+            sync_client_menu: flag("syncClientMenu"),
             select_matching_in_more_menu: flag("selectMatchingInMoreMenu"),
             disk_usage_analyzer: flag("diskUsageAnalyzer"),
             address_history_button: flag("addressHistoryButton"),
@@ -2880,14 +2931,17 @@ mod tests {
 
     /// The layout of `Settings.data['preferences']` in `v2.0.0:desktop/core.py`,
     /// with Windows 11's compact menu where the Python app stored "win10"
-    /// and its closed details pane where the Python app had it open.
+    /// and its closed details pane where the Python app had it open, plus
+    /// the mark that the Status column was offered.
     /// parity: SET-016
     #[test]
     fn default_preferences_are_stored_like_the_python_app() {
         let stored = serde_json::to_value(Preferences::default()).unwrap();
         let python = json!({
             "theme": "system", "view": "details", "details": false, "showHidden": false,
-            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100
+            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100,
+            // The mark that the old default columns gave way (DEV-017).
+            "statusColumnOffered": true
         });
         assert_eq!(stored, python);
     }
@@ -3420,6 +3474,20 @@ mod tests {
         assert_eq!(read.hide_expand_arrows, Some(true));
     }
 
+    /// Checks that the preference `key`, which `read` reads, starts on and
+    /// is not stored then, and that turned off it is saved and read back.
+    fn assert_on_by_default_and_stored_when_off(key: &str, read: fn(&Preferences) -> bool) {
+        let mut preferences = Preferences::default();
+        assert!(read(&preferences), "{key} starts on");
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert!(stored.get(key).is_none(), "{key} is not stored while on");
+        let off = PreferencesUpdate::from_json(&json!({ key: false })).expect("valid preferences");
+        preferences.apply(&off);
+        assert!(!read(&preferences), "{key} turned off");
+        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
+        assert_eq!(stored.get(key), Some(&json!(false)), "{key} is stored while off");
+    }
+
     /// "Select items matching…" in the command bar's "…" menu, the
     /// owner's addition, starts on and is not stored then; turned off, as
     /// Pure Windows mode does, it is saved and read back.
@@ -3427,16 +3495,29 @@ mod tests {
     /// parity: CMD-007
     #[test]
     fn select_matching_in_the_more_menu_starts_on_and_is_stored_when_off() {
-        let mut preferences = Preferences::default();
-        assert!(preferences.select_matching_in_more_menu);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert!(stored.get("selectMatchingInMoreMenu").is_none());
-        let off = PreferencesUpdate::from_json(&json!({"selectMatchingInMoreMenu": false}))
-            .expect("valid preferences");
-        preferences.apply(&off);
-        assert!(!preferences.select_matching_in_more_menu);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert_eq!(stored.get("selectMatchingInMoreMenu"), Some(&json!(false)));
+        assert_on_by_default_and_stored_when_off("selectMatchingInMoreMenu", |preferences| {
+            preferences.select_matching_in_more_menu
+        });
+    }
+
+    /// The sync client's submenu in the Windows 11 right-click menu
+    /// (DEV-018) starts on and is not stored then; turned off, as Pure
+    /// Windows mode does, it is saved and read back.
+    #[test]
+    fn the_sync_client_menu_starts_on_and_is_stored_when_off() {
+        assert_on_by_default_and_stored_when_off("syncClientMenu", |preferences| {
+            preferences.sync_client_menu
+        });
+    }
+
+    /// The Status column in folders a sync client keeps without virtual
+    /// files (DEV-017) starts on and is not stored then; turned off, as
+    /// Pure Windows mode does, it is saved and read back.
+    #[test]
+    fn the_classic_sync_status_column_starts_on_and_is_stored_when_off() {
+        assert_on_by_default_and_stored_when_off("classicSyncStatusColumn", |preferences| {
+            preferences.classic_sync_status_column
+        });
     }
 
     /// Analyze disk usage… in menus, the owner's addition, starts on and is
@@ -3444,16 +3525,9 @@ mod tests {
     /// and read back.
     #[test]
     fn the_disk_usage_analyzer_starts_on_and_is_stored_when_off() {
-        let mut preferences = Preferences::default();
-        assert!(preferences.disk_usage_analyzer);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert!(stored.get("diskUsageAnalyzer").is_none());
-        let off =
-            PreferencesUpdate::from_json(&json!({"diskUsageAnalyzer": false})).expect("valid preferences");
-        preferences.apply(&off);
-        assert!(!preferences.disk_usage_analyzer);
-        let stored = serde_json::to_value(&preferences).expect("serializable preferences");
-        assert_eq!(stored.get("diskUsageAnalyzer"), Some(&json!(false)));
+        assert_on_by_default_and_stored_when_off("diskUsageAnalyzer", |preferences| {
+            preferences.disk_usage_analyzer
+        });
     }
 
     /// The app's extras beyond Windows 11's tab menu and navigation pane

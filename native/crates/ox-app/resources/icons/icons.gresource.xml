@@ -107,6 +107,13 @@
     <file>scalable/devices/ox-phone-20-symbolic.svg</file>
     <file>scalable/devices/ox-server-20-symbolic.svg</file>
     <file>scalable/emblems/ox-circle-small-20-filled-symbolic.svg</file>
+    <file>scalable/emblems/ox-cloud-status-error-16-symbolic.svg</file>
+    <file>scalable/emblems/ox-cloud-status-local-16-symbolic.svg</file>
+    <file>scalable/emblems/ox-cloud-status-online-16-symbolic.svg</file>
+    <file>scalable/emblems/ox-cloud-status-pinned-16-symbolic.svg</file>
+    <file>scalable/emblems/ox-cloud-status-shared-16-symbolic.svg</file>
+    <file>scalable/emblems/ox-cloud-status-syncing-16-symbolic.svg</file>
+    <file>scalable/emblems/ox-cloud-status-warning-16-symbolic.svg</file>
     <file>scalable/emblems/ox-dismiss-circle-16-filled-symbolic.svg</file>
     <file>scalable/emblems/ox-folder-zip-20-symbolic.svg</file>
     <file>scalable/emblems/ox-pin-16-filled-symbolic.svg</file>

@@ -296,6 +296,13 @@ pub(crate) fn group_of(by: SortBy, item: &FileItem, clock: &GroupClock) -> Group
             ),
             None => Group::numbered(&gettext("Unchanged"), 0),
         },
+        SortBy::Column(SortColumn::Status) => {
+            let text = crate::folder_view::details::column_text::cloud_status_text(item.cloud_shown());
+            text_or(
+                Some(text.as_str()).filter(|text| !text.is_empty()),
+                &gettext("No status"),
+            )
+        }
         SortBy::Column(SortColumn::Tags) => {
             let colours = entry.meta.colour_tags.unwrap_or_default().labels();
             text_or(

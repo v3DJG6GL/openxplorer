@@ -625,6 +625,7 @@ impl BrowserWindow {
             return;
         }
         let items: Vec<FileItem> = entries.into_iter().map(FileItem::new).collect();
+        self.give_cloud_state_to(run.tab, &items);
         if let Some(store) = self.tab_store(run.tab) {
             if items.iter().any(|item| item.entry().is_hidden) {
                 self.expect_hidden_items(&store);
@@ -697,6 +698,7 @@ impl BrowserWindow {
         self.apply_measured_folder_sizes(id);
         if is_listed {
             self.read_git_status(id);
+            self.read_cloud_state(id);
         }
         if self.imp().session.borrow().is_active(id) {
             crate::startup_trace::window_listed(self);
@@ -790,6 +792,9 @@ impl BrowserWindow {
             self.expect_hidden_items(&store);
         }
         self.change_model(|| reconcile::update_in_place(&store, entries));
+        // New items lack the cloud folder's pin and what its client said
+        // until the folder is read again.
+        self.keep_cloud_state_after_reload(id);
     }
 
     /// Readies the folder panes that show `store` for hidden items, before

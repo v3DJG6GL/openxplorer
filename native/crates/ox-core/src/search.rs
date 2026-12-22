@@ -149,4 +149,5 @@ pub use scan::ListedItem;
 pub use service::{AutoIndex, IndexService, IndexSettings};
 pub use syntax::{TypedOption, TypedQuery};
 pub use text::display_path;
+pub(crate) use text::truncate_chars;
 pub use tree_watch::TreeWatch;

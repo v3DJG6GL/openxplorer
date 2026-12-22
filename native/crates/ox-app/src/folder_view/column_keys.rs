@@ -24,9 +24,6 @@ use crate::resizer_control::ResizerControl;
 const KEY_STEP: i32 = 10;
 const SHIFT_KEY_STEP: i32 = 40;
 
-/// How many listed items Home measures (`filtered().slice(0,2000)`).
-const FIT_ITEMS: u32 = 2000;
-
 /// What a key does on a focused column title.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TitleKey {
@@ -222,19 +219,17 @@ fn run_title_key(view: &DetailsView, title: &gtk::Widget, column: SortColumn, ac
             view_column.set_fixed_width(column_widths::fixed_width(column, Some(width)));
         }
         TitleKey::FitToItems => {
-            let list = view.column_view();
-            #[expect(clippy::cast_possible_truncation, reason = "the room is a few pixels")]
-            let room = if column == SortColumn::Name {
-                view.name_check_room() as i32
-            } else {
-                0
-            };
-            let text_widths = view
-                .cell_texts(column, FIT_ITEMS)
-                .iter()
-                .map(|text| list.create_pango_layout(Some(text)).pixel_size().0 + room)
-                .collect::<Vec<_>>();
-            let width = fitted_width(column, text_widths);
+            // The widest text of the first items, as a double-click on the
+            // edge measures it; Status, which draws icons, by its icons.
+            let mut widest = view.widest_text(column);
+            if column == SortColumn::Name {
+                widest += view.name_check_room();
+            }
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a text's width in pixels fits in i32"
+            )]
+            let width = fitted_width(column, [widest.ceil() as i32]);
             view_column.set_expand(false);
             view_column.set_fixed_width(column_widths::fixed_width(column, Some(width)));
         }
