@@ -376,8 +376,12 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> (gtk::Box, ScaledB
     item.append(&item_name);
     let count = parts::wrapped_label("", "menu-preview-count");
     let fit = FitPill::new();
-    let picture = gtk::Box::builder().css_classes(["menu-preview-picture"]).build();
+    let picture = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let scaled = ScaledBin::new(&picture);
+    // The room for the menu's shadow stays outside the scaling, so the
+    // menu's edge stays in line with the text above it at every scale.
+    let room = gtk::Box::builder().css_classes(["menu-preview-picture"]).build();
+    room.append(&scaled);
     // A menu wider than a very narrow page scrolls sideways alone, and
     // takes no keyboard, as the picture takes none. Not `focusable(false)`:
     // GTK's scrolled window would still claim Tab, and go nowhere.
@@ -385,7 +389,7 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> (gtk::Box, ScaledB
         .can_focus(false)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .css_classes(["menu-preview-sideways"])
-        .child(&scaled)
+        .child(&room)
         .build();
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 0);

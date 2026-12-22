@@ -854,6 +854,64 @@ fn a_connected_sync_client_gets_its_rows_and_its_part_in_the_preview() {
     use_runtime_dir_for_tests(None);
 }
 
+/// The drawn menu's left edge stays in line with the text above it at
+/// every scale, and beside the preview's column the list's search, filter
+/// and Reset all share one line.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn the_menu_keeps_its_edge_and_the_list_its_toolbar_on_one_line() {
+    use ox_core::settings::PreferencesUpdate;
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize_to(&settings, 1280, 900);
+    wait_until("the column", || host.is_in_columns());
+    let reset_all = descendants::<gtk::Button>(&settings.page)
+        .into_iter()
+        .find(|button| button.label().as_deref() == Some("Reset all") && button.is_mapped())
+        .expect("Reset all");
+    let toolbar = reset_all.parent().expect("the toolbar");
+    let search = descendants::<gtk::SearchEntry>(&toolbar).remove(0);
+    let filter = descendants::<RadioCards>(&toolbar).remove(0);
+    let middle = |widget: &gtk::Widget| {
+        let bounds = widget.compute_bounds(&toolbar).expect("in the toolbar");
+        bounds.y() + bounds.height() / 2.0
+    };
+    let line = middle(search.upcast_ref());
+    for part in [filter.upcast_ref::<gtk::Widget>(), reset_all.upcast_ref()] {
+        assert!(
+            (middle(part) - line).abs() < 2.0,
+            "one line: {} and {line}",
+            middle(part)
+        );
+    }
+
+    resize_to(&settings, 670, 1500);
+    preview.set_open(true);
+    settle();
+    let switcher = descendants::<RadioCards>(&preview.body).remove(0);
+    let menu = preview.picture().first_child().expect("the menu");
+    let menu_height = menu.measure(gtk::Orientation::Vertical, -1).1;
+    for percent in [100, 75, 50] {
+        let own = (percent != 100).then(|| f64::from(menu_height * percent / 100));
+        settings.page.save_preferences(PreferencesUpdate {
+            menu_preview_height: Some(own),
+            ..PreferencesUpdate::default()
+        });
+        wait_until("the menu's scale", || {
+            (preview.menu_scale() - f64::from(percent) / 100.0).abs() < 0.02
+        });
+        settle();
+        let text = switcher.compute_bounds(&host).expect("laid out").x();
+        let edge = menu.compute_bounds(&host).expect("drawn").x();
+        assert!(
+            (edge - text).abs() < 1.0,
+            "{percent} %: the menu at {edge}, the text at {text}"
+        );
+    }
+}
+
 /// The open card is as tall as its content, the whole menu at its own
 /// size, in a window tall enough. Dragging its lower edge with the pointer
 /// draws the menu smaller, live and in proportion, down to half its size;
@@ -963,6 +1021,54 @@ fn the_preview_and_the_list_offer_segments_at_every_width() {
         for (name, segments) in [("preview", &switcher), ("filter", &filter), ("style", &style)] {
             assert!(!super::segments::is_drop_down(segments), "{name} at {width}");
             assert_eq!(segments.height(), 30, "{name} on one line at {width}");
+        }
+    }
+}
+
+/// The menu drawn smaller keeps every letter whole at any scale: it is
+/// drawn as a picture made at its own size, never as text through a
+/// fractional scale, whose capitals GTK cut by their top row (at 75 %
+/// the icon row's "Cut", "Copy", "Paste" and "Rename"). At its own size
+/// it is drawn as it is.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn the_smaller_menu_keeps_its_letters_whole() {
+    use gtk::subclass::prelude::{ObjectSubclassIsExt, WidgetImpl};
+    use ox_core::settings::PreferencesUpdate;
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize_to(&settings, 670, 1500);
+    preview.set_open(true);
+    settle();
+    let bin = preview
+        .picture()
+        .downcast::<crate::scaled_bin::ScaledBin>()
+        .expect("drawn smaller");
+    let menu = bin.first_child().expect("the menu");
+    let menu_height = menu.measure(gtk::Orientation::Vertical, -1).1;
+    for percent in [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50] {
+        let own = (percent != 100).then(|| f64::from(menu_height * percent / 100));
+        settings.page.save_preferences(PreferencesUpdate {
+            menu_preview_height: Some(own),
+            ..PreferencesUpdate::default()
+        });
+        wait_until("the menu's scale", || {
+            (preview.menu_scale() - f64::from(percent) / 100.0).abs() < 0.02
+        });
+        settle();
+        let drawn = gtk::Snapshot::new();
+        WidgetImpl::snapshot(bin.imp(), &drawn);
+        let nodes = drawn
+            .to_node()
+            .map(|node| String::from_utf8_lossy(&node.serialize()).into_owned())
+            .unwrap_or_default();
+        if percent < 100 {
+            assert!(
+                !nodes.contains("text {") && nodes.contains("texture-scale"),
+                "{percent} %: drawn as a picture, no text through the scale"
+            );
         }
     }
 }

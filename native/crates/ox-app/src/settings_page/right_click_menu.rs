@@ -379,6 +379,10 @@ fn use_custom_menu_row(page: &SettingsPage) -> SettingRow {
     row
 }
 
+/// The least width of the list's search field on the line of its filter
+/// and Reset all.
+const SEARCH_LEAST_WIDTH: i32 = 140;
+
 /// The list's search, its filter and Reset all.
 fn toolbar() -> (gtk::Box, gtk::SearchEntry, gtk::Button, RadioCards) {
     let (toolbar, search, reset_all) = parts::search_toolbar(&gettext("Search commands"));
@@ -394,7 +398,10 @@ fn toolbar() -> (gtk::Box, gtk::SearchEntry, gtk::Button, RadioCards) {
     filter.set_valign(gtk::Align::Center);
     reset_all.set_label(&gettext("Reset all"));
     toolbar.set_margin_bottom(0);
-    parts::flow_toolbar(&toolbar);
+    // The search shrinks to 140 px before Reset all leaves the line, so
+    // search, filter and Reset all share one line beside the preview's
+    // column, as on the board.
+    parts::flow_toolbar_from(&toolbar, SEARCH_LEAST_WIDTH);
     toolbar.add_css_class("menu-commands-toolbar");
     (toolbar, search, reset_all, filter)
 }
