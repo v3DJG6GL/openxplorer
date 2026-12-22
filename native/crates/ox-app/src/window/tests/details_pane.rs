@@ -13,6 +13,7 @@ use crate::media_details::tests::{camera_exif, jpeg_with_exif};
 use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
 use crate::test_support::portal::EmailPortal;
 use crate::window::details_pane::ShownProperty;
+use crate::window::quick_preview::UNKNOWN;
 
 /// Opens a window on `fixture` with the details pane shown.
 fn window_with_pane(fixture: &Fixture) -> TestWindow {
@@ -87,6 +88,39 @@ fn a_photos_camera_rows_follow_its_file_rows() {
     test.window.update_details_pane();
     assert_eq!(value(&pane.shown_properties(), "Camera model"), Some("FO-100"));
     assert!(!pane.reading_metadata());
+}
+
+/// A picture's Dimensions read the same, "1920 x 1080" as Windows 11
+/// words them, whether the preview or the metadata reader names them
+/// first: the row's text never changes when the other lands.
+///
+/// parity: PROP-009
+#[gtk::test]
+fn a_pictures_dimensions_keep_their_text_when_the_reader_lands() {
+    let fixture = Fixture::standard();
+    fs::write(
+        fixture.path("Lighthouse.png"),
+        crate::test_support::pictures::png_sized(1920, 1080, 0x0033_6699),
+    )
+    .expect("the picture");
+    let test = window_with_pane(&fixture);
+    let pane = test.window.details_pane();
+    test.select_named("Lighthouse.png");
+
+    let seen = std::cell::RefCell::new(Vec::<String>::new());
+    wait_until("the preview and the reader", || {
+        if let Some(shown) = value(&pane.shown_properties(), "Dimensions") {
+            let mut seen = seen.borrow_mut();
+            if seen.last().map(String::as_str) != Some(shown) {
+                seen.push(shown.to_owned());
+            }
+        }
+        !pane.reading_metadata() && pane.shown_picture_size().is_some()
+    });
+    // The row stands from the start, with "–" until the size is read.
+    let seen = seen.into_inner();
+    let read = seen.strip_prefix(&[UNKNOWN.to_owned()]).unwrap_or(&seen);
+    assert_eq!(read, ["1920 x 1080"]);
 }
 
 /// Moving on before the reader starts reads nothing for the photo, and

@@ -14,8 +14,6 @@
 //! and for a folder on an SMB share its picture on the network bar (the
 //! owner's icon mapping, 2026-09-28).
 
-use std::path::PathBuf;
-
 use gtk::gio;
 use gtk::prelude::FileExt;
 use ox_core::entry::Entry;
@@ -76,12 +74,10 @@ impl Preview {
 /// (PROP-011).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::window) enum MediaPreview {
-    /// A local image, decoded and scaled; `size` is its size in bytes,
-    /// `modified` when it was changed.
+    /// An image read from its original location, including an SMB share.
     Image {
-        path: PathBuf,
+        file: super::preview_page::PreviewFile,
         size: u64,
-        modified: Option<u64>,
     },
     /// An audio (`is_video` false) or video file, with a player; audio
     /// keeps the item's `art` above its controls. `uri` is the file the
@@ -118,7 +114,7 @@ impl MediaPreview {
     /// Whether this is the preview of the item at `uri`.
     pub(in crate::window) fn is_of(&self, uri: &str) -> bool {
         match self {
-            Self::Image { path, .. } => gio::File::for_path(path).uri() == uri,
+            Self::Image { file, .. } => file.uri == uri,
             Self::Recording { uri: shown, .. }
             | Self::Document { uri: shown, .. }
             | Self::Folder { uri: shown, .. } => shown == uri,
@@ -126,7 +122,7 @@ impl MediaPreview {
     }
 
     /// The preview of `item` under the network `rules`: a local file or
-    /// folder has one, and a recording on a share or behind a Recent
+    /// folder has one, and an image or recording on a share or behind a Recent
     /// files row too ([`Self::recording`]).
     fn of(item: &FileItem, rules: PreviewRules) -> Option<Self> {
         let entry = item.entry();
@@ -153,22 +149,30 @@ impl MediaPreview {
                 chosen: crate::icons::file_icons::picture_for(entry),
             });
         }
-        let path = gio::File::for_uri(&entry.uri)
-            .path()
-            .filter(|_| entry.uri.starts_with("file:"))?;
-        let content_type = entry.content_type.as_deref().unwrap_or_default();
-        let media = content_type.split('/').next().unwrap_or_default();
-        Some(match media {
-            "image" => Self::Image {
-                path,
+        if content_type.starts_with("image/") {
+            let uri = entry.item_uri();
+            if (rules.remote || is_smb_location(uri)) && !rules.remote_previews {
+                return None;
+            }
+            if !uri.starts_with("file:") && !is_smb_location(uri) {
+                return None;
+            }
+            return Some(Self::Image {
+                file: super::preview_page::PreviewFile {
+                    uri: uri.to_owned(),
+                    modified: entry.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+                    size: entry.size,
+                    local_only: !rules.remote_previews,
+                },
                 size: entry.size.unwrap_or_default(),
-                modified: entry.modified.and_then(|seconds| u64::try_from(seconds).ok()),
-            },
-            _ => Self::Document {
+            });
+        }
+        (entry.uri.starts_with("file:") && gio::File::for_uri(&entry.uri).path().is_some()).then(|| {
+            Self::Document {
                 uri: entry.uri.clone(),
                 chosen: crate::icons::file_icons::picture_for(entry),
                 thumbnail: None,
-            },
+            }
         })
     }
 
@@ -811,7 +815,7 @@ mod tests {
         assert!(date_text(modified, false).starts_with(&date_text(modified, true)));
     }
 
-    /// Only a local file has a content preview, chosen by its type; a
+    /// A local file has a content preview, chosen by its type; a
     /// picture, video or audio file, local or not, has its details read.
     ///
     /// parity: PROP-011, PROP-009
@@ -825,9 +829,13 @@ mod tests {
         assert_eq!(
             content.media,
             Some(MediaPreview::Image {
-                path: PathBuf::from("/tmp/ox-test/Beach.png"),
-                size: 10,
-                modified: photo.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+                file: super::super::preview_page::PreviewFile {
+                    uri: photo.uri.clone(),
+                    modified: photo.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+                    size: Some(10),
+                    local_only: true,
+                },
+                size: 10
             })
         );
         assert_eq!(
@@ -838,6 +846,19 @@ mod tests {
                 size: Some(10),
                 modified: photo.modified.and_then(|seconds| u64::try_from(seconds).ok()),
             })
+        );
+        let mut shared = photo.clone();
+        shared.uri = "smb://studio-nas/Photos/Beach.png".to_owned();
+        let item = FileItem::new(shared.clone());
+        assert_eq!(MediaPreview::of(&item, NO_NETWORK_PREVIEWS), None);
+        let on = PreviewRules {
+            remote: true,
+            remote_previews: true,
+            archive_contents: true,
+        };
+        assert!(
+            matches!(MediaPreview::of(&item, on), Some(MediaPreview::Image { file, .. })
+            if file.uri == shared.uri && !file.local_only)
         );
         photo.content_type = Some("video/mp4".to_owned());
         assert!(matches!(

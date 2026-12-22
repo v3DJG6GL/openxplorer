@@ -453,8 +453,10 @@ fn attributes_text(properties: &ItemProperties) -> Option<String> {
     (!letters.is_empty()).then_some(letters)
 }
 
-/// `1920 x 1080`.
-pub(super) fn dimensions_text(width: u32, height: u32) -> String {
+/// `1920 x 1080`, a picture's dimensions as Windows 11 words them in
+/// Properties' Details tab, the Details pane, Content view and the
+/// replace-or-skip dialog.
+pub(crate) fn dimensions_text(width: impl std::fmt::Display, height: impl std::fmt::Display) -> String {
     ox_core::i18n::format_message(
         "{width} x {height}",
         &[("width", &width.to_string()), ("height", &height.to_string())],

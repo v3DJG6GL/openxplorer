@@ -145,7 +145,7 @@ fn the_header_says_what_is_known_of_the_file() {
     wait_until("the video's length and size", || {
         test.window
             .quick_preview_subtitle()
-            .ends_with(" · 0:02 · 320 × 240")
+            .ends_with(" · 0:02 · 320 x 240")
     });
 }
 
