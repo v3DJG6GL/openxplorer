@@ -560,16 +560,35 @@ fn a_bubble_closes_when_the_pointer_leaves_during_an_open_list() {
     let mut pointer = Pointer::connect();
     let window = &settings.test.window;
     let probe = (8, 8);
-    for (category, title) in [
-        (Category::General, "New tabs open"),
-        (Category::FilesAndFolders, "Double-click on empty space"),
-    ] {
+    // Rows with a drop-down and an ⓘ: many short choices are segments.
+    let rows: Vec<_> = Category::ALL
+        .into_iter()
+        .flat_map(|category| {
+            let rows = settings.page.category_section(category).rows();
+            rows.into_iter().map(move |row| (category, row))
+        })
+        .filter(|(_, row)| {
+            row.info().is_some()
+                && row.controls().first().is_some_and(|control| {
+                    control
+                        .downcast_ref::<gtk::MenuButton>()
+                        .and_then(gtk::MenuButton::popover)
+                        .is_some_and(|list| list.is::<super::super::choice_list::ChoiceList>())
+                })
+        })
+        .take(2)
+        .collect();
+    assert_eq!(rows.len(), 2, "two drop-down rows with an ⓘ");
+    for (category, row) in rows {
         settings.page.show_view(SettingsView::Category(category));
-        let row = settings.row(title);
+        let title = row.text().title;
         let info = row.info().expect("the row has an ⓘ");
         let drop_down = descendants::<gtk::MenuButton>(&row).remove(0);
         let list = drop_down.popover().expect("the drop-down has a list");
         wait_until("the page to be laid out", || info.widget().width() > 0);
+        // Focus scrolls the row into view, where the pointer can reach it.
+        drop_down.grab_focus();
+        wait_for(REST);
         let away = screen_point(&mut pointer, window, (4.0, 4.0), probe);
         let middle = f64::from(info.widget().width()) / 2.0;
         let on_button = screen_point(&mut pointer, info.widget(), (middle, middle), probe);
