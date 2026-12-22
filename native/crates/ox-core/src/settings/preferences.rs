@@ -688,8 +688,7 @@ pub struct Preferences {
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
     /// second by default, the owner's choice; stored as `paneHoverDelay`
-    /// only when it is another one. A file without it may be from before
-    /// it existed, and hold the pane's old switch off (`read.rs`).
+    /// only when it is another one.
     #[serde(rename = "paneHoverDelay", skip_serializing_if = "PaneHoverDelay::is_default")]
     pub pane_hover_delay: PaneHoverDelay,
     /// Choosing a date, kind or size in Search options writes
