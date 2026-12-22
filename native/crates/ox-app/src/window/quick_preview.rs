@@ -521,7 +521,9 @@ fn open_plain_file(path: &Path) -> Option<std::fs::File> {
 /// the tags.
 fn tag_code(buffer: &gtk::TextBuffer, runs: &[code::Run]) -> Vec<gtk::TextTag> {
     let mut tags: Vec<(code::Run, gtk::TextTag)> = Vec::new();
-    for run in runs {
+    // From the last to the first: GTK finds a place in a line slower with
+    // every run before it.
+    for run in runs.iter().rev() {
         let same_look = |known: &code::Run| {
             known.colour == run.colour && known.bold == run.bold && known.italic == run.italic
         };
