@@ -2485,6 +2485,7 @@ dependencies = [
  "ab_glyph",
  "async-channel",
  "csv",
+ "flate2",
  "gdk4-wayland",
  "gio",
  "glib",

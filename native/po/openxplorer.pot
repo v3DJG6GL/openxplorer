@@ -448,7 +448,7 @@ msgid "{error}\n\nNo existing file was replaced."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/archive_view/compress.rs
+#: crates/ox-app/src/archive_view/compress.rs crates/ox-app/src/photo_rotate.rs
 msgid "{name} ({reason})"
 msgstr ""
 
@@ -1762,6 +1762,43 @@ msgstr ""
 
 #: crates/ox-app/src/network/discovery.rs
 msgid "The GVfs network browser is not installed."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "Animated pictures can't be rotated."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "Another program changed this picture while it was being rotated."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/photo_rotate.rs
+msgid "Could not rotate {count} picture: {named}"
+msgid_plural "Could not rotate {count} pictures: {named}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/photo_rotate.rs
+msgid "Could not rotate {name}: {error}"
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs crates/ox-app/src/window/send_to.rs
+msgid "This folder is read-only."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "This picture can't be rotated."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "This picture is read-only."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/photo_rotate.rs crates/ox-core/src/permissions.rs
+msgid "{named} and {more} more"
 msgstr ""
 
 #: crates/ox-app/src/properties.rs
@@ -6636,10 +6673,6 @@ msgstr ""
 msgid "Select the items to compress."
 msgstr ""
 
-#: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/transfer.rs crates/ox-app/src/window/send_to.rs
-msgid "This folder is read-only."
-msgstr ""
-
 #: crates/ox-app/src/window/archive_actions.rs crates/ox-app/src/window/file_ops/availability.rs crates/ox-app/src/window/file_ops/links.rs crates/ox-app/src/window/send_to.rs
 msgid "Wait for the running file operation to finish."
 msgstr ""
@@ -8811,11 +8844,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/folder_tree/menu.rs
 msgid "Show hidden folders"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/gallery.rs
-msgid "Could not rotate {name}: {error}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -13451,11 +13479,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/permissions.rs
 msgid "These items could not be changed: {named}"
-msgstr ""
-
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/permissions.rs
-msgid "{named} and {more} more"
 msgstr ""
 
 #: crates/ox-core/src/places/known_folders.rs
