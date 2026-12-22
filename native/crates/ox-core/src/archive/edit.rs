@@ -17,6 +17,7 @@
 //!   replaced (the rename exchanges the two names, then checks what it
 //!   took out, and puts it back when another program changed it), so a
 //!   change made meanwhile is never lost.
+//!   ([`crate::safe_replace`] does both, for Rotate too.)
 //! - Members a ZIP keeps are copied as they are stored, never
 //!   decompressed and compressed again: their method, data and CRC-32
 //!   stay byte for byte. A TAR or a 7z, compressed as a whole, is written
@@ -33,14 +34,13 @@
 //!   new name that an item already has refuses the edit.
 
 use std::collections::HashSet;
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{self, BufWriter, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gio::prelude::*;
-use rustix::fs::{renameat_with, OFlags, RenameFlags, CWD};
+use rustix::fs::OFlags;
 
 use super::create::seven_zip_writer::SevenZipWriter;
 use super::create::tar_writer::TarWriter;
@@ -54,12 +54,11 @@ use super::zip::{CompressionMethod, Encryption, MemberFileType, SevenZipCoding, 
 use super::ArchiveError;
 use crate::location::{file_uri, normalise, validate_name};
 use crate::private_storage::KernelOpenFlags;
-use crate::random::{random_hex, NAME_BYTES};
+#[cfg(test)]
+use crate::safe_replace::STAGING_PREFIX;
+use crate::safe_replace::{may_replace, publish, sync_folder, Fingerprint, ReplaceError, Staging};
 use crate::transfer::{Cancellation, Progress, ProgressScope, TransferError, WriteGuard};
 
-/// Staging files are `.openxplorer-edit-<32 hex digits>.part`.
-const STAGING_PREFIX: &str = ".openxplorer-edit-";
-const STAGING_SUFFIX: &str = ".part";
 /// The archive endings the editor writes; `.tar.zst`, RAR and ISO stay
 /// read-only.
 const EDITABLE_ENDINGS: [&str; 10] = [
@@ -137,8 +136,7 @@ pub fn can_edit_archive(archive_uri: &str) -> bool {
 /// Whether the user may write the file at `path` and the folder it is in,
 /// which replacing it needs.
 fn is_writable(path: &Path) -> bool {
-    let may_write = |path: &Path| rustix::fs::access(path, rustix::fs::Access::WRITE_OK).is_ok();
-    may_write(path) && path.parent().is_some_and(may_write)
+    may_replace(path).is_ok()
 }
 
 /// The local path of a `file:` location.
@@ -237,7 +235,7 @@ impl ArchiveEditor {
             .ok_or(ArchiveError::EditNotSupported)?;
         self.check_writable(&file_uri(&folder))?;
         self.check_writable(&uri)?;
-        let original = Fingerprint::at(&path)?;
+        let original = Fingerprint::at(&path)?.ok_or(ArchiveError::EditNotSupported)?;
         // A file the user made read-only is not replaced, though its
         // folder would let it be.
         if !is_writable(&path) {
@@ -271,7 +269,8 @@ impl ArchiveEditor {
                 previous_left_at: None,
             });
         }
-        let (staging, output) = Staging::create(&folder, cancel)?;
+        let (staging, output) = Staging::create::<ArchiveError>(&folder, Some(cancel.cancellable()))
+            .map_err(|error| error.unless_cancelled(cancel))?;
         // A Cancel at any point before the archive is replaced keeps it:
         // it is checked after the writing, after the file reaches the
         // disk and just before the replacement, which cannot be undone.
@@ -285,7 +284,7 @@ impl ArchiveEditor {
         if let Err(error) = written.and_then(|()| Ok(cancel.check()?)) {
             return Err(staging.discard(error.unless_cancelled(cancel)));
         }
-        let previous_left_at = publish(&staging, &path, original)?;
+        let previous_left_at = publish::<ArchiveError>(&staging, &path, &original)?;
         sync_folder(&folder);
         let files_total = plan.file_count();
         let finished = JobProgress {
@@ -411,46 +410,6 @@ impl ArchiveEditor {
             items: None,
             name: None,
         });
-    }
-}
-
-/// What identifies the archive's file and its contents: the edit goes
-/// ahead only while all of it stays the same.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Fingerprint {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-    /// Not compared: the permissions the rewritten archive gets.
-    mode: u32,
-}
-
-impl Fingerprint {
-    fn of(metadata: &std::fs::Metadata) -> Self {
-        Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-            size: metadata.len(),
-            modified: (metadata.mtime(), metadata.mtime_nsec()),
-            mode: metadata.mode() & 0o7777,
-        }
-    }
-
-    /// The fingerprint of the regular file at `path`, never following a
-    /// link: an archive reached through a link is not replaced.
-    fn at(path: &Path) -> Result<Self, ArchiveError> {
-        let metadata = std::fs::symlink_metadata(path)?;
-        if !metadata.file_type().is_file() {
-            return Err(ArchiveError::EditNotSupported);
-        }
-        Ok(Self::of(&metadata))
-    }
-
-    /// True when `other` is the same file with the same contents.
-    fn is_same(&self, other: &Self) -> bool {
-        (self.device, self.inode, self.size, self.modified)
-            == (other.device, other.inode, other.size, other.modified)
     }
 }
 
@@ -1031,144 +990,18 @@ impl Read for MemberRead<'_, '_> {
     }
 }
 
-/// The staging file the new archive is written into.
-struct Staging {
-    path: PathBuf,
-    /// The device and inode of the file this edit created.
-    identity: (u64, u64),
-}
-
-impl Staging {
-    /// Creates a new private staging file in `folder`, never over an
-    /// existing item.
-    fn create(folder: &Path, cancel: &Cancellation) -> Result<(Self, gio::FileOutputStream), ArchiveError> {
-        let digits = random_hex(NAME_BYTES).map_err(|error| {
-            TransferError::failed(crate::i18n::format_message(
-                "Could not reserve a private staging name. {error}",
-                &[("error", &error.to_string())],
-            ))
-        })?;
-        let path = folder.join(format!("{STAGING_PREFIX}{digits}{STAGING_SUFFIX}"));
-        let output = gio::File::for_path(&path)
-            .create(gio::FileCreateFlags::PRIVATE, Some(cancel.cancellable()))
-            .map_err(|error| ArchiveError::from(error).unless_cancelled(cancel))?;
-        // Without its identity the file could not be told apart from
-        // another later, so the edit stops before writing anything.
-        let Some(identity) = identity_at(&path) else {
-            drop(output);
-            let _ = std::fs::remove_file(&path);
-            return Err(ArchiveError::ArchiveChangedDuringEdit);
-        };
-        Ok((Self { path, identity }, output))
+/// The archive editor's errors for [`crate::safe_replace`].
+impl ReplaceError for ArchiveError {
+    fn changed() -> Self {
+        ArchiveError::ArchiveChangedDuringEdit
     }
 
-    /// The staging file, opened without following a link, while it is
-    /// still the file this edit created.
-    fn open_own(&self) -> Result<File, ArchiveError> {
-        let file = OpenOptions::new()
-            .read(true)
-            .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
-            .open(&self.path)?;
-        let metadata = file.metadata()?;
-        if (metadata.dev(), metadata.ino()) != self.identity {
-            return Err(ArchiveError::ArchiveChangedDuringEdit);
+    fn left_behind(cause: Self, staging_uri: String, cleanup: io::Error) -> Self {
+        ArchiveError::ArchiveLeftBehind {
+            cause: Box::new(cause),
+            staging_uri,
+            cleanup: cleanup.into(),
         }
-        Ok(file)
-    }
-
-    /// Gives the finished staging file the archive's permissions and
-    /// writes it to the disk.
-    fn finish(&self, mode: u32) -> Result<(), ArchiveError> {
-        let file = self.open_own()?;
-        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
-        file.sync_all()?;
-        Ok(())
-    }
-
-    /// Removes the staging file after `cause` stopped the edit, and
-    /// returns the error to report: `cause`, or
-    /// [`ArchiveError::ArchiveLeftBehind`] when it could not be removed.
-    fn discard(&self, cause: ArchiveError) -> ArchiveError {
-        match std::fs::symlink_metadata(&self.path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return cause,
-            Ok(metadata) if (metadata.dev(), metadata.ino()) != self.identity => return cause,
-            _ => {}
-        }
-        match std::fs::remove_file(&self.path) {
-            Ok(()) => cause,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => cause,
-            Err(error) => ArchiveError::ArchiveLeftBehind {
-                cause: Box::new(cause),
-                staging_uri: file_uri(&self.path),
-                cleanup: error.into(),
-            },
-        }
-    }
-}
-
-/// Replaces the archive at `path` with the finished staging file, only
-/// while it is still the file `original` describes. Returns where the
-/// previous archive remains when it could not be removed.
-fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Option<String>, ArchiveError> {
-    match renameat_with(CWD, &staging.path, CWD, path, RenameFlags::EXCHANGE) {
-        Ok(()) => {
-            // The staging name now holds what was under the archive's name.
-            let previous = std::fs::symlink_metadata(&staging.path)
-                .ok()
-                .filter(|metadata| metadata.file_type().is_file())
-                .map(|metadata| Fingerprint::of(&metadata));
-            let is_previous_original = previous.is_some_and(|previous| previous.is_same(&original));
-            let is_new_archive = identity_at(path) == Some(staging.identity);
-            if !is_previous_original || !is_new_archive {
-                // Another program's change goes back under its name.
-                if let Err(error) = renameat_with(CWD, &staging.path, CWD, path, RenameFlags::EXCHANGE) {
-                    return Err(ArchiveError::ArchiveLeftBehind {
-                        cause: Box::new(ArchiveError::ArchiveChangedDuringEdit),
-                        staging_uri: file_uri(&staging.path),
-                        cleanup: io::Error::from(error).into(),
-                    });
-                }
-                return Err(staging.discard(ArchiveError::ArchiveChangedDuringEdit));
-            }
-            match std::fs::remove_file(&staging.path) {
-                Ok(()) => Ok(None),
-                Err(_) => Ok(Some(file_uri(&staging.path))),
-            }
-        }
-        // A file system that cannot exchange names: the archive is checked
-        // just before the rename replaces it.
-        Err(error) if is_unsupported(error) => {
-            let current = Fingerprint::at(path);
-            let is_ours = identity_at(&staging.path) == Some(staging.identity);
-            if !is_ours || !current.is_ok_and(|current| current.is_same(&original)) {
-                return Err(staging.discard(ArchiveError::ArchiveChangedDuringEdit));
-            }
-            std::fs::rename(&staging.path, path).map_err(|error| staging.discard(error.into()))?;
-            Ok(None)
-        }
-        Err(error) => Err(staging.discard(io::Error::from(error).into())),
-    }
-}
-
-/// The device and inode of the item at `path`, never following a link.
-fn identity_at(path: &Path) -> Option<(u64, u64)> {
-    std::fs::symlink_metadata(path)
-        .ok()
-        .map(|metadata| (metadata.dev(), metadata.ino()))
-}
-
-/// Whether a rename failed only because the file system cannot exchange.
-fn is_unsupported(error: rustix::io::Errno) -> bool {
-    use rustix::io::Errno;
-    error == Errno::INVAL || error == Errno::NOSYS || error == Errno::OPNOTSUPP
-}
-
-/// Writes the folder's new entries to the disk, as far as it can.
-fn sync_folder(folder: &Path) {
-    if let Ok(folder) = File::open(folder) {
-        // The archive is already replaced; a folder that cannot be synced
-        // is written out by the system later.
-        let _ = folder.sync_all();
     }
 }
 
