@@ -105,6 +105,7 @@ ox-quick-preview .preview-controls {
   border-top: 1px solid @ox_border;
 }
 ox-quick-preview button.quick-preview-icon-button,
+ox-quick-preview menubutton.quick-preview-icon-button > button,
 .preview-controls button.preview-tool,
 .preview-controls menubutton.preview-tool > button {
   min-width: 32px;
@@ -116,6 +117,7 @@ ox-quick-preview button.quick-preview-icon-button,
   background-clip: padding-box;
 }
 ox-quick-preview button.quick-preview-icon-button:focus-visible,
+ox-quick-preview menubutton.quick-preview-icon-button > button:focus-visible,
 .preview-controls button.preview-tool:focus-visible,
 .preview-controls menubutton.preview-tool > button:focus-visible { outline-offset: -5px; }
 /* Fit, 1:1 and Fit page, and the zoom level: a plate as wide as the
@@ -124,6 +126,7 @@ ox-quick-preview button.quick-preview-icon-button:focus-visible,
 .preview-controls menubutton.preview-level > button { min-width: 24px; padding: 0 8px; border-width: 4px 0; }
 .preview-controls button.preview-text-tool { font-weight: 600; }
 /* A button whose popup is open keeps its plate. */
+ox-quick-preview menubutton.quick-preview-icon-button > button:checked,
 .preview-controls menubutton.preview-tool > button:checked { background-color: @ox_hover; }
 /* A toggle that is on: a plate and the accent's glyph; one that does
    nothing now does not look pressed. */

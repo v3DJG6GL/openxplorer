@@ -471,7 +471,8 @@ impl BrowserWindow {
             || chrome.top.wants()
             || keyboard_in(self, &preview.header)
             || keyboard_in(self, &chrome.title_pin)
-            || preview.open_with.is_active();
+            || preview.open_with.is_active()
+            || preview.header_fold.more.is_active();
         let filmstrip = chrome.strip_pin.is_active()
             || chrome.strip.wants()
             || keyboard_in(self, strip)

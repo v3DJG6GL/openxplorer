@@ -76,6 +76,7 @@ mod code;
 mod fill;
 mod filmstrip;
 mod font;
+mod header_fold;
 mod kind;
 mod layer;
 mod table;
@@ -133,6 +134,9 @@ const LARGE_ICON: i32 = 96;
 
 /// The header's buttons' glyphs.
 const GLYPH: i32 = 20;
+
+/// The glyph in a narrow card's Open with, beside its small chevron.
+const SMALL_GLYPH: i32 = 16;
 
 /// The least size of the header's icon buttons, a pointer's target.
 const TARGET: i32 = 40;
@@ -251,6 +255,8 @@ pub(super) struct QuickPreview {
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
+    /// What the header gives up in a narrow card.
+    header_fold: header_fold::HeaderFold,
     /// The header, which floats over the preview in Fill window.
     header: gtk::Box,
     /// The body and the Details strip.
@@ -498,6 +504,7 @@ struct Header {
     details: gtk::ToggleButton,
     fill: gtk::ToggleButton,
     close: gtk::Button,
+    fold: header_fold::HeaderFold,
 }
 
 impl Header {
@@ -539,8 +546,13 @@ impl Header {
             .build();
         let open_with_label = gettext("Open with");
         let open_with_words = gtk::Label::new(Some(&open_with_label));
+        // In its words' place in a narrow card.
+        let open_with_icon = icons::image(Icon::OpenWith, SMALL_GLYPH);
+        open_with_icon.set_visible(false);
+        let open_with_content = super::drop_down_content(&open_with_words);
+        open_with_content.prepend(&open_with_icon);
         let open_with = gtk::MenuButton::builder()
-            .child(&super::drop_down_content(&open_with_words))
+            .child(&open_with_content)
             .valign(gtk::Align::Center)
             .css_classes([ButtonStyle::Bordered.css_class()])
             .build();
@@ -586,6 +598,8 @@ impl Header {
         header.append(&only_previewable);
         header.append(&strip_toggle);
         header.append(&details);
+        let fold = header_fold::HeaderFold::new(open_with_words, open_with_icon);
+        header.append(&fold.more);
         header.append(&fill);
         header.append(&close);
         Self {
@@ -601,6 +615,7 @@ impl Header {
             details,
             fill,
             close,
+            fold,
         }
     }
 }
@@ -667,6 +682,7 @@ impl QuickPreview {
             details,
             fill,
             close,
+            fold: header_fold,
         } = Header::new();
         card.append(&header);
 
@@ -747,6 +763,7 @@ impl QuickPreview {
             details,
             fill,
             close,
+            header_fold,
             header,
             middle,
             body,
@@ -1173,6 +1190,7 @@ impl BrowserWindow {
             move || window.copy_quick_picture()
         ));
         self.connect_quick_open_with(preview);
+        self.connect_quick_more(preview);
         let window = self.downgrade();
         preview.zoom.connect_settled(move |level| {
             if let Some(window) = window.upgrade() {
@@ -1325,6 +1343,7 @@ impl BrowserWindow {
             move || {
                 window.place_quick_details();
                 if let Some(preview) = window.quick_preview() {
+                    preview.fit_header(Some(card_width));
                     preview.fit_player(window.scale_factor().max(1));
                 }
             }
@@ -1617,17 +1636,23 @@ impl BrowserWindow {
                 let Some(choice) = choice else {
                     return;
                 };
-                let item = window
-                    .quick_preview()
-                    .and_then(|preview| preview.state.borrow().item.clone());
-                window.close_quick_preview();
-                match (item, choice) {
-                    (Some(item), Some(app)) => window.open_item_with_app(&item, &app.id),
-                    (Some(item), None) => window.open_item_with_chooser(&item),
-                    (None, _) => {}
-                }
+                window.open_quick_previewed_with(choice.as_ref().map(|app| app.id.as_str()));
             }
         ));
+    }
+
+    /// Closes the card and opens its item with the application `id`, or
+    /// one chosen in Open with.
+    fn open_quick_previewed_with(&self, id: Option<&str>) {
+        let item = self
+            .quick_preview()
+            .and_then(|preview| preview.state.borrow().item.clone());
+        self.close_quick_preview();
+        match (item, id) {
+            (Some(item), Some(id)) => self.open_item_with_app(&item, id),
+            (Some(item), None) => self.open_item_with_chooser(&item),
+            (None, _) => {}
+        }
     }
 
     /// A key pressed while the quick preview is shown (see the module's
@@ -2175,6 +2200,8 @@ impl BrowserWindow {
                     preview.controls.choose_level(value);
                 }
             }),
+            // The header's "…" in a narrow card.
+            super::actions::text_action(WindowAction::QuickPreviewMore, BrowserWindow::choose_quick_more),
         ]);
     }
 
@@ -2597,8 +2624,12 @@ impl BrowserWindow {
             .filmstrip
             .show_current(current, preview.state.borrow().stepped);
         let several = preview.filmstrip.unfiltered_count() > 1;
-        preview.only_previewable.set_visible(several);
-        preview.strip_toggle.set_visible(several);
+        let holds = preview.header_fold.holds.get();
+        preview
+            .header_fold
+            .holds
+            .set(header_fold::Holds { several, ..holds });
+        preview.fit_header(None);
         self.show_quick_filmstrip();
     }
 
@@ -2871,9 +2902,11 @@ impl BrowserWindow {
         preview.title.set_text(&entry.name);
         // A trashed file and a ZIP's member are read through a stand-in,
         // which no application should open in their place.
-        preview
-            .open_with
-            .set_visible(!entry.is_dir && stand_in_place(&entry.uri).is_none());
+        let holds = preview.header_fold.holds.get();
+        preview.header_fold.holds.set(header_fold::Holds {
+            open_with: !entry.is_dir && stand_in_place(&entry.uri).is_none(),
+            ..holds
+        });
         let generation = {
             let mut state = preview.state.borrow_mut();
             state.position = position;
@@ -4180,16 +4213,17 @@ fn open_with_rows(item: &FileItem) -> Vec<Option<crate::integration::Application
     rows
 }
 
+/// What "Open with" calls `choice` ([`open_with_rows`]).
+fn open_with_label(choice: Option<&crate::integration::ApplicationChoice>) -> String {
+    choice.map_or_else(|| gettext("Choose another app"), |app| app.name.clone())
+}
+
 /// Puts `choices` ([`open_with_rows`]) in "Open with"'s `list`: a row per
 /// application, then, after a divider, "Choose another app".
 fn fill_open_with(list: &gtk::ListBox, choices: &[Option<crate::integration::ApplicationChoice>]) {
     list.remove_all();
     for choice in choices {
-        let label = match choice {
-            Some(app) => app.name.clone(),
-            None => gettext("Choose another app"),
-        };
-        let row = super::preview_controls::small_menu_row(&label);
+        let row = super::preview_controls::small_menu_row(&open_with_label(choice.as_ref()));
         if choice.is_none() && choices.len() > 1 {
             row.add_css_class(super::preview_controls::AFTER_DIVIDER);
         }

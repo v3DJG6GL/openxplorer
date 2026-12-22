@@ -784,3 +784,68 @@ fn quick_previews_zip_sizes_end_at_one_edge() {
     );
     assert!((size.xalign() - 1.0).abs() < f32::EPSILON, "to its right end");
 }
+
+/// A narrow card's file name keeps 160 px: Open with loses its words
+/// first, then goes into "…", as do the list's two toggles and Details
+/// when that is not enough; what "…" lists works from there.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_narrow_cards_name_keeps_its_room() {
+    let (fixture, _) = mixed_fixture();
+    std::fs::rename(
+        fixture.path("2 main.rs"),
+        fixture.path("2 a long name for the harbor station's timetable.rs"),
+    )
+    .expect("renamed");
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1200, 800);
+    wait_until("a wide window", || test.window.width() == 1200);
+    focus_item(&test, 2);
+    space(&test);
+    wait_for_frames(&test.window, 3);
+    let words = || {
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        crate::test_support::harness::descendants::<gtk::Label>(&layer)
+            .into_iter()
+            .any(|label| label.text() == "Open with" && label.is_mapped())
+    };
+    let more = test.window.quick_preview_more().expect("the header's …");
+    assert!(words(), "a wide card says Open with");
+    assert!(!more.is_visible(), "and has no …");
+
+    let mut folded = false;
+    for width in [900, 760, 680, 620, 560] {
+        test.window.set_default_size(width, 800);
+        wait_until("the window's width", || test.window.width() <= width);
+        wait_for_frames(&test.window, 4);
+        let name = test.window.quick_preview_name_width();
+        assert!(name >= 160, "{name} px for the name in a {width} px window");
+        folded |= !words();
+        assert!(!words() || !more.is_visible(), "the words go first ({width})");
+    }
+    assert!(folded, "Open with lost its words");
+    assert!(more.is_visible(), "the least window has a …");
+    more.popup();
+    wait_until("the menu", || more.popover().is_some_and(|menu| menu.is_mapped()));
+    let menu = more.popover().and_downcast::<MenuPopover>().expect("the menu");
+    let labels = || {
+        menu.items()
+            .into_iter()
+            .map(|item| item.label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels()[0], "Open with", "{:?}", labels());
+    menu.popdown();
+    if labels().iter().any(|label| label == "Details") {
+        test.activate("quick-preview-more", Some("details"));
+        wait_for_frames(&test.window, 2);
+        let (shown, _) = test.window.quick_preview_strip().expect("the Details strip");
+        assert!(shown, "Details shows from …");
+    }
+
+    test.window.set_default_size(1200, 800);
+    wait_until("a wide window again", || test.window.width() == 1200);
+    wait_until("the words again", words);
+    assert!(!more.is_visible());
+}

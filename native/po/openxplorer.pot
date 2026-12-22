@@ -4339,7 +4339,7 @@ msgstr ""
 msgid "Open ZIP files from other apps with OpenXplorer"
 msgstr ""
 
-#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview.rs
+#: crates/ox-app/resources/ui/open-with-dialog.ui crates/ox-app/src/settings_page/default_apps.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/home_page.rs crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/header_fold.rs
 msgid "Open with"
 msgstr ""
 
@@ -7071,7 +7071,7 @@ msgstr ""
 msgid "Search options"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/preview_controls.rs
+#: crates/ox-app/src/window/command_bar.rs crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/quick_preview/header_fold.rs
 msgid "See more"
 msgstr ""
 
@@ -10097,10 +10097,6 @@ msgid "Close (Esc)"
 msgstr ""
 
 #: crates/ox-app/src/window/quick_preview.rs
-msgid "Details"
-msgstr ""
-
-#: crates/ox-app/src/window/quick_preview.rs
 msgid "Details (I)"
 msgstr ""
 
@@ -10127,19 +10123,7 @@ msgid "Selected items"
 msgstr ""
 
 #: crates/ox-app/src/window/quick_preview.rs
-msgid "Show filmstrip"
-msgstr ""
-
-#: crates/ox-app/src/window/quick_preview.rs
 msgid "Show filmstrip (Ctrl+B)"
-msgstr ""
-
-#: crates/ox-app/src/window/quick_preview.rs
-msgid "Show filmstrip (needs a taller window)"
-msgstr ""
-
-#: crates/ox-app/src/window/quick_preview.rs
-msgid "Show only files with a preview"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -10201,6 +10185,22 @@ msgstr ""
 
 #: crates/ox-app/src/window/quick_preview/filmstrip.rs
 msgid "Filmstrip"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/header_fold.rs
+msgid "Details"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/header_fold.rs
+msgid "Show filmstrip"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/header_fold.rs
+msgid "Show filmstrip (needs a taller window)"
+msgstr ""
+
+#: crates/ox-app/src/window/quick_preview.rs crates/ox-app/src/window/quick_preview/header_fold.rs
+msgid "Show only files with a preview"
 msgstr ""
 
 #: crates/ox-app/src/window/relocated_files.rs
