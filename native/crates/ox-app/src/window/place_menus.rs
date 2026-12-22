@@ -395,7 +395,7 @@ fn quick_access_pin_menu(
                 )
                 .into(),
                 target("Unpin from Quick access", Icon::Unpin, WindowAction::Unpin).into(),
-                compress_to_item(uri).into(),
+                compress_to_item(uri, facts.compress_dialog).into(),
                 target("Copy as path", Icon::CopyAsPath, WindowAction::CopyPathOf)
                     .with_shortcut("Ctrl+Shift+C")
                     .into(),
@@ -623,6 +623,10 @@ pub(in crate::window) struct PlaceFacts {
     pub disk_usage: bool,
     /// 内核挂载的 fstab 网络共享是否允许卸载（卷监视器报告 `can_unmount`）。
     pub can_unmount: bool,
+    /// Compress to opens the Create archive dialog at once (Settings'
+    /// "Compress to opens the Create archive dialog"); off, Windows 11's
+    /// submenu.
+    pub compress_dialog: bool,
 }
 
 impl Default for PlaceFacts {
@@ -635,6 +639,7 @@ impl Default for PlaceFacts {
             own_commands: true,
             disk_usage: false,
             can_unmount: false,
+            compress_dialog: false,
         }
     }
 }
@@ -655,7 +660,7 @@ impl PlaceMenu {
                 uri,
                 favorite,
                 recent,
-            } => super::home_page::file_menu(uri, *favorite, *recent, style),
+            } => super::home_page::file_menu(uri, *favorite, *recent, facts.compress_dialog, style),
             PlaceMenu::Network(location) => (network_entries(location, facts), Vec::new()),
             _ => (self.entries(facts), Vec::new()),
         }
@@ -713,7 +718,16 @@ impl PlaceMenu {
                 uri,
                 favorite,
                 recent,
-            } => super::home_page::file_menu(uri, *favorite, *recent, MenuStyle::Classic).0,
+            } => {
+                super::home_page::file_menu(
+                    uri,
+                    *favorite,
+                    *recent,
+                    facts.compress_dialog,
+                    MenuStyle::Classic,
+                )
+                .0
+            }
             PlaceMenu::SavedShare { uri, mount } => {
                 let mut entries = vec![
                     item(
@@ -1025,6 +1039,9 @@ pub(super) fn facts_in(menu: &PlaceMenu, widget: &impl IsA<gtk::Widget>) -> Plac
         own_commands: window.as_ref().is_none_or(BrowserWindow::own_menu_commands),
         disk_usage,
         can_unmount,
+        compress_dialog: window
+            .as_ref()
+            .is_some_and(BrowserWindow::compress_to_opens_dialog),
     }
 }
 
