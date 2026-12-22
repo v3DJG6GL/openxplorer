@@ -7339,10 +7339,6 @@ msgstr "Apri anteprima ingrandita (Spazio)"
 msgid "Pages"
 msgstr "Pagine"
 
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} pixel"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Date abbreviate"

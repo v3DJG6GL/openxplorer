@@ -65,9 +65,9 @@ fn a_pictures_fit_button_shows_what_a_click_gives() {
     write_picture(&fixture, "Quay.png", (2400, 1800));
     let test = wide_window(&fixture);
     for (name, size, icon) in [
-        ("Tower.png", "1200 × 2400", FILLS_HEIGHT),
-        ("Shore.png", "3000 × 1000", FILLS_WIDTH),
-        ("Quay.png", "2400 × 1800", FILLS_HEIGHT),
+        ("Tower.png", "1200 x 2400", FILLS_HEIGHT),
+        ("Shore.png", "3000 x 1000", FILLS_WIDTH),
+        ("Quay.png", "2400 x 1800", FILLS_HEIGHT),
     ] {
         if test.window.shows_quick_preview() {
             assert!(press(&test, gdk::Key::Escape));

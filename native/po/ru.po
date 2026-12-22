@@ -7532,11 +7532,6 @@ msgstr "Открыть увеличенный просмотр (Пробел)"
 msgid "Pages"
 msgstr "Страницы"
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} пикселей"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Сокращенные даты"

@@ -651,13 +651,9 @@ impl DetailsPane {
                 return;
             };
             if is_image {
-                pane.add_media_property(
-                    "Dimensions",
-                    ox_core::i18n::format_message(
-                        "{width} × {height} pixels",
-                        &[("width", &size.0.to_string()), ("height", &size.1.to_string())],
-                    ),
-                );
+                // In the reader's wording, so its row replaces this one
+                // without the text changing.
+                pane.add_media_property("Dimensions", crate::properties::dimensions_text(size.0, size.1));
             }
             let Some(texture) = texture else {
                 pane.end_picture_loading(false);

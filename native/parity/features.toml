@@ -14575,7 +14575,7 @@ bridge = ["properties"]
 dolphin = "Information panel and Properties Details (KFileMetaData)"
 gnome = "GStreamer discoverer / gdk-pixbuf / tracker-extract (Files uses the image-properties and totem-properties extension pages)"
 native = "partial"
-native_note = "native/crates/ox-app/src/properties/metadata.rs, native/crates/ox-app/src/window/details_pane/media.rs; native/crates/ox-app/src/window/tests/environment.rs (the_details_pane_previews_an_image_and_names_its_dimensions). A local image's 'Dimensions' ('4 × 3 pixels') shows in the details pane; a previewed audio or video file adds 'Length' to the pane once GTK's media backend knows its duration. Properties no longer shows Dimensions on its General tab, as Windows 11 shows them on a Details tab, which is not built yet. Missing: that Details tab, camera (EXIF) data, codecs and document page counts, which need a metadata library the app does not link."
+native_note = "native/crates/ox-app/src/properties/metadata.rs, native/crates/ox-app/src/window/details_pane/media.rs; native/crates/ox-app/src/window/tests/environment.rs (the_details_pane_previews_an_image_and_names_its_dimensions). A local image's 'Dimensions' ('4 x 3', as Windows 11 words them and as the metadata reader does, so the row's text never changes when the reader lands) shows in the details pane; a previewed audio or video file adds 'Length' to the pane once GTK's media backend knows its duration. Properties no longer shows Dimensions on its General tab, as Windows 11 shows them on a Details tab, which is not built yet. Missing: that Details tab, camera (EXIF) data, codecs and document page counts, which need a metadata library the app does not link."
 
 [[feature]]
 id = "PROP-014"
