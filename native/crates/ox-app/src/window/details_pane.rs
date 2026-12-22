@@ -161,6 +161,9 @@ mod imp {
         /// How many pages the document shown has, once `pdfinfo` said
         /// ([`crate::thumbnails::pdf_shape`]).
         pub(super) page_count: Cell<Option<u32>>,
+        /// How wide its first page is to its height, once `pdfinfo` gave it:
+        /// exact, where its picture's is rounded to whole pixels.
+        pub(super) first_page_aspect: Cell<Option<f64>>,
         /// Whether `pdfinfo` ran to its end for the document shown and could
         /// not say, so it is not asked again until another is shown.
         pub(super) shape_failed: Cell<bool>,

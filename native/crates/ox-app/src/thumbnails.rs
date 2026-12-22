@@ -71,6 +71,7 @@ use crate::picture_guard::{self, Limits};
 use memory::Memory;
 use reader::Cached;
 use thumbnailers::Catalogue;
+pub(crate) use writer::texture_to_fit;
 use writer::{Made, Source};
 
 /// How many previews are decoded at a time.
@@ -911,7 +912,7 @@ fn covers(texture: &gdk::Texture, width: i32, height: i32) -> bool {
 }
 
 /// `texture`'s pixels as a picture gdk-pixbuf shrinks.
-fn pixbuf_of(texture: &gdk::Texture) -> Pixbuf {
+pub(crate) fn pixbuf_of(texture: &gdk::Texture) -> Pixbuf {
     let mut downloader = gdk::TextureDownloader::new(texture);
     downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
     let (bytes, stride) = downloader.download_bytes();

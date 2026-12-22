@@ -25,12 +25,13 @@ use gtk::glib;
 use gtk::gdk;
 use gtk::prelude::*;
 
+use super::contents::worth_reading_again;
 use super::document_text::Source;
 use super::preview_page::PreviewFile;
 
-/// The most memory the kept pages take: 96 MB, about sixteen pages at 1x
-/// and four at 2x.
-const KEPT_BYTES: u64 = 96 * 1024 * 1024;
+/// The most memory the kept pages take: 192 MB, which at 2x is the first
+/// two pages of five documents, each as tall as a large window.
+const KEPT_BYTES: u64 = 192 * 1024 * 1024;
 
 /// How long the pages stay kept once no pane shows a document, or a
 /// window closed: stepping through a few other files keeps them.
@@ -101,7 +102,8 @@ pub(super) fn forget_later() {
     });
 }
 
-/// The first pages kept of `file` drawn at least `width` pixels wide, and
+/// The first pages kept of `file` drawn `width` pixels wide, or not so much
+/// narrower that they would be drawn again ([`worth_reading_again`]), and
 /// where their text is read from, if any, marked as just used. A file
 /// whose time of change is unknown is never kept.
 pub(super) fn kept_pages(file: &PreviewFile, width: i32) -> Option<(Vec<gdk::Texture>, Source)> {
@@ -109,7 +111,9 @@ pub(super) fn kept_pages(file: &PreviewFile, width: i32) -> Option<(Vec<gdk::Tex
     file.modified?;
     KEPT.with_borrow_mut(|kept| {
         let at = kept.iter().position(|entry| {
-            entry.file == *file && entry.width >= width && matches!(entry.held, Held::Pages(_))
+            entry.file == *file
+                && !worth_reading_again(width, entry.width)
+                && matches!(entry.held, Held::Pages(_))
         })?;
         let entry = kept.remove(at);
         let found = match &entry.held {

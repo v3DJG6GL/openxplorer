@@ -173,7 +173,7 @@ pub(super) fn save_thumbnail(
 /// `picture` as a texture no larger than `edge` pixels square, shrunk with
 /// gdk-pixbuf's bilinear filter when larger: a picture the app decoded
 /// itself, so no untrusted bytes are read here.
-fn texture_to_fit(picture: &Pixbuf, edge: i32) -> gtk::gdk::Texture {
+pub(crate) fn texture_to_fit(picture: &Pixbuf, edge: i32) -> gtk::gdk::Texture {
     let longest = picture.width().max(picture.height());
     if edge <= 0 || longest <= edge {
         return gtk::gdk::Texture::for_pixbuf(picture);

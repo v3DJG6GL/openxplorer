@@ -33,6 +33,10 @@ const READ_PAUSE: std::time::Duration = std::time::Duration::from_millis(90);
 /// is scaled up from it.
 const MOST_PAGE_PIXELS: i32 = 2560;
 
+/// How wide a page is to its height until the document's first is read:
+/// US Letter's, a little wider than A4's.
+const USUAL_ASPECT: f64 = 8.5 / 11.0;
+
 /// The longest side a zoomed picture is decoded at, in device pixels; the
 /// limits for pictures shown hold too.
 const MOST_PICTURE_PIXELS: i32 = 8192;
@@ -223,7 +227,7 @@ impl DetailsPane {
     }
 
     /// Draws the pages from the one in view again, unless those around it
-    /// are drawn (zoomed: the one in view was drawn for the zoom) or the
+    /// are drawn (zoomed: those in view were drawn for the zoom) or the
     /// pages are being read for a wider pane or the pane's edge is held;
     /// the ring goes over the
     /// topmost page in view still to be drawn, and the text of the
@@ -241,9 +245,10 @@ impl DetailsPane {
             return;
         };
         let drawn = if self.zooms_pages() && imp.zoom.level() > 1.0 {
-            imp.pages_drawn
-                .borrow()
-                .holds(self.pages_key().as_ref(), self.first_page_in_view())
+            let key = self.pages_key();
+            let drawn = imp.pages_drawn.borrow();
+            self.pages_in_view(0.0)
+                .all(|index| drawn.holds(key.as_ref(), index) || self.page_given_up(index))
         } else {
             self.reading_window_drawn()
         };
@@ -378,37 +383,77 @@ impl DetailsPane {
         } else {
             gtk::PolicyType::Never
         });
+        // Laid out wider than they were drawn for, they are drawn again.
+        self.read_page_again_soon();
     }
 
     /// The pages' width at the fitted zoom in a room `room` wide: all of
     /// it, or with Fit page the width at which the first page, or two side
     /// by side, is as tall as the room, if narrower.
     fn fitted_pages_width(&self, room: i32) -> i32 {
-        let (two_pages, fit_page) = self.imp().page_layout.get();
-        if !fit_page {
+        let aspect = self.first_page_aspect();
+        // One page has none beside it, whatever Two pages says.
+        let two = self.imp().page_layout.get().0 && self.shown_pages().nth(1).is_some();
+        aspect.map_or(room, |aspect| self.pages_width_of(room, aspect, two))
+    }
+
+    /// How wide the first page shown is to its height: as the document says,
+    /// else as its picture.
+    fn first_page_aspect(&self) -> Option<f64> {
+        let page = self.shown_pages().next()?.paintable()?;
+        let aspect = self.imp().first_page_aspect.get();
+        aspect
+            .or_else(|| Some(page.intrinsic_aspect_ratio()))
+            .filter(|aspect| *aspect > 0.0)
+    }
+
+    /// The width of pages `aspect` times as wide as tall, `two` side by
+    /// side, at the fitted zoom in a room `room` wide.
+    fn pages_width_of(&self, room: i32, aspect: f64, two: bool) -> i32 {
+        let around = self.imp().page_room.get();
+        // As tall as the pages' scroller, which fills the stack.
+        let height = self.contents().stack.height();
+        if !self.imp().page_layout.get().1 || height <= 0 {
             return room;
         }
-        let contents = self.contents();
-        let around = self.imp().page_room.get();
-        let height = f64::from((contents.pdf_scroller.height() - around.top - around.bottom).max(1));
-        let aspect = self
-            .shown_pages()
-            .next()
-            .and_then(|page| page.paintable())
-            .map(|page| page.intrinsic_aspect_ratio())
-            .filter(|aspect| *aspect > 0.0);
-        let Some(aspect) = aspect else {
-            return room;
-        };
-        // One page has none beside it, whatever Two pages says.
-        let columns = if two_pages && self.shown_pages().nth(1).is_some() {
-            2.0
-        } else {
-            1.0
-        };
+        let height = f64::from((height - around.top - around.bottom).max(1));
+        let columns = if two { 2.0 } else { 1.0 };
         #[expect(clippy::cast_possible_truncation, reason = "a width on the screen")]
         let width = (height * aspect * columns + (columns - 1.0) * f64::from(around.gap)).round() as i32;
         width.clamp(1, room)
+    }
+
+    /// The width a document's page is laid out at unzoomed in a room `room`
+    /// wide: the first page's shown, or before it is, as
+    /// [`Self::unshown_page_room`] says.
+    pub(super) fn fitted_page_room(&self, room: i32) -> i32 {
+        let imp = self.imp();
+        let Some(aspect) = self.first_page_aspect().filter(|_| !imp.page_outdated.get()) else {
+            return self.unshown_page_room(room);
+        };
+        // The first, shown before the others are counted, has one beside it.
+        let counted = !imp.first_page_alone.get() || imp.page_count.get().is_some();
+        let alone = counted && self.shown_pages().nth(1).is_none();
+        self.page_room_of(room, aspect, imp.page_layout.get().0 && !alone)
+    }
+
+    /// The width a page of a document not shown yet is taken to be laid out
+    /// at, whatever is shown: of the usual shape ([`USUAL_ASPECT`]), with
+    /// another beside it in Two pages.
+    pub(super) fn unshown_page_room(&self, room: i32) -> i32 {
+        self.page_room_of(room, USUAL_ASPECT, self.imp().page_layout.get().0)
+    }
+
+    /// The width of one page `aspect` times as wide as tall, one of `two`
+    /// side by side or alone ([`Self::pages_width_of`]).
+    fn page_room_of(&self, room: i32, aspect: f64, two: bool) -> i32 {
+        let width = self.pages_width_of(room, aspect, two);
+        if two {
+            (width - self.imp().page_room.get().gap + 1) / 2
+        } else {
+            width
+        }
+        .max(1)
     }
 
     /// Scrolls the pages along `scrolling` (across them with `across`) so
@@ -525,9 +570,10 @@ pub(super) fn zoomed_pixels(pixels: i32, level: f64, most: i32) -> i32 {
     scaled(pixels, level).min(most.max(pixels))
 }
 
-/// A page's width in device pixels at `level`.
-pub(super) fn zoomed_page_pixels(pixels: i32, level: f64) -> i32 {
-    zoomed_pixels(pixels, level, MOST_PAGE_PIXELS)
+/// The width in device pixels at `level` of a page `pixels` wide unzoomed in
+/// a room of `room`: as wide as the room at least before the limit holds.
+pub(super) fn zoomed_page_pixels(pixels: i32, room: i32, level: f64) -> i32 {
+    zoomed_pixels(pixels, level, MOST_PAGE_PIXELS.max(room))
 }
 
 /// A picture's longest side in device pixels at `level`.
@@ -562,11 +608,28 @@ mod tests {
     /// parity: VIEW-078
     #[test]
     fn zoomed_pages_and_pictures_are_drawn_larger_within_a_limit() {
-        assert_eq!(zoomed_page_pixels(500, 1.0), 500);
-        assert_eq!(zoomed_page_pixels(500, 0.25), 500, "smaller, as sharp as fitted");
-        assert_eq!(zoomed_page_pixels(500, 2.0), 1000);
-        assert_eq!(zoomed_page_pixels(1000, 4.0), 2560, "at most 2560 pixels wide");
-        assert_eq!(zoomed_page_pixels(3000, 2.0), 3000, "never fewer than unzoomed");
+        assert_eq!(zoomed_page_pixels(500, 500, 1.0), 500);
+        assert_eq!(
+            zoomed_page_pixels(500, 500, 0.25),
+            500,
+            "smaller, as sharp as fitted"
+        );
+        assert_eq!(zoomed_page_pixels(500, 500, 2.0), 1000);
+        assert_eq!(
+            zoomed_page_pixels(1000, 1000, 4.0),
+            2560,
+            "at most 2560 pixels wide"
+        );
+        assert_eq!(
+            zoomed_page_pixels(3000, 3000, 2.0),
+            3000,
+            "never fewer than unzoomed"
+        );
+        assert_eq!(
+            zoomed_page_pixels(1700, 3800, 4.0),
+            3800,
+            "a page narrower than its room, as wide as it"
+        );
         assert_eq!(zoomed_picture_pixels(1000, 8.0), 8000);
         assert_eq!(zoomed_picture_pixels(2000, 8.0), 8192);
     }

@@ -10,10 +10,10 @@
 //! * PDFs and office documents, whose pages take long to draw: their
 //!   first page, two with Two pages, at the width the card draws them,
 //!   into the pages kept ([`details_pane::preload_pages`]), which hold
-//!   96 MB for every file and let go of all of them as the card closes.
+//!   192 MB for every file and let go of all of them as the card closes.
 //!   An office document is converted after the Preview pane's and before
 //!   the views' thumbnails. Pictures too, read as the card reads them, to
-//!   fit its room, and kept in the same 96 MB ([`preload_picture`]); one
+//!   fit its room, and kept in the same 192 MB ([`preload_picture`]); one
 //!   the app cannot decode, which the desktop's thumbnailer makes, is not.
 //!   Texts, tables and archives show fast enough without, and videos and
 //!   music are never read ahead. A file that could not be read, or ran out
@@ -335,7 +335,7 @@ impl BrowserWindow {
             let (window, uri) = (self.downgrade(), item.entry().uri.clone());
             let read = match ahead {
                 Ahead::Pages(page) => {
-                    let width = preview.pane.fitted_page_width();
+                    let width = preview.pane.unshown_page_width();
                     let count = if preview.controls.page_layout().0 { 2 } else { 1 };
                     let cancellation = cancellation.clone();
                     glib::spawn_future_local(async move {

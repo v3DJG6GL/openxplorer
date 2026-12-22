@@ -302,6 +302,325 @@ fn a_long_document_is_read_around_the_view() {
     });
 }
 
+/// The size of an A4 page, in points.
+const A4: (u32, u32) = (595, 842);
+
+/// Whether the pages in view are painted, each beside the middle of its part in
+/// view, where the ring may be: gray as they are drawn, or with `empty` white too; the pages' own
+/// painting ([`crate::window::details_pane`]'s `DocumentPages`) must follow
+/// the scrolling.
+fn assert_painted(pane: &DetailsPane, empty: bool, what: &str) {
+    wait_for_frames(pane, 2);
+    let (scroller, pages) = pane.pages_widgets();
+    // As the stack draws it in place, one pixel for each of the window's.
+    let stack = scroller.parent().expect("the contents' stack");
+    let place = scroller.compute_bounds(&stack).expect("laid out");
+    let snapshot = gtk::Snapshot::new();
+    stack.snapshot_child(&scroller, &snapshot);
+    let renderer = stack
+        .native()
+        .and_then(|native| native.renderer())
+        .expect("a drawn window");
+    let node = snapshot.to_node().expect("the pages' room paints");
+    let rows = pixel_rows(&renderer.render_texture(&node, Some(&place)));
+    let pages: Vec<gtk::Picture> = descendants(&pages);
+    let in_view = pane.preview_pages_in_view();
+    assert!(!in_view.is_empty(), "{what}: a page in view");
+    for index in in_view {
+        let bounds = pages[index].compute_bounds(&scroller).expect("laid out");
+        let (top, bottom) = (
+            bounds.y().max(0.0),
+            (bounds.y() + bounds.height()).min(place.height()),
+        );
+        // A sliver may be its border alone.
+        if bottom - top < 8.0 {
+            continue;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a place in view"
+        )]
+        let (row, column) = (
+            f32::midpoint(top, bottom) as usize,
+            (bounds.x() + bounds.width() / 8.0) as usize,
+        );
+        let [red, ..] = unpremultiplied_rgb(rows[row][column]);
+        let gray = (red - 0.5).abs() < 0.05;
+        assert!(
+            gray || (empty && red > 0.95),
+            "{what}: page {} painted {red}",
+            index + 1
+        );
+    }
+}
+
+/// Whether the page at `index` is still where it was, at `top`: within the
+/// pixel by which each page above it is rounded to whole pixels as it is
+/// drawn.
+fn assert_kept_place(pane: &DetailsPane, index: usize, top: Option<f64>) {
+    let (top, now) = (
+        top.expect("a page"),
+        pane.preview_page_top(index).expect("a page"),
+    );
+    #[expect(clippy::cast_precision_loss, reason = "a few hundred pages")]
+    let rounding = index as f64;
+    assert!(
+        (now - top).abs() <= rounding,
+        "page {}: {top}, now {now}",
+        index + 1
+    );
+}
+
+/// Every page of a document has its place from the moment they are counted,
+/// is painted as it comes into view, and once drawn stays drawn: with Two
+/// pages and Fit page, scrolled down and up twice, no page is missing, none
+/// drawn before is white with the ring, and none is asked for again. Before,
+/// pages scrolled to were not painted until something else had them drawn,
+/// and ten pages took more than the pixels kept, as each was drawn as wide
+/// as the view (owner, 2026-12-22).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn scrolling_shows_every_page_and_keeps_those_drawn() {
+    let _theme = ThemeGuard::keep();
+    crate::test_support::harness::skin().set_theme(ox_core::settings::Theme::Dark);
+    let Some((_pdfs, _fixture, test, pane)) = open_long_of(12, A4) else {
+        return;
+    };
+    test.window.set_default_size(1400, 960);
+    pane.set_page_layout(true, true);
+    wait_for_frames(&test.window, 4);
+    wait_until("the first pages", || pane.reading_window_drawn());
+    wait_for(std::time::Duration::from_millis(500));
+    let tops: Vec<_> = (0..12).map(|index| pane.preview_page_top(index)).collect();
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    let end = scrolling.upper() - scrolling.page_size();
+    // Down without a rest: white at worst, never missing.
+    for step in 1..=12 {
+        scrolling.set_value(end * f64::from(step) / 12.0);
+        assert_painted(&pane, true, &format!("fast, step {step}"));
+    }
+    let steps = (1..=12).rev().chain(0..=12).chain((0..12).rev());
+    for (nth, step) in steps.enumerate() {
+        scrolling.set_value(end * f64::from(step) / 12.0);
+        // Up once, each page drawn as the scroll rests on it.
+        if nth < 13 {
+            wait_until("the pages around the view", || pane.reading_window_drawn());
+            wait_for(std::time::Duration::from_millis(100));
+        }
+        if nth == 13 {
+            DetailsPane::take_asked_batches();
+        }
+        assert_painted(&pane, false, &format!("step {step}, {nth}"));
+        assert_eq!(pane.ring_tile_page(), None, "no ring at step {step}");
+    }
+    wait_for(std::time::Duration::from_millis(400));
+    assert_eq!(DetailsPane::take_asked_batches(), Vec::<u32>::new(), "none again");
+    // The first may have been drawn before Two pages was on.
+    let (laid_out, (drawn, _)) = pane.preview_page_sizes()[11];
+    let widest = (laid_out.0 + 2) * test.window.scale_factor() * 6 / 5;
+    assert!(drawn <= widest, "drawn {drawn} px wide for {laid_out:?}");
+    for (index, top) in tops.into_iter().enumerate() {
+        assert_kept_place(&pane, index, top);
+    }
+}
+
+/// The same in the Details pane and the Preview pane: every page is painted
+/// as it scrolls into view, and stays drawn.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_panes_show_every_page_scrolled_to_and_keep_those_drawn() {
+    let _theme = ThemeGuard::keep();
+    crate::test_support::harness::skin().set_theme(ox_core::settings::Theme::Dark);
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    pdfs::write_pages_of(&fixture.path("Long report.pdf"), &[A4; 12]);
+    let test = TestWindow::open(&fixture.uri());
+    test.window.set_default_size(1400, 900);
+    test.open_details_pane();
+    let pane = test.window.details_pane();
+    for preview_pane in [false, true] {
+        if preview_pane {
+            test.activate("preview-pane", None);
+            assert!(pane.shows_preview() && !pane.shows_properties());
+        }
+        test.select_named("Long report.pdf");
+        wait_until("the pages", || {
+            pane.document_page().is_some_and(|(_, count)| count == 12) && pane.reading_window_drawn()
+        });
+        let scrolling = pane.preview_scrolling().expect("the pages scroll");
+        let end = scrolling.upper() - scrolling.page_size();
+        for step in 1..=12 {
+            scrolling.set_value(end * f64::from(step) / 12.0);
+            assert_painted(
+                pane,
+                true,
+                &format!("preview pane {preview_pane}, fast, step {step}"),
+            );
+        }
+        for step in (0..=12).rev() {
+            scrolling.set_value(end * f64::from(step) / 12.0);
+            wait_until("the pages around the view", || pane.reading_window_drawn());
+        }
+        for step in 0..=12 {
+            scrolling.set_value(end * f64::from(step) / 12.0);
+            assert_painted(pane, false, &format!("preview pane {preview_pane}, step {step}"));
+        }
+    }
+}
+
+/// Pages so large that one run of `pdftoppm` gives back fewer than the four
+/// asked for are asked for again from the first missing: before, the
+/// document was taken to end there, and they stayed white.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn very_large_pages_are_all_drawn() {
+    // 2,560 pixels wide zoomed, 77 MB each: two to a run.
+    let Some((_pdfs, _fixture, _test, pane)) = open_long_of(8, (200, 780)) else {
+        return;
+    };
+    wait_until("the first pages", || pane.reading_window_drawn());
+    pane.zoom().set_level(4.0);
+    wait_for(TRANSITION_TIME);
+    for index in [0, 2, 3, 7] {
+        pane.show_document_page(index);
+        wait_until("the page drawn for the zoom", || {
+            pane.preview_page_sizes()[index].1 .0 >= 2560
+        });
+    }
+}
+
+/// Fit width after Fit page has the pages laid out wider than they were
+/// drawn: they are drawn again as wide, keeping their pictures meanwhile.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn pages_laid_out_wider_are_drawn_again() {
+    let Some((_pdfs, _fixture, test, pane)) = open_long_of(3, A4) else {
+        return;
+    };
+    pane.set_page_layout(false, true);
+    wait_for_frames(&test.window, 4);
+    let width = |pane: &DetailsPane| pane.preview_page_sizes()[0];
+    wait_until("fitted", || pane.reading_window_drawn());
+    pane.set_page_layout(false, false);
+    wait_for_frames(&test.window, 4);
+    assert!(pane.preview_page_drawn(0), "its picture stays");
+    wait_until("drawn as wide as laid out", || {
+        let ((laid_out, _), (drawn, _)) = width(&pane);
+        drawn + 4 >= laid_out * test.window.scale_factor()
+    });
+}
+
+/// A document of 300 pages keeps only so many pages sharp, those nearest
+/// the view, and a small picture of every other page drawn: scrolled back
+/// to, a page shows at once, with no ring, and is drawn sharp again.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_long_document_keeps_a_small_picture_of_the_pages_far_away() {
+    let _theme = ThemeGuard::keep();
+    crate::test_support::harness::skin().set_theme(ox_core::settings::Theme::Dark);
+    let Some((_pdfs, _fixture, _test, pane)) = open_long_of(300, A4) else {
+        return;
+    };
+    wait_until("the first pages", || pane.reading_window_drawn());
+    let last = pane.preview_page_top(299);
+    let visited = [0_usize, 40, 80, 120, 160, 200, 240, 299];
+    for index in visited {
+        pane.show_document_page(index);
+        wait_until("the pages around the view", || {
+            pane.preview_page_drawn(index) && pane.reading_window_drawn()
+        });
+    }
+    wait_until("few enough sharp", || {
+        let sharp: i64 = pane
+            .preview_page_sizes()
+            .iter()
+            .map(|(_, (width, height))| i64::from(*width) * i64::from(*height))
+            .sum();
+        u64::try_from(sharp).expect("pixels") <= pane.page_pixels_kept()
+    });
+    assert!(!pane.preview_page_drawn(0), "far away, not sharp");
+    for index in visited {
+        assert!(pane.preview_page_shows(index), "page {} still shows", index + 1);
+    }
+    assert_kept_place(&pane, 299, last);
+    pane.show_document_page(0);
+    assert_painted(&pane, false, "back on page 1");
+    assert_eq!(pane.ring_tile_page(), None);
+    wait_until("page 1 sharp again", || pane.preview_page_drawn(0));
+}
+
+/// Stepped to the next file and back, a document in Two pages shows its
+/// first two pages at once, as it kept them, and the next one those read
+/// ahead: with Fit width and with Fit page, where the width a page is drawn
+/// at follows its shape.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_document_stepped_back_to_shows_its_first_two_pages_at_once() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::empty();
+    for name in ["A Report.pdf", "B Report.pdf"] {
+        pdfs::write_pages_of(&fixture.path(name), &[A4; 6]);
+    }
+    let test = TestWindow::open(&fixture.uri());
+    let mut pointer = Pointer::connect();
+    for fit_page in [false, true] {
+        open(&test, 0, 6);
+        let (.., two_pages) = test
+            .window
+            .with_quick_preview_controls(PreviewControls::page_controls)
+            .expect("the controls");
+        two_pages.set_active(true);
+        if fit_page {
+            assert!(press_with(&test, gdk::Key::_0, gdk::ModifierType::CONTROL_MASK));
+        }
+        // Opened again laid out so, with nothing kept from before.
+        test.window.close_quick_preview();
+        crate::window::details_pane::forget_kept_pages();
+        open(&test, 0, 6);
+        let pane = test.window.quick_preview_pane().expect("the pages");
+        // Drawn small before the card has its size, then as laid out.
+        wait_until("the first two drawn as laid out", || {
+            pane.preview_page_sizes()[..2]
+                .iter()
+                .all(|((laid_out, _), (drawn, _))| drawn + 4 >= laid_out * test.window.scale_factor())
+        });
+        // The next file's first pages are read ahead meanwhile; from then on
+        // nothing is drawn, so what shows was kept.
+        wait_until("the next document read ahead", || {
+            pane.reading_window_drawn() && crate::window::details_pane::kept_page_count() == 2
+        });
+        DetailsPane::draw_pages_later(std::time::Duration::from_secs(8));
+        let _limits = PageLimits;
+        let first_two = || {
+            pane.document_page().is_some()
+                && pane.preview_page_drawn(0)
+                && pane.preview_page_drawn(1)
+                && !pane.preview_page_drawn(2)
+        };
+        for (key, name) in [
+            (gdk::Key::Right, "B Report.pdf"),
+            (gdk::Key::Left, "A Report.pdf"),
+        ] {
+            pointer.tap_key(key);
+            wait_until(&format!("{name}, Fit page {fit_page}"), || {
+                test.window.quick_preview_name().as_deref() == Some(name) && first_two()
+            });
+        }
+        test.window.close_quick_preview();
+    }
+}
+
 /// The pages a screen below the view are drawn with it, so scrolling on
 /// shows them drawn.
 ///
