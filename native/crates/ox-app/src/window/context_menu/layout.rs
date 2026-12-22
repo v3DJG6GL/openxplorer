@@ -690,6 +690,7 @@ pub(crate) struct MenuLayout {
 impl MenuLayout {
     /// The layout of a menu in `arrangement` with no choices of the
     /// user's: the app's defaults.
+    #[cfg(test)]
     pub(crate) fn new(arrangement: Arrangement) -> Self {
         Self {
             arrangement,

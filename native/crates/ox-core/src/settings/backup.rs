@@ -429,7 +429,8 @@ mod tests {
             "windowSize": {"width": 900, "height": 700, "maximized": true},
             "dialogSize": {"width": 800, "height": 600, "maximized": false},
             "showFullPath": true, "editableLocation": true, "externalFoldersInNewWindow": true,
-            "browseArchives": false, "zipOpening": "window",
+            "browseArchives": false, "zipOpening": "window", "askArchivePassword": true,
+            "compressToOpensDialog": true,
             "detailsPaneOptions": {"followHover": true, "hiddenFields": ["Size"]},
             "viewOptions": {"showPreviews": false, "countFolderItems": true, "remotePreviews": false,
                             "detailsColumns": ["size", "created"]},
@@ -573,10 +574,6 @@ mod tests {
             assert_ne!(changed_file[section], exported_file[section], "{section} changed");
         }
         for (key, value) in exported_file["preferences"].as_object().unwrap() {
-            if key == "statusColumnOffered" {
-                // A mark every read sets (`offer_the_status_column`).
-                continue;
-            }
             assert_ne!(changed_file["preferences"].get(key), Some(value), "{key} changed");
         }
 
