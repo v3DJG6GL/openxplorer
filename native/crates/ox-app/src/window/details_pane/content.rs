@@ -161,6 +161,7 @@ impl MediaPreview {
                 file: super::preview_page::PreviewFile {
                     uri: uri.to_owned(),
                     modified: entry.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+                    size: entry.size,
                     local_only: !rules.remote_previews,
                 },
                 size: entry.size.unwrap_or_default(),
@@ -831,6 +832,7 @@ mod tests {
                 file: super::super::preview_page::PreviewFile {
                     uri: photo.uri.clone(),
                     modified: photo.modified.and_then(|seconds| u64::try_from(seconds).ok()),
+                    size: Some(10),
                     local_only: true,
                 },
                 size: 10
