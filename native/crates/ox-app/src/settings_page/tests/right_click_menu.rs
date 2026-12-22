@@ -916,3 +916,51 @@ fn the_preview_and_the_list_offer_segments_at_every_width() {
         }
     }
 }
+
+/// The menu drawn smaller keeps every letter whole at any scale: it is
+/// drawn as a picture made at its own size, never as text through a
+/// fractional scale, whose capitals GTK cut by their top row (at 75 %
+/// the icon row's "Cut", "Copy", "Paste" and "Rename"). At its own size
+/// it is drawn as it is.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn the_smaller_menu_keeps_its_letters_whole() {
+    use gtk::subclass::prelude::{ObjectSubclassIsExt, WidgetImpl};
+    use ox_core::settings::PreferencesUpdate;
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize_to(&settings, 670, 1500);
+    preview.set_open(true);
+    settle();
+    let bin = preview
+        .picture()
+        .downcast::<crate::scaled_bin::ScaledBin>()
+        .expect("drawn smaller");
+    let menu = bin.first_child().expect("the menu");
+    let menu_height = menu.measure(gtk::Orientation::Vertical, -1).1;
+    for percent in [100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50] {
+        let own = (percent != 100).then(|| f64::from(menu_height * percent / 100));
+        settings.page.save_preferences(PreferencesUpdate {
+            menu_preview_height: Some(own),
+            ..PreferencesUpdate::default()
+        });
+        wait_until("the menu's scale", || {
+            (preview.menu_scale() - f64::from(percent) / 100.0).abs() < 0.02
+        });
+        settle();
+        let drawn = gtk::Snapshot::new();
+        WidgetImpl::snapshot(bin.imp(), &drawn);
+        let nodes = drawn
+            .to_node()
+            .map(|node| String::from_utf8_lossy(&node.serialize()).into_owned())
+            .unwrap_or_default();
+        if percent < 100 {
+            assert!(
+                !nodes.contains("text {") && nodes.contains("texture-scale"),
+                "{percent} %: drawn as a picture, no text through the scale"
+            );
+        }
+    }
+}

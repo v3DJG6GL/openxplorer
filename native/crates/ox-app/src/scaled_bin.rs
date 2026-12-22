@@ -3,10 +3,12 @@
 //! in Settings' right-click menu preview card, which a shorter card draws
 //! smaller so the whole menu still shows.
 //!
-//! The child is laid out at its natural size and drawn through a GTK
-//! scale transform, so text and lines stay sharp at every scale and the
-//! pointer still finds the row under it: GTK maps the pointer through the
-//! transform. The box asks for the scaled size. [`scale_of`] tells a
+//! The child is laid out at its natural size and placed through a GTK
+//! scale transform, so the pointer still finds the row under it: GTK maps
+//! the pointer through the transform. Smaller than its own size, it is
+//! drawn as a picture made at its own size in the display's pixels and
+//! then made smaller, as text drawn through a fractional scale loses the
+//! top row of its capitals. The box asks for the scaled size. [`scale_of`] tells a
 //! popover that opens from inside, such as a submenu, how much smaller to
 //! draw itself.
 
@@ -19,7 +21,7 @@ mod imp {
 
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
-    use gtk::{glib, gsk};
+    use gtk::{gdk, glib, gsk};
 
     /// Private state of [`super::ScaledBin`].
     #[derive(Debug)]
@@ -76,6 +78,54 @@ mod imp {
             let transform = gsk::Transform::new().scale(scale, scale);
             child.allocate(width, height, -1, Some(transform));
         }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let bin = self.obj();
+            let Some(child) = bin.first_child() else {
+                return;
+            };
+            let scale = self.scale.get();
+            match (scale < 1.0).then(|| picture_of(&bin, &child, scale)).flatten() {
+                Some((texture, shown)) => {
+                    snapshot.append_scaled_texture(&texture, gsk::ScalingFilter::Trilinear, &shown);
+                }
+                None => bin.snapshot_child(&child, snapshot),
+            }
+        }
+    }
+
+    /// `child`, drawn at `scale`, as a picture made at its own size in the
+    /// display's pixels, and where to draw that picture, its shadow
+    /// included. GTK clips a text's glyphs to the box its letters take at
+    /// their own size, and a letter drawn through a fractional scale can
+    /// stand a pixel above that box and lose its top row; drawn whole and
+    /// then made smaller, none does.
+    fn picture_of(
+        bin: &super::ScaledBin,
+        child: &gtk::Widget,
+        scale: f64,
+    ) -> Option<(gdk::Texture, gtk::graphene::Rect)> {
+        let native = bin.native()?;
+        let device = native.surface()?.scale();
+        // The child's own transform draws it at `scale`; this one undoes
+        // that, so the child is drawn at its own size.
+        #[expect(clippy::cast_possible_truncation, reason = "scales are small")]
+        let undone = (device / scale) as f32;
+        let drawn = gtk::Snapshot::new();
+        drawn.scale(undone, undone);
+        bin.snapshot_child(child, &drawn);
+        let node = drawn.to_node()?;
+        let bounds = node.bounds();
+        let texture = native.renderer()?.render_texture(&node, Some(&bounds));
+        #[expect(clippy::cast_possible_truncation, reason = "scales are small")]
+        let back = (scale / device) as f32;
+        let shown = gtk::graphene::Rect::new(
+            bounds.x() * back,
+            bounds.y() * back,
+            bounds.width() * back,
+            bounds.height() * back,
+        );
+        Some((texture, shown))
     }
 
     /// `size` drawn at `scale`, rounded up so nothing is cut.
