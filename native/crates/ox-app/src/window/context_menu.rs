@@ -505,6 +505,7 @@ impl BrowserWindow {
             } else {
                 self.cloud_menu_for(entry)
             },
+            rotate: !self.rotatable_selection().is_empty(),
         }
     }
 
@@ -1073,7 +1074,11 @@ fn sample_facts(preferences: &Preferences, shape: ItemShape) -> ItemFacts {
 /// [`compact_candidates`]: layout::compact_candidates
 pub(crate) fn compact_leaves_out(preferences: &Preferences, command: MenuCommand) -> bool {
     [ItemShape::File, ItemShape::Folder].into_iter().any(|shape| {
-        let facts = sample_facts(preferences, shape);
+        // A picture's file, which has Rotate image's rows too.
+        let facts = ItemFacts {
+            rotate: true,
+            ..sample_facts(preferences, shape)
+        };
         let (_, candidates) = entries::arranged_item_menu(&facts, Arrangement::Compact);
         candidates
             .iter()

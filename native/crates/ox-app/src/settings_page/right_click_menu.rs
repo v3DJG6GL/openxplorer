@@ -517,6 +517,9 @@ fn keywords(command: MenuCommand) -> &'static str {
         MenuCommand::SendTo | MenuCommand::CreateShortcut | MenuCommand::CopyAsPath => {
             "file actions context menu right-click windows 11 customize menu"
         }
+        MenuCommand::RotateImage => {
+            "file actions rotate right rotate left turn picture photo image context menu right-click"
+        }
         MenuCommand::SyncClient | MenuCommand::KeepOnDevice | MenuCommand::FreeUpSpace => {
             "cloud storage sync client nextcloud opencloud owncloud onedrive files on demand online only \
              offline pin context menu right-click"

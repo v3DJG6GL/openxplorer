@@ -123,14 +123,17 @@ impl BrowserWindow {
     }
 
     /// The selected photos Rotate can turn: JPEGs and PNGs on this
-    /// computer; empty unless every selected item is one.
-    fn rotatable_selection(&self) -> Vec<std::path::PathBuf> {
+    /// computer, not kept online only; empty unless every selected item is
+    /// one.
+    pub(super) fn rotatable_selection(&self) -> Vec<std::path::PathBuf> {
         let items = self.folder_pane().model().selected_items();
         let paths: Vec<std::path::PathBuf> = items
             .iter()
             .filter(|item| {
                 let entry = item.entry();
+                // Turning a file kept online only would download it.
                 !entry.is_dir
+                    && !crate::online_only::is_online_only(entry)
                     && entry
                         .content_type
                         .as_deref()

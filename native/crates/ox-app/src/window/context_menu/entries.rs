@@ -136,6 +136,10 @@ pub(crate) struct ItemFacts {
     /// they are all kept on this device always; `None` offers neither
     /// "Always keep on this device" nor "Free up space".
     pub(crate) cloud: Option<crate::window::cloud_status::CloudMenu>,
+    /// Every selected item is a picture Rotate can turn, on this computer
+    /// and not kept online only, as the command bar's Rotate right and
+    /// Rotate left need it (HOME-032): the menus offer both (CMD-049).
+    pub(crate) rotate: bool,
 }
 
 /// A drive or network location Send to copies to, named as This PC
@@ -694,6 +698,35 @@ pub(super) fn create_shortcut_item() -> MenuEntry {
         WindowAction::CreateShortcut,
     )
     .into()
+}
+
+/// Rotate right and Rotate left, as Windows lists them for a picture and
+/// as Gallery's photo menu and the command bar run them (HOME-032).
+fn rotate_items() -> [MenuEntry; 2] {
+    [
+        item(
+            ox_core::i18n::gettext_static("Rotate right"),
+            Icon::RotateRight,
+            WindowAction::RotateRight,
+        )
+        .into(),
+        item(
+            ox_core::i18n::gettext_static("Rotate left"),
+            Icon::RotateLeft,
+            WindowAction::RotateLeft,
+        )
+        .into(),
+    ]
+}
+
+/// The rows of [`rotate_items`] when every selected item is a picture
+/// Rotate can turn (CMD-049).
+fn picture_rotate_items(facts: &ItemFacts) -> Vec<MenuEntry> {
+    if facts.rotate && facts.shape != ItemShape::Folder && !facts.is_read_only && !facts.is_recent {
+        rotate_items().into()
+    } else {
+        Vec::new()
+    }
 }
 
 /// Duplicate, which the Python app did not have, after Windows' Create
@@ -1363,6 +1396,7 @@ impl ItemFacts {
             bulk_rename: true,
             colour_tags: None,
             cloud: None,
+            rotate: false,
         }
     }
 }
@@ -1484,22 +1518,7 @@ pub(crate) fn gallery_photo_menu(facts: &ItemFacts) -> ContextMenu {
         )
         .into(),
     );
-    entries.push(
-        item(
-            ox_core::i18n::gettext_static("Rotate right"),
-            Icon::RotateRight,
-            WindowAction::RotateRight,
-        )
-        .into(),
-    );
-    entries.push(
-        item(
-            ox_core::i18n::gettext_static("Rotate left"),
-            Icon::RotateLeft,
-            WindowAction::RotateLeft,
-        )
-        .into(),
-    );
+    entries.extend(rotate_items());
     entries.extend(file_location_items(facts).into_iter().take(1));
     entries.extend(favorite_item(facts));
     entries.push(compress_submenu());
@@ -1559,7 +1578,8 @@ fn bulk_rename_item(facts: &ItemFacts) -> Option<MenuEntry> {
 /// Explorer's classic menu: Open (in bold), the editors (as "Edit in
 /// Notepad"), a folder's tab, window and pin commands, Open in Terminal,
 /// the app's Compare files and Show target, and Open with last; Copy as path, Share and Restore previous versions; Send
-/// to (CMD-038); Cut, Copy and Paste; Create shortcut (CMD-040), Delete,
+/// to (CMD-038) and a picture's Rotate right and Rotate left (CMD-049);
+/// Cut, Copy and Paste; Create shortcut (CMD-040), Delete,
 /// Rename and Rename items… for several (OPS-014); the app's own
 /// commands (Duplicate, a file's "Open containing folder in Terminal" and
 /// the tools), unless the menus list Windows' commands only; and
@@ -1587,7 +1607,11 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
     entries.extend(share_item(facts).map(MenuEntry::from));
     entries.extend(cloud_items(facts));
     entries.push(previous_versions_item(facts));
-    entries.extend([MenuEntry::Divider, send_to_item(facts), MenuEntry::Divider]);
+    entries.extend([MenuEntry::Divider, send_to_item(facts)]);
+    // A picture's Rotate right and Rotate left, after Send to as the
+    // board has them (CMD-049).
+    entries.extend(picture_rotate_items(facts));
+    entries.push(MenuEntry::Divider);
     entries.extend([cut.into(), copy.into()]);
     // Windows lists Paste on a folder, which pastes into it.
     if facts.shape == ItemShape::Folder && facts.is_single {
@@ -1633,7 +1657,8 @@ fn classic_item_menu(facts: &ItemFacts) -> ContextMenu {
 /// tab and Open in new window, Open with › (a submenu, also with no apps
 /// to list) and a folder's Open in Terminal; then Pin to Quick access, Add
 /// to Favorites, Copy as path, Compress to ›, Send to ›, Restore previous
-/// versions and Create shortcut. The editors and Share with › are other
+/// versions, Create shortcut, and a picture's Rotate right and Rotate left
+/// (CMD-049). The editors and Share with › are other
 /// apps', which [`arrange`](super::layout::arrange) moves into App
 /// extensions ›, and the app's own commands, such as a file's Open
 /// containing folder in Terminal, into the app's submenu. Properties ends
@@ -1665,6 +1690,7 @@ pub(crate) fn all_commands_item_menu(facts: &ItemFacts) -> ContextMenu {
     actions.extend([copy_path_item(), compress_submenu(), send_to_item(facts)]);
     actions.extend(share_with_item(facts));
     actions.extend([previous_versions_item(facts), create_shortcut_item()]);
+    actions.extend(picture_rotate_items(facts));
     let mut own = Vec::new();
     if facts.own_commands {
         own.push(duplicate_item());
@@ -4197,5 +4223,78 @@ mod tests {
         assert_eq!(strip_of(&menu), ["Cut", "Copy", "Rename", "Delete"]);
         assert!(every_row(&menu.entries).contains(&"Duplicate".to_owned()));
         assert_eq!(preferences.menu.placements.len(), 2, "still saved");
+    }
+
+    /// A picture's Rotate right and Rotate left (CMD-049): after Send to in
+    /// the classic menu and after Create shortcut in All commands, for one
+    /// picture and for several; in Compact actions only once the user
+    /// places them, never in Pure Windows mode; not for a file Rotate
+    /// cannot turn, a folder or a previous version. Gallery's photo menu
+    /// keeps them.
+    ///
+    /// parity: CMD-049
+    #[test]
+    fn a_pictures_menus_offer_rotate_where_the_board_has_it() {
+        let picture = ItemFacts {
+            rotate: true,
+            ..file()
+        };
+        let several = ItemFacts {
+            is_single: false,
+            ..picture.clone()
+        };
+        let rotate = ["Rotate right".to_owned(), "Rotate left".to_owned()];
+        let after = |rows: &[String], before: &str| {
+            let at = rows
+                .iter()
+                .position(|row| row == before)
+                .unwrap_or_else(|| panic!("{before} in {rows:?}"));
+            rows[at + 1..at + 3].to_vec()
+        };
+        let preferences = Preferences::default();
+        for facts in [&picture, &several] {
+            let classic = labels(&arrange_with(facts, Arrangement::Classic, &preferences).entries);
+            assert_eq!(after(&classic, "Send to"), rotate, "{classic:?}");
+            let all = labels(&arrange_with(facts, Arrangement::AllCommands, &preferences).entries);
+            assert_eq!(after(&all, "Create shortcut"), rotate, "{all:?}");
+            let compact = every_row(&arrange_with(facts, Arrangement::Compact, &preferences).entries);
+            assert!(!compact.contains(&rotate[0]), "{compact:?}");
+        }
+
+        let placed = choosing(&[("rotateImage", Placement::Menu)], &[]);
+        let compact = every_row(&arrange_with(&picture, Arrangement::Compact, &placed).entries);
+        assert!(
+            compact.contains(&rotate[0]) && compact.contains(&rotate[1]),
+            "{compact:?}"
+        );
+        let mut pure = placed.clone();
+        pure.apply(&ox_core::settings::turn_on(&placed));
+        let compact = every_row(&arrange_with(&picture, Arrangement::Compact, &pure).entries);
+        assert!(!compact.contains(&rotate[0]), "Pure Windows mode: {compact:?}");
+        let hidden = choosing(&[("rotateImage", Placement::Hidden)], &[]);
+        for arrangement in [Arrangement::Classic, Arrangement::AllCommands] {
+            let rows = every_row(&arrange_with(&picture, arrangement, &hidden).entries);
+            assert!(!rows.contains(&rotate[0]), "{arrangement:?}: {rows:?}");
+        }
+
+        let in_version = ItemFacts {
+            is_read_only: true,
+            ..picture.clone()
+        };
+        for facts in [file(), folder(), in_version] {
+            for arrangement in [Arrangement::Classic, Arrangement::AllCommands] {
+                let rows = every_row(&arrange_with(&facts, arrangement, &placed).entries);
+                assert!(!rows.contains(&rotate[0]), "{arrangement:?}: {rows:?}");
+            }
+        }
+        let gallery = labels(&gallery_photo_menu(&picture).entries);
+        assert_eq!(after(&gallery, "Set as desktop background"), rotate);
+    }
+
+    /// `facts`' menu in `arrangement`, laid out as the window lays it out
+    /// with `preferences`.
+    fn arrange_with(facts: &ItemFacts, arrangement: Arrangement, preferences: &Preferences) -> ContextMenu {
+        let (menu, candidates) = arranged_item_menu(facts, arrangement);
+        arrange(menu, candidates, &chosen(preferences, arrangement))
     }
 }

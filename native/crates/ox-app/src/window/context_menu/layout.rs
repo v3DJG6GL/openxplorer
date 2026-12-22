@@ -212,6 +212,7 @@ pub(crate) enum MenuCommand {
     SendTo,
     CreateShortcut,
     CopyAsPath,
+    RotateImage,
     SyncClient,
     KeepOnDevice,
     FreeUpSpace,
@@ -261,7 +262,7 @@ struct Facts {
 
 impl MenuCommand {
     /// Every command, in the order Settings lists them.
-    pub(crate) const ALL: [MenuCommand; 41] = [
+    pub(crate) const ALL: [MenuCommand; 42] = [
         MenuCommand::Cut,
         MenuCommand::Copy,
         MenuCommand::Paste,
@@ -279,6 +280,7 @@ impl MenuCommand {
         MenuCommand::SendTo,
         MenuCommand::CreateShortcut,
         MenuCommand::CopyAsPath,
+        MenuCommand::RotateImage,
         MenuCommand::SyncClient,
         MenuCommand::KeepOnDevice,
         MenuCommand::FreeUpSpace,
@@ -380,6 +382,13 @@ impl MenuCommand {
                 label("Copy as path"),
                 Group::FileActions,
                 &[A::CopyPath],
+            ),
+            // Windows' two rows for a picture, Rotate right and Rotate left.
+            MenuCommand::RotateImage => (
+                "rotateImage",
+                label("Rotate image"),
+                Group::FileActions,
+                &[A::RotateRight, A::RotateLeft],
             ),
             // Settings names its row after the client, such as "Nextcloud".
             MenuCommand::SyncClient => (
@@ -532,6 +541,7 @@ impl MenuCommand {
             MenuCommand::PreviousVersions | MenuCommand::FolderVersions => Icon::History,
             MenuCommand::CreateShortcut => Icon::Link,
             MenuCommand::CopyAsPath => Icon::CopyAsPath,
+            MenuCommand::RotateImage => Icon::RotateRight,
             MenuCommand::SyncClient => Icon::Cloud,
             MenuCommand::KeepOnDevice => Icon::CloudStatusPinned,
             MenuCommand::FreeUpSpace => Icon::CloudStatusOnline,
@@ -558,6 +568,7 @@ impl MenuCommand {
             | MenuCommand::ShareWith
             | MenuCommand::ExtractHere
             | MenuCommand::CompareFiles
+            | MenuCommand::RotateImage
             | MenuCommand::TerminalHere => CommandItems::Files,
             MenuCommand::Paste
             | MenuCommand::OpenInNewTab
@@ -717,6 +728,10 @@ impl MenuLayout {
             return chosen.unwrap_or(Placement::Submenu);
         }
         match command.group() {
+            // A File action only the classic menu lists, such as Rotate
+            // image, is behind Show more options in Compact actions until
+            // the user places it.
+            Group::FileActions if compact && !listed => chosen.unwrap_or(Placement::Hidden),
             Group::Primary | Group::Open | Group::FileActions => Placement::Menu,
             // All commands lists other apps' commands in App extensions ›,
             // as its board does, Open in Terminal aside.
@@ -862,10 +877,10 @@ pub(crate) fn end_menu(entries: Vec<MenuEntry>, show_more_options: bool) -> Vec<
 }
 
 /// The rows of `classic`, the classic menu of the same item, that
-/// Windows 11 · Compact actions can add to `compact`: Send to and
-/// Create shortcut, and the app's own commands, which are behind
-/// Show more options until the user places them in the menu. Copy as
-/// path is never added: its switch only takes it out where the compact
+/// Windows 11 · Compact actions can add to `compact`: Send to, Create
+/// shortcut, a picture's Rotate right and Rotate left, and the app's own
+/// commands, which are behind Show more options until the user places
+/// them in the menu. Copy as path is never added: its switch only takes it out where the compact
 /// menu lists it, as Windows 11's does.
 pub(crate) fn compact_candidates(compact: &ContextMenu, classic: &[MenuEntry]) -> Vec<MenuEntry> {
     let listed: Vec<MenuCommand> = compact

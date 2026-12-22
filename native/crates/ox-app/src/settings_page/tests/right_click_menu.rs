@@ -1128,3 +1128,40 @@ fn a_long_client_name_keeps_the_classic_preview_in_its_column() {
     assert!(menu_width <= room + 0.5, "the menu {menu_width} wide in {room}");
     use_runtime_dir_for_tests(None);
 }
+
+/// File actions lists Rotate image, tagged Files: off in Compact actions,
+/// on in All commands and the classic menu; turned on in Compact actions,
+/// its choice is saved under its key, and Reset group forgets it
+/// (CMD-049).
+///
+/// parity: CMD-049
+#[gtk::test]
+fn rotate_image_is_a_file_action_off_in_compact_actions() {
+    let settings = SettingsTest::open();
+    let row = || command_row(&settings, "Rotate image");
+    let placement = || {
+        settings
+            .saved_preferences()
+            .menu
+            .placements
+            .get("rotateImage")
+            .copied()
+    };
+    assert!(descendants::<gtk::Label>(&row())
+        .iter()
+        .any(|label| label.text() == "Files"));
+    assert!(!switch_of(&row()).is_active(), "off in Compact actions");
+    switch_of(&row()).set_active(true);
+    wait_until("Rotate image to be in the menu", || {
+        placement() == Some(Placement::Menu)
+    });
+    wait_until("the row to say so", || row().is_changed());
+    reset_of(&settings, "File actions").emit_clicked();
+    wait_until("the choice to be forgotten", || placement().is_none());
+    let style = choices_of(&settings.row("Right-click menu"));
+    for (name, label) in [("All commands", "All commands"), ("classic", "Windows 10")] {
+        style.choose_labelled(label);
+        wait_until("the style's rows", || switch_of(&row()).is_active());
+        assert!(!row().is_changed(), "{name}: on by default");
+    }
+}

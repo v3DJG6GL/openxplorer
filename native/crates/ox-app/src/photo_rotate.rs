@@ -14,7 +14,9 @@
 //! and colour chunks are not kept). Other types are not turned.
 //!
 //! The new file is written beside the photo and renamed over it, keeping
-//! its permissions, so a failure leaves the photo as it was.
+//! its permissions, so a failure leaves the photo as it was. A photo the
+//! user may not change is refused, not replaced, and one kept online only
+//! is not read, which would download it.
 
 use std::fs;
 use std::io::Write;
@@ -28,6 +30,12 @@ pub(crate) enum RotateError {
     /// Not a JPEG or PNG, or damaged.
     #[error("This picture can't be rotated.")]
     Unsupported,
+    /// The user may not change the file.
+    #[error("This picture is read-only.")]
+    ReadOnly,
+    /// Kept online only by a cloud client: reading it would download it.
+    #[error("This picture is online only. Download it first.")]
+    OnlineOnly,
 }
 
 /// The most pixels a PNG may have to be turned in memory.
@@ -68,6 +76,10 @@ pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateErro
     // writes.
     static TURNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turning = TURNING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if crate::online_only::is_online_only_path(path) {
+        return Err(RotateError::OnlineOnly);
+    }
+    refuse_unwritable(path)?;
     let bytes = fs::read(path)?;
     let turned = match Rotatable::of_bytes(&bytes).ok_or(RotateError::Unsupported)? {
         Rotatable::Jpeg => {
@@ -77,6 +89,24 @@ pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateErro
         Rotatable::Png => turn_png(path, clockwise)?,
     };
     replace_file(path, &turned)
+}
+
+/// Refuses the file at `path` when the user may not write to it: renaming
+/// a new file over it would replace it all the same. Opening it to write
+/// changes nothing in it.
+fn refuse_unwritable(path: &Path) -> Result<(), RotateError> {
+    match fs::File::options().write(true).open(path) {
+        Ok(_) => Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            Err(RotateError::ReadOnly)
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Writes `bytes` beside `path` and renames them over it, keeping its
@@ -432,5 +462,66 @@ mod tests {
         assert_eq!(names.len(), 1, "nothing is left beside it");
         fs::write(&path, b"not a picture").expect("a file");
         assert!(matches!(rotate_file(&path, true), Err(RotateError::Unsupported)));
+    }
+
+    /// Whether the file at `path` can be opened to write: never for a
+    /// read-only file, unless the tests run as root.
+    fn writable(path: &Path) -> bool {
+        fs::File::options().write(true).open(path).is_ok()
+    }
+
+    /// A read-only photo is refused, saying so, and stays as it was, with
+    /// nothing left beside it; so does one in a folder where no new file
+    /// can be written, as when the disk is full.
+    ///
+    /// parity: CMD-049
+    #[gtk::test]
+    fn a_photo_that_cannot_be_written_stays_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("pier.jpg");
+        let original = crate::test_support::pictures::jpeg_bytes(0x0011_2233, None);
+        fs::write(&path, &original).expect("a JPEG");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("read-only");
+        if writable(&path) {
+            return;
+        }
+        let refused = rotate_file(&path, true);
+        assert!(matches!(refused, Err(RotateError::ReadOnly)), "{refused:?}");
+        assert_eq!(refused.unwrap_err().to_string(), "This picture is read-only.");
+        assert_eq!(fs::read(&path).expect("the photo"), original);
+        assert_eq!(fs::read_dir(folder.path()).expect("listed").count(), 1);
+
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("writable");
+        fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o555)).expect("a closed folder");
+        let failed = rotate_file(&path, true);
+        fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o755)).expect("open again");
+        assert!(matches!(failed, Err(RotateError::Io(_))), "{failed:?}");
+        assert_eq!(fs::read(&path).expect("the photo"), original);
+        assert_eq!(fs::read_dir(folder.path()).expect("listed").count(), 1);
+    }
+
+    /// A photo a cloud client keeps online only is not read, which would
+    /// download it, and is not changed.
+    ///
+    /// parity: CMD-049
+    #[gtk::test]
+    fn a_photo_kept_online_only_is_not_read() {
+        use ox_core::cloud_files::{self, OpenWatch};
+        let folder = tempfile::tempdir().expect("a folder");
+        if !cloud_files::keeps_user_attributes_for_tests(folder.path()) {
+            return;
+        }
+        let path = folder.path().join("pier.jpg");
+        let original = crate::test_support::pictures::jpeg_bytes(0x0011_2233, None);
+        fs::write(&path, &original).expect("a JPEG");
+        cloud_files::mark_for_tests(&path, 1, 0).expect("attribute");
+        let _mount = cloud_files::pretend_openvfs_mount(folder.path());
+        let watch = OpenWatch::new(&[&path]);
+        let refused = rotate_file(&path, false);
+        assert!(matches!(refused, Err(RotateError::OnlineOnly)), "{refused:?}");
+        assert!(!watch.opened(), "the photo was read");
+        drop(watch);
+        assert_eq!(fs::read(&path).expect("the photo"), original);
     }
 }
