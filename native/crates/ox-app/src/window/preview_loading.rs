@@ -238,6 +238,9 @@ mod imp {
         pub(super) first: RefCell<Option<gtk::Label>>,
         pub(super) second: RefCell<Option<gtk::Label>>,
         pub(super) state: RefCell<State>,
+        /// How many loadings began, which tells a thumbnail looked up for
+        /// one from those after it.
+        pub(super) loadings: std::cell::Cell<u64>,
         /// The next moment's timer: one at a time.
         pub(super) timer: RefCell<Option<glib::SourceId>>,
         /// What is marked busy while the file loads.
@@ -494,6 +497,7 @@ impl LoadingView {
     pub(in crate::window) fn begin(&self, subject: Subject, until: Option<Instant>) {
         let imp = self.imp();
         self.stop_timer();
+        imp.loadings.set(imp.loadings.get() + 1);
         let now = Instant::now();
         let shown = {
             let mut state = imp.state.borrow_mut();
@@ -514,6 +518,70 @@ impl LoadingView {
         } else {
             self.schedule();
         }
+    }
+
+    /// Looks up the shared cache's thumbnail of `uri` as of `modified` for
+    /// the loading just begun, when no view keeps one
+    /// ([`crate::thumbnails::cached_preview_of`]), and draws it at
+    /// `placement` in the icon's place if it comes in time: before the
+    /// page, and before the ring shows under the icon, which would move
+    /// onto a tile over the thumbnail. `answered` is told whether it was
+    /// drawn, once the cache has answered.
+    pub(in crate::window) fn look_up_thumbnail(
+        &self,
+        uri: &str,
+        modified: Option<u64>,
+        placement: Placement,
+        answered: impl FnOnce(bool) + 'static,
+    ) {
+        let kept = self
+            .imp()
+            .state
+            .borrow()
+            .subject
+            .as_ref()
+            .is_none_or(|subject| subject.thumbnail.is_some());
+        let Some(modified) = modified.filter(|_| !kept) else {
+            answered(false);
+            return;
+        };
+        let view = self.downgrade();
+        let loading = self.imp().loadings.get();
+        let uri = uri.to_owned();
+        glib::spawn_future_local(async move {
+            let texture = crate::thumbnails::cached_preview_of(uri, modified).await;
+            let view = view.upgrade();
+            let drawn = texture
+                .zip(view.as_ref())
+                .is_some_and(|(texture, view)| view.take_thumbnail(loading, texture, placement));
+            answered(drawn);
+        });
+    }
+
+    /// Draws `texture` in the icon's place, if `loading` is still the one
+    /// under way, without a thumbnail, its page or its ring.
+    fn take_thumbnail(&self, loading: u64, texture: gdk::Texture, placement: Placement) -> bool {
+        let imp = self.imp();
+        let shown = {
+            let mut state = imp.state.borrow_mut();
+            let in_time = imp.loadings.get() == loading
+                && state.started.is_some()
+                && !state.failed
+                && state.reached == 0;
+            let Some(subject) = state
+                .subject
+                .as_mut()
+                .filter(|subject| in_time && subject.thumbnail.is_none())
+            else {
+                return false;
+            };
+            subject.thumbnail = Some((texture, placement));
+            state.shown
+        };
+        if shown {
+            self.show_subject();
+        }
+        true
     }
 
     /// A real conversion runs for the file loading, which takes longer the

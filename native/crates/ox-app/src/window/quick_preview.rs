@@ -3256,6 +3256,26 @@ impl BrowserWindow {
             },
             until,
         );
+        if let Some(placement) = placement {
+            preview.loading.look_up_thumbnail(
+                &entry.uri,
+                modified,
+                placement,
+                glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move |drawn| {
+                        // A thumbnail needs no sheet of words in Fill window.
+                        let preview = window.quick_preview().filter(|_| drawn);
+                        if let Some(preview) = preview.filter(|preview| {
+                            preview.state.borrow().shows == Some(Shows::Loading)
+                        }) {
+                            preview.has_words(false);
+                        }
+                    }
+                ),
+            );
+        }
     }
 
     /// Runs `read` at once after a pause, or once the item shown has

@@ -678,6 +678,9 @@ impl DetailsPane {
             NextHold::Own => imp.loading_hold.until(displayed.is_some()),
         };
         loading.begin(self.loading_subject(page), until);
+        if let Some((file, placement)) = self.thumbnail_place(page) {
+            loading.look_up_thumbnail(&file.uri, file.modified, placement, |_| {});
+        }
         false
     }
 
@@ -690,8 +693,18 @@ impl DetailsPane {
             PreviewPage::Document(_, art) => *art,
             _ => imp.loading_art.get().unwrap_or(Art::Folder),
         };
+        let thumbnail = self.thumbnail_place(page).and_then(|(file, placement)| {
+            crate::thumbnails::kept_preview_of(&file.uri, file.modified).map(|texture| (texture, placement))
+        });
+        Subject { art, thumbnail }
+    }
+
+    /// The file of a document's or a picture's `page` and where its
+    /// thumbnail is drawn while it loads.
+    fn thumbnail_place<'page>(&self, page: &'page PreviewPage) -> Option<(&'page PreviewFile, Placement)> {
+        let imp = self.imp();
         let (two_pages, fit_page) = imp.page_layout.get();
-        let thumbnail = match page {
+        match page {
             PreviewPage::Pdf(file) | PreviewPage::Document(file, _) => Some((
                 file,
                 Placement::Page {
@@ -709,10 +722,6 @@ impl DetailsPane {
             )),
             _ => None,
         }
-        .and_then(|(file, placement)| {
-            crate::thumbnails::kept_preview_of(&file.uri, file.modified).map(|texture| (texture, placement))
-        });
-        Subject { art, thumbnail }
     }
 
     /// The loading view takes the place of the page before, or of
