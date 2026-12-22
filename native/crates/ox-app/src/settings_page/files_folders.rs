@@ -333,7 +333,7 @@ const PANE_HOVER_DELAYS: [Choice<PaneHoverDelay>; 4] = [
     },
     Choice {
         value: PaneHoverDelay::Ms1000,
-        label: crate::i18n::message_id("1 second"),
+        label: crate::i18n::message_id("1000 ms"),
     },
 ];
 

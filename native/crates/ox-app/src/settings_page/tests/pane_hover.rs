@@ -21,7 +21,7 @@ fn the_hover_row_saves_the_delay_and_follows_the_panes_menu() {
     let row = settings.row(TITLE);
     assert_eq!(choices_of(&row).chosen_label(), "250 ms");
 
-    choices_of(&row).choose_labelled("1 second");
+    choices_of(&row).choose_labelled("1000 ms");
     wait_until("one second saved", || {
         settings.saved_preferences().pane_hover_delay == PaneHoverDelay::Ms1000
     });
@@ -36,7 +36,7 @@ fn the_hover_row_saves_the_delay_and_follows_the_panes_menu() {
         .test
         .activate("details-pane-option", Some("follow-hover"));
     wait_until("the row to show the last delay again", || {
-        choices_of(&row).chosen_label() == "1 second"
+        choices_of(&row).chosen_label() == "1000 ms"
     });
     assert_eq!(
         settings.saved_preferences().pane_hover_delay,

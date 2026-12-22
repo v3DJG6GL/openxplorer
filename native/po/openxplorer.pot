@@ -4674,15 +4674,15 @@ msgid "\"…\" offers Organize folder… in local folders: rules move or copy fi
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "1 second"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "10 MB/s"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "100 MB/s"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "1000 ms"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs

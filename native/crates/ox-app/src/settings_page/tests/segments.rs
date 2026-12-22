@@ -39,7 +39,7 @@ const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
     ),
     (
         "Show the item under the pointer in the panes",
-        &["Off", "250 ms", "500 ms", "1 second"],
+        &["Off", "250 ms", "500 ms", "1000 ms"],
     ),
 ];
 
