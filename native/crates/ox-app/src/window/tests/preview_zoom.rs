@@ -264,6 +264,42 @@ fn a_documents_zoomed_pages_are_not_kept_as_its_first_pages() {
     assert_eq!(drawn(&pane), Some(fitted), "the pages kept are the fitted ones");
 }
 
+/// A PDF shown again shows the first page kept in memory at once, with
+/// nothing drawn for it, and Quick preview's closing lets the kept pages
+/// go.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_pdf_shown_again_shows_its_kept_first_page_at_once() {
+    let Some(_pdfs) = documents::UsedPdfSandbox::new() else {
+        return;
+    };
+    let fixture = Fixture::standard();
+    pdfs::write(
+        &fixture.path("Lease agreement.pdf"),
+        &[(0x33, 0x66, 0xcc), (0xcc, 0x33, 0x33), (0x33, 0xcc, 0x66)],
+    );
+    let test = preview_window(&fixture);
+    let pane = test.window.details_pane().clone();
+    test.select_named("Lease agreement.pdf");
+    wait_until("the pages", || pane.preview_page_count() == 3);
+    test.select_named("Notes 2.txt");
+    wait_until("the text", || pane.preview_text().is_some());
+
+    // Nothing can be drawn now: a page that shows was kept.
+    DetailsPane::fail_pages_wider_than(Some(0));
+    test.select_named("Lease agreement.pdf");
+    wait_until("the first page kept", || pane.preview_page_count() == 1);
+    wait_for(SETTLED);
+    assert_eq!(pane.preview_page_count(), 1, "the pages after it were not drawn");
+    DetailsPane::fail_pages_wider_than(None);
+    assert!(crate::window::details_pane::kept_page_count() > 0);
+
+    assert!(test.window.open_quick_preview(test.position_of("Lease agreement.pdf")));
+    test.window.close_quick_preview();
+    assert_eq!(crate::window::details_pane::kept_page_count(), 0, "let go as Quick preview closes");
+}
+
 /// A text's letters grow a step with each Ctrl+wheel notch and with a
 /// touchpad's smooth Ctrl+scroll, from half to three times their size;
 /// a pinch takes them to the nearest step. Plain scrolling still scrolls.

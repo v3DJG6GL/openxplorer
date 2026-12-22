@@ -2459,6 +2459,7 @@ impl BrowserWindow {
         };
         self.let_go_of_quick_player();
         preview.stop();
+        details_pane::forget_kept_pages();
         self.unwatch_quick_place();
         self.details_pane().hold_auto_play_for_viewer(false);
         preview.pane.set_visible(false);

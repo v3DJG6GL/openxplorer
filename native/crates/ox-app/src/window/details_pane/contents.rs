@@ -22,9 +22,10 @@
 //! drawn by `pdftoppm` in the thumbnailers' sandbox and limits a few at a
 //! time, at most [`PDF_PAGE_LIMIT`] and [`PDF_PIXEL_BUDGET`]. An office
 //! document is converted to PDF by `LibreOffice` in the same sandbox
-//! ([`documents`]), whose PDF is kept, so it is drawn as a PDF; its first
-//! pages stay in memory for the last few documents ([`KEPT_DOCUMENTS`]),
-//! so selecting one again shows it at once. A document's pages are as wide
+//! ([`documents`]), whose PDF is kept, so it is drawn as a PDF. The first
+//! page of a PDF or a document stays in memory for a while
+//! ([`super::kept_pages`]), so showing it again shows it in the same step,
+//! the pages after it drawn on from there. A document's pages are as wide
 //! as the pane and as tall as their shape needs at that width, so they
 //! follow the pane's edge as it moves, drawn from the pictures they have
 //! and kept where they were scrolled to; a pane wider by
@@ -61,7 +62,8 @@ use crate::thumbnails::documents;
 
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
-use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
+use super::kept_pages::{keep_pages, kept_pages};
+use super::preview_page::{decode_text, shown_text, PreviewFile, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
 use crate::window::preview_zoom::{is_wide, ZoomPaintable};
@@ -88,10 +90,6 @@ const REDRAW_STEP: i32 = 32;
 /// How many PDF pages each run of `pdftoppm` draws: the first show soon,
 /// and a long document goes on in the background.
 pub(super) const PDF_BATCH: u32 = 4;
-
-/// How many documents' first pages are kept in memory, so selecting one
-/// of them again shows it at once.
-const KEPT_DOCUMENTS: usize = 8;
 
 /// The size of the icon above "No preview available." for a document
 /// nothing converts, in pixels.
@@ -587,11 +585,15 @@ impl DetailsPane {
             self.show_online_only(generation, online);
             return;
         }
-        // The page before, if any, stays until this one is read
+        // The first pages kept show at once, the rest read on from them;
+        // else the page before, if any, stays until this one is read
         // ([`Self::fresh_contents`]).
-        imp.page_outdated.set(true);
-        imp.page_read_again.set(false);
-        self.mark_outdated_later();
+        let read_on = self.show_kept_pages(page);
+        if read_on.is_none() {
+            imp.page_outdated.set(true);
+            imp.page_read_again.set(false);
+            self.mark_outdated_later();
+        }
         let cancellation = gio::Cancellable::new();
         imp.page_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
@@ -602,9 +604,36 @@ impl DetailsPane {
                 return;
             };
             pane.imp().page_timer.replace(None);
-            pane.read_page(generation, &page, cancellation, None);
+            pane.read_page(generation, &page, cancellation, read_on);
         });
         imp.page_timer.replace(Some(timer));
+    }
+
+    /// Shows the first pages kept of `page`, a PDF's or an office
+    /// document's, at the width it would be read at now
+    /// ([`super::kept_pages`]), in place of the page before; the page to
+    /// draw on from if it did. Not for zoomed pages, nor before the pane
+    /// is laid out, when that width is not known.
+    fn show_kept_pages(&self, page: &PreviewPage) -> Option<u32> {
+        let (PreviewPage::Pdf(file) | PreviewPage::Document(file, _)) = page else {
+            return None;
+        };
+        if !self.is_mapped() || self.page_zoom(page) > 1.0 {
+            return None;
+        }
+        let width = self.contents_size().0 * self.scale_factor().max(1);
+        let (pages, source) = kept_pages(file, width)?;
+        // The page before goes as the first one shows.
+        self.imp().page_outdated.set(true);
+        self.note_pages_drawn(0, pages.len(), width);
+        for (index, kept) in pages.iter().enumerate() {
+            crate::crash_guard::guarded("the Preview pane", || self.show_pdf_page(index, kept));
+        }
+        self.contents().pdf_pages.set_source(source);
+        self.imp().first_page_alone.set(pages.len() == 1);
+        self.pages_shown();
+        self.note_page_shapes();
+        u32::try_from(pages.len()).ok()?.checked_add(1)
     }
 
     /// Dims the page before as outdated once [`OUTDATED`] passes, if no
@@ -799,8 +828,9 @@ impl DetailsPane {
                         _ => pane.show_no_preview(None),
                     }
                 }
-                PreviewPage::Pdf(_) => {
+                PreviewPage::Pdf(ref file) => {
                     let pages = Pages {
+                        file: file.clone(),
                         local_only,
                         width: zooming::zoomed_page_pixels(width * scale, zoom),
                         document: None,
@@ -810,8 +840,9 @@ impl DetailsPane {
                     };
                     pdf_pages(pane, generation, path, pages, cancellation).await;
                 }
-                PreviewPage::Document(_, art) => {
+                PreviewPage::Document(ref file, art) => {
                     let pages = Pages {
+                        file: file.clone(),
                         local_only,
                         width: zooming::zoomed_page_pixels(width * scale, zoom),
                         document: None,
@@ -1469,19 +1500,6 @@ impl DetailsPane {
     }
 }
 
-/// The first pages of a document's PDF drawn at a width, by the PDF and
-/// the width.
-type KeptPages = ((std::path::PathBuf, i32), Vec<gdk::Texture>);
-
-thread_local! {
-    /// The first pages drawn of the last [`KEPT_DOCUMENTS`] documents'
-    /// PDFs, by the PDF and the width they were drawn at. A document's PDF
-    /// is named after its version, so a changed document is never shown
-    /// from here.
-    static DOCUMENT_PAGES: std::cell::RefCell<Vec<KeptPages>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
 /// Lays `view`'s text out in Quick preview's `room`, its lines a little
 /// apart (#43).
 pub(in crate::window) fn lay_out_text(view: &gtk::TextView, room: PageRoom) {
@@ -1507,15 +1525,17 @@ fn page_place(index: usize, two_pages: bool) -> (i32, i32) {
 /// How [`pdf_pages`] draws a PDF.
 #[derive(Debug, Clone)]
 struct Pages {
+    /// The file shown, whose first pages are kept by it
+    /// ([`super::kept_pages`]).
+    file: PreviewFile,
     /// Network previews are off: a PDF on a network file system is not
     /// read.
     local_only: bool,
     /// The pages' width, in pixels.
     width: i32,
     /// The PDF is an office document's, made by this converter, which
-    /// draws its pages: its first pages are kept in memory
-    /// ([`DOCUMENT_PAGES`]), and the pane says "No preview available."
-    /// under the document's icon, its `Art`, when none is drawn.
+    /// draws its pages, and the pane says "No preview available." under
+    /// the document's icon, its `Art`, when none is drawn.
     document: Option<(Art, Converted)>,
     /// The first page drawn (from 1); for a redraw, the pages above it
     /// are drawn after the ones from it on.
@@ -1524,7 +1544,7 @@ struct Pages {
     /// cannot be drawn keeps the picture it has, and nothing is said.
     redraw: bool,
     /// The pages are zoomed ([`super::zooming`]): drawn larger than the
-    /// pane, they are not kept in memory for the document.
+    /// pane, they are not kept in memory.
     zoomed: bool,
 }
 
@@ -1580,33 +1600,6 @@ async fn document_pages(
     }
 }
 
-/// The kept first pages of the document PDF at `path` drawn at least
-/// `width` pixels wide, if any, marked as just used.
-fn kept_document_pages(path: &Path, width: i32) -> Option<Vec<gdk::Texture>> {
-    DOCUMENT_PAGES.with_borrow_mut(|kept| {
-        let at = kept
-            .iter()
-            .position(|((kept_path, kept_width), _)| kept_path == path && *kept_width >= width)?;
-        let entry = kept.remove(at);
-        let pages = entry.1.clone();
-        kept.push(entry);
-        Some(pages)
-    })
-}
-
-/// Keeps `pages`, the first ones of the document PDF at `path` drawn
-/// `width` pixels wide, in place of any kept at another width, dropping
-/// the ones used longest ago.
-fn keep_document_pages(path: &Path, width: i32, pages: &[gdk::Texture]) {
-    DOCUMENT_PAGES.with_borrow_mut(|kept| {
-        kept.retain(|((kept_path, _), _)| kept_path != path);
-        if kept.len() >= KEPT_DOCUMENTS {
-            kept.remove(0);
-        }
-        kept.push(((path.to_path_buf(), width), pages.to_vec()));
-    });
-}
-
 /// Draws the PDF at `path` page by page for `pane`'s selection
 /// `generation`, as `how` says, until it ends, [`PDF_PAGE_LIMIT`]
 /// pages or [`PDF_PIXEL_BUDGET`] pixels are shown, or the selection
@@ -1623,6 +1616,7 @@ async fn pdf_pages(
     cancellation: gio::Cancellable,
 ) {
     let Pages {
+        file,
         local_only,
         width,
         document,
@@ -1667,16 +1661,16 @@ async fn pdf_pages(
                 continue;
             }
         }
-        // A document's first pages, drawn at the pane's own width, are kept
-        // and shown from memory; zoomed ones, larger, are neither.
-        let keeps = first == 1 && document.is_some() && !zoomed;
-        let kept = keeps.then(|| kept_document_pages(&path, width)).flatten();
+        // The first pages, drawn at the pane's own width, are kept and
+        // shown from memory; zoomed ones, larger, are neither.
+        let keeps = first == 1 && !redraw && !zoomed;
+        let kept = keeps.then(|| kept_pages(&file, width)).flatten();
         let check = !checked;
         let (path, cancel) = (path.clone(), cancellation.clone());
-        let drawn = if let Some(kept) = kept {
+        let drawn = if let Some((kept, kept_source)) = kept {
+            source = kept_source;
             Some(kept)
         } else {
-            let kept_path = path.clone();
             let converted = source.document.clone();
             let drawn = gio::spawn_blocking(move || {
                 // Only a plain file reaches pdftoppm, which would wait on a
@@ -1705,7 +1699,7 @@ async fn pdf_pages(
                 pages
             });
             if let (true, Some(pages)) = (keeps, &drawn) {
-                keep_document_pages(&kept_path, width, pages);
+                keep_pages(&file, width, pages, &source);
             }
             drawn
         };
@@ -1720,6 +1714,7 @@ async fn pdf_pages(
             // None after the first: the document has one page.
             if first > 1 && pane.imp().first_page_alone.replace(false) {
                 pane.pages_shown();
+                pane.note_page_shapes();
             }
             // Past the document's end, the pages above the one in view
             // are next; a batch that fails from there up ends the redraw.
@@ -1746,6 +1741,11 @@ async fn pdf_pages(
             pane.read_page_again_soon();
         }
         let whole = u32::try_from(pages.len()).unwrap_or(0) == last - first + 1;
+        // At the document's end all its pages show: their shape is known,
+        // before any drawn again for another width.
+        if !whole {
+            pane.note_page_shapes();
+        }
         next = onwards(whole).or_else(|| earlier.next());
     }
 }

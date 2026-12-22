@@ -27,6 +27,7 @@ mod document_text;
 mod drive;
 mod enlarge;
 mod hover;
+mod kept_pages;
 mod media;
 mod metadata;
 mod online_only_page;
@@ -52,6 +53,9 @@ use super::window_action::WindowAction;
 
 pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
 pub(super) use content::{container_of, describe_tiles, pane_content, PaneFacts};
+pub(super) use kept_pages::forget_kept_pages;
+#[cfg(test)]
+pub(super) use kept_pages::kept_page_count;
 use content::{MediaPreview, PaneContent, Preview};
 pub(super) use contents::{lay_out_text, PageRoom};
 pub(super) use document_text::TextKey;
