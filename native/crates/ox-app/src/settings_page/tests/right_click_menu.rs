@@ -79,6 +79,16 @@ fn resize_to(settings: &SettingsTest, width: i32, height: i32) {
     settle();
 }
 
+/// Shows the preview's short Empty space menu, whose card fits whole in a
+/// window that fits a 1000 px tall test screen.
+fn show_the_short_menu(preview: &MenuPreview) {
+    descendants::<RadioCards>(&preview.body)
+        .remove(0)
+        .segment_labelled("Empty space")
+        .set_active(true);
+    settle();
+}
+
 /// The commands the preview draws.
 fn drawn_rows(preview: &MenuPreview) -> Vec<String> {
     descendants::<gtk::ListBoxRow>(&preview.picture())
@@ -333,7 +343,9 @@ fn one_preview_shows_at_every_width_and_no_title_is_cut() {
     let screen = gtk::gdk::Display::default().and_then(|display| display.monitors().item(0));
     let screen = screen.and_downcast::<gtk::gdk::Monitor>().expect("a screen");
     let widest = 1600.min(screen.geometry().width() - 8);
-    let widths = (480..=widest).rev().step_by(80);
+    // Every 80 pixels down from the widest, and the narrowest, 480,
+    // whichever the screen's width.
+    let widths = (481..=widest).rev().step_by(80).chain(std::iter::once(480));
     for (width, lists_categories) in std::iter::once((widest, false)).chain(widths.map(|width| (width, true)))
     {
         navigation.set_visible(lists_categories);
@@ -887,7 +899,8 @@ fn the_menu_keeps_its_edge_and_the_list_its_toolbar_on_one_line() {
         );
     }
 
-    resize_to(&settings, 670, 1500);
+    show_the_short_menu(&preview);
+    resize_to(&settings, 670, 900);
     preview.set_open(true);
     settle();
     let switcher = descendants::<RadioCards>(&preview.body).remove(0);
@@ -924,7 +937,8 @@ fn the_cards_lower_edge_draws_the_menu_smaller() {
     let settings = SettingsTest::open();
     let host = shown_host(&settings);
     let preview = host.preview().clone();
-    resize_to(&settings, 860, 1500);
+    show_the_short_menu(&preview);
+    resize_to(&settings, 860, 940);
     wait_until("the card under the page's title", || {
         place_in(&host, &preview.card).1 > 0.0
     });
@@ -932,30 +946,32 @@ fn the_cards_lower_edge_draws_the_menu_smaller() {
     let edge = preview.edge().clone();
     wait_until("the card to open", || edge.is_mapped() && edge.height() > 0);
     settle();
-    assert!(
-        (preview.menu_scale() - 1.0).abs() < f64::EPSILON,
-        "the whole menu at its size"
-    );
+    wait_until("the whole menu at its size", || {
+        (preview.menu_scale() - 1.0).abs() < f64::EPSILON
+    });
     let switcher = descendants::<RadioCards>(&preview.body).remove(0);
     let switcher_height = switcher.height();
     let card_height = || place_in(&host, &preview.card).3;
     let opened = card_height();
+    // A quarter of the menu's height up: the menu at three quarters.
+    let menu = preview.picture().first_child().expect("the menu");
+    let drag = menu.measure(gtk::Orientation::Vertical, -1).1 / 4;
 
     let mut pointer = Pointer::connect();
     let (x, y) = screen_point(&mut pointer, &edge, (200.0, 3.0), (600, 700));
     pointer.move_to(x, y);
     settle();
     pointer.press(Button::Primary);
-    pointer.glide((x, y), (x, y - 150), 10);
+    pointer.glide((x, y), (x, y - drag), 10);
     settle();
     let dragged = preview.menu_scale();
-    assert!(dragged < 0.85 && dragged > 0.6, "{dragged}");
+    assert!(dragged < 0.8 && dragged > 0.7, "{dragged}");
     pointer.release(Button::Primary);
     wait_until("the menu's height to be saved", || {
         settings.saved_preferences().menu_preview_height.is_some()
     });
     assert!(
-        (card_height() - (opened - 150.0)).abs() < 3.0,
+        (card_height() - (opened - f32::from(i16::try_from(drag).expect("small")))).abs() < 3.0,
         "{} after {opened}",
         card_height()
     );
@@ -1039,7 +1055,8 @@ fn the_smaller_menu_keeps_its_letters_whole() {
     let settings = SettingsTest::open();
     let host = shown_host(&settings);
     let preview = host.preview().clone();
-    resize_to(&settings, 670, 1500);
+    show_the_short_menu(&preview);
+    resize_to(&settings, 670, 900);
     preview.set_open(true);
     settle();
     let bin = preview

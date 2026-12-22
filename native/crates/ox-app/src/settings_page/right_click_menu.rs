@@ -401,7 +401,7 @@ fn toolbar() -> (gtk::Box, gtk::SearchEntry, gtk::Button, RadioCards) {
     // The search shrinks to 140 px before Reset all leaves the line, so
     // search, filter and Reset all share one line beside the preview's
     // column, as on the board.
-    parts::flow_toolbar_from(&toolbar, SEARCH_LEAST_WIDTH);
+    parts::flow_toolbar(&toolbar, SEARCH_LEAST_WIDTH);
     toolbar.add_css_class("menu-commands-toolbar");
     (toolbar, search, reset_all, filter)
 }

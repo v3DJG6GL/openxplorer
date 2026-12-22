@@ -31,7 +31,10 @@ pub(crate) struct Flow {
     /// The width a child that expands asks for before it takes what the
     /// others leave, as CSS `flex-basis`; without one, its natural width.
     pub(super) basis: Option<i32>,
-    /// Whether every child stays on one line, each narrowed instead.
+    /// Whether every child stays on one line, each narrowed instead,
+    /// while their least widths fit. In less room the children after the
+    /// last that expands go onto a second line under it, as a Windows 11
+    /// Settings card puts its control under its text in a narrow window.
     pub(super) one_line: bool,
 }
 
@@ -85,7 +88,11 @@ fn controls_of(slot: &gtk::Widget, basis: Option<i32>) -> Vec<Control> {
 /// next controls while their natural widths fit, and at least one.
 fn lines(controls: &[Control], width: i32, flow: Flow) -> Vec<&[Control]> {
     if flow.one_line {
-        return vec![controls];
+        let (first, second) = one_line_parts(controls);
+        if second.is_empty() || least_width(controls, flow.gap) <= width {
+            return vec![controls];
+        }
+        return vec![first, second];
     }
     let mut lines = Vec::new();
     let mut start = 0;
@@ -108,6 +115,23 @@ fn lines(controls: &[Control], width: i32, flow: Flow) -> Vec<&[Control]> {
         lines.push(&controls[start..]);
     }
     lines
+}
+
+/// A `one_line` flow's two lines where its children do not fit on one:
+/// up to the last child that expands, and the rest; the second is empty
+/// where nothing follows that child or none expands.
+fn one_line_parts(controls: &[Control]) -> (&[Control], &[Control]) {
+    let split = controls
+        .iter()
+        .rposition(|control| control.expands)
+        .map_or(controls.len(), |last| last + 1);
+    controls.split_at(split)
+}
+
+/// The least width `controls` take side by side, `gap` pixels apart.
+fn least_width(controls: &[Control], gap: i32) -> i32 {
+    let gaps = gap * i32::try_from(controls.len().saturating_sub(1)).unwrap_or(0);
+    controls.iter().map(|control| control.minimum).sum::<i32>() + gaps
 }
 
 /// The widths `line`'s controls get on a line `width` pixels wide: their
@@ -168,7 +192,7 @@ mod imp {
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use super::{controls_of, line_height, lines, widths, Control, Flow};
+    use super::{controls_of, least_width, line_height, lines, one_line_parts, widths, Control, Flow};
 
     /// Private state of [`super::WrapLayout`].
     #[derive(Debug, glib::Properties)]
@@ -237,11 +261,11 @@ mod imp {
             let gaps = flow.gap * i32::try_from(controls.len() - 1).unwrap_or(0);
             let one_line: i32 = controls.iter().map(|control| control.natural).sum::<i32>() + gaps;
             if orientation == gtk::Orientation::Horizontal {
-                let minimums = controls.iter().map(|control| control.minimum);
                 let least = if flow.one_line {
-                    minimums.sum::<i32>() + gaps
+                    let (first, second) = one_line_parts(&controls);
+                    least_width(first, flow.gap).max(least_width(second, flow.gap))
                 } else {
-                    minimums.max().unwrap_or(0)
+                    controls.iter().map(|control| control.minimum).max().unwrap_or(0)
                 };
                 return (least, one_line, -1, -1);
             }
