@@ -424,7 +424,7 @@ struct State {
     invoker: Option<glib::WeakRef<gtk::Widget>>,
     /// The user stepped to another item since it opened.
     stepped: bool,
-    /// Whether text and code wrap their lines, once the user chose.
+    /// Whether text and code wrap their lines, once the user chose; saved.
     wrap: Option<bool>,
     /// The toggle is being set to the item's state, not by the user.
     syncing_wrap: bool,
@@ -1520,10 +1520,12 @@ impl BrowserWindow {
                 let Some(preview) = window.quick_preview() else {
                     return;
                 };
-                if !preview.state.borrow().syncing_wrap {
-                    preview.state.borrow_mut().wrap = Some(toggle.is_active());
+                if preview.state.borrow().syncing_wrap {
+                    return;
                 }
+                preview.state.borrow_mut().wrap = Some(toggle.is_active());
                 window.wrap_quick_preview_lines();
+                window.save_quick_preview_options();
             }
         ));
         preview.pane.connect_text_shown(glib::clone!(
@@ -2835,7 +2837,6 @@ impl BrowserWindow {
             state.in_selection = steps.is_some();
             state.invoker = invoker.map(ObjectExt::downgrade);
             state.stepped = false;
-            state.wrap = None;
         }
         self.reset_typeahead();
         // The items ← and →, ‹ and › and the filmstrip go through.
@@ -3821,7 +3822,7 @@ impl BrowserWindow {
 
     /// Wraps the lines of the text or code shown, or lets them run on, as
     /// "Wrap lines" says: a text wraps and code runs on until the user
-    /// chooses, and the choice holds for every item until the card closes.
+    /// chooses; the choice holds for every item and is saved.
     fn wrap_quick_preview_lines(&self) {
         let Some(preview) = self.quick_preview() else {
             return;

@@ -337,8 +337,8 @@ fn keyboard_in(window: &BrowserWindow, widget: &impl IsA<gtk::Widget>) -> bool {
 }
 
 impl BrowserWindow {
-    /// Saves the pins, Two pages, Fit page and a table's fit as the user
-    /// left them.
+    /// Saves the pins, Two pages, Fit page, a table's fit and Wrap lines
+    /// as the user left them.
     pub(super) fn save_quick_preview_options(&self) {
         let Some(preview) = self
             .quick_preview()
@@ -357,6 +357,7 @@ impl BrowserWindow {
                 two_pages,
                 fit_page,
                 table_fits_window: preview.controls.table_fits_window(),
+                wrap_lines: preview.state.borrow().wrap,
             }),
             ..PreferencesUpdate::default()
         };
@@ -379,8 +380,8 @@ impl BrowserWindow {
         });
     }
 
-    /// Sets the pins, Two pages, Fit page and a table's fit as saved, by
-    /// any window.
+    /// Sets the pins, Two pages, Fit page, a table's fit and Wrap lines as
+    /// saved, by any window.
     pub(super) fn follow_quick_preview_options(&self, saved: QuickPreviewOptions) {
         let Some(preview) = self
             .quick_preview()
@@ -399,6 +400,8 @@ impl BrowserWindow {
         }
         preview.controls.set_page_layout(saved.two_pages, saved.fit_page);
         preview.controls.set_table_fits_window(saved.table_fits_window);
+        preview.state.borrow_mut().wrap = saved.wrap_lines;
+        self.wrap_quick_preview_lines();
         preview.chrome.follows_saved.set(false);
     }
 
