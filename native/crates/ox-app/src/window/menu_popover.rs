@@ -1019,7 +1019,7 @@ impl MenuPopover {
 
     /// Builds the rows of a hidden menu whose entries changed, for what
     /// reads its rows without opening it.
-    fn build_stale_rows(&self) {
+    pub(in crate::window) fn build_stale_rows(&self) {
         if self.imp().rows_are_stale.get() {
             self.redraw();
         }

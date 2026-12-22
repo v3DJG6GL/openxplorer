@@ -684,6 +684,9 @@ pub(super) fn place_share_window(menu: &MenuPopover, placing: Placing) {
     let Some(pane) = menu.parent() else {
         return;
     };
+    // Placed for its rows before it opens, when a hidden menu has not
+    // built them yet, nor cut its heading's name to their width.
+    menu.build_stale_rows();
     if menu.halign() != gtk::Align::Center {
         let window = pane.root().and_downcast::<BrowserWindow>();
         if let (Some(window), (true, area)) = (window, menu.pointing_to()) {

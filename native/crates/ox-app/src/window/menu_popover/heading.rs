@@ -30,9 +30,11 @@ impl MenuPopover {
     }
 
     /// Shows the heading's name whole where it fits [`HEADING_LINES`]
-    /// lines of the menu's width, else cut in its middle to fit them.
+    /// lines of the menu's width, else cut in its middle to fit them. The
+    /// heading's own visibility counts: the rows, and with them the
+    /// heading, are built as the menu opens, before GTK shows it.
     pub(super) fn fit_heading(&self) {
-        let Some(heading) = self.imp().heading.get().filter(|heading| heading.is_visible()) else {
+        let Some(heading) = self.imp().heading.get().filter(|heading| heading.get_visible()) else {
             return;
         };
         let title = self.imp().heading_title.borrow().clone();
