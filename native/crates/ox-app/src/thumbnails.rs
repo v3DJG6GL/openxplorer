@@ -538,13 +538,26 @@ pub(crate) fn kept_preview(request: &PreviewRequest) -> Option<gdk::Texture> {
     Some(texture)
 }
 
+/// A thumbnail drawn while its file loads, and the picture's own size
+/// when the thumbnail is the whole picture at it.
+pub(crate) type LoadingThumbnail = (gdk::Texture, Option<(i32, i32)>);
+
 /// The largest preview of the item at `uri` kept in memory, of the
 /// version modified at `modified`: what a view or the filmstrip showed of
 /// it lately, drawn while its own page loads (#77). Nothing is read. A
 /// list's small icon-sized picture is too coarse to stand for a page, so
 /// one asked under [`KEPT_PREVIEW_LEAST`] pixels is not taken.
-pub(crate) fn kept_preview_of(uri: &str, modified: Option<u64>) -> Option<gdk::Texture> {
-    MEMORY.with_borrow_mut(|memory| memory.largest(uri, KEPT_PREVIEW_LEAST, modified))
+pub(crate) fn kept_preview_of(uri: &str, modified: Option<u64>) -> Option<LoadingThumbnail> {
+    let (texture, asked) = MEMORY.with_borrow_mut(|memory| memory.largest(uri, KEPT_PREVIEW_LEAST, modified))?;
+    let own = own_size(&texture, asked);
+    Some((texture, own))
+}
+
+/// The size of the picture `texture` was made of, when it was smaller
+/// than the `asked` pixels: a thumbnail is never made larger than its
+/// picture, nor decoded larger than its entry.
+fn own_size(texture: &gdk::Texture, asked: i32) -> Option<(i32, i32)> {
+    (texture.width().max(texture.height()) < asked).then(|| (texture.width(), texture.height()))
 }
 
 /// The fewest pixels a kept preview was asked at to be drawn in a page's
@@ -558,7 +571,7 @@ const KEPT_PREVIEW_LEAST: i32 = 64;
 /// an entry by the URI and the time the item was listed with, so a file
 /// kept online only or on a share is not touched. An entry of another
 /// version of the file is not taken.
-pub(crate) async fn cached_preview_of(uri: String, modified: u64) -> Option<gdk::Texture> {
+pub(crate) async fn cached_preview_of(uri: String, modified: u64) -> Option<LoadingThumbnail> {
     let cache_dir = glib::user_cache_dir();
     if writer::inside_cache(&cache_dir, &uri) {
         return None;
@@ -570,8 +583,14 @@ pub(crate) async fn cached_preview_of(uri: String, modified: u64) -> Option<gdk:
     };
     // The normal size or a larger one, decoded to fit a large thumbnail's
     // edge: enough to tell the page or the picture.
-    match reader::read(cache_dir, version, true, ThumbnailFlavor::Normal, CACHED_PREVIEW_PIXELS).await {
-        Cached::Hit(texture) => Some(texture),
+    let flavor = ThumbnailFlavor::Normal;
+    match reader::read(cache_dir, version, true, flavor, CACHED_PREVIEW_PIXELS).await {
+        // An entry of that size or a larger one smaller than the normal
+        // size is the picture's own.
+        Cached::Hit(texture) => {
+            let own = own_size(&texture, flavor.pixels());
+            Some((texture, own))
+        }
         Cached::Failed | Cached::Missing => None,
     }
 }

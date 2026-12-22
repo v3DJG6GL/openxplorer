@@ -390,10 +390,10 @@ mod imp {
         pub(super) held_elsewhere: Cell<crate::window::preview_loading::NextHold>,
         /// The item's icon, for its loading view.
         pub(super) loading_art: Cell<Option<crate::icons::Art>>,
-        /// The ring over the art while a picture loads (`media.rs`), and
-        /// its wait.
-        pub(super) art_ring: RefCell<Option<gtk::Widget>>,
-        pub(super) art_ring_timer: RefCell<Option<glib::SourceId>>,
+        /// An image's loading view (`media.rs`), made the first time one
+        /// loads, and how long the picture before stays.
+        pub(super) media_loading: RefCell<Option<crate::window::preview_loading::LoadingView>>,
+        pub(super) media_hold: crate::window::preview_loading::Hold,
         /// The page kept is the one being read again at a larger size,
         /// which is never dimmed.
         pub(super) page_read_again: Cell<bool>,
@@ -507,7 +507,6 @@ mod imp {
         fn dispose(&self) {
             self.obj().cancel_hover_switch();
             for timer in [
-                &self.art_ring_timer,
                 &self.picture_outdated_timer,
                 &self.page_redraw_timer,
             ] {

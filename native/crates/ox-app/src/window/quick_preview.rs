@@ -206,6 +206,16 @@ fn moves_slider(key: gdk::Key) -> bool {
 /// shows then alone (resources/skin/quick-preview.css).
 const TABBED: &str = "tabbed";
 
+/// How a step to another item begins ([`QuickPreview::step_to`]).
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    /// Back within the hold to the item whose content still shows: it
+    /// stays as it is.
+    Back,
+    /// To another item, whose loading view waits until then, if at all.
+    To(Option<std::time::Instant>),
+}
+
 /// What the body's room shows, for tests and the accessible description.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shows {
@@ -375,8 +385,12 @@ struct State {
     /// in the room or the pane, with the bar of `pending_tools`.
     loading: bool,
     pending_tools: Option<Tools>,
-    /// The address of the item whose content the room shows.
-    room_item: Option<String>,
+    /// The item whose content the body shows, in the room or the pane,
+    /// and what shows it: what a step back to it within the hold keeps
+    /// ([`QuickPreview::step_to`]). Its loading view is no content.
+    content: Option<(String, Shows)>,
+    /// The pane's page is a document's, which has no sheet of words.
+    pane_pages: bool,
     /// The list's selection model watched while the card is open, so
     /// "n of m" follows files added and removed, and the handler.
     place_watch: Option<(gtk::MultiSelection, glib::SignalHandlerId)>,
@@ -788,12 +802,7 @@ impl QuickPreview {
     /// loading view, or what the file loading shows in its place.
     fn fill_room(&self, widget: &impl IsA<gtk::Widget>, shows: Shows) {
         if shows != Shows::Loading {
-            self.loading.done();
-            self.hold.end();
-            self.pane.cancel_loading();
-            let mut state = self.state.borrow_mut();
-            state.loading = false;
-            state.room_item = state.item.as_ref().map(|item| item.entry().uri.clone());
+            self.content_shown(shows);
         }
         self.pane.set_visible(false);
         self.zoom.clear_target();
@@ -1031,10 +1040,83 @@ impl QuickPreview {
         self.state.borrow().generation == generation
     }
 
+    /// The item's own content shows, as `shows`: its loading ends.
+    fn content_shown(&self, shows: Shows) {
+        self.loading.done();
+        self.hold.end();
+        self.pane.cancel_loading();
+        let mut state = self.state.borrow_mut();
+        state.loading = false;
+        state.content = state.item.as_ref().map(|item| (item.entry().uri.clone(), shows));
+    }
+
+    /// Whether the room shows the item's own content, as `shows`.
+    fn shows_own(&self, shows: Shows) -> bool {
+        let state = self.state.borrow();
+        state.shows == Some(shows)
+            && state
+                .content
+                .as_ref()
+                .zip(state.item.as_ref())
+                .is_some_and(|((uri, content), item)| *content == shows && *uri == item.entry().uri)
+    }
+
     /// The body no longer shows the room: what loads there stops.
     fn room_left(&self) {
         self.loading.cancel();
-        self.state.borrow_mut().room_item = None;
+        self.state.borrow_mut().content = None;
+    }
+
+    /// Begins the step to the item at `uri` (#77), the one place that
+    /// decides what the body keeps: the loading of the item before stops,
+    /// in the room and in the pane, so no loading view of another file
+    /// shows later. A step back within the hold to the item whose content
+    /// still shows keeps it as it is ([`Step::Back`]); any other waits for
+    /// its loading view until the hold, counted from the first step away
+    /// from the content, or not at all after a loading view.
+    fn step_to(&self, uri: &str) -> Step {
+        let shows_content = self.shows_content();
+        self.loading.cancel();
+        self.pane.cancel_loading();
+        let mut state = self.state.borrow_mut();
+        state.loading = false;
+        state.pending_tools = None;
+        // Its content still shows: stepped back within the hold, or shown
+        // again, as when the file changed on disk, with no loading view.
+        let back = state
+            .content
+            .as_ref()
+            .filter(|(content, shows)| {
+                content == uri && (self.hold.holds() || shows_content && state.shows == Some(*shows))
+            })
+            .map(|(_, shows)| *shows);
+        if let Some(shows) = back {
+            state.shows = Some(shows);
+            drop(state);
+            self.hold.end();
+            if shows != Shows::Pane {
+                self.pane.set_visible(false);
+            }
+            return Step::Back;
+        }
+        drop(state);
+        Step::To(self.hold.until(shows_content))
+    }
+
+    /// The pane's page of the item shown is there: the content kept while
+    /// the next item loads.
+    fn note_pane_content(&self) {
+        let mut state = self.state.borrow_mut();
+        state.content = state.item.as_ref().map(|item| (item.entry().uri.clone(), Shows::Pane));
+    }
+
+    /// The pane takes the body: its loading view or its page.
+    fn show_pane_body(&self) {
+        self.body.set_visible_child_name(PANE);
+        self.room_left();
+        let pages = self.state.borrow().pane_pages;
+        self.has_words(!pages);
+        self.keep_room_under_bars();
     }
 
     /// Whether the body shows a file's content, not a loading view: what
@@ -1141,6 +1223,19 @@ impl BrowserWindow {
                 }
             }
         ));
+        // A thumbnail needs no sheet of words in Fill window.
+        preview.loading.connect_thumbnail_drawn(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || {
+                if let Some(preview) = window
+                    .quick_preview()
+                    .filter(|preview| preview.state.borrow().shows == Some(Shows::Loading))
+                {
+                    preview.has_words(false);
+                }
+            }
+        ));
         preview.loading.connect_gave_up(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1196,11 +1291,11 @@ impl BrowserWindow {
             return;
         }
         preview.hold.end();
-        preview.body.set_visible_child_name(PANE);
-        preview.room_left();
+        preview.show_pane_body();
         if loading {
             self.show_quick_loading_bar();
         } else {
+            preview.note_pane_content();
             preview.finish_loading(false);
             self.show_quick_page();
         }
@@ -2659,7 +2754,7 @@ impl BrowserWindow {
             let mut state = preview.state.borrow_mut();
             state.loading = false;
             state.pending_tools = None;
-            state.room_item = None;
+            state.content = None;
         }
         self.unwatch_quick_place();
         self.details_pane().hold_auto_play_for_viewer(false);
@@ -3134,6 +3229,7 @@ impl BrowserWindow {
         for changed in &listeners {
             changed(self);
         }
+        let step = preview.step_to(&entry.uri);
         if let Some(inside) = member_to_copy(entry) {
             // A ZIP on a share is not read with network previews off, as
             // the files beside it are not (VIEW-058).
@@ -3141,12 +3237,14 @@ impl BrowserWindow {
                 preview.show_icon(item.art(), Some("No preview available."));
                 return;
             }
-            self.start_quick_loading(item, &Kind::Other);
+            if let Step::To(until) = step {
+                self.start_quick_loading(item, &Kind::Other, until);
+            }
             self.read_quick_member(generation, position, item, inside, !rules.remote_previews);
             return;
         }
         if kind == Kind::Pane {
-            self.show_in_preview_pane(item, rules);
+            self.show_in_preview_pane(item, rules, step);
             return;
         }
         match kind {
@@ -3154,8 +3252,8 @@ impl BrowserWindow {
             Kind::Withheld | Kind::Other => preview.show_icon(item.art(), Some("No preview available.")),
             Kind::OnlineOnly => self.show_quick_online_only(generation, position, item),
             _ => {
-                if !self.show_from_pane(&kind, item, target) {
-                    self.start_quick_loading(item, &kind);
+                if let (false, Step::To(until)) = (self.show_from_pane(&kind, item, target), step) {
+                    self.start_quick_loading(item, &kind, until);
                 }
                 if preview.state.borrow().borrowed {
                     // The pane's playback, shown larger: nothing to read.
@@ -3171,23 +3269,14 @@ impl BrowserWindow {
     }
 
     /// Starts the loading view of `item`, of `kind`, read into the room
-    /// (#77): it takes the place of the content shown once that has stayed
-    /// [`preview_loading::HOLD`], or at once; the bar of the content stays
-    /// until then. The content of `item` itself, still shown, stays.
-    fn start_quick_loading(&self, item: &FileItem, kind: &Kind) {
+    /// (#77): it takes the place of the content shown `until` the hold
+    /// ends ([`QuickPreview::step_to`]), or at once; the bar of the
+    /// content stays until then.
+    fn start_quick_loading(&self, item: &FileItem, kind: &Kind, until: Option<std::time::Instant>) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
         let entry = item.entry();
-        let shows_content = preview.shows_content();
-        let in_room = preview.body.visible_child_name().as_deref() == Some(ROOM);
-        let same = preview.state.borrow().room_item.as_deref() == Some(entry.uri.as_str());
-        if in_room && same && preview.hold.holds() {
-            preview.loading.cancel();
-            preview.state.borrow_mut().loading = false;
-            return;
-        }
-        let until = preview.hold.until(shows_content);
         let tools = match kind {
             Kind::Picture => Tools::Picture,
             Kind::Video => Tools::Video,
@@ -3200,42 +3289,27 @@ impl BrowserWindow {
             Kind::Video => Some(preview_loading::Placement::Video),
             _ => None,
         };
-        let modified = entry.modified.and_then(|seconds| u64::try_from(seconds).ok());
-        let thumbnail = placement.and_then(|placement| {
-            crate::thumbnails::kept_preview_of(&entry.uri, modified).map(|texture| (texture, placement))
-        });
         {
             let mut state = preview.state.borrow_mut();
             state.loading = true;
             state.pending_tools = Some(tools);
         }
-        preview.pane.cancel_loading();
         preview.loading.begin(
             preview_loading::Subject {
                 art: item.art(),
-                thumbnail,
+                thumbnail: None,
             },
             until,
         );
         if let Some(placement) = placement {
-            preview.loading.look_up_thumbnail(
-                &entry.uri,
-                modified,
-                placement,
-                glib::clone!(
-                    #[weak(rename_to = window)]
-                    self,
-                    move |drawn| {
-                        // A thumbnail needs no sheet of words in Fill window.
-                        let preview = window.quick_preview().filter(|_| drawn);
-                        if let Some(preview) = preview.filter(|preview| {
-                            preview.state.borrow().shows == Some(Shows::Loading)
-                        }) {
-                            preview.has_words(false);
-                        }
-                    }
-                ),
-            );
+            let modified = entry.modified.and_then(|seconds| u64::try_from(seconds).ok());
+            preview.loading.look_up_thumbnail(&entry.uri, modified, placement);
+        }
+        // A song's page as it will be: its cover or icon, and its title.
+        if *kind == Kind::Audio {
+            let song = AudioCard::large(item.art(), &entry.name);
+            song.show_cover(thumbnail_request(self.folder_pane().owners().previews(), entry));
+            preview.loading.show_card(song.widget());
         }
     }
 
@@ -3416,7 +3490,7 @@ impl BrowserWindow {
     /// Shows `item` in the Preview pane's own page: its text, rich text,
     /// PDF pages or office document, read and limited as the pane reads
     /// them, with the controls of a text or a document.
-    fn show_in_preview_pane(&self, item: &FileItem, rules: details_pane::PreviewRules) {
+    fn show_in_preview_pane(&self, item: &FileItem, rules: details_pane::PreviewRules, step: Step) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
@@ -3440,15 +3514,12 @@ impl BrowserWindow {
             _ => Tools::None,
         };
         // The content of the file before stays a moment while this one
-        // loads, in the room or the pane (#77).
-        let in_room = preview.body.visible_child_name().as_deref() != Some(PANE);
-        let room_content = in_room && preview.shows_content();
-        preview.loading.cancel();
-        if in_room {
-            preview
-                .pane
-                .hold_next_loading_until(NextHold::Until(preview.hold.until(room_content)));
-        }
+        // loads, in the room or the pane (#77); a step back keeps it.
+        let until = match step {
+            Step::Back => None,
+            Step::To(until) => until,
+        };
+        preview.pane.hold_next_loading_until(NextHold::Until(until));
         preview.pane.set_visible(true);
         // Two pages and Fit page hold for every document until changed.
         let (two_pages, fit_page) = preview.controls.page_layout();
@@ -3459,6 +3530,7 @@ impl BrowserWindow {
             state.plain_text = matches!(content.page, details_pane::PreviewPage::Text(_));
             state.pending_tools = Some(tools);
             state.loading = true;
+            state.pane_pages = tools == Tools::Document;
         }
         preview.pane.set_content(&content);
         preview.pane.hold_next_loading_until(NextHold::Own);
@@ -3470,13 +3542,11 @@ impl BrowserWindow {
             preview.add_fact(PAGES, UNKNOWN.to_owned());
         }
         let loading = preview.pane.is_loading();
-        if !loading || preview.pane.loading_shows() || !in_room {
-            preview.body.set_visible_child_name(PANE);
-            preview.room_left();
+        if !loading || preview.pane.loading_shows() {
+            preview.show_pane_body();
         }
-        preview.has_words(tools != Tools::Document);
-        preview.keep_room_under_bars();
         if !loading {
+            preview.note_pane_content();
             preview.finish_loading(false);
         } else if preview.pane.loading_shows() {
             self.show_quick_loading_bar();
@@ -3699,8 +3769,11 @@ impl BrowserWindow {
         let Some(preview) = self.quick_preview() else {
             return;
         };
-        let meanwhile = preview.state.borrow().shows == Some(Shows::Picture);
+        // Only the item's own picture, never the one of the item before
+        // still shown while this one loads (#77).
+        let meanwhile = preview.shows_own(Shows::Picture);
         if meanwhile {
+            preview.content_shown(Shows::Picture);
             let fits = !preview.controls.knows_natural_size();
             preview.zoom.replace_picture(texture, own_width, fits);
         } else {
@@ -4530,7 +4603,7 @@ fn fill_open_with(list: &gtk::ListBox, choices: &[Option<crate::integration::App
 const STRIP_SLIDE: u32 = 167;
 
 /// What the Details strip says of a fact a read finds until it is found.
-const UNKNOWN: &str = "–";
+pub(in crate::window) const UNKNOWN: &str = "–";
 
 /// The facts of an item of `kind` that only reading it finds: each keeps
 /// its line with a dash until then, so no line moves as it arrives (#77).

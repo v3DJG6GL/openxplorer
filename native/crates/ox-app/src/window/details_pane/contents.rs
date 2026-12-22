@@ -621,7 +621,11 @@ impl DetailsPane {
         imp.page_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
         let page = page.clone();
-        let timer = glib::timeout_add_local_once(SETTLE, move || {
+        let settle = SETTLE;
+        // Tests hold the pages' reads as long as Quick preview's.
+        #[cfg(test)]
+        let settle = settle + crate::window::quick_preview::READ_LATER.get();
+        let timer = glib::timeout_add_local_once(settle, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -644,30 +648,33 @@ impl DetailsPane {
             imp.page_outdated.set(false);
             return true;
         }
+        // A file changed on disk is read again with no loading view: its
+        // page before stays until the new one is there.
+        if displayed.as_ref().is_some_and(|shown| shown.is_page_of_same_file(page)) && !loading.is_shown() {
+            loading.cancel();
+            imp.loading_hold.end();
+            return false;
+        }
         let until = match imp.held_elsewhere.take() {
             NextHold::Until(held) => held,
             NextHold::Own => imp.loading_hold.until(displayed.is_some()),
         };
         loading.begin(self.loading_subject(page), until);
         if let Some((file, placement)) = self.thumbnail_place(page) {
-            loading.look_up_thumbnail(&file.uri, file.modified, placement, |_| {});
+            loading.look_up_thumbnail(&file.uri, file.modified, placement);
         }
         false
     }
 
-    /// What the loading view shows of `page`'s file: the thumbnail a view
-    /// keeps of a document or a picture, where its page will be, or else
-    /// the item's icon.
+    /// What the loading view shows of `page`'s file at first: the item's
+    /// icon, which its thumbnail replaces ([`LoadingView::look_up_thumbnail`]).
     fn loading_subject(&self, page: &PreviewPage) -> Subject {
         let imp = self.imp();
         let art = match page {
             PreviewPage::Document(_, art) => *art,
             _ => imp.loading_art.get().unwrap_or(Art::Folder),
         };
-        let thumbnail = self.thumbnail_place(page).and_then(|(file, placement)| {
-            crate::thumbnails::kept_preview_of(&file.uri, file.modified).map(|texture| (texture, placement))
-        });
-        Subject { art, thumbnail }
+        Subject { art, thumbnail: None }
     }
 
     /// The file of a document's or a picture's `page` and where its
@@ -1496,10 +1503,14 @@ impl DetailsPane {
             .filter(|_| !self.imp().page_outdated.get())
     }
 
-    /// The message in the middle of the pane, for tests.
+    /// The message in the middle of the pane, for tests: on its own, or
+    /// said by the loading view that failed in its place (#77).
     #[cfg(test)]
     pub(in crate::window) fn preview_message(&self) -> Option<String> {
         let contents = self.contents();
+        if self.shows_current(LOADING) && contents.loading.has_failed() {
+            return Some(contents.loading.shows().2);
+        }
         self.shows_current(MESSAGE)
             .then(|| contents.message.text().to_string())
             .filter(|text| !text.is_empty())
@@ -1546,6 +1557,9 @@ impl DetailsPane {
     pub(in crate::window) fn preview_message_icon(&self) -> Option<Art> {
         let contents = self.contents();
         self.preview_message()?;
+        if self.shows_current(LOADING) {
+            return contents.loading.icon_art();
+        }
         contents
             .message_icon_room
             .first_child()
