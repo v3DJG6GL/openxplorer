@@ -170,12 +170,6 @@ impl DetailsPane {
         (shown.as_ref() == Some(page.scroller.upcast_ref())).then_some(page)
     }
 
-    /// Whether the panes show Markdown formatted (Settings' "Markdown
-    /// previews"); true when that changed, so the content is shown again.
-    pub(in crate::window) fn set_formats_markdown(&self, formats: bool) -> bool {
-        self.imp().without_markdown.replace(!formats) == formats
-    }
-
     /// Tab goes from link to link in the pane's `page` and then on, Enter
     /// follows the link it is on.
     fn read_markdown_keys(page: &MarkdownPage) {

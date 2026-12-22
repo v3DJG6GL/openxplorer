@@ -213,9 +213,6 @@ mod imp {
         /// contents" off), as last seen: the shown content follows a
         /// change of it.
         pub(super) without_archives: Cell<bool>,
-        /// The panes show Markdown as written, as Windows' (Settings'
-        /// "Markdown previews"), as last seen.
-        pub(super) without_markdown: Cell<bool>,
         /// Whom to tell how a Markdown file shows (`markdown_page.rs`).
         pub(super) markdown_shown: RefCell<Option<super::markdown_page::MarkdownShown>>,
         /// The divider under the preview (`preview_divider.rs`).

@@ -39,9 +39,6 @@ impl BrowserWindow {
         if pane.set_lists_archives(preferences.preview_pane_archives) {
             self.update_details_pane();
         }
-        if pane.set_formats_markdown(preferences.preview_pane_markdown) {
-            self.update_details_pane();
-        }
         self.follow_preview_zoom(preferences.preview_zoom);
         if self
             .details_pane()

@@ -766,23 +766,9 @@ impl MarkdownView {
                 if let Some(shown) = view.imp().pictures.borrow().get(index) {
                     shown.show(picture);
                 }
-                view.lay_out_picture(index);
                 view.fit_soon();
             }
         });
-    }
-
-    /// Has GTK lay out the line of the picture `index` again: a text view
-    /// gives a child whose size stays no new place, and without one what
-    /// was put in it is not drawn.
-    fn lay_out_picture(&self, index: usize) {
-        let Some(offset) = i32::try_from(self.read().document.pictures[index].offset).ok() else {
-            return;
-        };
-        let buffer = self.buffer();
-        let (start, end) = (buffer.iter_at_offset(offset), buffer.iter_at_offset(offset + 1));
-        buffer.remove_tag(self.zoom_tag(), &start, &end);
-        buffer.apply_tag(self.zoom_tag(), &start, &end);
     }
 
     /// The link at (`x`, `y`) of the view.
