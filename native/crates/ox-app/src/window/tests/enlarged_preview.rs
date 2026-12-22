@@ -773,7 +773,9 @@ fn the_controls_zoom_a_picture() {
     fit.emit_clicked();
     assert!((zoom.level() - 1.0).abs() < 0.01, "Fit fits it again");
     zoom_out.emit_clicked();
-    assert!(zoom.level() < 1.0 + 0.01);
+    assert!((zoom.level() - 0.8).abs() < 0.01, "− goes below Fit (#79)");
+    fit.emit_clicked();
+    assert!((zoom.level() - 1.0).abs() < 0.01, "and Fit back");
 
     fit.emit_clicked();
     assert!(zoom.level() > 1.5, "1:1 shows its own pixels");

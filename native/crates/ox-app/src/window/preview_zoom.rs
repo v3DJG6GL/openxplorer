@@ -96,22 +96,54 @@ pub(super) struct Range {
     stepped: bool,
 }
 
-/// A picture: from fitting the room to eight times that.
+/// The least a picture or a document's pages zoom to: a quarter of their
+/// fitted size (owner, 2026-12-22).
+const LEAST_FITTED: f64 = 0.25;
+
+/// A picture: from a quarter of fitting the room to eight times that,
+/// below the fitted size in the steps above it, turned over (#79).
 pub(super) const PICTURES: Range = Range {
     kind: ZoomKind::Picture,
-    least: 1.0,
+    least: LEAST_FITTED,
     most: 8.0,
-    steps: &[1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0],
+    steps: &[
+        LEAST_FITTED,
+        1.0 / 3.0,
+        0.5,
+        1.0 / 1.5,
+        1.0 / 1.25,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        3.0,
+        4.0,
+        6.0,
+        8.0,
+    ],
     stepped: false,
 };
 
-/// A document's pages: from the pane's width to four times it, which the
-/// pages are drawn at within the pane's pixel budget.
+/// A document's pages: from a quarter of the pane's width to four times
+/// it, which the pages are drawn at within the pane's pixel budget; below
+/// the fitted width as [`PICTURES`].
 pub(super) const PAGES: Range = Range {
     kind: ZoomKind::Pages,
-    least: 1.0,
+    least: LEAST_FITTED,
     most: 4.0,
-    steps: &[1.0, 1.25, 1.5, 2.0, 3.0, 4.0],
+    steps: &[
+        LEAST_FITTED,
+        1.0 / 3.0,
+        0.5,
+        1.0 / 1.5,
+        1.0 / 1.25,
+        1.0,
+        1.25,
+        1.5,
+        2.0,
+        3.0,
+        4.0,
+    ],
     stepped: false,
 };
 
@@ -272,8 +304,9 @@ impl std::fmt::Debug for Zoom {
 }
 
 /// Draws a custom target at a level, keeping a point in it (its own
-/// coordinates) in place.
-pub(super) type ApplyLevel = dyn Fn(f64, Option<(f64, f64)>);
+/// coordinates) in place, or with `true` and no point, zoomed by a
+/// button, a key or the menu, the top of its view (#79).
+pub(super) type ApplyLevel = dyn Fn(f64, Option<(f64, f64)>, bool);
 /// Told the level once a change rests.
 type Settled = dyn Fn(f64);
 /// Told any change, for the controls.
@@ -292,7 +325,8 @@ struct Inner {
     /// The level, 1 when unset.
     level: Cell<Option<f64>>,
     /// A picture's pan: where its left and top edges are, as shares of
-    /// its fitted size (0 to 1 - level).
+    /// its fitted size (0 to 1 - level; below 1, centred at
+    /// (1 - level) / 2).
     offset: Cell<(f64, f64)>,
     /// The range of what is zoomed now.
     range: Cell<Option<Range>>,
@@ -514,6 +548,16 @@ impl Zoom {
         }
     }
 
+    /// Has the badges showing now say `text`: the level in the words of
+    /// Quick preview's bar, so both say the same (#79).
+    pub(super) fn say_in_badges(&self, text: &str) {
+        for badge in self.0.badges.borrow().iter() {
+            if badge.revealer.reveals_child() && badge.label.text() != text {
+                badge.label.set_text(text);
+            }
+        }
+    }
+
     /// Calls `settled` with the level once a change has rested, so the
     /// owner draws the preview again for it.
     pub(super) fn connect_settled(&self, settled: impl Fn(f64) + 'static) {
@@ -575,6 +619,12 @@ impl Zoom {
     /// Zooms out a step, as Ctrl+minus.
     pub(super) fn zoom_out(&self) -> bool {
         self.key(KeyStep::Out)
+    }
+
+    /// Whether a step out is left, so − is enabled: not at the least of
+    /// the range.
+    pub(super) fn can_zoom_out(&self) -> bool {
+        self.level() > self.range().least + SAME
     }
 
     /// Back to the fitted size (a text's letters to their own), as
@@ -889,7 +939,7 @@ impl Zoom {
         if changed {
             let before = self.level();
             self.0.level.set(Some(level));
-            self.apply_from(before, at);
+            self.apply_from(before, at, true);
         }
         self.flash_badge();
         if changed {
@@ -905,7 +955,7 @@ impl Zoom {
         self.0.wheel_rest.set(0.0);
         self.0.pinch_begin.set(None);
         if (before - 1.0).abs() > SAME || self.0.offset.get() != (0.0, 0.0) {
-            self.apply_from(before, None);
+            self.apply_from(before, None, false);
         }
         for badge in self.0.badges.borrow().iter() {
             badge.revealer.set_reveal_child(false);
@@ -924,11 +974,13 @@ impl Zoom {
 
     /// Draws what is zoomed at the level, as it was.
     fn apply(&self) {
-        self.apply_from(self.level(), None);
+        self.apply_from(self.level(), None, false);
     }
 
-    /// Draws what is zoomed at the level, from `before`, anchored at `at`.
-    fn apply_from(&self, before: f64, at: Option<&(gtk::Widget, f64, f64)>) {
+    /// Draws what is zoomed at the level, from `before`, anchored at `at`,
+    /// or a custom target at its view's top for a `zoomed` change without
+    /// one.
+    fn apply_from(&self, before: f64, at: Option<&(gtk::Widget, f64, f64)>, zoomed: bool) {
         let Some(target) = self.0.target.borrow().clone() else {
             if self.0.level.get().is_none() {
                 self.0.offset.set((0.0, 0.0));
@@ -981,7 +1033,7 @@ impl Zoom {
             }
             Target::Custom { widget, apply } => {
                 let anchor = widget.upgrade().and_then(|widget| local(&widget));
-                apply(level, anchor);
+                apply(level, anchor, zoomed);
             }
         }
     }
@@ -1186,7 +1238,10 @@ const FITTED: &str = "fitted";
 /// `level` as the badge, the pill and the bar show it: "150 %", with a
 /// space that never breaks.
 pub(super) fn percent_text(level: f64) -> String {
-    #[expect(clippy::cast_possible_truncation, reason = "a percentage from 50 to 800")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a percentage, at most some thousands"
+    )]
     let percent = (level * 100.0).round() as i64;
     ox_core::i18n::format_message("{percent}\u{a0}%", &[("percent", &percent.to_string())])
 }
@@ -1214,7 +1269,8 @@ fn zoomed_offset(
 
 /// `offset` kept so that a picture zoomed to `level` still covers its room,
 /// which has `beside` free at each side of the fitted picture, and above
-/// and below it; the way it fits the room, it is centred.
+/// and below it; the way it fits the room, as one smaller than fitted
+/// does both ways, it is centred.
 fn clamp_offset(offset: (f64, f64), level: f64, beside: (f64, f64)) -> (f64, f64) {
     let keep = |offset: f64, beside: f64| {
         if level <= 1.0 + 2.0 * beside {
@@ -1318,7 +1374,7 @@ mod paintable {
         pub(super) inner: RefCell<Option<gdk::Paintable>>,
         /// The first picture's size and shape, which a sharper one keeps.
         pub(super) size: Cell<(i32, i32, f64)>,
-        /// The zoom, 0 or 1 unzoomed.
+        /// The zoom, 0 or 1 unzoomed; below 1, smaller than fitted.
         pub(super) level: Cell<f64>,
         /// The pan, as shares of the size drawn.
         pub(super) offset: Cell<(f64, f64)>,
@@ -1356,7 +1412,8 @@ mod paintable {
                 });
             }
             let level = self.level.get();
-            let Some(snapshot) = snapshot.downcast_ref::<gtk::Snapshot>().filter(|_| level > 1.0) else {
+            let zoomed = level > 0.0 && (level - 1.0).abs() > f64::EPSILON;
+            let Some(snapshot) = snapshot.downcast_ref::<gtk::Snapshot>().filter(|_| zoomed) else {
                 inner.snapshot(snapshot, width, height);
                 return;
             };
@@ -1470,7 +1527,12 @@ impl ZoomPaintable {
     /// The level it is drawn at, for tests.
     #[cfg(test)]
     pub(crate) fn level(&self) -> f64 {
-        self.imp().level.get().max(1.0)
+        let level = self.imp().level.get();
+        if level > 0.0 {
+            level
+        } else {
+            1.0
+        }
     }
 }
 
@@ -1491,9 +1553,20 @@ mod tests {
             "at most eight times"
         );
         assert!(
-            (PICTURES.stepped(1.0, -3) - 1.0).abs() < 1e-9,
-            "never smaller than fitted"
+            (PICTURES.stepped(1.0, -20) - 0.25).abs() < 1e-9,
+            "a quarter of fitted at least"
         );
+        assert!((PICTURES.stepped(1.0, -1) - 0.8).abs() < 1e-9);
+        assert!((PAGES.stepped(1.0, -2) - 1.0 / 1.5).abs() < 1e-9);
+        assert!(
+            (PAGES.stepped(0.25, 5) - 1.0).abs() < 1e-9,
+            "back up through Fit exactly"
+        );
+        assert!(
+            (PICTURES.stepped(0.3, 1) - 1.0 / 3.0).abs() < 1e-9,
+            "from between steps below"
+        );
+        assert!((PICTURES.scaled(1.0, 0.01) - 0.25).abs() < 1e-9);
         assert!(
             (PICTURES.stepped(1.7, -1) - 1.5).abs() < 1e-9,
             "from between steps"
@@ -1559,5 +1632,14 @@ mod tests {
         assert_eq!(clamp_offset((0.3, -0.4), 2.0, upright), (-0.5, -0.4));
         assert_eq!(clamp_offset((0.3, 0.3), 4.0, upright), (-1.0, 0.0));
         assert_eq!(clamp_offset((-9.0, -9.0), 4.0, upright), (-2.0, -3.0));
+        assert_eq!(
+            clamp_offset((0.0, -0.4), 0.5, filled),
+            (0.25, 0.25),
+            "smaller, centred"
+        );
+        assert_eq!(
+            zoomed_offset((0.0, 0.0), 1.0, 0.5, (0.1, 0.9), filled),
+            (0.25, 0.25)
+        );
     }
 }

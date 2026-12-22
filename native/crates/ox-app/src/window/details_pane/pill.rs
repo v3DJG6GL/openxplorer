@@ -35,8 +35,8 @@ use ox_core::i18n::{format_message, gettext};
 use super::DetailsPane;
 use crate::icons::Icon;
 use crate::window::preview_controls::{
-    connect_roving, group, icon_button, rule, set_tip, settle_roving, text_button, toolbar_name, FitAction,
-    PagesInView, Tools, GLYPH, PANE_TARGET,
+    connect_roving, enable_zoom_out, group, icon_button, rule, set_tip, settle_roving, text_button,
+    toolbar_name, FitAction, PagesInView, Tools, GLYPH, PANE_TARGET,
 };
 use crate::window::preview_zoom::{percent_text, Zoom, ZoomKind};
 use crate::window::widget_tree::{show_bar, toggle_class};
@@ -90,6 +90,10 @@ type ShownFor = (Option<ZoomKind>, bool);
 
 /// What a pill shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the pill is drawn from"
+)]
 struct PillView {
     /// Its parts: the pane's controls are on and its preview shows.
     controls: bool,
@@ -99,6 +103,8 @@ struct PillView {
     kind: Option<ZoomKind>,
     zooms: bool,
     level: f64,
+    /// A step out is left, so − is enabled.
+    can_zoom_out: bool,
     /// How much of a picture's own size it shows fitted, once known.
     fitted_share: Option<f64>,
     /// Fitted, a picture fills the preview's height, not its width.
@@ -258,6 +264,7 @@ impl PanePill {
             self.level
                 .set_text(&level_text(kind, view.level, view.fitted_share));
             self.name_for(kind, &view);
+            enable_zoom_out(&self.zoom_out, &self.zoom_in, view.can_zoom_out);
         }
         let parts = pages || zoom;
         self.expand_rule.set_visible(parts && view.expand);
@@ -550,6 +557,7 @@ impl DetailsPane {
             kind: zoom.kind(),
             zooms: zoom.is_enabled(),
             level: zoom.level(),
+            can_zoom_out: zoom.can_zoom_out(),
             fitted_share: Some(imp.own_width.get())
                 .filter(|width| *width > 0 && zoom.kind() == Some(ZoomKind::Picture))
                 .and_then(|width| zoom.fitted_share(f64::from(width))),
