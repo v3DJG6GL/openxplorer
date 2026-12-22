@@ -16,29 +16,31 @@
 //! earlier file starts its block again, as 7-Zip does.
 //!
 //! The reader decodes LZMA, LZMA2, Copy, Delta, the branch filters 7-Zip
-//! pairs with them (BCJ2 included) and `BZip2`. Encrypted archives and other
-//! methods (`PPMd`, Deflate) are listed when their names can be read, and
-//! say plainly that they aren't supported when a file is opened or
-//! extracted.
+//! pairs with them (BCJ2 included) and `BZip2`, also under 7-Zip's AES-256
+//! encryption, with the password: a file of an encrypted block asks for it
+//! as a file of a password-protected ZIP does. Other methods (`PPMd`,
+//! Deflate) and archives whose names are encrypted say plainly that they
+//! aren't supported when a file is opened or extracted.
 
 mod cache;
 mod decode;
 mod header;
 
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::source::{ArchiveOpener, ArchiveStream};
 use super::zip::{CompressionMethod, DosDateTime, MemberFileType, SevenZipCoding, ZipMember};
-use super::{ArchiveError, ExtractionLimits};
+use super::{ArchiveError, ArchivePassword, ExtractionLimits};
 use crate::transfer::Cancellation;
 use decode::{BlockStream, MemberChunks};
 use header::{BlockProblem, Headers, K_ENCODED_HEADER, SIGNATURE_HEADER_BYTES};
 
 pub(crate) use header::SIGNATURE;
 
-/// The flags of an encrypted ZIP member that the reader cannot decrypt.
-const ENCRYPTED_FLAGS: u16 = 1 | 1 << 6;
+/// The flag of an encrypted ZIP member, given to a file of an encrypted
+/// block.
+const ENCRYPTED_FLAG: u16 = 1;
 /// The attribute 7-Zip and p7zip set when the high 16 bits hold the
 /// item's Unix mode.
 const UNIX_EXTENSION: u32 = 0x8000;
@@ -79,6 +81,56 @@ pub(crate) struct SevenZipArchive {
     member_files: Vec<usize>,
     /// Its blocks, decoded as members are read.
     stream: BlockStream,
+    /// The archive opened again by other threads ([`Self::block_alone`]).
+    beside: Arc<Streams>,
+}
+
+/// The archive opened for threads that decode different blocks of it, and
+/// those not in use now.
+struct Streams {
+    opener: Arc<dyn ArchiveOpener>,
+    uri: String,
+    parsed: Arc<Parsed>,
+    cancel: Cancellation,
+    idle: Mutex<Vec<BlockStream>>,
+}
+
+/// One file that is packed by itself, for another thread to decode.
+pub(crate) struct SevenZipBlock {
+    streams: Arc<Streams>,
+    block: usize,
+    file: usize,
+}
+
+impl SevenZipBlock {
+    /// About the memory decoding it takes: the window is no larger than
+    /// the file ([`with_fitting_dictionaries`]).
+    pub(crate) fn memory(&self) -> u64 {
+        self.streams.parsed.headers.files[self.file].size
+    }
+
+    /// Gives `read` the file's data, as [`SevenZipMemberReader`] reads it.
+    ///
+    /// # Errors
+    ///
+    /// Damaged data, the archive's read error or `read`'s own.
+    pub(crate) fn read_with<T>(
+        &self,
+        read: impl FnOnce(&mut dyn FnMut(&mut [u8]) -> Result<usize, ArchiveError>) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        let streams = &self.streams;
+        let idle = || streams.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        let taken = idle().pop();
+        let mut stream = taken.unwrap_or_else(|| {
+            let (opener, parsed) = (Arc::clone(&streams.opener), Arc::clone(&streams.parsed));
+            BlockStream::new(opener, streams.uri.clone(), parsed, streams.cancel.clone())
+        });
+        stream.start(self.block, self.file, None);
+        let mut chunks = stream.member(self.file)?;
+        let result = read(&mut |buffer| chunks.read(buffer))?;
+        idle().push(stream);
+        Ok(result)
+    }
 }
 
 impl std::fmt::Debug for SevenZipArchive {
@@ -120,12 +172,20 @@ impl SevenZipArchive {
             parsed
         };
         let (members, member_files) = members(&parsed.headers);
+        let beside = Arc::new(Streams {
+            opener: Arc::clone(&opener),
+            uri: uri.to_owned(),
+            parsed: Arc::clone(&parsed),
+            cancel: cancel.clone(),
+            idle: Mutex::default(),
+        });
         let stream = BlockStream::new(opener, uri.to_owned(), Arc::clone(&parsed), cancel.clone());
         Ok(Self {
             parsed,
             members,
             member_files,
             stream,
+            beside,
         })
     }
 
@@ -159,28 +219,80 @@ impl SevenZipArchive {
         unix_mode(file).is_some() && self.members[index].file_type() == MemberFileType::Symlink
     }
 
+    /// What the key that encrypts the member at `index` is made from,
+    /// beside the password: the number of rounds and the salt. `None` for
+    /// a member that is not encrypted.
+    pub(crate) fn key_source_of(&self, index: usize) -> Option<Vec<u8>> {
+        let headers = &self.parsed.headers;
+        let file = headers.files.get(*self.member_files.get(index)?)?;
+        let block = headers.blocks.get(file.block.filter(|_| file.has_stream)?)?;
+        let mut encryptions = block.coders.iter().filter(|coder| coder.method == header::AES);
+        header::key_source(&encryptions.next()?.properties)
+    }
+
+    /// The member at `index` for another thread to decode, when it is the
+    /// only file of its block and the archive is on this computer; a solid
+    /// block can only be decoded from its start.
+    pub(crate) fn block_alone(&self, index: usize) -> Option<SevenZipBlock> {
+        let headers = &self.parsed.headers;
+        let file = *self.member_files.get(index)?;
+        let record = headers.files.get(file).filter(|record| record.has_stream)?;
+        let block = record.block?;
+        let packed = headers.blocks.get(block)?;
+        // An LZMA window is as large as the archive says, however small
+        // the file.
+        let small_window = packed.coders.iter().all(|coder| coder.method != header::LZMA);
+        let alone = packed.unpack_size == record.size;
+        let is_local = self.beside.uri.starts_with("file:");
+        (is_local && small_window && alone && packed.problem.is_none()).then(|| SevenZipBlock {
+            streams: Arc::clone(&self.beside),
+            block,
+            file,
+        })
+    }
+
     /// Starts reading the data of the member at `index`, decoding its
-    /// block from where the last member read left it, or from its start.
+    /// block from where the last member read left it, or from its start;
+    /// an encrypted block is decrypted with `password`.
     ///
     /// # Errors
     ///
-    /// The block's problem (encryption, a method or dictionary the reader
-    /// does not take), damaged data, or the source's error.
+    /// The block's problem (a method or dictionary the reader does not
+    /// take), [`ArchiveError::PasswordRequired`] for an encrypted block
+    /// without `password`, [`ArchiveError::WrongPassword`] when its first
+    /// bytes do not decrypt, damaged data, or the source's error.
     ///
     /// # Panics
     ///
     /// When `index` is not an index of [`Self::members`].
-    pub(crate) fn open_member(&mut self, index: usize) -> Result<SevenZipMemberReader<'_>, ArchiveError> {
+    pub(crate) fn open_member(
+        &mut self,
+        index: usize,
+        password: Option<&ArchivePassword>,
+    ) -> Result<SevenZipMemberReader<'_>, ArchiveError> {
         let index = self.member_files[index];
         let file = &self.parsed.headers.files[index];
         if !file.has_stream {
-            return Ok(SevenZipMemberReader { chunks: None });
+            return Ok(SevenZipMemberReader {
+                chunks: None,
+                is_encrypted: false,
+            });
         }
         let block_index = file.block.ok_or(ArchiveError::DamagedSevenZip)?;
-        if let Some(problem) = self.parsed.headers.blocks[block_index].problem {
-            return Err(problem.error());
-        }
-        let is_reusable = self.stream.can_reach(block_index, index);
+        let is_encrypted = match self.parsed.headers.blocks[block_index].problem {
+            None => false,
+            Some(BlockProblem::Encrypted) if password.is_none() => {
+                return Err(ArchiveError::PasswordRequired)
+            }
+            Some(BlockProblem::Encrypted) => true,
+            Some(problem) => return Err(problem.error()),
+        };
+        // Only an encrypted block is decoded with the password, so one
+        // typed for another file never changes how a plain block decodes.
+        let password = password
+            .filter(|_| is_encrypted)
+            .map(|password| password.text().into_owned());
+        let is_reusable = self.stream.can_reach(block_index, index, password.as_deref());
         // ARC-006, ARC-017: every file of the block before this one is
         // decoded too, though only this one is wanted and checked.
         let from = if is_reusable { self.stream.next_file() } else { 0 };
@@ -190,10 +302,22 @@ impl SevenZipArchive {
             .fold(0u64, |sum, earlier| sum.saturating_add(earlier.size));
         check_skipped(skipped, &self.parsed.headers.blocks[block_index])?;
         if !is_reusable {
-            self.stream.start(block_index, index);
+            self.stream.start(block_index, index, password);
         }
-        let chunks = self.stream.member(index)?;
-        Ok(SevenZipMemberReader { chunks: Some(chunks) })
+        let mut chunks = self
+            .stream
+            .member(index)
+            .map_err(|error| decryption_error(error, is_encrypted))?;
+        if is_encrypted {
+            // ARC-016: a wrong password shows before anything is written,
+            // as far as the first bytes tell; the file's checksum tells the
+            // rest when it ends.
+            chunks.prime().map_err(|error| decryption_error(error, true))?;
+        }
+        Ok(SevenZipMemberReader {
+            chunks: Some(chunks),
+            is_encrypted,
+        })
     }
 }
 
@@ -215,10 +339,22 @@ fn check_skipped(skipped: u64, block: &header::Block) -> Result<(), ArchiveError
     Ok(())
 }
 
+/// Data of an encrypted block that cannot be decoded, or does not match
+/// its checksum, was decrypted with a wrong password, as far as the
+/// reader can tell: AES itself has no check of the password.
+fn decryption_error(error: ArchiveError, is_encrypted: bool) -> ArchiveError {
+    match error {
+        ArchiveError::DamagedSevenZip if is_encrypted => ArchiveError::WrongPassword,
+        other => other,
+    }
+}
+
 /// The data of one 7z member being read.
 pub(crate) struct SevenZipMemberReader<'a> {
     /// `None` for a member without data.
     chunks: Option<MemberChunks<'a>>,
+    /// Its block is encrypted.
+    is_encrypted: bool,
 }
 
 impl SevenZipMemberReader<'_> {
@@ -229,7 +365,9 @@ impl SevenZipMemberReader<'_> {
     /// Damaged data, the source's read error or a cancellation.
     pub(crate) fn read_chunk(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
         match &mut self.chunks {
-            Some(chunks) => chunks.read(buffer),
+            Some(chunks) => chunks
+                .read(buffer)
+                .map_err(|error| decryption_error(error, self.is_encrypted)),
             None => Ok(0),
         }
     }
@@ -278,7 +416,7 @@ fn with_fitting_dictionaries(mut header: Vec<u8>, headers: &Headers) -> Vec<u8> 
     let coders = headers
         .blocks
         .iter()
-        .filter(|block| block.problem.is_none())
+        .filter(|block| matches!(block.problem, None | Some(BlockProblem::Encrypted)))
         .flat_map(|block| &block.coders);
     for coder in coders {
         let ([property], Some(size)) = (coder.properties.as_slice(), coder.unpack_size) else {
@@ -348,7 +486,7 @@ fn members(headers: &Headers) -> (Vec<ZipMember>, Vec<usize>) {
                 original_name: name.clone(),
                 name,
                 flags: if coding == SevenZipCoding::Encrypted {
-                    ENCRYPTED_FLAGS
+                    ENCRYPTED_FLAG
                 } else {
                     0
                 },
