@@ -205,6 +205,7 @@ impl DetailsPane {
             return;
         }
         self.place_ring_tile();
+        self.note_missing_page();
         if let Some(timer) = imp.pages_scroll_timer.take() {
             timer.remove();
         }
@@ -227,7 +228,7 @@ impl DetailsPane {
     /// the ring goes over the
     /// topmost page in view still to be drawn, and the text of the
     /// selection in view is read.
-    fn draw_pages_in_view(&self) {
+    pub(super) fn draw_pages_in_view(&self) {
         let imp = self.imp();
         self.contents().pdf_pages.read_selected_in_view();
         self.note_missing_page();

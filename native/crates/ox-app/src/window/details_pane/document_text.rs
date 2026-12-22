@@ -47,6 +47,25 @@ const EDGE: f64 = 12.0;
 
 /// The text menu's choices, the targets of [`WindowAction::PreviewText`].
 const COPY: &str = "copy";
+
+/// The most text copied at once, in bytes; a longer selection is copied
+/// up to the page that would pass it, and says so.
+const COPY_LIMIT: usize = 32 * 1024 * 1024;
+
+#[cfg(test)]
+thread_local! {
+    /// A test's limit in place of [`COPY_LIMIT`].
+    static COPY_LIMIT_FOR_TESTS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// The most text copied at once, in bytes ([`COPY_LIMIT`]).
+fn copy_limit() -> usize {
+    #[cfg(test)]
+    if let Some(limit) = COPY_LIMIT_FOR_TESTS.get() {
+        return limit;
+    }
+    COPY_LIMIT
+}
 const SELECT_ALL: &str = "select-all";
 
 /// A place between words: the page's index, and the word's it is before.
@@ -162,6 +181,9 @@ mod imp {
         pub(super) copies: RefCell<Option<(gdk::Clipboard, glib::SignalHandlerId)>>,
         /// Says "Copying…" once a copy has waited a second for its pages.
         pub(super) copy_timer: RefCell<Option<glib::SourceId>>,
+        /// The copy under way: its text so far, and the next page (an
+        /// index) to add to it.
+        pub(super) copied: RefCell<Option<(String, usize)>>,
         pub(super) drag: Cell<Option<Drag>>,
         /// The pointer moved past the drag threshold since the press.
         pub(super) dragged: Cell<bool>,
@@ -326,6 +348,7 @@ impl DocumentPages {
         imp.source.replace(None);
         imp.texts.borrow_mut().clear();
         imp.wanted.borrow_mut().clear();
+        self.stop_copy();
         self.deselect();
     }
 
@@ -600,39 +623,37 @@ impl DocumentPages {
         })
     }
 
-    /// Whether any of `page` is in the room the pages scroll in.
-    fn is_in_view(&self, page: &gtk::Picture) -> bool {
-        self.parent().is_some_and(|room| {
-            page.compute_bounds(&room).is_some_and(|bounds| {
-                #[expect(clippy::cast_precision_loss, reason = "a size on the screen")]
-                let (width, height) = (room.width() as f32, room.height() as f32);
-                bounds
-                    .intersection(&graphene::Rect::new(0.0, 0.0, width, height))
-                    .is_some()
-            })
-        })
-    }
-
     /// The indices of the pages in view.
     fn in_view(&self) -> Vec<usize> {
         self.in_view_range().collect()
     }
 
-    /// The indices of the pages in view, found by halving, as the pages
-    /// go down in order (two side by side in Two pages).
+    /// The indices of the pages in view.
     fn in_view_range(&self) -> Range<usize> {
         let Some(room) = self.parent() else {
             return 0..0;
         };
-        #[expect(clippy::cast_precision_loss, reason = "a size on the screen")]
-        let height = room.height() as f32;
+        self.pages_between(&room, 0.0, f64::from(room.height()))
+    }
+
+    /// The indices of the pages any of which lies between `top` and
+    /// `bottom`, in `within`'s coordinates, found by halving, as the pages
+    /// go down in order (two side by side in Two pages). A page not laid
+    /// out yet counts as within, after the ones laid out.
+    pub(super) fn pages_between(
+        &self,
+        within: &impl IsA<gtk::Widget>,
+        top: f64,
+        bottom: f64,
+    ) -> Range<usize> {
         let pages: Vec<gtk::Picture> = self.pages().collect();
         let place = |page: &gtk::Picture| {
-            page.compute_bounds(&room)
-                .map(|bounds| (bounds.y(), bounds.y() + bounds.height()))
+            page.compute_bounds(within)
+                .filter(|bounds| bounds.height() > 0.0)
+                .map(|bounds| (f64::from(bounds.y()), f64::from(bounds.y() + bounds.height())))
         };
-        let first = pages.partition_point(|page| place(page).is_some_and(|(_, end)| end <= 0.0));
-        let last = pages.partition_point(|page| place(page).is_none_or(|(start, _)| start < height));
+        let first = pages.partition_point(|page| place(page).is_some_and(|(_, end)| end <= top));
+        let last = pages.partition_point(|page| place(page).is_none_or(|(start, _)| start < bottom));
         first..last.max(first)
     }
 
@@ -753,68 +774,116 @@ impl DocumentPages {
     /// something else was copied by then. A copy that waits over a second
     /// says "Copying…".
     pub(super) fn copy(&self) {
-        let imp = self.imp();
-        if let Some((clipboard, handler)) = imp.copies.take() {
-            clipboard.disconnect(handler);
-        }
-        let Some((from, to)) = self.selection() else {
+        self.stop_copy();
+        let Some(((from, _), _)) = self.selection() else {
             return;
         };
-        let covered = from.0..=to.0.min(self.pages().count().saturating_sub(1));
-        let copied = {
-            let texts = imp.texts.borrow();
-            covered
-                .clone()
-                .map(|index| {
-                    texts
-                        .get(&index)
-                        .map(|text| text.text(&self.selected_on(index, text.len())))
-                })
-                .collect::<Option<Vec<_>>>()
+        self.imp().copied.replace(Some((String::new(), from)));
+        self.copy_on();
+    }
+
+    /// Adds the pages of the selection read to the copy under way, in
+    /// order, and lets go of the text of those far from the view; copies it once
+    /// the last is added or it reaches [`COPY_LIMIT`]; else reads on.
+    fn copy_on(&self) {
+        let imp = self.imp();
+        let Some(((_, _), (to, _))) = self.selection() else {
+            return;
         };
-        match copied {
-            None => {
-                let clipboard = self.clipboard();
-                let handler = clipboard.connect_changed(glib::clone!(
-                    #[weak(rename_to = pages)]
-                    self,
-                    move |_| pages.stop_copy()
-                ));
-                imp.copies.replace(Some((clipboard, handler)));
-                if imp.copy_timer.borrow().is_none() {
-                    let pages = self.downgrade();
-                    let timer = glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || {
-                        let Some(pages) = pages.upgrade() else {
-                            return;
-                        };
-                        pages.imp().copy_timer.replace(None);
-                        if pages.imp().copies.borrow().is_some() {
-                            pages.say(&ox_core::i18n::gettext("Copying…"));
-                        }
-                    });
-                    imp.copy_timer.replace(Some(timer));
+        let last = to.min(self.pages().count().saturating_sub(1));
+        // Near the view: a batch of pages either side.
+        let in_view = self.in_view_range();
+        let near = in_view.start.saturating_sub(PDF_BATCH as usize)..in_view.end + PDF_BATCH as usize;
+        let mut cut = None;
+        {
+            let mut copied = imp.copied.borrow_mut();
+            let Some((text, next)) = copied.as_mut() else {
+                return;
+            };
+            let mut texts = imp.texts.borrow_mut();
+            while *next <= last {
+                let Some(page) = texts.get(next) else {
+                    break;
+                };
+                let words = page.text(&self.selected_on(*next, page.len()));
+                if text.len() + words.len() + 1 > copy_limit() {
+                    cut = Some(*next);
+                    break;
                 }
-                self.want(covered);
+                if !words.is_empty() {
+                    if !text.is_empty() {
+                        text.push('\n');
+                    }
+                    text.push_str(&words);
+                }
+                if !near.contains(next) {
+                    texts.remove(next);
+                }
+                *next += 1;
             }
-            Some(pages) => {
-                if let Some(timer) = imp.copy_timer.take() {
-                    timer.remove();
-                }
-                let pages: Vec<String> = pages.into_iter().filter(|text| !text.is_empty()).collect();
-                if !pages.is_empty() {
-                    self.clipboard().set_text(&pages.join("\n"));
-                    self.say(&ox_core::i18n::gettext("Text copied"));
-                }
+            if cut.is_none() && *next <= last {
+                let wanted = *next..=last;
+                drop((texts, copied));
+                self.wait_for_copy();
+                self.want(wanted);
+                return;
             }
+        }
+        let Some((text, _)) = imp.copied.take() else {
+            return;
+        };
+        self.stop_copy();
+        if text.is_empty() {
+            return;
+        }
+        self.clipboard().set_text(&text);
+        let said = match cut {
+            Some(page) => ox_core::i18n::gettext("Text copied up to page {page}: the rest is too long")
+                .replace(
+                    "{page}",
+                    &ox_core::format::group_digits(u64::try_from(page).unwrap_or(u64::MAX)),
+                ),
+            None => ox_core::i18n::gettext("Text copied"),
+        };
+        self.say(&said);
+    }
+
+    /// Has the copy under way wait for its pages: stopped if something
+    /// else is copied, and "Copying…" after a second.
+    fn wait_for_copy(&self) {
+        let imp = self.imp();
+        if imp.copies.borrow().is_none() {
+            let clipboard = self.clipboard();
+            let handler = clipboard.connect_changed(glib::clone!(
+                #[weak(rename_to = pages)]
+                self,
+                move |_| pages.stop_copy()
+            ));
+            imp.copies.replace(Some((clipboard, handler)));
+        }
+        if imp.copy_timer.borrow().is_none() {
+            let pages = self.downgrade();
+            let timer = glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || {
+                let Some(pages) = pages.upgrade() else {
+                    return;
+                };
+                pages.imp().copy_timer.replace(None);
+                if pages.imp().copied.borrow().is_some() {
+                    pages.say(&ox_core::i18n::gettext("Copying…"));
+                }
+            });
+            imp.copy_timer.replace(Some(timer));
         }
     }
 
     /// Forgets the copy that waits for pages, if one does.
     fn stop_copy(&self) {
-        if let Some((clipboard, handler)) = self.imp().copies.take() {
+        let imp = self.imp();
+        imp.copied.replace(None);
+        if let Some((clipboard, handler)) = imp.copies.take() {
             clipboard.disconnect(handler);
         }
-        if let Some(timer) = self.imp().copy_timer.take() {
+        if let Some(timer) = imp.copy_timer.take() {
             timer.remove();
         }
     }
@@ -838,7 +907,7 @@ impl DocumentPages {
         let at = graphene_point(point);
         self.word_under(point).is_some()
             || self
-                .marks(|page| self.is_in_view(page))
+                .marks(self.in_view_range())
                 .iter()
                 .any(|area| area.contains_point(&at))
     }
@@ -905,8 +974,8 @@ impl DocumentPages {
         imp.reading.replace(None);
         self.queue_draw();
         self.show_cursor();
-        if imp.copies.borrow().is_some() {
-            self.copy();
+        if imp.copied.borrow().is_some() {
+            self.copy_on();
         }
         self.read_next();
     }
@@ -915,7 +984,7 @@ impl DocumentPages {
     /// gives the grid (`.preview-pages`): as one, as the areas of lines
     /// set tightly overlap.
     fn draw_selection(&self, snapshot: &gtk::Snapshot) {
-        let marks = self.marks(|page| self.is_in_view(page));
+        let marks = self.marks(self.in_view_range());
         if marks.is_empty() {
             return;
         }
@@ -927,16 +996,17 @@ impl DocumentPages {
         snapshot.pop();
     }
 
-    /// Where the selection is on the pages `shown` holds for, in the grid.
-    fn marks(&self, shown: impl Fn(&gtk::Picture) -> bool) -> Vec<graphene::Rect> {
+    /// Where the selection is on the pages of `shown` (their indices), in
+    /// the grid.
+    fn marks(&self, shown: Range<usize>) -> Vec<graphene::Rect> {
         let mut marks = Vec::new();
         let texts = self.imp().texts.borrow();
-        for (index, page) in self.pages().enumerate() {
+        for (index, page) in self.pages().enumerate().skip(shown.start).take(shown.len()) {
             let Some(text) = texts.get(&index) else {
                 continue;
             };
             let chosen = self.selected_on(index, text.len());
-            if chosen.is_empty() || !shown(&page) {
+            if chosen.is_empty() {
                 continue;
             }
             if let Some(drawn) = self.drawn(&page, text) {
@@ -1107,7 +1177,12 @@ impl DetailsPane {
 
     /// Where the selection is drawn on the pages, for tests.
     pub(in crate::window) fn document_selection(&self) -> Vec<graphene::Rect> {
-        self.contents().pdf_pages.marks(|_| true)
+        self.contents().pdf_pages.marks(0..usize::MAX)
+    }
+
+    /// Copies at most `bytes` of text, or [`COPY_LIMIT`], for tests.
+    pub(in crate::window) fn copy_at_most(bytes: Option<usize>) {
+        COPY_LIMIT_FOR_TESTS.set(bytes);
     }
 
     /// How many pages of the document were read for their text, for tests.

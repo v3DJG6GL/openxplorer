@@ -1059,14 +1059,15 @@ impl LoadingView {
 /// A ring on its flyout tile, as the loading view has it over a
 /// thumbnail, for the topmost page in view of a document still to be
 /// drawn (#76); it fades in as the view's does, and stands still with
-/// the desktop's animations off ([`ProgressRing`]).
-pub(in crate::window) fn ring_tile() -> gtk::Widget {
+/// the desktop's animations off (`still`, [`ProgressRing`]).
+pub(in crate::window) fn ring_tile(still: bool) -> gtk::Widget {
     let ring = ProgressRing::new(RING);
+    ring.set_still(still);
     ring.set_halign(gtk::Align::Center);
     ring.set_valign(gtk::Align::Center);
     ring.set_hexpand(true);
     let tile = gtk::Box::builder()
-        .css_classes(["preview-loading-tile", "preview-loading-fade"])
+        .css_classes(["preview-loading-tile"])
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
         .width_request(TILE)
@@ -1074,13 +1075,31 @@ pub(in crate::window) fn ring_tile() -> gtk::Widget {
         .can_target(false)
         .build();
     tile.append(&ring);
-    let fading = tile.downgrade();
-    glib::idle_add_local_once(move || {
-        if let Some(tile) = fading.upgrade() {
-            tile.add_css_class("in");
+    let tile: gtk::Widget = tile.upcast();
+    fade_in(std::slice::from_ref(&tile), still);
+    tile
+}
+
+/// Fades `widgets` in from nothing, on the next frame, or shows them at
+/// once with motion reduced (`still`).
+fn fade_in(widgets: &[gtk::Widget], still: bool) {
+    for widget in widgets {
+        widget.remove_css_class("in");
+        widget.add_css_class("preview-loading-fade");
+    }
+    if still {
+        for widget in widgets {
+            widget.add_css_class("in");
         }
-    });
-    tile.upcast()
+    } else {
+        // On the next frame, so the fade runs from nothing.
+        let fading: Vec<glib::WeakRef<gtk::Widget>> = widgets.iter().map(ObjectExt::downgrade).collect();
+        glib::idle_add_local_once(move || {
+            for widget in fading.iter().filter_map(glib::WeakRef::upgrade) {
+                widget.add_css_class("in");
+            }
+        });
+    }
 }
 
 impl LoadingView {
@@ -1109,24 +1128,8 @@ impl LoadingView {
         if let Some(tile) = tile.filter(|_| over_thumbnail) {
             tile.set_visible(true);
         }
-        for widget in &fading {
-            widget.remove_css_class("in");
-            widget.add_css_class("preview-loading-fade");
-        }
         imp.ring.replace(Some(ring));
-        if still {
-            for widget in &fading {
-                widget.add_css_class("in");
-            }
-        } else {
-            // On the next frame, so the fade runs from nothing.
-            let fading: Vec<glib::WeakRef<gtk::Widget>> = fading.iter().map(ObjectExt::downgrade).collect();
-            glib::idle_add_local_once(move || {
-                for widget in fading.iter().filter_map(glib::WeakRef::upgrade) {
-                    widget.add_css_class("in");
-                }
-            });
-        }
+        fade_in(&fading, still);
         self.queue_allocate();
     }
 

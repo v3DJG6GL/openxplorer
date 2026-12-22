@@ -21,7 +21,7 @@
 //! the app's limits for pictures ([`picture_guard`]); a PDF's pages are
 //! drawn by `pdftoppm` in the thumbnailers' sandbox and limits a few at a
 //! time: once `pdfinfo` gave their count, every page up to
-//! [`PDF_LAID_OUT_LIMIT`] is laid out, and those in view and a screen
+//! [`PDF_SHAPE_LIMIT`] is laid out, and those in view and a screen
 //! ahead and behind are drawn ([`DetailsPane::reading_window`]), again
 //! after each scroll; the pictures outside that window go back to empty
 //! pages past [`PDF_PIXEL_BUDGET`]. Without a count, the first
@@ -64,6 +64,7 @@ use gtk::{gdk, gio, glib};
 use crate::icons::{Art, ArtImage};
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
+use crate::thumbnails::{PDF_PAGE_ASPECT_LIMIT, PDF_SHAPE_LIMIT};
 use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
 
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
@@ -81,11 +82,6 @@ pub(super) type KeptPage = ((usize, f64), gdk::FrameClock, glib::SignalHandlerId
 /// The most pages of a PDF drawn when `pdfinfo` cannot say how many it
 /// has.
 const PDF_PAGE_LIMIT: u32 = 30;
-
-/// The most pages of a PDF laid out, drawn or empty: positions on a
-/// longer strip of pages would become inexact when zoomed. The count
-/// shown stays the document's own.
-pub(super) const PDF_LAID_OUT_LIMIT: u32 = 5_000;
 
 /// The most pixels of PDF pages kept: 24 megapixels, about 96 MB, which
 /// is about 40 pages at 2x and every one of [`PDF_PAGE_LIMIT`] at 1x.
@@ -883,6 +879,8 @@ impl DetailsPane {
         imp.page_read_again.set(false);
         imp.first_page_alone.set(false);
         imp.page_count.set(None);
+        imp.shape_failed.set(false);
+        imp.failed_pages.replace((0, std::collections::BTreeSet::new()));
         if let Some((_, tile)) = imp.ring_tile.take() {
             tile.unparent();
         }
@@ -1138,18 +1136,7 @@ impl DetailsPane {
 
     /// The index (from 0) of the first PDF or document page in view.
     pub(super) fn first_page_in_view(&self) -> usize {
-        let contents = self.contents();
-        let room = self.imp().page_room.get();
-        let top = contents.pdf_scroller.vadjustment().value() + f64::from(room.covered);
-        self.shown_pages()
-            .take_while(|page| {
-                // Where the page ends in the scrolled pages, whose own
-                // margin is above the first.
-                page.compute_bounds(&contents.pdf_pages).is_some_and(|bounds| {
-                    f64::from(bounds.y() + bounds.height()) + f64::from(room.top) <= top
-                })
-            })
-            .count()
+        self.pages_in_view(0.0).start
     }
 
     /// Reads the page shown again for a wider pane
@@ -1445,10 +1432,13 @@ impl DetailsPane {
         imp.page_layout.set((two_pages, fit_page));
         let contents = self.contents();
         let layout = contents.pdf_pages.layout_manager();
-        for (index, page) in self.shown_pages().enumerate() {
+        // The ring goes over the page it was on, in its new place.
+        let ring = imp.ring_tile.borrow().clone();
+        let pages = self.shown_pages().map(Cast::upcast).enumerate();
+        for (index, widget) in pages.chain(ring) {
             let Some(child) = layout
                 .as_ref()
-                .map(|layout| layout.layout_child(&page))
+                .map(|layout| layout.layout_child(&widget))
                 .and_downcast::<gtk::GridLayoutChild>()
             else {
                 continue;
@@ -1457,13 +1447,7 @@ impl DetailsPane {
             child.set_row(row);
             child.set_column(column);
         }
-        // The ring goes over the page it was on, in its new place.
-        if let Some((index, tile)) = imp.ring_tile.take() {
-            tile.unparent();
-            imp.ring_tile.replace(None);
-            drop(tile);
-            self.put_ring_tile(index);
-        }
+        self.place_ring_tile();
         if self.zooms_pages() {
             self.size_zoomed_pages(imp.zoom.level());
         }
@@ -1540,7 +1524,7 @@ impl DetailsPane {
 
     /// Notes `shape`, how many pages the document shown has and their
     /// shapes, and lays out an empty page of its shape for each page up to
-    /// [`PDF_LAID_OUT_LIMIT`] not shown yet, so the view has its length and
+    /// [`PDF_SHAPE_LIMIT`] not shown yet, so the view has its length and
     /// its pages their places before they are drawn; without their sizes
     /// (a file on a network share), the first page's shape.
     fn show_page_shapes(&self, shape: &crate::thumbnails::PdfShape) {
@@ -1550,13 +1534,13 @@ impl DetailsPane {
         };
         let width = first.intrinsic_width().max(1);
         let first_shape = (f64::from(width), f64::from(first.intrinsic_height().max(1)));
-        let laid_out = usize::try_from(shape.count.min(PDF_LAID_OUT_LIMIT)).unwrap_or_default();
+        let laid_out = usize::try_from(shape.count.min(PDF_SHAPE_LIMIT)).unwrap_or_default();
         for index in self.shown_pages().count()..laid_out {
             let (page_width, page_height) = shape.sizes.get(index).copied().unwrap_or(first_shape);
             let height = (f64::from(width) * page_height / page_width).round();
-            // Within i32: at most PDF_PAGE_ASPECT_LIMIT times the width.
+            // Within i32: cut as the pages drawn are.
             #[expect(clippy::cast_possible_truncation, reason = "a page's height in pixels")]
-            let height = height.clamp(1.0, f64::from(width) * 4.0) as i32;
+            let height = height.clamp(1.0, f64::from(width) * f64::from(PDF_PAGE_ASPECT_LIMIT)) as i32;
             self.place_pdf_page(index, &gdk::Paintable::new_empty(width, height));
         }
         self.pages_shown();
@@ -1566,30 +1550,22 @@ impl DetailsPane {
     /// behind, in Two pages too, and at any zoom; none before `pdfinfo`
     /// counted them. Before the pages are laid out, the first two batches.
     pub(in crate::window) fn reading_window(&self) -> Option<std::ops::RangeInclusive<u32>> {
-        let count = self.imp().page_count.get()?.min(PDF_LAID_OUT_LIMIT);
+        let count = self.imp().page_count.get()?.min(PDF_SHAPE_LIMIT);
         let contents = self.contents();
-        let room = self.imp().page_room.get();
         let scrolling = contents.pdf_scroller.vadjustment();
         let screen = scrolling.page_size();
-        let pages: Vec<gtk::Picture> = self.shown_pages().collect();
-        // Where a page starts and ends in what scrolls.
-        let place = |page: &gtk::Picture| {
-            page.compute_bounds(&contents.pdf_pages)
-                .filter(|bounds| bounds.height() > 0.0)
-                .map(|bounds| {
-                    let top = f64::from(bounds.y()) + f64::from(room.top);
-                    (top, top + f64::from(bounds.height()))
-                })
-        };
-        if screen <= 0.0 || pages.last().and_then(place).is_none() {
+        let laid_out = self
+            .shown_pages()
+            .last()
+            .and_then(|page| page.compute_bounds(&contents.pdf_pages))
+            .is_some_and(|bounds| bounds.height() > 0.0);
+        if screen <= 0.0 || !laid_out {
             return Some(1..=count.clamp(1, 2 * PDF_BATCH));
         }
-        let top = scrolling.value() + f64::from(room.covered) - screen;
-        let bottom = scrolling.value() + 2.0 * screen;
-        let first = pages.partition_point(|page| place(page).is_some_and(|(_, end)| end < top));
-        let last = pages.partition_point(|page| place(page).is_some_and(|(start, _)| start <= bottom));
+        let pages = self.pages_in_view(1.0);
         // Pages counted but not laid out yet follow the last one laid out.
-        let last = if last == pages.len() {
+        let (first, last) = (pages.start, pages.end);
+        let last = if last == self.shown_pages().count() {
             last + 2 * PDF_BATCH as usize
         } else {
             last
@@ -1608,9 +1584,56 @@ impl DetailsPane {
         let from = usize::try_from(*window.start()).unwrap_or(1).saturating_sub(1);
         let count = usize::try_from(window.end() - window.start() + 1).unwrap_or(0);
         self.shown_pages()
+            .enumerate()
             .skip(from)
             .take(count)
-            .all(|page| page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()))
+            .all(|(index, page)| self.page_done(index, &page))
+    }
+
+    /// Notes that the pages `first` to `last` (from 1) could not be drawn
+    /// `width` pixels wide ([`imp::DetailsPane::failed_pages`]).
+    fn note_pages_failed(&self, first: u32, last: u32, width: i32) {
+        let mut failed = self.imp().failed_pages.borrow_mut();
+        if failed.0 != width {
+            *failed = (width, std::collections::BTreeSet::new());
+        }
+        let index = |page: u32| usize::try_from(page).unwrap_or(1).saturating_sub(1);
+        failed.1.extend(index(first)..=index(last));
+    }
+
+    /// Whether every page from `first` to `last` (from 1) could not be
+    /// drawn `width` pixels wide.
+    fn pages_failed(&self, first: u32, last: u32, width: i32) -> bool {
+        let failed = self.imp().failed_pages.borrow();
+        let index = |page: u32| usize::try_from(page).unwrap_or(1).saturating_sub(1);
+        failed.0 == width && (index(first)..=index(last)).all(|page| failed.1.contains(&page))
+    }
+
+    /// Whether the page at `index` (from 0) shows its picture, or could
+    /// not be drawn at the width last asked: nothing is waited for then.
+    fn page_done(&self, index: usize, page: &gtk::Picture) -> bool {
+        page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>())
+            || self.imp().failed_pages.borrow().1.contains(&index)
+    }
+
+    /// Whether any page from `first` to `last` (from 1) shows its picture.
+    fn has_pictures(&self, first: u32, last: u32) -> bool {
+        let from = usize::try_from(first).unwrap_or(1).saturating_sub(1);
+        let count = usize::try_from(last.saturating_sub(first) + 1).unwrap_or(0);
+        self.shown_pages()
+            .skip(from)
+            .take(count)
+            .any(|page| page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()))
+    }
+
+    /// The last page (from 1) that shows its picture, or 0.
+    fn last_page_pictured(&self) -> u32 {
+        let pages: Vec<gtk::Picture> = self.shown_pages().collect();
+        let last = pages
+            .iter()
+            .rposition(|page| page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>()))
+            .map_or(0, |index| index + 1);
+        u32::try_from(last).unwrap_or(u32::MAX)
     }
 
     /// Gives the pictures of the pages farthest from `window`, the pages
@@ -1696,29 +1719,27 @@ impl DetailsPane {
 
     /// The index of the topmost page in view still to be drawn, if any.
     fn missing_page_in_view(&self) -> Option<usize> {
-        let window = self.reading_window()?;
+        self.imp().page_count.get()?;
+        let in_view = self.pages_in_view(0.0);
+        self.shown_pages()
+            .enumerate()
+            .skip(in_view.start)
+            .take(in_view.len())
+            .find(|(index, page)| !self.page_done(*index, page))
+            .map(|(index, _)| index)
+    }
+
+    /// The indices of the pages in view, under the bar that covers the
+    /// view's top, and `screens` screens above and below.
+    fn pages_in_view(&self, screens: f64) -> std::ops::Range<usize> {
         let contents = self.contents();
         let scrolling = contents.pdf_scroller.vadjustment();
         let room = self.imp().page_room.get();
-        let (top, bottom) = (
-            scrolling.value() + f64::from(room.covered),
-            scrolling.value() + scrolling.page_size(),
-        );
-        let from = usize::try_from(*window.start()).unwrap_or(1).saturating_sub(1);
-        self.shown_pages()
-            .enumerate()
-            .skip(from)
-            .take_while(|(_, page)| {
-                page.compute_bounds(&contents.pdf_pages)
-                    .is_none_or(|bounds| f64::from(bounds.y()) + f64::from(room.top) <= bottom)
-            })
-            .find(|(_, page)| {
-                !page.paintable().is_some_and(|drawn| drawn.is::<gdk::Texture>())
-                    && page.compute_bounds(&contents.pdf_pages).is_some_and(|bounds| {
-                        f64::from(bounds.y() + bounds.height()) + f64::from(room.top) > top
-                    })
-            })
-            .map(|(index, _)| index)
+        let (screen, value) = (scrolling.page_size(), scrolling.value());
+        // In the pages' own place, under their room's top.
+        let top = value + f64::from(room.covered) - screens * screen - f64::from(room.top);
+        let bottom = value + (1.0 + screens) * screen - f64::from(room.top);
+        contents.pdf_pages.pages_between(&contents.pdf_pages, top, bottom)
     }
 
     /// Puts the ring tile over the page at `index`, in its place in the
@@ -1738,7 +1759,9 @@ impl DetailsPane {
                 tile.unparent();
                 tile
             }
-            None => crate::window::preview_loading::ring_tile(),
+            None => {
+                crate::window::preview_loading::ring_tile(crate::window::quick_preview::reduces_motion(self))
+            }
         };
         let (row, column) = page_place(index, imp.page_layout.get().0);
         tile.set_valign(gtk::Align::Start);
@@ -2187,6 +2210,10 @@ async fn draw_pages(
         if width > FAILS_WIDER_THAN.load(std::sync::atomic::Ordering::Relaxed) {
             return (None, version);
         }
+        #[cfg(test)]
+        std::thread::sleep(std::time::Duration::from_millis(
+            PAGES_LATER.load(std::sync::atomic::Ordering::Relaxed),
+        ));
         let drawn = match &converted {
             Some(converted) => converted.converter.pages(&path, first, last, width, &cancel),
             None => crate::thumbnails::pdf_pages(&path, first, last, width, &cancel),
@@ -2394,13 +2421,18 @@ async fn pdf_pages(
     let converted = document.as_ref().map(|(_, converted)| converted);
     let mut source = Source::new(&path, local_only, converted);
     // How many pages it has, and their shapes, are asked once the first
-    // pages show ([`crate::thumbnails::pdf_shape`]).
-    let mut shape_asked = redraw;
+    // pages show, by any read while it is not known, a redraw's too
+    // ([`ask_page_shapes`]).
+    let mut shape_asked = false;
     let shape_path = path.clone();
-    // Whether the pages laid out are this document's, as a redraw's are,
-    // so the window read around the view is its own: the file before's
-    // stay until its first page shows.
-    let mut own_shape = redraw;
+    let weak = pane.clone();
+    // Whether the pages laid out are this document's, as a redraw's are
+    // once counted, so the window read around the view is its own: the
+    // file before's stay until its first page shows.
+    let mut own_shape = redraw
+        && pane
+            .upgrade()
+            .is_some_and(|pane| pane.imp().page_count.get().is_some());
     while let Some(first) = next.take() {
         // Stopped, as the pane goes: nothing after it is read.
         if cancellation.is_cancelled() {
@@ -2412,7 +2444,15 @@ async fn pdf_pages(
             .upgrade()
             .filter(|_| own_shape)
             .and_then(|pane| pane.reading_window());
-        let end = window.as_ref().map_or(PDF_PAGE_LIMIT, |window| *window.end());
+        // A redraw for another width draws again every page that shows a
+        // picture, as the budget allows, the window first.
+        let pictured_end = pane
+            .upgrade()
+            .filter(|_| redraw)
+            .map_or(0, |pane| pane.last_page_pictured());
+        let end = window
+            .as_ref()
+            .map_or(PDF_PAGE_LIMIT, |window| (*window.end()).max(pictured_end));
         if window.is_none() && pixels >= PDF_PIXEL_BUDGET {
             break;
         }
@@ -2425,9 +2465,30 @@ async fn pdf_pages(
             (first - 1) / PDF_BATCH * PDF_BATCH + PDF_BATCH
         }
         .min(end);
-        // Past the window: the batches above, down to its top.
-        if first > end || window.as_ref().is_some_and(|window| last < *window.start()) {
+        // Past the end: the batches above. Outside the window, only
+        // pictures drawn again, then the batches on either side.
+        if first > end {
             next = (first >= start).then(|| earlier.next()).flatten();
+            continue;
+        }
+        let outside = window
+            .as_ref()
+            .is_some_and(|window| last < *window.start() || first > *window.end());
+        let drawn_again = || {
+            redraw
+                && pixels < pixel_budget()
+                && pane.upgrade().is_some_and(|pane| pane.has_pictures(first, last))
+        };
+        let failed = || {
+            pane.upgrade()
+                .is_some_and(|pane| pane.pages_failed(first, last, width))
+        };
+        if (outside && !drawn_again()) || failed() {
+            next = if first >= start {
+                Some(last + 1)
+            } else {
+                earlier.next()
+            };
             continue;
         }
         let onwards = |whole: bool| (whole && first >= start && last < end).then_some(last + 1);
@@ -2480,6 +2541,9 @@ async fn pdf_pages(
             return;
         }
         let Some(pages) = drawn else {
+            if first > 1 || redraw {
+                pane.note_pages_failed(first, last, width);
+            }
             // Pages drawn again that cannot be keep the pictures they have.
             if first == 1 && !redraw {
                 pane.show_no_preview(document.as_ref().map(|(art, _)| *art));
@@ -2489,6 +2553,7 @@ async fn pdf_pages(
                 pane.pages_shown();
                 pane.note_page_shapes();
             }
+            pane.note_missing_page();
             // Past the document's end, the pages above the one in view
             // are next; a batch that fails from there up ends the redraw.
             next = (first > start).then(|| earlier.next()).flatten();
@@ -2524,30 +2589,87 @@ async fn pdf_pages(
         }
         pane.note_missing_page();
         next = onwards(whole).or_else(|| earlier.next());
-        if !shape_asked && pane.imp().page_count.get().is_none() {
+        drop(pane);
+        if !shape_asked {
             shape_asked = true;
-            let weak = pane.downgrade();
-            drop(pane);
-            let (probe, cancel) = (shape_path.clone(), cancellation.clone());
-            let shape = gio::spawn_blocking(move || {
-                // Pages' sizes are read from a file on this computer only:
-                // on a share, the first page's shape stands for them all.
-                let sizes = !crate::thumbnails::is_on_network_filesystem(&probe);
-                crate::thumbnails::pdf_shape(&probe, sizes, &cancel)
-            })
-            .await
-            .ok()
-            .flatten();
-            let Some(pane) = weak.upgrade().filter(|pane| pane.is_current(generation)) else {
+            let Some(laid_out) = ask_page_shapes(&weak, generation, &shape_path, &cancellation).await else {
                 return;
             };
-            if let Some(shape) = shape {
-                pane.show_page_shapes(&shape);
-                own_shape = true;
-            }
+            own_shape |= laid_out;
+        }
+    }
+    // A read that drew nothing (its pages drawn already) asks too; the
+    // pages around the view are then drawn by a read of their own.
+    if !shape_asked && ask_page_shapes(&weak, generation, &shape_path, &cancellation).await == Some(true) {
+        if let Some(pane) = weak.upgrade() {
+            pane.draw_pages_in_view();
         }
     }
 }
+
+/// Asks `pdfinfo` how many pages the PDF at `path` has, and on this
+/// computer their shapes ([`crate::thumbnails::pdf_shape`]), unless the
+/// pane knows already or it could not say for this document, and lays
+/// them out ([`DetailsPane::show_page_shapes`]). Whether it laid them
+/// out; `None` once the pane shows something else.
+async fn ask_page_shapes(
+    pane: &glib::WeakRef<DetailsPane>,
+    generation: u64,
+    path: &Path,
+    cancellation: &gio::Cancellable,
+) -> Option<bool> {
+    let asks = pane.upgrade().is_some_and(|pane| {
+        let imp = pane.imp();
+        imp.page_count.get().is_none() && !imp.shape_failed.get()
+    });
+    if !asks {
+        return Some(false);
+    }
+    let (probe, cancel) = (path.to_owned(), cancellation.clone());
+    let shape = gio::spawn_blocking(move || {
+        #[cfg(test)]
+        std::thread::sleep(std::time::Duration::from_millis(
+            SHAPE_LATER.load(std::sync::atomic::Ordering::Relaxed),
+        ));
+        // Pages' sizes are read from a file on this computer only: on a
+        // share, the first page's shape stands for them all.
+        let sizes = !crate::thumbnails::is_on_network_filesystem(&probe);
+        let shape = crate::thumbnails::pdf_shape(&probe, sizes, &cancel);
+        #[cfg(test)]
+        std::thread::sleep(std::time::Duration::from_millis(
+            ANSWER_LATER.load(std::sync::atomic::Ordering::Relaxed),
+        ));
+        shape
+    })
+    .await
+    .ok()
+    .flatten();
+    let pane = pane.upgrade().filter(|pane| pane.is_current(generation))?;
+    if let Some(shape) = shape {
+        pane.show_page_shapes(&shape);
+        return Some(true);
+    }
+    // Cut short by a redraw, it is asked again by that one.
+    if !cancellation.is_cancelled() {
+        pane.imp().shape_failed.set(true);
+    }
+    Some(false)
+}
+
+/// How long `pdfinfo` is held back before it starts in a test, in
+/// milliseconds: a cancel then stops it.
+#[cfg(test)]
+static SHAPE_LATER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How long `pdfinfo`'s answer is held back once it has it in a test, in
+/// milliseconds: a cancel then comes too late to stop it.
+#[cfg(test)]
+static ANSWER_LATER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How long pages are held back before they are drawn in a test, in
+/// milliseconds.
+#[cfg(test)]
+static PAGES_LATER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// How many pixels `texture` has, as [`PDF_PIXEL_BUDGET`] counts them.
 fn texture_pixels(texture: &gdk::Texture) -> u64 {
@@ -2603,6 +2725,26 @@ impl DetailsPane {
     /// `None`, for tests.
     pub(in crate::window) fn fail_pages_wider_than(width: Option<i32>) {
         FAILS_WIDER_THAN.store(width.unwrap_or(i32::MAX), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Holds every PDF page read back for `wait` before it is drawn, for
+    /// tests.
+    pub(in crate::window) fn draw_pages_later(wait: std::time::Duration) {
+        let wait = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+        PAGES_LATER.store(wait, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Holds `pdfinfo` back for `wait` before it starts, and its answer
+    /// for `answer` once it has it, for tests.
+    pub(in crate::window) fn hold_page_shapes(wait: std::time::Duration, answer: std::time::Duration) {
+        let millis = |wait: std::time::Duration| u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+        SHAPE_LATER.store(millis(wait), std::sync::atomic::Ordering::Relaxed);
+        ANSWER_LATER.store(millis(answer), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The indices of the pages in view, for tests.
+    pub(in crate::window) fn preview_pages_in_view(&self) -> std::ops::Range<usize> {
+        self.pages_in_view(0.0)
     }
 
     /// Keeps at most `pixels` of pages drawn around the view, or the

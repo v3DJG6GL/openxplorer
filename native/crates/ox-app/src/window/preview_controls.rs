@@ -829,6 +829,9 @@ pub(super) struct PagesInView {
     first: usize,
     last: usize,
     count: usize,
+    /// The last page that can be gone to: one laid out
+    /// ([`crate::thumbnails::PDF_SHAPE_LIMIT`]).
+    reachable: usize,
     /// They are shown two side by side.
     pairs: bool,
 }
@@ -842,6 +845,7 @@ impl PagesInView {
             first,
             last,
             count: m,
+            reachable: reachable_pages(m),
             pairs: two_pages,
         }
     }
@@ -882,13 +886,19 @@ impl PagesInView {
     /// Shows ˄ and ˅ while there is another page to go to, and enables
     /// each while there is one before or after. Whether there is one.
     pub(super) fn show_buttons(self, up: &gtk::Button, down: &gtk::Button) -> bool {
-        let (before, after) = (self.first > 1, self.last < self.count);
+        let (before, after) = (self.first > 1, self.last < self.reachable);
         up.set_sensitive(before);
         down.set_sensitive(after);
         up.set_visible(before || after);
         down.set_visible(before || after);
         before || after
     }
+}
+
+/// Of a document of `count` pages, how many can be gone to: those laid
+/// out, at most [`crate::thumbnails::PDF_SHAPE_LIMIT`].
+pub(super) fn reachable_pages(count: usize) -> usize {
+    count.min(usize::try_from(crate::thumbnails::PDF_SHAPE_LIMIT).unwrap_or(usize::MAX))
 }
 
 /// A toolbar's accessible name while it shows `tools`: the bar's and the

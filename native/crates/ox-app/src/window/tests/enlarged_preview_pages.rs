@@ -90,6 +90,7 @@ fn a_documents_count_is_its_own_from_its_first_page() {
     let fixture = Fixture::empty();
     let mut sizes = vec![(200, 300); 40];
     sizes[1] = (400, 200);
+    sizes[37] = (400, 200);
     pdfs::write_pages_of(&fixture.path("Long report.pdf"), &sizes);
     let test = TestWindow::open(&fixture.uri());
     assert!(test.window.open_quick_preview(0));
@@ -107,6 +108,12 @@ fn a_documents_count_is_its_own_from_its_first_page() {
         "the last is tall: {}",
         shape(39)
     );
+    assert!(!pane.preview_page_drawn(37), "far below, not drawn");
+    assert!(
+        (shape(37) - 2.0).abs() < 0.05,
+        "laid out as pdfinfo measures it: {}",
+        shape(37)
+    );
     // Those around the view.
     wait_until("the pages after it drawn", || {
         pane.preview_page_drawn(1) && pane.reading_window_drawn()
@@ -115,16 +122,85 @@ fn a_documents_count_is_its_own_from_its_first_page() {
     assert!((shape(1) - 2.0).abs() < 0.05, "drawn as laid out");
 }
 
+/// A long document shown again, from the pages kept of it, after the
+/// file next to it says its own count, every page laid out, however
+/// often it is stepped away from and back to (#76).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_long_document_shown_again_says_its_own_count() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: no pdfinfo here");
+        return;
+    }
+    let fixture = Fixture::empty();
+    pdfs::write_pages_of(&fixture.path("A Long report.pdf"), &[(200, 300); 34]);
+    pdfs::write(&fixture.path("B Letter.pdf"), &COLOURS[..2]);
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    let counted =
+        |count: usize| pane.document_page() == Some((1, count)) && pane.preview_pages_laid_out() == count;
+    wait_until("34 pages", || counted(34));
+    for _ in 0..2 {
+        assert!(press(&test, gdk::Key::Right));
+        wait_until("2 pages", || counted(2));
+        assert!(press(&test, gdk::Key::Left));
+        wait_until("34 pages again", || counted(34));
+    }
+}
+
+/// A selection that changes while `pdfinfo` answers for the file before
+/// keeps its own count: the answer comes too late to be shown (#76).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_count_for_the_file_before_is_not_shown() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: no pdfinfo here");
+        return;
+    }
+    let _limits = PageLimits;
+    let fixture = Fixture::empty();
+    pdfs::write_pages_of(&fixture.path("A Long report.pdf"), &[(200, 300); 34]);
+    pdfs::write(&fixture.path("B Letter.pdf"), &COLOURS[..2]);
+    let test = TestWindow::open(&fixture.uri());
+    DetailsPane::hold_page_shapes(std::time::Duration::ZERO, std::time::Duration::from_millis(1500));
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    wait_until("the first page", || pane.preview_page_drawn(0));
+    assert!(press(&test, gdk::Key::Right));
+    // Past the answer for the first file, and with the second's.
+    wait_for(std::time::Duration::from_millis(2000));
+    wait_until("its own count", || {
+        pane.document_page() == Some((1, 2)) && pane.preview_pages_laid_out() == 2
+    });
+}
+
 /// Opens `pages` pages of one shape in Quick preview, once `pdfinfo` is
 /// here to count them; the window and its pages.
 fn open_long(pages: usize) -> Option<(UsedPdfSandbox, Fixture, TestWindow, DetailsPane)> {
+    open_long_of(pages, (200, 300))
+}
+
+/// [`open_long`], with pages of `size` points.
+fn open_long_of(
+    pages: usize,
+    size: (u32, u32),
+) -> Option<(UsedPdfSandbox, Fixture, TestWindow, DetailsPane)> {
     let sandbox = UsedPdfSandbox::new()?;
     if gtk::glib::find_program_in_path("pdfinfo").is_none() {
         eprintln!("skipped: no pdfinfo here");
         return None;
     }
     let fixture = Fixture::empty();
-    pdfs::write_pages_of(&fixture.path("Long report.pdf"), &vec![(200, 300); pages]);
+    pdfs::write_pages_of(&fixture.path("Long report.pdf"), &vec![size; pages]);
     let test = TestWindow::open(&fixture.uri());
     assert!(test.window.open_quick_preview(0));
     let pane = test.window.quick_preview_pane().expect("the pages");
@@ -141,6 +217,8 @@ impl Drop for PageLimits {
     fn drop(&mut self) {
         DetailsPane::keep_page_pixels(None);
         DetailsPane::fail_pages_wider_than(None);
+        DetailsPane::draw_pages_later(std::time::Duration::ZERO);
+        DetailsPane::hold_page_shapes(std::time::Duration::ZERO, std::time::Duration::ZERO);
     }
 }
 
@@ -184,8 +262,83 @@ fn a_long_document_is_read_around_the_view() {
     });
 }
 
+/// The pages a screen below the view are drawn with it, so scrolling on
+/// shows them drawn.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_screen_below_the_view_is_drawn_with_it() {
+    // Wide pages, several to a screen.
+    let Some((_pdfs, _fixture, _test, pane)) = open_long_of(120, (400, 100)) else {
+        return;
+    };
+    wait_until("the first pages", || {
+        pane.preview_page_drawn(0) && pane.reading_window_drawn()
+    });
+    // A view whose last page ends a batch of four: the page after it is
+    // in the next batch, read only for the screen below.
+    let shown = pane.preview_pages_in_view().len();
+    assert!(shown > 1, "{shown} pages in view");
+    let first = (80..84)
+        .find(|first| (first + shown) % 4 == 0)
+        .expect("a first page");
+    pane.show_document_page(first);
+    wait_until("the view drawn", || {
+        pane.preview_pages_in_view() == (first..first + shown) && pane.reading_window_drawn()
+    });
+    wait_for(std::time::Duration::from_millis(300));
+    assert!(pane.preview_page_drawn(first + shown), "the page below the view");
+}
+
+/// Scrolling on and on, the pages passed are not read: the pages are
+/// read once the scroll rests.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_pages_scrolled_past_are_not_read() {
+    let Some((_pdfs, _fixture, _test, pane)) = open_long(120) else {
+        return;
+    };
+    wait_until("the first pages", || {
+        pane.preview_page_drawn(0) && pane.reading_window_drawn()
+    });
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    let reads = pane.pages_reads();
+    for step in 1..=20 {
+        scrolling.set_value(scrolling.upper() * f64::from(step) / 25.0);
+        wait_for(std::time::Duration::from_millis(20));
+    }
+    wait_until("drawn where it rests", || pane.reading_window_drawn());
+    let read = pane.pages_reads() - reads;
+    assert!(read < 5, "read {read} times");
+}
+
+/// Of a document longer than 5,000 pages the first 5,000 are laid out;
+/// it says its own count, and the field and ˅ go no further than its
+/// 5,000th.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_pages_past_5000_are_not_laid_out() {
+    let Some((_pdfs, _fixture, test, pane)) = open_long(5_010) else {
+        return;
+    };
+    assert_eq!(pane.preview_pages_laid_out(), 5_000);
+    assert_eq!(pane.document_page(), Some((1, 5_010)));
+    let (_, entry, down, _) = test
+        .window
+        .with_quick_preview_controls(PreviewControls::page_controls)
+        .expect("the controls");
+    entry.set_text("5010");
+    entry.emit_activate();
+    wait_until("page 5,000", || pane.document_page() == Some((5_000, 5_010)));
+    wait_until("no page after it", || !down.is_sensitive());
+}
+
 /// The topmost page in view still to be drawn has the ring on its tile
-/// over it after half a second; drawn, the ring goes.
+/// over it after half a second; drawn, the ring goes. A page that cannot
+/// be drawn is not waited for: no ring stays on it, and resting on it
+/// again does not ask for it again.
 ///
 /// parity: PROP-012
 #[gtk::test]
@@ -195,15 +348,26 @@ fn a_page_still_to_be_drawn_shows_the_ring() {
     };
     let _limits = PageLimits;
     wait_until("the first page", || pane.preview_page_drawn(0));
-    DetailsPane::fail_pages_wider_than(Some(1));
+    DetailsPane::draw_pages_later(std::time::Duration::from_millis(2500));
     pane.show_document_page(49);
     wait_until("the ring over page 50", || pane.ring_tile_page() == Some(49));
     assert!(!pane.preview_page_drawn(49));
-    DetailsPane::fail_pages_wider_than(None);
-    pane.show_document_page(48);
+    DetailsPane::draw_pages_later(std::time::Duration::ZERO);
     wait_until("drawn, and no ring", || {
-        pane.preview_page_drawn(48) && pane.ring_tile_page().is_none()
+        pane.preview_page_drawn(49) && pane.ring_tile_page().is_none()
     });
+
+    DetailsPane::fail_pages_wider_than(Some(1));
+    pane.show_document_page(29);
+    wait_until("page 30 not drawn, and no ring", || {
+        !pane.preview_page_drawn(29) && pane.reading_window_drawn() && pane.ring_tile_page().is_none()
+    });
+    let reads = pane.pages_reads();
+    let scrolling = pane.preview_scrolling().expect("the pages scroll");
+    scrolling.set_value(scrolling.value() + 2.0);
+    wait_for(std::time::Duration::from_millis(800));
+    assert_eq!(pane.pages_reads(), reads, "not asked for again");
+    assert_eq!(pane.ring_tile_page(), None);
 }
 
 /// With every page in view, one page or two side by side, plain text says

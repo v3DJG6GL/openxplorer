@@ -614,6 +614,26 @@ fn select_all_marks_at_once_and_copy_reads_every_page() {
     });
     assert!(copied == "before" || copied.starts_with("Harbour notes"));
     assert_eq!(copied_text(&test).matches("Harbour notes").count(), 39);
+    // The text of pages far from the view is let go of as it is copied.
+    let read = pane.document_pages_read();
+    assert!(read < 20, "only the pages near the view kept: {read}");
+
+    // Past the limit, it is copied up to the page that would pass it.
+    let _limit = CopyLimit;
+    DetailsPane::copy_at_most(Some(10 * "Harbour notes\n".len()));
+    mark_clipboard(&test);
+    ctrl(&mut pointer, gdk::Key::c);
+    wait_until("the first pages copied", || copied_text(&test) != "before");
+    assert_eq!(copied_text(&test), ["Harbour notes"; 10].join("\n"));
+}
+
+/// Has a test copy as much text as the app does again when dropped.
+struct CopyLimit;
+
+impl Drop for CopyLimit {
+    fn drop(&mut self) {
+        DetailsPane::copy_at_most(None);
+    }
 }
 
 /// A drag that begins on a page still to be read selects from the word it

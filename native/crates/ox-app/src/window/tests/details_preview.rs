@@ -259,9 +259,13 @@ fn arrowing_through_photos_reads_only_the_one_the_selection_stops_on() {
         test.select_named(name);
     }
 
+    // The loading view's thumbnail is a picture too (#77): the photo's
+    // own read is waited for, then a moment for any other.
+    wait_until("the last photo read", || pane.media_reads() > before);
     wait_until("the last photo's picture", || {
         !descendants::<gtk::Picture>(pane).is_empty()
     });
+    wait_for(std::time::Duration::from_millis(300));
     assert_eq!(
         pane.media_reads() - before,
         1,

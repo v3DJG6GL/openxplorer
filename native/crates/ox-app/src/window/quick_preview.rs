@@ -1698,7 +1698,7 @@ impl BrowserWindow {
         };
         // Two side by side start at an odd page: 1-2, 3-4.
         let (two_pages, _) = preview.controls.page_layout();
-        let index = index.min(count.saturating_sub(1));
+        let index = index.min(super::preview_controls::reachable_pages(count).saturating_sub(1));
         let index = if two_pages { index - index % 2 } else { index };
         preview.pane.show_document_page(index);
         self.show_quick_page();
