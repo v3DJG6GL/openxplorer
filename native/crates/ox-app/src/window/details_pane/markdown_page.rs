@@ -211,7 +211,7 @@ impl DetailsPane {
     }
 
     /// Tab goes from link to link in the pane's `page` and then on, Enter
-    /// follows the link it is on.
+    /// follows the link it is on, once while it is held.
     fn read_markdown_keys(page: &MarkdownPage) {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -228,7 +228,10 @@ impl DetailsPane {
                 let taken = !modifiers.intersects(held)
                     && match key {
                         gdk::Key::Tab | gdk::Key::KP_Tab | gdk::Key::ISO_Left_Tab => view.move_to_link(!back),
-                        gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => view.follow_link(),
+                        gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter => view
+                            .root()
+                            .and_downcast::<crate::window::BrowserWindow>()
+                            .is_some_and(|window| window.enter_link(Some(&view))),
                         _ => false,
                     };
                 if taken {

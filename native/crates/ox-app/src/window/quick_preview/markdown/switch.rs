@@ -3,13 +3,16 @@
 //! links, and in Quick preview switches between formatted and source (the
 //! bar's Markdown toggle, M) and goes from link to link with Tab.
 
+use std::rc::Rc;
+
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use ox_core::i18n::{format_message, gettext};
 use ox_core::markdown::Target;
 
 use super::super::{readable_path, QuickPreview, TABBED};
 use super::link_leads_to_file;
+use super::view::MarkdownView;
 use crate::window::details_pane::{is_markdown, PreviewFile, ShownMarkdown};
 use crate::window::BrowserWindow;
 
@@ -96,6 +99,19 @@ impl BrowserWindow {
                 window.save_quick_preview_options();
             }
         ));
+        // On the window: the link may move the keyboard elsewhere, or to
+        // another program, which then gets the release.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let followed = Rc::clone(&preview.enter_followed);
+        keys.connect_key_released(move |_, key, _, _| {
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter) {
+                followed.set(false);
+            }
+        });
+        self.add_controller(keys);
+        let followed = Rc::clone(&preview.enter_followed);
+        self.connect_is_active_notify(move |_| followed.set(false));
         preview.pane.connect_markdown_shown(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -157,6 +173,17 @@ impl BrowserWindow {
         moved
     }
 
+    /// Enter follows the link the keyboard is on in the formatted `page`;
+    /// held down, it does so once. Whether that was all it does.
+    pub(in crate::window) fn enter_link(&self, page: Option<&MarkdownView>) -> bool {
+        let Some(preview) = self.quick_preview() else {
+            return false;
+        };
+        let followed = &preview.enter_followed;
+        followed.set(followed.get() || page.is_some_and(MarkdownView::follow_link));
+        followed.get()
+    }
+
     /// Enter follows the link the keyboard is on, or opens the item shown;
     /// held down, it does not open what the link showed.
     pub(in crate::window::quick_preview) fn enter_quick_preview(&self) {
@@ -164,9 +191,7 @@ impl BrowserWindow {
             return;
         };
         let page = preview.pane.markdown_shown_now();
-        if page.is_some_and(|page| page.view.follow_link()) {
-            preview.enter_followed.set(true);
-        } else if !preview.enter_followed.get() {
+        if !self.enter_link(page.as_ref().map(|page| &page.view)) {
             self.open_quick_previewed();
         }
     }

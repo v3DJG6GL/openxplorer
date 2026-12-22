@@ -1541,8 +1541,6 @@ impl BrowserWindow {
             glib::Propagation::Proceed,
             move |_, key, _, modifiers| window.quick_preview_key(key, modifiers)
         ));
-        let enter_followed = Rc::clone(&preview.enter_followed);
-        keys.connect_key_released(move |_, _, _, _| enter_followed.set(false));
         preview.layer.add_controller(keys);
         self.leave_clicked_volume_to_card(&preview.controls.volume_slider());
         preview.connect_details_values();

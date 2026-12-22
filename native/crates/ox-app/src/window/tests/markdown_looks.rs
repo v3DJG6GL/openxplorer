@@ -4,10 +4,12 @@
 //! ring goes around and what is said of it, and the place it keeps.
 
 use std::ops::Range;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use gtk::gdk;
 use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
 use ox_core::markdown::Target;
 use ox_core::settings::Theme;
 
@@ -631,6 +633,107 @@ fn a_linked_file_opens_with_the_next_enter() {
     let inner = gtk::gio::File::for_path(fixture.path("deep/inner.txt")).uri();
     assert_eq!(test.context.recorded_launches(), [inner.as_str()]);
     assert!(!test.window.shows_quick_preview());
+}
+
+/// Enter held on a link follows it once, in Quick preview and in the Preview
+/// pane: a web address opens one time, and a file is shown and not opened.
+/// The next press follows again.
+///
+/// parity: PROP-046
+#[gtk::test]
+fn enter_held_on_a_link_follows_it_once() {
+    let fixture = Fixture::empty();
+    let opened = web_opener(&fixture);
+    let starts = || {
+        std::fs::read_to_string(&opened)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    std::fs::create_dir(fixture.path("deep")).expect("a folder");
+    write(&fixture, "deep/inner.txt", "Inner words\n");
+    write(
+        &fixture,
+        "Doc.md",
+        "[Web](https://example.com/tides) [Read on](deep/inner.txt)\n",
+    );
+    let mut keys = Pointer::connect();
+    // A held key repeats after about 0.7 s.
+    let held = Duration::from_millis(1_500);
+    for in_pane in [false, true] {
+        let test = preview_window(&fixture);
+        let page = if in_pane {
+            test.select_named("Doc.md");
+            let page = page_of(test.window.details_pane());
+            assert!(page.view.grab_focus());
+            page
+        } else {
+            let page = page_of(&quick_pane(&test, "Doc.md"));
+            test.window.quick_preview_body().expect("the body").grab_focus();
+            page
+        };
+        let before = starts();
+        assert!(page.view.move_to_link(true));
+        keys.hold_key(gdk::Key::Return);
+        wait_until("the address opened", || starts() > before);
+        wait_for(held);
+        keys.let_go_key(gdk::Key::Return);
+        wait_for(Duration::from_millis(300));
+        assert_eq!(starts(), before + 1, "once while held, in the pane: {in_pane}");
+        keys.tap_key(gdk::Key::Return);
+        wait_until("the next press", || starts() == before + 2);
+
+        assert!(page.view.move_to_link(true));
+        keys.hold_key(gdk::Key::Return);
+        let shows_it = || test.window.quick_preview_name().as_deref() == Some("inner.txt");
+        wait_until("the linked file", shows_it);
+        wait_for(held);
+        keys.let_go_key(gdk::Key::Return);
+        wait_for(Duration::from_millis(300));
+        assert!(
+            shows_it() && test.window.shows_quick_preview(),
+            "in the pane: {in_pane}"
+        );
+        assert!(test.context.recorded_launches().is_empty());
+        keys.tap_key(gdk::Key::Return);
+        wait_until("its program to open it", || {
+            test.context.recorded_launches().len() == 1
+        });
+    }
+}
+
+/// Makes a script the program for web addresses, which writes each one it is
+/// given in the file returned.
+fn web_opener(fixture: &Fixture) -> PathBuf {
+    let opened = fixture.path("opened");
+    let script = fixture.path("opener");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\necho \"$1\" >> '{}'\n", opened.display()),
+    )
+    .expect("a script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    let (data, config) = (
+        glib::user_data_dir().join("applications"),
+        glib::user_config_dir(),
+    );
+    assert!(data.starts_with(std::env::temp_dir()) && config.starts_with(std::env::temp_dir()));
+    for folder in [&data, &config] {
+        std::fs::create_dir_all(folder).expect("a folder");
+    }
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Test web opener\nExec=\"{}\" %u\nMimeType=x-scheme-handler/https;\n",
+        script.display()
+    );
+    std::fs::write(data.join("ox-test-web-opener.desktop"), entry).expect("the entry");
+    let default = "[Default Applications]\nx-scheme-handler/https=ox-test-web-opener.desktop\n";
+    std::fs::write(config.join("mimeapps.list"), default).expect("the default");
+    wait_until("GIO to list it", || {
+        gio::AppInfo::default_for_uri_scheme("https")
+            .and_then(|app| app.id())
+            .is_some_and(|id| id == "ox-test-web-opener.desktop")
+    });
+    opened
 }
 
 /// A Markdown file that is no text has no toggle, formatted or not; Fill
