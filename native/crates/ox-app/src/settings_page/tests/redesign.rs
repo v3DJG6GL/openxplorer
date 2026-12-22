@@ -247,6 +247,7 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         "Show hidden files, folders, and drives",
         "Hide extensions for known file types",
         "Folder Options",
+        "Preload folders on hover",
         // File icons (LOOK-029).
         "Folder icon",
         "ZIP archive icon",
@@ -377,6 +378,10 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // Dolphin's "Show item on hover" with its wait, off in Pure
         // Windows mode (PROP-010).
         "Show the item under the pointer in the Details and Preview panes",
+        // Passwords for new ZIP and 7z archives, and Compress to opening
+        // the Create archive dialog, both off in Pure Windows mode.
+        "Ask for a password when compressing to ZIP or 7z",
+        "Compress to opens the Create archive dialog",
     ];
     for title in added_since {
         settings.row(title);
