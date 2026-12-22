@@ -415,8 +415,8 @@ const SPACE_QUICK_PREVIEW: RowText = RowText {
 const ENLARGED_PREVIEW_SPACE: RowText = RowText {
     title: "Space in the enlarged preview",
     description: "What Space does while Quick preview or the pane's enlarged preview is open: \
-                  close it, as Esc does, or play and pause a video or a song, and close any other \
-                  file. K plays and pauses either way.",
+                  Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and \
+                  closes any other file. K plays and pauses either way. Close is the default.",
     keywords: "space bar spacebar quick preview enlarged preview close play pause video audio \
                music media peek",
 };
@@ -425,11 +425,11 @@ const ENLARGED_PREVIEW_SPACE: RowText = RowText {
 const ENLARGED_PREVIEW_SPACES: [Choice<EnlargedPreviewSpace>; 2] = [
     Choice {
         value: EnlargedPreviewSpace::Closes,
-        label: crate::i18n::message_id("Closes it (default)"),
+        label: crate::i18n::message_id("Close"),
     },
     Choice {
         value: EnlargedPreviewSpace::PlaysMedia,
-        label: crate::i18n::message_id("Plays and pauses video and audio; closes other files"),
+        label: crate::i18n::message_id("Play/pause"),
     },
 ];
 

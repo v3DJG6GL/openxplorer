@@ -4696,9 +4696,6 @@ msgstr "Kopyalanan her dosyayı adını almadan önce denetler. Hızlı, boyutun
 msgid "Clipboard"
 msgstr "Pano"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "Kapatır (varsayılan)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4886,8 +4883,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Resimler, videolar ve belgeler simge yerine içeriklerini gösterir."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Video ve sesi oynatır ve duraklatır; diğer dosyaları kapatır"
+msgid "Play/pause"
+msgstr "Oynat/duraklat"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -5046,8 +5043,8 @@ msgid "Verify copied files"
 msgstr "Kopyalanan dosyaları doğrula"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Hızlı önizleme veya bölmenin büyütülmüş önizlemesi açıkken Ara Çubuğu'nun yaptığı: Esc gibi kapatır ya da bir videoyu veya şarkıyı oynatıp duraklatır ve diğer dosyaları kapatır. K her iki durumda da oynatır ve duraklatır."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Hızlı önizleme veya bölmenin büyütülmüş önizlemesi açıkken Ara çubuğunun yaptığı: Kapat, Esc gibi kapatır; Oynat/duraklat bir videoyu veya şarkıyı oynatır ve duraklatır, diğer dosyaları kapatır. K her iki durumda da oynatır ve duraklatır. Varsayılan Kapat'tır."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
