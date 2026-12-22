@@ -1189,3 +1189,125 @@ fn a_long_client_name_keeps_the_classic_preview_in_its_column() {
     assert!(menu_width <= room + 0.5, "the menu {menu_width} wide in {room}");
     use_runtime_dir_for_tests(None);
 }
+
+/// The colour `image` is drawn in: that of its most opaque pixel.
+fn ink_of(image: &gtk::Image) -> [u8; 3] {
+    let snapshot = gtk::Snapshot::new();
+    let (width, height) = (f64::from(image.width()), f64::from(image.height()));
+    gtk::WidgetPaintable::new(Some(image)).snapshot(&snapshot, width, height);
+    let node = snapshot.to_node().expect("the glyph draws something");
+    let renderer = image.native().and_then(|native| native.renderer());
+    let texture = renderer.expect("a shown window").render_texture(node, None);
+    let mut downloader = gtk::gdk::TextureDownloader::new(&texture);
+    downloader.set_format(gtk::gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, _) = downloader.download_bytes();
+    let (pixels, _) = bytes.as_chunks::<4>();
+    let ink = pixels.iter().max_by_key(|pixel| pixel[3]).expect("pixels");
+    [ink[0], ink[1], ink[2]]
+}
+
+/// Each command's glyph in the list has the colour its row of the preview
+/// draws it in, in the dark and the light theme: "Always keep on this
+/// device" and the sync client's cloud Windows' blue, the others the
+/// text's colour.
+///
+/// parity: CMD-047, CMD-048
+#[gtk::test]
+fn the_lists_glyphs_have_the_colours_of_the_menus_rows() {
+    use std::collections::BTreeMap;
+
+    use crate::cloud_sync::fake_client::{FakeClient, MenuScript};
+    use crate::cloud_sync::{connect, use_runtime_dir_for_tests};
+    use crate::test_support::harness::{skin, ThemeGuard};
+    use ox_core::settings::{MenuUpdate, PreferencesUpdate, Theme};
+
+    let _theme = ThemeGuard::keep();
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    let synced = tempfile::tempdir().expect("a synced folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let client = FakeClient::start_with_menu(
+        runtime.path(),
+        "ExampleCloud",
+        vec![synced.path().to_path_buf()],
+        |_| None,
+        MenuScript {
+            protocol: Some("1.1"),
+            strings: vec!["STRING:CONTEXT_MENU_TITLE:ExampleCloud".to_owned()],
+            ..MenuScript::default()
+        },
+    );
+    connect(std::slice::from_ref(&client.socket));
+    // Every command in the menu itself, but "Free up space": it keeps the
+    // client's submenu, whose row is not grayed as one without an answer.
+    let placements = crate::window::MenuCommand::ALL
+        .into_iter()
+        .filter(|command| !matches!(command.key(), "syncClient" | "freeUpSpace"))
+        .map(|command| (command.key().to_owned(), Placement::Menu));
+    settings.test.change_preferences(&PreferencesUpdate {
+        menu: MenuUpdate {
+            all_commands: Some(true),
+            placements: Some(placements.collect()),
+            sources: Some([("cloudExampleCloud".to_owned(), SourcePlacement::Submenu)].into()),
+            ..MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
+    });
+    wait_until("the client's group", || {
+        group(&settings, "Cloud storage").is_visible()
+    });
+
+    // The edges of a small glyph blend, give or take rounding.
+    let is_same = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8);
+    let glyph_of = |row: &gtk::Widget| {
+        descendants::<gtk::Image>(row)
+            .into_iter()
+            .find(|image| image.is_mapped() && !image.has_css_class("menu-mark"))
+    };
+    let subjects = descendants::<RadioCards>(&preview.body).remove(0);
+    for theme in [Theme::Dark, Theme::Light] {
+        skin().set_theme(theme);
+        let mut compared = BTreeMap::new();
+        for subject in ["File", "Folder", "Empty space"] {
+            subjects.choose_labelled(subject);
+            wait_for(Duration::from_millis(400));
+            for drawn in descendants::<gtk::ListBoxRow>(&preview.picture()) {
+                let Some(title) = crate::window::menu_popover_row_label(&drawn) else {
+                    continue;
+                };
+                let listed = settings
+                    .page
+                    .category_section(Category::MenusAndShortcuts)
+                    .rows()
+                    .into_iter()
+                    .find(|row| row.is_mapped() && row.title_label().text() == title);
+                let glyphs = listed
+                    .and_then(|row| glyph_of(row.upcast_ref()))
+                    .zip(glyph_of(drawn.upcast_ref()));
+                // A program's own icon in the menu has its own colours.
+                let Some((listed, drawn)) = glyphs.filter(|(a, b)| a.icon_name() == b.icon_name()) else {
+                    continue;
+                };
+                let inks = (ink_of(&listed), ink_of(&drawn));
+                assert!(
+                    is_same(inks.0, inks.1),
+                    "{theme:?} {title}: {inks:?} in the list and the menu"
+                );
+                compared.insert(title, inks.0);
+            }
+        }
+        let ink = |title: &str| {
+            *compared
+                .get(title)
+                .unwrap_or_else(|| panic!("{title}: {compared:?}"))
+        };
+        let blue = ink("ExampleCloud");
+        assert!(is_same(ink("Always keep on this device"), blue), "{compared:?}");
+        assert!(!is_same(ink("Copy as path"), blue), "{compared:?}");
+        assert!(compared.len() >= 15, "{compared:?}");
+    }
+    client.quit();
+    use_runtime_dir_for_tests(None);
+}
