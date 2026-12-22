@@ -4820,10 +4820,6 @@ msgid "Details pane options menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Do nothing (default)"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Documents and other files"
 msgstr ""
 
@@ -4868,7 +4864,7 @@ msgid "Full (read back and check contents)"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Go up one folder"
+msgid "Go up"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
@@ -4923,6 +4919,14 @@ msgstr ""
 msgid "New folder"
 msgstr ""
 
+#: crates/ox-app/resources/ui/window.ui crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/shortcuts_window.rs
+msgid "New tab"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Nothing"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Off (default)"
 msgstr ""
@@ -4941,14 +4945,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Open Folder Options"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Open in Terminal"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_usage.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
-msgid "Open in new tab"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5091,6 +5087,10 @@ msgstr ""
 msgid "Symbolic links to folders appear above files with regular folders when Folders first is on. Off: they sort among files, as in Windows 11."
 msgstr ""
 
+#: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-core/src/integration/terminal/emulator.rs
+msgid "Terminal"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The Size column says how many items a folder on this computer holds."
 msgstr ""
@@ -5113,11 +5113,11 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What a double-click on the empty space of a folder or search results does, such as go up one folder (Alt+Up), select all (Ctrl+A), open Terminal there, or run a command you type, in which {path} stands for the folder. Windows does nothing."
+msgid "What a double-click on the empty space of a folder or search results does, such as go up one folder (Alt+Up), select all (Ctrl+A), open Terminal there, or run a command you type, in which {path} stands for the folder. Windows does nothing; Nothing is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What a middle-click on the empty space of a folder or search results does, with the choices of a double-click; a middle-click on a folder still opens it in a new tab. Windows does nothing."
+msgid "What a middle-click on the empty space of a folder or search results does, with the choices of a double-click; a middle-click on a folder still opens it in a new tab. Windows does nothing; Nothing is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -7139,10 +7139,6 @@ msgstr ""
 msgid "Split view"
 msgstr ""
 
-#: crates/ox-app/src/window/command_bar/menus.rs crates/ox-core/src/integration/terminal/emulator.rs
-msgid "Terminal"
-msgstr ""
-
 #: crates/ox-app/src/window/command_bar/menus.rs crates/ox-core/src/entry/type_label.rs
 msgid "Text Document"
 msgstr ""
@@ -7197,6 +7193,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/command_palette.rs
 msgid "Go to this location"
+msgstr ""
+
+#: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Open in Terminal"
 msgstr ""
 
 #: crates/ox-app/src/window/command_palette.rs crates/ox-app/src/window/context_menu/entries.rs
@@ -7424,6 +7424,10 @@ msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Open folder with…"
+msgstr ""
+
+#: crates/ox-app/src/window/context_menu/entries.rs crates/ox-app/src/window/disk_usage.rs crates/ox-app/src/window/folder_tree/menu.rs crates/ox-app/src/window/place_menus.rs crates/ox-app/src/window/sidebar/menu.rs
+msgid "Open in new tab"
 msgstr ""
 
 #: crates/ox-app/src/window/context_menu/entries.rs
@@ -10056,10 +10060,6 @@ msgstr ""
 
 #: crates/ox-app/resources/ui/window.ui crates/ox-app/src/window/shortcuts_window.rs
 msgid "Navigation"
-msgstr ""
-
-#: crates/ox-app/resources/ui/window.ui crates/ox-app/src/window/shortcuts_window.rs
-msgid "New tab"
 msgstr ""
 
 #: crates/ox-app/src/window/shortcuts_window.rs

@@ -14466,3 +14466,11 @@ msgstr "연결된 Android, 카메라/PTP 및 iPhone 장치를 사이드바와 �
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIP 파일을 폴더처럼 열 수 있고, 모두 압축 풀기, 열기 및 저장 대화 상자, Shift+Delete가 Windows처럼 작동합니다. Windows 11의 간단히 보기, 접을 수 있는 내 PC 및 네트워크 섹션, 탐색 창의 확장 화살표를 숨기는 옵션이 추가되었습니다."
+
+#: crates/ox-app/src/settings_page
+msgid "Nothing"
+msgstr "없음"
+
+#: crates/ox-app/src/settings_page
+msgid "Go up"
+msgstr "위로"
