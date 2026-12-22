@@ -79,7 +79,3 @@ archive-list .archive-empty { padding: 28px 16px 0; font-size: 14px; color: @ox_
    filmstrip, as a table's. */
 ox-quick-preview.fills archive-list listview { padding-bottom: 82px; }
 ox-quick-preview.fills .under-strip archive-list listview { padding-bottom: 163px; }
-/* The icon of an archive being read, or with no list, and its words. */
-.archive-page progressring { color: @ox_accent; }
-.archive-page .archive-state { font-size: 14px; }
-.archive-page .archive-reason { margin-top: 4px; font-size: 12px; color: @ox_flyout_muted; }

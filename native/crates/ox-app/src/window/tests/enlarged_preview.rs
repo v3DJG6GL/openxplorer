@@ -21,11 +21,16 @@ use crate::window::quick_preview::{Shows, READ_LATER};
 
 /// The card's items are read a second later while this lives, so what
 /// shows meanwhile can be seen.
-struct LaterReads;
+pub(super) struct LaterReads;
 
 impl LaterReads {
-    fn new() -> Self {
-        READ_LATER.set(std::time::Duration::from_secs(1));
+    pub(super) fn new() -> Self {
+        Self::by(std::time::Duration::from_secs(1))
+    }
+
+    /// Reads them `later`.
+    pub(super) fn by(later: std::time::Duration) -> Self {
+        READ_LATER.set(later);
         Self
     }
 }
@@ -961,7 +966,8 @@ fn the_controls_wrap_a_text_and_count_a_documents_pages() {
 
     assert!(press(&test, gdk::Key::Right));
     assert_eq!(test.window.quick_preview_name().as_deref(), Some("C Report.pdf"));
-    assert_eq!(tools(&test), Tools::Document);
+    // The code's bar stays for the hold (#77).
+    wait_until("the document's bar", || tools(&test) == Tools::Document);
     let card_pane = test.window.quick_preview_pane().expect("the Preview pane's page");
     wait_until("the PDF's pages", || card_pane.preview_page_count() == 3);
     wait_until("page 1 of 3", || {

@@ -115,6 +115,7 @@ mod pane_hover;
 mod pane_hover_real;
 mod panes_layout;
 mod pointer_feedback;
+mod preview_loading;
 mod preview_pane;
 mod preview_player;
 mod preview_text_menu;

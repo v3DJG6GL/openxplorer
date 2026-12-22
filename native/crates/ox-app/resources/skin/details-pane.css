@@ -101,12 +101,23 @@ window.text-preview-paper .details textview.preview-text text selection { backgr
    reads. */
 .details .preview-pages { color: alpha(@ox_text_selection_bg, 0.4); }
 .details .preview-page { background-color: @ox_document_page; border: 1px solid @ox_border; }
-/* The page before stays while the next one is read, so moving between
-   files never blanks the pane; dimmed once the read takes longer than a
-   moment (details_pane/contents.rs OUTDATED), as Dolphin marks its
-   outdated preview. No transition: it changes at once, also with reduced
-   motion. */
-.details .preview-contents.outdated { opacity: 0.45; }
+/* While a preview loads (#77, window/preview_loading.rs), in the panes and
+   Quick preview: the new file's thumbnail or type icon, a 32 px ring in
+   the accent colour (title-bar.css) after half a second, on a 56 px
+   flyout tile over a thumbnail (radius 8, 1 px flyout stroke, the menus'
+   shadow), and words under it: 14/20 in the text colour, a second line
+   12/16 muted. The ring and its tile fade in over 167 ms on Fluent's
+   fast-in curve, at once with the desktop's animations off. */
+.preview-loading-tile {
+  background-color: @ox_flyout;
+  border: 1px solid @ox_flyout_stroke;
+  border-radius: 8px;
+  box-shadow: 0 5px 16px @ox_menu_shadow;
+}
+.preview-loading-fade { opacity: 0; transition: opacity 167ms cubic-bezier(0, 0, 0, 1); }
+.preview-loading-fade.in { opacity: 1; }
+.preview-loading .preview-loading-first { color: @ox_text; font-size: 14px; line-height: 1.43; }
+.preview-loading .preview-loading-second { color: @ox_muted; font-size: 12px; line-height: 1.34; }
 /* The zoom's level over a preview, in the panes and Quick preview
    (VIEW-078; window/preview_zoom.rs): a small badge on the chrome's
    colour, near the preview's bottom edge, for a second after each change.

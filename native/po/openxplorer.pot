@@ -8150,7 +8150,7 @@ msgstr ""
 msgid "Resize preview"
 msgstr ""
 
-#: crates/ox-app/src/window/details_pane/preview_page.rs
+#: crates/ox-app/src/window/details_pane/preview_page.rs crates/ox-app/src/window/preview_loading.rs
 msgid "No preview available."
 msgstr ""
 
@@ -10386,6 +10386,30 @@ msgstr ""
 
 #: crates/ox-app/src/window/preview_controls.rs crates/ox-app/src/window/preview_controls/pane_media.rs
 msgid "Playback controls"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr ""
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr ""
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr ""
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

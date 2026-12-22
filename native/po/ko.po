@@ -7565,6 +7565,30 @@ msgstr "창 크기 조정"
 msgid "No preview available."
 msgstr "미리 보기를 사용할 수 없습니다."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "미리 보기를 불러오는 중"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "미리 보기를 불러오는 중…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "불러오는 데 너무 오래 걸렸습니다."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "미리 보기를 불러왔습니다"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "처음에는 조금 더 오래 걸립니다."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "평소보다 오래 걸리고 있습니다."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "미리 볼 파일을 선택하세요."

@@ -7407,6 +7407,30 @@ msgstr "Redimensionner le volet"
 msgid "No preview available."
 msgstr "Aucun aperçu disponible."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "Chargement de l’aperçu"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "Chargement de l’aperçu…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "Le chargement a pris trop de temps."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "Aperçu chargé"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "La première fois prend un peu plus de temps."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "Cela prend plus de temps que d’habitude."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "Sélectionnez un fichier pour afficher son aperçu."

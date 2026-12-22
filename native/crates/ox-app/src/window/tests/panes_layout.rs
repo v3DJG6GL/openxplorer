@@ -290,7 +290,9 @@ fn the_details_pane_stacks_its_parts_as_windows_does() {
     let fixture = Fixture::standard();
     let test = laid_out_with_details_pane(&fixture.uri());
     let pane = test.window.details_pane();
-    test.select_named("Notes 2.txt");
+    // A folder: a text's full preview, or its loading view, takes the
+    // preview's room at its own height (#77).
+    test.select_named("Documents");
     wait_for_frames(&test.window, 2);
     let pane_place = bounds(&test, pane);
     assert_eq!(pane_place.width, 262);
@@ -377,15 +379,13 @@ fn the_details_values_line_up() {
         .max()
         .unwrap_or_default();
     assert!(value_x[0] > widest_name, "values right of the names");
-    let preview = bounds(
-        &test,
-        descendants::<gtk::CenterBox>(pane).first().expect("the preview"),
-    );
-    // The rows keep 22 pixels from the pane's sides; the preview's box
-    // runs across its whole width.
-    assert_eq!(name_x[0], preview.x + 22);
+    // The rows keep 22 pixels from the pane's sides, inside its 1 px
+    // border at the left, where the preview's box runs across its whole
+    // width; the text's loading view or page may stand in its place (#77).
+    let pane_place = bounds(&test, pane);
+    assert_eq!(name_x[0], pane_place.x + 1 + 22);
     for value in &values {
-        assert!(bounds(&test, *value).right() <= preview.right() - 22 + 1);
+        assert!(bounds(&test, *value).right() <= pane_place.right() - 22 + 1);
         assert_eq!(value.layout().line_count(), 1, "one line, cut with \u{2026}");
     }
 }

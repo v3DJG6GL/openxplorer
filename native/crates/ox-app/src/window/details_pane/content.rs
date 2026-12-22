@@ -76,8 +76,13 @@ impl Preview {
 /// (PROP-011).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::window) enum MediaPreview {
-    /// A local image, decoded and scaled; `size` is its size in bytes.
-    Image { path: PathBuf, size: u64 },
+    /// A local image, decoded and scaled; `size` is its size in bytes,
+    /// `modified` when it was changed.
+    Image {
+        path: PathBuf,
+        size: u64,
+        modified: Option<u64>,
+    },
     /// An audio (`is_video` false) or video file, with a player; audio
     /// keeps the item's `art` above its controls. `uri` is the file the
     /// item stands for (a Recent files row's target), on this computer
@@ -157,6 +162,7 @@ impl MediaPreview {
             "image" => Self::Image {
                 path,
                 size: entry.size.unwrap_or_default(),
+                modified: entry.modified.and_then(|seconds| u64::try_from(seconds).ok()),
             },
             _ => Self::Document {
                 uri: entry.uri.clone(),
@@ -820,7 +826,8 @@ mod tests {
             content.media,
             Some(MediaPreview::Image {
                 path: PathBuf::from("/tmp/ox-test/Beach.png"),
-                size: 10
+                size: 10,
+                modified: photo.modified.and_then(|seconds| u64::try_from(seconds).ok()),
             })
         );
         assert_eq!(

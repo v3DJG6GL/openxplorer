@@ -21,11 +21,12 @@
 //! still lists its dimensions, read from its header.
 //!
 //! A picture shown stays while the next item's picture is decoded, so
-//! moving between pictures never flashes the type icon between them; the
-//! next item's art takes its place once [`MEDIA_SETTLE`] and
-//! [`super::contents::OUTDATED`] have passed without it since the picture
-//! first went out of date, or at once when the next item has no picture.
-//! A player stops at once.
+//! moving between pictures never flashes the type icon between them, for
+//! [`preview_loading::HOLD`] at most since it first went out of date; then
+//! the next item's art takes its place, or, for an image, its loading view
+//! (#77): its thumbnail where the picture will be, or its icon, with the
+//! ring, the words and the give-up the other previews have, "Dimensions"
+//! saying "–" until read. A player stops at once.
 
 use std::path::PathBuf;
 
@@ -38,6 +39,7 @@ use super::content::MediaPreview;
 use super::DetailsPane;
 use crate::folder_view::cells::CUSTOM_ICON;
 use crate::picture_guard::{self, Limits, Refusal};
+use crate::window::preview_loading;
 use crate::window::preview_zoom::ZoomPaintable;
 
 /// How long the selection rests before its content preview is read: as
@@ -80,7 +82,14 @@ impl DetailsPane {
             // The rows it found stay with the Details rows.
             return;
         }
-        imp.shown_media.replace(media.cloned());
+        self.read_media_again(media);
+    }
+
+    /// Shows `media`, read again even if it is shown: of the same file,
+    /// with no loading view.
+    fn read_media_again(&self, media: Option<&MediaPreview>) {
+        let imp = self.imp();
+        let before = imp.shown_media.replace(media.cloned());
         if !imp.media_rows.borrow().is_empty() {
             imp.media_rows.borrow_mut().clear();
             self.redraw_properties();
@@ -102,8 +111,22 @@ impl DetailsPane {
         let Some(media) = media.cloned() else {
             return;
         };
-        if self.shows_picture() {
-            self.keep_picture();
+        let held = self.shows_picture();
+        let image = match &media {
+            MediaPreview::Image { path, modified, .. } => {
+                Some((gio::File::for_path(path).uri().to_string(), *modified))
+            }
+            _ => None,
+        };
+        // An image's picture stays until its loading view, or, of the same
+        // image changed on disk, until it is read again, with no loading
+        // view (#77).
+        if held {
+            self.keep_picture(image.is_none());
+        }
+        let changed = |uri: &str| before.as_ref().is_some_and(|before| before.is_of(uri));
+        if let Some((uri, modified)) = image.filter(|(uri, _)| !changed(uri)) {
+            self.begin_picture_loading(&uri, modified, held);
         }
         // Read only once the selection rests, as the Preview pane's pages
         // are: arrowing through a folder of large photos decodes only the
@@ -111,7 +134,10 @@ impl DetailsPane {
         let cancellation = gio::Cancellable::new();
         imp.media_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
-        let timer = glib::timeout_add_local_once(MEDIA_SETTLE, move || {
+        let settle = MEDIA_SETTLE;
+        #[cfg(test)]
+        let settle = settle + crate::window::quick_preview::READ_LATER.get();
+        let timer = glib::timeout_add_local_once(settle, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -135,7 +161,7 @@ impl DetailsPane {
             cancellation: cancellation.clone(),
         };
         match media {
-            MediaPreview::Image { path, size } if *size <= MAX_IMAGE_BYTES => {
+            MediaPreview::Image { path, size, .. } if *size <= MAX_IMAGE_BYTES => {
                 self.load_picture(generation, picture(Some(path.clone()), None, None, true));
             }
             // Too many bytes to decode for the pane: the thumbnail the
@@ -168,6 +194,15 @@ impl DetailsPane {
     /// Stops the wait for the selection to rest and the read of the
     /// content preview shown.
     pub(super) fn stop_media_reading(&self) {
+        if let Some(view) = self.imp().media_loading.borrow().as_ref() {
+            view.cancel();
+        }
+        self.stop_media_reads();
+    }
+
+    /// Stops the wait for the selection to rest and the read, the loading
+    /// view left as it is.
+    fn stop_media_reads(&self) {
         let imp = self.imp();
         if let Some(timer) = imp.media_timer.take() {
             timer.remove();
@@ -214,6 +249,14 @@ impl DetailsPane {
         Some(shown.downcast::<gtk::Picture>().ok()?.width())
     }
 
+    /// The image's loading view, while it shows, for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn shown_media_loading(&self) -> Option<preview_loading::LoadingView> {
+        self.shows_media_loading()
+            .then(|| self.imp().media_loading.borrow().clone())
+            .flatten()
+    }
+
     /// How many content previews the pane has read, for tests.
     #[cfg(test)]
     pub(in crate::window) fn media_reads(&self) -> u32 {
@@ -229,18 +272,27 @@ impl DetailsPane {
     }
 
     /// Keeps the picture shown, of the item before, while the picture of
-    /// the next item is decoded: it gives way to the item's art if none
-    /// is shown once [`MEDIA_SETTLE`] and [`super::contents::OUTDATED`]
-    /// have passed since it first went out of date, however often the
-    /// selection changed since, or the decoding finds none
+    /// the next item is decoded, until [`preview_loading::HOLD`] has passed
+    /// since it first went out of date, however often the selection
+    /// changed since ([`DetailsPane`]'s `media_hold`): then it gives way
+    /// to the item's art (`art`), or to the image's loading view, which
+    /// waits as long; or sooner, if the decoding finds none
     /// ([`Self::drop_outdated_picture`]).
-    fn keep_picture(&self) {
+    fn keep_picture(&self, art: bool) {
         let imp = self.imp();
-        if imp.picture_outdated.replace(true) && imp.picture_outdated_timer.borrow().is_some() {
+        imp.picture_outdated.set(true);
+        let until = imp.media_hold.until(true);
+        if let Some(timer) = imp.picture_outdated_timer.take() {
+            timer.remove();
+        }
+        if !art {
             return;
         }
+        let wait = until.map_or(preview_loading::HOLD, |until| {
+            until.saturating_duration_since(std::time::Instant::now())
+        });
         let pane = self.downgrade();
-        let timer = glib::timeout_add_local_once(MEDIA_SETTLE + super::contents::OUTDATED, move || {
+        let timer = glib::timeout_add_local_once(wait, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -248,6 +300,133 @@ impl DetailsPane {
             pane.drop_outdated_picture();
         });
         imp.picture_outdated_timer.replace(Some(timer));
+    }
+
+    /// Begins the loading view of the image at `uri`, as it was at
+    /// `modified` (#77): it waits while the picture before is `held`, as
+    /// long as that one stays, else shows at once.
+    fn begin_picture_loading(&self, uri: &str, modified: Option<u64>, held: bool) {
+        let imp = self.imp();
+        let view = self.media_loading();
+        let until = if held { imp.media_hold.until(true) } else { None };
+        let art = imp.loading_art.get().unwrap_or(crate::icons::Art::Folder);
+        view.begin(preview_loading::Subject { art, thumbnail: None }, until);
+        // Across the pane, as the picture: never at a small one's own size.
+        view.look_up_thumbnail(uri, modified, preview_loading::Placement::Video);
+        self.add_media_property("Dimensions", super::super::quick_preview::UNKNOWN.to_owned());
+    }
+
+    /// The images' loading view, made the first time one loads.
+    fn media_loading(&self) -> preview_loading::LoadingView {
+        let imp = self.imp();
+        if let Some(view) = imp.media_loading.borrow().as_ref() {
+            return view.clone();
+        }
+        let view = preview_loading::LoadingView::default();
+        view.set_hexpand(true);
+        view.set_busy_target(&*imp.preview_area);
+        view.connect_shown(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move || pane.show_media_loading()
+        ));
+        view.connect_thumbnail_drawn(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move || pane.fit_media_loading()
+        ));
+        view.connect_gave_up(glib::clone!(
+            #[weak(rename_to = pane)]
+            self,
+            move || {
+                pane.stop_media_reads();
+                pane.say_no_picture(true);
+            }
+        ));
+        imp.media_loading.replace(Some(view.clone()));
+        view
+    }
+
+    /// The image's loading view takes the place of the picture before or
+    /// of the art.
+    fn show_media_loading(&self) {
+        let Some(view) = self.imp().media_loading.borrow().clone() else {
+            return;
+        };
+        self.set_preview_widget(Some(view.upcast_ref()));
+        self.fit_media_loading();
+    }
+
+    /// Sizes the loading view as the picture will be: its thumbnail as the
+    /// picture's shape asks across the pane, or its icon in the preview's
+    /// own height.
+    fn fit_media_loading(&self) {
+        let imp = self.imp();
+        let Some(view) = imp.media_loading.borrow().clone() else {
+            return;
+        };
+        if !self.shows_media_loading() {
+            return;
+        }
+        let thumbnail = view.thumbnail_size();
+        let width = self.picture_width();
+        if let Some((own_width, own_height)) = thumbnail {
+            let height = preview_height_at(width, own_width, own_height, self.picture_room());
+            view.set_size_request(width, height);
+            view.set_valign(gtk::Align::Center);
+        } else {
+            view.set_size_request(width, -1);
+            view.set_valign(gtk::Align::Fill);
+        }
+        crate::window::widget_tree::toggle_class(&*imp.preview_area, "has-picture", thumbnail.is_some());
+    }
+
+    /// Whether the preview area shows the image's loading view.
+    fn shows_media_loading(&self) -> bool {
+        let imp = self.imp();
+        let view = imp.media_loading.borrow().clone();
+        view.is_some_and(|view| imp.preview_area.center_widget().as_ref() == Some(view.upcast_ref()))
+    }
+
+    /// The image's loading view ends: before its picture shows (`loaded`),
+    /// or with the item's art in its place.
+    fn end_picture_loading(&self, loaded: bool) {
+        let Some(view) = self.imp().media_loading.borrow().clone() else {
+            return;
+        };
+        if loaded {
+            view.done();
+            return;
+        }
+        if self.say_no_picture(false) {
+            return;
+        }
+        view.cancel();
+        // Nothing read, and nothing said: no size to wait for.
+        let unknown = |(name, said): &(&str, String)| {
+            *name == "Dimensions" && said == super::super::quick_preview::UNKNOWN
+        };
+        let waits = self.imp().media_rows.borrow().iter().any(unknown);
+        if waits {
+            self.imp().media_rows.borrow_mut().retain(|row| !unknown(row));
+            self.redraw_properties();
+        }
+    }
+
+    /// Says "No preview available.", and with `timed_out` "Loading took
+    /// too long.", in the loading view shown, in the room it has, so
+    /// nothing under it moves; false when it does not show.
+    fn say_no_picture(&self, timed_out: bool) -> bool {
+        let Some(view) = self.imp().media_loading.borrow().clone() else {
+            return false;
+        };
+        let height = view.height();
+        if !self.shows_media_loading() || !view.fail(timed_out) {
+            return false;
+        }
+        view.set_size_request(-1, height);
+        view.set_valign(gtk::Align::Center);
+        true
     }
 
     /// Shows the item's art in place of the picture of the item before,
@@ -270,6 +449,7 @@ impl DetailsPane {
     pub(super) fn set_preview_widget(&self, widget: Option<&gtk::Widget>) {
         let imp = self.imp();
         imp.picture_outdated.set(false);
+        imp.media_hold.end();
         if let Some(timer) = imp.picture_outdated_timer.take() {
             timer.remove();
         }
@@ -351,8 +531,8 @@ impl DetailsPane {
         let imp = self.imp();
         let is_folder = matches!(*imp.shown_media.borrow(), Some(MediaPreview::Folder { .. }));
         if is_folder {
-            let shown = imp.shown_media.take();
-            self.show_media(shown.as_ref());
+            let shown = imp.shown_media.borrow().clone();
+            self.read_media_again(shown.as_ref());
         }
     }
 
@@ -379,8 +559,7 @@ impl DetailsPane {
         let Some(media) = shown.filter(|media| media.is_of(uri)) else {
             return false;
         };
-        imp.shown_media.replace(None);
-        self.show_media(Some(&media));
+        self.read_media_again(Some(&media));
         true
     }
 
@@ -467,6 +646,7 @@ impl DetailsPane {
                 return;
             }
             let Ok(Some((texture, size, own_width))) = decoded else {
+                pane.end_picture_loading(false);
                 pane.drop_outdated_picture();
                 return;
             };
@@ -480,9 +660,11 @@ impl DetailsPane {
                 );
             }
             let Some(texture) = texture else {
+                pane.end_picture_loading(false);
                 pane.drop_outdated_picture();
                 return;
             };
+            pane.end_picture_loading(true);
             pane.imp().decoded_zoom.set(zoom);
             pane.imp().own_width.set(if is_image { own_width } else { 0 });
             pane.show_content_picture(&texture, room, shown_width);

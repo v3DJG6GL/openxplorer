@@ -23,7 +23,7 @@
 //! | Module | Responsibility |
 //! |---|---|
 //! | [`line`] | Up, the way to the folder shown and the count |
-//! | [`reading`] | Reading the archive, its loading page and why it has no list |
+//! | [`reading`] | Reading the archive, or why it has no list |
 //! | [`row`] | One folder or file |
 
 mod line;
@@ -40,7 +40,7 @@ use ox_core::archive::{clean_member_name, ArchiveContents, ArchiveEntry, Archive
 use ox_core::format::{column_date_text, DateStyle};
 use ox_core::i18n::gettext;
 
-pub(in crate::window) use reading::{failure_page, read_archive, with_loading_page, Unlisted};
+pub(in crate::window) use reading::{read_archive, Unlisted};
 
 use self::line::Line;
 pub(in crate::window) use self::row::ArchiveRow;

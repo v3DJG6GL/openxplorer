@@ -7407,6 +7407,30 @@ msgstr "Ridimensiona riquadro"
 msgid "No preview available."
 msgstr "Nessuna anteprima disponibile."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "Caricamento anteprima"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "Caricamento anteprima…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "Il caricamento ha richiesto troppo tempo."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "Anteprima caricata"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "La prima volta richiede un po’ più di tempo."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "L’operazione richiede più tempo del solito."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "Seleziona un file per visualizzarne l'anteprima."

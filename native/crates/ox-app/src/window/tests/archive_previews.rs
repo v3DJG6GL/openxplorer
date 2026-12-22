@@ -11,7 +11,7 @@ use gtk::gdk;
 use gtk::prelude::*;
 use ox_core::settings::PreferencesUpdate;
 
-use super::enlarged_preview::{click_at, expand, on_screen};
+use super::enlarged_preview::{click_at, expand, on_screen, LaterReads};
 use super::enlarged_preview_look::resize;
 use super::geometry::laid_out_with_details_pane;
 use super::icons::ContrastGuard;
@@ -856,38 +856,30 @@ fn without_archive_contents_the_panes_list_nothing() {
 ///
 /// parity: PROP-045
 #[gtk::test]
-fn an_archive_read_slowly_shows_a_ring_and_then_words() {
-    use crate::window::archive_list::with_loading_page;
+fn an_archive_read_slowly_loads_as_every_file_and_then_lists() {
+    let fixture = Fixture::empty();
+    write_lake_trip(&fixture);
+    let test = preview_window(&fixture);
+    let _later = LaterReads::by(Duration::from_millis(800));
 
-    let window = gtk::Window::builder()
-        .default_width(320)
-        .default_height(400)
-        .build();
-    window.present();
-    let art = crate::icons::Art::for_file_name("Sources.tar.xz");
-    let quick = gtk::glib::MainContext::default().block_on(with_loading_page(async { 7 }, art, |_| {
-        panic!("nothing to wait for")
-    }));
-    assert_eq!(quick, 7);
+    test.select_named("Lake trip.zip");
+    let loading = test.window.details_pane().loading_view();
+    wait_until("the ring in the pane", || loading.shows().1);
+    assert!(loading.icon_art().is_some());
+    let list = pane_list(&test, "Lake trip.zip");
+    assert!(!loading.is_loading());
 
-    let shown = window.clone();
-    let slow = gtk::glib::spawn_future_local(async move {
-        let reading = gtk::glib::timeout_future(Duration::from_millis(2600));
-        with_loading_page(reading, art, |page| shown.set_child(Some(page))).await;
-        shown.set_child(gtk::Widget::NONE);
+    // Quick preview takes the pane's list over; without it, it reads.
+    test.change_preferences(&PreferencesUpdate {
+        preview_pane_archives: Some(false),
+        ..PreferencesUpdate::default()
     });
-    wait_until("the ring", || {
-        !descendants::<crate::progress_ring::ProgressRing>(&window).is_empty()
-    });
-    assert!(shown_texts(&window).is_empty(), "no words yet");
-    wait_until("the words", || {
-        shown_texts(&window)
-            .iter()
-            .any(|(_, text)| text == "Loading preview…")
-    });
-    wait_until("the end", || window.child().is_none());
-    drop(slow);
-    window.destroy();
+    wait_until("no list in the pane", || !list.is_mapped());
+    assert!(test.window.open_quick_preview(test.position_of("Lake trip.zip")));
+    let loading = test.window.quick_preview_loading().expect("the card").1;
+    wait_until("the ring in Quick preview", || loading.shows().1);
+    quick_list(&test, "Lake trip.zip");
+    assert!(!loading.is_loading());
 }
 
 /// Pictures of every state for review against the approved mockup, saved
@@ -980,28 +972,20 @@ fn pictures_of_the_archive_previews() {
         }
         sized(1400, 860);
         // As an archive that is read slowly shows, after 0.5 and 2 seconds.
-        assert!(test.window.open_quick_preview(test.position_of("Backup.7z")));
-        wait_for(Duration::from_millis(500));
-        let loading = |show: Box<dyn FnOnce(&gtk::Widget)>, name: String| {
-            let art = crate::icons::Art::for_file_name("Backup.7z");
-            let reading = gtk::glib::timeout_future(Duration::from_secs(20));
-            let slow = gtk::glib::spawn_future_local(crate::window::archive_list::with_loading_page(
-                reading,
-                art,
-                move |page| show(page),
-            ));
-            wait_for(Duration::from_millis(500));
+        let loading = |name: &str| {
+            wait_for(Duration::from_millis(700));
             shoot(&format!("{name}-half-a-second"));
-            wait_for(Duration::from_millis(1800));
+            wait_for(Duration::from_millis(1600));
             shoot(&format!("{name}-two-seconds"));
-            slow.abort();
         };
-        let window = test.window.clone();
-        let in_card = move |page: &gtk::Widget| {
-            let preview = window.quick_preview().expect("Quick preview");
-            preview.fill_room(page, Shows::Icon);
-        };
-        loading(Box::new(in_card), format!("{themed}-quick-loading"));
+        test.window.close_quick_preview();
+        // The pane's list would be taken over.
+        test.select_named("Sources.zip");
+        {
+            let _later = LaterReads::by(Duration::from_secs(20));
+            assert!(test.window.open_quick_preview(test.position_of("Backup.7z")));
+            loading(&format!("{themed}-quick-loading"));
+        }
         let list = quick_list(&test, "Lake trip.zip");
         list.open_for_test("Photos/Day 1/");
         pointer.tap_key(gdk::Key::f);
@@ -1046,11 +1030,11 @@ fn pictures_of_the_archive_previews() {
                     shoot(&format!("{themed}-{mode}-{width}-{name}"));
                 }
             }
-            test.select_named("Backup.7z");
-            wait_for(Duration::from_millis(500));
-            let shown = pane.clone();
-            let in_pane = move |page: &gtk::Widget| shown.show_archive_page_for_test(page);
-            loading(Box::new(in_pane), format!("{themed}-{mode}-320-loading"));
+            {
+                let _later = LaterReads::by(Duration::from_secs(20));
+                test.select_named("Backup.7z");
+                loading(&format!("{themed}-{mode}-320-loading"));
+            }
             if mode == "preview" {
                 test.activate("details-pane", None);
                 wait_for(Duration::from_millis(600));

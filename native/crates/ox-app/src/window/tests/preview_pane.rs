@@ -222,9 +222,9 @@ fn the_preview_pane_shows_text_and_says_when_it_cannot() {
 }
 
 /// Moving from one text file to another keeps the first one's text
-/// until the second one's is read, never a blank pane, as Dolphin keeps
-/// its preview until the next one arrives; a file with no preview then
-/// replaces it with the usual message.
+/// until the second one's is read, or for a moment, then the second
+/// one's loading view (#77): never a blank pane; a file with no preview
+/// then replaces it with the usual message.
 ///
 /// parity: VIEW-070, PROP-010
 #[gtk::test]
@@ -246,10 +246,10 @@ fn the_preview_pane_keeps_the_page_before_until_the_next_is_read() {
         Some("alpha\n"),
         "the page before stays"
     );
-    assert_eq!(pane.page_outdated(), (true, false), "not dimmed yet");
+    assert_eq!(pane.page_outdated(), (true, false), "no loading view yet");
     wait_until("the second text", || {
         let shown = pane.visible_preview_text();
-        assert!(shown.is_some(), "never a blank pane");
+        assert!(shown.is_some() || pane.page_outdated().1, "never a blank pane");
         shown.as_deref() == Some("beta\n")
     });
     assert_eq!(pane.page_outdated(), (false, false));
@@ -262,13 +262,43 @@ fn the_preview_pane_keeps_the_page_before_until_the_next_is_read() {
     assert_eq!(pane.preview_text(), None, "nothing of the text is left");
 }
 
-/// Arrowing through text files dims the first one's text as soon as a
-/// single change would, however often the selection changes meanwhile,
-/// and never blanks the pane before the last one's text is read.
+/// A text changed on disk keeps its page until it is read again, with no
+/// loading view (#77).
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn a_text_changed_on_disk_keeps_its_page_until_read_again() {
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("Alpha.txt"), "alpha\n").expect("text");
+    let test = preview_window(&fixture);
+    let pane = test.window.imp().details_pane.get();
+    test.select_named("Alpha.txt");
+    wait_until("the text", || pane.preview_text().as_deref() == Some("alpha\n"));
+
+    let _later = super::enlarged_preview::LaterReads::new();
+    std::fs::write(fixture.path("Alpha.txt"), "alpha again\n").expect("text");
+    let file = std::fs::File::options()
+        .write(true)
+        .open(fixture.path("Alpha.txt"))
+        .expect("the file");
+    file.set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+        .expect("its time");
+    wait_until("the text read again", || {
+        assert!(!pane.page_outdated().1, "no loading view");
+        assert!(pane.visible_preview_text().is_some(), "never a blank pane");
+        pane.visible_preview_text().as_deref() == Some("alpha again\n")
+    });
+}
+
+/// Arrowing through text files keeps the first one's text for 150 ms
+/// from the first change only, however often the selection changes
+/// meanwhile; then each file's loading view shows (#77), never the first
+/// text under another name, never a blank pane and never a ring, until
+/// the last one's text is read.
 ///
 /// parity: VIEW-070, PROP-010
 #[gtk::test]
-fn arrowing_through_files_dims_the_page_before_in_time() {
+fn arrowing_through_files_shows_each_file_after_a_moment() {
     let fixture = Fixture::empty();
     let names: Vec<String> = (1..=7).map(|number| format!("Text {number}.txt")).collect();
     for name in &names {
@@ -291,19 +321,22 @@ fn arrowing_through_files_dims_the_page_before_in_time() {
         wait_for(Duration::from_millis(40));
         seen.push((start.elapsed(), pane.visible_preview_text(), pane.page_outdated()));
     }
-    for (elapsed, text, (outdated, dimmed)) in &seen {
-        assert_eq!(
-            text.as_deref(),
-            Some(first.as_str()),
+    for (elapsed, text, (outdated, loading)) in &seen {
+        assert!(*outdated, "{seen:?}");
+        assert!(
+            text.as_deref() == Some(first.as_str()) || *loading,
             "never a blank pane: {seen:?}"
         );
-        assert!(*outdated, "{seen:?}");
-        // The dimming waits 100 ms from the first change; a little more
-        // for the main loop to run its timer.
-        if *elapsed >= Duration::from_millis(160) {
-            assert!(*dimmed, "still at full opacity after {elapsed:?}: {seen:?}");
+        // 150 ms from the first change; a little more for the main loop
+        // to run its timer.
+        if *elapsed >= Duration::from_millis(210) {
+            assert!(
+                *loading,
+                "the text before still shows after {elapsed:?}: {seen:?}"
+            );
         }
     }
+    assert!(!pane.loading_view().shows().1, "no ring while arrowing");
     let last = format!("{}\n", names[6]);
     wait_until("the last text", || {
         pane.visible_preview_text().as_deref() == Some(last.as_str())

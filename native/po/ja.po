@@ -7565,6 +7565,30 @@ msgstr "ウィンドウ枠のサイズ変更"
 msgid "No preview available."
 msgstr "プレビューを利用できません。"
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "プレビューを読み込んでいます"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "プレビューを読み込んでいます…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "読み込みに時間がかかりすぎました。"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "プレビューを読み込みました"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "初回は少し時間がかかります。"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "通常より時間がかかっています。"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "プレビューするファイルを選択してください。"

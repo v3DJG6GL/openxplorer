@@ -118,6 +118,19 @@ impl PreviewPage {
                 | Self::OnlineOnly(_)
         )
     }
+
+    /// Whether `other` is this page of the same file, perhaps of another
+    /// version of it: a file changed on disk.
+    pub(in crate::window) fn is_page_of_same_file(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Text(one), Self::Text(other))
+            | (Self::RichText(one), Self::RichText(other))
+            | (Self::Picture(one), Self::Picture(other))
+            | (Self::Pdf(one), Self::Pdf(other))
+            | (Self::Document(one, _), Self::Document(other, _)) => one.uri == other.uri,
+            _ => self == other,
+        }
+    }
 }
 
 /// A file kept online only, as the Preview pane shows it.

@@ -7425,6 +7425,30 @@ msgstr "Zmień rozmiar okienka"
 msgid "No preview available."
 msgstr "Podgląd jest niedostępny."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "Wczytywanie podglądu"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "Wczytywanie podglądu…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "Wczytywanie trwało zbyt długo."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "Podgląd wczytany"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "Za pierwszym razem trwa to nieco dłużej."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "Trwa to dłużej niż zwykle."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "Wybierz plik, aby wyświetlić podgląd."

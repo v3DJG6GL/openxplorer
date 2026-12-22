@@ -180,6 +180,8 @@ struct ZoomControls {
     fit: gtk::Button,
     /// The kind of file shown.
     tools: Cell<Tools>,
+    /// The file shown is loading (#77).
+    waiting: Cell<bool>,
     /// The zooms that may zoom what is shown.
     zooms: RefCell<Vec<Zoom>>,
     /// The picture's width as its file has it, for 1:1.
@@ -252,18 +254,9 @@ impl ZoomControls {
         }
     }
 
-    /// Shows the controls of the zoom that applies, its level and what
-    /// Fit does next.
-    fn refresh(&self) {
-        let active = self.active();
-        let kind = active.as_ref().and_then(Zoom::kind);
-        self.group.set_visible(kind.is_some());
-        self.fit_group
-            .set_visible(matches!(kind, Some(ZoomKind::Picture | ZoomKind::Pages)));
-        let Some(zoom) = active else {
-            return;
-        };
-        let (out_tip, in_tip) = if kind == Some(ZoomKind::Text) {
+    /// The tips of − and + for `kind`, and the level's words, `text`.
+    fn show_level(&self, kind: ZoomKind, text: &str) {
+        let (out_tip, in_tip) = if kind == ZoomKind::Text {
             (
                 gettext("Smaller text (Ctrl+Minus)"),
                 gettext("Larger text (Ctrl+Plus)"),
@@ -273,17 +266,57 @@ impl ZoomControls {
         };
         set_tip(&self.zoom_out, &out_tip);
         set_tip(&self.zoom_in, &in_tip);
+        if self.level_label.label() != text {
+            self.level_label.set_label(text);
+            let name = format_message("Zoom level, {level}", &[("level", text)]);
+            crate::accessible_names::name_menu_button(&self.level, &name);
+        }
+    }
+
+    /// The level's words a file of `kind` starts at: "Fit", "Fit width"
+    /// or "Fit page", or "100 %".
+    fn first_level_text(&self, kind: ZoomKind) -> String {
+        match kind {
+            ZoomKind::Picture => gettext("Fit"),
+            ZoomKind::Pages => Self::fit_name(self.fit_page.get()),
+            ZoomKind::Text => percent_text(1.0),
+        }
+    }
+
+    /// Shows the controls of the zoom that applies, its level and what
+    /// Fit does next; while the file loads, those of its kind at their
+    /// first level, if zooming is on (#77).
+    fn refresh(&self) {
+        let active = self.active();
+        let unread = self
+            .tools
+            .get()
+            .zoom_kind()
+            .filter(|_| active.is_none() && self.waiting.get())
+            .filter(|_| self.zooms.borrow().iter().any(Zoom::is_enabled));
+        let kind = active.as_ref().and_then(Zoom::kind).or(unread);
+        self.group.set_visible(kind.is_some());
+        self.fit_group
+            .set_visible(matches!(kind, Some(ZoomKind::Picture | ZoomKind::Pages)));
+        let Some(zoom) = active else {
+            if let Some(kind) = unread {
+                self.show_level(kind, &self.first_level_text(kind));
+                let action = match kind {
+                    ZoomKind::Picture => FitAction::ActualSize,
+                    _ if self.fit_page.get() => FitAction::Width { wide: false },
+                    _ => FitAction::Page { wide: false },
+                };
+                action.show_on(&self.fit, BAR_GLYPH);
+            }
+            return;
+        };
         enable_zoom_out(&self.zoom_out, &self.zoom_in, zoom.can_zoom_out());
         let text = self.level_text(&zoom);
         // The badge over the preview says the same.
         if self.group.is_mapped() {
             zoom.say_in_badges(&text);
         }
-        if self.level_label.label() != text {
-            self.level_label.set_label(&text);
-            let name = format_message("Zoom level, {level}", &[("level", &text)]);
-            crate::accessible_names::name_menu_button(&self.level, &name);
-        }
+        self.show_level(kind.unwrap_or(ZoomKind::Picture), &text);
         let action = match kind {
             Some(ZoomKind::Picture) if Self::picture_fits(&zoom) => FitAction::ActualSize,
             Some(ZoomKind::Picture) => FitAction::Whole {
@@ -958,9 +991,29 @@ impl PageField {
         self.entry.add_controller(keyboard);
     }
 
+    /// Shows the first page of a document still loading (#77): "1", and
+    /// room for "of m" until the count is known.
+    fn show_loading(&self) {
+        self.group.set_visible(true);
+        Self::say(&self.entry, "1");
+        self.numbers.replace("1".to_owned());
+        self.entry.set_visible(true);
+        self.up.set_visible(true);
+        self.down.set_visible(true);
+        self.all.set_visible(false);
+        let (width, _) = self
+            .count
+            .create_pango_layout(Some(&format_message("of {m}", &[("m", "00")])))
+            .pixel_size();
+        self.count.set_text("");
+        self.count.set_visible(true);
+        self.count.set_width_request(width);
+    }
+
     /// Shows the pages in view, or nothing while they are not known.
     fn show(&self, pages: Option<PagesInView>) {
         self.group.set_visible(pages.is_some());
+        self.count.set_width_request(-1);
         let numbers = pages.map(PagesInView::numbers).unwrap_or_default();
         // Not while the user types a page.
         if self.entry.text() == *self.numbers.borrow() {
@@ -1114,6 +1167,7 @@ impl PreviewControls {
             fit_group,
             fit: fit.clone(),
             tools: Cell::new(Tools::None),
+            waiting: Cell::new(false),
             zooms: RefCell::default(),
             natural_width: Cell::new(None),
             fit_page: Cell::new(false),
@@ -1394,6 +1448,54 @@ impl PreviewControls {
             self.lay_out();
         }
         self.zoom.refresh();
+    }
+
+    /// Turns what acts on the content off while the file loads (#77), or
+    /// on again: each control keeps its place and width; ‹ n of m › and
+    /// a recording's volume stay on. A document says its first page, a
+    /// recording that nothing has played.
+    pub(super) fn set_loading(&self, loading: bool) {
+        let media = &self.media;
+        for widget in [
+            self.pages.group.upcast_ref::<gtk::Widget>(),
+            self.zoom.group.upcast_ref(),
+            self.zoom.fit_group.upcast_ref(),
+            self.picture_more.upcast_ref(),
+            self.wrap_group.upcast_ref(),
+            media.transport.upcast_ref(),
+            media.seek.upcast_ref(),
+            media.video_fit.upcast_ref(),
+            media.more.upcast_ref(),
+        ] {
+            widget.set_sensitive(!loading);
+        }
+        self.zoom.waiting.set(loading);
+        self.zoom.refresh();
+        if !loading {
+            if self.page.get().is_none() {
+                self.pages.show(None);
+            }
+            return;
+        }
+        let tools = self.zoom.tools.get();
+        self.page.set(None);
+        if tools == Tools::Document {
+            self.pages.show_loading();
+        } else {
+            self.pages.show(None);
+        }
+        // The line before the zoom comes with the count of pages.
+        self.zoom_rule.set_visible(false);
+        if tools.plays() {
+            media.show_unloaded();
+        }
+        settle_roving(&self.bar, false);
+    }
+
+    /// Whether what acts on the content is off, for tests.
+    #[cfg(test)]
+    pub(super) fn is_loading(&self) -> bool {
+        !self.zoom.group.is_sensitive()
     }
 
     /// Which controls the bar shows.
