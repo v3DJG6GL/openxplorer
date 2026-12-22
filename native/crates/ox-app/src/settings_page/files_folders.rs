@@ -20,6 +20,7 @@ use gtk::prelude::*;
 use ox_core::settings::{click_command, CopyVerify, EmptySpaceAction, PreferencesUpdate, ViewOptions};
 
 use super::bindings::{Choice, PreferenceBinding};
+use super::enter_hint::add_field_saved_on_enter;
 use super::group::SettingsGroup;
 use super::pages::{Category, SettingsView, Subpage};
 use super::parts;
@@ -613,7 +614,9 @@ fn empty_space_click_row(
         move |preferences| field.set_visible((choice.read)(preferences) == EmptySpaceAction::CustomCommand)
     ));
     // Named by its own label, which says which click it is for.
-    row.add_control(&field, ControlName::OwnLabel);
+    add_field_saved_on_enter(page, &row, (&field, ControlName::OwnLabel), command.read, |_| {
+        true
+    });
     row
 }
 

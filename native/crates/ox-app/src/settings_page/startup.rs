@@ -15,6 +15,7 @@ use ox_core::location::normalise_navigation;
 use ox_core::settings::PreferencesUpdate;
 
 use super::bindings::PreferenceBinding;
+use super::enter_hint::add_field_saved_on_enter;
 use super::group::SettingsGroup;
 use super::parts;
 use super::row::{ControlName, RowLayout, SettingRow};
@@ -168,7 +169,13 @@ fn startup_folder_row(page: &SettingsPage) -> SettingRow {
         page,
         move |field| page.choose_startup_folder(&field.text())
     ));
-    row.add_control(&field, ControlName::RowTitle);
+    add_field_saved_on_enter(
+        page,
+        &row,
+        (&field, ControlName::RowTitle),
+        |preferences| shown_folder(preferences.startup_folder.as_deref()),
+        |_| true,
+    );
     let current = parts::button(
         &ox_core::i18n::gettext("Use current location"),
         ButtonStyle::Bordered,

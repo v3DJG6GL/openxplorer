@@ -14,6 +14,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::pages::{Category, SettingsView, Subpage};
+use super::parts;
 use super::section::SettingsSection;
 use super::SettingsPage;
 use super::{
@@ -98,12 +99,7 @@ impl SettingsPage {
     fn add_named_page(&self, name: &str, section: &SettingsSection) -> gtk::Box {
         let content = gtk::Box::builder().css_classes(["settings-content"]).build();
         content.append(section);
-        // A row that cannot narrow further, at a large text size in a
-        // narrow window, scrolls sideways rather than widening the window.
-        let scrolled = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Automatic)
-            .child(&content)
-            .build();
+        let scrolled = parts::page_scroller(&content);
         self.imp().pages.add_named(&scrolled, Some(name));
         content
     }

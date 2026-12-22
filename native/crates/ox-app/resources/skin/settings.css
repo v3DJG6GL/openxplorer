@@ -90,6 +90,9 @@ window.ox button.page-chevron image { color: @ox_muted; }
 .settings .setting-value { color: @ox_muted; }
 .settings .date-format-sample { color: @ox_muted; }
 .settings .date-format-sample.error { color: @ox_error; }
+/* The line under a field that saves on Enter. Its room is always there, so
+   it reaches a little into the row's own margin. */
+.settings .enter-hint { color: @ox_muted; margin: 3px 0 -2px 0; }
 /* A row the search found, and the one it jumped to. */
 .group-rows > .setting-row.search-match { box-shadow: inset 3px 0 @ox_accent; }
 .group-rows > .setting-row.jump-target { background-color: @ox_selected; }

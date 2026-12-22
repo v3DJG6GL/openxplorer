@@ -27,6 +27,7 @@ use crate::window::WindowAction;
 
 mod column_header;
 mod date_formats;
+mod enter_hint;
 mod indexing;
 mod moved_from_more;
 mod passwordless;

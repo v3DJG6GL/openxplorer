@@ -15,10 +15,17 @@ use gtk::prelude::*;
 /// pixels: the controls box's own spacing.
 pub(super) const GAP: i32 = 8;
 
+/// The style class of a child that belongs under the control before it,
+/// such as a field's hint: it takes no place on the line, and the controls
+/// beside that one stay level with it.
+pub(super) const UNDER_CONTROL: &str = "under-control";
+
 /// One control's widths and whether it takes room left on its line.
 #[derive(Debug, Clone)]
 struct Control {
     widget: gtk::Widget,
+    /// What belongs under it ([`UNDER_CONTROL`]).
+    under: Option<gtk::Widget>,
     minimum: i32,
     natural: i32,
     expands: bool,
@@ -26,17 +33,24 @@ struct Control {
 
 /// The visible children of `slot`, measured.
 fn controls_of(slot: &gtk::Widget) -> Vec<Control> {
-    let mut controls = Vec::new();
+    let mut controls: Vec<Control> = Vec::new();
     let mut child = slot.first_child();
     while let Some(widget) = child {
         child = widget.next_sibling();
         if !widget.should_layout() {
             continue;
         }
+        if widget.has_css_class(UNDER_CONTROL) {
+            if let Some(above) = controls.last_mut() {
+                above.under = Some(widget);
+            }
+            continue;
+        }
         let (minimum, natural, _, _) = widget.measure(gtk::Orientation::Horizontal, -1);
         let expands = widget.compute_expand(gtk::Orientation::Horizontal);
         controls.push(Control {
             widget,
+            under: None,
             minimum,
             natural,
             expands,
@@ -122,12 +136,28 @@ fn line_height(line: &[Control], widths: &[i32]) -> i32 {
         .unwrap_or(0)
 }
 
+/// The height of what belongs under `line`'s controls.
+fn under_height(line: &[Control]) -> i32 {
+    line.iter()
+        .filter_map(|control| control.under.as_ref())
+        .map(|under| under.measure(gtk::Orientation::Vertical, -1).1)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Where a child goes: `x` and `y` in the row's controls box.
+#[expect(clippy::cast_precision_loss, reason = "a row is a few thousand pixels wide")]
+fn place(x: i32, y: i32) -> gtk::gsk::Transform {
+    let point = gtk::graphene::Point::new(x as f32, y as f32);
+    gtk::gsk::Transform::new().translate(&point)
+}
+
 mod imp {
     use gtk::glib;
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
 
-    use super::{controls_of, line_height, lines, widths, GAP};
+    use super::{controls_of, line_height, lines, place, under_height, widths, GAP};
 
     /// Private state of [`super::WrapLayout`]: none.
     #[derive(Debug, Default)]
@@ -168,7 +198,7 @@ mod imp {
             let count = i32::try_from(broken.len()).unwrap_or(1);
             let height: i32 = broken
                 .iter()
-                .map(|line| line_height(line, &widths(line, width)))
+                .map(|line| line_height(line, &widths(line, width)) + under_height(line))
                 .sum::<i32>()
                 + GAP * (count - 1);
             (height, height, -1, -1)
@@ -180,20 +210,26 @@ mod imp {
             for line in lines(&controls, width) {
                 let line_widths = widths(line, width);
                 let height = line_height(line, &line_widths);
+                let under_height = under_height(line);
                 let mut left = 0;
                 for (control, control_width) in line.iter().zip(&line_widths) {
-                    let x = if slot.direction() == gtk::TextDirection::Rtl {
+                    let is_rtl = slot.direction() == gtk::TextDirection::Rtl;
+                    let x = if is_rtl {
                         width - left - control_width
                     } else {
                         left
                     };
-                    #[expect(clippy::cast_precision_loss, reason = "a row is a few thousand pixels wide")]
-                    let place = gtk::gsk::Transform::new()
-                        .translate(&gtk::graphene::Point::new(x as f32, top as f32));
-                    control.widget.allocate(*control_width, height, -1, Some(place));
+                    control
+                        .widget
+                        .allocate(*control_width, height, -1, Some(place(x, top)));
+                    // It has the room up to the line's end.
+                    if let Some(under) = &control.under {
+                        let x = if is_rtl { 0 } else { left };
+                        under.allocate(width - left, under_height, -1, Some(place(x, top + height)));
+                    }
                     left += control_width + GAP;
                 }
-                top += height + GAP;
+                top += height + under_height + GAP;
             }
         }
     }

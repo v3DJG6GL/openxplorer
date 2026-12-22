@@ -13,6 +13,23 @@ use gtk::prelude::*;
 use crate::icons::{self, Icon};
 use crate::window::{children, ButtonStyle};
 
+/// The scrolled window of a page, which holds `content`. A row that cannot
+/// narrow further, at a large text size in a narrow window, scrolls
+/// sideways rather than widening the window. Every row gets the height it
+/// asks for, not its least: GTK takes the least height of a row whose
+/// controls go onto a second line for that of one line, and they would
+/// cover the next row.
+pub(super) fn page_scroller(content: &gtk::Box) -> gtk::ScrolledWindow {
+    let viewport = gtk::Viewport::builder()
+        .vscroll_policy(gtk::ScrollablePolicy::Natural)
+        .child(content)
+        .build();
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .child(&viewport)
+        .build()
+}
+
 /// The glyph before a note.
 const NOTE_GLYPH: i32 = 16;
 /// The chevron of a row that opens a page.

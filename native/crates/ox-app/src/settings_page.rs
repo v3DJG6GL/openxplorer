@@ -33,6 +33,7 @@ mod choice_list;
 mod confirmations;
 mod date_formats;
 mod default_apps;
+mod enter_hint;
 mod file_icons;
 mod files_folders;
 mod general;

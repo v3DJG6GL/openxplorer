@@ -14,6 +14,7 @@ fn pattern_controls(row: &SettingRow) -> (gtk::Entry, gtk::Label) {
         .find_map(|control| control.clone().downcast::<gtk::Entry>().ok());
     let sample = controls
         .iter()
+        .filter(|control| control.has_css_class("date-format-sample"))
         .find_map(|control| control.clone().downcast::<gtk::Label>().ok());
     (
         field.expect("the row has a pattern field"),

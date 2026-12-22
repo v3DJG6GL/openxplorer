@@ -4611,6 +4611,10 @@ msgstr ""
 msgid "To make OpenXplorer your default file explorer, install its distribution package or the Flatpak. The AppImage does not register itself with the desktop."
 msgstr ""
 
+#: crates/ox-app/src/settings_page/enter_hint.rs
+msgid "Press Enter to save"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".mp3, .flac, .ogg, .wav and other audio files."
 msgstr ""

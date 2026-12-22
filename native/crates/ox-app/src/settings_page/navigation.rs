@@ -19,6 +19,7 @@ use gtk::{gdk, glib, graphene};
 
 use super::category_row::CategoryRow;
 use super::pages::{Category, SettingsView};
+use super::parts;
 use super::search::{match_count_text, SearchQuery};
 use super::section::SettingsSection;
 use super::SettingsPage;
@@ -64,12 +65,7 @@ impl SettingsPage {
             .build();
         content.append(&match_count);
         content.append(&results);
-        // A row that cannot narrow further, at a large text size in a
-        // narrow window, scrolls sideways rather than widening the window.
-        let scrolled = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Automatic)
-            .child(&content)
-            .build();
+        let scrolled = parts::page_scroller(&content);
         imp.pages.add_named(&scrolled, Some(RESULTS_PAGE));
         imp.results.set(results).expect("the navigation is built once");
         imp.match_count

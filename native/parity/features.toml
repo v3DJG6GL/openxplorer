@@ -15566,6 +15566,20 @@ native = "done"
 native_note = "Stored as preferences.showDriveLetters, only when off. Places::shown_label (native/crates/ox-app/src/places.rs) drops the letter with ox_core::location::without_drive_letter where a label is shown; the logic that reads letters (Z: in the address bar, the letters already taken, Disconnect) reads the saved label. Tabs, the address bar, the Details pane and Properties name a share by its folder, never by this label. Tests: native/crates/ox-core/src/location/drive_letters.rs (a_label_loses_only_its_drive_letter), native/crates/ox-app/src/dialogs/network_map.rs (without_letters_map_network_drive_asks_only_for_the_folder), native/crates/ox-app/src/window/sidebar/entries.rs (without_letters_a_mapped_share_is_named_by_its_folder)."
 
 [[feature]]
+id = "SET-023"
+area = "SET"
+title = "A text field that saves on Enter says so while its text is not saved"
+behaviour = "Under each text field of Settings that saves on Enter only (Open OpenXplorer to, the commands of Double-click and Middle-click on empty space, the four date and time patterns) 'Press Enter to save' shows while the text typed differs from the saved one. It goes on Enter, on Esc, which shows the saved text again, and as the saved text is typed again. A pattern that cannot be used shows its reason instead. The line's room is always kept, so nothing on the page moves."
+origin = ["openxplorer"]
+priority = "could"
+openxplorer = "missing"
+sources = ["Owner decision (2026-12-22): a field that saves on Enter only says so while it holds unsaved text", "native/docs/ui-spec.md (Settings, text fields that save on Enter only)"]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/settings_page/enter_hint.rs (add_field_saved_on_enter, for every such field), wrap_layout.rs (UNDER_CONTROL: the line has the room under its field), parts.rs (page_scroller: every row gets the height its lines of controls need), announcement.rs (read once to screen readers). Tests: native/crates/ox-app/src/settings_page/tests/enter_hint.rs (the_line_shows_until_enter_escape_or_the_saved_text, a_wrong_pattern_says_what_is_wrong_instead, a_row_is_high_enough_for_its_second_line)."
+
+[[feature]]
 id = "SET-019"
 area = "SET"
 title = "Settings are organised by category, one category at a time"

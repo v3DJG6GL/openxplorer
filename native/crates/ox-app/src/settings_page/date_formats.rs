@@ -22,6 +22,7 @@ use ox_core::format::FormatKind;
 use ox_core::settings::PreferencesUpdate;
 
 use super::choice_list::ChoiceButton;
+use super::enter_hint::add_field_saved_on_enter;
 use super::group::SettingsGroup;
 use super::row::{ControlName, RowLayout, SettingRow};
 use super::search::RowText;
@@ -141,8 +142,6 @@ fn format_row(page: &SettingsPage, kind: FormatKind) -> SettingRow {
     let drop_down = ChoiceButton::new(&labels);
     row.add_control(&drop_down.button, ControlName::RowTitle);
     let (field, sample) = pattern_widgets(kind);
-    row.add_control(&field, ControlName::OwnLabel);
-    row.add_control(&sample, ControlName::OwnLabel);
     row.set_roomy_layout(RowLayout::ControlsBelow);
     let editor = Rc::new(PatternEditor {
         kind,
@@ -204,8 +203,26 @@ fn format_row(page: &SettingsPage, kind: FormatKind) -> SettingRow {
             }
         }
     ));
+    add_field_saved_on_enter(
+        page,
+        &row,
+        (&field, ControlName::OwnLabel),
+        move |preferences| field_text(kind, preferences.date_formats().get(kind)),
+        // The line beside the field says what is wrong with it otherwise.
+        move |typed| ox_core::format::pattern_sample(typed, kind).is_ok(),
+    );
+    row.add_control(&sample, ControlName::OwnLabel);
     connect_field(page, &field, &editor);
     row
+}
+
+/// What the field shows of the saved `pattern` of `kind`: the region's
+/// while there is none.
+fn field_text(kind: FormatKind, pattern: &str) -> String {
+    match pattern {
+        "" => ox_core::format::region_pattern(kind),
+        saved => saved.to_owned(),
+    }
 }
 
 /// The field for a custom pattern of `kind`, hidden until Custom… is
@@ -306,10 +323,7 @@ impl PatternEditor {
         if !custom {
             return;
         }
-        let pattern = match pattern {
-            "" => ox_core::format::region_pattern(self.kind),
-            saved => saved.to_owned(),
-        };
+        let pattern = field_text(self.kind, pattern);
         if field.text() != pattern {
             field.set_text(&pattern);
         }
