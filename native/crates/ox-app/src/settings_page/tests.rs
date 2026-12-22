@@ -1968,7 +1968,11 @@ fn the_explorer_icons_folder_row_says_what_the_folder_draws() {
     wait_until("the folder to be forgotten", || {
         settings.saved_preferences().explorer_icons.is_none()
     });
-    assert_eq!(explorer_icons::status(), explorer_icons::Status::Off);
+    // The icons follow the settings once the app has heard of the save,
+    // which may come after the file is written.
+    wait_until("the icons to be off", || {
+        explorer_icons::status() == explorer_icons::Status::Off
+    });
     settings
         .page
         .save_preferences(ox_core::settings::PreferencesUpdate {
@@ -2121,11 +2125,24 @@ fn the_empty_space_clicks_offer_their_actions_and_a_command_field() {
     wait_until("the choice to be saved", || {
         settings.saved_preferences().empty_space_middle_click == EmptySpaceAction::CustomCommand
     });
-    assert!(field.get_visible(), "the field shows for Custom command…");
+    // The page shows the field once it has heard of the save, which may
+    // come after the file is written.
+    wait_until("the field to show for Custom command…", || field.get_visible());
     field.set_text("code {path}");
     field.emit_activate();
     wait_until("the command to be saved", || {
         settings.saved_preferences().empty_space_middle_click_command == "code {path}"
+    });
+    // A refusal shows the page's own command again: the saved one, once
+    // the page has heard of it.
+    wait_until("the page to hear of the command", || {
+        settings
+            .test
+            .context
+            .settings_data()
+            .preferences
+            .empty_space_middle_click_command
+            == "code {path}"
     });
     let saved = settings.saved_preferences();
     assert_eq!(saved.empty_space_double_click, EmptySpaceAction::Nothing);

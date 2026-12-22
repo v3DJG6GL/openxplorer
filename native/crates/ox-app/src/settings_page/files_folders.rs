@@ -561,6 +561,18 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
     };
     preload.add_control(&view_option_switch(page, binding), ControlName::RowTitle);
     group.add_row(&preload);
+    add_empty_space_click_rows(page, &group);
+    let options = SettingRow::new(FOLDER_OPTIONS);
+    let open = parts::button_with_glyph(&ox_core::i18n::gettext("Open Folder Options"), Icon::Options24);
+    WindowAction::FolderOptions.assign_to(&open);
+    options.add_control(&open, ControlName::OwnLabel);
+    group.add_row(&options);
+    group
+}
+
+/// "Double-click on empty space" and "Middle-click on empty space", each
+/// with its own choice and command, added to `group`.
+fn add_empty_space_click_rows(page: &SettingsPage, group: &SettingsGroup) {
     group.add_row(&empty_space_click_row(
         page,
         EMPTY_SPACE_DOUBLE_CLICK,
@@ -597,12 +609,6 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
             },
         },
     ));
-    let options = SettingRow::new(FOLDER_OPTIONS);
-    let open = parts::button_with_glyph(&ox_core::i18n::gettext("Open Folder Options"), Icon::Options24);
-    WindowAction::FolderOptions.assign_to(&open);
-    options.add_control(&open, ControlName::OwnLabel);
-    group.add_row(&options);
-    group
 }
 
 /// "Double-click on empty space" or "Middle-click on empty space", as
