@@ -243,13 +243,13 @@ fn the_customize_list_saves_each_choice_and_resets_it() {
     // The classic menu is flat: every command is a switch, and the
     // sources' rows are hidden.
     let sources = group(&settings, "Where each source goes");
-    assert!(sources.is_visible());
+    assert!(sources.get_visible());
     let style = choices_of(&settings.row("Right-click menu"));
     style.choose_labelled("Windows 10");
-    wait_until("the classic rows", || !sources.is_visible());
+    wait_until("the classic rows", || !sources.get_visible());
     switch_of(&row("Duplicate"));
     style.choose_labelled("Windows 11");
-    wait_until("the compact rows", || sources.is_visible());
+    wait_until("the compact rows", || sources.get_visible());
     assert_eq!(choices_of(&row("Duplicate")).options().len(), 3);
 
     switch_of(&row("Cut")).set_active(false);
