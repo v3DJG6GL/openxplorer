@@ -52,6 +52,8 @@ use std::sync::Once;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
+#[cfg(test)]
+pub(crate) use art::NamedPicture;
 pub(crate) use art::{Art, Connection, Medium, Storage};
 pub(crate) use art_image::ArtImage;
 pub(crate) use emblem::{follow_lock_emblems, Emblems};

@@ -99,7 +99,7 @@ fn files_that_give_nothing_keep_the_app_icons() {
 /// parity: LOOK-030, LOOK-029
 #[gtk::test]
 fn a_choice_in_file_icons_comes_before_the_windows_files() {
-    use crate::icons::file_icons;
+    use crate::icons::{file_icons, NamedPicture};
 
     let _reset = Reset;
     let folder = tempfile::tempdir().expect("a temporary folder");
@@ -128,7 +128,7 @@ fn a_choice_in_file_icons_comes_before_the_windows_files() {
         "the chosen picture, which the files lack"
     );
     let disc = Art::for_file_name("Installer.iso");
-    assert_eq!(disc, Art::ZipFolder, "the ending's choice");
+    assert_eq!(disc, Art::Unnamed(NamedPicture::ZipFolder), "the ending's choice");
     assert!(
         ArtImage::new(disc, 48).shows_user_icon(),
         "drawn as the files draw a ZIP"

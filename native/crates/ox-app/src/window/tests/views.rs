@@ -9,7 +9,7 @@ use crate::folder_view::cells::FileCell;
 use crate::folder_view::column_titles;
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
-use crate::icons::{Art, DiscFormat, FileType, PlainFormat};
+use crate::icons::{Art, DiscFormat, FileType, NamedPicture, PlainFormat};
 use crate::test_support::harness::{
     application, descendants, shown_texts, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
 };
@@ -236,6 +236,7 @@ fn icons_chosen_in_file_icons_replace_the_usual_ones_at_once() {
     let fixture = Fixture::standard();
     fixture.write("Photos 2026.zip");
     fixture.write("Disc.iso");
+    fixture.write("Plans.7z");
     let test = TestWindow::open(&fixture.uri());
     super::support::show_file_name_extensions(&test);
     let art_of = |name: &str| {
@@ -266,18 +267,25 @@ fn icons_chosen_in_file_icons_replace_the_usual_ones_at_once() {
 
     choose("zip", Some("zip-document"));
     choose(".iso", Some("zip-folder"));
+    choose("archive", Some("zip-folder"));
+    choose("text", Some("pdf"));
     wait_until("the archive to show the document with a zipper", || {
         art_of("Photos 2026.zip") == Some(Art::ZipDocument)
     });
     wait_until("the .iso file to show its ending's icon", || {
-        art_of("Disc.iso") == Some(Art::ZipFolder)
+        art_of("Disc.iso") == Some(Art::Unnamed(NamedPicture::ZipFolder))
     });
-    assert_eq!(
-        art_of("Notes 2.txt"),
-        Some(Art::File(FileType::Text(PlainFormat::Txt))),
-        "other types keep theirs"
-    );
+    wait_until("the 7z archive to show the folder without \"ZIP\"", || {
+        art_of("Plans.7z") == Some(Art::Unnamed(NamedPicture::ZipFolder))
+    });
+    wait_until("the text file to show the PDF page without \"PDF\"", || {
+        art_of("Notes 2.txt") == Some(Art::Unnamed(NamedPicture::Pdf))
+    });
 
+    choose("text", None);
+    wait_until("the text file to show its own icon again", || {
+        art_of("Notes 2.txt") == Some(Art::File(FileType::Text(PlainFormat::Txt)))
+    });
     choose("zip", None);
     wait_until("the archive to show the usual icon again", || {
         art_of("Photos 2026.zip") == Some(Art::ZipFolder)

@@ -327,11 +327,12 @@ fn chosen_for(name: &str, usual: Art) -> Option<ChosenIcon> {
 }
 
 /// The art an item called `name` shows instead of its usual art `usual`:
-/// the picture chosen for it, or `usual` when none was, or when a picture
-/// of the user's stands in its place.
+/// the picture chosen for it, naming its format only when that is the
+/// item's, or `usual` when none was, or when a picture of the user's
+/// stands in its place.
 pub(crate) fn art_for(name: &str, usual: Art) -> Art {
     match chosen_for(name, usual) {
-        Some(ChosenIcon::Art(art)) => art,
+        Some(ChosenIcon::Art(art)) => art.chosen_for(usual),
         Some(ChosenIcon::Picture(_)) | None => usual,
     }
 }

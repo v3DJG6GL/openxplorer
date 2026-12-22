@@ -976,6 +976,11 @@ impl FileType {
         nearest_design(designs, size)
     }
 
+    /// The colour icon of this type for `size` pixels, without a name.
+    pub(super) const fn unnamed_icon(self, size: i32) -> Icon {
+        nearest_design(self.plain_designs(), size)
+    }
+
     /// This type's designs with no format's name on them: its family's
     /// unlabelled picture for a format of a family, PDF's page without
     /// "PDF", a design format's and a language's own colour and symbol
@@ -1238,25 +1243,31 @@ const fn nearest_design(designs: [Icon; 3], size: i32) -> Icon {
     }
 }
 
+/// The designs of the folder with a zipper.
+const ZIP_FOLDER: Designs = Designs::labelled(
+    [
+        Icon::TypeZipFolderColor20,
+        Icon::TypeZipFolderColor32,
+        Icon::TypeZipFolderColor48,
+    ],
+    Icon::TypeZipFolderZipColor32,
+    Icon::TypeZipFolderZipColor48,
+);
+
 /// The picture of a ZIP archive for `size` pixels: the folder with a
 /// zipper, as Windows shows one, named "ZIP" from 32 pixels up like the
 /// other archives (owner, 2026-12-22).
 pub(super) fn zip_folder_icon(size: i32) -> Icon {
-    let designs = Designs::labelled(
-        [
-            Icon::TypeZipFolderColor20,
-            Icon::TypeZipFolderColor32,
-            Icon::TypeZipFolderColor48,
-        ],
-        Icon::TypeZipFolderZipColor32,
-        Icon::TypeZipFolderZipColor48,
-    );
-    let shown = if FORMAT_NAMES.get() {
-        designs.named
+    if FORMAT_NAMES.get() {
+        nearest_design(ZIP_FOLDER.named, size)
     } else {
-        designs.plain
-    };
-    nearest_design(shown, size)
+        unnamed_zip_folder_icon(size)
+    }
+}
+
+/// The folder with a zipper for `size` pixels, without a name.
+pub(super) const fn unnamed_zip_folder_icon(size: i32) -> Icon {
+    nearest_design(ZIP_FOLDER.plain, size)
 }
 
 /// The document with a zipper that File icons offers, for `size` pixels: the

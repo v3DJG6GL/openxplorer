@@ -13,8 +13,8 @@ use std::cell::Cell;
 
 use ox_core::places::KnownFolder;
 
-use super::art::{Art, Connection, NetworkArt, NetworkPlace};
-use super::file_type::{zip_document_icon, zip_folder_icon};
+use super::art::{Art, Connection, NamedPicture, NetworkArt, NetworkPlace};
+use super::file_type::{unnamed_zip_folder_icon, zip_document_icon, zip_folder_icon, FileType};
 use super::tint::Tint;
 use super::Icon;
 
@@ -151,6 +151,8 @@ pub(super) fn compose(art: Art, size: i32) -> Composition {
         Art::File(file_type) => plain(file_type.icon(size), size),
         Art::ZipFolder => plain(zip_folder_icon(size), size),
         Art::ZipDocument => plain(zip_document_icon(size), size),
+        Art::Unnamed(NamedPicture::ZipFolder) => plain(unnamed_zip_folder_icon(size), size),
+        Art::Unnamed(NamedPicture::Pdf) => plain(FileType::Pdf.unnamed_icon(size), size),
         Art::Network(network) => on_network_bar(network, size),
     }
 }
@@ -359,6 +361,30 @@ mod tests {
                 Icon::TypeZipFolderColor48,
             ]
         );
+    }
+
+    /// No picture File icons offers names a format on an item of another
+    /// one: each is drawn as with format names off.
+    ///
+    /// parity: LOOK-029
+    #[test]
+    fn a_picture_chosen_for_another_kind_names_no_format() {
+        use crate::icons::file_icons::ART_CHOICES;
+        use crate::icons::{follow_format_names, ArchiveFormat};
+
+        let sevenz = Art::File(FileType::Archive(ArchiveFormat::SevenZ));
+        for size in [20, 32, 96] {
+            for choice in ART_CHOICES {
+                let chosen = compose(choice.art.chosen_for(sevenz), size);
+                follow_format_names(false);
+                let without_names = compose(choice.art, size);
+                follow_format_names(true);
+                assert_eq!(chosen, without_names, "{} at {size} pixels", choice.key);
+            }
+        }
+        for named in [Art::ZipFolder, Art::File(FileType::Pdf)] {
+            assert_eq!(named.chosen_for(named), named, "its own format keeps the name");
+        }
     }
 
     /// The document with a zipper names no format, at any size.

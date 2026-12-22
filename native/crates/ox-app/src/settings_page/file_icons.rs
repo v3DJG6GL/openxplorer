@@ -505,7 +505,7 @@ fn show_endings(page: &SettingsPage, lines: &gtk::Box, preferences: &Preferences
             .spacing(8)
             .css_classes(["file-icon-ending"])
             .build();
-        let shown = ShownIcon::new(Art::File(FileType::Document));
+        let shown = ShownIcon::new(usual_art(ending));
         shown.show(Some(icon));
         line.append(&shown.widget);
         let name = gtk::Label::builder()
@@ -548,6 +548,15 @@ fn show_endings(page: &SettingsPage, lines: &gtk::Box, preferences: &Preferences
 /// drawn, and following it twice counts one change.
 fn follow_format_names(preferences: &Preferences) {
     icons::follow_format_names(preferences.format_names_on_icons);
+}
+
+/// The art items of `kind`, a kind of the list or a file name ending, show
+/// when no icon is chosen.
+fn usual_art(kind: &str) -> Art {
+    KINDS
+        .iter()
+        .find(|listed| listed.key == kind)
+        .map_or_else(|| Art::usual_for_file_name(kind), |listed| listed.usual)
 }
 
 /// The icon a row shows: the app's art, or a picture of the user's.
@@ -615,7 +624,7 @@ impl ShownIcon {
                     }
                 });
             }
-            Some(ChosenIcon::Art(art)) => self.show_art(art),
+            Some(ChosenIcon::Art(art)) => self.show_art(art.chosen_for(self.usual)),
             None => self.show_art(self.usual),
         }
     }
@@ -724,8 +733,10 @@ fn chooser(page: &SettingsPage, label: &str, kind: KindOf) -> gtk::MenuButton {
         move |_| {
             let preferences = page.context().settings_data().preferences;
             follow_format_names(&preferences);
-            let chosen = marking().and_then(|kind| preferences.file_icons.get(&kind).cloned());
-            show_choices(&choices, chosen.as_deref());
+            let kind = marking();
+            let usual = kind.as_deref().map(usual_art);
+            let chosen = kind.and_then(|kind| preferences.file_icons.get(&kind).cloned());
+            show_choices(&choices, usual, chosen.as_deref());
         }
     ));
     button.set_popover(Some(&popover));
@@ -736,15 +747,15 @@ fn chooser(page: &SettingsPage, label: &str, kind: KindOf) -> gtk::MenuButton {
 /// and its button.
 type ChoiceTiles = Vec<(&'static str, Art, glib::WeakRef<gtk::Button>)>;
 
-/// Draws the chooser's `choices` as they look now and marks the one
-/// `fileIcons` holds as `chosen`.
-fn show_choices(choices: &ChoiceTiles, chosen: Option<&str>) {
+/// Draws the chooser's `choices` as items whose usual art is `usual` show
+/// them now, and marks the one `fileIcons` holds as `chosen`.
+fn show_choices(choices: &ChoiceTiles, usual: Option<Art>, chosen: Option<&str>) {
     for (key, art, tile) in choices
         .iter()
         .filter_map(|(key, art, tile)| Some((key, *art, tile.upgrade()?)))
     {
         if let Some(image) = tile.child().and_downcast::<ArtImage>() {
-            image.set_art(art, ICON_SIZE);
+            image.set_art(usual.map_or(art, |usual| art.chosen_for(usual)), ICON_SIZE);
         }
         let is_chosen = chosen == Some(*key);
         if is_chosen {

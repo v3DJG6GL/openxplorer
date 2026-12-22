@@ -54,8 +54,30 @@ pub(crate) enum Art {
     ZipDocument,
     /// A file, in the colour icon of its type.
     File(FileType),
+    /// The picture of a format without the format's name, chosen in File
+    /// icons for an item of another format ([`Art::chosen_for`]).
+    Unnamed(NamedPicture),
     /// A network location on the green network bar.
     Network(NetworkArt),
+}
+
+/// A picture File icons offers that names its format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum NamedPicture {
+    /// The folder with a zipper, named "ZIP".
+    ZipFolder,
+    /// The PDF page, named "PDF".
+    Pdf,
+}
+
+impl NamedPicture {
+    /// The art that shows this picture with its name.
+    pub(crate) const fn art(self) -> Art {
+        match self {
+            NamedPicture::ZipFolder => Art::ZipFolder,
+            NamedPicture::Pdf => Art::File(FileType::Pdf),
+        }
+    }
 }
 
 /// A network location as its icon shows it.
@@ -183,12 +205,30 @@ impl Art {
     /// archive: a ZIP as the folder with a zipper, else the colour
     /// icon of the file's type, or the icon chosen for it in File icons.
     pub(crate) fn for_file_name(name: &str) -> Self {
-        let usual = if is_zip(name, None) {
+        file_icons::art_for(name, Self::usual_for_file_name(name))
+    }
+
+    /// The art of a file known only by its name as [`Art::for_file_name`]
+    /// draws it when no icon is chosen in File icons.
+    pub(crate) fn usual_for_file_name(name: &str) -> Self {
+        if is_zip(name, None) {
             Art::ZipFolder
         } else {
             Art::File(FileType::of(name, None))
-        };
-        file_icons::art_for(name, usual)
+        }
+    }
+
+    /// This picture, chosen in File icons, as an item whose usual art is
+    /// `usual` shows it: with its format's name only when the item is of
+    /// that format, so a 7z archive shown as the folder with a zipper does
+    /// not say "ZIP" (LOOK-029).
+    pub(crate) fn chosen_for(self, usual: Self) -> Self {
+        match self {
+            chosen if chosen == usual => chosen,
+            Art::ZipFolder => Art::Unnamed(NamedPicture::ZipFolder),
+            Art::File(FileType::Pdf) => Art::Unnamed(NamedPicture::Pdf),
+            chosen => chosen,
+        }
     }
 
     /// The art of a network location called `label`: a server, or a share

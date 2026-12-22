@@ -904,6 +904,59 @@ fn the_f6_like_windows_switch_is_off_and_saves_the_choice() {
     });
 }
 
+/// The Archive row and its chooser offer the folder with a zipper without
+/// "ZIP", as archives of other formats show it, and the row for the ending
+/// .zip keeps the name, which is true there.
+///
+/// parity: LOOK-029
+#[gtk::test]
+fn a_chosen_picture_names_its_format_only_where_it_is_true() {
+    use crate::icons::ArtImage;
+
+    let settings = SettingsTest::open();
+    // The art images of the row titled `title` that show the file `name`.
+    let shows = |title: &str, name: &str| {
+        let row = settings.row(title);
+        descendants::<ArtImage>(&row)
+            .iter()
+            .filter(|image| image.picture().icon_name().as_deref() == Some(name))
+            .count()
+    };
+    let (named, unnamed) = ("ox-type-zip-folder-zip-32-color", "ox-type-zip-folder-32-color");
+    for (kind, icon) in [
+        ("archive", "zip-folder"),
+        (".zip", "zip-folder"),
+        (".cbz", "zip-folder"),
+    ] {
+        settings.test.context.change_settings(
+            Box::new(move |settings| settings.set_file_icon(kind, Some(icon)).map(|_| ())),
+            |result| result.expect("the icon is saved"),
+        );
+    }
+    let archive_row = settings.row("Archive icon");
+    let chooser = descendants::<gtk::MenuButton>(&archive_row)
+        .into_iter()
+        .next()
+        .expect("the Archive row has Change…");
+    chooser.popup();
+    wait_until(
+        "the Archive row and its chooser to show the unnamed folder",
+        || shows("Archive icon", unnamed) == 2 && shows("Archive icon", named) == 0,
+    );
+    chooser.popdown();
+    let endings = settings.row("File name endings");
+    let ending_icons = || {
+        descendants::<ArtImage>(&endings)
+            .iter()
+            .filter(|image| image.ancestor(gtk::Popover::static_type()).is_none())
+            .map(|image| image.picture().icon_name().map(String::from).unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    wait_until("the name on .zip but not on .cbz, which is listed first", || {
+        ending_icons() == [unnamed, named]
+    });
+}
+
 /// "Show format names on file icons" sits among the File icons' rows, is
 /// on by default and saves the choice, which the file-type pictures then
 /// follow at once: off, a PDF shows its page without "PDF", in the PDF

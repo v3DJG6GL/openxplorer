@@ -115,6 +115,7 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
         Art::StandardFolder(folder) => known_folder_role(folder).unwrap_or(IconRole::Folder),
         Art::ZipFolder | Art::File(FileType::Archive(_)) => IconRole::ZipFolder,
         Art::File(file_type) => file_role(file_type),
+        Art::Unnamed(picture) => return role_of(picture.art()),
         // Every fixed drive, Local Disk too, is the plain drive: no Windows
         // logo on a disk that is not Windows'.
         Art::Glyph(Icon::HardDrive) | Art::SystemDrive => IconRole::Drive,
