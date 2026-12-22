@@ -9,23 +9,13 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::format::{set_date_formats, DateFormats};
+use ox_core::format::DateFormats;
 use ox_core::settings::PreferencesUpdate;
 
 use super::item_dialogs::{general, value_after};
 use super::view_styles::change_preferences;
 use crate::folder_view::sorting::SortColumn;
-use crate::test_support::harness::{wait_until, Fixture, TestWindow};
-
-/// Puts the regional formats back when a test ends, also when it fails,
-/// as the formats are the process's.
-struct RegionFormats;
-
-impl Drop for RegionFormats {
-    fn drop(&mut self) {
-        set_date_formats(&DateFormats::default());
-    }
-}
+use crate::test_support::harness::{wait_until, Fixture, RegionFormats, TestWindow};
 
 /// Today written with the `strftime` `pattern`.
 fn today(pattern: &str) -> String {

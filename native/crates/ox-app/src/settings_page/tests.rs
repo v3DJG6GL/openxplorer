@@ -26,6 +26,7 @@ use crate::text_size::TextSize;
 use crate::window::WindowAction;
 
 mod column_header;
+mod date_formats;
 mod indexing;
 mod moved_from_more;
 mod passwordless;

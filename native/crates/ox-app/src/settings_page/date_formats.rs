@@ -9,9 +9,9 @@
 //! pattern; and "Custom…", which shows a field for a pattern in Windows'
 //! syntax (`dd.MM.yyyy`, `dddd, d. MMMM yyyy`, `HH:mm`). Under a typed
 //! pattern the row shows today written with it, or why it cannot be used,
-//! and only a valid pattern is saved: shortly after typing stops, on
-//! Enter, and when the page is left. Every window writes its dates again
-//! at once.
+//! and only a valid pattern is saved, on Enter only, as the other text
+//! fields of Settings save theirs: what is typed without it is not kept.
+//! Every window writes its dates again at once.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -26,9 +26,6 @@ use super::group::SettingsGroup;
 use super::row::{ControlName, RowLayout, SettingRow};
 use super::search::RowText;
 use super::SettingsPage;
-
-/// How long typing must pause before a valid pattern is saved.
-const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(600);
 
 const SHORT_DATE: RowText = RowText {
     title: "Short date",
@@ -151,7 +148,6 @@ fn format_row(page: &SettingsPage, kind: FormatKind) -> SettingRow {
         kind,
         field: field.downgrade(),
         sample: sample.downgrade(),
-        pending: RefCell::new(None),
         custom_chosen: Cell::new(false),
         seen: RefCell::new(String::new()),
     });
@@ -189,21 +185,18 @@ fn format_row(page: &SettingsPage, kind: FormatKind) -> SettingRow {
             let Some(chosen) = options.get(list.selected() as usize) else {
                 return;
             };
-            editor.cancel_pending();
             editor.custom_chosen.set(*chosen == FormatChoice::Custom);
             match chosen {
                 FormatChoice::Region => page.save_preferences(update_for(kind, "")),
                 FormatChoice::Preset(pattern) => page.save_preferences(update_for(kind, pattern)),
                 FormatChoice::Custom => {
                     // The field starts at the pattern shown until now; the
-                    // choice changes nothing until a pattern is typed.
+                    // choice changes nothing until a pattern is saved.
                     let current = page.context().settings_data().preferences;
-                    let pattern = match current.date_formats().get(kind) {
-                        "" => ox_core::format::region_pattern(kind),
-                        own => own.to_owned(),
-                    };
                     // Showing it is not the user typing it.
-                    page.while_showing_preferences(|| editor.show(&FormatChoice::Custom, &pattern));
+                    page.while_showing_preferences(|| {
+                        editor.show(&FormatChoice::Custom, current.date_formats().get(kind));
+                    });
                     if let Some(field) = editor.field.upgrade() {
                         field.grab_focus();
                     }
@@ -240,8 +233,8 @@ fn pattern_widgets(kind: FormatKind) -> (gtk::Entry, gtk::Label) {
     (field, sample)
 }
 
-/// Saves what the user types in `field`: once typing pauses, on Enter, and
-/// when the field goes away with a save still waiting.
+/// Shows today in the pattern the user types in `field`, and saves it on
+/// Enter.
 fn connect_field(page: &SettingsPage, field: &gtk::Entry, editor: &Rc<PatternEditor>) {
     field.connect_changed(glib::clone!(
         #[weak]
@@ -250,7 +243,7 @@ fn connect_field(page: &SettingsPage, field: &gtk::Entry, editor: &Rc<PatternEdi
         editor,
         move |_| {
             if page.is_user_change() {
-                editor.typed(&page);
+                editor.show_sample();
             }
         }
     ));
@@ -259,18 +252,7 @@ fn connect_field(page: &SettingsPage, field: &gtk::Entry, editor: &Rc<PatternEdi
         page,
         #[strong]
         editor,
-        move |_| editor.save_now(&page)
-    ));
-    field.connect_unmap(glib::clone!(
-        #[weak]
-        page,
-        #[strong]
-        editor,
-        move |_| {
-            if editor.pending.borrow().is_some() {
-                editor.save_now(&page);
-            }
-        }
+        move |_| editor.save(&page)
     ));
 }
 
@@ -284,8 +266,6 @@ struct PatternEditor {
     field: glib::WeakRef<gtk::Entry>,
     /// Today written with the pattern, or why it cannot be used.
     sample: glib::WeakRef<gtk::Label>,
-    /// The save waiting for typing to pause.
-    pending: RefCell<Option<glib::SourceId>>,
     /// Whether the user chose Custom…, which stays chosen while the saved
     /// pattern is the one it saw, also a preset's or none.
     custom_chosen: Cell<bool>,
@@ -313,8 +293,9 @@ impl PatternEditor {
         }
     }
 
-    /// Shows the field for Custom… with `pattern` and today in it, and
-    /// hides it for the other options.
+    /// Shows the field for Custom… with the saved `pattern`, or the
+    /// region's while there is none, and today in it, and hides it for the
+    /// other options.
     fn show(&self, chosen: &FormatChoice, pattern: &str) {
         let (Some(field), Some(sample)) = (self.field.upgrade(), self.sample.upgrade()) else {
             return;
@@ -325,8 +306,12 @@ impl PatternEditor {
         if !custom {
             return;
         }
-        if field.text() != pattern && self.pending.borrow().is_none() {
-            field.set_text(pattern);
+        let pattern = match pattern {
+            "" => ox_core::format::region_pattern(self.kind),
+            saved => saved.to_owned(),
+        };
+        if field.text() != pattern {
+            field.set_text(&pattern);
         }
         self.show_sample();
     }
@@ -355,31 +340,6 @@ impl PatternEditor {
         }
     }
 
-    /// The user typed: shows the example and saves a valid pattern once
-    /// typing pauses.
-    fn typed(self: &Rc<Self>, page: &SettingsPage) {
-        self.cancel_pending();
-        if self.show_sample().is_none() {
-            return;
-        }
-        let editor = Rc::downgrade(self);
-        let page = page.downgrade();
-        let source = glib::timeout_add_local_once(SAVE_AFTER, move || {
-            let (Some(editor), Some(page)) = (editor.upgrade(), page.upgrade()) else {
-                return;
-            };
-            editor.pending.replace(None);
-            editor.save(&page);
-        });
-        self.pending.replace(Some(source));
-    }
-
-    /// Saves a valid typed pattern at once.
-    fn save_now(&self, page: &SettingsPage) {
-        self.cancel_pending();
-        self.save(page);
-    }
-
     /// Saves the typed pattern if it is valid and differs from the saved
     /// one.
     fn save(&self, page: &SettingsPage) {
@@ -391,13 +351,6 @@ impl PatternEditor {
             self.custom_chosen.set(true);
             self.seen.replace(pattern.clone());
             page.save_preferences(update_for(self.kind, &pattern));
-        }
-    }
-
-    /// Forgets a save waiting for typing to pause.
-    fn cancel_pending(&self) {
-        if let Some(source) = self.pending.take() {
-            source.remove();
         }
     }
 }
