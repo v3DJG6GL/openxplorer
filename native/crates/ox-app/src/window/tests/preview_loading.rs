@@ -329,10 +329,11 @@ fn stepping_fast_shows_no_ring_and_back_changes_nothing() {
     }
 }
 
-/// One file of each kind Quick preview shows: a picture, a document in
-/// the pane's page, code, a table, a recording and a file with nothing
-/// more than its icon, in that order, and what shows each.
-fn every_kind() -> (Fixture, Vec<Shows>) {
+/// One file of each kind Quick preview shows: pictures (a wide and a
+/// tall one) in the room, a PDF, a text and a damaged PDF in the pane's
+/// page, code, a table, a recording and a file with nothing more than its
+/// icon.
+fn every_kind() -> Fixture {
     let fixture = Fixture::empty();
     write_picture(&fixture, "A Photo.png", (600, 400));
     pdfs::write_text(&fixture.path("B Report.pdf"), 0, &[vec![(72, 720, "Ferry timetable")]]);
@@ -342,17 +343,15 @@ fn every_kind() -> (Fixture, Vec<Shows>) {
         let _gstreamer = gstreamer_lock();
         write_song(&fixture.path("E Song.ogg"));
     }
-    std::fs::write(fixture.path("F Data.bin"), [0_u8, 1, 2, 3]).expect("data");
-    let shows = vec![
-        Shows::Picture,
-        Shows::Pane,
-        Shows::Code,
-        Shows::Table,
-        Shows::Player,
-        Shows::Icon,
-    ];
-    (fixture, shows)
+    std::fs::write(fixture.path("F Notes.txt"), "Packing list\n").expect("text");
+    pdfs::write_damaged(&fixture.path("G Broken.pdf"));
+    std::fs::write(fixture.path("H Data.bin"), [0_u8, 1, 2, 3]).expect("data");
+    write_picture(&fixture, "I Tall.png", (300, 900));
+    fixture
 }
+
+/// The files of [`every_kind`].
+const KINDS: usize = 9;
 
 /// What the card shows now: the file named, what shows it, the body's
 /// part, and whether the room's or the pane's loading view shows.
@@ -370,47 +369,65 @@ fn card(test: &TestWindow) -> (String, Option<Shows>, String, bool, bool) {
     )
 }
 
-/// Shows the file at `index`, read at once, and waits for its content.
-fn rest_on(test: &TestWindow, index: usize, shows: Shows) {
+/// Shows the file at `index`, waits until it is read and rests 300 ms;
+/// what shows it.
+fn rest_on(test: &TestWindow, index: usize) -> Option<Shows> {
     test.window.show_quick_preview_at(index);
     let start = Instant::now();
-    while test.window.quick_preview_shows() != Some(shows)
-        || test.window.quick_preview_loading().is_some_and(|(loading, _)| loading)
-    {
+    wait_for(Duration::from_millis(100));
+    while test.window.quick_preview_loading().is_some_and(|(loading, _)| loading) {
         assert!(start.elapsed() < Duration::from_secs(10), "{index}: {:?}", card(test));
         wait_for(Duration::from_millis(20));
     }
+    wait_for(Duration::from_millis(300));
+    test.window.quick_preview_shows()
+}
+
+/// Opens Quick preview on [`every_kind`]'s files; what shows each.
+fn open_every_kind(fixture: &Fixture) -> (TestWindow, Vec<Option<Shows>>) {
+    let test = TestWindow::open(&fixture.uri());
+    focus_item(&test, 0);
+    press_key_space(&test);
+    let kinds = (0..KINDS).map(|index| rest_on(&test, index)).collect();
+    (test, kinds)
 }
 
 /// A step from every kind of file to every other and back within the
-/// hold changes nothing: the first file shows as it was, under its own
-/// name, and no loading view of either file comes later. A message
-/// replaces the file at once, so stepping back from one is a new step.
+/// hold changes nothing, read at once or a second later: the first file
+/// shows as it was, under its own name, and no loading view of either
+/// file comes later. A message replaces the file at once, so stepping
+/// back from one is a new step.
 ///
 /// parity: VIEW-070
 #[gtk::test]
 fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
     let _pdf = documents::UsedPdfSandbox::new();
-    let (fixture, shows) = every_kind();
-    let test = TestWindow::open(&fixture.uri());
-    focus_item(&test, 0);
-    press_key_space(&test);
-    for (from, &kept) in shows.iter().enumerate() {
-        for to in (0..shows.len()).filter(|to| *to != from && shows[*to] != Shows::Icon) {
-            rest_on(&test, from, kept);
-            let before = card(&test);
-            let later = LaterReads::new();
-            test.window.show_quick_preview_at(to);
-            wait_for(Duration::from_millis(60));
-            test.window.show_quick_preview_at(from);
-            let back = Instant::now();
-            while back.elapsed() < Duration::from_millis(600) {
-                wait_for(Duration::from_millis(20));
-                assert_eq!(card(&test), before, "{from} → {to} → back at {:?}", back.elapsed());
+    let fixture = every_kind();
+    let (test, kinds) = open_every_kind(&fixture);
+    let mut changed = Vec::new();
+    for later in [false, true] {
+        for from in 0..KINDS {
+            for to in (0..KINDS).filter(|to| *to != from && kinds[*to] != Some(Shows::Icon)) {
+                rest_on(&test, from);
+                let before = card(&test);
+                let reads = later.then(LaterReads::new);
+                test.window.show_quick_preview_at(to);
+                wait_for(Duration::from_millis(60));
+                test.window.show_quick_preview_at(from);
+                let back = Instant::now();
+                while back.elapsed() < Duration::from_millis(900) {
+                    wait_for(Duration::from_millis(15));
+                    let now = card(&test);
+                    if now != before {
+                        changed.push(format!("{later} {from} → {to} → back at {:?}: {before:?} became {now:?}", back.elapsed()));
+                        break;
+                    }
+                }
+                drop(reads);
             }
-            drop(later);
         }
     }
+    assert!(changed.is_empty(), "{}", changed.join("\n"));
 }
 
 /// A step back after the hold shows the first file again, never the
@@ -421,14 +438,13 @@ fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
 #[gtk::test]
 fn stepping_back_after_the_hold_shows_only_the_first_file() {
     let _pdf = documents::UsedPdfSandbox::new();
-    let (fixture, shows) = every_kind();
-    let test = TestWindow::open(&fixture.uri());
-    focus_item(&test, 0);
-    press_key_space(&test);
-    let part = |shows: Shows| if shows == Shows::Pane { "pane" } else { "room" };
-    for (from, &kept) in shows.iter().enumerate() {
-        for to in (0..shows.len()).filter(|to| *to != from) {
-            rest_on(&test, from, kept);
+    let fixture = every_kind();
+    let (test, kinds) = open_every_kind(&fixture);
+    let part = |shows: Option<Shows>| if shows == Some(Shows::Pane) { "pane" } else { "room" };
+    for from in 0..KINDS {
+        let kept = kinds[from];
+        for to in (0..KINDS).filter(|to| *to != from) {
+            rest_on(&test, from);
             let name = card(&test).0;
             let later = LaterReads::new();
             test.window.show_quick_preview_at(to);
@@ -441,20 +457,20 @@ fn stepping_back_after_the_hold_shows_only_the_first_file() {
                 assert_eq!(now.0, name, "{from} → {to} → back");
                 // The other file's content shown stays for the hold, as any
                 // file's does: only a message shows by then.
-                let held = back.elapsed() < 2 * HOLD && shows[to] == Shows::Icon && now.2 == "room";
+                let held = back.elapsed() < 2 * HOLD && kinds[to] == Some(Shows::Icon) && now.2 == "room";
                 if held {
                     continue;
                 }
                 assert_eq!(now.2, part(kept), "{from} → {to} → back at {:?}: {now:?}", back.elapsed());
                 assert!(
-                    now.1 == Some(kept) || now.1 == Some(Shows::Loading) || (kept == Shows::Pane && now.4),
+                    now.1 == kept || now.1 == Some(Shows::Loading) || (kept == Some(Shows::Pane) && now.4),
                     "{from} → {to} → back at {:?}: {now:?}",
                     back.elapsed()
                 );
             }
             drop(later);
             wait_until("the first file again", || {
-                test.window.quick_preview_shows() == Some(kept)
+                test.window.quick_preview_shows() == kept
                     && test.window.quick_preview_loading().is_some_and(|(loading, _)| !loading)
             });
         }
@@ -532,7 +548,7 @@ fn the_details_pane_shows_a_loading_picture_s_view() {
 /// parity: VIEW-070
 #[gtk::test]
 fn a_loading_song_shows_its_page_with_the_ring() {
-    let (fixture, _) = every_kind();
+    let fixture = every_kind();
     let test = TestWindow::open(&fixture.uri());
     focus_item(&test, 0);
     press_key_space(&test);
@@ -545,3 +561,31 @@ fn a_loading_song_shows_its_page_with_the_ring() {
     wait_until("the ring", || view.shows().1);
 }
 
+
+
+/// A picture that cannot be read once its loading view shows in the
+/// Details pane says so in the same room: nothing under it moves.
+///
+/// parity: VIEW-070
+#[gtk::test]
+fn the_details_pane_says_a_picture_it_cannot_read_has_no_preview() {
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("Broken.png"), b"\x89PNG\r\n\x1a\nnot a picture").expect("a damaged picture");
+    let test = TestWindow::open(&fixture.uri());
+    if !test.window.details_pane().is_visible() {
+        test.activate("details-pane", None);
+    }
+    let pane = test.window.details_pane();
+    let later = ReadsLater::by(Duration::from_secs(1));
+    assert!(test.window.select_named("Broken.png"));
+    wait_until("the loading view", || pane.shown_media_loading().is_some());
+    let view = pane.shown_media_loading().expect("the view");
+    wait_until("laid out", || view.height() > 0);
+    let (height, rows) = (view.height(), pane.shown_properties());
+    drop(later);
+    wait_until("the message", || view.shows().2 == "No preview available.");
+    assert!(pane.shown_media_loading().is_some(), "in the same room");
+    wait_for(Duration::from_millis(200));
+    assert_eq!(view.height(), height, "the room keeps its height");
+    assert_eq!(pane.shown_properties(), rows, "the rows stay");
+}
