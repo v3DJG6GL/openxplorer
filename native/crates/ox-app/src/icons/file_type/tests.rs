@@ -364,7 +364,7 @@ fn content_types_name_every_new_type() {
 }
 
 /// The names older shared-mime-info releases give Apple's formats and
-/// AppImages name the same types as today's names do.
+/// `AppImage` files name the same types as today's names do.
 ///
 /// parity: LOOK-015
 #[test]
