@@ -165,6 +165,12 @@ const COLOUR_TAGS: RowText = RowText {
                grey xattr baloo power tools",
 };
 
+const PRELOAD_FOLDERS: RowText = RowText {
+    title: "Preload folders on hover",
+    description: "Start listing a folder when the pointer rests on it so it opens faster. Includes folders on connected SMB shares when network thumbnails are on.",
+    keywords: "hover preload folders navigation speed network smb",
+};
+
 const FOLDER_OPTIONS: RowText = RowText {
     title: "Folder Options",
     description: "The rest of File Explorer's folder options: browsing folders in one window or \
@@ -546,6 +552,13 @@ fn folder_views_group(page: &SettingsPage) -> SettingsGroup {
         row.add_control(&page.preference_switch(binding), ControlName::RowTitle);
         group.add_row(&row);
     }
+    let preload = SettingRow::new(PRELOAD_FOLDERS);
+    let binding = ViewOptionBinding {
+        read: |options| options.preload_folders,
+        write: |options, on| options.preload_folders = on,
+    };
+    preload.add_control(&view_option_switch(page, binding), ControlName::RowTitle);
+    group.add_row(&preload);
     group.add_row(&empty_space_click_row(
         page,
         EMPTY_SPACE_DOUBLE_CLICK,
