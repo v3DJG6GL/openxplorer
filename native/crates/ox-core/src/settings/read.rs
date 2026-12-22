@@ -117,7 +117,7 @@ pub(super) fn read_sections(source: &Value, settings: &mut SettingsData) -> Resu
         forget_the_old_default_menu(preferences, &mut update);
         forget_the_old_default_item_counts(preferences, &mut update);
         forget_the_old_default_network_icons(preferences, &mut update);
-        keep_what_the_pane_did_before_the_delay(preferences, &mut update);
+        keep_the_panes_off_the_pointer(preferences, &mut update);
         settings.preferences.apply(&update);
         keep_shared_previews_off(preferences, &mut settings.preferences);
     }
@@ -167,34 +167,22 @@ fn forget_the_old_default_network_icons(values: &Value, update: &mut Preferences
     }
 }
 
-/// A file written before the hover delay existed (`paneHoverDelay`,
-/// PROP-010) keeps what the Details and Preview panes did with it: the
-/// default delay where they followed the pointer, else off
-/// ([`PaneHoverDelay::before_the_delay`]). Only a new installation, with
-/// no file, starts at the default. Pure Windows mode, on, remembers the
-/// delay to put back as the panes had it before it was turned on, from
-/// the pane menu it remembers.
-fn keep_what_the_pane_did_before_the_delay(values: &Value, update: &mut PreferencesUpdate) {
-    let Some(values) = values.as_object() else {
-        return;
-    };
-    if values.contains_key("paneHoverDelay") {
-        return;
-    }
-    update.pane_hover_delay = Some(PaneHoverDelay::before_the_delay(values));
+/// Pure Windows mode turned on before the hover delay existed
+/// (`paneHoverDelay`, PROP-010): the panes follow only the selection, and
+/// the default delay is remembered, to come back with the mode off. The
+/// default is not stored: where that mode already remembers a delay, a
+/// file without one was written since, and the default was chosen while
+/// the mode was on.
+fn keep_the_panes_off_the_pointer(values: &Value, update: &mut PreferencesUpdate) {
     let Some(WindowsModeChange::On(before)) = update.windows_mode.as_mut() else {
         return;
     };
-    if before.contains_key("paneHoverDelay") {
+    if values.get("paneHoverDelay").is_some() || before.contains_key("paneHoverDelay") {
         return;
     }
-    let mut then = values.clone();
-    match before.get("detailsPaneOptionsMenu") {
-        Some(menu) => then.insert("detailsPaneOptionsMenu".to_owned(), menu.clone()),
-        None => then.remove("detailsPaneOptionsMenu"),
-    };
-    let delay = PaneHoverDelay::before_the_delay(&then);
-    before.insert("paneHoverDelay".to_owned(), Value::from(delay.as_str()));
+    let default = Value::from(PaneHoverDelay::default().as_str());
+    before.insert("paneHoverDelay".to_owned(), default);
+    update.pane_hover_delay = Some(PaneHoverDelay::Off);
 }
 
 /// Thumbnails are one setting for every folder (VIEW-058), but the display
@@ -354,15 +342,14 @@ mod tests {
         settings.preferences.pane_hover_delay
     }
 
-    /// A new installation starts at the default delay; a settings file
-    /// written before the delay existed keeps what the panes did then:
-    /// the default delay where they followed the pointer (the pane's
-    /// switch on and its menu shown), else off; a stored delay is read
-    /// as it is.
+    /// Everybody who never chose starts at the default delay, in a new
+    /// installation and with a settings file written before the delay
+    /// existed; the pane's old switch, stored off with any other option of
+    /// the pane, is no choice. A stored delay is read as it is.
     ///
     /// parity: PROP-010
     #[test]
-    fn a_file_from_before_the_hover_delay_keeps_what_the_panes_did() {
+    fn the_panes_follow_the_pointer_unless_a_stored_delay_is_off() {
         assert_eq!(
             SettingsData::default().preferences.pane_hover_delay,
             PaneHoverDelay::Ms250,
@@ -371,23 +358,19 @@ mod tests {
         let Outcome { settings, .. } = read(&json!({"pins": []}));
         assert_eq!(settings.preferences.pane_hover_delay, PaneHoverDelay::Ms250);
 
-        let follows = json!({"followHover": true, "hiddenFields": ["Size"]});
-        assert_eq!(
-            hover_delay_read(&json!({"detailsPaneOptions": follows})),
-            PaneHoverDelay::Ms250
-        );
-        assert_eq!(
-            hover_delay_read(&json!({"detailsPaneOptionsMenu": true, "detailsPaneOptions": follows})),
-            PaneHoverDelay::Ms250
-        );
-        for off in [
+        for never_chosen in [
             json!({}),
             json!({"theme": "dark"}),
-            json!({"detailsPaneOptions": {"followHover": false}}),
             json!({"detailsPaneOptions": {"hiddenFields": ["Size"]}}),
-            json!({"detailsPaneOptionsMenu": false, "detailsPaneOptions": follows}),
+            json!({"detailsPaneOptions": {"followHover": true}}),
+            json!({"detailsPaneOptions": {"followHover": false, "hiddenFields": ["Size"]}}),
+            json!({"detailsPaneOptionsMenu": false}),
         ] {
-            assert_eq!(hover_delay_read(&off), PaneHoverDelay::Off, "{off}");
+            assert_eq!(
+                hover_delay_read(&never_chosen),
+                PaneHoverDelay::Ms250,
+                "{never_chosen}"
+            );
         }
         for delay in PaneHoverDelay::ALL {
             let stored =
@@ -403,20 +386,16 @@ mod tests {
 
     /// A file written with Pure Windows mode on before the hover delay
     /// existed stays in that mode with the panes not following the
-    /// pointer, as they did not, and turning the mode off puts back the
-    /// delay the panes had before it was turned on.
+    /// pointer, and turning the mode off gives the default delay, as
+    /// anybody else has.
     ///
     /// parity: PROP-010
     #[test]
     fn pure_windows_mode_from_before_the_hover_delay_stays_on_and_puts_it_back() {
         use crate::settings::windows_mode::{turn_off, turn_on, windows_mode, WindowsMode};
 
-        for (follows, menu, put_back) in [
-            (true, true, PaneHoverDelay::Ms250),
-            (false, true, PaneHoverDelay::Off),
-            (true, false, PaneHoverDelay::Off),
-        ] {
-            let mut mine = Preferences {
+        for (follows, menu) in [(true, true), (false, true), (true, false)] {
+            let mine = Preferences {
                 details_pane_options_menu: menu,
                 ..Preferences::default()
             };
@@ -442,9 +421,7 @@ mod tests {
             assert_eq!(windows_mode(&upgraded), WindowsMode::On, "{follows} {menu}");
 
             upgraded.apply(&turn_off(&upgraded));
-            assert_eq!(upgraded.pane_hover_delay, put_back, "{follows} {menu}");
-            assert_eq!(upgraded.details_pane_options_menu, menu);
-            mine.pane_hover_delay = put_back;
+            assert_eq!(upgraded.pane_hover_delay, PaneHoverDelay::Ms250);
             assert_eq!(upgraded, mine, "{follows} {menu}");
         }
     }
