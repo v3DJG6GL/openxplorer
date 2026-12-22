@@ -156,9 +156,9 @@ pub(super) fn build(page: &SettingsPage) -> SettingsSection {
 /// The line of `command`: what it does, its keys, Change… and Reset.
 fn command_line(page: &SettingsPage, command: &ShortcutCommand) -> CommandLine {
     let row = gtk::Box::builder()
-        .spacing(12)
         .css_classes(["setting-row", "shortcut-row"])
         .build();
+    page.wrap_beside_hidden_list(&row, 12);
     let name = parts::wrapped_label(&command.label, "setting-title");
     name.set_valign(gtk::Align::Center);
     row.append(&name);

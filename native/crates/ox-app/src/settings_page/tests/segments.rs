@@ -43,13 +43,13 @@ const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
     ),
 ];
 
-/// The rows whose segments are wider than the row in the narrowest
-/// window, 670 px, where their drop-down shows instead.
-const DROP_DOWNS_AT_670: [&str; 0] = [];
-
-/// The row whose segments give way to its drop-down in the narrowest
-/// window at 150% text.
+/// The row whose segments the tests squeeze until its drop-down shows
+/// ([`SettingsTest::hover_row`]).
 const HOVER_ROW: &str = "Show the item under the pointer in the panes";
+
+/// How much narrower [`SettingsTest::squeeze`] makes the page, which
+/// leaves a row about 390 px in the narrowest window.
+const SQUEEZE: i32 = 200;
 
 const NETWORK_ROW: &str = "Check network and unwatched folders every";
 
@@ -81,6 +81,20 @@ impl SettingsTest {
         wait_until("the new width", || (window.width() - wanted).abs() <= 8);
         wait_for_frames(window, 3);
         self.row(title)
+    }
+
+    /// Makes the page [`SQUEEZE`] pixels narrower than its window, or as
+    /// wide again: every row has room for its English segments in the
+    /// narrowest window, which hides the category list.
+    fn squeeze(&self, squeezed: bool) {
+        self.page.set_margin_end(if squeezed { SQUEEZE } else { 0 });
+    }
+
+    /// The row [`HOVER_ROW`] in a wide window, or `squeezed` in the
+    /// narrowest one, too narrow for its segments at 200% text.
+    fn hover_row(&self, squeezed: bool) -> SettingRow {
+        self.squeeze(squeezed);
+        self.row_at_width(HOVER_ROW, if squeezed { 670 } else { 1280 })
     }
 
     /// The network interval saved in the settings file.
@@ -285,28 +299,21 @@ fn a_narrow_window_puts_the_segments_under_the_title() {
 
 /// At every window width a segment keeps its label on one line, whole,
 /// and the row its title: the segments go under the title before they cut
-/// it, and where they are wider than the row the drop-down shows instead,
-/// as for [`DROP_DOWNS_AT_670`] in the narrowest window.
+/// it, and every row has room for them, also just above the width where
+/// Settings hides its category list.
 ///
 /// parity: SET-019
 #[gtk::test]
 fn no_segment_wraps_and_no_title_is_cut_at_any_window_width() {
     let settings = SettingsTest::open();
-    for width in [1600, 1280, 1024, 961, 760, 670] {
+    for width in [1600, 1280, 1024, 961, 830, 760, 670] {
         for (title, options) in SEGMENT_ROWS {
             let row = settings.row_at_width(title, width);
             let place = format!("{title} at {width} px");
             let label = title_of(&row);
             assert!(!label.layout().is_ellipsized(), "{place}: the title is cut");
             let segments = segments_of(&row);
-            assert_eq!(
-                is_drop_down(&segments),
-                width == 670 && DROP_DOWNS_AT_670.contains(&title),
-                "{place}"
-            );
-            if is_drop_down(&segments) {
-                continue;
-            }
+            assert!(!is_drop_down(&segments), "{place}: room for the segments");
             let bounds = segments.compute_bounds(&row).expect("laid out in the row");
             let inside =
                 bounds.x() >= 0.0 && f64::from(bounds.x() + bounds.width()) <= f64::from(row.width());
@@ -375,10 +382,10 @@ fn assert_laid_out(segments: &RadioCards, place: &str) {
     }
 }
 
-/// Where equal segments are wider than the row, as in the narrowest
-/// window or at a larger text size, each takes its own label's width
-/// instead, and the drop-down stays for a row too narrow even for that;
-/// at every width from 670 to 1280 px and text from 100 to 150%.
+/// Where equal segments are wider than the row, each takes its own label's
+/// width instead, and the drop-down stays for a row too narrow even for
+/// that; at every width from 670 to 1280 px and in a squeezed page
+/// ([`SettingsTest::squeeze`]), at 100 to 200% text.
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -386,23 +393,34 @@ fn segments_take_their_labels_widths_where_equal_ones_do_not_fit() {
     let _size = TextSizeGuard::keep();
     let settings = SettingsTest::open();
     let mut of_their_own = 0;
-    for percent in [100, 125, 150] {
+    let mut drop_downs = 0;
+    for percent in [100, 125, 150, 200] {
         skin().set_text_size(TextSize::from_percent(percent));
         settle();
-        for width in [1280, 1024, 961, 760, 670] {
+        for (width, squeezed) in [
+            (1280, false),
+            (1024, false),
+            (961, false),
+            (760, false),
+            (670, false),
+            (670, true),
+        ] {
+            settings.squeeze(squeezed);
             for (title, _) in SEGMENT_ROWS {
                 let row = settings.row_at_width(title, width);
                 let segments = segments_of(&row);
-                let place = format!("{title} at {width} px, {percent}%");
+                let place = format!("{title} at {width} px, {percent}%, squeezed: {squeezed}");
                 assert_laid_out(&segments, &place);
                 let drop_down = is_drop_down(&segments);
                 let cards = segments.first_child().expect("the segments");
                 let (_, equal, _, _) = cards.measure(gtk::Orientation::Horizontal, -1);
+                drop_downs += u32::from(drop_down);
                 of_their_own += u32::from(!drop_down && equal > segments.width());
             }
         }
     }
     assert!(of_their_own > 0, "some row's segments have their labels' widths");
+    assert!(drop_downs > 0, "some row is too narrow for its segments");
 }
 
 /// The German translation of `label` in the catalogue, or `label` where
@@ -420,8 +438,8 @@ fn german(label: &str) -> String {
         .map_or_else(|| label.to_owned(), |text| text.replace("\\\"", "\""))
 }
 
-/// The German segments of every row, in the rooms a row gives them from
-/// the narrowest window's indented row up, at 100 to 150% text, keep
+/// The German segments of every row, in rooms narrower than a row's in the
+/// narrowest window, at 100 to 150% text, keep
 /// their labels whole, equal where that fits, each its own width else,
 /// and show their drop-down only where even that is too wide.
 ///
@@ -456,13 +474,13 @@ fn german_segments_fit_their_rooms_at_every_text_size() {
     }
 }
 
-/// How wide a 670 px window, the narrowest, leaves a row's controls.
+/// About how wide a squeezed row is ([`SettingsTest::squeeze`]).
 const NARROW_ROOM: i32 = 400;
 
-/// Labels too long for a narrow window at 150% text, as German's for "New
-/// tabs open" are and the hover row's are, give way to a drop-down with
-/// the same choice: it takes
-/// the keyboard, and choosing in it saves as the segments would.
+/// Labels too long for their row, as long German ones are at 150% text and
+/// the hover row's in a squeezed page at 200%, give way to a drop-down with
+/// the same choice: it takes the keyboard, and choosing in it saves as the
+/// segments would.
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -482,8 +500,8 @@ fn a_drop_down_stands_in_for_segments_that_do_not_fit() {
         "{minimum}, {natural}"
     );
 
-    let row = settings.row_at_width(HOVER_ROW, 670);
-    let segments = segments_of(&row);
+    skin().set_text_size(TextSize::from_percent(200));
+    let segments = segments_of(&settings.hover_row(true));
     assert!(is_drop_down(&segments), "a drop-down");
     let menu = segments.drop_down().expect("the segments have a drop-down");
     assert!(segments.grab_focus());
@@ -499,8 +517,7 @@ fn a_drop_down_stands_in_for_segments_that_do_not_fit() {
     });
     assert_eq!(segments.chosen_label(), "500 ms");
 
-    skin().set_text_size(TextSize::from_percent(100));
-    let row = settings.row_at_width(HOVER_ROW, 1280);
+    let row = settings.hover_row(false);
     wait_until("the segments to come back", || !is_drop_down(&segments_of(&row)));
 }
 
@@ -514,8 +531,8 @@ fn the_keyboard_changes_hands_without_scrolling_to_it() {
     let _size = TextSizeGuard::keep();
     let settings = SettingsTest::open();
     let window = &settings.test.window;
-    skin().set_text_size(TextSize::from_percent(150));
-    let segments = segments_of(&settings.row_at_width(HOVER_ROW, 1280));
+    skin().set_text_size(TextSize::from_percent(200));
+    let segments = segments_of(&settings.hover_row(false));
     wait_until("the segments to show", || !is_drop_down(&segments));
     assert!(segments.grab_focus());
     wait_for_frames(window, 5);
@@ -523,27 +540,37 @@ fn the_keyboard_changes_hands_without_scrolling_to_it() {
     let viewport = viewport.and_downcast::<gtk::Viewport>().expect("a page scrolls");
     let scrolling = viewport.vadjustment().expect("a scrolled page");
     // Past the row, and within the page, at either width.
-    let bottom_at = |width| {
-        settings.row_at_width(HOVER_ROW, width);
-        wait_until("the row to swap", || is_drop_down(&segments) == (width == 670));
+    let bottom_at = |squeezed| {
+        settings.hover_row(squeezed);
+        wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
         wait_for_frames(window, 5);
         scrolling.value() + f64::from(extent_in(&segments, &viewport).1)
     };
-    let past = bottom_at(670).max(bottom_at(1280)) + 20.0;
+    let past = bottom_at(true).max(bottom_at(false)) + 20.0;
     assert!(past <= scrolling.upper() - scrolling.page_size(), "{past}");
     scrolling.set_value(past);
 
-    for (width, squeezed) in [(670, true), (1280, false)] {
-        settings.row_at_width(HOVER_ROW, width);
+    for squeezed in [true, false] {
+        settings.hover_row(squeezed);
         wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
         wait_for_frames(window, 5);
         let menu = segments.drop_down().expect("the segments have a drop-down");
         let chosen = segments.segment_labelled("250 ms");
         let focused = (menu.focus_child().is_some(), chosen.has_focus());
-        assert_eq!(focused, (squeezed, !squeezed), "the keyboard at {width}");
-        assert!(extent_in(&segments, &viewport).1 < 0.0, "out of view at {width}");
+        assert_eq!(
+            focused,
+            (squeezed, !squeezed),
+            "the keyboard, squeezed: {squeezed}"
+        );
+        assert!(
+            extent_in(&segments, &viewport).1 < 0.0,
+            "out of view, squeezed: {squeezed}"
+        );
         let now = scrolling.value();
-        assert!((now - past).abs() < 1.0, "{width}: scrolled from {past} to {now}");
+        assert!(
+            (now - past).abs() < 1.0,
+            "squeezed {squeezed}: scrolled from {past} to {now}"
+        );
         assert!(viewport.is_scroll_to_focus(), "Tab still scrolls the page");
     }
 }
@@ -559,17 +586,17 @@ fn screen_readers_meet_only_the_segments_or_the_drop_down() {
     let Some(bus) = AtSpi::connect(&settings.test.window) else {
         return;
     };
-    skin().set_text_size(TextSize::from_percent(150));
-    for (width, squeezed) in [(1280, false), (670, true), (1280, false)] {
-        let segments = segments_of(&settings.row_at_width(HOVER_ROW, width));
+    skin().set_text_size(TextSize::from_percent(200));
+    for squeezed in [false, true, false] {
+        let segments = segments_of(&settings.hover_row(squeezed));
         wait_until("the row to swap", || is_drop_down(&segments) == squeezed);
         let heard = bus.everything();
         let hears =
             |role: &str, name: &str| heard.iter().any(|heard| heard.role == role && heard.name == name);
         let segment = hears("radio button", "250 ms");
-        assert_eq!(segment, !squeezed, "the segments at {width}");
+        assert_eq!(segment, !squeezed, "the segments, squeezed: {squeezed}");
         let drop_down = hears("push button", HOVER_ROW);
-        assert_eq!(drop_down, squeezed, "the drop-down at {width}");
+        assert_eq!(drop_down, squeezed, "the drop-down, squeezed: {squeezed}");
     }
 }
 

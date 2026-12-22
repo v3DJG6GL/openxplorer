@@ -131,6 +131,7 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         Icon::Maximize => glyph(0xE922, "ChromeMaximize"),
         Icon::MoreHorizontal => glyph(0xE712, "More"),
         Icon::MusicNote => glyph(0xE90B, "MusicInfo"),
+        Icon::Navigation16 => glyph(0xE700, "GlobalNavButton"),
         Icon::Open => glyph(0xE8E5, "OpenFile"),
         Icon::Organization | Icon::GlobeDesktop => glyph(0xE968, "Network"),
         Icon::PaintBrush => glyph(0xE771, "Personalize"),

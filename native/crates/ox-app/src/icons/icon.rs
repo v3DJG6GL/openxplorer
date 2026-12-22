@@ -311,6 +311,8 @@ pub(crate) enum Icon {
     /// The Music folder in colour: an original colour icon made for `OpenXplorer` in Fluent's colour style
     /// (`native/icon-sources`), as Microsoft publishes no colour design of it.
     MusicColor20,
+    /// `navigation_16_regular`: Settings' categories in a narrow window.
+    Navigation16,
     /// `open_20_regular`: the details pane's Open and a link's Show target.
     Open,
     /// Options in the "…" menu: an original icon
@@ -541,6 +543,7 @@ impl Icon {
             Icon::MoreHorizontal => "ox-more-horizontal-20-symbolic",
             Icon::MusicNote => "ox-music-note-2-20-symbolic",
             Icon::MusicColor20 => "ox-music-20-color",
+            Icon::Navigation16 => "ox-navigation-16-symbolic",
             Icon::Open => "ox-open-20-symbolic",
             Icon::Options24 => "ox-options-24-symbolic",
             Icon::Organization => "ox-organization-20-symbolic",
@@ -652,7 +655,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 144] = [
+pub(crate) const ALL_ICONS: [Icon; 145] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -745,6 +748,7 @@ pub(crate) const ALL_ICONS: [Icon; 144] = [
     Icon::MoreHorizontal,
     Icon::MusicNote,
     Icon::MusicColor20,
+    Icon::Navigation16,
     Icon::Open,
     Icon::Options24,
     Icon::Organization,

@@ -177,6 +177,9 @@ impl IndexSuggestions {
                 .css_classes(["suggestion-heading"])
                 .build();
             grid.attach(&heading, column, 0, 1, 1);
+            if column > 1 {
+                self.show_when_stacked(&heading, false);
+            }
         }
         let listed = self.imp().listed.borrow().clone();
         for (line, candidate) in (1..).zip(&listed) {
@@ -189,10 +192,44 @@ impl IndexSuggestions {
     fn attach_line(&self, line: i32, candidate: &IndexCandidate) {
         let grid = &self.imp().grid;
         grid.attach(&self.check_box(candidate), 0, line, 1, 1);
-        grid.attach(&folder_cell(candidate), 1, line, 1, 1);
-        grid.attach(&muted_label(candidate.reason.text()), 2, line, 1, 1);
-        grid.attach(&muted_label(&candidate.location), 3, line, 1, 1);
+        grid.attach(&self.folder_cell(candidate), 1, line, 1, 1);
+        for (column, text) in (2..).zip([candidate.reason.text(), &candidate.location]) {
+            let cell = muted_label(text);
+            self.show_when_stacked(&cell, false);
+            grid.attach(&cell, column, line, 1, 1);
+        }
         grid.attach(&self.index_button(candidate), 4, line, 1, 1);
+    }
+
+    /// The folder's picture, name and path, with its reason and location
+    /// under them in a window too narrow for their columns.
+    fn folder_cell(&self, candidate: &IndexCandidate) -> gtk::Box {
+        let cell = gtk::Box::builder().spacing(10).hexpand(true).build();
+        let art = if candidate.is_network {
+            Art::SHARE
+        } else {
+            Art::Folder
+        };
+        cell.append(&ArtImage::new(art, FOLDER_ART));
+        let texts = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        texts.append(&parts::wrapped_label(&candidate.label, "setting-title"));
+        texts.append(&parts::wrapped_label(&candidate.path, "setting-description"));
+        for text in [candidate.reason.text(), &candidate.location] {
+            let text = parts::wrapped_label(text, "setting-description");
+            self.show_when_stacked(&text, true);
+            texts.append(&text);
+        }
+        cell.append(&texts);
+        cell
+    }
+
+    /// Shows `text` only where the window is too narrow for the table's
+    /// columns when `stacked`, else only where it is not. The line stays,
+    /// and with it the keyboard on its box or button.
+    fn show_when_stacked(&self, text: &gtk::Label, stacked: bool) {
+        if let Some(page) = self.page() {
+            page.follow_hidden_list(text, move |text, hidden| text.set_visible(hidden == stacked));
+        }
     }
 
     /// The box that selects `candidate`, named "Cache <label>" as the
@@ -271,10 +308,14 @@ impl IndexSuggestions {
         imp.index_selected.set_sensitive(count > 0);
     }
 
+    /// The page the table is on.
+    fn page(&self) -> Option<SettingsPage> {
+        self.imp().page.get().and_then(glib::WeakRef::upgrade)
+    }
+
     /// Hands `command` to the page.
     fn run(&self, command: IndexCommand) {
-        let page = self.imp().page.get().and_then(glib::WeakRef::upgrade);
-        if let Some(page) = page {
+        if let Some(page) = self.page() {
             page.run_index_command(command);
         }
     }
@@ -293,22 +334,6 @@ impl IndexSuggestions {
     pub(crate) fn click_index_selected(&self) {
         self.imp().index_selected.emit_clicked();
     }
-}
-
-/// The folder's picture, name and path.
-fn folder_cell(candidate: &IndexCandidate) -> gtk::Box {
-    let cell = gtk::Box::builder().spacing(10).hexpand(true).build();
-    let art = if candidate.is_network {
-        Art::SHARE
-    } else {
-        Art::Folder
-    };
-    cell.append(&ArtImage::new(art, FOLDER_ART));
-    let texts = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    texts.append(&parts::wrapped_label(&candidate.label, "setting-title"));
-    texts.append(&parts::wrapped_label(&candidate.path, "setting-description"));
-    cell.append(&texts);
-    cell
 }
 
 /// A muted cell of the table.

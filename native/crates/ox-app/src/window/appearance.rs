@@ -42,10 +42,11 @@ impl BrowserWindow {
             self.show_text_size_in(pane);
         }
         // Larger text widens the navigation pane at its default width,
-        // and the details pane.
+        // and the details pane, and hides Settings' list sooner.
         self.fit_sidebar_to_text(size.scale());
         if self.width() > 0 {
             self.fit_details_pane_width(self.width());
+            self.fit_settings_list(self.width());
         }
         // This PC's tiles and icon views follow the text size and icon spacing.
         self.render_landing();

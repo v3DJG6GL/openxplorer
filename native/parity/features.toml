@@ -15213,7 +15213,7 @@ python_tests = [
 ]
 bridge = []
 native = "done"
-native_note = "The navigation column shows 'Settings', 'Your explorer, your way.', the 'Search settings' box with its match count, the category list and 'Back to files' (native/crates/ox-app/resources/ui/settings-page.ui). The sections are the SET-019 categories (General, Appearance, Menus & shortcuts, Files & folders, ZIP & archives, Confirmations, Search, Default apps, About), shown one at a time instead of scrolled to; a narrow window narrows the column instead of turning it into a top bar. GTK has no element ids. Test: native/crates/ox-app/src/settings_page/tests.rs (the_navigation_column_names_the_page_its_search_and_categories)."
+native_note = "The navigation column shows 'Settings', 'Your explorer, your way.', the 'Search settings' box with its match count, the category list and 'Back to files' (native/crates/ox-app/resources/ui/settings-page.ui). The sections are the SET-019 categories (General, Appearance, Menus & shortcuts, Files & folders, ZIP & archives, Confirmations, Search, Default apps, About), shown one at a time instead of scrolled to; a narrow window narrows the column, and a narrower one hides it behind a button (SET-024). GTK has no element ids. Test: native/crates/ox-app/src/settings_page/tests.rs (the_navigation_column_names_the_page_its_search_and_categories)."
 
 [[feature]]
 id = "SET-004"
@@ -15562,6 +15562,20 @@ python_tests = []
 bridge = []
 native = "done"
 native_note = "Stored as preferences.showDriveLetters, only when off. Places::shown_label (native/crates/ox-app/src/places.rs) drops the letter with ox_core::location::without_drive_letter where a label is shown; the logic that reads letters (Z: in the address bar, the letters already taken, Disconnect) reads the saved label. Tabs, the address bar, the Details pane and Properties name a share by its folder, never by this label. Tests: native/crates/ox-core/src/location/drive_letters.rs (a_label_loses_only_its_drive_letter), native/crates/ox-app/src/dialogs/network_map.rs (without_letters_map_network_drive_asks_only_for_the_folder), native/crates/ox-app/src/window/sidebar/entries.rs (without_letters_a_mapped_share_is_named_by_its_folder)."
+
+[[feature]]
+id = "SET-024"
+area = "SET"
+title = "Settings hides its category list behind a button in a narrow window"
+behaviour = "In a window 800 px wide or less, or wider with larger text (110%: 880 px, 120% and more: 960 px), Settings shows one page at the full width under a line with a three-line button, Settings categories, and the settings search. The button opens the category list over the page, 320 px wide, wider with larger text, always leaving 48 px of the page. The button, a category, a click beside the list, Escape, Alt+Left and a wider window close it. Enter or Space on the button opens the list on the current category, the arrow keys change the page behind it, and Enter closes it and goes into the page. Typing anywhere, and Ctrl+F, search in the line and close the list. The words typed, the cursor and the keyboard's place stay as the window is resized across the limit. It is no setting: File Explorer has no Settings page, and Windows 11's Settings app does the same."
+origin = ["openxplorer"]
+priority = "should"
+openxplorer = "missing"
+sources = ["user request 2026-12-22: Settings is too wide in a very narrow window (issue #98), version B of the mockup approved; the switch at 800 px instead of its 680 px, as the window is never narrower than 670 px"]
+python_tests = []
+bridge = []
+native = "done"
+native_note = "native/crates/ox-app/src/settings_page/list_pane.rs moves the wide window's own list and search box into the pane and the line (resources/ui/settings-page.ui), so they keep their state; follow_hidden_list there gives the Indexed folders and Keyboard shortcuts rows more lines; hides_settings_list (native/crates/ox-app/src/window/breakpoints.rs) says when. A window's own least width is 670 px (window_size.rs), less only on a screen narrower than that. Tests: native/crates/ox-app/src/settings_page/tests/list_pane.rs, larger_text_hides_the_settings_list_in_wider_windows in breakpoints.rs."
 
 [[feature]]
 id = "SET-019"
@@ -16035,7 +16049,7 @@ native_note = "native/crates/ox-app/src/window/toast.rs (one toast, replaced, hi
 id = "LOOK-022"
 area = "LOOK"
 title = "Responsive layout breakpoints"
-behaviour = "At ≤1190 px paddings and column widths tighten. At ≤960 px the details pane is hidden. Between 1190 and 961 px the details pane narrows with the window, from 235 down to 180 px, and the Details list's Name column gives way first, down to 140 px, before the list scrolls sideways, so the pane never cuts columns off (native change: the Python app kept Name at 260 px). At ≤680 px search, Cut, Rename, Copy path and the Details button are hidden, the Date and Type columns drop, and cards use one column. At ≤1050 px the appearance label is hidden. At ≤1150 or 750 px search columns adapt. Settings stacks at ≤650 px. Properties and versions reflow at ≤660, 820 and 500 px."
+behaviour = "At ≤1190 px paddings and column widths tighten. At ≤960 px the details pane is hidden. Between 1190 and 961 px the details pane narrows with the window, from 235 down to 180 px, and the Details list's Name column gives way first, down to 140 px, before the list scrolls sideways, so the pane never cuts columns off (native change: the Python app kept Name at 260 px). At ≤680 px search, Cut, Rename, Copy path and the Details button are hidden, the Date and Type columns drop, and cards use one column. At ≤1050 px the appearance label is hidden. At ≤1150 or 750 px search columns adapt. Settings stacks at ≤650 px (native change: it hides its category list behind a button at ≤800 px, SET-024). Properties and versions reflow at ≤660, 820 and 500 px."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"

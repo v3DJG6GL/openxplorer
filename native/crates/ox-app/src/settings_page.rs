@@ -14,7 +14,8 @@
 //! [`files_folders`], [`archives`], [`confirmations`], [`indexing`],
 //! [`default_apps`] with [`brave`], [`about`]) as a [`section::SettingsSection`], from the
 //! pieces in [`row`], [`group`], [`parts`] and [`choice_list`]. The list
-//! and the search are in [`navigation`].
+//! and the search are in [`navigation`]; a narrow window hides the list
+//! behind a button ([`list_pane`]).
 //!
 //! A window builds the page the first time Settings is shown
 //! ([`building`]). Every row reads and writes the shared settings file
@@ -40,6 +41,7 @@ mod indexed_folders;
 mod indexing;
 mod info_bubble;
 mod keyboard_shortcuts;
+mod list_pane;
 mod menus_shortcuts;
 mod navigation;
 mod pages;
@@ -147,6 +149,32 @@ mod imp {
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(file = "../resources/ui/settings-page.ui")]
     pub(crate) struct SettingsPage {
+        /// The line at the top of a narrow window: the list's button and
+        /// the search.
+        #[template_child]
+        pub(super) line: TemplateChild<gtk::Box>,
+        /// The button that opens the hidden list.
+        #[template_child]
+        pub(super) list_button: TemplateChild<gtk::Button>,
+        /// The three lines of the list's button.
+        #[template_child]
+        pub(super) list_glyph: TemplateChild<gtk::Image>,
+        /// The page, with the list's pane over it.
+        #[template_child]
+        pub(super) overlay: TemplateChild<gtk::Overlay>,
+        /// The list and the page side by side.
+        #[template_child]
+        pub(super) columns: TemplateChild<gtk::Box>,
+        /// The hidden list while it is open.
+        #[template_child]
+        pub(super) list_pane: TemplateChild<gtk::ScrolledWindow>,
+        /// The left side: the heading, the search, the list and "Back to
+        /// files".
+        #[template_child]
+        pub(super) navigation: TemplateChild<gtk::Box>,
+        /// "Settings".
+        #[template_child]
+        pub(super) heading: TemplateChild<gtk::Label>,
         /// "Your explorer, your way."
         #[template_child]
         pub(super) subtitle: TemplateChild<gtk::Label>,
@@ -162,6 +190,9 @@ mod imp {
         /// The arrow of "Back to files".
         #[template_child]
         pub(super) back_glyph: TemplateChild<gtk::Image>,
+        /// The words of "Back to files".
+        #[template_child]
+        pub(super) back_label: TemplateChild<gtk::Label>,
         /// One page per category and sub-page, and the no-match page.
         #[template_child]
         pub(super) pages: TemplateChild<gtk::Stack>,
@@ -187,6 +218,9 @@ mod imp {
         pub(super) subpages: RefCell<HashMap<Subpage, SettingsSection>>,
         /// What the right side shows.
         pub(super) view: Cell<SettingsView>,
+        /// The time of the click on a category that closed the list open
+        /// over the page.
+        pub(super) category_clicked: Cell<Option<u32>>,
         /// What the settings search looks for.
         pub(super) query: RefCell<SearchQuery>,
         /// The folders the search index keeps and can take.
@@ -307,8 +341,8 @@ glib::wrapper! {
 }
 
 impl SettingsPage {
-    /// Gives the template what it cannot express: the subtitle and the
-    /// back arrow.
+    /// Gives the template what it cannot express: the subtitle, the glyphs
+    /// and the hidden list's behaviour.
     fn finish_template(&self) {
         let imp = self.imp();
         imp.subtitle.set_text(Page::Settings.subtitle());
@@ -323,6 +357,7 @@ impl SettingsPage {
             self,
             move |_| page.emit_by_name::<()>(BACK_TO_FILES, &[])
         ));
+        self.connect_list_pane();
     }
 
     /// Shows the settings `context` shares, and keeps the rows showing its
@@ -375,8 +410,9 @@ impl SettingsPage {
     }
 
     /// Settings opened, at `view` when one is asked for, else where it was
-    /// left, with keyboard focus on the chosen category, so arrow keys,
-    /// Escape and typing reach the page at once. Showing the page reads
+    /// left, with keyboard focus on the chosen category, or on the button
+    /// of the hidden list, so the keyboard and typing reach the page at
+    /// once. Showing the page reads
     /// what may have changed while it was hidden.
     pub(crate) fn open(&self, view: Option<SettingsView>) {
         // Built here too: a window opened at Settings is not shown yet.

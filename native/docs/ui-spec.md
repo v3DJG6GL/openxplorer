@@ -145,6 +145,9 @@ and does not "improve" them away.
      equal width where that fits the row; where not, each is as wide as its
      label, and only a row whose labels do not fit even so shows the
      drop-down in their place (decided 2026-12-22).
+   - Settings hides its category list behind a button in a narrow window
+     (SET-024) in Pure Windows mode as well: File Explorer has no Settings
+     page to copy, and Windows 11's Settings app does the same.
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
@@ -857,7 +860,7 @@ Owner decision 2026-11-06: This PC follows Windows 11 (grouped drive tiles, no h
 - A drive is copied as Windows Explorer copies it and never cut (2026-11-07, CMD-038): Ctrl+C, the drive menu's Copy and the command bar's Copy with drive tiles selected put the drives on the clipboard, in the app's own format and as text only, so no other file manager pastes a drive's contents. Paste into a folder makes a shortcut to each drive, named as This PC names it (`Local Disk - Shortcut`, then `(2)`), and selects it; the other pasted items are copied as usual. A drive tile or drive row drags as a link ("Create link in Documents"); a right-drag's drop menu offers only Create shortcuts here. A drive dropped on the Recycle Bin is refused. A phone's or camera's Copy is greyed out: its root has no path a shortcut could point to.
 - Network is no landing page: it is listed like a folder, as in Windows 11 (2026-11-06), its discovered computers as items of the type "Computer" with the server on the network bar, in the folder's view. Where the network browser cannot be read, Windows' info bar shows above the items, across the folder panes: "Network discovery is turned off. Network computers and devices are not visible. Click to learn more..." (Windows says "Click to change...": OpenXplorer cannot turn discovery on, so the bar opens Help at Network locations), padding `7 14`, the caution tokens of C35 (`ox_caution_bg`, `ox_caution_text`, a 1 px `ox_caution_border` below), GIO's reason as its tooltip.
 - Recent table: 12 px rows with 10 px padding and 1 px `@ox_border` dividers.
-- Settings: left navigation 244 wide on `@ox_sidebar`; sections max 1000 wide, radius **7** (9) (R09), padding 24.
+- Settings: left navigation 244 wide on `@ox_sidebar`; sections max 1000 wide, radius **7** (9) (R09), padding 24. In a window 800 px wide or less (800 × the text size, up to 960) the navigation is hidden (SET-024): a 48 px line with the address row's look has a 34 × 34 button with a 16 px three-line glyph (`ox-navigation-16`) and the settings search, and the page takes the whole width, padding `20 18 24`. The button opens the category list over the page, under the line: 320 px wide × the text size, always leaving 48 px of the page, on `@ox_flyout` with a flyout's line and shadow, radius 8 at its free corner, padding `12 10`, "Back to files" at its bottom; a long name takes a second line; nothing is dimmed or animated. While the list is hidden, the rows of Indexed folders and Keyboard shortcuts take more lines where they do not fit on one, and a suggested folder has its reason and location under its path.
 
 ### 4.17 Progress window
 

@@ -10,9 +10,9 @@
 
 use std::cell::{Cell, OnceCell};
 
-use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use gtk::{glib, pango};
 
 use super::pages::Category;
 use crate::icons;
@@ -95,6 +95,17 @@ impl CategoryRow {
             .category
             .get()
             .expect("CategoryRow::new sets the category")
+    }
+
+    /// Lets a long name take a second line, or cuts it off at its end.
+    pub(super) fn wrap_title(&self, wrap: bool) {
+        let title = &self.imp().title;
+        title.set_wrap(wrap);
+        title.set_ellipsize(if wrap {
+            pango::EllipsizeMode::None
+        } else {
+            pango::EllipsizeMode::End
+        });
     }
 
     /// How many of the category's settings match the search typed now.

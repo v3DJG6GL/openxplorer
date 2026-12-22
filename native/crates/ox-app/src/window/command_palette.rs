@@ -577,6 +577,7 @@ impl BrowserWindow {
                 Some(widget) if widget.is_mapped() => {
                     widget.grab_focus();
                 }
+                _ if self.shows_settings() => self.settings_page().focus_chosen_category(),
                 _ => self.folder_pane().focus_view(),
             }
         }

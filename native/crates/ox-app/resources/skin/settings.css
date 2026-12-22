@@ -423,3 +423,28 @@ checkbutton.theme-radio:focus-visible > radio { box-shadow: 0 0 0 2px @ox_focus_
 .settings.narrow .theme-preview .preview-accent-line { margin-right: 50px; }
 .settings.narrow .theme-preview .preview-line { margin-right: 18px; }
 .settings.narrow .theme-preview .preview-short-line { margin-right: 34px; }
+
+/* ---- A narrow window's line and list (src/settings_page/list_pane.rs) ----
+   The line has the address row's look: 48px with its line, its 34px
+   button and 32px field 7px and 8px down; its height follows the text
+   size (src/theme/fonts.rs). The list lies over the page as a flyout. */
+.settings-line {
+  background-color: @ox_chrome;
+  border-bottom: 1px solid @ox_border;
+  padding: 7px 11px 6px 8px;
+  border-spacing: 6px;
+}
+window.ox .settings-line button { min-width: 34px; min-height: 34px; }
+window.ox .settings-line entry.settings-search { border-bottom-color: @ox_field_bottom; border-radius: 4px; }
+.settings-list-pane {
+  background-color: @ox_flyout;
+  border: solid @ox_flyout_stroke;
+  border-width: 0 1px 1px 0;
+  border-radius: 0 0 8px 0;
+  box-shadow: 0 0 2px @ox_shadow_ambient, 0 8px 16px @ox_shadow_key;
+}
+.settings-list-pane:dir(rtl) { border-width: 0 0 1px 1px; border-radius: 0 0 0 8px; }
+.settings.list-hidden .settings-navigation { min-width: 0; padding: 12px 10px; background: none; border: none; }
+.settings.list-hidden list.settings-categories { margin-top: 0; }
+.settings.list-hidden .settings-content { padding: 20px 18px 24px 18px; }
+.settings.list-hidden .settings-no-matches { margin: 20px 18px; }

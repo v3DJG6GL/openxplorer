@@ -158,6 +158,11 @@ impl BrowserWindow {
         if !self.window_key_applies(command) {
             return glib::Propagation::Proceed;
         }
+        // Back leaves Settings' open category list first, with no history
+        // too.
+        if command == KeyCommand::Window(WindowAction::Back) && self.settings_page().leave_list() {
+            return glib::Propagation::Stop;
+        }
         if command == KeyCommand::RevealInNavigationPane {
             self.reveal_in_navigation_pane();
             return glib::Propagation::Stop;
