@@ -864,9 +864,7 @@ impl DetailsPane {
             // A document that showed no pages is not tried again, and one
             // still read with the page before kept is drawn at the width
             // it was asked for.
-            if shows_this_page && self.contents().stack.visible_child_name().as_deref() == Some(PDF) {
-                self.draw_pages_again(&page);
-            }
+            self.draw_shown_pages_again();
             return;
         }
         let wanted = imp.wanted_page.borrow().clone();
@@ -876,6 +874,18 @@ impl DetailsPane {
         // page of the item before stays outdated.
         imp.page_read_again
             .set(shows_this_page && imp.page_outdated.get());
+    }
+
+    /// Draws the document's pages shown again, if there are any, for the
+    /// pane's width and its display's scale now.
+    pub(super) fn draw_shown_pages_again(&self) {
+        let imp = self.imp();
+        let page = imp.shown_page.borrow().clone();
+        let shows_pages =
+            !imp.page_outdated.get() && self.contents().stack.visible_child_name().as_deref() == Some(PDF);
+        if let Some(page @ (PreviewPage::Pdf(_) | PreviewPage::Document(..))) = page.filter(|_| shows_pages) {
+            self.draw_pages_again(&page);
+        }
     }
 
     /// Draws the pages of `page`, the document shown, again for the
@@ -1749,6 +1759,11 @@ thread_local! {
 
 #[cfg(test)]
 impl DetailsPane {
+    /// The pages shown, for tests.
+    pub(in crate::window) fn shown_pages_of_test(&self) -> Vec<gtk::Picture> {
+        self.shown_pages().collect()
+    }
+
     /// The first page of each batch of pages drawn again for a wider
     /// pane since it was last asked, in the order they were drawn, for
     /// tests.

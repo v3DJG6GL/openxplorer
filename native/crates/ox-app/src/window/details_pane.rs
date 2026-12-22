@@ -460,6 +460,9 @@ mod imp {
                 pane.show_new_thumbnail_of(uri);
                 true
             });
+            // On a display of a larger scale a document's pages are drawn
+            // again for its pixels.
+            pane.connect_scale_factor_notify(super::DetailsPane::draw_shown_pages_again);
             // A pane shown again catches up with the selection, whose
             // preview was not read while it was hidden.
             // It waits for the main loop: the pane is shown while the
