@@ -209,16 +209,156 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::SelectAllOff
         | Icon::SelectAllOn
         | Icon::Table => WindowsSource::None(UNUSED),
-        Icon::CodeColor20
-        | Icon::CodeColor24
-        | Icon::DesktopColor20
+        Icon::DesktopColor20
         | Icon::DismissCircleColor32
         | Icon::DocumentColor20
         | Icon::DocumentColor32
         | Icon::DocumentColor48
-        | Icon::DocumentTextColor20
-        | Icon::DocumentTextColor32
-        | Icon::DocumentTextColor48
+        | Icon::TypeTextColor20
+        | Icon::TypeTextColor32
+        | Icon::TypeTextColor48
+        | Icon::TypeTextTxtColor32
+        | Icon::TypeTextTxtColor48
+        | Icon::TypeTextMarkupColor20
+        | Icon::TypeTextMarkupColor32
+        | Icon::TypeTextMarkupColor48
+        | Icon::TypeTextMarkupMdColor32
+        | Icon::TypeTextMarkupMdColor48
+        | Icon::TypeTextMarkupRstColor32
+        | Icon::TypeTextMarkupRstColor48
+        | Icon::TypeTextLogColor20
+        | Icon::TypeTextLogColor32
+        | Icon::TypeTextLogColor48
+        | Icon::TypeTextLogLogColor32
+        | Icon::TypeTextLogLogColor48
+        | Icon::TypeCodeColor20
+        | Icon::TypeCodeColor32
+        | Icon::TypeCodeColor48
+        | Icon::TypeCodeJsonColor20
+        | Icon::TypeCodeJsonColor32
+        | Icon::TypeCodeJsonColor48
+        | Icon::TypeCodeJsonJsonColor32
+        | Icon::TypeCodeJsonJsonColor48
+        | Icon::TypeCodeYamlColor20
+        | Icon::TypeCodeYamlColor32
+        | Icon::TypeCodeYamlColor48
+        | Icon::TypeCodeYamlYamlColor32
+        | Icon::TypeCodeYamlYamlColor48
+        | Icon::TypeCodeTomlColor20
+        | Icon::TypeCodeTomlColor32
+        | Icon::TypeCodeTomlColor48
+        | Icon::TypeCodeTomlTomlColor32
+        | Icon::TypeCodeTomlTomlColor48
+        | Icon::TypeCodeXmlColor20
+        | Icon::TypeCodeXmlColor32
+        | Icon::TypeCodeXmlColor48
+        | Icon::TypeCodeXmlXmlColor32
+        | Icon::TypeCodeXmlXmlColor48
+        | Icon::TypeCodeCssColor20
+        | Icon::TypeCodeCssColor32
+        | Icon::TypeCodeCssColor48
+        | Icon::TypeCodeCssCssColor32
+        | Icon::TypeCodeCssCssColor48
+        | Icon::TypeCodeSassColor20
+        | Icon::TypeCodeSassColor32
+        | Icon::TypeCodeSassColor48
+        | Icon::TypeCodeSassScssColor32
+        | Icon::TypeCodeSassScssColor48
+        | Icon::TypeCodeSassSassColor32
+        | Icon::TypeCodeSassSassColor48
+        | Icon::TypeCodeLessColor20
+        | Icon::TypeCodeLessColor32
+        | Icon::TypeCodeLessColor48
+        | Icon::TypeCodeLessLessColor32
+        | Icon::TypeCodeLessLessColor48
+        | Icon::TypeCodeJsColor20
+        | Icon::TypeCodeJsColor32
+        | Icon::TypeCodeJsColor48
+        | Icon::TypeCodeJsJsColor32
+        | Icon::TypeCodeJsJsColor48
+        | Icon::TypeCodeJsJsxColor32
+        | Icon::TypeCodeJsJsxColor48
+        | Icon::TypeCodeTsColor20
+        | Icon::TypeCodeTsColor32
+        | Icon::TypeCodeTsColor48
+        | Icon::TypeCodeTsTsColor32
+        | Icon::TypeCodeTsTsColor48
+        | Icon::TypeCodeTsTsxColor32
+        | Icon::TypeCodeTsTsxColor48
+        | Icon::TypeCodePhpColor20
+        | Icon::TypeCodePhpColor32
+        | Icon::TypeCodePhpColor48
+        | Icon::TypeCodePhpPhpColor32
+        | Icon::TypeCodePhpPhpColor48
+        | Icon::TypeCodePyColor20
+        | Icon::TypeCodePyColor32
+        | Icon::TypeCodePyColor48
+        | Icon::TypeCodePyPyColor32
+        | Icon::TypeCodePyPyColor48
+        | Icon::TypeCodeRsColor20
+        | Icon::TypeCodeRsColor32
+        | Icon::TypeCodeRsColor48
+        | Icon::TypeCodeRsRsColor32
+        | Icon::TypeCodeRsRsColor48
+        | Icon::TypeCodeCColor20
+        | Icon::TypeCodeCColor32
+        | Icon::TypeCodeCColor48
+        | Icon::TypeCodeCCColor32
+        | Icon::TypeCodeCCColor48
+        | Icon::TypeCodeCHColor32
+        | Icon::TypeCodeCHColor48
+        | Icon::TypeCodeCppColor20
+        | Icon::TypeCodeCppColor32
+        | Icon::TypeCodeCppColor48
+        | Icon::TypeCodeCppCppColor32
+        | Icon::TypeCodeCppCppColor48
+        | Icon::TypeCodeCppHppColor32
+        | Icon::TypeCodeCppHppColor48
+        | Icon::TypeCodeCsColor20
+        | Icon::TypeCodeCsColor32
+        | Icon::TypeCodeCsColor48
+        | Icon::TypeCodeCsCsharpColor32
+        | Icon::TypeCodeCsCsharpColor48
+        | Icon::TypeCodeGoColor20
+        | Icon::TypeCodeGoColor32
+        | Icon::TypeCodeGoColor48
+        | Icon::TypeCodeGoGoColor32
+        | Icon::TypeCodeGoGoColor48
+        | Icon::TypeCodeJavaColor20
+        | Icon::TypeCodeJavaColor32
+        | Icon::TypeCodeJavaColor48
+        | Icon::TypeCodeJavaJavaColor32
+        | Icon::TypeCodeJavaJavaColor48
+        | Icon::TypeCodeKtColor20
+        | Icon::TypeCodeKtColor32
+        | Icon::TypeCodeKtColor48
+        | Icon::TypeCodeKtKtColor32
+        | Icon::TypeCodeKtKtColor48
+        | Icon::TypeCodeSwiftColor20
+        | Icon::TypeCodeSwiftColor32
+        | Icon::TypeCodeSwiftColor48
+        | Icon::TypeCodeSwiftSwiftColor32
+        | Icon::TypeCodeSwiftSwiftColor48
+        | Icon::TypeCodeRbColor20
+        | Icon::TypeCodeRbColor32
+        | Icon::TypeCodeRbColor48
+        | Icon::TypeCodeRbRbColor32
+        | Icon::TypeCodeRbRbColor48
+        | Icon::TypeCodeLuaColor20
+        | Icon::TypeCodeLuaColor32
+        | Icon::TypeCodeLuaColor48
+        | Icon::TypeCodeLuaLuaColor32
+        | Icon::TypeCodeLuaLuaColor48
+        | Icon::TypeCodeVueColor20
+        | Icon::TypeCodeVueColor32
+        | Icon::TypeCodeVueColor48
+        | Icon::TypeCodeVueVueColor32
+        | Icon::TypeCodeVueVueColor48
+        | Icon::TypeCodeSqlColor20
+        | Icon::TypeCodeSqlColor32
+        | Icon::TypeCodeSqlColor48
+        | Icon::TypeCodeSqlSqlColor32
+        | Icon::TypeCodeSqlSqlColor48
         | Icon::TypePdfColor20
         | Icon::TypePdfColor32
         | Icon::TypePdfColor48
@@ -319,6 +459,15 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::TypeArchiveCabColor32
         | Icon::TypeArchiveCabColor48
         | Icon::TypeArchiveLzmaColor48
+        | Icon::TypeArchiveTarXzColor48
+        | Icon::TypeArchiveTarGzColor48
+        | Icon::TypeArchiveTarBz2Color48
+        | Icon::TypeArchiveTarZstColor48
+        | Icon::TypeZipFolderColor20
+        | Icon::TypeZipFolderColor32
+        | Icon::TypeZipFolderColor48
+        | Icon::TypeZipFolderZipColor32
+        | Icon::TypeZipFolderZipColor48
         | Icon::TypeDiscImageColor20
         | Icon::TypeDiscImageColor32
         | Icon::TypeDiscImageColor48
@@ -341,6 +490,22 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::TypeConfigColor20
         | Icon::TypeConfigColor32
         | Icon::TypeConfigColor48
+        | Icon::TypeConfigIniColor32
+        | Icon::TypeConfigIniColor48
+        | Icon::TypeConfigCfgColor32
+        | Icon::TypeConfigCfgColor48
+        | Icon::TypeConfigConfColor32
+        | Icon::TypeConfigConfColor48
+        | Icon::TypeConfigRegColor32
+        | Icon::TypeConfigRegColor48
+        | Icon::TypeConfigInfColor32
+        | Icon::TypeConfigInfColor48
+        | Icon::TypeConfigDllColor32
+        | Icon::TypeConfigDllColor48
+        | Icon::TypeConfigSoColor32
+        | Icon::TypeConfigSoColor48
+        | Icon::TypeConfigSysColor32
+        | Icon::TypeConfigSysColor48
         | Icon::TypeCertificateColor20
         | Icon::TypeCertificateColor32
         | Icon::TypeCertificateColor48
@@ -353,9 +518,32 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::TypeScriptColor20
         | Icon::TypeScriptColor32
         | Icon::TypeScriptColor48
+        | Icon::TypeScriptShColor32
+        | Icon::TypeScriptShColor48
+        | Icon::TypeScriptBashColor32
+        | Icon::TypeScriptBashColor48
+        | Icon::TypeScriptZshColor32
+        | Icon::TypeScriptZshColor48
+        | Icon::TypeScriptFishColor32
+        | Icon::TypeScriptFishColor48
+        | Icon::TypeScriptBatColor32
+        | Icon::TypeScriptBatColor48
+        | Icon::TypeScriptCmdColor32
+        | Icon::TypeScriptCmdColor48
+        | Icon::TypeScriptVbsColor32
+        | Icon::TypeScriptVbsColor48
+        | Icon::TypeScriptPs1Color20
+        | Icon::TypeScriptPs1Color32
+        | Icon::TypeScriptPs1Color48
+        | Icon::TypeScriptPs1Ps1Color32
+        | Icon::TypeScriptPs1Ps1Color48
         | Icon::TypeWebColor20
         | Icon::TypeWebColor32
         | Icon::TypeWebColor48
+        | Icon::TypeWebHtmlColor32
+        | Icon::TypeWebHtmlColor48
+        | Icon::TypeWebUrlColor32
+        | Icon::TypeWebUrlColor48
         | Icon::TypePackageColor20
         | Icon::TypePackageColor32
         | Icon::TypePackageColor48

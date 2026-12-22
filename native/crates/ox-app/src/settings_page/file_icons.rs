@@ -28,8 +28,8 @@ use super::{SettingsPage, MESSAGE};
 use crate::folder_view::icon_texture;
 use crate::icons::file_icons::{ChosenIcon, ART_CHOICES};
 use crate::icons::{
-    self, ArchiveFormat, Art, ArtImage, DesignFormat, DiscFormat, FileType, Icon, SheetFormat, SlideFormat,
-    TextFormat,
+    self, ArchiveFormat, Art, ArtImage, CodeFormat, ConfigFormat, DesignFormat, DiscFormat, FileType, Icon,
+    PlainFormat, ScriptFormat, SheetFormat, SlideFormat, TextFormat, WebFormat,
 };
 use crate::window::ButtonStyle;
 
@@ -82,7 +82,7 @@ static KINDS: [Kind; 29] = [
     },
     Kind {
         key: "text",
-        usual: Art::File(FileType::Text),
+        usual: Art::File(FileType::Text(PlainFormat::Other)),
         text: RowText {
             title: "Text file icon",
             description: ".txt, .md, .log and .rst files.",
@@ -166,7 +166,7 @@ static KINDS: [Kind; 29] = [
     },
     Kind {
         key: "code",
-        usual: Art::File(FileType::Code),
+        usual: Art::File(FileType::Code(CodeFormat::Other)),
         text: RowText {
             title: "Code icon",
             description: "Source code, JSON, XML and similar files.",
@@ -175,7 +175,7 @@ static KINDS: [Kind; 29] = [
     },
     Kind {
         key: "script",
-        usual: Art::File(FileType::Script),
+        usual: Art::File(FileType::Script(ScriptFormat::Other)),
         text: RowText {
             title: "Script icon",
             description: "Shell, batch and PowerShell scripts, such as .sh, .bat and .ps1 files.",
@@ -185,7 +185,7 @@ static KINDS: [Kind; 29] = [
     },
     Kind {
         key: "web",
-        usual: Art::File(FileType::Web),
+        usual: Art::File(FileType::Web(WebFormat::Other)),
         text: RowText {
             title: "Web page icon",
             description: ".html and .htm pages, saved web pages and Internet shortcuts (.url).",
@@ -311,7 +311,7 @@ static KINDS: [Kind; 29] = [
     },
     Kind {
         key: "config",
-        usual: Art::File(FileType::Config),
+        usual: Art::File(FileType::Config(ConfigFormat::Other)),
         text: RowText {
             title: "Settings file icon",
             description:

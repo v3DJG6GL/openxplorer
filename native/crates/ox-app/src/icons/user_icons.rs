@@ -148,24 +148,24 @@ pub(crate) fn role_of(art: Art) -> Option<IconRole> {
 /// mixed in among them (LOOK-030).
 const fn file_role(file_type: FileType) -> IconRole {
     match file_type {
-        FileType::Text => IconRole::TextFile,
+        FileType::Text(_) => IconRole::TextFile,
         FileType::Image => IconRole::ImageFile,
         FileType::Audio => IconRole::AudioFile,
         FileType::Video => IconRole::VideoFile,
         FileType::Executable | FileType::Package => IconRole::Executable,
-        FileType::Script => IconRole::Script,
+        FileType::Script(_) => IconRole::Script,
         FileType::Shortcut => IconRole::Shortcut,
         FileType::Archive(_) => IconRole::ZipFolder,
         FileType::Document
         | FileType::Pdf
         | FileType::Spreadsheet(_)
-        | FileType::Code
+        | FileType::Code(_)
         | FileType::WordProcessing(_)
         | FileType::Presentation(_)
-        | FileType::Web
+        | FileType::Web(_)
         | FileType::Font
         | FileType::DiscImage(_)
-        | FileType::Config
+        | FileType::Config(_)
         | FileType::Ebook
         | FileType::Calendar
         | FileType::Contact

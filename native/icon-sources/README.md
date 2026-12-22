@@ -19,7 +19,7 @@ Every other icon is a Fluent file, listed in
 | `downloads-color.svg` | `ox-downloads-20-color.svg` | Downloads in colour, in the same places |
 | `music-color.svg` | `ox-music-20-color.svg` | Music in colour, in the same places |
 | `network-color.svg` | `ox-network-20-color.svg` | Network in colour, in the same places |
-| `file-types/<picture>-<size>-color.svg` | `ox-<picture>-<size>-color.svg` (96 files, `mimetypes/`) | The pictures of file types, built by `native/tools/build_file_type_icons.py` (below) |
+| `file-types/<picture>-<size>-color.svg` | `ox-<picture>-<size>-color.svg` (351 files, `mimetypes/`) | The pictures of file types, built by `native/tools/build_file_type_icons.py` (below) |
 
 The first seven are original icons made for OpenXplorer to match Windows 11 File
 Explorer's command-bar glyphs: Microsoft publishes no Fluent design of
@@ -57,8 +57,8 @@ bundled icons are its output.
 
 The pictures in `file-types/` give each common file type a picture of its
 own, as Windows 11 File Explorer shows one (owner, 2026-12-20). Documents,
-text, pictures, videos, audio and code keep their Fluent colour icons; these
-are the other types. Each picture has three designs, for 20, 32 and 48
+pictures, videos and audio keep their Fluent colour icons; these are the
+other types. Each picture has three designs, for 20, 32 and 48
 pixels (`src/icons/file_type.rs` draws the one nearest the size shown), and
 the app ships each one unchanged in
 `crates/ox-app/resources/icons/hicolor/scalable/mimetypes/` with `ox-` in
@@ -115,6 +115,65 @@ them, following Fluent's own `document_text_*_color` icons (owner's choice,
 
 | Picture | Types | Symbol (Fluent `_filled` glyph) | Label | Page (light → dark) |
 |---|---|---|---|---|
+| `type-text` | Other plain text; the text picture in Settings | `line_horizontal_3` | — | #74dcff → #2f8be8 |
+| `type-text-txt` | Plain text | `line_horizontal_3` | "TXT", 32 and 48 px only | #74dcff → #2f8be8 |
+| `type-text-markup` | Markdown and reStructuredText with format names off | `number_symbol` | — | #a3b4ff → #4a5fd0 |
+| `type-text-markup-md` | Markdown | `number_symbol` | "MD", 32 and 48 px only | #a3b4ff → #4a5fd0 |
+| `type-text-markup-rst` | reStructuredText | `number_symbol` | "RST", 32 and 48 px only | #a3b4ff → #4a5fd0 |
+| `type-text-log` | Logs with format names off | `clock` | — | #cdbfae → #76675a |
+| `type-text-log-log` | Log files | `clock` | "LOG", 32 and 48 px only | #cdbfae → #76675a |
+| `type-code` | Other source code; the code picture in Settings | `code` | — | #cf8bff → #7a3fe0 |
+| `type-code-json` | JSON with format names off | braces drawn here (Fluent has none) | — | #ffd257 → #b97a00 |
+| `type-code-json-json` | JSON | braces drawn here (Fluent has none) | "JSON", 32 and 48 px only | #ffd257 → #b97a00 |
+| `type-code-yaml` | YAML with format names off | `text_bullet_list_tree` | — | #f58fe0 → #ab2394 |
+| `type-code-yaml-yaml` | YAML | `text_bullet_list_tree` | "YAML", 32 and 48 px only | #f58fe0 → #ab2394 |
+| `type-code-toml` | TOML with format names off | braces drawn here (Fluent has none) | — | #d9a184 → #8a4526 |
+| `type-code-toml-toml` | TOML | braces drawn here (Fluent has none) | "TOML", 32 and 48 px only | #d9a184 → #8a4526 |
+| `type-code-xml` | XML with format names off | `code` | — | #c4e070 → #5d8a14 |
+| `type-code-xml-xml` | XML | `code` | "XML", 32 and 48 px only | #c4e070 → #5d8a14 |
+| `type-code-css` | CSS with format names off | `paint_bucket` | — | #a98bf0 → #5b2f9e |
+| `type-code-css-css` | CSS style sheets | `paint_bucket` | "CSS", 32 and 48 px only | #a98bf0 → #5b2f9e |
+| `type-code-sass` | Sass with format names off | `paint_bucket` | — | #f5a3c7 → #b8437f |
+| `type-code-sass-scss` | Sass style sheets (.scss) | `paint_bucket` | "SCSS", 32 and 48 px only | #f5a3c7 → #b8437f |
+| `type-code-sass-sass` | Sass style sheets (.sass) | `paint_bucket` | "SASS", 32 and 48 px only | #f5a3c7 → #b8437f |
+| `type-code-less` | Less with format names off | `paint_bucket` | — | #7fa8dc → #254a80 |
+| `type-code-less-less` | Less style sheets | `paint_bucket` | "LESS", 32 and 48 px only | #7fa8dc → #254a80 |
+| `type-code-js` | JavaScript with format names off | `code` | — | #ffe24a → #ac8a00 |
+| `type-code-js-js` | JavaScript | `code` | "JS", 32 and 48 px only | #ffe24a → #ac8a00 |
+| `type-code-js-jsx` | JavaScript with JSX | `code` | "JSX", 32 and 48 px only | #ffe24a → #ac8a00 |
+| `type-code-ts` | TypeScript with format names off | `code` | — | #68b0f5 → #2468b4 |
+| `type-code-ts-ts` | TypeScript | `code` | "TS", 32 and 48 px only | #68b0f5 → #2468b4 |
+| `type-code-ts-tsx` | TypeScript with JSX | `code` | "TSX", 32 and 48 px only | #68b0f5 → #2468b4 |
+| `type-code-php` | PHP with format names off | `code` | — | #b4b8ea → #5f65a8 |
+| `type-code-php-php` | PHP | `code` | "PHP", 32 and 48 px only | #b4b8ea → #5f65a8 |
+| `type-code-py` | Python with format names off | `code` | — | #ffd84f → #4f8fc6 → #255a92 |
+| `type-code-py-py` | Python | `code` | "PY", 32 and 48 px only | #ffd84f → #4f8fc6 → #255a92 |
+| `type-code-rs` | Rust with format names off | `code` | — | #e88a5c → #8c3410 |
+| `type-code-rs-rs` | Rust | `code` | "RS", 32 and 48 px only | #e88a5c → #8c3410 |
+| `type-code-c` | C and its headers with format names off | `code` | — | #a9bdd6 → #4b6789 |
+| `type-code-c-c` | C | `code` | "C", 32 and 48 px only | #a9bdd6 → #4b6789 |
+| `type-code-c-h` | C and C++ headers (.h) | `code` | "H", 32 and 48 px only | #a9bdd6 → #4b6789 |
+| `type-code-cpp` | C++ with format names off | `code` | — | #5f95dd → #0c4388 |
+| `type-code-cpp-cpp` | C++ | `code` | "C++", 32 and 48 px only | #5f95dd → #0c4388 |
+| `type-code-cpp-hpp` | C++ headers (.hpp) | `code` | "HPP", 32 and 48 px only | #5f95dd → #0c4388 |
+| `type-code-cs` | C# with format names off | `code` | — | #d98ad9 → #7d1f80 |
+| `type-code-cs-csharp` | C# | `code` | "C#", 32 and 48 px only | #d98ad9 → #7d1f80 |
+| `type-code-go` | Go with format names off | `code` | — | #6fe3f7 → #0088ab |
+| `type-code-go-go` | Go | `code` | "GO", 32 and 48 px only | #6fe3f7 → #0088ab |
+| `type-code-java` | Java with format names off | `code` | — | #ffb858 → #c06000 |
+| `type-code-java-java` | Java | `code` | "JAVA", 32 and 48 px only | #ffb858 → #c06000 |
+| `type-code-kt` | Kotlin with format names off | `code` | — | #ff8f5c → #d4459c → #7043e6 |
+| `type-code-kt-kt` | Kotlin | `code` | "KT", 32 and 48 px only | #ff8f5c → #d4459c → #7043e6 |
+| `type-code-swift` | Swift with format names off | `code` | — | #ffa07a → #d93f1e |
+| `type-code-swift-swift` | Swift | `code` | "SWIFT", 32 and 48 px only | #ffa07a → #d93f1e |
+| `type-code-rb` | Ruby with format names off | `code` | — | #f2707a → #9c1420 |
+| `type-code-rb-rb` | Ruby | `code` | "RB", 32 and 48 px only | #f2707a → #9c1420 |
+| `type-code-lua` | Lua with format names off | `code` | — | #7f8ce8 → #1c2486 |
+| `type-code-lua-lua` | Lua | `code` | "LUA", 32 and 48 px only | #7f8ce8 → #1c2486 |
+| `type-code-vue` | Vue components with format names off | `code` | — | #6fe0ab → #22805a |
+| `type-code-vue-vue` | Vue components | `code` | "VUE", 32 and 48 px only | #6fe0ab → #22805a |
+| `type-code-sql` | SQL with format names off | `database` | — | #f0a07a → #a34a2a |
+| `type-code-sql-sql` | SQL queries | `database` | "SQL", 32 and 48 px only | #f0a07a → #a34a2a |
 | `type-pdf` | PDFs with format names off; the PDF picture at 20 px | `text_description` | — | #ff8a80 → #d13438 |
 | `type-pdf-pdf` | PDF | `text_description` | "PDF", 32 and 48 px only | #ff8a80 → #d13438 |
 | `type-word-processing` | Other word-processing documents (.pages, .abw, .wpd); the family picture | `text_paragraph` | — | #6cb4ff → #1f5fc8 |
@@ -147,18 +206,24 @@ them, following Fluent's own `document_text_*_color` icons (owner's choice,
 | `type-archive-7z` | 7z archives | a zipper drawn here (Fluent has none) | "7Z", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-rar` | RAR archives | a zipper drawn here (Fluent has none) | "RAR", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-tar` | TAR archives | a zipper drawn here (Fluent has none) | "TAR", 32 and 48 px only | #f7cf6b → #c98a10 |
-| `type-archive-gz` | gzip files, .tar.gz too | a zipper drawn here (Fluent has none) | "GZ", 32 and 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-gz` | gzip files | a zipper drawn here (Fluent has none) | "GZ", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-tgz` | .tgz archives | a zipper drawn here (Fluent has none) | "TGZ", 32 and 48 px only | #f7cf6b → #c98a10 |
-| `type-archive-bz2` | bzip2 files, .tar.bz2 too | a zipper drawn here (Fluent has none) | "BZ2", 32 and 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-bz2` | bzip2 files | a zipper drawn here (Fluent has none) | "BZ2", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-tbz2` | .tbz2 archives | a zipper drawn here (Fluent has none) | "TBZ2", 32 and 48 px only | #f7cf6b → #c98a10 |
-| `type-archive-xz` | xz files, .tar.xz too | a zipper drawn here (Fluent has none) | "XZ", 32 and 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-xz` | xz files | a zipper drawn here (Fluent has none) | "XZ", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-txz` | .txz archives | a zipper drawn here (Fluent has none) | "TXZ", 32 and 48 px only | #f7cf6b → #c98a10 |
-| `type-archive-zst` | Zstandard files, .tar.zst too | a zipper drawn here (Fluent has none) | "ZST", 32 and 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-zst` | Zstandard files | a zipper drawn here (Fluent has none) | "ZST", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-tzst` | .tzst archives | a zipper drawn here (Fluent has none) | "TZST", 32 and 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-tar-xz` | .tar.xz archives; at 32 px as .txz | a zipper drawn here (Fluent has none) | "TAR.XZ", 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-tar-gz` | .tar.gz archives; at 32 px as .tgz | a zipper drawn here (Fluent has none) | "TAR.GZ", 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-tar-bz2` | .tar.bz2 archives; at 32 px as .tbz2 | a zipper drawn here (Fluent has none) | "TAR.BZ2", 48 px only | #f7cf6b → #c98a10 |
+| `type-archive-tar-zst` | .tar.zst archives; at 32 px as .tzst | a zipper drawn here (Fluent has none) | "TAR.ZST", 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-lz` | lzip files | a zipper drawn here (Fluent has none) | "LZ", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-lz4` | LZ4 files | a zipper drawn here (Fluent has none) | "LZ4", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-cab` | Cabinet files | a zipper drawn here (Fluent has none) | "CAB", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-lzma` | LZMA files, .tar.lzma too | a zipper drawn here (Fluent has none) | "LZMA", 48 px only | #f7cf6b → #c98a10 |
+| `type-zip-folder` | ZIP archives with format names off; the ZIP picture at 20 px | a zipper drawn here, on the folder of Fluent Emoji (below) | — | — |
+| `type-zip-folder-zip` | ZIP archives | the same | "ZIP", 32 and 48 px only | — |
 | `type-disc-image` | Other disc and disk images (.qcow2); the disc-image picture in Settings | `cd` | — | #a9b6c8 → #4f5d73 |
 | `type-disc-image-iso` | ISO disc images | `cd` | "ISO", 32 and 48 px only | #a9b6c8 → #4f5d73 |
 | `type-disc-image-img` | Raw disk images | `cd` | "IMG", 32 and 48 px only | #a9b6c8 → #4f5d73 |
@@ -170,11 +235,30 @@ them, following Fluent's own `document_text_*_color` icons (owner's choice,
 | `type-disc-image-qcow` | QEMU disk images (.qcow) | `cd` | "QCOW", 48 px only | #a9b6c8 → #4f5d73 |
 | `type-font` | Fonts | `text_font` | — | #c29bff → #6b3fd1 |
 | `type-config` | Settings and system files | `settings` | — | #b0bac4 → #5d6875 |
+| `type-config-ini` | INI files | `settings` | "INI", 32 and 48 px only | #b0bac4 → #5d6875 |
+| `type-config-cfg` | Configuration files (.cfg) | `settings` | "CFG", 32 and 48 px only | #b0bac4 → #5d6875 |
+| `type-config-conf` | Configuration files (.conf) | `settings` | "CONF", 32 and 48 px only | #b0bac4 → #5d6875 |
+| `type-config-reg` | Registry files | `settings` | "REG", 32 and 48 px only | #b0bac4 → #5d6875 |
+| `type-config-inf` | Setup information files | `settings` | "INF", 32 and 48 px only | #b0bac4 → #5d6875 |
+| `type-config-dll` | Windows libraries | `settings` | "DLL", 32 and 48 px only | #b0bac4 → #5d6875 |
+| `type-config-so` | Linux libraries | `settings` | "SO", 32 and 48 px only | #b0bac4 → #5d6875 |
+| `type-config-sys` | Windows system files | `settings` | "SYS", 32 and 48 px only | #b0bac4 → #5d6875 |
 | `type-certificate` | Certificates, keys and signatures | `certificate` | — | #ffc94d → #c27100 |
 | `type-shortcut` | Shortcuts | `link` | — | #5fdbe3 → #0e8a9c |
 | `type-program` | Programs | `app_generic` | — | #8fa2ff → #3a4bc8 |
 | `type-script` | Scripts | `window_console` | — | #7d90a5 → #36414e |
+| `type-script-sh` | Shell scripts | `window_console` | "SH", 32 and 48 px only | #7d90a5 → #36414e |
+| `type-script-bash` | Bash scripts | `window_console` | "BASH", 32 and 48 px only | #7d90a5 → #36414e |
+| `type-script-zsh` | Z shell scripts | `window_console` | "ZSH", 32 and 48 px only | #7d90a5 → #36414e |
+| `type-script-fish` | fish scripts | `window_console` | "FISH", 32 and 48 px only | #7d90a5 → #36414e |
+| `type-script-bat` | Batch files | `window_console` | "BAT", 32 and 48 px only | #7d90a5 → #36414e |
+| `type-script-cmd` | Command scripts | `window_console` | "CMD", 32 and 48 px only | #7d90a5 → #36414e |
+| `type-script-vbs` | VBScript | `window_console` | "VBS", 32 and 48 px only | #7d90a5 → #36414e |
+| `type-script-ps1` | PowerShell scripts with format names off | `window_console` | — | #5f9df5 → #143c86 |
+| `type-script-ps1-ps1` | PowerShell scripts | `window_console` | "PS1", 32 and 48 px only | #5f9df5 → #143c86 |
 | `type-web` | Web pages and Internet shortcuts | `globe` | — | #4cc2ff → #0f6cbd |
+| `type-web-html` | Web pages | `globe` | "HTML", 32 and 48 px only | #4cc2ff → #0f6cbd |
+| `type-web-url` | Internet shortcuts | `globe` | "URL", 32 and 48 px only | #4cc2ff → #0f6cbd |
 | `type-package` | Installer packages | `box` | — | #e8b77e → #9a612a |
 | `type-ebook` | E-books | `book` | — | #5cd1b0 → #0f7d64 |
 | `type-calendar` | Calendars | `calendar_ltr` | — | #ff8a9b → #c4314b |
@@ -186,9 +270,13 @@ them, following Fluent's own `document_text_*_color` icons (owner's choice,
 A family keeps one colour and one symbol, blue for word processing, green
 for spreadsheets, orange for presentations, amber with a zipper for archives
 and steel grey with a disc for disc images, and the name tells its formats
-apart (owner, 2026-12-20). Archives and disc images are named by their last
-extension, the one Windows' Type column goes by, so `Sources.tar.gz` says
-"GZ" and `Sources.tgz` "TGZ". A name is never squeezed: one wider than
+apart (owner, 2026-12-20). Archives and disc images are named by their
+extension, the double one of a compressed TAR archive included, so
+`Sources.tar.gz` says
+"TAR.GZ" and `Sources.tgz` "TGZ" (owner, 2026-12-22). "TAR.GZ" and its like
+are too wide for the 32-pixel page, which says "TGZ" instead. A name is never
+squeezed: a wide one takes slightly smaller capitals (down to 4.4 pixels at 32
+and 4.8 at 48), and one still wider than
 the 32-pixel page allows but not the 48-pixel one (LZMA, VHDX, VMDK, QCOW)
 is drawn at 48 pixels only, those files showing the family's unlabelled
 picture at 32 and 20, and QCOW2, too wide for both, shows it at every size
@@ -197,8 +285,24 @@ presentation in a format without a name of its own on the page (`.pages`,
 `.abw`, `.wpd`, `.numbers`, `.tsv`, Keynote) shows its family's unlabelled
 picture too, so no file carries another format's name; the family pictures
 are also the ones Settings > File icons offers for the families, the
-design files' (`type-design`, a drawn shape) included. ZIP archives keep
-the folder with a zipper, as in Windows. Each design format takes the colour family of the
+design files' (`type-design`, a drawn shape) included.
+
+Text and source code take a symbol for each kind of content: lines for
+plain text, a hash sign for markup, a clock for logs, `</>` for programming
+and markup languages, braces or an indented list for data, a paint bucket for
+style sheets and a database for queries. Each language has the colour its own
+community uses, never its logo, so that a list of small icons, which carry no
+name, still tells them apart; a language and its variant (JS and JSX, C and
+H) share one (owner, 2026-12-22). Any other language shows `type-code`, and
+text of no known format `type-text`. Scripts, settings files and web pages
+keep one colour each, except PowerShell's blue.
+
+ZIP archives keep the folder with a zipper, as in Windows. It is the app's
+own folder (Fluent Emoji's, `places/ox-file-folder-flat.svg`, unchanged) with
+a zipper drawn on it and, at 32 and 48 pixels, "ZIP" on a dark strip (owner,
+2026-12-22). `ZIP_FOLDERS` in the script holds its measurements.
+
+Each design format takes the colour family of the
 programs that make it, and a glyph of its own, so the formats are told
 apart at a glance (owner, 2026-12-20): the colours are the only thing
 borrowed, always as Fluent's page with a white glyph and white capitals,
@@ -249,10 +353,11 @@ its row in `SOURCES.md` differs from what it would write, or a picture is
 left over; with
 `--out <folder>` it writes only to that folder, for trying a change. The
 colours, glyphs, labels and layout are the tables `PICTURES`, `LAYOUTS`,
-`ZIPPERS` and `LABELLED_ZIPPERS` at the top of the script; edit those, not
+`ZIPPERS`, `LABELLED_ZIPPERS`, `BRACES`, `LABELLED_BRACES` and `ZIP_FOLDERS` at the top of the script; edit those, not
 the SVG files. A new picture also needs its `Icon` variants, its line in
 `icons.gresource.xml` and its type in `src/icons/file_type.rs`.
 
 The pictures are under the project's licence, AGPL-3.0-only, with
 Microsoft's MIT notice for the Fluent parts
-(`licenses/Fluent-UI-System-Icons-MIT.txt`).
+(`licenses/Fluent-UI-System-Icons-MIT.txt`, and
+`licenses/Fluent-Emoji-MIT.txt` for the ZIP folder).

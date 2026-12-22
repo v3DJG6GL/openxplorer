@@ -4,20 +4,24 @@
 //!
 //! Replaces the `map` of `fileIcon` and `isZipEntry` in `v2.0.0:desktop/ui/app.js`.
 //! Every common type has a picture of its own, as Windows 11 File Explorer
-//! shows one for each type (owner, 2026-12-20). Documents, text, pictures,
-//! videos, audio and code keep their Fluent colour icons; each other type is
-//! Fluent's colour page in the type's colours with a white Fluent glyph on
+//! shows one for each type (owner, 2026-12-20). Documents, pictures, videos
+//! and audio keep their Fluent colour icons; each other type is Fluent's
+//! colour page in the type's colours with a white Fluent glyph on
 //! it, written by `native/tools/build_file_type_icons.py` (owner,
 //! 2026-12-20). An open icon set cannot use Office or Adobe logos (owner,
 //! 2026-09-27), so a page names at most its format, such as "PDF", in
 //! capitals from 32 pixels up: the families keep one colour each and the
 //! name tells their formats apart, Word's from `OpenDocument`'s for one,
-//! and an archive's or disc image's by its last extension ("7Z", "GZ",
+//! and an archive's or disc image's by its extension ("7Z", "TAR.XZ",
 //! "ISO"), while each design format takes its programs' colour family
-//! (owner, 2026-12-20).
+//! (owner, 2026-12-20) and each language or data format a colour of its own
+//! (owner, 2026-12-22).
+
+mod formats;
 
 use std::cell::Cell;
 
+pub(crate) use self::formats::{CodeFormat, ConfigFormat, PlainFormat, ScriptFormat, WebFormat};
 use crate::icons::Icon;
 
 thread_local! {
@@ -46,8 +50,8 @@ pub(crate) fn format_names_shown() -> bool {
 pub(crate) enum FileType {
     /// Every file of no other type.
     Document,
-    /// Plain text and Markdown.
-    Text,
+    /// Plain text, markup such as Markdown, and logs.
+    Text(PlainFormat),
     /// Spreadsheets and CSV files.
     Spreadsheet(SheetFormat),
     /// Pictures.
@@ -57,7 +61,7 @@ pub(crate) enum FileType {
     /// Music and other audio.
     Audio,
     /// Source code, JSON, XML and other structured text.
-    Code,
+    Code(CodeFormat),
     /// PDFs.
     Pdf,
     /// Archives other than ZIP (7z, TAR and its compressed forms, RAR).
@@ -65,7 +69,7 @@ pub(crate) enum FileType {
     /// Programs.
     Executable,
     /// Shell, batch and `PowerShell` scripts.
-    Script,
+    Script(ScriptFormat),
     /// `.desktop` launchers and Windows shortcuts.
     Shortcut,
     /// Word-processing documents: Word, `OpenDocument` text, RTF.
@@ -73,13 +77,13 @@ pub(crate) enum FileType {
     /// Slide presentations.
     Presentation(SlideFormat),
     /// Web pages and Internet shortcuts.
-    Web,
+    Web(WebFormat),
     /// Fonts.
     Font,
     /// Disc and virtual disk images.
     DiscImage(DiscFormat),
     /// Settings files and system files such as libraries and drivers.
-    Config,
+    Config(ConfigFormat),
     /// Installer packages.
     Package,
     /// E-books and comic books.
@@ -168,11 +172,12 @@ pub(crate) enum DesignFormat {
     Ora,
 }
 
-/// The format named on an archive's page: the extension, as Windows'
-/// Type column names a file by its last extension, so `Sources.tar.gz`
-/// says "GZ" and `Sources.tgz` "TGZ" (owner, 2026-12-20). All of them
-/// share the archive colour and the zipper; a name too wide for the
-/// 32-pixel page keeps the unlabelled picture.
+/// The format named on an archive's page: its extension, the double one of
+/// a compressed TAR archive included, so `Sources.tar.gz` says "TAR.GZ" and
+/// `Sources.tgz` "TGZ" (owner, 2026-12-22). All of them share the archive
+/// colour and the zipper. A double ending is too wide for the 32-pixel page,
+/// which says "TGZ" instead; any other name too wide for it keeps the
+/// unlabelled picture there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ArchiveFormat {
     /// A format without a picture of its own (`.lzma`, too wide a name),
@@ -184,22 +189,30 @@ pub(crate) enum ArchiveFormat {
     Rar,
     /// TAR archives.
     Tar,
-    /// gzip files, `.tar.gz` too.
+    /// gzip files.
     Gz,
     /// `.tgz`, a TAR archive compressed with gzip.
     Tgz,
-    /// bzip2 files, `.tar.bz2` too.
+    /// `.tar.gz`, the same: "TGZ" at 32 pixels.
+    TarGz,
+    /// bzip2 files.
     Bz2,
     /// `.tbz2`, a TAR archive compressed with bzip2.
     Tbz2,
-    /// xz files, `.tar.xz` too.
+    /// `.tar.bz2`, the same: "TBZ2" at 32 pixels.
+    TarBz2,
+    /// xz files.
     Xz,
     /// `.txz`, a TAR archive compressed with xz.
     Txz,
-    /// Zstandard files, `.tar.zst` too.
+    /// `.tar.xz`, the same: "TXZ" at 32 pixels.
+    TarXz,
+    /// Zstandard files.
     Zst,
     /// `.tzst`, a TAR archive compressed with Zstandard.
     Tzst,
+    /// `.tar.zst`, the same: "TZST" at 32 pixels.
+    TarZst,
     /// lzip files.
     Lz,
     /// LZ4 files.
@@ -243,19 +256,23 @@ pub(crate) enum DiscFormat {
 impl ArchiveFormat {
     /// Every format, for the tests.
     #[cfg(test)]
-    pub(crate) const ALL: [ArchiveFormat; 16] = [
+    pub(crate) const ALL: [ArchiveFormat; 20] = [
         ArchiveFormat::Other,
         ArchiveFormat::SevenZ,
         ArchiveFormat::Rar,
         ArchiveFormat::Tar,
         ArchiveFormat::Gz,
         ArchiveFormat::Tgz,
+        ArchiveFormat::TarGz,
         ArchiveFormat::Bz2,
         ArchiveFormat::Tbz2,
+        ArchiveFormat::TarBz2,
         ArchiveFormat::Xz,
         ArchiveFormat::Txz,
+        ArchiveFormat::TarXz,
         ArchiveFormat::Zst,
         ArchiveFormat::Tzst,
+        ArchiveFormat::TarZst,
         ArchiveFormat::Lz,
         ArchiveFormat::Lz4,
         ArchiveFormat::Cab,
@@ -295,6 +312,11 @@ impl ArchiveFormat {
                 Icon::TypeArchiveTgzColor32,
                 Icon::TypeArchiveTgzColor48,
             ],
+            ArchiveFormat::TarGz => [
+                Icon::TypeArchiveColor20,
+                Icon::TypeArchiveTgzColor32,
+                Icon::TypeArchiveTarGzColor48,
+            ],
             ArchiveFormat::Bz2 => [
                 Icon::TypeArchiveColor20,
                 Icon::TypeArchiveBz2Color32,
@@ -304,6 +326,11 @@ impl ArchiveFormat {
                 Icon::TypeArchiveColor20,
                 Icon::TypeArchiveTbz2Color32,
                 Icon::TypeArchiveTbz2Color48,
+            ],
+            ArchiveFormat::TarBz2 => [
+                Icon::TypeArchiveColor20,
+                Icon::TypeArchiveTbz2Color32,
+                Icon::TypeArchiveTarBz2Color48,
             ],
             ArchiveFormat::Xz => [
                 Icon::TypeArchiveColor20,
@@ -315,6 +342,11 @@ impl ArchiveFormat {
                 Icon::TypeArchiveTxzColor32,
                 Icon::TypeArchiveTxzColor48,
             ],
+            ArchiveFormat::TarXz => [
+                Icon::TypeArchiveColor20,
+                Icon::TypeArchiveTxzColor32,
+                Icon::TypeArchiveTarXzColor48,
+            ],
             ArchiveFormat::Zst => [
                 Icon::TypeArchiveColor20,
                 Icon::TypeArchiveZstColor32,
@@ -324,6 +356,11 @@ impl ArchiveFormat {
                 Icon::TypeArchiveColor20,
                 Icon::TypeArchiveTzstColor32,
                 Icon::TypeArchiveTzstColor48,
+            ],
+            ArchiveFormat::TarZst => [
+                Icon::TypeArchiveColor20,
+                Icon::TypeArchiveTzstColor32,
+                Icon::TypeArchiveTarZstColor48,
             ],
             ArchiveFormat::Lz => [
                 Icon::TypeArchiveColor20,
@@ -416,6 +453,36 @@ impl DiscFormat {
     }
 }
 
+/// The 20-, 32- and 48-pixel designs of a format, with its name and
+/// without.
+#[derive(Debug, Clone, Copy)]
+struct Designs {
+    /// The designs while pictures name their format.
+    named: [Icon; 3],
+    /// The same pictures without the name.
+    plain: [Icon; 3],
+}
+
+impl Designs {
+    /// `plain`, with the name on the two larger designs: `medium` and
+    /// `large`.
+    const fn labelled(plain: [Icon; 3], medium: Icon, large: Icon) -> Self {
+        let [small, ..] = plain;
+        Self {
+            named: [small, medium, large],
+            plain,
+        }
+    }
+
+    /// `designs`, which name no format.
+    const fn unnamed(designs: [Icon; 3]) -> Self {
+        Self {
+            named: designs,
+            plain: designs,
+        }
+    }
+}
+
 /// Which of the designs of a colour icon is drawn. Each is made for one
 /// size, so a file is drawn with the design nearest the size it is shown
 /// at ("the 16/20/32/48 variant nearest the drawn size" in the approved
@@ -446,73 +513,53 @@ impl Design {
 impl FileType {
     /// Every type, for the tests.
     #[cfg(test)]
-    pub(crate) const ALL: [FileType; 65] = [
-        FileType::Document,
-        FileType::Text,
-        FileType::Spreadsheet(SheetFormat::Other),
-        FileType::Spreadsheet(SheetFormat::Xls),
-        FileType::Spreadsheet(SheetFormat::Ods),
-        FileType::Spreadsheet(SheetFormat::Csv),
-        FileType::Image,
-        FileType::Video,
-        FileType::Audio,
-        FileType::Code,
-        FileType::Pdf,
-        FileType::Archive(ArchiveFormat::Other),
-        FileType::Archive(ArchiveFormat::SevenZ),
-        FileType::Archive(ArchiveFormat::Rar),
-        FileType::Archive(ArchiveFormat::Tar),
-        FileType::Archive(ArchiveFormat::Gz),
-        FileType::Archive(ArchiveFormat::Tgz),
-        FileType::Archive(ArchiveFormat::Bz2),
-        FileType::Archive(ArchiveFormat::Tbz2),
-        FileType::Archive(ArchiveFormat::Xz),
-        FileType::Archive(ArchiveFormat::Txz),
-        FileType::Archive(ArchiveFormat::Zst),
-        FileType::Archive(ArchiveFormat::Tzst),
-        FileType::Archive(ArchiveFormat::Lz),
-        FileType::Archive(ArchiveFormat::Lz4),
-        FileType::Archive(ArchiveFormat::Cab),
-        FileType::Archive(ArchiveFormat::Lzma),
-        FileType::Executable,
-        FileType::Script,
-        FileType::Shortcut,
-        FileType::WordProcessing(TextFormat::Other),
-        FileType::WordProcessing(TextFormat::Doc),
-        FileType::WordProcessing(TextFormat::Odt),
-        FileType::WordProcessing(TextFormat::Rtf),
-        FileType::Presentation(SlideFormat::Other),
-        FileType::Presentation(SlideFormat::Ppt),
-        FileType::Presentation(SlideFormat::Odp),
-        FileType::Web,
-        FileType::Font,
-        FileType::DiscImage(DiscFormat::Other),
-        FileType::DiscImage(DiscFormat::Iso),
-        FileType::DiscImage(DiscFormat::Img),
-        FileType::DiscImage(DiscFormat::Vhd),
-        FileType::DiscImage(DiscFormat::Vdi),
-        FileType::DiscImage(DiscFormat::Dmg),
-        FileType::DiscImage(DiscFormat::Vhdx),
-        FileType::DiscImage(DiscFormat::Vmdk),
-        FileType::DiscImage(DiscFormat::Qcow),
-        FileType::Config,
-        FileType::Package,
-        FileType::Ebook,
-        FileType::Calendar,
-        FileType::Contact,
-        FileType::Mail,
-        FileType::Certificate,
-        FileType::Database,
-        FileType::Model3D,
-        FileType::Design(DesignFormat::Other),
-        FileType::Design(DesignFormat::Psd),
-        FileType::Design(DesignFormat::Ai),
-        FileType::Design(DesignFormat::Eps),
-        FileType::Design(DesignFormat::Indd),
-        FileType::Design(DesignFormat::Xcf),
-        FileType::Design(DesignFormat::Kra),
-        FileType::Design(DesignFormat::Ora),
-    ];
+    pub(crate) fn all() -> Vec<FileType> {
+        let mut all = vec![
+            FileType::Document,
+            FileType::Spreadsheet(SheetFormat::Other),
+            FileType::Spreadsheet(SheetFormat::Xls),
+            FileType::Spreadsheet(SheetFormat::Ods),
+            FileType::Spreadsheet(SheetFormat::Csv),
+            FileType::Image,
+            FileType::Video,
+            FileType::Audio,
+            FileType::Pdf,
+            FileType::Executable,
+            FileType::Shortcut,
+            FileType::WordProcessing(TextFormat::Other),
+            FileType::WordProcessing(TextFormat::Doc),
+            FileType::WordProcessing(TextFormat::Odt),
+            FileType::WordProcessing(TextFormat::Rtf),
+            FileType::Presentation(SlideFormat::Other),
+            FileType::Presentation(SlideFormat::Ppt),
+            FileType::Presentation(SlideFormat::Odp),
+            FileType::Font,
+            FileType::Package,
+            FileType::Ebook,
+            FileType::Calendar,
+            FileType::Contact,
+            FileType::Mail,
+            FileType::Certificate,
+            FileType::Database,
+            FileType::Model3D,
+            FileType::Design(DesignFormat::Other),
+            FileType::Design(DesignFormat::Psd),
+            FileType::Design(DesignFormat::Ai),
+            FileType::Design(DesignFormat::Eps),
+            FileType::Design(DesignFormat::Indd),
+            FileType::Design(DesignFormat::Xcf),
+            FileType::Design(DesignFormat::Kra),
+            FileType::Design(DesignFormat::Ora),
+        ];
+        all.extend(PlainFormat::ALL.map(FileType::Text));
+        all.extend(CodeFormat::ALL.map(FileType::Code));
+        all.extend(ScriptFormat::ALL.map(FileType::Script));
+        all.extend(WebFormat::ALL.map(FileType::Web));
+        all.extend(ConfigFormat::ALL.map(FileType::Config));
+        all.extend(ArchiveFormat::ALL.map(FileType::Archive));
+        all.extend(DiscFormat::ALL.map(FileType::DiscImage));
+        all
+    }
 
     /// The type of a file called `name` whose content type GIO reported as
     /// `content_type`. The extension decides when it is a known one, as in
@@ -550,7 +597,10 @@ impl FileType {
     /// Illustrator drawing, though GIO may call it a PDF.
     fn for_extension(extension: &str) -> Option<Self> {
         let file_type = match extension {
-            "txt" | "md" | "markdown" | "log" | "rst" => FileType::Text,
+            "txt" => FileType::Text(PlainFormat::Txt),
+            "md" | "markdown" => FileType::Text(PlainFormat::Md),
+            "rst" => FileType::Text(PlainFormat::Rst),
+            "log" => FileType::Text(PlainFormat::Log),
             "xls" | "xlsx" | "xlsm" | "xlt" | "xltx" => FileType::Spreadsheet(SheetFormat::Xls),
             "numbers" | "tsv" => FileType::Spreadsheet(SheetFormat::Other),
             "ods" | "ots" | "fods" => FileType::Spreadsheet(SheetFormat::Ods),
@@ -561,28 +611,64 @@ impl FileType {
             | "3gp" => FileType::Video,
             "mp3" | "flac" | "ogg" | "oga" | "opus" | "wav" | "m4a" | "aac" | "wma" | "aif" | "aiff"
             | "mid" | "midi" => FileType::Audio,
-            "py" | "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "rs" | "c" | "h" | "cc" | "cpp" | "cxx"
-            | "hpp" | "cs" | "go" | "java" | "kt" | "swift" | "rb" | "php" | "lua" | "vue" | "css"
-            | "scss" | "sass" | "less" | "json" | "xml" | "toml" | "yaml" | "yml" | "sql" => FileType::Code,
+            "json" => FileType::Code(CodeFormat::Json),
+            "yaml" | "yml" => FileType::Code(CodeFormat::Yaml),
+            "toml" => FileType::Code(CodeFormat::Toml),
+            "xml" => FileType::Code(CodeFormat::Xml),
+            "sql" => FileType::Code(CodeFormat::Sql),
+            "css" => FileType::Code(CodeFormat::Css),
+            "scss" => FileType::Code(CodeFormat::Scss),
+            "sass" => FileType::Code(CodeFormat::Sass),
+            "less" => FileType::Code(CodeFormat::Less),
+            "js" | "mjs" | "cjs" => FileType::Code(CodeFormat::Js),
+            "jsx" => FileType::Code(CodeFormat::Jsx),
+            "ts" => FileType::Code(CodeFormat::Ts),
+            "tsx" => FileType::Code(CodeFormat::Tsx),
+            "php" => FileType::Code(CodeFormat::Php),
+            "py" => FileType::Code(CodeFormat::Py),
+            "rs" => FileType::Code(CodeFormat::Rs),
+            "c" => FileType::Code(CodeFormat::C),
+            "h" => FileType::Code(CodeFormat::H),
+            "cpp" | "cc" | "cxx" => FileType::Code(CodeFormat::Cpp),
+            "hpp" => FileType::Code(CodeFormat::Hpp),
+            "cs" => FileType::Code(CodeFormat::Cs),
+            "go" => FileType::Code(CodeFormat::Go),
+            "java" => FileType::Code(CodeFormat::Java),
+            "kt" => FileType::Code(CodeFormat::Kt),
+            "swift" => FileType::Code(CodeFormat::Swift),
+            "rb" => FileType::Code(CodeFormat::Rb),
+            "lua" => FileType::Code(CodeFormat::Lua),
+            "vue" => FileType::Code(CodeFormat::Vue),
             "pdf" => FileType::Pdf,
             "7z" => FileType::Archive(ArchiveFormat::SevenZ),
             "rar" => FileType::Archive(ArchiveFormat::Rar),
             "tar" => FileType::Archive(ArchiveFormat::Tar),
             "gz" => FileType::Archive(ArchiveFormat::Gz),
             "tgz" => FileType::Archive(ArchiveFormat::Tgz),
+            "tar.gz" => FileType::Archive(ArchiveFormat::TarGz),
             "bz2" => FileType::Archive(ArchiveFormat::Bz2),
             "tbz2" => FileType::Archive(ArchiveFormat::Tbz2),
+            "tar.bz2" => FileType::Archive(ArchiveFormat::TarBz2),
             "xz" => FileType::Archive(ArchiveFormat::Xz),
             "txz" => FileType::Archive(ArchiveFormat::Txz),
+            "tar.xz" => FileType::Archive(ArchiveFormat::TarXz),
             "zst" => FileType::Archive(ArchiveFormat::Zst),
             "tzst" => FileType::Archive(ArchiveFormat::Tzst),
+            "tar.zst" => FileType::Archive(ArchiveFormat::TarZst),
             "lz" => FileType::Archive(ArchiveFormat::Lz),
             "lz4" => FileType::Archive(ArchiveFormat::Lz4),
             "cab" => FileType::Archive(ArchiveFormat::Cab),
             "lzma" => FileType::Archive(ArchiveFormat::Lzma),
             "z" | "taz" => FileType::Archive(ArchiveFormat::Other),
             "exe" | "com" | "appimage" | "run" => FileType::Executable,
-            "sh" | "bash" | "zsh" | "fish" | "bat" | "cmd" | "ps1" | "psm1" | "vbs" => FileType::Script,
+            "sh" => FileType::Script(ScriptFormat::Sh),
+            "bash" => FileType::Script(ScriptFormat::Bash),
+            "zsh" => FileType::Script(ScriptFormat::Zsh),
+            "fish" => FileType::Script(ScriptFormat::Fish),
+            "bat" => FileType::Script(ScriptFormat::Bat),
+            "cmd" => FileType::Script(ScriptFormat::Cmd),
+            "vbs" => FileType::Script(ScriptFormat::Vbs),
+            "ps1" | "psm1" => FileType::Script(ScriptFormat::Ps1),
             "desktop" | "lnk" => FileType::Shortcut,
             "doc" | "docx" | "docm" | "dot" | "dotx" => FileType::WordProcessing(TextFormat::Doc),
             "pages" | "abw" | "wpd" => FileType::WordProcessing(TextFormat::Other),
@@ -599,7 +685,9 @@ impl FileType {
             "xcf" => FileType::Design(DesignFormat::Xcf),
             "kra" => FileType::Design(DesignFormat::Kra),
             "ora" => FileType::Design(DesignFormat::Ora),
-            "html" | "htm" | "xhtml" | "mht" | "mhtml" | "url" | "webloc" => FileType::Web,
+            "html" | "htm" | "xhtml" => FileType::Web(WebFormat::Html),
+            "url" => FileType::Web(WebFormat::Url),
+            "mht" | "mhtml" | "webloc" => FileType::Web(WebFormat::Other),
             "ttf" | "otf" | "ttc" | "woff" | "woff2" | "pfb" | "pfa" | "fon" => FileType::Font,
             "iso" => FileType::DiscImage(DiscFormat::Iso),
             "img" => FileType::DiscImage(DiscFormat::Img),
@@ -610,8 +698,15 @@ impl FileType {
             "vmdk" => FileType::DiscImage(DiscFormat::Vmdk),
             "qcow" => FileType::DiscImage(DiscFormat::Qcow),
             "qcow2" => FileType::DiscImage(DiscFormat::Other),
-            "ini" | "cfg" | "conf" | "config" | "inf" | "reg" | "properties" | "dll" | "so" | "sys"
-            | "drv" | "ocx" => FileType::Config,
+            "ini" => FileType::Config(ConfigFormat::Ini),
+            "cfg" => FileType::Config(ConfigFormat::Cfg),
+            "conf" => FileType::Config(ConfigFormat::Conf),
+            "inf" => FileType::Config(ConfigFormat::Inf),
+            "reg" => FileType::Config(ConfigFormat::Reg),
+            "dll" => FileType::Config(ConfigFormat::Dll),
+            "so" => FileType::Config(ConfigFormat::So),
+            "sys" => FileType::Config(ConfigFormat::Sys),
+            "config" | "properties" | "drv" | "ocx" => FileType::Config(ConfigFormat::Other),
             "msi" | "msix" | "appx" | "deb" | "rpm" | "flatpak" | "flatpakref" | "flatpakrepo" | "snap"
             | "apk" | "pkg" => FileType::Package,
             "epub" | "mobi" | "azw" | "azw3" | "fb2" | "djvu" | "cbz" | "cbr" => FileType::Ebook,
@@ -637,6 +732,9 @@ impl FileType {
     #[expect(clippy::too_many_lines, reason = "one arm per type")]
     fn for_content_type(content_type: &str) -> Option<Self> {
         let (family, subtype) = content_type.split_once('/')?;
+        if let Some(source) = Self::for_source_type(family, subtype) {
+            return Some(source);
+        }
         let file_type = match (family, subtype) {
             // A type of its own first: some are named in the families of
             // pictures and text, which take the rest after them.
@@ -667,8 +765,11 @@ impl FileType {
                 "application",
                 "vnd.apple.pages" | "x-iwork-pages-sffpages" | "x-abiword" | "vnd.wordperfect",
             ) => FileType::WordProcessing(TextFormat::Other),
-            ("text", "html") | ("application", "xhtml+xml" | "x-mswinurl" | "x-mimearchive") => FileType::Web,
-            ("text", "x-ms-regedit") | ("application", "x-sharedlib") => FileType::Config,
+            ("text", "html") | ("application", "xhtml+xml") => FileType::Web(WebFormat::Html),
+            ("application", "x-mswinurl") => FileType::Web(WebFormat::Url),
+            ("application", "x-mimearchive") => FileType::Web(WebFormat::Other),
+            ("text", "x-ms-regedit") => FileType::Config(ConfigFormat::Reg),
+            ("application", "x-sharedlib") => FileType::Config(ConfigFormat::So),
             ("text", "csv") => FileType::Spreadsheet(SheetFormat::Csv),
             ("text", "tab-separated-values")
             | ("application", "vnd.apple.numbers" | "x-iwork-numbers-sffnumbers") => {
@@ -696,8 +797,6 @@ impl FileType {
             ("application", "illustrator") => FileType::Design(DesignFormat::Ai),
             ("application", "vnd.adobe.indesign-idml-package") => FileType::Design(DesignFormat::Indd),
             ("application", "x-krita") => FileType::Design(DesignFormat::Kra),
-            ("application" | "text", "x-shellscript") => FileType::Script,
-            ("text", "x-vhdl") | ("application", "json" | "javascript" | "xml") => FileType::Code,
             ("message", "rfc822") | ("application", "mbox" | "vnd.ms-outlook") => FileType::Mail,
             ("font", _)
             | (
@@ -708,7 +807,7 @@ impl FileType {
             ("image", _) => FileType::Image,
             ("video", _) => FileType::Video,
             ("audio", _) => FileType::Audio,
-            ("text", _) => FileType::Text,
+            ("text", _) => FileType::Text(PlainFormat::Other),
             ("application", "pdf") => FileType::Pdf,
             ("application", "x-desktop") => FileType::Shortcut,
             (
@@ -806,28 +905,79 @@ impl FileType {
         Some(file_type)
     }
 
+    /// The type of a content type that names source code, a script or
+    /// markup, `None` for any other: `text/plain` too, which every program
+    /// gives a file it knows nothing of. Some releases of shared-mime-info
+    /// list a language under `text/`, others under `application/`, so both
+    /// count. A script known only by its content type names no format, as
+    /// `x-shellscript` covers `sh`, Bash and others alike, and a language
+    /// without a picture of its own is [`CodeFormat::Other`].
+    fn for_source_type(family: &str, subtype: &str) -> Option<Self> {
+        if !matches!(family, "text" | "application") {
+            return None;
+        }
+        let code = match subtype {
+            "markdown" | "x-markdown" => return Some(FileType::Text(PlainFormat::Md)),
+            "x-rst" => return Some(FileType::Text(PlainFormat::Rst)),
+            "x-log" => return Some(FileType::Text(PlainFormat::Log)),
+            "x-shellscript" | "x-csh" => return Some(FileType::Script(ScriptFormat::Other)),
+            "x-fishscript" => return Some(FileType::Script(ScriptFormat::Fish)),
+            "x-bat" => return Some(FileType::Script(ScriptFormat::Bat)),
+            "vbscript" => return Some(FileType::Script(ScriptFormat::Vbs)),
+            "x-powershell" => return Some(FileType::Script(ScriptFormat::Ps1)),
+            "json" => CodeFormat::Json,
+            "yaml" | "x-yaml" => CodeFormat::Yaml,
+            "toml" => CodeFormat::Toml,
+            "xml" => CodeFormat::Xml,
+            "sql" | "x-sql" => CodeFormat::Sql,
+            "css" => CodeFormat::Css,
+            "x-scss" => CodeFormat::Scss,
+            "x-sass" => CodeFormat::Sass,
+            "javascript" | "x-javascript" => CodeFormat::Js,
+            "typescript" => CodeFormat::Ts,
+            "x-php" => CodeFormat::Php,
+            "x-python" | "x-python2" | "x-python3" => CodeFormat::Py,
+            "rust" => CodeFormat::Rs,
+            "x-csrc" => CodeFormat::C,
+            "x-chdr" => CodeFormat::H,
+            "x-c++src" => CodeFormat::Cpp,
+            "x-c++hdr" => CodeFormat::Hpp,
+            "x-csharp" => CodeFormat::Cs,
+            "x-go" => CodeFormat::Go,
+            "x-java" => CodeFormat::Java,
+            "x-kotlin" => CodeFormat::Kt,
+            "x-ruby" => CodeFormat::Rb,
+            "x-lua" => CodeFormat::Lua,
+            "ecmascript" | "json5" | "julia" | "tcl" | "vnd.coffeescript" | "vnd.dart" | "x-adasrc"
+            | "x-asm" | "x-asp" | "x-awk" | "x-basic" | "x-cmake" | "x-cobol" | "x-common-lisp"
+            | "x-crystal" | "x-cython" | "x-dockerfile" | "x-dsrc" | "x-eiffel" | "x-elixir"
+            | "x-emacs-lisp" | "x-erlang" | "x-fortran" | "x-gawk" | "x-gdscript" | "x-genie"
+            | "x-gradle" | "x-gradle-kts" | "x-groovy" | "x-haskell" | "x-ipynb+json"
+            | "x-literate-haskell" | "x-makefile" | "x-matlab" | "x-meson" | "x-nim" | "x-nix"
+            | "x-objc++src" | "x-objcsrc" | "x-ocaml" | "x-opencl-csrc" | "x-opencl-c++src" | "x-pascal"
+            | "x-perl" | "x-qml" | "x-scala" | "x-scheme" | "x-scons" | "x-svhdr" | "x-svsrc" | "x-vala"
+            | "x-vb" | "x-verilog" | "x-vhdl" | "xslt+xml" => CodeFormat::Other,
+            _ => return None,
+        };
+        Some(FileType::Code(code))
+    }
+
     /// The colour icon of this type, in the design for `size` pixels: with
     /// its format's name where one is drawn, unless Settings' "Show format
-    /// names on file icons" is off ([`follow_format_names`]). Fluent draws
-    /// code no larger than 24 pixels, so that design serves the larger
-    /// sizes.
+    /// names on file icons" is off ([`follow_format_names`]).
     pub(crate) fn icon(self, size: i32) -> Icon {
-        let [small, medium, large] = if FORMAT_NAMES.get() {
+        let designs = if FORMAT_NAMES.get() {
             self.designs()
         } else {
             self.plain_designs()
         };
-        match Design::nearest(size) {
-            Design::Small => small,
-            Design::Medium => medium,
-            Design::Large => large,
-        }
+        nearest_design(designs, size)
     }
 
     /// This type's designs with no format's name on them: its family's
     /// unlabelled picture for a format of a family, PDF's page without
-    /// "PDF", a design format's own colour and symbol without its name (the
-    /// setting hides names, not colours), and its own designs for every
+    /// "PDF", a design format's and a language's own colour and symbol
+    /// without its name (the setting hides names, not colours), and its own designs for every
     /// other type, which name none.
     const fn plain_designs(self) -> [Icon; 3] {
         match self {
@@ -838,6 +988,11 @@ impl FileType {
             FileType::Presentation(_) => FileType::Presentation(SlideFormat::Other).designs(),
             FileType::Archive(_) => ArchiveFormat::Other.designs(),
             FileType::DiscImage(_) => DiscFormat::Other.designs(),
+            FileType::Text(format) => format.designs().plain,
+            FileType::Code(format) => format.designs().plain,
+            FileType::Script(format) => format.designs().plain,
+            FileType::Web(format) => format.designs().plain,
+            FileType::Config(format) => format.designs().plain,
             other => other.designs(),
         }
     }
@@ -852,11 +1007,7 @@ impl FileType {
                 Icon::DocumentColor32,
                 Icon::DocumentColor48,
             ],
-            FileType::Text => [
-                Icon::DocumentTextColor20,
-                Icon::DocumentTextColor32,
-                Icon::DocumentTextColor48,
-            ],
+            FileType::Text(format) => format.designs().named,
             FileType::Spreadsheet(SheetFormat::Other) => [
                 Icon::TypeSpreadsheetColor20,
                 Icon::TypeSpreadsheetColor32,
@@ -884,7 +1035,7 @@ impl FileType {
                 Icon::HeadphonesColor32,
                 Icon::HeadphonesColor48,
             ],
-            FileType::Code => [Icon::CodeColor20, Icon::CodeColor24, Icon::CodeColor24],
+            FileType::Code(format) => format.designs().named,
             FileType::Pdf => [
                 Icon::TypePdfColor20,
                 Icon::TypePdfPdfColor32,
@@ -896,11 +1047,7 @@ impl FileType {
                 Icon::TypeProgramColor32,
                 Icon::TypeProgramColor48,
             ],
-            FileType::Script => [
-                Icon::TypeScriptColor20,
-                Icon::TypeScriptColor32,
-                Icon::TypeScriptColor48,
-            ],
+            FileType::Script(format) => format.designs().named,
             FileType::Shortcut => [
                 Icon::TypeShortcutColor20,
                 Icon::TypeShortcutColor32,
@@ -941,18 +1088,14 @@ impl FileType {
                 Icon::TypePresentationOdpColor32,
                 Icon::TypePresentationOdpColor48,
             ],
-            FileType::Web => [Icon::TypeWebColor20, Icon::TypeWebColor32, Icon::TypeWebColor48],
+            FileType::Web(format) => format.designs().named,
             FileType::Font => [
                 Icon::TypeFontColor20,
                 Icon::TypeFontColor32,
                 Icon::TypeFontColor48,
             ],
             FileType::DiscImage(format) => format.designs(),
-            FileType::Config => [
-                Icon::TypeConfigColor20,
-                Icon::TypeConfigColor32,
-                Icon::TypeConfigColor48,
-            ],
+            FileType::Config(format) => format.designs().named,
             FileType::Package => [
                 Icon::TypePackageColor20,
                 Icon::TypePackageColor32,
@@ -1083,6 +1226,37 @@ impl DesignFormat {
     }
 }
 
+/// The one of `designs`, for 20, 32 and 48 pixels, made for `size` pixels.
+const fn nearest_design(designs: [Icon; 3], size: i32) -> Icon {
+    let [small, medium, large] = designs;
+    match Design::nearest(size) {
+        Design::Small => small,
+        Design::Medium => medium,
+        Design::Large => large,
+    }
+}
+
+/// The picture of a ZIP archive for `size` pixels: the folder with a
+/// zipper, as Windows shows one, named "ZIP" from 32 pixels up like the
+/// other archives (owner, 2026-12-22).
+pub(super) fn zip_folder_icon(size: i32) -> Icon {
+    let designs = Designs::labelled(
+        [
+            Icon::TypeZipFolderColor20,
+            Icon::TypeZipFolderColor32,
+            Icon::TypeZipFolderColor48,
+        ],
+        Icon::TypeZipFolderZipColor32,
+        Icon::TypeZipFolderZipColor48,
+    );
+    let shown = if FORMAT_NAMES.get() {
+        designs.named
+    } else {
+        designs.plain
+    };
+    nearest_design(shown, size)
+}
+
 /// `.zip` names and ZIP content types, as `isZipEntry` in app.js.
 pub(crate) fn is_zip(name: &str, content_type: Option<&str>) -> bool {
     let zip_name = name.to_lowercase().ends_with(".zip");
@@ -1093,10 +1267,19 @@ pub(crate) fn is_zip(name: &str, content_type: Option<&str>) -> bool {
     zip_name || zip_type
 }
 
+/// The double endings [`ArchiveFormat`] names whole.
+const DOUBLE_ENDINGS: [&str; 4] = ["tar.gz", "tar.bz2", "tar.xz", "tar.zst"];
+
 /// The lower-cased text after the last dot (the whole name when there is
-/// none, as `split('.').pop()` does in app.js).
+/// none, as `split('.').pop()` does in app.js), or the double ending of a
+/// compressed TAR archive.
 fn extension(name: &str) -> String {
-    name.rsplit('.').next().unwrap_or_default().to_lowercase()
+    let name = name.to_lowercase();
+    let double = DOUBLE_ENDINGS
+        .into_iter()
+        .find(|ending| name.strip_suffix(ending).is_some_and(|stem| stem.ends_with('.')));
+    let last = name.rsplit('.').next().unwrap_or_default();
+    double.unwrap_or(last).to_owned()
 }
 
 #[cfg(test)]

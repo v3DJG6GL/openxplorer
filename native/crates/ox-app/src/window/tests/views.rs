@@ -9,7 +9,7 @@ use crate::folder_view::cells::FileCell;
 use crate::folder_view::column_titles;
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
-use crate::icons::{Art, DiscFormat, FileType};
+use crate::icons::{Art, DiscFormat, FileType, PlainFormat};
 use crate::test_support::harness::{
     application, descendants, shown_texts, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
 };
@@ -221,7 +221,7 @@ fn both_views_show_each_name_with_its_icon() {
         let cells = descendants::<FileCell>(&view_widget);
         let notes = cells.iter().find(|cell| cell.name() == "Notes 2.txt");
         let notes = notes.unwrap_or_else(|| panic!("the {view} view shows Notes 2.txt"));
-        let text_icon = Some(Art::File(FileType::Text));
+        let text_icon = Some(Art::File(FileType::Text(PlainFormat::Txt)));
         assert_eq!(notes.art(), text_icon, "the {view} view shows the item's icon");
     }
 }
@@ -274,7 +274,7 @@ fn icons_chosen_in_file_icons_replace_the_usual_ones_at_once() {
     });
     assert_eq!(
         art_of("Notes 2.txt"),
-        Some(Art::File(FileType::Text)),
+        Some(Art::File(FileType::Text(PlainFormat::Txt))),
         "other types keep theirs"
     );
 

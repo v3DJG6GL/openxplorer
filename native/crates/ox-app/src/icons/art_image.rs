@@ -444,7 +444,7 @@ mod tests {
 
     use super::*;
     use crate::icons::art::Connection;
-    use crate::icons::{FileType, Icon, SheetFormat, Tint};
+    use crate::icons::{FileType, Icon, PlainFormat, SheetFormat, Tint};
 
     /// What an [`ArtImage`] shows now: its picture, and whether the network
     /// bar and a badge show.
@@ -498,7 +498,7 @@ mod tests {
         let image = ArtImage::new(Art::Folder, 21);
         assert!(image.imp().network_bar.get().is_none(), "no stem or bar");
         assert!(image.imp().badge.get().is_none(), "no badge or disc");
-        image.set_art(Art::File(FileType::Text), 21);
+        image.set_art(Art::File(FileType::Text(PlainFormat::Txt)), 21);
         assert!(image.imp().network_bar.get().is_none(), "still no stem or bar");
         assert!(image.imp().badge.get().is_none(), "still no badge or disc");
     }
@@ -536,7 +536,7 @@ mod tests {
     /// parity: ARC-001
     #[gtk::test]
     fn showing_other_art_replaces_every_piece() {
-        let image = ArtImage::new(Art::ZipFolder, 21);
+        let image = ArtImage::new(Art::ZipDocument, 21);
         assert!(badge_pieces(&image).badge.is_visible(), "the zip badge");
         assert!(
             !badge_pieces(&image).plate.is_visible(),

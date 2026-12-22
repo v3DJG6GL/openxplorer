@@ -65,6 +65,11 @@ License: AGPL-3.0-only and MIT
  each as "OpenXplorer, from Fluent UI System Icons 1.1.348", and each is a
  copy of its file in native/icon-sources/file-types/.
  .
+ The ZIP archive's pictures (type-zip-folder) are instead built from the
+ folder of Microsoft's Fluent Emoji (commit 1ffb34c, MIT) with a zipper drawn
+ on it; SOURCES.md lists them as "OpenXplorer, from Fluent Emoji 1ffb34c", and
+ the notice is in licenses/Fluent-Emoji-MIT.txt.
+ .
  Format names such as "PDF" are the outlines of letters of Selawik Semibold
  1.01 (Copyright 2015 Microsoft Corporation, SIL Open Font License 1.1, text
  in licenses/Selawik-OFL-1.1.txt). The OFL does not apply to artwork made

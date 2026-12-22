@@ -56,8 +56,8 @@ pub(crate) use art::{Art, Connection, Medium, Storage};
 pub(crate) use art_image::ArtImage;
 pub(crate) use emblem::{follow_lock_emblems, Emblems};
 pub(crate) use file_type::{
-    follow_format_names, is_zip, ArchiveFormat, DesignFormat, DiscFormat, FileType, SheetFormat, SlideFormat,
-    TextFormat,
+    follow_format_names, is_zip, ArchiveFormat, CodeFormat, ConfigFormat, DesignFormat, DiscFormat, FileType,
+    PlainFormat, ScriptFormat, SheetFormat, SlideFormat, TextFormat, WebFormat,
 };
 pub(crate) use icon::Icon;
 pub(crate) use tint::{stylesheet as tint_stylesheet, Tint};

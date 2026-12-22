@@ -32,9 +32,14 @@ class FileTypeIconTests(unittest.TestCase):
         self.assertEqual(digest, build.FONT_SHA256)
 
     @staticmethod
-    def sizes(picture) -> tuple[int, ...]:
-        """A format has files only at the sizes its label is drawn at."""
-        return build.picture_sizes(picture)
+    def names() -> list[str]:
+        """The file names of every picture, the ZIP folder's included: a
+        format has files only at the sizes its label is drawn at."""
+        names = [f'{picture.name}-{size}-color.svg'
+                 for picture in build.PICTURES for size in build.picture_sizes(picture)]
+        names += [f'type-zip-folder-{size}-color.svg' for size in build.SIZES]
+        names += [f'type-zip-folder-zip-{size}-color.svg' for size in (32, 48)]
+        return names
 
     def test_a_format_has_files_only_where_its_label_is_drawn(self) -> None:
         """Where no label is drawn (20 pixels, and 32 for a name too wide
@@ -52,12 +57,11 @@ class FileTypeIconTests(unittest.TestCase):
 
     def test_every_picture_is_shipped_as_its_drawing(self) -> None:
         """Each picture's designs exist and the app ships them byte for byte."""
-        for picture in build.PICTURES:
-            for size in self.sizes(picture):
-                name = f'{picture.name}-{size}-color.svg'
-                drawing = (build.DRAWINGS / name).read_bytes()
-                shipped = (build.OUTPUT / f'ox-{name}').read_bytes()
-                self.assertEqual(drawing, shipped, name)
+        self.assertEqual(set(self.names()), {path.name for path in build.DRAWINGS.glob('*-color.svg')})
+        for name in self.names():
+            drawing = (build.DRAWINGS / name).read_bytes()
+            shipped = (build.OUTPUT / f'ox-{name}').read_bytes()
+            self.assertEqual(drawing, shipped, name)
 
     def test_the_pictures_need_no_font_and_name_no_vendor(self) -> None:
         """Labels are outlines: no <text>, no font reference, no external link."""
@@ -66,19 +70,20 @@ class FileTypeIconTests(unittest.TestCase):
             self.assertNotRegex(text, r'<text|font-family|@font-face|xlink:href|<image', path.name)
 
     def test_sources_lists_each_picture_as_built_from_fluent(self) -> None:
-        """SOURCES.md names the build's Fluent version and the shipped file's checksum."""
+        """SOURCES.md names the Fluent set each is built from and the shipped file's checksum."""
         rows = {}
         for line in build.SOURCES_MD.read_text(encoding='utf-8').splitlines():
             match = re.match(r'\| `mimetypes/ox-([^`]+)` \| ([^|]+) \|.* \| ([0-9a-f]{64}) \|$', line)
             if match:
                 rows[match.group(1)] = (match.group(2).strip(), match.group(3))
-        for picture in build.PICTURES:
-            for size in self.sizes(picture):
-                name = f'{picture.name}-{size}-color.svg'
-                source, digest = rows[name]
-                self.assertEqual(source, f'OpenXplorer, from Fluent UI System Icons {build.FLUENT_VERSION}')
-                shipped = (build.OUTPUT / f'ox-{name}').read_bytes()
-                self.assertEqual(digest, hashlib.sha256(shipped).hexdigest(), name)
+        for name in self.names():
+            source, digest = rows[name]
+            expected = (f'OpenXplorer, from Fluent Emoji {build.EMOJI_COMMIT}'
+                        if name.startswith('type-zip-folder')
+                        else f'OpenXplorer, from Fluent UI System Icons {build.FLUENT_VERSION}')
+            self.assertEqual(source, expected, name)
+            shipped = (build.OUTPUT / f'ox-{name}').read_bytes()
+            self.assertEqual(digest, hashlib.sha256(shipped).hexdigest(), name)
 
     @unittest.skipUnless(
         importlib.util.find_spec('fontTools') and importlib.util.find_spec('uharfbuzz'),

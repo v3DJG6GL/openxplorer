@@ -177,7 +177,7 @@ TEXT_AND_CODE = [
     *family('type-code-json', 'JSON with format names off', 'own:braces',
             Palette('#ffd257', '#b97a00', '#6e4400', tint_amount=0.6), {'JSON': 'JSON'}),
     *family('type-code-yaml', 'YAML with format names off', 'text_bullet_list_tree',
-            Palette('#ff8f87', '#c02a35', '#7a1019'), {'YAML': 'YAML'}),
+            Palette('#f58fe0', '#ab2394', '#5f0d52'), {'YAML': 'YAML'}),
     *family('type-code-toml', 'TOML with format names off', 'own:braces',
             Palette('#d9a184', '#8a4526', '#4c2210'), {'TOML': 'TOML'}),
     *family('type-code-xml', 'XML with format names off', 'code',
@@ -266,27 +266,26 @@ PICTURES = [
     Picture('type-archive-7z', '7z archives', 'own:zipper', ARCHIVE, '7Z', family='type-archive'),
     Picture('type-archive-rar', 'RAR archives', 'own:zipper', ARCHIVE, 'RAR', family='type-archive'),
     Picture('type-archive-tar', 'TAR archives', 'own:zipper', ARCHIVE, 'TAR', family='type-archive'),
-    Picture('type-archive-gz', 'gzip files, .tar.gz too', 'own:zipper', ARCHIVE, 'GZ', family='type-archive'),
+    Picture('type-archive-gz', 'gzip files', 'own:zipper', ARCHIVE, 'GZ', family='type-archive'),
     Picture('type-archive-tgz', '.tgz archives', 'own:zipper', ARCHIVE, 'TGZ', family='type-archive'),
-    Picture('type-archive-bz2', 'bzip2 files, .tar.bz2 too',
+    Picture('type-archive-bz2', 'bzip2 files',
             'own:zipper', ARCHIVE, 'BZ2', family='type-archive'),
     Picture('type-archive-tbz2', '.tbz2 archives', 'own:zipper', ARCHIVE, 'TBZ2', family='type-archive'),
-    Picture('type-archive-xz', 'xz files, .tar.xz too', 'own:zipper', ARCHIVE, 'XZ', family='type-archive'),
+    Picture('type-archive-xz', 'xz files', 'own:zipper', ARCHIVE, 'XZ', family='type-archive'),
     Picture('type-archive-txz', '.txz archives', 'own:zipper', ARCHIVE, 'TXZ', family='type-archive'),
-    Picture('type-archive-zst', 'Zstandard files, .tar.zst too',
+    Picture('type-archive-zst', 'Zstandard files',
             'own:zipper', ARCHIVE, 'ZST', family='type-archive'),
     Picture('type-archive-tzst', '.tzst archives', 'own:zipper', ARCHIVE, 'TZST', family='type-archive'),
     Picture('type-archive-lz', 'lzip files', 'own:zipper', ARCHIVE, 'LZ', family='type-archive'),
     Picture('type-archive-lz4', 'LZ4 files', 'own:zipper', ARCHIVE, 'LZ4', family='type-archive'),
     Picture('type-archive-cab', 'Cabinet files', 'own:zipper', ARCHIVE, 'CAB', family='type-archive'),
-    Picture('type-archive-zip', 'ZIP archives, as a page', 'own:zipper', ARCHIVE, 'ZIP', family='type-archive'),
-    Picture('type-archive-tar-xz', '.tar-xz archives', 'own:zipper', ARCHIVE, 'TAR.XZ',
+    Picture('type-archive-tar-xz', '.tar.xz archives; at 32 px as .txz', 'own:zipper', ARCHIVE, 'TAR.XZ',
             family='type-archive', label_sizes=(48,)),
-    Picture('type-archive-tar-gz', '.tar-gz archives', 'own:zipper', ARCHIVE, 'TAR.GZ',
+    Picture('type-archive-tar-gz', '.tar.gz archives; at 32 px as .tgz', 'own:zipper', ARCHIVE, 'TAR.GZ',
             family='type-archive', label_sizes=(48,)),
-    Picture('type-archive-tar-bz2', '.tar-bz2 archives', 'own:zipper', ARCHIVE, 'TAR.BZ2',
+    Picture('type-archive-tar-bz2', '.tar.bz2 archives; at 32 px as .tbz2', 'own:zipper', ARCHIVE, 'TAR.BZ2',
             family='type-archive', label_sizes=(48,)),
-    Picture('type-archive-tar-zst', '.tar-zst archives', 'own:zipper', ARCHIVE, 'TAR.ZST',
+    Picture('type-archive-tar-zst', '.tar.zst archives; at 32 px as .tzst', 'own:zipper', ARCHIVE, 'TAR.ZST',
             family='type-archive', label_sizes=(48,)),
     Picture('type-archive-lzma', 'LZMA files, .tar.lzma too', 'own:zipper', ARCHIVE, 'LZMA',
             family='type-archive', label_sizes=(48,)),
@@ -693,6 +692,7 @@ ZIP_FOLDERS = {
 ZIP_STRIP, ZIP_TEETH, ZIP_DARK = '#d98200', '#fff3cf', '#7a4600'
 FOLDER = ICONS / 'hicolor' / 'scalable' / 'places' / 'ox-file-folder-flat.svg'
 FOLDER_SIZE = 32
+EMOJI_COMMIT = '1ffb34c'  # the folder's version, as SOURCES.md lists it
 
 
 def zip_folder(size: int, font: Font | None) -> str:
@@ -768,6 +768,15 @@ def outputs(font: Font) -> dict[str, str]:
 
 
 GENERATED_SET = 'OpenXplorer, from Fluent UI System Icons'
+# The ZIP folder's rows: its folder is Fluent Emoji's, not Fluent's page.
+ZIP_SET = 'OpenXplorer, from Fluent Emoji'
+
+
+def picture_source(name: str) -> str:
+    """The set SOURCES.md names for a picture's file."""
+    if name.startswith('type-zip-folder'):
+        return f'{ZIP_SET} {EMOJI_COMMIT}'
+    return f'{GENERATED_SET} {FLUENT_VERSION}'
 
 
 def sources_text(files: dict[str, str]) -> str:
@@ -777,14 +786,14 @@ def sources_text(files: dict[str, str]) -> str:
     kept, at = [], None
     for line in lines:
         cells = line.split(' | ')
-        if line.startswith('| `mimetypes/ox-') and len(cells) > 1 and cells[1].startswith(GENERATED_SET):
+        if line.startswith('| `mimetypes/ox-') and len(cells) > 1 and cells[1].startswith((GENERATED_SET, ZIP_SET)):
             if at is None:
                 at = len(kept)
             continue
         kept.append(line)
     if at is None:
         raise InputError('SOURCES.md has no rows of the file-type pictures to replace')
-    rows = [f'| `mimetypes/ox-{name}` | {GENERATED_SET} {FLUENT_VERSION} | '
+    rows = [f'| `mimetypes/ox-{name}` | {picture_source(name)} | '
             f'`native/icon-sources/file-types/{name}` | {hashlib.sha256(text.encode()).hexdigest()} |'
             for name, text in sorted(files.items())]
     return '\n'.join(kept[:at] + rows + kept[at:])

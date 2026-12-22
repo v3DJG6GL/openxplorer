@@ -75,14 +75,14 @@ impl Category {
                 FileType::Video => Category::Video,
                 FileType::Audio => Category::Audio,
                 FileType::Archive(_) | FileType::DiscImage(_) | FileType::Package => Category::Archive,
-                FileType::Code
-                | FileType::Script
+                FileType::Code(_)
+                | FileType::Script(_)
                 | FileType::Executable
-                | FileType::Web
-                | FileType::Config
+                | FileType::Web(_)
+                | FileType::Config(_)
                 | FileType::Database => Category::Code,
                 FileType::Document
-                | FileType::Text
+                | FileType::Text(_)
                 | FileType::Spreadsheet(_)
                 | FileType::Pdf
                 | FileType::Shortcut

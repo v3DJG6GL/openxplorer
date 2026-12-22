@@ -14,7 +14,7 @@ use std::cell::Cell;
 use ox_core::places::KnownFolder;
 
 use super::art::{Art, Connection, NetworkArt, NetworkPlace};
-use super::file_type::FileType;
+use super::file_type::{zip_folder_icon, FileType};
 use super::tint::Tint;
 use super::Icon;
 
@@ -25,7 +25,7 @@ const MAPPED_DRIVE_CLASS: &str = "mapped-drive";
 /// blue of the current app (`#4b96c0`).
 const SERVER_CLASS: &str = "server";
 
-/// The CSS class of the ZIP badge.
+/// The CSS class of the zip badge.
 const ZIP_BADGE_CLASS: &str = "zip-badge";
 
 /// The CSS class of the red cross of a disconnected location.
@@ -162,10 +162,7 @@ pub(super) fn compose(art: Art, size: i32) -> Composition {
         Art::Folder | Art::StandardFolder(_) => plain(Icon::FileFolder, size),
         Art::RemovableDrive(_) | Art::SystemDrive => plain(Icon::HardDrive, size),
         Art::File(file_type) => plain(file_type.icon(size), size),
-        Art::ZipFolder => Composition {
-            badge: Some(zip_badge(size)),
-            ..plain(Icon::FileFolder, size)
-        },
+        Art::ZipFolder => plain(zip_folder_icon(size), size),
         Art::ZipDocument => Composition {
             badge: Some(zip_badge(size)),
             ..plain(FileType::Document.icon(size), size)
@@ -196,7 +193,8 @@ fn plain(icon: Icon, size: i32) -> Composition {
     }
 }
 
-/// The zip badge in the bottom-right corner of the folder or document.
+/// The zip badge in the bottom-right corner of the document File icons
+/// offers for ZIP archives.
 fn zip_badge(size: i32) -> Badge {
     Badge {
         icon: Icon::FolderZip,
@@ -264,7 +262,7 @@ fn disconnected_badge(size: i32, bar: NetworkBar) -> Badge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::icons::FileType;
+    use crate::icons::{FileType, PlainFormat};
 
     fn network(place: NetworkPlace, connection: Connection) -> Art {
         Art::Network(NetworkArt { place, connection })
@@ -366,11 +364,39 @@ mod tests {
         assert!(music.picture.classes.is_empty(), "its own colours");
     }
 
+    /// A ZIP archive is one picture, the folder with a zipper, in the
+    /// design for its size: "ZIP" stands on it from 32 pixels up, unless
+    /// format names are off (owner, 2026-12-22).
+    ///
     /// parity: ARC-001
     #[test]
-    fn a_zip_archive_is_the_folder_with_the_zip_badge_in_its_corner() {
-        let zip = compose(Art::ZipFolder, 21);
-        assert_eq!(zip.picture.icon, Icon::FileFolder);
+    fn a_zip_archive_is_the_folder_with_a_zipper_and_its_name() {
+        let shown = |size| {
+            let zip = compose(Art::ZipFolder, size);
+            assert_eq!((zip.picture.size, zip.badge, zip.network_bar), (size, None, None));
+            zip.picture.icon
+        };
+        assert_eq!(shown(21), Icon::TypeZipFolderColor20);
+        assert_eq!(shown(32), Icon::TypeZipFolderZipColor32);
+        assert_eq!(shown(96), Icon::TypeZipFolderZipColor48);
+        crate::icons::follow_format_names(false);
+        let plain = [21, 32, 96].map(shown);
+        crate::icons::follow_format_names(true);
+        assert_eq!(
+            plain,
+            [
+                Icon::TypeZipFolderColor20,
+                Icon::TypeZipFolderColor32,
+                Icon::TypeZipFolderColor48,
+            ]
+        );
+    }
+
+    /// parity: LOOK-029
+    #[test]
+    fn the_document_with_a_zipper_carries_the_zip_badge_in_its_corner() {
+        let zip = compose(Art::ZipDocument, 21);
+        assert_eq!(zip.picture.icon, Icon::DocumentColor20);
         assert_eq!(zip.picture.size, 21);
         let badge = zip.badge.expect("the zip badge");
         assert_eq!((badge.icon, badge.corner), (Icon::FolderZip, Corner::BottomRight));
@@ -397,8 +423,8 @@ mod tests {
 
     #[test]
     fn a_file_fills_its_icon_with_the_design_for_its_size() {
-        let notes = compose(Art::File(FileType::Text), 56);
-        assert_eq!(notes.picture.icon, Icon::DocumentTextColor48);
+        let notes = compose(Art::File(FileType::Text(PlainFormat::Txt)), 56);
+        assert_eq!(notes.picture.icon, Icon::TypeTextTxtColor48);
         assert_eq!(notes.picture.size, 56);
         assert_eq!((notes.badge, notes.network_bar), (None, None));
     }

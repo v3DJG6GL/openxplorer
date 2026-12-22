@@ -192,11 +192,6 @@ pub(crate) enum Icon {
     /// `cloud_20_regular`: Google Drive and `OneDrive` (DEV-013), as Windows
     /// 11 draws `OneDrive` in the navigation pane.
     Cloud,
-    /// `code_20_color`: code and JSON files at small sizes.
-    CodeColor20,
-    /// `code_24_color`: code and JSON files at larger sizes, the
-    /// largest design of this picture.
-    CodeColor24,
     /// `content_view_20_regular`: View > Content.
     ContentView,
     /// `copy_20_regular`: Copy, and the details pane's picture of several
@@ -249,12 +244,296 @@ pub(crate) enum Icon {
     DocumentCopy,
     /// `document_text_20_regular`: New text document.
     DocumentText,
-    /// `document_text_20_color`: text and Markdown files at small sizes.
-    DocumentTextColor20,
-    /// `document_text_32_color`: the same at medium sizes.
-    DocumentTextColor32,
-    /// `document_text_48_color`: the same at large sizes.
-    DocumentTextColor48,
+    /// Other plain text: three lines, at small sizes.
+    TypeTextColor20,
+    /// The same at medium sizes.
+    TypeTextColor32,
+    /// The same at large sizes.
+    TypeTextColor48,
+    /// Plain text with the label "TXT" at medium sizes.
+    TypeTextTxtColor32,
+    /// The same at large sizes.
+    TypeTextTxtColor48,
+    /// Markdown and `reStructuredText`: a hash sign, at small sizes.
+    TypeTextMarkupColor20,
+    /// The same at medium sizes.
+    TypeTextMarkupColor32,
+    /// The same at large sizes.
+    TypeTextMarkupColor48,
+    /// Markdown with the label "MD" at medium sizes.
+    TypeTextMarkupMdColor32,
+    /// The same at large sizes.
+    TypeTextMarkupMdColor48,
+    /// `reStructuredText` with the label "RST" at medium sizes.
+    TypeTextMarkupRstColor32,
+    /// The same at large sizes.
+    TypeTextMarkupRstColor48,
+    /// Logs: a clock, at small sizes.
+    TypeTextLogColor20,
+    /// The same at medium sizes.
+    TypeTextLogColor32,
+    /// The same at large sizes.
+    TypeTextLogColor48,
+    /// Log files with the label "LOG" at medium sizes.
+    TypeTextLogLogColor32,
+    /// The same at large sizes.
+    TypeTextLogLogColor48,
+    /// Other source code: `</>`, at small sizes.
+    TypeCodeColor20,
+    /// The same at medium sizes.
+    TypeCodeColor32,
+    /// The same at large sizes.
+    TypeCodeColor48,
+    /// JSON: braces, at small sizes.
+    TypeCodeJsonColor20,
+    /// The same at medium sizes.
+    TypeCodeJsonColor32,
+    /// The same at large sizes.
+    TypeCodeJsonColor48,
+    /// JSON with the label "JSON" at medium sizes.
+    TypeCodeJsonJsonColor32,
+    /// The same at large sizes.
+    TypeCodeJsonJsonColor48,
+    /// YAML: an indented list, at small sizes.
+    TypeCodeYamlColor20,
+    /// The same at medium sizes.
+    TypeCodeYamlColor32,
+    /// The same at large sizes.
+    TypeCodeYamlColor48,
+    /// YAML with the label "YAML" at medium sizes.
+    TypeCodeYamlYamlColor32,
+    /// The same at large sizes.
+    TypeCodeYamlYamlColor48,
+    /// TOML: braces, at small sizes.
+    TypeCodeTomlColor20,
+    /// The same at medium sizes.
+    TypeCodeTomlColor32,
+    /// The same at large sizes.
+    TypeCodeTomlColor48,
+    /// TOML with the label "TOML" at medium sizes.
+    TypeCodeTomlTomlColor32,
+    /// The same at large sizes.
+    TypeCodeTomlTomlColor48,
+    /// XML: `</>`, at small sizes.
+    TypeCodeXmlColor20,
+    /// The same at medium sizes.
+    TypeCodeXmlColor32,
+    /// The same at large sizes.
+    TypeCodeXmlColor48,
+    /// XML with the label "XML" at medium sizes.
+    TypeCodeXmlXmlColor32,
+    /// The same at large sizes.
+    TypeCodeXmlXmlColor48,
+    /// CSS: a paint bucket, at small sizes.
+    TypeCodeCssColor20,
+    /// The same at medium sizes.
+    TypeCodeCssColor32,
+    /// The same at large sizes.
+    TypeCodeCssColor48,
+    /// CSS style sheets with the label "CSS" at medium sizes.
+    TypeCodeCssCssColor32,
+    /// The same at large sizes.
+    TypeCodeCssCssColor48,
+    /// Sass: a paint bucket, at small sizes.
+    TypeCodeSassColor20,
+    /// The same at medium sizes.
+    TypeCodeSassColor32,
+    /// The same at large sizes.
+    TypeCodeSassColor48,
+    /// Sass style sheets (.scss) with the label "SCSS" at medium sizes.
+    TypeCodeSassScssColor32,
+    /// The same at large sizes.
+    TypeCodeSassScssColor48,
+    /// Sass style sheets (.sass) with the label "SASS" at medium sizes.
+    TypeCodeSassSassColor32,
+    /// The same at large sizes.
+    TypeCodeSassSassColor48,
+    /// Less: a paint bucket, at small sizes.
+    TypeCodeLessColor20,
+    /// The same at medium sizes.
+    TypeCodeLessColor32,
+    /// The same at large sizes.
+    TypeCodeLessColor48,
+    /// Less style sheets with the label "LESS" at medium sizes.
+    TypeCodeLessLessColor32,
+    /// The same at large sizes.
+    TypeCodeLessLessColor48,
+    /// JavaScript: `</>`, at small sizes.
+    TypeCodeJsColor20,
+    /// The same at medium sizes.
+    TypeCodeJsColor32,
+    /// The same at large sizes.
+    TypeCodeJsColor48,
+    /// JavaScript with the label "JS" at medium sizes.
+    TypeCodeJsJsColor32,
+    /// The same at large sizes.
+    TypeCodeJsJsColor48,
+    /// JavaScript with JSX with the label "JSX" at medium sizes.
+    TypeCodeJsJsxColor32,
+    /// The same at large sizes.
+    TypeCodeJsJsxColor48,
+    /// TypeScript: `</>`, at small sizes.
+    TypeCodeTsColor20,
+    /// The same at medium sizes.
+    TypeCodeTsColor32,
+    /// The same at large sizes.
+    TypeCodeTsColor48,
+    /// TypeScript with the label "TS" at medium sizes.
+    TypeCodeTsTsColor32,
+    /// The same at large sizes.
+    TypeCodeTsTsColor48,
+    /// TypeScript with JSX with the label "TSX" at medium sizes.
+    TypeCodeTsTsxColor32,
+    /// The same at large sizes.
+    TypeCodeTsTsxColor48,
+    /// PHP: `</>`, at small sizes.
+    TypeCodePhpColor20,
+    /// The same at medium sizes.
+    TypeCodePhpColor32,
+    /// The same at large sizes.
+    TypeCodePhpColor48,
+    /// PHP with the label "PHP" at medium sizes.
+    TypeCodePhpPhpColor32,
+    /// The same at large sizes.
+    TypeCodePhpPhpColor48,
+    /// Python: `</>`, at small sizes.
+    TypeCodePyColor20,
+    /// The same at medium sizes.
+    TypeCodePyColor32,
+    /// The same at large sizes.
+    TypeCodePyColor48,
+    /// Python with the label "PY" at medium sizes.
+    TypeCodePyPyColor32,
+    /// The same at large sizes.
+    TypeCodePyPyColor48,
+    /// Rust: `</>`, at small sizes.
+    TypeCodeRsColor20,
+    /// The same at medium sizes.
+    TypeCodeRsColor32,
+    /// The same at large sizes.
+    TypeCodeRsColor48,
+    /// Rust with the label "RS" at medium sizes.
+    TypeCodeRsRsColor32,
+    /// The same at large sizes.
+    TypeCodeRsRsColor48,
+    /// C and its headers: `</>`, at small sizes.
+    TypeCodeCColor20,
+    /// The same at medium sizes.
+    TypeCodeCColor32,
+    /// The same at large sizes.
+    TypeCodeCColor48,
+    /// C with the label "C" at medium sizes.
+    TypeCodeCCColor32,
+    /// The same at large sizes.
+    TypeCodeCCColor48,
+    /// C and C++ headers (.h) with the label "H" at medium sizes.
+    TypeCodeCHColor32,
+    /// The same at large sizes.
+    TypeCodeCHColor48,
+    /// C++: `</>`, at small sizes.
+    TypeCodeCppColor20,
+    /// The same at medium sizes.
+    TypeCodeCppColor32,
+    /// The same at large sizes.
+    TypeCodeCppColor48,
+    /// C++ with the label "C++" at medium sizes.
+    TypeCodeCppCppColor32,
+    /// The same at large sizes.
+    TypeCodeCppCppColor48,
+    /// C++ headers (.hpp) with the label "HPP" at medium sizes.
+    TypeCodeCppHppColor32,
+    /// The same at large sizes.
+    TypeCodeCppHppColor48,
+    /// C#: `</>`, at small sizes.
+    TypeCodeCsColor20,
+    /// The same at medium sizes.
+    TypeCodeCsColor32,
+    /// The same at large sizes.
+    TypeCodeCsColor48,
+    /// C# with the label "C#" at medium sizes.
+    TypeCodeCsCsharpColor32,
+    /// The same at large sizes.
+    TypeCodeCsCsharpColor48,
+    /// Go: `</>`, at small sizes.
+    TypeCodeGoColor20,
+    /// The same at medium sizes.
+    TypeCodeGoColor32,
+    /// The same at large sizes.
+    TypeCodeGoColor48,
+    /// Go with the label "GO" at medium sizes.
+    TypeCodeGoGoColor32,
+    /// The same at large sizes.
+    TypeCodeGoGoColor48,
+    /// Java: `</>`, at small sizes.
+    TypeCodeJavaColor20,
+    /// The same at medium sizes.
+    TypeCodeJavaColor32,
+    /// The same at large sizes.
+    TypeCodeJavaColor48,
+    /// Java with the label "JAVA" at medium sizes.
+    TypeCodeJavaJavaColor32,
+    /// The same at large sizes.
+    TypeCodeJavaJavaColor48,
+    /// Kotlin: `</>`, at small sizes.
+    TypeCodeKtColor20,
+    /// The same at medium sizes.
+    TypeCodeKtColor32,
+    /// The same at large sizes.
+    TypeCodeKtColor48,
+    /// Kotlin with the label "KT" at medium sizes.
+    TypeCodeKtKtColor32,
+    /// The same at large sizes.
+    TypeCodeKtKtColor48,
+    /// Swift: `</>`, at small sizes.
+    TypeCodeSwiftColor20,
+    /// The same at medium sizes.
+    TypeCodeSwiftColor32,
+    /// The same at large sizes.
+    TypeCodeSwiftColor48,
+    /// Swift with the label "SWIFT" at medium sizes.
+    TypeCodeSwiftSwiftColor32,
+    /// The same at large sizes.
+    TypeCodeSwiftSwiftColor48,
+    /// Ruby: `</>`, at small sizes.
+    TypeCodeRbColor20,
+    /// The same at medium sizes.
+    TypeCodeRbColor32,
+    /// The same at large sizes.
+    TypeCodeRbColor48,
+    /// Ruby with the label "RB" at medium sizes.
+    TypeCodeRbRbColor32,
+    /// The same at large sizes.
+    TypeCodeRbRbColor48,
+    /// Lua: `</>`, at small sizes.
+    TypeCodeLuaColor20,
+    /// The same at medium sizes.
+    TypeCodeLuaColor32,
+    /// The same at large sizes.
+    TypeCodeLuaColor48,
+    /// Lua with the label "LUA" at medium sizes.
+    TypeCodeLuaLuaColor32,
+    /// The same at large sizes.
+    TypeCodeLuaLuaColor48,
+    /// Vue components: `</>`, at small sizes.
+    TypeCodeVueColor20,
+    /// The same at medium sizes.
+    TypeCodeVueColor32,
+    /// The same at large sizes.
+    TypeCodeVueColor48,
+    /// Vue components with the label "VUE" at medium sizes.
+    TypeCodeVueVueColor32,
+    /// The same at large sizes.
+    TypeCodeVueVueColor48,
+    /// SQL: a cylinder, at small sizes.
+    TypeCodeSqlColor20,
+    /// The same at medium sizes.
+    TypeCodeSqlColor32,
+    /// The same at large sizes.
+    TypeCodeSqlColor48,
+    /// SQL queries with the label "SQL" at medium sizes.
+    TypeCodeSqlSqlColor32,
+    /// The same at large sizes.
+    TypeCodeSqlSqlColor48,
     /// PDFs: text lines without "PDF", at small sizes.
     TypePdfColor20,
     /// The same at medium sizes.
@@ -455,6 +734,24 @@ pub(crate) enum Icon {
     TypeArchiveCabColor48,
     /// LZMA files with the label "LZMA", at large sizes only.
     TypeArchiveLzmaColor48,
+    /// .tar.xz archives with the label "TAR.XZ", at large sizes only.
+    TypeArchiveTarXzColor48,
+    /// .tar.gz archives with the label "TAR.GZ", at large sizes only.
+    TypeArchiveTarGzColor48,
+    /// .tar.bz2 archives with the label "TAR.BZ2", at large sizes only.
+    TypeArchiveTarBz2Color48,
+    /// .tar.zst archives with the label "TAR.ZST", at large sizes only.
+    TypeArchiveTarZstColor48,
+    /// ZIP archives: the folder with a zipper, at small sizes.
+    TypeZipFolderColor20,
+    /// The same at medium sizes.
+    TypeZipFolderColor32,
+    /// The same at large sizes.
+    TypeZipFolderColor48,
+    /// ZIP archives with the label "ZIP" at medium sizes.
+    TypeZipFolderZipColor32,
+    /// The same at large sizes.
+    TypeZipFolderZipColor48,
     /// Disc and disk images (and `.qcow2`): a disc, at small sizes.
     TypeDiscImageColor20,
     /// The same at medium sizes.
@@ -499,6 +796,38 @@ pub(crate) enum Icon {
     TypeConfigColor32,
     /// The same at large sizes.
     TypeConfigColor48,
+    /// INI files with the label "INI" at medium sizes.
+    TypeConfigIniColor32,
+    /// The same at large sizes.
+    TypeConfigIniColor48,
+    /// Configuration files (.cfg) with the label "CFG" at medium sizes.
+    TypeConfigCfgColor32,
+    /// The same at large sizes.
+    TypeConfigCfgColor48,
+    /// Configuration files (.conf) with the label "CONF" at medium sizes.
+    TypeConfigConfColor32,
+    /// The same at large sizes.
+    TypeConfigConfColor48,
+    /// Registry files with the label "REG" at medium sizes.
+    TypeConfigRegColor32,
+    /// The same at large sizes.
+    TypeConfigRegColor48,
+    /// Setup information files with the label "INF" at medium sizes.
+    TypeConfigInfColor32,
+    /// The same at large sizes.
+    TypeConfigInfColor48,
+    /// Windows libraries with the label "DLL" at medium sizes.
+    TypeConfigDllColor32,
+    /// The same at large sizes.
+    TypeConfigDllColor48,
+    /// Linux libraries with the label "SO" at medium sizes.
+    TypeConfigSoColor32,
+    /// The same at large sizes.
+    TypeConfigSoColor48,
+    /// Windows system files with the label "SYS" at medium sizes.
+    TypeConfigSysColor32,
+    /// The same at large sizes.
+    TypeConfigSysColor48,
     /// Certificates and keys: a certificate, at small sizes.
     TypeCertificateColor20,
     /// The same at medium sizes.
@@ -523,12 +852,58 @@ pub(crate) enum Icon {
     TypeScriptColor32,
     /// The same at large sizes.
     TypeScriptColor48,
+    /// Shell scripts with the label "SH" at medium sizes.
+    TypeScriptShColor32,
+    /// The same at large sizes.
+    TypeScriptShColor48,
+    /// Bash scripts with the label "BASH" at medium sizes.
+    TypeScriptBashColor32,
+    /// The same at large sizes.
+    TypeScriptBashColor48,
+    /// Z shell scripts with the label "ZSH" at medium sizes.
+    TypeScriptZshColor32,
+    /// The same at large sizes.
+    TypeScriptZshColor48,
+    /// fish scripts with the label "FISH" at medium sizes.
+    TypeScriptFishColor32,
+    /// The same at large sizes.
+    TypeScriptFishColor48,
+    /// Batch files with the label "BAT" at medium sizes.
+    TypeScriptBatColor32,
+    /// The same at large sizes.
+    TypeScriptBatColor48,
+    /// Command scripts with the label "CMD" at medium sizes.
+    TypeScriptCmdColor32,
+    /// The same at large sizes.
+    TypeScriptCmdColor48,
+    /// `VBScript` with the label "VBS" at medium sizes.
+    TypeScriptVbsColor32,
+    /// The same at large sizes.
+    TypeScriptVbsColor48,
+    /// `PowerShell` scripts: a console window, at small sizes.
+    TypeScriptPs1Color20,
+    /// The same at medium sizes.
+    TypeScriptPs1Color32,
+    /// The same at large sizes.
+    TypeScriptPs1Color48,
+    /// `PowerShell` scripts with the label "PS1" at medium sizes.
+    TypeScriptPs1Ps1Color32,
+    /// The same at large sizes.
+    TypeScriptPs1Ps1Color48,
     /// Web pages and Internet shortcuts: a globe, at small sizes.
     TypeWebColor20,
     /// The same at medium sizes.
     TypeWebColor32,
     /// The same at large sizes.
     TypeWebColor48,
+    /// Web pages with the label "HTML" at medium sizes.
+    TypeWebHtmlColor32,
+    /// The same at large sizes.
+    TypeWebHtmlColor48,
+    /// Internet shortcuts with the label "URL" at medium sizes.
+    TypeWebUrlColor32,
+    /// The same at large sizes.
+    TypeWebUrlColor48,
     /// Installer packages: a box, at small sizes.
     TypePackageColor20,
     /// The same at medium sizes.
@@ -813,8 +1188,6 @@ impl Icon {
             Icon::ClipboardPaste => "ox-clipboard-paste-20-symbolic",
             Icon::Clock => "ox-clock-20-symbolic",
             Icon::Cloud => "ox-cloud-20-symbolic",
-            Icon::CodeColor20 => "ox-code-20-color",
-            Icon::CodeColor24 => "ox-code-24-color",
             Icon::ContentView => "ox-content-view-20-symbolic",
             Icon::Copy => "ox-copy-20-symbolic",
             Icon::Cut => "ox-cut-20-symbolic",
@@ -836,9 +1209,151 @@ impl Icon {
             Icon::DocumentColor48 => "ox-document-48-color",
             Icon::DocumentCopy => "ox-document-copy-20-symbolic",
             Icon::DocumentText => "ox-document-text-20-symbolic",
-            Icon::DocumentTextColor20 => "ox-document-text-20-color",
-            Icon::DocumentTextColor32 => "ox-document-text-32-color",
-            Icon::DocumentTextColor48 => "ox-document-text-48-color",
+            Icon::TypeTextColor20 => "ox-type-text-20-color",
+            Icon::TypeTextColor32 => "ox-type-text-32-color",
+            Icon::TypeTextColor48 => "ox-type-text-48-color",
+            Icon::TypeTextTxtColor32 => "ox-type-text-txt-32-color",
+            Icon::TypeTextTxtColor48 => "ox-type-text-txt-48-color",
+            Icon::TypeTextMarkupColor20 => "ox-type-text-markup-20-color",
+            Icon::TypeTextMarkupColor32 => "ox-type-text-markup-32-color",
+            Icon::TypeTextMarkupColor48 => "ox-type-text-markup-48-color",
+            Icon::TypeTextMarkupMdColor32 => "ox-type-text-markup-md-32-color",
+            Icon::TypeTextMarkupMdColor48 => "ox-type-text-markup-md-48-color",
+            Icon::TypeTextMarkupRstColor32 => "ox-type-text-markup-rst-32-color",
+            Icon::TypeTextMarkupRstColor48 => "ox-type-text-markup-rst-48-color",
+            Icon::TypeTextLogColor20 => "ox-type-text-log-20-color",
+            Icon::TypeTextLogColor32 => "ox-type-text-log-32-color",
+            Icon::TypeTextLogColor48 => "ox-type-text-log-48-color",
+            Icon::TypeTextLogLogColor32 => "ox-type-text-log-log-32-color",
+            Icon::TypeTextLogLogColor48 => "ox-type-text-log-log-48-color",
+            Icon::TypeCodeColor20 => "ox-type-code-20-color",
+            Icon::TypeCodeColor32 => "ox-type-code-32-color",
+            Icon::TypeCodeColor48 => "ox-type-code-48-color",
+            Icon::TypeCodeJsonColor20 => "ox-type-code-json-20-color",
+            Icon::TypeCodeJsonColor32 => "ox-type-code-json-32-color",
+            Icon::TypeCodeJsonColor48 => "ox-type-code-json-48-color",
+            Icon::TypeCodeJsonJsonColor32 => "ox-type-code-json-json-32-color",
+            Icon::TypeCodeJsonJsonColor48 => "ox-type-code-json-json-48-color",
+            Icon::TypeCodeYamlColor20 => "ox-type-code-yaml-20-color",
+            Icon::TypeCodeYamlColor32 => "ox-type-code-yaml-32-color",
+            Icon::TypeCodeYamlColor48 => "ox-type-code-yaml-48-color",
+            Icon::TypeCodeYamlYamlColor32 => "ox-type-code-yaml-yaml-32-color",
+            Icon::TypeCodeYamlYamlColor48 => "ox-type-code-yaml-yaml-48-color",
+            Icon::TypeCodeTomlColor20 => "ox-type-code-toml-20-color",
+            Icon::TypeCodeTomlColor32 => "ox-type-code-toml-32-color",
+            Icon::TypeCodeTomlColor48 => "ox-type-code-toml-48-color",
+            Icon::TypeCodeTomlTomlColor32 => "ox-type-code-toml-toml-32-color",
+            Icon::TypeCodeTomlTomlColor48 => "ox-type-code-toml-toml-48-color",
+            Icon::TypeCodeXmlColor20 => "ox-type-code-xml-20-color",
+            Icon::TypeCodeXmlColor32 => "ox-type-code-xml-32-color",
+            Icon::TypeCodeXmlColor48 => "ox-type-code-xml-48-color",
+            Icon::TypeCodeXmlXmlColor32 => "ox-type-code-xml-xml-32-color",
+            Icon::TypeCodeXmlXmlColor48 => "ox-type-code-xml-xml-48-color",
+            Icon::TypeCodeCssColor20 => "ox-type-code-css-20-color",
+            Icon::TypeCodeCssColor32 => "ox-type-code-css-32-color",
+            Icon::TypeCodeCssColor48 => "ox-type-code-css-48-color",
+            Icon::TypeCodeCssCssColor32 => "ox-type-code-css-css-32-color",
+            Icon::TypeCodeCssCssColor48 => "ox-type-code-css-css-48-color",
+            Icon::TypeCodeSassColor20 => "ox-type-code-sass-20-color",
+            Icon::TypeCodeSassColor32 => "ox-type-code-sass-32-color",
+            Icon::TypeCodeSassColor48 => "ox-type-code-sass-48-color",
+            Icon::TypeCodeSassScssColor32 => "ox-type-code-sass-scss-32-color",
+            Icon::TypeCodeSassScssColor48 => "ox-type-code-sass-scss-48-color",
+            Icon::TypeCodeSassSassColor32 => "ox-type-code-sass-sass-32-color",
+            Icon::TypeCodeSassSassColor48 => "ox-type-code-sass-sass-48-color",
+            Icon::TypeCodeLessColor20 => "ox-type-code-less-20-color",
+            Icon::TypeCodeLessColor32 => "ox-type-code-less-32-color",
+            Icon::TypeCodeLessColor48 => "ox-type-code-less-48-color",
+            Icon::TypeCodeLessLessColor32 => "ox-type-code-less-less-32-color",
+            Icon::TypeCodeLessLessColor48 => "ox-type-code-less-less-48-color",
+            Icon::TypeCodeJsColor20 => "ox-type-code-js-20-color",
+            Icon::TypeCodeJsColor32 => "ox-type-code-js-32-color",
+            Icon::TypeCodeJsColor48 => "ox-type-code-js-48-color",
+            Icon::TypeCodeJsJsColor32 => "ox-type-code-js-js-32-color",
+            Icon::TypeCodeJsJsColor48 => "ox-type-code-js-js-48-color",
+            Icon::TypeCodeJsJsxColor32 => "ox-type-code-js-jsx-32-color",
+            Icon::TypeCodeJsJsxColor48 => "ox-type-code-js-jsx-48-color",
+            Icon::TypeCodeTsColor20 => "ox-type-code-ts-20-color",
+            Icon::TypeCodeTsColor32 => "ox-type-code-ts-32-color",
+            Icon::TypeCodeTsColor48 => "ox-type-code-ts-48-color",
+            Icon::TypeCodeTsTsColor32 => "ox-type-code-ts-ts-32-color",
+            Icon::TypeCodeTsTsColor48 => "ox-type-code-ts-ts-48-color",
+            Icon::TypeCodeTsTsxColor32 => "ox-type-code-ts-tsx-32-color",
+            Icon::TypeCodeTsTsxColor48 => "ox-type-code-ts-tsx-48-color",
+            Icon::TypeCodePhpColor20 => "ox-type-code-php-20-color",
+            Icon::TypeCodePhpColor32 => "ox-type-code-php-32-color",
+            Icon::TypeCodePhpColor48 => "ox-type-code-php-48-color",
+            Icon::TypeCodePhpPhpColor32 => "ox-type-code-php-php-32-color",
+            Icon::TypeCodePhpPhpColor48 => "ox-type-code-php-php-48-color",
+            Icon::TypeCodePyColor20 => "ox-type-code-py-20-color",
+            Icon::TypeCodePyColor32 => "ox-type-code-py-32-color",
+            Icon::TypeCodePyColor48 => "ox-type-code-py-48-color",
+            Icon::TypeCodePyPyColor32 => "ox-type-code-py-py-32-color",
+            Icon::TypeCodePyPyColor48 => "ox-type-code-py-py-48-color",
+            Icon::TypeCodeRsColor20 => "ox-type-code-rs-20-color",
+            Icon::TypeCodeRsColor32 => "ox-type-code-rs-32-color",
+            Icon::TypeCodeRsColor48 => "ox-type-code-rs-48-color",
+            Icon::TypeCodeRsRsColor32 => "ox-type-code-rs-rs-32-color",
+            Icon::TypeCodeRsRsColor48 => "ox-type-code-rs-rs-48-color",
+            Icon::TypeCodeCColor20 => "ox-type-code-c-20-color",
+            Icon::TypeCodeCColor32 => "ox-type-code-c-32-color",
+            Icon::TypeCodeCColor48 => "ox-type-code-c-48-color",
+            Icon::TypeCodeCCColor32 => "ox-type-code-c-c-32-color",
+            Icon::TypeCodeCCColor48 => "ox-type-code-c-c-48-color",
+            Icon::TypeCodeCHColor32 => "ox-type-code-c-h-32-color",
+            Icon::TypeCodeCHColor48 => "ox-type-code-c-h-48-color",
+            Icon::TypeCodeCppColor20 => "ox-type-code-cpp-20-color",
+            Icon::TypeCodeCppColor32 => "ox-type-code-cpp-32-color",
+            Icon::TypeCodeCppColor48 => "ox-type-code-cpp-48-color",
+            Icon::TypeCodeCppCppColor32 => "ox-type-code-cpp-cpp-32-color",
+            Icon::TypeCodeCppCppColor48 => "ox-type-code-cpp-cpp-48-color",
+            Icon::TypeCodeCppHppColor32 => "ox-type-code-cpp-hpp-32-color",
+            Icon::TypeCodeCppHppColor48 => "ox-type-code-cpp-hpp-48-color",
+            Icon::TypeCodeCsColor20 => "ox-type-code-cs-20-color",
+            Icon::TypeCodeCsColor32 => "ox-type-code-cs-32-color",
+            Icon::TypeCodeCsColor48 => "ox-type-code-cs-48-color",
+            Icon::TypeCodeCsCsharpColor32 => "ox-type-code-cs-csharp-32-color",
+            Icon::TypeCodeCsCsharpColor48 => "ox-type-code-cs-csharp-48-color",
+            Icon::TypeCodeGoColor20 => "ox-type-code-go-20-color",
+            Icon::TypeCodeGoColor32 => "ox-type-code-go-32-color",
+            Icon::TypeCodeGoColor48 => "ox-type-code-go-48-color",
+            Icon::TypeCodeGoGoColor32 => "ox-type-code-go-go-32-color",
+            Icon::TypeCodeGoGoColor48 => "ox-type-code-go-go-48-color",
+            Icon::TypeCodeJavaColor20 => "ox-type-code-java-20-color",
+            Icon::TypeCodeJavaColor32 => "ox-type-code-java-32-color",
+            Icon::TypeCodeJavaColor48 => "ox-type-code-java-48-color",
+            Icon::TypeCodeJavaJavaColor32 => "ox-type-code-java-java-32-color",
+            Icon::TypeCodeJavaJavaColor48 => "ox-type-code-java-java-48-color",
+            Icon::TypeCodeKtColor20 => "ox-type-code-kt-20-color",
+            Icon::TypeCodeKtColor32 => "ox-type-code-kt-32-color",
+            Icon::TypeCodeKtColor48 => "ox-type-code-kt-48-color",
+            Icon::TypeCodeKtKtColor32 => "ox-type-code-kt-kt-32-color",
+            Icon::TypeCodeKtKtColor48 => "ox-type-code-kt-kt-48-color",
+            Icon::TypeCodeSwiftColor20 => "ox-type-code-swift-20-color",
+            Icon::TypeCodeSwiftColor32 => "ox-type-code-swift-32-color",
+            Icon::TypeCodeSwiftColor48 => "ox-type-code-swift-48-color",
+            Icon::TypeCodeSwiftSwiftColor32 => "ox-type-code-swift-swift-32-color",
+            Icon::TypeCodeSwiftSwiftColor48 => "ox-type-code-swift-swift-48-color",
+            Icon::TypeCodeRbColor20 => "ox-type-code-rb-20-color",
+            Icon::TypeCodeRbColor32 => "ox-type-code-rb-32-color",
+            Icon::TypeCodeRbColor48 => "ox-type-code-rb-48-color",
+            Icon::TypeCodeRbRbColor32 => "ox-type-code-rb-rb-32-color",
+            Icon::TypeCodeRbRbColor48 => "ox-type-code-rb-rb-48-color",
+            Icon::TypeCodeLuaColor20 => "ox-type-code-lua-20-color",
+            Icon::TypeCodeLuaColor32 => "ox-type-code-lua-32-color",
+            Icon::TypeCodeLuaColor48 => "ox-type-code-lua-48-color",
+            Icon::TypeCodeLuaLuaColor32 => "ox-type-code-lua-lua-32-color",
+            Icon::TypeCodeLuaLuaColor48 => "ox-type-code-lua-lua-48-color",
+            Icon::TypeCodeVueColor20 => "ox-type-code-vue-20-color",
+            Icon::TypeCodeVueColor32 => "ox-type-code-vue-32-color",
+            Icon::TypeCodeVueColor48 => "ox-type-code-vue-48-color",
+            Icon::TypeCodeVueVueColor32 => "ox-type-code-vue-vue-32-color",
+            Icon::TypeCodeVueVueColor48 => "ox-type-code-vue-vue-48-color",
+            Icon::TypeCodeSqlColor20 => "ox-type-code-sql-20-color",
+            Icon::TypeCodeSqlColor32 => "ox-type-code-sql-32-color",
+            Icon::TypeCodeSqlColor48 => "ox-type-code-sql-48-color",
+            Icon::TypeCodeSqlSqlColor32 => "ox-type-code-sql-sql-32-color",
+            Icon::TypeCodeSqlSqlColor48 => "ox-type-code-sql-sql-48-color",
             Icon::TypePdfColor20 => "ox-type-pdf-20-color",
             Icon::TypePdfColor32 => "ox-type-pdf-32-color",
             Icon::TypePdfColor48 => "ox-type-pdf-48-color",
@@ -939,6 +1454,15 @@ impl Icon {
             Icon::TypeArchiveCabColor32 => "ox-type-archive-cab-32-color",
             Icon::TypeArchiveCabColor48 => "ox-type-archive-cab-48-color",
             Icon::TypeArchiveLzmaColor48 => "ox-type-archive-lzma-48-color",
+            Icon::TypeArchiveTarXzColor48 => "ox-type-archive-tar-xz-48-color",
+            Icon::TypeArchiveTarGzColor48 => "ox-type-archive-tar-gz-48-color",
+            Icon::TypeArchiveTarBz2Color48 => "ox-type-archive-tar-bz2-48-color",
+            Icon::TypeArchiveTarZstColor48 => "ox-type-archive-tar-zst-48-color",
+            Icon::TypeZipFolderColor20 => "ox-type-zip-folder-20-color",
+            Icon::TypeZipFolderColor32 => "ox-type-zip-folder-32-color",
+            Icon::TypeZipFolderColor48 => "ox-type-zip-folder-48-color",
+            Icon::TypeZipFolderZipColor32 => "ox-type-zip-folder-zip-32-color",
+            Icon::TypeZipFolderZipColor48 => "ox-type-zip-folder-zip-48-color",
             Icon::TypeDiscImageColor20 => "ox-type-disc-image-20-color",
             Icon::TypeDiscImageColor32 => "ox-type-disc-image-32-color",
             Icon::TypeDiscImageColor48 => "ox-type-disc-image-48-color",
@@ -961,6 +1485,22 @@ impl Icon {
             Icon::TypeConfigColor20 => "ox-type-config-20-color",
             Icon::TypeConfigColor32 => "ox-type-config-32-color",
             Icon::TypeConfigColor48 => "ox-type-config-48-color",
+            Icon::TypeConfigIniColor32 => "ox-type-config-ini-32-color",
+            Icon::TypeConfigIniColor48 => "ox-type-config-ini-48-color",
+            Icon::TypeConfigCfgColor32 => "ox-type-config-cfg-32-color",
+            Icon::TypeConfigCfgColor48 => "ox-type-config-cfg-48-color",
+            Icon::TypeConfigConfColor32 => "ox-type-config-conf-32-color",
+            Icon::TypeConfigConfColor48 => "ox-type-config-conf-48-color",
+            Icon::TypeConfigRegColor32 => "ox-type-config-reg-32-color",
+            Icon::TypeConfigRegColor48 => "ox-type-config-reg-48-color",
+            Icon::TypeConfigInfColor32 => "ox-type-config-inf-32-color",
+            Icon::TypeConfigInfColor48 => "ox-type-config-inf-48-color",
+            Icon::TypeConfigDllColor32 => "ox-type-config-dll-32-color",
+            Icon::TypeConfigDllColor48 => "ox-type-config-dll-48-color",
+            Icon::TypeConfigSoColor32 => "ox-type-config-so-32-color",
+            Icon::TypeConfigSoColor48 => "ox-type-config-so-48-color",
+            Icon::TypeConfigSysColor32 => "ox-type-config-sys-32-color",
+            Icon::TypeConfigSysColor48 => "ox-type-config-sys-48-color",
             Icon::TypeCertificateColor20 => "ox-type-certificate-20-color",
             Icon::TypeCertificateColor32 => "ox-type-certificate-32-color",
             Icon::TypeCertificateColor48 => "ox-type-certificate-48-color",
@@ -973,9 +1513,32 @@ impl Icon {
             Icon::TypeScriptColor20 => "ox-type-script-20-color",
             Icon::TypeScriptColor32 => "ox-type-script-32-color",
             Icon::TypeScriptColor48 => "ox-type-script-48-color",
+            Icon::TypeScriptShColor32 => "ox-type-script-sh-32-color",
+            Icon::TypeScriptShColor48 => "ox-type-script-sh-48-color",
+            Icon::TypeScriptBashColor32 => "ox-type-script-bash-32-color",
+            Icon::TypeScriptBashColor48 => "ox-type-script-bash-48-color",
+            Icon::TypeScriptZshColor32 => "ox-type-script-zsh-32-color",
+            Icon::TypeScriptZshColor48 => "ox-type-script-zsh-48-color",
+            Icon::TypeScriptFishColor32 => "ox-type-script-fish-32-color",
+            Icon::TypeScriptFishColor48 => "ox-type-script-fish-48-color",
+            Icon::TypeScriptBatColor32 => "ox-type-script-bat-32-color",
+            Icon::TypeScriptBatColor48 => "ox-type-script-bat-48-color",
+            Icon::TypeScriptCmdColor32 => "ox-type-script-cmd-32-color",
+            Icon::TypeScriptCmdColor48 => "ox-type-script-cmd-48-color",
+            Icon::TypeScriptVbsColor32 => "ox-type-script-vbs-32-color",
+            Icon::TypeScriptVbsColor48 => "ox-type-script-vbs-48-color",
+            Icon::TypeScriptPs1Color20 => "ox-type-script-ps1-20-color",
+            Icon::TypeScriptPs1Color32 => "ox-type-script-ps1-32-color",
+            Icon::TypeScriptPs1Color48 => "ox-type-script-ps1-48-color",
+            Icon::TypeScriptPs1Ps1Color32 => "ox-type-script-ps1-ps1-32-color",
+            Icon::TypeScriptPs1Ps1Color48 => "ox-type-script-ps1-ps1-48-color",
             Icon::TypeWebColor20 => "ox-type-web-20-color",
             Icon::TypeWebColor32 => "ox-type-web-32-color",
             Icon::TypeWebColor48 => "ox-type-web-48-color",
+            Icon::TypeWebHtmlColor32 => "ox-type-web-html-32-color",
+            Icon::TypeWebHtmlColor48 => "ox-type-web-html-48-color",
+            Icon::TypeWebUrlColor32 => "ox-type-web-url-32-color",
+            Icon::TypeWebUrlColor48 => "ox-type-web-url-48-color",
             Icon::TypePackageColor20 => "ox-type-package-20-color",
             Icon::TypePackageColor32 => "ox-type-package-32-color",
             Icon::TypePackageColor48 => "ox-type-package-48-color",
@@ -1136,7 +1699,7 @@ pub(crate) const COMMAND_ROLES: [Icon; 14] = [
 /// Every icon, in the order of [`Icon`]: for the tests that check each one
 /// ships, is recorded and resolves, and to find the icon a drawn name
 /// stands for ([`super::user_glyphs`]).
-pub(crate) const ALL_ICONS: [Icon; 299] = [
+pub(crate) const ALL_ICONS: [Icon; 487] = [
     Icon::Add,
     Icon::AddNetworkLocation24,
     Icon::Apps,
@@ -1174,8 +1737,6 @@ pub(crate) const ALL_ICONS: [Icon; 299] = [
     Icon::ClipboardPaste,
     Icon::Clock,
     Icon::Cloud,
-    Icon::CodeColor20,
-    Icon::CodeColor24,
     Icon::ContentView,
     Icon::Copy,
     Icon::Cut,
@@ -1195,9 +1756,151 @@ pub(crate) const ALL_ICONS: [Icon; 299] = [
     Icon::DocumentColor48,
     Icon::DocumentCopy,
     Icon::DocumentText,
-    Icon::DocumentTextColor20,
-    Icon::DocumentTextColor32,
-    Icon::DocumentTextColor48,
+    Icon::TypeTextColor20,
+    Icon::TypeTextColor32,
+    Icon::TypeTextColor48,
+    Icon::TypeTextTxtColor32,
+    Icon::TypeTextTxtColor48,
+    Icon::TypeTextMarkupColor20,
+    Icon::TypeTextMarkupColor32,
+    Icon::TypeTextMarkupColor48,
+    Icon::TypeTextMarkupMdColor32,
+    Icon::TypeTextMarkupMdColor48,
+    Icon::TypeTextMarkupRstColor32,
+    Icon::TypeTextMarkupRstColor48,
+    Icon::TypeTextLogColor20,
+    Icon::TypeTextLogColor32,
+    Icon::TypeTextLogColor48,
+    Icon::TypeTextLogLogColor32,
+    Icon::TypeTextLogLogColor48,
+    Icon::TypeCodeColor20,
+    Icon::TypeCodeColor32,
+    Icon::TypeCodeColor48,
+    Icon::TypeCodeJsonColor20,
+    Icon::TypeCodeJsonColor32,
+    Icon::TypeCodeJsonColor48,
+    Icon::TypeCodeJsonJsonColor32,
+    Icon::TypeCodeJsonJsonColor48,
+    Icon::TypeCodeYamlColor20,
+    Icon::TypeCodeYamlColor32,
+    Icon::TypeCodeYamlColor48,
+    Icon::TypeCodeYamlYamlColor32,
+    Icon::TypeCodeYamlYamlColor48,
+    Icon::TypeCodeTomlColor20,
+    Icon::TypeCodeTomlColor32,
+    Icon::TypeCodeTomlColor48,
+    Icon::TypeCodeTomlTomlColor32,
+    Icon::TypeCodeTomlTomlColor48,
+    Icon::TypeCodeXmlColor20,
+    Icon::TypeCodeXmlColor32,
+    Icon::TypeCodeXmlColor48,
+    Icon::TypeCodeXmlXmlColor32,
+    Icon::TypeCodeXmlXmlColor48,
+    Icon::TypeCodeCssColor20,
+    Icon::TypeCodeCssColor32,
+    Icon::TypeCodeCssColor48,
+    Icon::TypeCodeCssCssColor32,
+    Icon::TypeCodeCssCssColor48,
+    Icon::TypeCodeSassColor20,
+    Icon::TypeCodeSassColor32,
+    Icon::TypeCodeSassColor48,
+    Icon::TypeCodeSassScssColor32,
+    Icon::TypeCodeSassScssColor48,
+    Icon::TypeCodeSassSassColor32,
+    Icon::TypeCodeSassSassColor48,
+    Icon::TypeCodeLessColor20,
+    Icon::TypeCodeLessColor32,
+    Icon::TypeCodeLessColor48,
+    Icon::TypeCodeLessLessColor32,
+    Icon::TypeCodeLessLessColor48,
+    Icon::TypeCodeJsColor20,
+    Icon::TypeCodeJsColor32,
+    Icon::TypeCodeJsColor48,
+    Icon::TypeCodeJsJsColor32,
+    Icon::TypeCodeJsJsColor48,
+    Icon::TypeCodeJsJsxColor32,
+    Icon::TypeCodeJsJsxColor48,
+    Icon::TypeCodeTsColor20,
+    Icon::TypeCodeTsColor32,
+    Icon::TypeCodeTsColor48,
+    Icon::TypeCodeTsTsColor32,
+    Icon::TypeCodeTsTsColor48,
+    Icon::TypeCodeTsTsxColor32,
+    Icon::TypeCodeTsTsxColor48,
+    Icon::TypeCodePhpColor20,
+    Icon::TypeCodePhpColor32,
+    Icon::TypeCodePhpColor48,
+    Icon::TypeCodePhpPhpColor32,
+    Icon::TypeCodePhpPhpColor48,
+    Icon::TypeCodePyColor20,
+    Icon::TypeCodePyColor32,
+    Icon::TypeCodePyColor48,
+    Icon::TypeCodePyPyColor32,
+    Icon::TypeCodePyPyColor48,
+    Icon::TypeCodeRsColor20,
+    Icon::TypeCodeRsColor32,
+    Icon::TypeCodeRsColor48,
+    Icon::TypeCodeRsRsColor32,
+    Icon::TypeCodeRsRsColor48,
+    Icon::TypeCodeCColor20,
+    Icon::TypeCodeCColor32,
+    Icon::TypeCodeCColor48,
+    Icon::TypeCodeCCColor32,
+    Icon::TypeCodeCCColor48,
+    Icon::TypeCodeCHColor32,
+    Icon::TypeCodeCHColor48,
+    Icon::TypeCodeCppColor20,
+    Icon::TypeCodeCppColor32,
+    Icon::TypeCodeCppColor48,
+    Icon::TypeCodeCppCppColor32,
+    Icon::TypeCodeCppCppColor48,
+    Icon::TypeCodeCppHppColor32,
+    Icon::TypeCodeCppHppColor48,
+    Icon::TypeCodeCsColor20,
+    Icon::TypeCodeCsColor32,
+    Icon::TypeCodeCsColor48,
+    Icon::TypeCodeCsCsharpColor32,
+    Icon::TypeCodeCsCsharpColor48,
+    Icon::TypeCodeGoColor20,
+    Icon::TypeCodeGoColor32,
+    Icon::TypeCodeGoColor48,
+    Icon::TypeCodeGoGoColor32,
+    Icon::TypeCodeGoGoColor48,
+    Icon::TypeCodeJavaColor20,
+    Icon::TypeCodeJavaColor32,
+    Icon::TypeCodeJavaColor48,
+    Icon::TypeCodeJavaJavaColor32,
+    Icon::TypeCodeJavaJavaColor48,
+    Icon::TypeCodeKtColor20,
+    Icon::TypeCodeKtColor32,
+    Icon::TypeCodeKtColor48,
+    Icon::TypeCodeKtKtColor32,
+    Icon::TypeCodeKtKtColor48,
+    Icon::TypeCodeSwiftColor20,
+    Icon::TypeCodeSwiftColor32,
+    Icon::TypeCodeSwiftColor48,
+    Icon::TypeCodeSwiftSwiftColor32,
+    Icon::TypeCodeSwiftSwiftColor48,
+    Icon::TypeCodeRbColor20,
+    Icon::TypeCodeRbColor32,
+    Icon::TypeCodeRbColor48,
+    Icon::TypeCodeRbRbColor32,
+    Icon::TypeCodeRbRbColor48,
+    Icon::TypeCodeLuaColor20,
+    Icon::TypeCodeLuaColor32,
+    Icon::TypeCodeLuaColor48,
+    Icon::TypeCodeLuaLuaColor32,
+    Icon::TypeCodeLuaLuaColor48,
+    Icon::TypeCodeVueColor20,
+    Icon::TypeCodeVueColor32,
+    Icon::TypeCodeVueColor48,
+    Icon::TypeCodeVueVueColor32,
+    Icon::TypeCodeVueVueColor48,
+    Icon::TypeCodeSqlColor20,
+    Icon::TypeCodeSqlColor32,
+    Icon::TypeCodeSqlColor48,
+    Icon::TypeCodeSqlSqlColor32,
+    Icon::TypeCodeSqlSqlColor48,
     Icon::TypePdfColor20,
     Icon::TypePdfColor32,
     Icon::TypePdfColor48,
@@ -1298,6 +2001,15 @@ pub(crate) const ALL_ICONS: [Icon; 299] = [
     Icon::TypeArchiveCabColor32,
     Icon::TypeArchiveCabColor48,
     Icon::TypeArchiveLzmaColor48,
+    Icon::TypeArchiveTarXzColor48,
+    Icon::TypeArchiveTarGzColor48,
+    Icon::TypeArchiveTarBz2Color48,
+    Icon::TypeArchiveTarZstColor48,
+    Icon::TypeZipFolderColor20,
+    Icon::TypeZipFolderColor32,
+    Icon::TypeZipFolderColor48,
+    Icon::TypeZipFolderZipColor32,
+    Icon::TypeZipFolderZipColor48,
     Icon::TypeDiscImageColor20,
     Icon::TypeDiscImageColor32,
     Icon::TypeDiscImageColor48,
@@ -1320,6 +2032,22 @@ pub(crate) const ALL_ICONS: [Icon; 299] = [
     Icon::TypeConfigColor20,
     Icon::TypeConfigColor32,
     Icon::TypeConfigColor48,
+    Icon::TypeConfigIniColor32,
+    Icon::TypeConfigIniColor48,
+    Icon::TypeConfigCfgColor32,
+    Icon::TypeConfigCfgColor48,
+    Icon::TypeConfigConfColor32,
+    Icon::TypeConfigConfColor48,
+    Icon::TypeConfigRegColor32,
+    Icon::TypeConfigRegColor48,
+    Icon::TypeConfigInfColor32,
+    Icon::TypeConfigInfColor48,
+    Icon::TypeConfigDllColor32,
+    Icon::TypeConfigDllColor48,
+    Icon::TypeConfigSoColor32,
+    Icon::TypeConfigSoColor48,
+    Icon::TypeConfigSysColor32,
+    Icon::TypeConfigSysColor48,
     Icon::TypeCertificateColor20,
     Icon::TypeCertificateColor32,
     Icon::TypeCertificateColor48,
@@ -1332,9 +2060,32 @@ pub(crate) const ALL_ICONS: [Icon; 299] = [
     Icon::TypeScriptColor20,
     Icon::TypeScriptColor32,
     Icon::TypeScriptColor48,
+    Icon::TypeScriptShColor32,
+    Icon::TypeScriptShColor48,
+    Icon::TypeScriptBashColor32,
+    Icon::TypeScriptBashColor48,
+    Icon::TypeScriptZshColor32,
+    Icon::TypeScriptZshColor48,
+    Icon::TypeScriptFishColor32,
+    Icon::TypeScriptFishColor48,
+    Icon::TypeScriptBatColor32,
+    Icon::TypeScriptBatColor48,
+    Icon::TypeScriptCmdColor32,
+    Icon::TypeScriptCmdColor48,
+    Icon::TypeScriptVbsColor32,
+    Icon::TypeScriptVbsColor48,
+    Icon::TypeScriptPs1Color20,
+    Icon::TypeScriptPs1Color32,
+    Icon::TypeScriptPs1Color48,
+    Icon::TypeScriptPs1Ps1Color32,
+    Icon::TypeScriptPs1Ps1Color48,
     Icon::TypeWebColor20,
     Icon::TypeWebColor32,
     Icon::TypeWebColor48,
+    Icon::TypeWebHtmlColor32,
+    Icon::TypeWebHtmlColor48,
+    Icon::TypeWebUrlColor32,
+    Icon::TypeWebUrlColor48,
     Icon::TypePackageColor20,
     Icon::TypePackageColor32,
     Icon::TypePackageColor48,

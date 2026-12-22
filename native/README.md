@@ -160,7 +160,7 @@ The icons are unmodified files from Microsoft's MIT-licensed Fluent UI System
 Icons or Fluent Emoji, original drawings of the project's own in Fluent's
 style (AGPL-3.0-only, drawn in `icon-sources/`), and the file-type pictures,
 which `tools/build_file_type_icons.py` builds from Fluent's colour page and
-glyphs (MIT) with labels in the open Selawik font (see
+glyphs, or Fluent Emoji's folder for ZIP archives (MIT), with labels in the open Selawik font (see
 `icon-sources/README.md`), vendored in `crates/ox-app/resources/icons/`.
 [SOURCES.md](crates/ox-app/resources/icons/SOURCES.md) records each file's set,
 version, upstream name or source drawing and SHA-256, and a test checks the

@@ -21,7 +21,10 @@ use std::cell::{Cell, RefCell};
 use ox_core::entry::Entry;
 use ox_core::settings::FileIcons;
 
-use super::{ArchiveFormat, Art, DesignFormat, DiscFormat, FileType, SheetFormat, SlideFormat, TextFormat};
+use super::{
+    ArchiveFormat, Art, CodeFormat, ConfigFormat, DesignFormat, DiscFormat, FileType, PlainFormat,
+    ScriptFormat, SheetFormat, SlideFormat, TextFormat, WebFormat,
+};
 
 thread_local! {
     /// The chosen icons, by kind of item.
@@ -67,7 +70,7 @@ pub(crate) const ART_CHOICES: [ArtChoice; 30] = [
     },
     ArtChoice {
         key: "text",
-        art: Art::File(FileType::Text),
+        art: Art::File(FileType::Text(PlainFormat::Other)),
         name: crate::i18n::message_id("Text document"),
     },
     ArtChoice {
@@ -112,17 +115,17 @@ pub(crate) const ART_CHOICES: [ArtChoice; 30] = [
     },
     ArtChoice {
         key: "code",
-        art: Art::File(FileType::Code),
+        art: Art::File(FileType::Code(CodeFormat::Other)),
         name: crate::i18n::message_id("Code"),
     },
     ArtChoice {
         key: "script",
-        art: Art::File(FileType::Script),
+        art: Art::File(FileType::Script(ScriptFormat::Other)),
         name: crate::i18n::message_id("Script"),
     },
     ArtChoice {
         key: "web",
-        art: Art::File(FileType::Web),
+        art: Art::File(FileType::Web(WebFormat::Other)),
         name: crate::i18n::message_id("Web page"),
     },
     ArtChoice {
@@ -187,7 +190,7 @@ pub(crate) const ART_CHOICES: [ArtChoice; 30] = [
     },
     ArtChoice {
         key: "config",
-        art: Art::File(FileType::Config),
+        art: Art::File(FileType::Config(ConfigFormat::Other)),
         name: crate::i18n::message_id("Settings file"),
     },
     ArtChoice {
@@ -234,7 +237,7 @@ pub(crate) fn kind_of(usual: Art) -> Option<&'static str> {
 const fn type_key(file_type: FileType) -> &'static str {
     match file_type {
         FileType::Document => "document",
-        FileType::Text => "text",
+        FileType::Text(_) => "text",
         FileType::WordProcessing(_) => "word-processing",
         FileType::Spreadsheet(_) => "spreadsheet",
         FileType::Presentation(_) => "presentation",
@@ -243,9 +246,9 @@ const fn type_key(file_type: FileType) -> &'static str {
         FileType::Design(_) => "design",
         FileType::Video => "video",
         FileType::Audio => "audio",
-        FileType::Code => "code",
-        FileType::Script => "script",
-        FileType::Web => "web",
+        FileType::Code(_) => "code",
+        FileType::Script(_) => "script",
+        FileType::Web(_) => "web",
         FileType::Executable => "program",
         FileType::Package => "package",
         FileType::Archive(_) => "archive",
@@ -258,7 +261,7 @@ const fn type_key(file_type: FileType) -> &'static str {
         FileType::Certificate => "certificate",
         FileType::Database => "database",
         FileType::Model3D => "3d-model",
-        FileType::Config => "config",
+        FileType::Config(_) => "config",
         FileType::Shortcut => "shortcut",
     }
 }
@@ -363,7 +366,7 @@ mod tests {
         let choices: Vec<&str> = ART_CHOICES.iter().map(|choice| choice.key).collect();
         assert_eq!(choices, FILE_ICON_ARTS, "the pictures, in the list's order");
         let mut kinds = std::collections::HashSet::new();
-        for file_type in FileType::ALL {
+        for file_type in FileType::all() {
             let kind = kind_of(Art::File(file_type)).expect("every type is a kind");
             assert!(FILE_ICON_KINDS.contains(&kind), "{file_type:?} is kept as {kind}");
             let choice = ART_CHOICES

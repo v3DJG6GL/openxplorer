@@ -147,9 +147,12 @@ fn a_choice_in_file_icons_comes_before_the_windows_files() {
 /// parity: LOOK-030
 #[test]
 fn every_type_without_a_windows_picture_takes_the_blank_page() {
-    use crate::icons::{ArchiveFormat, DesignFormat, DiscFormat, SheetFormat, SlideFormat, TextFormat};
+    use crate::icons::{
+        ArchiveFormat, CodeFormat, ConfigFormat, DesignFormat, DiscFormat, PlainFormat, SheetFormat,
+        SlideFormat, TextFormat, WebFormat,
+    };
     let role = |file_type| role_of(Art::File(file_type));
-    assert_eq!(role(FileType::Text), Some(IconRole::TextFile));
+    assert_eq!(role(FileType::Text(PlainFormat::Md)), Some(IconRole::TextFile));
     assert_eq!(role(FileType::Package), Some(IconRole::Executable));
     assert_eq!(
         role(FileType::Archive(ArchiveFormat::SevenZ)),
@@ -162,15 +165,15 @@ fn every_type_without_a_windows_picture_takes_the_blank_page() {
     for blank in [
         FileType::Document,
         FileType::Pdf,
-        FileType::Code,
+        FileType::Code(CodeFormat::Json),
         FileType::Spreadsheet(SheetFormat::Xls),
         FileType::Spreadsheet(SheetFormat::Csv),
         FileType::WordProcessing(TextFormat::Doc),
         FileType::Presentation(SlideFormat::Odp),
-        FileType::Web,
+        FileType::Web(WebFormat::Html),
         FileType::Font,
         FileType::DiscImage(DiscFormat::Iso),
-        FileType::Config,
+        FileType::Config(ConfigFormat::Ini),
         FileType::Ebook,
         FileType::Calendar,
         FileType::Contact,

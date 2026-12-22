@@ -46,8 +46,8 @@ fn a_known_extension_decides_the_type() {
             None,
             FileType::Presentation(SlideFormat::Ppt),
         ),
-        case("Read me.txt", None, FileType::Text),
-        case("Research notes.md", None, FileType::Text),
+        case("Read me.txt", None, FileType::Text(PlainFormat::Txt)),
+        case("Research notes.md", None, FileType::Text(PlainFormat::Md)),
         case("Budget.xlsx", None, FileType::Spreadsheet(SheetFormat::Xls)),
         case("Budget.ods", None, FileType::Spreadsheet(SheetFormat::Ods)),
         case("Export.csv", None, FileType::Spreadsheet(SheetFormat::Csv)),
@@ -56,10 +56,10 @@ fn a_known_extension_decides_the_type() {
         case("Site mockup.png", None, FileType::Image),
         case("Clip.mp4", None, FileType::Video),
         case("Song.flac", None, FileType::Audio),
-        case("index.html", None, FileType::Web),
-        case("data.json", None, FileType::Code),
-        case("script.py", None, FileType::Code),
-        case("clip.txt", Some("video/mp4"), FileType::Text),
+        case("index.html", None, FileType::Web(WebFormat::Html)),
+        case("data.json", None, FileType::Code(CodeFormat::Json)),
+        case("script.py", None, FileType::Code(CodeFormat::Py)),
+        case("clip.txt", Some("video/mp4"), FileType::Text(PlainFormat::Txt)),
     ];
     assert_types(&cases);
 }
@@ -69,8 +69,8 @@ fn a_known_extension_decides_the_type() {
 fn a_name_without_a_known_extension_follows_its_content_type() {
     let cases = [
         case("IMG_0001", Some("image/jpeg"), FileType::Image),
-        case("notes", Some("text/plain"), FileType::Text),
-        case("page", Some("text/html"), FileType::Web),
+        case("notes", Some("text/plain"), FileType::Text(PlainFormat::Other)),
+        case("page", Some("text/html"), FileType::Web(WebFormat::Html)),
         case("cargo", Some("application/x-executable"), FileType::Executable),
         case("README", None, FileType::Document),
     ];
@@ -88,7 +88,7 @@ fn windows_file_kinds_are_told_apart() {
         case("Manual.pdf", None, FileType::Pdf),
         case("scan", Some("application/pdf"), FileType::Pdf),
         case("Backup.7z", None, FileType::Archive(ArchiveFormat::SevenZ)),
-        case("Sources.tar.gz", None, FileType::Archive(ArchiveFormat::Gz)),
+        case("Sources.tar.gz", None, FileType::Archive(ArchiveFormat::TarGz)),
         case(
             "logs",
             Some("application/x-compressed-tar"),
@@ -97,9 +97,13 @@ fn windows_file_kinds_are_told_apart() {
         case("Setup.EXE", None, FileType::Executable),
         case("Tool.AppImage", None, FileType::Executable),
         case("tool", Some("application/x-pie-executable"), FileType::Executable),
-        case("build.sh", None, FileType::Script),
-        case("Start.bat", None, FileType::Script),
-        case("deploy", Some("application/x-shellscript"), FileType::Script),
+        case("build.sh", None, FileType::Script(ScriptFormat::Sh)),
+        case("Start.bat", None, FileType::Script(ScriptFormat::Bat)),
+        case(
+            "deploy",
+            Some("application/x-shellscript"),
+            FileType::Script(ScriptFormat::Other),
+        ),
         case("Editor.desktop", None, FileType::Shortcut),
         case("Report.lnk", None, FileType::Shortcut),
     ];
@@ -108,8 +112,12 @@ fn windows_file_kinds_are_told_apart() {
 
 /// The extensions of each type that has a picture of its own, as the
 /// tables list them.
-const EXTENSIONS: [(FileType, &[&str]); 65] = [
-    (FileType::Text, &["txt", "md", "markdown", "log", "rst"]),
+const EXTENSIONS: [(FileType, &[&str]); 119] = [
+    (FileType::Text(PlainFormat::Other), &[]),
+    (FileType::Text(PlainFormat::Txt), &["txt"]),
+    (FileType::Text(PlainFormat::Md), &["md", "markdown"]),
+    (FileType::Text(PlainFormat::Rst), &["rst"]),
+    (FileType::Text(PlainFormat::Log), &["log"]),
     (
         FileType::Spreadsheet(SheetFormat::Xls),
         &["xls", "xlsx", "xlsm", "xlt", "xltx"],
@@ -135,14 +143,35 @@ const EXTENSIONS: [(FileType, &[&str]); 65] = [
             "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aif", "aiff", "mid", "midi",
         ],
     ),
-    (
-        FileType::Code,
-        &[
-            "py", "js", "mjs", "cjs", "jsx", "ts", "tsx", "rs", "c", "h", "cc", "cpp", "cxx", "hpp", "cs",
-            "go", "java", "kt", "swift", "rb", "php", "lua", "vue", "css", "scss", "sass", "less", "json",
-            "xml", "toml", "yaml", "yml", "sql",
-        ],
-    ),
+    (FileType::Code(CodeFormat::Other), &[]),
+    (FileType::Code(CodeFormat::Json), &["json"]),
+    (FileType::Code(CodeFormat::Yaml), &["yaml", "yml"]),
+    (FileType::Code(CodeFormat::Toml), &["toml"]),
+    (FileType::Code(CodeFormat::Xml), &["xml"]),
+    (FileType::Code(CodeFormat::Sql), &["sql"]),
+    (FileType::Code(CodeFormat::Css), &["css"]),
+    (FileType::Code(CodeFormat::Scss), &["scss"]),
+    (FileType::Code(CodeFormat::Sass), &["sass"]),
+    (FileType::Code(CodeFormat::Less), &["less"]),
+    (FileType::Code(CodeFormat::Js), &["js", "mjs", "cjs"]),
+    (FileType::Code(CodeFormat::Jsx), &["jsx"]),
+    (FileType::Code(CodeFormat::Ts), &["ts"]),
+    (FileType::Code(CodeFormat::Tsx), &["tsx"]),
+    (FileType::Code(CodeFormat::Php), &["php"]),
+    (FileType::Code(CodeFormat::Py), &["py"]),
+    (FileType::Code(CodeFormat::Rs), &["rs"]),
+    (FileType::Code(CodeFormat::C), &["c"]),
+    (FileType::Code(CodeFormat::H), &["h"]),
+    (FileType::Code(CodeFormat::Cpp), &["cpp", "cc", "cxx"]),
+    (FileType::Code(CodeFormat::Hpp), &["hpp"]),
+    (FileType::Code(CodeFormat::Cs), &["cs"]),
+    (FileType::Code(CodeFormat::Go), &["go"]),
+    (FileType::Code(CodeFormat::Java), &["java"]),
+    (FileType::Code(CodeFormat::Kt), &["kt"]),
+    (FileType::Code(CodeFormat::Swift), &["swift"]),
+    (FileType::Code(CodeFormat::Rb), &["rb"]),
+    (FileType::Code(CodeFormat::Lua), &["lua"]),
+    (FileType::Code(CodeFormat::Vue), &["vue"]),
     (FileType::Pdf, &["pdf"]),
     (FileType::Archive(ArchiveFormat::Other), &["z", "taz"]),
     (FileType::Archive(ArchiveFormat::Lzma), &["lzma"]),
@@ -157,14 +186,23 @@ const EXTENSIONS: [(FileType, &[&str]); 65] = [
     (FileType::Archive(ArchiveFormat::Txz), &["txz"]),
     (FileType::Archive(ArchiveFormat::Zst), &["zst"]),
     (FileType::Archive(ArchiveFormat::Tzst), &["tzst"]),
+    (FileType::Archive(ArchiveFormat::TarGz), &["tar.gz"]),
+    (FileType::Archive(ArchiveFormat::TarBz2), &["tar.bz2"]),
+    (FileType::Archive(ArchiveFormat::TarXz), &["tar.xz"]),
+    (FileType::Archive(ArchiveFormat::TarZst), &["tar.zst"]),
     (FileType::Archive(ArchiveFormat::Lz), &["lz"]),
     (FileType::Archive(ArchiveFormat::Lz4), &["lz4"]),
     (FileType::Archive(ArchiveFormat::Cab), &["cab"]),
     (FileType::Executable, &["exe", "com", "appimage", "run"]),
-    (
-        FileType::Script,
-        &["sh", "bash", "zsh", "fish", "bat", "cmd", "ps1", "psm1", "vbs"],
-    ),
+    (FileType::Script(ScriptFormat::Other), &[]),
+    (FileType::Script(ScriptFormat::Sh), &["sh"]),
+    (FileType::Script(ScriptFormat::Bash), &["bash"]),
+    (FileType::Script(ScriptFormat::Zsh), &["zsh"]),
+    (FileType::Script(ScriptFormat::Fish), &["fish"]),
+    (FileType::Script(ScriptFormat::Bat), &["bat"]),
+    (FileType::Script(ScriptFormat::Cmd), &["cmd"]),
+    (FileType::Script(ScriptFormat::Vbs), &["vbs"]),
+    (FileType::Script(ScriptFormat::Ps1), &["ps1", "psm1"]),
     (FileType::Shortcut, &["desktop", "lnk"]),
     (
         FileType::WordProcessing(TextFormat::Doc),
@@ -190,10 +228,9 @@ const EXTENSIONS: [(FileType, &[&str]); 65] = [
     (FileType::Design(DesignFormat::Xcf), &["xcf"]),
     (FileType::Design(DesignFormat::Kra), &["kra"]),
     (FileType::Design(DesignFormat::Ora), &["ora"]),
-    (
-        FileType::Web,
-        &["html", "htm", "xhtml", "mht", "mhtml", "url", "webloc"],
-    ),
+    (FileType::Web(WebFormat::Html), &["html", "htm", "xhtml"]),
+    (FileType::Web(WebFormat::Url), &["url"]),
+    (FileType::Web(WebFormat::Other), &["mht", "mhtml", "webloc"]),
     (
         FileType::Font,
         &["ttf", "otf", "ttc", "woff", "woff2", "pfb", "pfa", "fon"],
@@ -207,22 +244,17 @@ const EXTENSIONS: [(FileType, &[&str]); 65] = [
     (FileType::DiscImage(DiscFormat::Vhd), &["vhd"]),
     (FileType::DiscImage(DiscFormat::Vdi), &["vdi"]),
     (FileType::DiscImage(DiscFormat::Dmg), &["dmg"]),
+    (FileType::Config(ConfigFormat::Ini), &["ini"]),
+    (FileType::Config(ConfigFormat::Cfg), &["cfg"]),
+    (FileType::Config(ConfigFormat::Conf), &["conf"]),
+    (FileType::Config(ConfigFormat::Inf), &["inf"]),
+    (FileType::Config(ConfigFormat::Reg), &["reg"]),
+    (FileType::Config(ConfigFormat::Dll), &["dll"]),
+    (FileType::Config(ConfigFormat::So), &["so"]),
+    (FileType::Config(ConfigFormat::Sys), &["sys"]),
     (
-        FileType::Config,
-        &[
-            "ini",
-            "cfg",
-            "conf",
-            "config",
-            "inf",
-            "reg",
-            "properties",
-            "dll",
-            "so",
-            "sys",
-            "drv",
-            "ocx",
-        ],
+        FileType::Config(ConfigFormat::Other),
+        &["config", "properties", "drv", "ocx"],
     ),
     (
         FileType::Package,
@@ -284,7 +316,7 @@ fn every_listed_extension_maps_to_its_type_in_any_case() {
         }
     }
     let listed: HashSet<FileType> = EXTENSIONS.iter().map(|(file_type, _)| *file_type).collect();
-    assert_eq!(listed.len(), FileType::ALL.len(), "every type is listed");
+    assert_eq!(listed.len(), FileType::all().len(), "every type is listed");
 }
 
 /// Files of the new types known only by their content type.
@@ -323,7 +355,11 @@ fn content_types_name_every_new_type() {
             Some("application/vnd.oasis.opendocument.presentation"),
             FileType::Presentation(SlideFormat::Odp),
         ),
-        case("item g", Some("application/xhtml+xml"), FileType::Web),
+        case(
+            "item g",
+            Some("application/xhtml+xml"),
+            FileType::Web(WebFormat::Html),
+        ),
         case("item h", Some("font/woff2"), FileType::Font),
         case("item i", Some("application/x-font-ttf"), FileType::Font),
         case(
@@ -331,8 +367,16 @@ fn content_types_name_every_new_type() {
             Some("application/x-cd-image"),
             FileType::DiscImage(DiscFormat::Iso),
         ),
-        case("item k", Some("application/x-sharedlib"), FileType::Config),
-        case("item l", Some("text/x-ms-regedit"), FileType::Config),
+        case(
+            "item k",
+            Some("application/x-sharedlib"),
+            FileType::Config(ConfigFormat::So),
+        ),
+        case(
+            "item l",
+            Some("text/x-ms-regedit"),
+            FileType::Config(ConfigFormat::Reg),
+        ),
         case(
             "item m",
             Some("application/vnd.debian.binary-package"),
@@ -490,21 +534,33 @@ fn content_types_name_each_format_of_a_family() {
 }
 
 /// Archives are told apart like documents: each common format has a page
-/// of its own in the family's colour, named by the extension Windows'
-/// Type column goes by, the last one, so a `.tar.gz` says "GZ" and a
-/// `.tgz` "TGZ"; a file known only by its content type is named by it.
-/// LZMA, too wide a name for the page, keeps the unlabelled archive
+/// of its own in the family's colour, named by its extension, the double
+/// one of a compressed TAR archive included, so a `.tar.gz` says "TAR.GZ"
+/// and a `.tgz` "TGZ" (owner, 2026-12-22), also when GIO calls both the
+/// same; a file known only by its content type is named by it. LZMA, too
+/// wide a name for the 32-pixel page, keeps the unlabelled archive there
 /// (owner, 2026-12-20).
 ///
 /// parity: LOOK-015
 #[test]
 fn archives_are_told_apart_by_format() {
     let cases = [
-        case("Sources.tar.gz", None, FileType::Archive(ArchiveFormat::Gz)),
+        case("Sources.tar.gz", None, FileType::Archive(ArchiveFormat::TarGz)),
         case("Sources.TGZ", None, FileType::Archive(ArchiveFormat::Tgz)),
-        case("Sources.tar.bz2", None, FileType::Archive(ArchiveFormat::Bz2)),
-        case("Sources.tar.xz", None, FileType::Archive(ArchiveFormat::Xz)),
-        case("Sources.tar.zst", None, FileType::Archive(ArchiveFormat::Zst)),
+        case("Sources.tar.bz2", None, FileType::Archive(ArchiveFormat::TarBz2)),
+        case("Sources.tar.xz", None, FileType::Archive(ArchiveFormat::TarXz)),
+        case("Sources.tar.zst", None, FileType::Archive(ArchiveFormat::TarZst)),
+        case("Sources.gz", None, FileType::Archive(ArchiveFormat::Gz)),
+        case(
+            "Sources.TXZ",
+            Some("application/x-xz-compressed-tar"),
+            FileType::Archive(ArchiveFormat::Txz),
+        ),
+        case(
+            "Sources.Tar.Xz",
+            Some("application/x-xz-compressed-tar"),
+            FileType::Archive(ArchiveFormat::TarXz),
+        ),
         case("Sources.tar.lzma", None, FileType::Archive(ArchiveFormat::Lzma)),
         case("Sources.tar.Z", None, FileType::Archive(ArchiveFormat::Other)),
         case(
@@ -574,12 +630,6 @@ fn archives_are_told_apart_by_format() {
         ),
     ];
     assert_types(&cases);
-    for format in ArchiveFormat::ALL {
-        assert!(
-            FileType::ALL.contains(&FileType::Archive(format)),
-            "{format:?} is a type"
-        );
-    }
 }
 
 /// Disc images likewise: by the last extension, else by content type.
@@ -633,12 +683,6 @@ fn disc_images_are_told_apart_by_format() {
         ),
     ];
     assert_types(&cases);
-    for format in DiscFormat::ALL {
-        assert!(
-            FileType::ALL.contains(&FileType::DiscImage(format)),
-            "{format:?} is a type"
-        );
-    }
 }
 
 /// `.vhd` names a virtual hard disk and VHDL source, `.obj` a 3D model
@@ -650,7 +694,11 @@ fn disc_images_are_told_apart_by_format() {
 #[test]
 fn the_content_type_decides_between_the_two_kinds_of_vhd_and_obj_files() {
     let cases = [
-        case("adder.vhd", Some("text/x-vhdl"), FileType::Code),
+        case(
+            "adder.vhd",
+            Some("text/x-vhdl"),
+            FileType::Code(CodeFormat::Other),
+        ),
         case(
             "Server.vhd",
             Some("application/x-vhd-disk"),
@@ -727,7 +775,49 @@ fn the_content_types_gio_returns_name_their_types() {
         ("a.vhdx", FileType::DiscImage(D::Vhdx)),
         ("a.vmdk", FileType::DiscImage(D::Vmdk)),
         ("a.qcow2", FileType::DiscImage(D::Other)),
-        ("a.vhdl", FileType::Code),
+        ("a.vhdl", FileType::Code(CodeFormat::Other)),
+        ("a.txt", FileType::Text(PlainFormat::Other)),
+        ("README", FileType::Text(PlainFormat::Other)),
+        ("a.md", FileType::Text(PlainFormat::Md)),
+        ("a.rst", FileType::Text(PlainFormat::Rst)),
+        ("a.log", FileType::Text(PlainFormat::Log)),
+        ("a.json", FileType::Code(CodeFormat::Json)),
+        ("a.yaml", FileType::Code(CodeFormat::Yaml)),
+        ("a.toml", FileType::Code(CodeFormat::Toml)),
+        ("a.xml", FileType::Code(CodeFormat::Xml)),
+        ("a.sql", FileType::Code(CodeFormat::Sql)),
+        ("a.css", FileType::Code(CodeFormat::Css)),
+        ("a.scss", FileType::Code(CodeFormat::Scss)),
+        ("a.sass", FileType::Code(CodeFormat::Sass)),
+        ("a.js", FileType::Code(CodeFormat::Js)),
+        ("a.php", FileType::Code(CodeFormat::Php)),
+        ("a.py", FileType::Code(CodeFormat::Py)),
+        ("a.rs", FileType::Code(CodeFormat::Rs)),
+        ("a.c", FileType::Code(CodeFormat::C)),
+        ("a.h", FileType::Code(CodeFormat::H)),
+        ("a.cpp", FileType::Code(CodeFormat::Cpp)),
+        ("a.hpp", FileType::Code(CodeFormat::Hpp)),
+        ("a.cs", FileType::Code(CodeFormat::Cs)),
+        ("a.go", FileType::Code(CodeFormat::Go)),
+        ("a.java", FileType::Code(CodeFormat::Java)),
+        ("a.kt", FileType::Code(CodeFormat::Kt)),
+        ("a.rb", FileType::Code(CodeFormat::Rb)),
+        ("a.lua", FileType::Code(CodeFormat::Lua)),
+        ("a.pl", FileType::Code(CodeFormat::Other)),
+        ("a.hs", FileType::Code(CodeFormat::Other)),
+        ("a.scala", FileType::Code(CodeFormat::Other)),
+        ("Makefile", FileType::Code(CodeFormat::Other)),
+        ("Dockerfile", FileType::Code(CodeFormat::Other)),
+        ("a.sh", FileType::Script(ScriptFormat::Other)),
+        ("a.fish", FileType::Script(ScriptFormat::Fish)),
+        ("a.bat", FileType::Script(ScriptFormat::Bat)),
+        ("a.vbs", FileType::Script(ScriptFormat::Vbs)),
+        ("a.ps1", FileType::Script(ScriptFormat::Ps1)),
+        ("a.html", FileType::Web(WebFormat::Html)),
+        ("a.url", FileType::Web(WebFormat::Url)),
+        ("a.mht", FileType::Web(WebFormat::Other)),
+        ("a.reg", FileType::Config(ConfigFormat::Reg)),
+        ("a.so", FileType::Config(ConfigFormat::So)),
         ("a.p7m", FileType::Certificate),
         ("a.crt", FileType::Certificate),
         ("a.sig", FileType::Certificate),
@@ -776,7 +866,10 @@ fn an_illustrator_drawing_is_not_a_pdf() {
 #[test]
 fn extensions_are_lower_cased() {
     assert_eq!(extension("Quarterly report.DOCX"), "docx");
-    assert_eq!(extension("archive.tar.gz"), "gz");
+    assert_eq!(extension("archive.TAR.gz"), "tar.gz");
+    assert_eq!(extension("archive.tar.lz4"), "lz4");
+    assert_eq!(extension("altar.xz"), "xz", "no double ending");
+    assert_eq!(extension("tar.xz"), "xz", "a file called tar");
     assert_eq!(extension("README"), "readme");
 }
 
@@ -801,15 +894,19 @@ fn each_size_is_drawn_with_the_nearest_design() {
     assert_eq!(FileType::Image.icon(83), Icon::ImageColor48);
     assert_eq!(FileType::Pdf.icon(21), Icon::TypePdfColor20);
     assert_eq!(FileType::Pdf.icon(96), Icon::TypePdfPdfColor48);
+    let sources = FileType::Archive(ArchiveFormat::TarXz);
+    assert_eq!(sources.icon(21), Icon::TypeArchiveColor20);
     assert_eq!(
-        FileType::Code.icon(96),
-        Icon::CodeColor24,
-        "code's largest design"
+        sources.icon(32),
+        Icon::TypeArchiveTxzColor32,
+        "TXZ where TAR.XZ is too wide"
     );
+    assert_eq!(sources.icon(48), Icon::TypeArchiveTarXzColor48);
 }
 
-/// The unlabelled picture of `file_type`'s family, for a format of a
-/// family that shares one colour and symbol, else `None`.
+/// The type whose 20-pixel picture `file_type` shares, for a format of a
+/// family with one colour and symbol, else `None`: the family's unlabelled
+/// type where it has one, else its first format.
 fn family(file_type: FileType) -> Option<FileType> {
     match file_type {
         FileType::WordProcessing(_) => Some(FileType::WordProcessing(TextFormat::Other)),
@@ -817,8 +914,33 @@ fn family(file_type: FileType) -> Option<FileType> {
         FileType::Presentation(_) => Some(FileType::Presentation(SlideFormat::Other)),
         FileType::Archive(_) => Some(FileType::Archive(ArchiveFormat::Other)),
         FileType::DiscImage(_) => Some(FileType::DiscImage(DiscFormat::Other)),
+        FileType::Text(PlainFormat::Txt) => Some(FileType::Text(PlainFormat::Other)),
+        FileType::Script(format) if format != ScriptFormat::Ps1 => {
+            Some(FileType::Script(ScriptFormat::Other))
+        }
+        FileType::Text(PlainFormat::Rst) => Some(FileType::Text(PlainFormat::Md)),
+        FileType::Code(CodeFormat::Sass) => Some(FileType::Code(CodeFormat::Scss)),
+        FileType::Code(CodeFormat::Jsx) => Some(FileType::Code(CodeFormat::Js)),
+        FileType::Code(CodeFormat::Tsx) => Some(FileType::Code(CodeFormat::Ts)),
+        FileType::Code(CodeFormat::H) => Some(FileType::Code(CodeFormat::C)),
+        FileType::Code(CodeFormat::Hpp) => Some(FileType::Code(CodeFormat::Cpp)),
+        FileType::Web(_) => Some(FileType::Web(WebFormat::Other)),
+        FileType::Config(_) => Some(FileType::Config(ConfigFormat::Other)),
         _ => None,
     }
+}
+
+/// The type whose picture stands in for `file_type`'s at 32 pixels, where
+/// a double ending is too wide.
+const fn short_ending(file_type: FileType) -> Option<FileType> {
+    let short = match file_type {
+        FileType::Archive(ArchiveFormat::TarGz) => ArchiveFormat::Tgz,
+        FileType::Archive(ArchiveFormat::TarBz2) => ArchiveFormat::Tbz2,
+        FileType::Archive(ArchiveFormat::TarXz) => ArchiveFormat::Txz,
+        FileType::Archive(ArchiveFormat::TarZst) => ArchiveFormat::Tzst,
+        _ => return None,
+    };
+    Some(FileType::Archive(short))
 }
 
 /// Whether `file_type`'s format name is drawn at `size` pixels: never at
@@ -840,20 +962,22 @@ const fn named_at(file_type: FileType, size: i32) -> bool {
 /// so one type can be told from another by its icon (owner, 2026-12-20).
 /// Where no name is drawn (20 pixels, and 32 for VHDX, VMDK, LZMA and
 /// QCOW), the formats of a family with one colour and symbol (word
-/// processing, spreadsheets, presentations, archives, disc images) show
-/// the family's picture, which no other type shows; every other type,
-/// each design format included, keeps its own.
+/// processing, spreadsheets, presentations, archives, disc images,
+/// scripts, a language and its variant such as TS and TSX) show the
+/// family's picture, which no other type shows; every other type, each
+/// design format and language included, keeps its own (owner, 2026-12-22).
 ///
 /// parity: LOOK-015
 #[test]
 fn every_type_has_a_picture_of_its_own_and_families_share_one_where_no_name_is_drawn() {
-    let shown = |file_type: FileType, size: i32| match family(file_type) {
-        Some(family) if !named_at(file_type, size) => family,
+    let shown = |file_type: FileType, size: i32| match (family(file_type), short_ending(file_type)) {
+        (_, Some(short)) if size == 32 => short,
+        (Some(family), _) if !named_at(file_type, size) => family,
         _ => file_type,
     };
     for size in [20, 32, 48] {
-        for a in FileType::ALL {
-            for b in FileType::ALL {
+        for a in FileType::all() {
+            for b in FileType::all() {
                 assert_eq!(
                     a.icon(size) == b.icon(size),
                     shown(a, size) == shown(b, size),
@@ -863,11 +987,11 @@ fn every_type_has_a_picture_of_its_own_and_families_share_one_where_no_name_is_d
             assert_eq!(a.icon(size), shown(a, size).icon(size), "{a:?} at {size} pixels");
         }
     }
-    let at_48: BTreeSet<&str> = FileType::ALL
+    let at_48: BTreeSet<&str> = FileType::all()
         .iter()
         .map(|file_type| file_type.icon(48).name())
         .collect();
-    assert_eq!(at_48.len(), FileType::ALL.len(), "each its own at 48 pixels");
+    assert_eq!(at_48.len(), FileType::all().len(), "each its own at 48 pixels");
 }
 
 /// Turns format names back on when dropped, so a failing assertion
@@ -899,7 +1023,7 @@ fn format_names_off_shows_every_type_without_its_name() {
         before,
         "no change, no redraw"
     );
-    let named: Vec<[Icon; 3]> = FileType::ALL
+    let named: Vec<[Icon; 3]> = FileType::all()
         .iter()
         .map(|file_type| [20, 32, 48].map(|size| file_type.icon(size)))
         .collect();
@@ -911,9 +1035,44 @@ fn format_names_off_shows_every_type_without_its_name() {
         before,
         "the views draw again"
     );
-    for (file_type, named) in FileType::ALL.into_iter().zip(&named) {
+    for (file_type, named) in FileType::all().into_iter().zip(&named) {
         let plain = [20, 32, 48].map(|size| file_type.icon(size));
         match (file_type, family(file_type)) {
+            (
+                FileType::Text(_)
+                | FileType::Code(_)
+                | FileType::Script(_)
+                | FileType::Web(_)
+                | FileType::Config(_),
+                _,
+            ) => {
+                assert_eq!(plain[0], named[0], "{file_type:?} keeps its 20-pixel design");
+                for (shown, labelled) in plain[1..].iter().zip(&named[1..]) {
+                    // The label is the last part of the picture's name, before
+                    // its size; a type without a format has none.
+                    let (stem, size) = labelled
+                        .name()
+                        .split_at(labelled.name().len() - "-48-color".len());
+                    let (family, _label) = stem.rsplit_once('-').expect("a type's picture");
+                    let without_label = format!("{family}{size}");
+                    assert!(
+                        shown == labelled || shown.name() == without_label,
+                        "{file_type:?}: {shown:?} is {labelled:?} without its name"
+                    );
+                    assert_eq!(
+                        shown == labelled,
+                        matches!(
+                            file_type,
+                            FileType::Text(PlainFormat::Other)
+                                | FileType::Code(CodeFormat::Other)
+                                | FileType::Script(ScriptFormat::Other)
+                                | FileType::Web(WebFormat::Other)
+                                | FileType::Config(ConfigFormat::Other)
+                        ),
+                        "{file_type:?} drops its name"
+                    );
+                }
+            }
             (_, Some(family)) => {
                 follow_format_names(true);
                 let family_designs = [20, 32, 48].map(|size| family.icon(size));
@@ -942,7 +1101,8 @@ fn format_names_off_shows_every_type_without_its_name() {
             (_, None) => assert_eq!(plain, *named, "{file_type:?} names no format"),
         }
     }
-    let designs = FileType::ALL
+    let all = FileType::all();
+    let designs = all
         .iter()
         .filter(|file_type| matches!(file_type, FileType::Design(_)));
     let design_pictures: BTreeSet<&str> = designs
@@ -958,7 +1118,7 @@ fn format_names_off_shows_every_type_without_its_name() {
         off,
         "the views draw again"
     );
-    let again: Vec<[Icon; 3]> = FileType::ALL
+    let again: Vec<[Icon; 3]> = FileType::all()
         .iter()
         .map(|file_type| [20, 32, 48].map(|size| file_type.icon(size)))
         .collect();

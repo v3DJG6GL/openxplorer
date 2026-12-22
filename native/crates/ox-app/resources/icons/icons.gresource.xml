@@ -109,14 +109,9 @@
     <file>scalable/emblems/ox-folder-zip-20-symbolic.svg</file>
     <file>scalable/emblems/ox-pin-16-filled-symbolic.svg</file>
     <file>scalable/emblems/ox-pin-16-symbolic.svg</file>
-    <file>scalable/mimetypes/ox-code-20-color.svg</file>
-    <file>scalable/mimetypes/ox-code-24-color.svg</file>
     <file>scalable/mimetypes/ox-document-20-color.svg</file>
     <file>scalable/mimetypes/ox-document-32-color.svg</file>
     <file>scalable/mimetypes/ox-document-48-color.svg</file>
-    <file>scalable/mimetypes/ox-document-text-20-color.svg</file>
-    <file>scalable/mimetypes/ox-document-text-32-color.svg</file>
-    <file>scalable/mimetypes/ox-document-text-48-color.svg</file>
     <file>scalable/mimetypes/ox-headphones-20-color.svg</file>
     <file>scalable/mimetypes/ox-headphones-32-color.svg</file>
     <file>scalable/mimetypes/ox-headphones-48-color.svg</file>
@@ -146,6 +141,10 @@
     <file>scalable/mimetypes/ox-type-archive-rar-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-archive-tar-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-archive-tar-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-archive-tar-bz2-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-archive-tar-gz-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-archive-tar-xz-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-archive-tar-zst-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-archive-tbz2-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-archive-tbz2-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-archive-tgz-32-color.svg</file>
@@ -164,9 +163,153 @@
     <file>scalable/mimetypes/ox-type-certificate-20-color.svg</file>
     <file>scalable/mimetypes/ox-type-certificate-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-certificate-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-c-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-c-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-c-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-c-c-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-c-c-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-c-h-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-c-h-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cpp-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cpp-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cpp-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cpp-cpp-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cpp-cpp-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cpp-hpp-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cpp-hpp-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cs-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cs-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cs-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cs-csharp-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-cs-csharp-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-css-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-css-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-css-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-css-css-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-css-css-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-go-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-go-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-go-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-go-go-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-go-go-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-java-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-java-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-java-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-java-java-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-java-java-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-js-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-js-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-js-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-js-js-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-js-js-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-js-jsx-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-js-jsx-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-json-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-json-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-json-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-json-json-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-json-json-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-kt-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-kt-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-kt-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-kt-kt-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-kt-kt-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-less-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-less-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-less-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-less-less-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-less-less-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-lua-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-lua-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-lua-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-lua-lua-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-lua-lua-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-php-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-php-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-php-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-php-php-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-php-php-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-py-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-py-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-py-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-py-py-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-py-py-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rb-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rb-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rb-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rb-rb-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rb-rb-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rs-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rs-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rs-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rs-rs-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-rs-rs-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sass-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sass-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sass-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sass-sass-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sass-sass-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sass-scss-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sass-scss-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sql-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sql-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sql-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sql-sql-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-sql-sql-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-swift-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-swift-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-swift-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-swift-swift-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-swift-swift-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-toml-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-toml-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-toml-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-toml-toml-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-toml-toml-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-ts-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-ts-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-ts-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-ts-ts-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-ts-ts-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-ts-tsx-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-ts-tsx-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-vue-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-vue-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-vue-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-vue-vue-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-vue-vue-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-xml-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-xml-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-xml-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-xml-xml-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-xml-xml-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-yaml-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-yaml-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-yaml-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-yaml-yaml-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-code-yaml-yaml-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-config-20-color.svg</file>
     <file>scalable/mimetypes/ox-type-config-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-config-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-cfg-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-cfg-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-conf-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-conf-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-dll-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-dll-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-inf-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-inf-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-ini-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-ini-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-reg-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-reg-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-so-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-so-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-sys-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-config-sys-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-contact-20-color.svg</file>
     <file>scalable/mimetypes/ox-type-contact-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-contact-48-color.svg</file>
@@ -257,6 +400,25 @@
     <file>scalable/mimetypes/ox-type-script-20-color.svg</file>
     <file>scalable/mimetypes/ox-type-script-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-script-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-bash-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-bash-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-bat-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-bat-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-cmd-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-cmd-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-fish-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-fish-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-ps1-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-ps1-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-ps1-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-ps1-ps1-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-ps1-ps1-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-sh-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-sh-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-vbs-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-vbs-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-zsh-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-script-zsh-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-shortcut-20-color.svg</file>
     <file>scalable/mimetypes/ox-type-shortcut-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-shortcut-48-color.svg</file>
@@ -269,9 +431,30 @@
     <file>scalable/mimetypes/ox-type-spreadsheet-ods-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-spreadsheet-xls-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-spreadsheet-xls-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-log-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-log-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-log-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-log-log-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-log-log-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-markup-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-markup-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-markup-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-markup-md-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-markup-md-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-markup-rst-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-markup-rst-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-txt-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-text-txt-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-web-20-color.svg</file>
     <file>scalable/mimetypes/ox-type-web-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-web-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-web-html-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-web-html-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-web-url-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-web-url-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-word-processing-20-color.svg</file>
     <file>scalable/mimetypes/ox-type-word-processing-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-word-processing-48-color.svg</file>
@@ -281,6 +464,11 @@
     <file>scalable/mimetypes/ox-type-word-processing-odt-48-color.svg</file>
     <file>scalable/mimetypes/ox-type-word-processing-rtf-32-color.svg</file>
     <file>scalable/mimetypes/ox-type-word-processing-rtf-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-zip-folder-20-color.svg</file>
+    <file>scalable/mimetypes/ox-type-zip-folder-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-zip-folder-48-color.svg</file>
+    <file>scalable/mimetypes/ox-type-zip-folder-zip-32-color.svg</file>
+    <file>scalable/mimetypes/ox-type-zip-folder-zip-48-color.svg</file>
     <file>scalable/mimetypes/ox-video-20-color.svg</file>
     <file>scalable/mimetypes/ox-video-32-color.svg</file>
     <file>scalable/mimetypes/ox-video-48-color.svg</file>

@@ -84,11 +84,12 @@ and does not "improve" them away.
      type has a picture of its own, as in Windows 11, but the pictures are
      not Windows': Windows draws a type with the icon of the app that opens
      it, such as Office's or Acrobat's, which no open icon set may copy.
-     Documents, text, pictures, videos, audio and code take Fluent's
-     colour icons, and each other type Fluent's colour page in its own
-     colours with a white Fluent glyph on it, never with a logo, a vendor's
-     tile or its lettering; a family keeps one colour (the owner's
-     decisions, 2026-12-20). The format names the app adds to these pages
+     Documents, pictures, videos and audio take Fluent's colour icons, and
+     each other type Fluent's colour page in its own colours with a white
+     Fluent glyph on it, never with a logo, a vendor's tile or its lettering;
+     a family keeps one colour, and a language takes the one its community
+     uses (the owner's decisions, 2026-12-20 and 2026-12-22). A ZIP archive
+     is the app's folder with a zipper on it, as Windows shows one. The format names the app adds to these pages
      are a setting, not part of this exception: "Show format names on file
      icons" (`formatNamesOnIcons`, Settings > Appearance > Icons) is on by
      default and off in Pure Windows mode, as Windows' type icons carry no
