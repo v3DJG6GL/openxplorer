@@ -238,8 +238,12 @@ impl SettingRow {
     /// Shows `items`, what a command is for, under its name. Set before
     /// its control, which it describes to a screen reader.
     pub(crate) fn set_tag(&self, items: &str) {
+        // It wraps as the name does, so a switch stays beside the two in a
+        // narrow window.
         let tag = gtk::Label::builder()
             .label(items)
+            .xalign(0.0)
+            .wrap(true)
             .css_classes(["setting-description"])
             .build();
         let changed = gtk::Label::builder()
