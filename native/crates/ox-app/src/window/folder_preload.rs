@@ -401,7 +401,7 @@ mod tests {
             else {
                 return false;
             };
-            window.pointer_over_items(&view, Some((point.x().into(), point.y().into())));
+            window.pointer_over_items(&view, Some((point.x().into(), point.y().into())), false);
             slot.borrow().as_ref().is_some_and(|hover| hover.ready.is_some())
         });
         assert_eq!(window.current_uri(), Some(fixture.uri()));
