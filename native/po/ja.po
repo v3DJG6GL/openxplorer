@@ -14462,3 +14462,235 @@ msgstr "接続された Android、カメラ/PTP、iPhone デバイスを、ネ�
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIP をフォルダーのように開けるようになり、「すべて展開」、「開く」/「保存」ダイアログ、Shift キーと Delete キーの組み合わせが Windows と同様に機能するようになりました。Windows 11 のコンパクト ビュー、折りたたみ可能な「PC」と「ネットワーク」のセクション、ナビゲーション ウィンドウの展開矢印を非表示にするオプションを追加しました。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 10"
+msgstr "Windows 10"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11"
+msgstr "Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "All commands"
+msgstr "すべてのコマンド"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 in Pure Windows mode"
+msgstr "完全 Windows モードでは Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 shows the compact actions with Show more options; Windows 10 shows the classic menu at once; All commands shows everything in Windows 11's look. Windows 11 is the default."
+msgstr "Windows 11 はコンパクトな操作と [その他のオプションを確認] を表示します。Windows 10 はクラシック メニューをすぐに表示します。[すべてのコマンド] は Windows 11 の外観ですべてを表示します。既定は Windows 11 です。"
+
+#: crates/ox-app/src/settings_page
+msgid "Menu"
+msgstr "メニュー"
+
+#: crates/ox-app/src/settings_page
+msgid "Submenu"
+msgstr "サブメニュー"
+
+#: crates/ox-app/src/settings_page
+msgid "Section"
+msgstr "セクション"
+
+#: crates/ox-app/src/settings_page
+msgid "Mixed"
+msgstr "混在"
+
+#: crates/ox-app/src/settings_page
+msgid "All"
+msgstr "すべて"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Drive"
+msgstr "ドライブ"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space"
+msgstr "何もない場所"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space in Trips 2026"
+msgstr "旅行 2026 の何もない場所"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Fits a 768 px tall screen"
+msgstr "高さ 768 px の画面に収まる"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Packing list.docx"
+msgstr "持ち物リスト.docx"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a drive"
+msgstr "ドライブの右クリック メニュー"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a file"
+msgstr "ファイルの右クリック メニュー"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a folder"
+msgstr "フォルダーの右クリック メニュー"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of empty space"
+msgstr "何もない場所の右クリック メニュー"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Scrolls on a 768 px tall screen"
+msgstr "高さ 768 px の画面ではスクロール"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Trips 2026"
+msgstr "旅行 2026"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "USB stick (E:)"
+msgstr "USB メモリ (E:)"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, drive menu"
+msgstr "{style}、ドライブのメニュー"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, empty space menu"
+msgstr "{style}、何もない場所のメニュー"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, file menu"
+msgstr "{style}、ファイルのメニュー"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, folder menu"
+msgstr "{style}、フォルダーのメニュー"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Near the pointer in Pure Windows mode, as in Windows."
+msgstr "完全 Windows モードでは、Windows と同様にポインターの近くに表示されます。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The buttons are rows now: Arrange primary actions inline is on."
+msgstr "ボタンは行として表示されています: 「主要なアクションをインラインで配置」がオンです。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The classic menu has no buttons; its commands are rows."
+msgstr "クラシック メニューにはボタンがなく、コマンドは行として表示されます。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Where the Cut, Copy, Rename and Delete buttons appear. Pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "「切り取り」、「コピー」、「名前の変更」、「削除」ボタンを表示する位置です。「ポインター」にすると、Windows と同様に、下に開くメニューでは上端に、上に開くメニューでは下端に表示されます。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+msgstr "コンテキスト メニュー 右クリック ボタン アイコン 切り取り コピー 名前の変更 共有 削除 貼り付け 上 下 近く ポインター 位置 コンパクト context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu style windows 10 11 classic compact all commands every full layout submenu"
+msgstr "コンテキスト メニュー 右クリック メニュー スタイル クラシック コンパクト すべてのコマンド 完全 レイアウト サブメニュー context menu style windows 10 11 classic compact all commands every full layout submenu"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Also in Windows"
+msgstr "Windows にもあり"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/context_menu/layout.rs
+msgid "App extensions"
+msgstr "アプリ拡張機能"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "As in Windows in Pure Windows mode"
+msgstr "完全 Windows モードでは Windows と同じ"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands Windows doesn't have. OpenXplorer › keeps them one click away."
+msgstr "Windows にないコマンドです。「OpenXplorer ›」からワンクリックで使えます。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu."
+msgstr "他のアプリやスクリプトが追加するコマンドです。Windows では、スイッチがオンのアプリはメニューに、それ以外は「アプリ拡張機能」サブメニューに表示されます。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Customize the right-click menu"
+msgstr "右クリック メニューのカスタマイズ"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Hidden while own commands are off"
+msgstr "独自のコマンドがオフの間は非表示"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "No command matches “{query}”. Check the spelling, or clear the search to see every command."
+msgstr "「{query}」に一致するコマンドはありません。つづりを確認するか、検索をクリアしてすべてのコマンドを表示してください。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, OpenXplorer's own placements are paused and every command goes back to its default place. Windows' own switches keep working. Your changes stay saved for when you turn this on."
+msgstr "オフにすると、OpenXplorer 独自の配置は一時停止され、各コマンドが既定の場所に戻ります。Windows 自体のスイッチは引き続き機能します。変更内容は、再びオンにしたときのために保存されたままです。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, apps set to the submenu are hidden. Windows: on."
+msgstr "オフにすると、サブメニューに設定したアプリは非表示になります。Windows: オン。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Open and pin"
+msgstr "開く・ピン留め"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "OpenXplorer's own commands"
+msgstr "OpenXplorer 独自のコマンド"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Primary actions"
+msgstr "主要なアクション"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Put each command in the menu, in a submenu, or hide it. One list covers files, folders and empty space."
+msgstr "各コマンドをメニューかサブメニューに配置するか、非表示にします。1 つの一覧で、ファイル、フォルダー、何もない場所をまとめて設定できます。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset group"
+msgstr "グループをリセット"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset {group}"
+msgstr "{group} をリセット"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Search commands"
+msgstr "コマンドの検索"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Show app extensions submenu"
+msgstr "「アプリ拡張機能」サブメニューを表示する"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands."
+msgstr "各ソースが追加するコマンドを、サブメニューかセクションにまとめるか、Windows のコマンドと混在させます。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The menu's icon row. Off, the menu leaves the command out."
+msgstr "メニューのアイコン行です。オフにすると、メニューにそのコマンドは表示されません。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Use my right-click menu changes"
+msgstr "自分の右クリック メニューの変更を使用する"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where each source goes"
+msgstr "各ソースの配置先"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where the Open commands go. Windows shows these the same way for everyone."
+msgstr "「開く」コマンドの配置先です。Windows では、これらはすべてのユーザーに同じように表示されます。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Windows 11 has these switches in Settings › Personalization › Context menu."
+msgstr "Windows 11 では、これらのスイッチは「設定」›「個人用設定」›「コンテキスト メニュー」にあります。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+msgstr "アプリ拡張機能 サブメニュー ターミナル エディター 共有 コンテキスト メニュー 右クリック カスタマイズ メニュー app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
+msgstr "コンテキスト メニュー 右クリック メニュー カスタマイズ 変更 カスタム 完全 windows モード 一時停止 主要なアクション リセット 非表示 表示 削除 コマンド サブメニュー セクション 順序 context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"

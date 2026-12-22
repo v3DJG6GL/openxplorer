@@ -8,8 +8,8 @@
 //! each command is a row of its group, with its glyph, the items it is for
 //! and "Changed" once it is not where it goes by default. Windows' own
 //! commands and the primary actions are switches, on in the menu and off
-//! hidden; the service actions' and the app's own commands go "In the
-//! menu", "In a submenu" of their source or "Hidden", as segments. "Where
+//! hidden; the service actions' and the app's own commands go in the
+//! "Menu", in a "Submenu" of their source or are "Hidden", as segments. "Where
 //! each source goes" puts the commands of those two sources in a submenu,
 //! in a section or among Windows'. Each group has a Reset group.
 //!
@@ -71,11 +71,11 @@ const MENU_APP_EXTENSIONS_SUBMENU: RowText = RowText {
 const PLACEMENTS: [Choice<Placement>; 3] = [
     Choice {
         value: Placement::Menu,
-        label: crate::i18n::message_id("In the menu"),
+        label: crate::i18n::message_id("Menu"),
     },
     Choice {
         value: Placement::Submenu,
-        label: crate::i18n::message_id("In a submenu"),
+        label: crate::i18n::message_id("Submenu"),
     },
     Choice {
         value: Placement::Hidden,
@@ -87,15 +87,15 @@ const PLACEMENTS: [Choice<Placement>; 3] = [
 const SOURCE_CHOICES: [Choice<SourcePlacement>; 3] = [
     Choice {
         value: SourcePlacement::Submenu,
-        label: crate::i18n::message_id("In a submenu"),
+        label: crate::i18n::message_id("Submenu"),
     },
     Choice {
         value: SourcePlacement::Section,
-        label: crate::i18n::message_id("In their own section"),
+        label: crate::i18n::message_id("Section"),
     },
     Choice {
         value: SourcePlacement::Mixed,
-        label: crate::i18n::message_id("Mixed in"),
+        label: crate::i18n::message_id("Mixed"),
     },
 ];
 
@@ -291,7 +291,7 @@ fn toolbar() -> (gtk::Box, gtk::SearchEntry, gtk::Button, RadioCards) {
     let show = parts::wrapped_label(&gettext("Show"), "setting-description");
     show.set_hexpand(false);
     let labels = FILTERS.map(|(_, label)| gettext(label));
-    let filter = RadioCards::radios(&labels, "plain-option", 10);
+    let filter = RadioCards::segments(&labels);
     filter.update_relation(&[gtk::accessible::Relation::LabelledBy(&[show.upcast_ref()])]);
     let shown = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     shown.append(&show);
@@ -371,7 +371,7 @@ fn command_rows(page: &SettingsPage, command: MenuCommand) -> Vec<CommandRow> {
         row.set_tag(&gettext(match command.items() {
             CommandItems::Files => message_id("Files"),
             CommandItems::Folders => message_id("Folders"),
-            CommandItems::Both => message_id("Both"),
+            CommandItems::Both => message_id("Files and folders"),
         }));
         row.add_control(&control, ControlName::RowTitle);
         CommandRow {

@@ -8,7 +8,9 @@
 //! one place only. The card sits over the page's scroller, at the place an
 //! empty box of its height keeps free among the settings, until that place
 //! scrolls away; then it stays at the top, as CSS `position: sticky`. Open,
-//! it takes half of the page's height at most and scrolls inside.
+//! it is as tall as its content, the whole menu showing; dragging its lower
+//! edge, or a low window, draws the menu smaller
+//! ([`super::preview_card_size`]).
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -23,7 +25,7 @@ pub(super) const COLUMN_WIDTH: i32 = 400;
 /// The least width the settings keep beside the column, which a command's
 /// name and its three places side by side take: with less, the preview is
 /// the card above them.
-const LEAST_SETTINGS_WIDTH: i32 = 610;
+const LEAST_SETTINGS_WIDTH: i32 = 600;
 
 /// The class of the page while the preview is a column beside it.
 const COLUMNS_CLASS: &str = "two-columns";
@@ -98,12 +100,10 @@ mod imp {
             ));
         }
 
-        /// The card's height in a page `width` wide with room for a
-        /// card `card_width` wide and `height` tall in all.
-        fn card_height(&self, card_width: i32, height: i32) -> i32 {
-            let card = &self.parts().preview.card;
-            let (minimum, natural, ..) = card.measure(gtk::Orientation::Vertical, card_width);
-            natural.min(height / 2).max(minimum)
+        /// The card's height, `card_width` wide in a page `height` tall,
+        /// and the menu's scale in it.
+        fn card_fit(&self, card_width: i32, height: i32) -> (f64, i32) {
+            self.parts().preview.card_fit(card_width, height)
         }
 
         /// Puts the card over its place among the settings, or at the top
@@ -121,7 +121,11 @@ mod imp {
             });
             let (least_width, ..) = parts.preview.card.measure(gtk::Orientation::Horizontal, -1);
             let card_width = card_width.max(least_width);
-            let card_height = self.card_height(card_width, height);
+            let (scale, card_height) = self.card_fit(card_width, height);
+            #[expect(clippy::float_cmp, reason = "the scale set is the very value")]
+            if scale != parts.preview.menu_scale() {
+                self.change_later();
+            }
             let y = y.max(0);
             self.card_bottom.set(y + card_height);
             parts
@@ -239,6 +243,9 @@ mod imp {
             let in_columns = has_room_for_columns(width);
             imp.in_columns.set(in_columns);
             parts.preview.show_in_column(in_columns);
+            if in_columns {
+                parts.preview.set_menu_scale(1.0);
+            }
             let [_, column, card] = imp.children();
             column.set_visible(in_columns);
             card.set_visible(!in_columns);
@@ -249,9 +256,9 @@ mod imp {
                 self.remove_css_class(super::COLUMNS_CLASS);
                 let place_width = parts.place.width();
                 if place_width > 0 {
-                    parts
-                        .place
-                        .set_height_request(imp.card_height(place_width, self.height()));
+                    let (scale, card_height) = imp.card_fit(place_width, self.height());
+                    parts.preview.set_menu_scale(scale);
+                    parts.place.set_height_request(card_height);
                 }
             }
         }

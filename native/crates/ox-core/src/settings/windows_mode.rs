@@ -200,7 +200,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("itemChecksOnCtrl", item_checks_on_ctrl, false, "Show check boxes only while Ctrl is held"),
     like_windows!("showUpdateButton", show_update_button, false, "Show update notices in the window"),
     like_windows!("askForStar", ask_for_star, false, "Ask for a GitHub star"),
-    like_windows!(menu "allCommandsMenu", menu.all_commands, false, "Right-click menu: Windows 11 · All commands"),
+    like_windows!(menu "allCommandsMenu", menu.all_commands, false, "Right-click menu: All commands"),
     like_windows!(menu "menuMainMenuApps", menu.main_menu_apps, Vec::<String>::new(), "App extensions in the main menu"),
     like_windows!(menu "folderTree.shown", folder_tree.shown, false, "Folder tree (View menu)"),
     like_windows!(menu "sidebarIconSize", sidebar_icon_size, 0_u32, "Navigation pane icon size"),

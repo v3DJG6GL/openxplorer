@@ -14462,3 +14462,235 @@ msgstr "연결된 Android, 카메라/PTP 및 iPhone 장치를 사이드바와 �
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIP 파일을 폴더처럼 열 수 있고, 모두 압축 풀기, 열기 및 저장 대화 상자, Shift+Delete가 Windows처럼 작동합니다. Windows 11의 간단히 보기, 접을 수 있는 내 PC 및 네트워크 섹션, 탐색 창의 확장 화살표를 숨기는 옵션이 추가되었습니다."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 10"
+msgstr "Windows 10"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11"
+msgstr "Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "All commands"
+msgstr "모든 명령"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 in Pure Windows mode"
+msgstr "순수 Windows 모드에서는 Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 shows the compact actions with Show more options; Windows 10 shows the classic menu at once; All commands shows everything in Windows 11's look. Windows 11 is the default."
+msgstr "Windows 11은 간단한 작업과 더 많은 옵션 표시를 보여 줍니다. Windows 10은 클래식 메뉴를 바로 보여 줍니다. 모든 명령은 Windows 11 모양으로 모든 항목을 보여 줍니다. 기본값은 Windows 11입니다."
+
+#: crates/ox-app/src/settings_page
+msgid "Menu"
+msgstr "메뉴"
+
+#: crates/ox-app/src/settings_page
+msgid "Submenu"
+msgstr "하위 메뉴"
+
+#: crates/ox-app/src/settings_page
+msgid "Section"
+msgstr "섹션"
+
+#: crates/ox-app/src/settings_page
+msgid "Mixed"
+msgstr "혼합"
+
+#: crates/ox-app/src/settings_page
+msgid "All"
+msgstr "모두"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Drive"
+msgstr "드라이브"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space"
+msgstr "빈 공간"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space in Trips 2026"
+msgstr "여행 2026의 빈 공간"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Fits a 768 px tall screen"
+msgstr "높이 768 px 화면에 맞음"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Packing list.docx"
+msgstr "짐 목록.docx"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a drive"
+msgstr "드라이브의 바로 가기 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a file"
+msgstr "파일의 바로 가기 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a folder"
+msgstr "폴더의 바로 가기 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of empty space"
+msgstr "빈 공간의 바로 가기 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Scrolls on a 768 px tall screen"
+msgstr "높이 768 px 화면에서는 스크롤됨"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Trips 2026"
+msgstr "여행 2026"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "USB stick (E:)"
+msgstr "USB 메모리 (E:)"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, drive menu"
+msgstr "{style}, 드라이브 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, empty space menu"
+msgstr "{style}, 빈 공간 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, file menu"
+msgstr "{style}, 파일 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, folder menu"
+msgstr "{style}, 폴더 메뉴"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Near the pointer in Pure Windows mode, as in Windows."
+msgstr "순수 Windows 모드에서는 Windows와 마찬가지로 포인터 근처에 표시됩니다."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The buttons are rows now: Arrange primary actions inline is on."
+msgstr "이제 단추가 행으로 표시됩니다. “기본 작업을 인라인으로 정렬”이 켜져 있습니다."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The classic menu has no buttons; its commands are rows."
+msgstr "클래식 메뉴에는 단추가 없으며 명령이 행으로 표시됩니다."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Where the Cut, Copy, Rename and Delete buttons appear. Pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "잘라내기, 복사, 이름 바꾸기, 삭제 단추가 표시되는 위치입니다. 포인터를 선택하면 Windows와 마찬가지로 아래로 열리는 메뉴에서는 맨 위에, 위로 열리는 메뉴에서는 맨 아래에 표시됩니다."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+msgstr "바로 가기 메뉴 마우스 오른쪽 단추 스트립 단추 아이콘 잘라내기 복사 이름 바꾸기 공유 삭제 붙여넣기 위쪽 아래쪽 근처 포인터 위치 Windows 11 간결 context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu style windows 10 11 classic compact all commands every full layout submenu"
+msgstr "바로 가기 메뉴 스타일 Windows 10 11 클래식 간결 모든 명령 전체 레이아웃 하위 메뉴 context menu style windows 10 11 classic compact all commands every full layout submenu"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Also in Windows"
+msgstr "Windows에도 있음"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/context_menu/layout.rs
+msgid "App extensions"
+msgstr "앱 확장"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "As in Windows in Pure Windows mode"
+msgstr "순수 Windows 모드에서는 Windows와 동일"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands Windows doesn't have. OpenXplorer › keeps them one click away."
+msgstr "Windows에 없는 명령입니다. OpenXplorer ›에서 한 번 클릭으로 사용할 수 있습니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu."
+msgstr "다른 앱과 스크립트가 추가하는 명령입니다. Windows는 스위치가 켜진 앱을 메뉴에 표시하고, 나머지는 앱 확장 하위 메뉴에 표시합니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Customize the right-click menu"
+msgstr "바로 가기 메뉴 사용자 지정"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Hidden while own commands are off"
+msgstr "자체 명령이 꺼져 있는 동안 숨김"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "No command matches “{query}”. Check the spelling, or clear the search to see every command."
+msgstr "“{query}”와 일치하는 명령이 없습니다. 맞춤법을 확인하거나 검색을 지워 모든 명령을 표시하세요."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, OpenXplorer's own placements are paused and every command goes back to its default place. Windows' own switches keep working. Your changes stay saved for when you turn this on."
+msgstr "끄면 OpenXplorer 자체 배치가 일시 중지되고 모든 명령이 기본 위치로 돌아갑니다. Windows 자체 스위치는 계속 작동합니다. 변경 내용은 이 설정을 다시 켤 때를 위해 저장됩니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, apps set to the submenu are hidden. Windows: on."
+msgstr "끄면 하위 메뉴로 설정한 앱이 숨겨집니다. Windows: 켜짐."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Open and pin"
+msgstr "열기 및 고정"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "OpenXplorer's own commands"
+msgstr "OpenXplorer 자체 명령"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Primary actions"
+msgstr "기본 작업"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Put each command in the menu, in a submenu, or hide it. One list covers files, folders and empty space."
+msgstr "각 명령을 메뉴나 하위 메뉴에 두거나 숨깁니다. 하나의 목록으로 파일, 폴더, 빈 공간을 모두 설정합니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset group"
+msgstr "그룹 초기화"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset {group}"
+msgstr "{group} 초기화"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Search commands"
+msgstr "명령 검색"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Show app extensions submenu"
+msgstr "앱 확장 하위 메뉴 표시"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands."
+msgstr "각 소스가 추가하는 명령을 하위 메뉴나 섹션에 모으거나 Windows 명령과 혼합합니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The menu's icon row. Off, the menu leaves the command out."
+msgstr "메뉴의 아이콘 행입니다. 끄면 메뉴에서 해당 명령이 빠집니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Use my right-click menu changes"
+msgstr "내 바로 가기 메뉴 변경 내용 사용"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where each source goes"
+msgstr "각 소스의 위치"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where the Open commands go. Windows shows these the same way for everyone."
+msgstr "열기 명령의 위치입니다. Windows는 이 명령을 모든 사용자에게 같은 방식으로 표시합니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Windows 11 has these switches in Settings › Personalization › Context menu."
+msgstr "Windows 11에서는 이 스위치가 설정 › 개인 설정 › 바로 가기 메뉴에 있습니다."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+msgstr "앱 확장 하위 메뉴 터미널 편집기 공유 대상 바로 가기 메뉴 마우스 오른쪽 단추 Windows 11 사용자 지정 메뉴 app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
+msgstr "바로 가기 메뉴 마우스 오른쪽 단추 사용자 지정 변경 순수 Windows 모드 일시 중지 기본 작업 초기화 숨기기 표시 제거 명령 하위 메뉴 섹션 순서 context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"

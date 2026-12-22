@@ -130,8 +130,8 @@ pub struct MenuPreferences {
     #[serde(rename = "menuCreateShortcut", skip_serializing_if = "std::ops::Not::not")]
     pub create_shortcut: bool,
     /// Windows' File actions switch "Copy as path". On by default, as the
-    /// Windows 11 menu listed it before KB5127936 (the owner's choice);
-    /// off in Pure Windows mode. Stored only when off.
+    /// Windows 11 menu listed it before KB5127936; off in Pure Windows
+    /// mode. Stored only when off.
     #[serde(rename = "menuCopyAsPath", skip_serializing_if = "is_true")]
     pub copy_as_path: bool,
     /// Windows' "Show app extensions submenu": the app extensions not in
@@ -154,13 +154,13 @@ pub struct MenuPreferences {
     pub primary_inline: bool,
     /// Windows' "Show more options": the Windows 11 menu ends with Show
     /// more options, which opens the classic menu (Shift+right-click
-    /// opens it either way). On by default, the owner's choice, as the
-    /// menu had it before; Windows has it off since KB5127936. Stored only
-    /// when off.
+    /// opens it either way). On by default, as the menu had it before (the
+    /// owner, 2026-12-22: "keep it on"); Windows has it off since
+    /// KB5127936. Stored only when off.
     #[serde(rename = "menuShowMoreOptions", skip_serializing_if = "is_true")]
     pub show_more_options: bool,
     /// Windows' "Move Properties to the bottom of the context menu". On by
-    /// default, the owner's choice; off in Windows. Stored only when off.
+    /// default; off in Windows. Stored only when off.
     #[serde(rename = "menuPropertiesAtBottom", skip_serializing_if = "is_true")]
     pub properties_at_bottom: bool,
     /// "Use my right-click menu changes" (CMD-047): the choices of

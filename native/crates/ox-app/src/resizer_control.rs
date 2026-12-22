@@ -28,6 +28,12 @@ mod imp {
     pub(crate) struct ResizerControl {
         /// Resizes what the control stands for.
         pub(super) value_requested: RefCell<Option<ValueRequested>>,
+        /// While a [`crate::height_handle`] is dragged: where the drag
+        /// began and the height then.
+        pub(super) drag: std::cell::Cell<Option<(f64, i32)>>,
+        /// The press under way is a double-click's second, which gave back
+        /// the owner's own height: its drag moves nothing.
+        pub(super) resetting: std::cell::Cell<bool>,
         /// The limits and value last announced, for tests.
         #[cfg(test)]
         pub(super) announced: std::cell::Cell<Option<(i32, i32, i32)>>,
@@ -115,6 +121,33 @@ impl ResizerControl {
     /// Calls `resize` with the width a screen reader sets.
     pub(crate) fn connect_value_requested(&self, resize: impl Fn(f64) + 'static) {
         self.imp().value_requested.replace(Some(Box::new(resize)));
+    }
+
+    /// Whether the handle is being dragged.
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.imp().drag.get().is_some()
+    }
+
+    /// Where a drag of the handle began and the height then.
+    pub(crate) fn drag(&self) -> Option<(f64, i32)> {
+        self.imp().drag.get()
+    }
+
+    pub(crate) fn set_drag(&self, drag: Option<(f64, i32)>) {
+        self.imp().drag.set(drag);
+    }
+
+    pub(crate) fn take_drag(&self) -> Option<(f64, i32)> {
+        self.imp().drag.take()
+    }
+
+    /// Whether the press under way is a double-click's second.
+    pub(crate) fn is_resetting(&self) -> bool {
+        self.imp().resetting.get()
+    }
+
+    pub(crate) fn set_resetting(&self, resetting: bool) {
+        self.imp().resetting.set(resetting);
     }
 
     /// The least, the most and the current value last announced, for

@@ -14781,3 +14781,235 @@ msgstr "在侧边栏和此电脑中显示已连接的 Android、相机/PTP 和 i
 #: packaging/data/io.winspace.Development.metainfo.xml
 msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs and Shift with Delete work as in Windows. Adds Windows 11's Compact view, collapsible This PC and Network sections and an option to hide the navigation pane's expand arrows."
 msgstr "ZIP 压缩包可以像文件夹一样打开，全部解压缩、打开和保存对话框以及 Shift+Delete 的行为与 Windows 相同。新增 Windows 11 的紧凑视图、可折叠的此电脑和网络分区，以及隐藏导航窗格展开箭头的选项。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 10"
+msgstr "Windows 10"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11"
+msgstr "Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "All commands"
+msgstr "所有命令"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 in Pure Windows mode"
+msgstr "纯 Windows 模式下为 Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 shows the compact actions with Show more options; Windows 10 shows the classic menu at once; All commands shows everything in Windows 11's look. Windows 11 is the default."
+msgstr "Windows 11 显示精简操作和“显示更多选项”；Windows 10 直接显示经典菜单；“所有命令”以 Windows 11 的外观显示全部内容。默认为 Windows 11。"
+
+#: crates/ox-app/src/settings_page
+msgid "Menu"
+msgstr "菜单"
+
+#: crates/ox-app/src/settings_page
+msgid "Submenu"
+msgstr "子菜单"
+
+#: crates/ox-app/src/settings_page
+msgid "Section"
+msgstr "分区"
+
+#: crates/ox-app/src/settings_page
+msgid "Mixed"
+msgstr "混合"
+
+#: crates/ox-app/src/settings_page
+msgid "All"
+msgstr "全部"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Drive"
+msgstr "驱动器"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space"
+msgstr "空白处"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space in Trips 2026"
+msgstr "旅行 2026 中的空白处"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Fits a 768 px tall screen"
+msgstr "适合 768 px 高的屏幕"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Packing list.docx"
+msgstr "行李清单.docx"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a drive"
+msgstr "驱动器的右键菜单"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a file"
+msgstr "文件的右键菜单"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a folder"
+msgstr "文件夹的右键菜单"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of empty space"
+msgstr "空白处的右键菜单"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Scrolls on a 768 px tall screen"
+msgstr "在 768 px 高的屏幕上需要滚动"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Trips 2026"
+msgstr "旅行 2026"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "USB stick (E:)"
+msgstr "U 盘 (E:)"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, drive menu"
+msgstr "{style}，驱动器菜单"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, empty space menu"
+msgstr "{style}，空白处菜单"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, file menu"
+msgstr "{style}，文件菜单"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, folder menu"
+msgstr "{style}，文件夹菜单"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Near the pointer in Pure Windows mode, as in Windows."
+msgstr "纯 Windows 模式下靠近指针，与 Windows 相同。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The buttons are rows now: Arrange primary actions inline is on."
+msgstr "按钮现在显示为行：“将主要操作内联排列”已开启。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The classic menu has no buttons; its commands are rows."
+msgstr "经典菜单没有按钮；其命令显示为行。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Where the Cut, Copy, Rename and Delete buttons appear. Pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "“剪切”、“复制”、“重命名”和“删除”按钮的显示位置。选择“指针”时，与 Windows 相同，向下打开的菜单将其显示在顶部，向上打开的菜单将其显示在底部。"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+msgstr "上下文菜单 右键菜单 右键 按钮 图标 剪切 复制 重命名 共享 删除 粘贴 顶部 底部 靠近 指针 位置 紧凑 context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu style windows 10 11 classic compact all commands every full layout submenu"
+msgstr "右键菜单 上下文菜单 样式 windows 10 11 经典 紧凑 所有命令 每个 完整 布局 子菜单 context menu style windows 10 11 classic compact all commands every full layout submenu"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Also in Windows"
+msgstr "Windows 中也有"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/context_menu/layout.rs
+msgid "App extensions"
+msgstr "应用扩展"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "As in Windows in Pure Windows mode"
+msgstr "纯 Windows 模式下与 Windows 相同"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands Windows doesn't have. OpenXplorer › keeps them one click away."
+msgstr "Windows 没有的命令。“OpenXplorer ›”让它们一键可达。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu."
+msgstr "其他应用和脚本添加的命令。Windows 会将开关已开启的应用放在菜单中，其余放在“应用扩展”子菜单中。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Customize the right-click menu"
+msgstr "自定义右键菜单"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Hidden while own commands are off"
+msgstr "自有命令关闭时隐藏"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "No command matches “{query}”. Check the spelling, or clear the search to see every command."
+msgstr "没有与“{query}”匹配的命令。请检查拼写，或清除搜索以查看所有命令。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, OpenXplorer's own placements are paused and every command goes back to its default place. Windows' own switches keep working. Your changes stay saved for when you turn this on."
+msgstr "关闭时，OpenXplorer 自己的位置安排会暂停，每个命令都会回到默认位置。Windows 自带的开关仍然有效。你的更改会保留，以便重新开启时使用。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, apps set to the submenu are hidden. Windows: on."
+msgstr "关闭时，设为子菜单的应用会被隐藏。Windows：开启。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Open and pin"
+msgstr "打开和固定"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "OpenXplorer's own commands"
+msgstr "OpenXplorer 自有命令"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Primary actions"
+msgstr "主要操作"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Put each command in the menu, in a submenu, or hide it. One list covers files, folders and empty space."
+msgstr "将每个命令放在菜单或子菜单中，或将其隐藏。一个列表涵盖文件、文件夹和空白处。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset group"
+msgstr "重置组"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset {group}"
+msgstr "重置“{group}”"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Search commands"
+msgstr "搜索命令"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Show app extensions submenu"
+msgstr "显示“应用扩展”子菜单"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands."
+msgstr "每个来源添加的命令，可集中放在子菜单或分区中，或与 Windows 的命令混合。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The menu's icon row. Off, the menu leaves the command out."
+msgstr "菜单的图标行。关闭时，菜单中不显示该命令。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Use my right-click menu changes"
+msgstr "使用我的右键菜单更改"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where each source goes"
+msgstr "每个来源的位置"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where the Open commands go. Windows shows these the same way for everyone."
+msgstr "“打开”命令的位置。Windows 对所有人都以相同方式显示这些命令。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Windows 11 has these switches in Settings › Personalization › Context menu."
+msgstr "Windows 11 在“设置 › 个性化 › 上下文菜单”中提供这些开关。"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+msgstr "应用扩展 子菜单 终端 编辑器 共享 右键菜单 上下文菜单 右键 windows 11 自定义 菜单 app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
+msgstr "右键菜单 上下文菜单 右键 自定义 更改 纯 windows 模式 暂停 主要操作 重置 隐藏 显示 删除 命令 子菜单 分区 顺序 context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"

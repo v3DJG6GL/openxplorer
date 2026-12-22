@@ -1030,6 +1030,29 @@ fn the_details_preview_height_persists_within_bounds_and_clears() {
     assert_eq!(preferences.sidebar_width, Some(210));
 }
 
+/// The height of the menu in Settings' right-click menu preview card,
+/// once its lower edge was dragged, is kept within 40 to 2000 pixels as
+/// `menuPreviewHeight`; until then nothing is stored, and `null`, as a
+/// double-click on the edge asks, clears it.
+///
+/// parity: CMD-047
+#[test]
+fn the_menu_preview_height_persists_within_bounds_and_clears() {
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    assert_eq!(store.snapshot().preferences.menu_preview_height, None);
+    for value in [json!(39), json!(2001), json!("300"), json!(true)] {
+        save_preferences(&mut store, &json!({"menuPreviewHeight": value}));
+        assert_eq!(store.snapshot().preferences.menu_preview_height, None, "{value}");
+    }
+    save_preferences(&mut store, &json!({"menuPreviewHeight": 300.4}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert_eq!(reopened.menu_preview_height, Some(300));
+    save_preferences(&mut store, &json!({"menuPreviewHeight": null}));
+    let reopened = Settings::open(root.path()).snapshot().preferences;
+    assert_eq!(reopened.menu_preview_height, None);
+}
+
 /// The search box's width, once the divider between it and the address
 /// bar was dragged, is kept within 173 to 1200 pixels, as `searchBoxWidth`;
 /// until then nothing is stored and the window uses Windows' default.

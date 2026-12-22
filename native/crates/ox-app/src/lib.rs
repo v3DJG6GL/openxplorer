@@ -33,6 +33,7 @@ mod folder_view;
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub mod fuzzing;
+mod height_handle;
 mod history;
 mod i18n;
 mod icons;
@@ -51,6 +52,7 @@ mod progress_ring;
 mod properties;
 mod resize_edges;
 mod resizer_control;
+mod scaled_bin;
 mod search;
 mod settings_page;
 mod settings_store;

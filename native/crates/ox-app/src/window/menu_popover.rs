@@ -672,9 +672,13 @@ fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntr
             let (Some(row), Some(entries)) = (row, entries) else {
                 return;
             };
+            // A menu drawn smaller draws its submenu as small.
+            let scale = crate::scaled_bin::scale_of(&menu);
+            let submenu = crate::scaled_bin::ScaledBin::new(&still_list(entries, look));
+            submenu.set_scale(scale);
             let popover = gtk::Popover::builder()
                 .css_classes(look.css_classes())
-                .child(&still_list(entries, look))
+                .child(&submenu)
                 .autohide(false)
                 .has_arrow(false)
                 .can_focus(false)
@@ -683,8 +687,11 @@ fn show_still_submenus(menu: &gtk::Box, list: &gtk::ListBox, entries: &[MenuEntr
                 .build();
             popover.add_css_class("submenu");
             popover.set_offset(
-                OVERLAP,
-                -submenu_inset(look.style, look.is_legacy(), look.windows_10),
+                crate::scaled_bin::scaled(OVERLAP, scale),
+                -crate::scaled_bin::scaled(
+                    submenu_inset(look.style, look.is_legacy(), look.windows_10),
+                    scale,
+                ),
             );
             let motion = gtk::EventControllerMotion::new();
             motion.connect_leave(glib::clone!(

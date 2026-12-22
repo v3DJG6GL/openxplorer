@@ -6,8 +6,9 @@
 //! (`window::right_click_menu_preview`), with its number of rows and
 //! whether it fits a small screen. Where the page has room, the preview is
 //! a column beside the settings; elsewhere it is a card above them, whose
-//! header opens it ([`super::preview_host`] places either). There is one
-//! preview, which moves between the two.
+//! header opens it ([`super::preview_host`] places either), and whose
+//! lower edge draws the menu smaller ([`super::preview_card_size`]). There
+//! is one preview, which moves between the two.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -19,18 +20,20 @@ use ox_core::settings::Preferences;
 
 use super::bindings::position_u32;
 use super::parts;
+use super::preview_card_size::{fit_menu, CardEdge, CardSize, SETTINGS_KEPT};
 use super::radio_cards::RadioCards;
 use super::SettingsPage;
+use crate::height_handle;
 use crate::i18n::message_id;
 use crate::icons::{self, Icon};
+use crate::resizer_control::ResizerControl;
+use crate::scaled_bin::{scaled, ScaledBin};
 use crate::window::{right_click_menu_preview, MenuArrangement, PreviewSubject};
 
 /// The glyphs of the card's header and of the sample item.
 const GLYPH: i32 = 16;
 /// The header's chevron and the pill's mark.
 const SMALL_GLYPH: i32 = 12;
-/// The gap between two options of the switcher.
-const OPTION_GAP: i32 = 4;
 
 /// The tallest menu that shows whole on a screen 768 pixels tall, in
 /// pixels: a taller one scrolls there.
@@ -88,13 +91,11 @@ const SUBJECTS: [Subject; 4] = [
 /// The subject shown first: a folder, as the mockup shows.
 const FIRST_SUBJECT: usize = 1;
 
-/// The menu style's name on the closed card.
+/// The menu style's name on the closed card, as its segment says it.
 fn style_name(preferences: &Preferences) -> String {
-    gettext(match MenuArrangement::chosen(preferences) {
-        MenuArrangement::Classic => message_id("Windows 10 · Classic"),
-        MenuArrangement::Compact => message_id("Windows 11 · Compact actions"),
-        MenuArrangement::AllCommands => message_id("Windows 11 · All commands"),
-    })
+    gettext(super::menu_style::style_label(MenuArrangement::chosen(
+        preferences,
+    )))
 }
 
 /// The preview and the two places it can be in.
@@ -117,13 +118,19 @@ pub(super) struct MenuPreview {
     pub(super) contents: gtk::ScrolledWindow,
     /// Where the body goes in the card.
     card_slot: gtk::Box,
+    /// The menu, drawn smaller in a shorter card.
+    scaled: ScaledBin,
+    /// The card's lower edge, which makes it shorter or taller.
+    edge: ResizerControl,
+    /// The card's sizes and the menu height the user chose.
+    size: Rc<CardSize>,
 }
 
 impl MenuPreview {
     /// The preview, drawn again whenever the preferences change.
     pub(super) fn new(page: &SettingsPage) -> Self {
         let summary = parts::wrapped_label("", "setting-description");
-        let body = preview_body(page, &summary);
+        let (body, scaled) = preview_body(page, &summary);
         let (column, column_slot) = preview_column();
         let chevron = icons::image(Icon::ChevronDown16, SMALL_GLYPH);
         let header = card_header(&summary, &chevron);
@@ -149,13 +156,42 @@ impl MenuPreview {
             .build();
         frame.append(&header);
         frame.append(&contents);
+        let edge = ResizerControl::new(&gettext("Resize preview"));
+        edge.set_valign(gtk::Align::End);
+        edge.set_focusable(true);
+        edge.add_css_class("menu-preview-handle");
+        let framed = gtk::Overlay::builder().child(&frame).build();
+        framed.add_overlay(&edge);
         // The page's colour around the card hides the settings that scroll
         // under it.
         let card = gtk::Box::builder()
             .css_classes(["menu-preview-band"])
             .orientation(gtk::Orientation::Vertical)
             .build();
-        card.append(&frame);
+        card.append(&framed);
+        let size = Rc::new(CardSize::default());
+        let card_edge = CardEdge {
+            size: Rc::clone(&size),
+            scaled: scaled.downgrade(),
+            card: card.downgrade(),
+            handle: edge.downgrade(),
+            page: page.downgrade(),
+        };
+        height_handle::install(&edge, page, Rc::new(card_edge.clone()));
+        page.follow_preferences(glib::clone!(
+            #[weak]
+            edge,
+            #[strong]
+            size,
+            move |preferences| {
+                if size.follow(preferences.menu_preview_height, &edge) {
+                    card_edge.announce();
+                    if let Some(card) = card_edge.card.upgrade() {
+                        card.queue_resize();
+                    }
+                }
+            }
+        ));
         let preview = Self {
             body,
             column,
@@ -165,6 +201,9 @@ impl MenuPreview {
             chevron,
             contents,
             card_slot,
+            scaled,
+            edge,
+            size,
         };
         preview.set_open(false);
         header.connect_clicked(glib::clone!(
@@ -199,6 +238,7 @@ impl MenuPreview {
     /// Opens or closes the card.
     pub(super) fn set_open(&self, open: bool) {
         self.contents.set_visible(open);
+        self.edge.set_visible(open);
         let glyph = if open {
             Icon::ChevronUp16
         } else {
@@ -207,6 +247,50 @@ impl MenuPreview {
         icons::set_icon(&self.chevron, glyph, SMALL_GLYPH);
         self.header
             .update_state(&[gtk::accessible::State::Expanded(Some(open))]);
+    }
+}
+
+impl MenuPreview {
+    /// The menu's scale and the card's height in a page `page_height`
+    /// pixels tall, the card `width` wide: the whole menu at its own size,
+    /// or as the user or a low window draws it smaller.
+    pub(super) fn card_fit(&self, width: i32, page_height: i32) -> (f64, i32) {
+        let (minimum, natural, ..) = self.card.measure(gtk::Orientation::Vertical, width);
+        if !self.is_open() {
+            return (self.scaled.scale(), natural.max(minimum));
+        }
+        let menu = self
+            .scaled
+            .first_child()
+            .map_or(0, |menu| menu.measure(gtk::Orientation::Vertical, -1).1);
+        let rest = natural - scaled(menu, self.scaled.scale());
+        let room = (page_height > 0).then(|| (page_height - SETTINGS_KEPT).max(minimum));
+        self.size.remember_layout(rest, room);
+        let (scale, height) = fit_menu(menu, rest, self.size.own(), room);
+        (scale, height.max(minimum))
+    }
+
+    /// The menu's scale now.
+    pub(super) fn menu_scale(&self) -> f64 {
+        self.scaled.scale()
+    }
+
+    /// Draws the menu at `scale` of its size: smaller in a short card, at
+    /// its own size in the column.
+    pub(super) fn set_menu_scale(&self, scale: f64) {
+        self.scaled.set_scale(scale);
+    }
+
+    /// The drawn menu, without the switcher's drop-down, for tests.
+    #[cfg(test)]
+    pub(super) fn picture(&self) -> gtk::Widget {
+        self.scaled.clone().upcast()
+    }
+
+    /// The card's lower edge, for tests.
+    #[cfg(test)]
+    pub(super) fn edge(&self) -> &ResizerControl {
+        &self.edge
     }
 }
 
@@ -276,10 +360,10 @@ fn card_header(summary: &gtk::Label, chevron: &gtk::Image) -> gtk::Button {
 /// The switcher of what the menu is for, the sample item, the menu's
 /// number of rows and whether it fits a small screen, and the menu;
 /// `summary` says in a line what it shows.
-fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> gtk::Box {
+fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> (gtk::Box, ScaledBin) {
     let ask = note("Show the menu for");
     let options = SUBJECTS.map(|subject| gettext(subject.option));
-    let switcher = RadioCards::radios(&options, "boxed-option", OPTION_GAP);
+    let switcher = RadioCards::segments(&options);
     switcher.add_css_class("menu-preview-switcher");
     switcher.update_relation(&[gtk::accessible::Relation::LabelledBy(&[ask.upcast_ref()])]);
     let item_icon = icons::image(SUBJECTS[FIRST_SUBJECT].icon, GLYPH);
@@ -293,6 +377,7 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> gtk::Box {
     let count = parts::wrapped_label("", "menu-preview-count");
     let fit = FitPill::new();
     let picture = gtk::Box::builder().css_classes(["menu-preview-picture"]).build();
+    let scaled = ScaledBin::new(&picture);
     // A menu wider than a very narrow page scrolls sideways alone, and
     // takes no keyboard, as the picture takes none. Not `focusable(false)`:
     // GTK's scrolled window would still claim Tab, and go nowhere.
@@ -300,7 +385,7 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> gtk::Box {
         .can_focus(false)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .css_classes(["menu-preview-sideways"])
-        .child(&picture)
+        .child(&scaled)
         .build();
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -363,7 +448,7 @@ fn preview_body(page: &SettingsPage, summary: &gtk::Label) -> gtk::Box {
         }
     ));
     page.follow_preferences(draw);
-    body
+    (body, scaled)
 }
 
 /// "16 rows and the icon row".

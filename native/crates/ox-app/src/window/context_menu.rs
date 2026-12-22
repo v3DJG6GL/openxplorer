@@ -1504,6 +1504,32 @@ mod tests {
         assert!(labels(&classic.entries).contains(&"Open in Terminal".to_owned()));
     }
 
+    /// A folder's Paste, in its strip, has a switch of its own; off, it is
+    /// left out, in the classic menu too, while empty space's Paste stays,
+    /// as Windows has no switch for it.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn a_folders_paste_can_be_left_out() {
+        let mut preferences = Preferences::default();
+        let shown = |preferences: &Preferences, subject| {
+            let (menu, _) = preview_menu(preferences, subject);
+            let mut rows: Vec<String> = menu.strip.iter().map(|item| item.label.clone()).collect();
+            rows.extend(labels(&menu.entries));
+            rows.iter().any(|row| row == "Paste")
+        };
+        assert!(shown(&preferences, PreviewSubject::Folder));
+        assert!(shown(&preferences, PreviewSubject::EmptySpace));
+        preferences
+            .menu
+            .placements
+            .insert("paste".to_owned(), ox_core::settings::Placement::Hidden);
+        assert!(!shown(&preferences, PreviewSubject::Folder));
+        assert!(shown(&preferences, PreviewSubject::EmptySpace));
+        preferences.context_menu = MenuStyleChoice::Win10;
+        assert!(!shown(&preferences, PreviewSubject::Folder));
+    }
+
     /// Pure Windows mode leaves the service actions out of every menu, as
     /// Windows has none; turned off, they are back.
     ///

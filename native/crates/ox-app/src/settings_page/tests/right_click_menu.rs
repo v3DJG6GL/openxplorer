@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The right-click menu on Menus & shortcuts: its style cards, the list
-//! that customizes it, and its preview, a column beside the settings or a
-//! card above them (CMD-046, CMD-047).
+//! The right-click menu on Menus & shortcuts: its style's segments, the
+//! list that customizes it, and its preview, a column beside the settings
+//! or a card above them (CMD-046, CMD-047).
 
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ use ox_core::settings::{Placement, SourcePlacement};
 use super::super::group::SettingsGroup;
 use super::super::menu_preview::MenuPreview;
 use super::super::pages::{Category, SettingsView};
+use super::super::preview_card_size::SETTINGS_KEPT;
 use super::super::preview_host::{PreviewHost, COLUMN_WIDTH};
 use super::super::radio_cards::RadioCards;
 use super::super::row::SettingRow;
@@ -62,17 +63,24 @@ fn shown_host(settings: &SettingsTest) -> PreviewHost {
 
 /// Makes the window `width` by 900 pixels, narrower than it opens too.
 fn resize(settings: &SettingsTest, width: i32) {
+    resize_to(settings, width, 900);
+}
+
+/// Makes the window `width` by `height` pixels.
+fn resize_to(settings: &SettingsTest, width: i32, height: i32) {
     let window = &settings.test.window;
     window.set_size_request(480, 470);
     // The window's frame takes 8 pixels.
-    window.set_default_size(width + 8, 900);
-    wait_until("the window's width", || window.width() == width);
+    window.set_default_size(width + 8, height + 8);
+    wait_until("the window's size", || {
+        window.width() == width && (window.height() - height).abs() <= 8
+    });
     settle();
 }
 
 /// The commands the preview draws.
 fn drawn_rows(preview: &MenuPreview) -> Vec<String> {
-    descendants::<gtk::ListBoxRow>(&preview.body)
+    descendants::<gtk::ListBoxRow>(&preview.picture())
         .iter()
         .filter_map(crate::window::menu_popover_row_label)
         .collect()
@@ -85,7 +93,7 @@ fn place_in(host: &impl IsA<gtk::Widget>, widget: &impl IsA<gtk::Widget>) -> (f3
 }
 
 /// A choice that is one style's default is still kept for the others:
-/// Duplicate "In the menu" in All commands, then "Hidden" in Compact
+/// Duplicate "Menu" in All commands, then "Hidden" in Compact
 /// actions (its default there) stays hidden back in All commands.
 ///
 /// parity: CMD-047
@@ -104,17 +112,17 @@ fn a_choice_that_is_one_styles_default_is_kept_for_the_others() {
             .copied()
     };
 
-    style.choose_labelled("Windows 11 · All commands");
+    style.choose_labelled("All commands");
     wait_until("All commands", || settings.saved_preferences().menu.all_commands);
-    duplicate().choose_labelled("In the menu");
+    duplicate().choose_labelled("Menu");
     wait_until("Duplicate in the menu", || placement() == Some(Placement::Menu));
-    style.choose_labelled("Windows 11 · Compact actions (default)");
+    style.choose_labelled("Windows 11");
     wait_until("Compact actions", || {
         !settings.saved_preferences().menu.all_commands
     });
     duplicate().choose_labelled("Hidden");
     wait_until("Duplicate hidden", || placement() == Some(Placement::Hidden));
-    style.choose_labelled("Windows 11 · All commands");
+    style.choose_labelled("All commands");
     wait_until("All commands again", || {
         settings.saved_preferences().menu.all_commands
     });
@@ -147,7 +155,7 @@ fn the_customize_list_saves_each_choice_and_resets_it() {
     assert_eq!(choices_of(&row("Duplicate")).chosen_label(), "Hidden");
     assert!(!row("Duplicate").is_changed());
     assert!(!reset_of(&settings, "OpenXplorer's own commands").is_sensitive());
-    choices_of(&row("Duplicate")).choose_labelled("In the menu");
+    choices_of(&row("Duplicate")).choose_labelled("Menu");
     wait_until("Duplicate to be in the menu", || {
         placement("duplicate") == Some(Placement::Menu)
     });
@@ -162,14 +170,14 @@ fn the_customize_list_saves_each_choice_and_resets_it() {
     wait_until("Cut to be hidden", || placement("cut") == Some(Placement::Hidden));
     switch_of(&row("Cut")).set_active(true);
     wait_until("Cut's choice to be forgotten", || placement("cut").is_none());
-    choices_of(&row("Service actions")).choose_labelled("In their own section");
+    choices_of(&row("Service actions")).choose_labelled("Section");
     wait_until("the service actions to have their section", || {
         settings.saved_preferences().menu.sources.get("services") == Some(&SourcePlacement::Section)
     });
     // Read again from the file, as after a restart.
     settings.test.context.reload_settings();
     settings.page.show_current_preferences();
-    assert_eq!(choices_of(&row("Duplicate")).chosen_label(), "In the menu");
+    assert_eq!(choices_of(&row("Duplicate")).chosen_label(), "Menu");
     assert!(switch_of(&row("Send to")).is_active());
 
     // The classic menu is flat: every command is a switch, and the
@@ -177,10 +185,10 @@ fn the_customize_list_saves_each_choice_and_resets_it() {
     let sources = group(&settings, "Where each source goes");
     assert!(sources.is_visible());
     let style = choices_of(&settings.row("Right-click menu"));
-    style.choose_labelled("Windows 10 · Classic");
+    style.choose_labelled("Windows 10");
     wait_until("the classic rows", || !sources.is_visible());
     switch_of(&row("Duplicate"));
-    style.choose_labelled("Windows 11 · Compact actions (default)");
+    style.choose_labelled("Windows 11");
     wait_until("the compact rows", || sources.is_visible());
     assert_eq!(choices_of(&row("Duplicate")).options().len(), 3);
 
@@ -298,7 +306,7 @@ fn the_right_click_menu_preview_follows_the_choices() {
     wait_until("the preview to leave Show more options out", || {
         !drawn().iter().any(|row| row == "Show more options")
     });
-    for row in descendants::<gtk::ListBoxRow>(&preview.body) {
+    for row in descendants::<gtk::ListBoxRow>(&preview.picture()) {
         assert!(!row.can_focus() || !row.is_focusable() || !row.grab_focus());
     }
 }
@@ -367,8 +375,8 @@ fn one_preview_shows_at_every_width_and_no_title_is_cut() {
 
 /// In a narrow page the card is closed until its header, a button that
 /// says whether it is, opens it; it stays at the top while the settings
-/// scroll, open it takes half of the page at most, and a setting the
-/// keyboard moves to never ends up under it.
+/// scroll, open it leaves the settings at least 160 pixels, and a setting
+/// the keyboard moves to never ends up under it.
 ///
 /// parity: CMD-047
 #[gtk::test]
@@ -394,8 +402,8 @@ fn the_narrow_preview_stays_at_the_top_while_the_settings_scroll() {
     let card_height = || place_in(&host, &preview.card).3;
     wait_until("the card to open", || card_height() > 100.0);
     #[expect(clippy::cast_precision_loss, reason = "a window's height")]
-    let half = host.height() as f32 / 2.0;
-    assert!(card_height() <= half + 1.0, "{} of {half}", card_height());
+    let room = (host.height() - SETTINGS_KEPT) as f32;
+    assert!(card_height() <= room + 1.0, "{} of {room}", card_height());
     let adjustment = scroller.vadjustment();
     adjustment.set_value(900.0);
     wait_until("the card to stay at the top", || {
@@ -423,7 +431,8 @@ fn the_narrow_preview_stays_at_the_top_while_the_settings_scroll() {
 
 /// The wheel over the card, which lies over the settings, scrolls them
 /// while the card is closed, over its header, and once what the open card
-/// shows is at its end; until then it scrolls the open card.
+/// shows is at its end; until then it scrolls the open card, which a low
+/// window makes scroll.
 ///
 /// parity: CMD-047
 #[gtk::test]
@@ -431,7 +440,9 @@ fn the_wheel_over_the_card_scrolls_the_settings_too() {
     let settings = SettingsTest::open();
     let host = shown_host(&settings);
     let preview = host.preview().clone();
-    resize(&settings, 860);
+    // A window so low that the card scrolls, with its menu at half its
+    // size: the lowest the window goes.
+    resize_to(&settings, 860, 625);
     let scroller = host.first_child().and_downcast::<gtk::ScrolledWindow>();
     let page = scroller.expect("the settings scroll").vadjustment();
     let inside = preview.contents.vadjustment();
@@ -550,33 +561,34 @@ fn pure_windows_mode_pauses_the_choices_and_says_so() {
 #[gtk::test]
 fn hovering_the_preview_shows_a_submenu_that_stays_and_runs_nothing() {
     let settings = SettingsTest::open();
-    choices_of(&settings.row("Right-click menu")).choose_labelled("Windows 11 · All commands");
+    choices_of(&settings.row("Right-click menu")).choose_labelled("All commands");
     let host = shown_host(&settings);
     let preview = host.preview().clone();
-    let submenus = || -> Vec<gtk::Popover> { descendants(&preview.body) };
+    let submenus = || -> Vec<gtk::Popover> { descendants(&preview.picture()) };
     let mut pointer = Pointer::connect();
     for (width, in_columns) in [(1400, true), (860, false)] {
         resize(&settings, width);
         wait_until("the page to be laid out", || host.is_in_columns() == in_columns);
         preview.set_open(true);
         wait_until("the menu to show", || {
-            let list = descendants::<gtk::ListBox>(&preview.body).into_iter().next();
+            let list = descendants::<gtk::ListBox>(&preview.picture()).into_iter().next();
             list.is_some_and(|list| list.is_mapped() && list.width() > 0)
         });
         settle();
-        let list = descendants::<gtk::ListBox>(&preview.body).remove(0);
+        let list = descendants::<gtk::ListBox>(&preview.picture()).remove(0);
         let row = descendants::<gtk::Label>(&list)
             .into_iter()
             .find(|label| label.text() == "Send to")
             .and_then(|label| label.ancestor(gtk::ListBoxRow::static_type()))
             .expect("the menu has Send to");
-        // The open card shows the menu's lower rows once scrolled.
+        // The open card draws the whole menu, smaller where the window
+        // is low; the column shows its lower rows once scrolled.
         let scroller = preview.body.ancestor(gtk::ScrolledWindow::static_type());
         let scroller = scroller.and_downcast::<gtk::ScrolledWindow>();
         let adjustment = scroller.expect("the preview scrolls").vadjustment();
-        wait_until("the row to scroll into view", || {
+        wait_until("the row to be in view", || {
             adjustment.set_value(300.0);
-            adjustment.value() > 0.0 && (150.0..500.0).contains(&place_in(&host, &row).1)
+            (100.0..700.0).contains(&place_in(&host, &row).1)
         });
         settle();
         let middle = f64::from(row.height()) / 2.0;
@@ -649,7 +661,7 @@ fn tab_passes_the_preview_both_ways() {
     let preview = host.preview().clone();
     let window = &settings.test.window;
     let switcher = descendants::<RadioCards>(&preview.body).remove(0);
-    let picture = descendants::<gtk::ListBox>(&preview.body).remove(0);
+    let picture = descendants::<gtk::ListBox>(&preview.picture()).remove(0);
     let mut pointer = Pointer::connect();
     for (width, in_columns) in [(1300, true), (860, false)] {
         resize(&settings, width);
@@ -732,4 +744,117 @@ fn choices_made_in_quick_succession_are_all_kept() {
             .iter()
             .all(|key| hidden().get(*key) == Some(&Placement::Hidden))
     });
+}
+
+/// The open card is as tall as its content, the whole menu at its own
+/// size, in a window tall enough. Dragging its lower edge with the pointer
+/// draws the menu smaller, live and in proportion, down to half its size;
+/// the switcher keeps its size, the height is saved, the keys move the
+/// edge, and a double-click draws the menu at its own size again.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn the_cards_lower_edge_draws_the_menu_smaller() {
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize_to(&settings, 860, 1500);
+    wait_until("the card under the page's title", || {
+        place_in(&host, &preview.card).1 > 0.0
+    });
+    preview.header.emit_clicked();
+    let edge = preview.edge().clone();
+    wait_until("the card to open", || edge.is_mapped() && edge.height() > 0);
+    settle();
+    assert!(
+        (preview.menu_scale() - 1.0).abs() < f64::EPSILON,
+        "the whole menu at its size"
+    );
+    let switcher = descendants::<RadioCards>(&preview.body).remove(0);
+    let switcher_height = switcher.height();
+    let card_height = || place_in(&host, &preview.card).3;
+    let opened = card_height();
+
+    let mut pointer = Pointer::connect();
+    let (x, y) = screen_point(&mut pointer, &edge, (200.0, 3.0), (600, 700));
+    pointer.move_to(x, y);
+    settle();
+    pointer.press(Button::Primary);
+    pointer.glide((x, y), (x, y - 150), 10);
+    settle();
+    let dragged = preview.menu_scale();
+    assert!(dragged < 0.85 && dragged > 0.6, "{dragged}");
+    pointer.release(Button::Primary);
+    wait_until("the menu's height to be saved", || {
+        settings.saved_preferences().menu_preview_height.is_some()
+    });
+    assert!(
+        (card_height() - (opened - 150.0)).abs() < 3.0,
+        "{} after {opened}",
+        card_height()
+    );
+    assert_eq!(switcher.height(), switcher_height, "the switcher keeps its size");
+
+    // Never smaller than half, never larger than its own size.
+    let (x, y) = screen_point(&mut pointer, &edge, (200.0, 3.0), (600, 700));
+    pointer.move_to(x, y);
+    pointer.press(Button::Primary);
+    pointer.glide((x, y), (x, y - 900), 12);
+    settle();
+    pointer.release(Button::Primary);
+    settle();
+    assert!(
+        (preview.menu_scale() - 0.5).abs() < 0.02,
+        "{}",
+        preview.menu_scale()
+    );
+    assert!(edge.grab_focus());
+    pointer.tap_key(gtk::gdk::Key::Down);
+    settle();
+    assert!(preview.menu_scale() > 0.5, "Down makes it taller");
+
+    let (x, y) = screen_point(&mut pointer, &edge, (200.0, 3.0), (600, 700));
+    pointer.move_to(x, y);
+    pointer.double_tap(Button::Primary);
+    wait_until("the whole menu at its own size again", || {
+        (preview.menu_scale() - 1.0).abs() < f64::EPSILON
+    });
+    wait_until("its own height to be saved", || {
+        settings.saved_preferences().menu_preview_height.is_none()
+    });
+    assert!((card_height() - opened).abs() < 1.0);
+}
+
+/// The preview's File, Folder, Empty space and Drive, the style's
+/// Windows 10, Windows 11 and All commands, and the list's All, Files and
+/// Folders are segments, on one line in the column and in the card at
+/// every width.
+///
+/// parity: CMD-047, SET-019
+#[gtk::test]
+fn the_preview_and_the_list_offer_segments_at_every_width() {
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    let switcher = descendants::<RadioCards>(&preview.body).remove(0);
+    assert_eq!(switcher.options(), ["File", "Folder", "Empty space", "Drive"]);
+    let section = settings.page.category_section(Category::MenusAndShortcuts);
+    let filter = descendants::<RadioCards>(&section)
+        .into_iter()
+        .find(|segments| segments.options() == ["All", "Files", "Folders"])
+        .expect("the list's filter");
+    let style = super::segments_of(&settings.row("Right-click menu"));
+    assert_eq!(style.options(), ["Windows 10", "Windows 11", "All commands"]);
+    for width in [1280, 960, 670] {
+        resize(&settings, width);
+        wait_for(Duration::from_millis(80));
+        if !host.is_in_columns() {
+            preview.set_open(true);
+        }
+        settle();
+        for (name, segments) in [("preview", &switcher), ("filter", &filter), ("style", &style)] {
+            assert!(!super::segments::is_drop_down(segments), "{name} at {width}");
+            assert_eq!(segments.height(), 30, "{name} on one line at {width}");
+        }
+    }
 }

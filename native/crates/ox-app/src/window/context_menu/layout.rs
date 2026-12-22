@@ -142,7 +142,8 @@ impl Source {
 /// The group a command is listed in, in the menus and in Settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Group {
-    /// Cut, Copy, Rename, Share and Delete: the strip, or rows.
+    /// Cut, Copy, Paste (on a folder), Rename, Share and Delete: the
+    /// strip, or rows.
     Primary,
     /// Windows' commands to open and keep items.
     Open,
@@ -173,6 +174,7 @@ impl Group {
 pub(crate) enum MenuCommand {
     Cut,
     Copy,
+    Paste,
     Rename,
     Share,
     Delete,
@@ -230,9 +232,10 @@ struct Facts {
 
 impl MenuCommand {
     /// Every command, in the order Settings lists them.
-    pub(crate) const ALL: [MenuCommand; 34] = [
+    pub(crate) const ALL: [MenuCommand; 35] = [
         MenuCommand::Cut,
         MenuCommand::Copy,
+        MenuCommand::Paste,
         MenuCommand::Rename,
         MenuCommand::Share,
         MenuCommand::Delete,
@@ -277,6 +280,9 @@ impl MenuCommand {
         let (key, label, group, actions): (_, _, _, &'static [WindowAction]) = match self {
             MenuCommand::Cut => ("cut", label("Cut"), Group::Primary, &[A::Cut]),
             MenuCommand::Copy => ("copy", label("Copy"), Group::Primary, &[A::Copy]),
+            // A folder's Paste, which pastes into it; empty space's Paste
+            // stays, as Windows has no switch for it.
+            MenuCommand::Paste => ("paste", label("Paste"), Group::Primary, &[A::PasteInto]),
             MenuCommand::Rename => ("rename", label("Rename"), Group::Primary, &[A::Rename]),
             MenuCommand::Share => ("share", label("Share"), Group::Primary, &[A::Share]),
             MenuCommand::Delete => ("delete", label("Delete"), Group::Primary, &[A::Trash]),
@@ -447,6 +453,7 @@ impl MenuCommand {
         match self {
             MenuCommand::Cut => Icon::Cut,
             MenuCommand::Copy => Icon::Copy,
+            MenuCommand::Paste => Icon::ClipboardPaste,
             MenuCommand::Rename | MenuCommand::RenameItems | MenuCommand::BulkRename => Icon::Rename,
             MenuCommand::Share | MenuCommand::ShareWith | MenuCommand::SendTo => Icon::Share,
             MenuCommand::Delete => Icon::Delete,
@@ -483,7 +490,8 @@ impl MenuCommand {
             | MenuCommand::ShareWith
             | MenuCommand::ExtractHere
             | MenuCommand::CompareFiles => CommandItems::Files,
-            MenuCommand::OpenInNewTab
+            MenuCommand::Paste
+            | MenuCommand::OpenInNewTab
             | MenuCommand::OpenInNewWindow
             | MenuCommand::PinToQuickAccess
             | MenuCommand::PinThisFolder

@@ -14,16 +14,16 @@
 //! the pane allows. Windows' pane has no divider; the owner keeps it in
 //! Pure Windows mode as a plain gain (`ui-spec.md` §1.2, rule 2).
 //!
-//! The divider is a [`ResizerControl`] laid over the preview's bottom
-//! edge, so it takes no room and the pane looks as before until the
+//! The divider is a [`crate::height_handle`] laid over the preview's
+//! bottom edge, so it takes no room and the pane looks as before until the
 //! pointer is over it: a separator named "Resize preview" with the height
 //! and its limits as its value, a Tab stop of the pane, and the
 //! `ns-resize` pointer. Only the Details pane shows it; the Preview pane
 //! keeps the height its content needs.
 
+use std::rc::Rc;
 use std::time::Duration;
 
-use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -32,6 +32,7 @@ use ox_core::settings::DETAILS_PREVIEW_HEIGHTS;
 
 use super::media::{PREVIEW_HEIGHT, PREVIEW_WIDTH};
 use super::{DetailsPane, PaneMode};
+use crate::height_handle::{self, HeightTarget};
 
 /// The least height the divider gives the preview: the large icon's.
 pub(super) const LEAST_HEIGHT: i32 = 96;
@@ -53,36 +54,9 @@ pub(super) const PICTURE_BAND_BELOW: i32 = 16;
 /// the 220 pixel box until the user chooses a height.
 const VIDEO_BAND: i32 = 20;
 
-/// How far an arrow key moves the divider, and with Shift held, as the
-/// column resizers' keys do.
-const KEY_STEP: i32 = 10;
-const SHIFT_KEY_STEP: i32 = 40;
-
 /// How long after the last key the height is saved, so holding a key
 /// saves once.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
-
-/// What a key asks of the divider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum KeyMove {
-    /// The preview this tall, before the limits.
-    To(i32),
-    /// The preview as tall as its content needs.
-    Automatic,
-}
-
-/// What `key` asks of the divider when the preview is `height` pixels
-/// tall and may be at most `tallest`; `None` for a key it does not take.
-fn move_for_key(key: gdk::Key, shift: bool, height: i32, tallest: i32) -> Option<KeyMove> {
-    let step = if shift { SHIFT_KEY_STEP } else { KEY_STEP };
-    match key {
-        gdk::Key::Up | gdk::Key::KP_Up => Some(KeyMove::To(height - step)),
-        gdk::Key::Down | gdk::Key::KP_Down => Some(KeyMove::To(height + step)),
-        gdk::Key::Home | gdk::Key::KP_Home => Some(KeyMove::Automatic),
-        gdk::Key::End | gdk::Key::KP_End => Some(KeyMove::To(tallest)),
-        _ => None,
-    }
-}
 
 /// The most height a picture takes in a preview as tall as its content
 /// needs, `width` pixels wide: [`PREVIEW_HEIGHT`] at the usual pane's
@@ -109,72 +83,7 @@ impl DetailsPane {
     pub(super) fn install_preview_divider(&self) {
         let handle = &*self.imp().preview_handle;
         handle.set_label(&ox_core::i18n::gettext("Resize preview"));
-        // The divider runs across the pane and moves up and down.
-        handle.set_horizontal();
-        handle.set_cursor_from_name(Some("ns-resize"));
-        handle.connect_value_requested(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |height| {
-                #[expect(clippy::cast_possible_truncation, reason = "preview heights are small")]
-                pane.choose_preview_height(height.round() as i32);
-                pane.save_preview_height();
-            }
-        ));
-        let drag = self.follow_drags_of_the_divider();
-        let reset = gtk::GestureClick::new();
-        reset.connect_pressed(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |gesture, presses, _, _| {
-                if presses == 2 {
-                    gesture.set_state(gtk::EventSequenceState::Claimed);
-                    // The second press begins a drag too, before or after
-                    // this: a few pixels' shake must not give the preview
-                    // a height again.
-                    let imp = pane.imp();
-                    imp.resetting_preview.set(true);
-                    imp.divider_drag.set(None);
-                    imp.preview_handle.remove_css_class("dragging");
-                    pane.reset_preview_height();
-                }
-            }
-        ));
-        handle.add_controller(reset.clone());
-        // With the drag, which claims the press, so the double-click is
-        // still seen.
-        reset.group_with(&drag);
-        let keys = gtk::EventControllerKey::new();
-        keys.connect_key_pressed(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            #[upgrade_or]
-            glib::Propagation::Proceed,
-            move |_, key, _, modifiers| {
-                let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
-                if pane.move_divider_by_key(key, shift) {
-                    glib::Propagation::Stop
-                } else {
-                    glib::Propagation::Proceed
-                }
-            }
-        ));
-        handle.add_controller(keys);
-        let focus = gtk::EventControllerFocus::new();
-        focus.connect_enter(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |_| {
-                pane.imp().preview_handle.add_css_class("keyboard-focus");
-                pane.announce_preview_height();
-            }
-        ));
-        focus.connect_leave(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |_| pane.imp().preview_handle.remove_css_class("keyboard-focus")
-        ));
-        handle.add_controller(focus);
+        height_handle::install(handle, self, Rc::new(Divider(self.downgrade())));
         // A taller or shorter pane (the window resized) changes how tall
         // the preview may be.
         self.imp()
@@ -185,105 +94,6 @@ impl DetailsPane {
                 self,
                 move |_| pane.fit_preview_later()
             ));
-    }
-
-    /// Follows a drag of the divider: the preview's bottom edge follows
-    /// the pointer, and the height it is let go at is saved.
-    fn follow_drags_of_the_divider(&self) -> gtk::GestureDrag {
-        let handle = &*self.imp().preview_handle;
-        let drag = gtk::GestureDrag::new();
-        drag.connect_drag_begin(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |gesture, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-                let imp = pane.imp();
-                if imp.resetting_preview.get() {
-                    return;
-                }
-                // Where the drag started in the pane, which does not move
-                // as the divider does.
-                let start = pane.pane_y(x, y).unwrap_or_default();
-                imp.divider_drag.set(Some((start, pane.shown_preview_height())));
-                imp.preview_handle.add_css_class("dragging");
-            }
-        ));
-        drag.connect_drag_update(glib::clone!(
-            #[weak(rename_to = pane)]
-            self,
-            move |gesture, dx, dy| {
-                let imp = pane.imp();
-                let Some((start, height)) = imp.divider_drag.get() else {
-                    return;
-                };
-                let Some((x, y)) = gesture.start_point() else {
-                    return;
-                };
-                // The handle has moved with the preview's edge since the
-                // drag began: the pointer is read in the pane instead.
-                let Some(now) = pane.pane_y(x + dx, y + dy) else {
-                    return;
-                };
-                #[expect(clippy::cast_possible_truncation, reason = "pane heights are small")]
-                let moved = (now - start).round() as i32;
-                if moved != 0 || imp.chosen_preview_height.get().is_some() {
-                    pane.choose_preview_height(height + moved);
-                }
-            }
-        ));
-        for ended in ["drag-end", "cancel"] {
-            drag.connect_local(
-                ended,
-                false,
-                glib::clone!(
-                    #[weak(rename_to = pane)]
-                    self,
-                    #[upgrade_or]
-                    None,
-                    move |_| {
-                        let imp = pane.imp();
-                        imp.resetting_preview.set(false);
-                        imp.preview_handle.remove_css_class("dragging");
-                        // A click that moved nothing keeps the height the
-                        // content needs, and saves nothing.
-                        if imp.divider_drag.take().is_some()
-                            && imp.chosen_preview_height.get() != pane.saved_preview_height()
-                        {
-                            pane.save_preview_height();
-                        }
-                        None
-                    }
-                ),
-            );
-        }
-        handle.add_controller(drag.clone());
-        drag
-    }
-
-    /// The height in the pane of the point `x`, `y` of the divider.
-    #[expect(clippy::cast_possible_truncation, reason = "points in a pane are small")]
-    fn pane_y(&self, x: f64, y: f64) -> Option<f64> {
-        let point = gtk::graphene::Point::new(x as f32, y as f32);
-        let point = self.imp().preview_handle.compute_point(self, &point)?;
-        Some(f64::from(point.y()))
-    }
-
-    /// Moves the divider for `key` and saves the height shortly after;
-    /// false for a key the divider does not take, which goes on to the
-    /// window (a letter selects in the folder, as on the pane's buttons).
-    fn move_divider_by_key(&self, key: gdk::Key, shift: bool) -> bool {
-        let Some(wanted) = move_for_key(key, shift, self.shown_preview_height(), self.tallest_preview())
-        else {
-            return false;
-        };
-        match wanted {
-            KeyMove::To(height) => {
-                self.choose_preview_height(height);
-                self.save_preview_height_soon();
-            }
-            KeyMove::Automatic => self.reset_preview_height(),
-        }
-        true
     }
 
     /// Gives the preview `height` pixels, within its limits, in this pane
@@ -373,7 +183,7 @@ impl DetailsPane {
             imp.awaits_preview_height.set(false);
         }
         if imp.awaits_preview_height.get()
-            || imp.divider_drag.get().is_some()
+            || imp.preview_handle.is_dragging()
             || imp.preview_height_save.borrow().is_some()
         {
             return;
@@ -487,6 +297,63 @@ impl DetailsPane {
     }
 }
 
+/// The pane, as its divider resizes it.
+struct Divider(glib::WeakRef<DetailsPane>);
+
+impl HeightTarget for Divider {
+    fn shown_height(&self) -> i32 {
+        self.0
+            .upgrade()
+            .map_or(LEAST_HEIGHT, |pane| pane.shown_preview_height())
+    }
+
+    fn tallest_height(&self) -> i32 {
+        self.0
+            .upgrade()
+            .map_or(MOST_HEIGHT, |pane| pane.tallest_preview())
+    }
+
+    fn has_own_height(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|pane| pane.imp().chosen_preview_height.get().is_some())
+    }
+
+    fn choose_height(&self, height: i32) {
+        if let Some(pane) = self.0.upgrade() {
+            pane.choose_preview_height(height);
+        }
+    }
+
+    /// A click that moved nothing keeps the height the content needs, and
+    /// saves nothing.
+    fn drag_ended(&self) {
+        if let Some(pane) = self.0.upgrade() {
+            if pane.imp().chosen_preview_height.get() != pane.saved_preview_height() {
+                pane.save_preview_height();
+            }
+        }
+    }
+
+    fn key_moved(&self) {
+        if let Some(pane) = self.0.upgrade() {
+            pane.save_preview_height_soon();
+        }
+    }
+
+    fn reset_height(&self) {
+        if let Some(pane) = self.0.upgrade() {
+            pane.reset_preview_height();
+        }
+    }
+
+    fn focus_entered(&self) {
+        if let Some(pane) = self.0.upgrade() {
+            pane.announce_preview_height();
+        }
+    }
+}
+
 /// The heights the settings keep and the divider allows are the same.
 const _: () = assert!(
     *DETAILS_PREVIEW_HEIGHTS.start() == LEAST_HEIGHT.unsigned_abs()
@@ -502,8 +369,8 @@ impl DetailsPane {
 
     /// Presses `key` on the divider, with Shift held when `shift`, for
     /// tests; false for a key it does not take.
-    pub(in crate::window) fn press_on_divider(&self, key: gdk::Key, shift: bool) -> bool {
-        self.move_divider_by_key(key, shift)
+    pub(in crate::window) fn press_on_divider(&self, key: gtk::gdk::Key, shift: bool) -> bool {
+        height_handle::move_by_key(&Divider(self.downgrade()), key, shift)
     }
 
     /// Double-clicks the divider, as its click gesture sees a second
@@ -540,38 +407,6 @@ impl DetailsPane {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// parity: PROP-040
-    #[test]
-    fn the_keys_move_the_divider_10_pixels_40_with_shift() {
-        let tallest = 400;
-        assert_eq!(
-            move_for_key(gdk::Key::Down, false, 220, tallest),
-            Some(KeyMove::To(230))
-        );
-        assert_eq!(
-            move_for_key(gdk::Key::Up, false, 220, tallest),
-            Some(KeyMove::To(210))
-        );
-        assert_eq!(
-            move_for_key(gdk::Key::Down, true, 220, tallest),
-            Some(KeyMove::To(260))
-        );
-        assert_eq!(
-            move_for_key(gdk::Key::Up, true, 220, tallest),
-            Some(KeyMove::To(180))
-        );
-        assert_eq!(
-            move_for_key(gdk::Key::Home, false, 220, tallest),
-            Some(KeyMove::Automatic)
-        );
-        assert_eq!(
-            move_for_key(gdk::Key::End, false, 220, tallest),
-            Some(KeyMove::To(400))
-        );
-        assert_eq!(move_for_key(gdk::Key::Left, false, 220, tallest), None);
-        assert_eq!(move_for_key(gdk::Key::a, false, 220, tallest), None);
-    }
 
     /// The name and Details keep 180 pixels of the pane, within 96 to 640.
     ///
