@@ -186,6 +186,7 @@ impl CodeFormat {
     ];
 
     /// The format's pictures.
+    #[expect(clippy::too_many_lines, reason = "one arm per format")]
     pub(super) const fn designs(self) -> Designs {
         match self {
             CodeFormat::Other => Designs::unnamed([

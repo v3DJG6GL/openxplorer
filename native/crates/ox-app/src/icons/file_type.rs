@@ -280,6 +280,7 @@ impl ArchiveFormat {
     ];
 
     /// The format's 20-, 32- and 48-pixel designs.
+    #[expect(clippy::too_many_lines, reason = "one arm per format")]
     const fn designs(self) -> [Icon; 3] {
         match self {
             ArchiveFormat::Other => [
@@ -595,6 +596,7 @@ impl FileType {
     /// exhaustive table, hence its length. `.key` is a private key, as it
     /// mostly is on Linux, not a Keynote presentation, and `.ai` an
     /// Illustrator drawing, though GIO may call it a PDF.
+    #[expect(clippy::too_many_lines, reason = "one arm per type")]
     fn for_extension(extension: &str) -> Option<Self> {
         let file_type = match extension {
             "txt" => FileType::Text(PlainFormat::Txt),

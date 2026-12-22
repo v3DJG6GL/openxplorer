@@ -299,7 +299,7 @@ keep one colour each, except PowerShell's blue.
 
 ZIP archives keep the folder with a zipper, as in Windows. It is the app's
 own folder (Fluent Emoji's, `places/ox-file-folder-flat.svg`, unchanged) with
-a zipper drawn on it and, at 32 and 48 pixels, "ZIP" on a dark strip (owner,
+a zipper drawn on it and, at 32 and 48 pixels, "ZIP" in dark brown beside it (owner,
 2026-12-22). `ZIP_FOLDERS` in the script holds its measurements.
 
 Each design format takes the colour family of the
