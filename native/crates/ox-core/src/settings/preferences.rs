@@ -696,10 +696,9 @@ pub struct Preferences {
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
-    /// second by default, the owner's choice; always stored as
-    /// `paneHoverDelay`, as a file without it was written before it
-    /// existed, and may hold the pane's old switch off (`read.rs`).
-    #[serde(rename = "paneHoverDelay")]
+    /// second by default, the owner's choice; stored as `paneHoverDelay`
+    /// only when it is another one.
+    #[serde(rename = "paneHoverDelay", skip_serializing_if = "PaneHoverDelay::is_default")]
     pub pane_hover_delay: PaneHoverDelay,
     /// Choosing a date, kind or size in Search options writes
     /// `datemodified:`, `kind:` or `size:` into the search box, as Windows
@@ -3090,17 +3089,14 @@ mod tests {
 
     /// The layout of `Settings.data['preferences']` in `v2.0.0:desktop/core.py`,
     /// with Windows 11's compact menu where the Python app stored "win10"
-    /// and its closed details pane where the Python app had it open, and
-    /// the hover delay, always stored so a file without it is known to be
-    /// from before it (PROP-010).
+    /// and its closed details pane where the Python app had it open.
     /// parity: SET-016
     #[test]
     fn default_preferences_are_stored_like_the_python_app() {
         let stored = serde_json::to_value(Preferences::default()).unwrap();
         let python = json!({
             "theme": "system", "view": "details", "details": false, "showHidden": false,
-            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100,
-            "paneHoverDelay": "250"
+            "autoIndex": true, "contextMenu": "win11", "networkInterval": 60, "textSize": 100
         });
         assert_eq!(stored, python);
     }

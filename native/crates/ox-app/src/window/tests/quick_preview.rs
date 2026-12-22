@@ -14,6 +14,7 @@ use super::context_menus::{choose_menu_style, position_of};
 use super::file_ops_support::select_names;
 use super::selection::press_key;
 use crate::test_support::harness::{settle, wait_for, wait_for_frames, wait_until, Fixture, TestWindow};
+use crate::test_support::pictures;
 use crate::window::menu_popover::{MenuAction, MenuItem, MenuPopover};
 use crate::window::quick_preview::Shows;
 use crate::window::window_action::WindowAction;
@@ -51,12 +52,11 @@ fn space(test: &TestWindow) {
 /// shows, numbered so they list in this order after the Documents folder.
 fn mixed_fixture() -> (Fixture, bool) {
     let fixture = Fixture::standard();
-    let picture = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 40, 30)
-        .expect("a small picture");
-    picture.fill(0x3366_ccff);
-    picture
-        .savev(fixture.path("1 Photo.png"), "png", &[])
-        .expect("the picture is written");
+    std::fs::write(
+        fixture.path("1 Photo.png"),
+        pictures::png_sized(40, 30, 0x0033_66cc),
+    )
+    .expect("the picture is written");
     std::fs::write(
         fixture.path("2 main.rs"),
         "fn main() {\n    println!(\"Synthetic test data\");\n}\n",
@@ -230,7 +230,8 @@ fn the_arrows_step_through_a_mixed_folder_and_enter_opens() {
 }
 
 /// The picture is decoded at its own size or smaller, and its size joins
-/// the subtitle; code names its language there.
+/// the subtitle as the Details pane writes it; code names its language
+/// there.
 #[gtk::test]
 fn the_subtitle_gives_a_pictures_size_and_codes_language() {
     let (fixture, _) = mixed_fixture();
@@ -241,7 +242,7 @@ fn the_subtitle_gives_a_pictures_size_and_codes_language() {
         test.window.quick_preview_shows() == Some(Shows::Picture)
     });
     assert!(
-        test.window.quick_preview_subtitle().ends_with("40 × 30"),
+        test.window.quick_preview_subtitle().ends_with("40 x 30"),
         "{}",
         test.window.quick_preview_subtitle()
     );

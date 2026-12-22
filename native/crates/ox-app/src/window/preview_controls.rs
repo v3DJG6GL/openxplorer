@@ -1594,13 +1594,13 @@ impl PreviewControls {
 
     /// Takes the size of the picture shown: `own_width`, its width, for 1:1
     /// (0 unknown), and `size`, as its file has it, for the caption
-    /// "4032 × 3024".
+    /// "4032 x 3024".
     pub(super) fn set_natural_size(&self, own_width: i32, size: Option<(i32, i32)>) {
         self.zoom
             .natural_width
             .set((own_width > 0).then(|| f64::from(own_width)));
         if let Some((width, height)) = size {
-            self.set_caption(&format!("{width} × {height}"));
+            self.set_caption(&crate::properties::dimensions_text(width, height));
         }
         self.zoom.refresh();
     }

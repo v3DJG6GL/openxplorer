@@ -219,8 +219,8 @@ fn the_panes_decode_shows_at_once_in_the_card_from_either_pane() {
             wait_for_frames(&test.window, 2);
         }
         for (name, size, wide) in [
-            ("Harbor.png", "1200 × 800", true),
-            ("Pier.png", "1000 × 1600", false),
+            ("Harbor.png", "1200 x 800", true),
+            ("Pier.png", "1000 x 1600", false),
         ] {
             let context = format!("{name}, Preview pane: {preview_pane}");
             test.select_named(name);
@@ -316,7 +316,7 @@ fn the_panes_decode_is_laid_out_as_the_larger_one() {
             assert!(actual_size.is_sensitive(), "its own size is known: {context}");
 
             wait_until("the larger picture", || {
-                test.window.quick_preview_subtitle().contains("4800 × 3200")
+                test.window.quick_preview_subtitle().contains("4800 x 3200")
             });
             wait_for_frames(&test.window, 3);
             let larger = test.window.quick_preview_texture().expect("the larger one");
@@ -354,7 +354,7 @@ fn a_zoom_on_the_panes_decode_stays_and_is_sharpened() {
     wait_until("the picture laid out", || zoom.fitted_share(4800.0).is_some());
     assert!(zoom.set_level(2.0));
     wait_until("the larger picture", || {
-        test.window.quick_preview_subtitle().contains("4800 × 3200")
+        test.window.quick_preview_subtitle().contains("4800 x 3200")
     });
     assert!(same(zoom.level(), 2.0), "{}", zoom.level());
     wait_until("a picture as sharp as the zoom", || {
@@ -385,7 +385,7 @@ fn fit_on_a_decode_of_unknown_size_leaves_the_larger_one_fitted() {
     assert!(press_with(&test, gdk::Key::_0, gdk::ModifierType::CONTROL_MASK));
     assert!(zoom.level() > 1.01, "the small decode enlarged: {}", zoom.level());
     wait_until("the larger picture", || {
-        test.window.quick_preview_subtitle().contains("4800 × 3200")
+        test.window.quick_preview_subtitle().contains("4800 x 3200")
     });
     wait_for_frames(&test.window, 3);
     assert!(same(zoom.level(), 1.0), "{}", zoom.level());
@@ -420,7 +420,7 @@ fn a_photo_turned_by_its_exif_shows_at_its_own_size() {
             assert!(test.window.open_quick_preview(test.position_of("Mast.jpg")));
         }
         wait_until("the photo", || {
-            test.window.quick_preview_subtitle().contains("1200 × 1600")
+            test.window.quick_preview_subtitle().contains("1200 x 1600")
         });
         wait_for_frames(&test.window, 3);
         let zoom = test.window.quick_preview_zoom().expect("the card's zoom");
@@ -749,7 +749,7 @@ fn the_controls_zoom_a_picture() {
     let test = TestWindow::open(&fixture.uri());
     assert!(test.window.open_quick_preview(test.position_of("Harbor.png")));
     wait_until("the picture", || {
-        test.window.quick_preview_subtitle().contains("2400 × 1600")
+        test.window.quick_preview_subtitle().contains("2400 x 1600")
     });
     wait_for_frames(&test.window, 3);
     let controls = |test: &TestWindow| {
@@ -771,7 +771,7 @@ fn the_controls_zoom_a_picture() {
             .with_quick_preview_controls(PreviewControls::caption_text)
             .flatten()
             .as_deref(),
-        Some("2400 × 1600"),
+        Some("2400 x 1600"),
         "its own size at the bar's left"
     );
 
@@ -813,7 +813,7 @@ fn the_controls_zoom_a_picture() {
     assert!(press(&test, gdk::Key::Right));
     assert!(press(&test, gdk::Key::Left));
     wait_until("the picture", || {
-        test.window.quick_preview_subtitle().contains("2400 × 1600")
+        test.window.quick_preview_subtitle().contains("2400 x 1600")
     });
     assert!(
         !test
@@ -836,7 +836,7 @@ fn a_small_picture_opens_at_its_own_size_and_fit_enlarges_it() {
     let test = TestWindow::open(&fixture.uri());
     assert!(test.window.open_quick_preview(test.position_of("Pebble.png")));
     wait_until("the picture", || {
-        test.window.quick_preview_subtitle().contains("64 × 48")
+        test.window.quick_preview_subtitle().contains("64 x 48")
     });
     wait_for_frames(&test.window, 3);
     let controls = |test: &TestWindow| {

@@ -313,7 +313,7 @@ fn facts_lines_of(entry: &Entry, dimensions: Option<(i32, i32)>) -> Vec<String> 
             &[("type", &entry.type_label)],
         ));
     }
-    let dimensions = format!("{width} x {height}");
+    let dimensions = crate::properties::dimensions_text(width, height);
     lines.push(format_message(
         "Dimensions: {dimensions}",
         &[("dimensions", &dimensions)],

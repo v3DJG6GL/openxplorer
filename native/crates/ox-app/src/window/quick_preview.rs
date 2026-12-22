@@ -4079,7 +4079,7 @@ impl BrowserWindow {
         }
         preview.controls.set_natural_size(own_width, size);
         if let Some((width, height)) = size {
-            let size = format!("{width} × {height}");
+            let size = crate::properties::dimensions_text(width, height);
             preview.add_detail(&size);
             preview.add_fact(DIMENSIONS, size);
         }
@@ -4267,7 +4267,7 @@ impl BrowserWindow {
                 return;
             };
             if let (Some(width), Some(height)) = (details.frame_width, details.frame_height) {
-                let size = format!("{width} × {height}");
+                let size = crate::properties::dimensions_text(width, height);
                 preview.add_detail(&size);
                 preview.add_fact(FRAME_SIZE, size);
             }

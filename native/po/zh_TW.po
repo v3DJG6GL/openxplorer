@@ -7508,11 +7508,6 @@ msgstr "開啟放大預覽 (空格鍵)"
 msgid "Pages"
 msgstr "頁數"
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} 像素"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "精簡日期"
