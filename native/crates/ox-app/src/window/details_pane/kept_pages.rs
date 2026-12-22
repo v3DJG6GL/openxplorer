@@ -54,11 +54,12 @@ enum Held {
     /// A document's first pages, whose text is read from `Source`.
     Pages(Source),
     /// A picture, read to fit: how wide the image is upright, its own
-    /// size, and the path it was read from.
+    /// size, the path it was read from and the file's version then.
     Picture {
         own_width: i32,
         size: (i32, i32),
         path: std::path::PathBuf,
+        version: Option<crate::thumbnails::documents::Version>,
     },
 }
 
@@ -129,6 +130,9 @@ pub(in crate::window) struct KeptPicture {
     pub size: (i32, i32),
     /// The path it was read from.
     pub path: std::path::PathBuf,
+    /// The file as it was when it was read: one found otherwise since is
+    /// read anew ([`super::may_draw`]).
+    pub version: Option<crate::thumbnails::documents::Version>,
 }
 
 /// The picture kept of `file` read to fit at least `edge` pixels, if
@@ -146,6 +150,7 @@ pub(in crate::window) fn kept_picture(file: &PreviewFile, edge: i32) -> Option<K
                     own_width,
                     size,
                     path,
+                    version,
                 },
                 Some(texture),
             ) => Some(KeptPicture {
@@ -153,6 +158,7 @@ pub(in crate::window) fn kept_picture(file: &PreviewFile, edge: i32) -> Option<K
                 own_width: *own_width,
                 size: *size,
                 path: path.clone(),
+                version: version.clone(),
             }),
             _ => None,
         };
@@ -169,6 +175,7 @@ pub(in crate::window) fn keep_picture(file: &PreviewFile, edge: i32, picture: Ke
         own_width,
         size,
         path,
+        version,
     } = picture;
     keep(
         file,
@@ -178,6 +185,7 @@ pub(in crate::window) fn keep_picture(file: &PreviewFile, edge: i32, picture: Ke
             own_width,
             size,
             path,
+            version,
         },
     );
 }
@@ -215,7 +223,7 @@ fn keep(file: &PreviewFile, width: i32, pages: &[gdk::Texture], held: Held) {
 
 /// Lets go of the pages kept of `file`, which changed since they were
 /// drawn.
-pub(super) fn forget_kept(file: &PreviewFile) {
+pub(in crate::window) fn forget_kept(file: &PreviewFile) {
     KEPT.with_borrow_mut(|kept| kept.retain(|entry| entry.file.uri != file.uri));
 }
 

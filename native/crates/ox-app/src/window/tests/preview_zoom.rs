@@ -417,6 +417,54 @@ fn quick_preview_reads_the_next_pictures_while_it_rests() {
     assert_eq!(crate::window::details_pane::kept_page_count(), 0);
 }
 
+/// A picture read ahead and then replaced, with its size and time kept,
+/// shows at once and is read anew as soon as it is found otherwise: the
+/// new picture replaces the one read ahead (review of #78).
+///
+/// parity: VIEW-086
+#[gtk::test]
+fn a_picture_replaced_after_it_was_read_ahead_is_read_anew() {
+    crate::window::details_pane::forget_kept_pages();
+    let fixture = Fixture::empty();
+    std::fs::write(fixture.path("1 Notes.txt"), "Minutes of the meeting\n").expect("the text");
+    let red = crate::test_support::pictures::png_sized(800, 600, 0xff_0000);
+    let blue = crate::test_support::pictures::png_sized(800, 600, 0x00_00ff);
+    assert_eq!(red.len(), blue.len(), "the same size");
+    let path = fixture.path("2 Harbor.png");
+    std::fs::write(&path, &red).expect("png");
+    let test = TestWindow::open(&fixture.uri());
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the card");
+    wait_until("the text", || pane.preview_text().is_some());
+    wait_until("the picture read ahead", || {
+        crate::window::details_pane::kept_page_count() == 1
+    });
+    let when = std::fs::metadata(&path)
+        .and_then(|file| file.modified())
+        .expect("its time");
+    std::fs::write(&path, &blue).expect("png");
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(when))
+        .expect("its time kept");
+
+    assert!(press_in_preview(
+        &test,
+        gdk::Key::Right,
+        gdk::ModifierType::empty()
+    ));
+    let first_pixel = |test: &TestWindow| {
+        let texture = test.window.quick_preview_texture()?;
+        let mut bytes = vec![0_u8; usize::try_from(texture.width() * texture.height() * 4).ok()?];
+        texture.download(&mut bytes, usize::try_from(texture.width() * 4).ok()?);
+        Some([bytes[0], bytes[1], bytes[2]])
+    };
+    // GDK downloads in its native byte order, B G R A here.
+    wait_until("the new picture", || first_pixel(&test) == Some([0xff, 0, 0]));
+    test.window.close_quick_preview();
+}
+
 /// An office document only read ahead, never shown, leaves nothing
 /// behind: its PDF goes from the cache as the card closes. One shown
 /// keeps it, and so does one whose PDF was there before.

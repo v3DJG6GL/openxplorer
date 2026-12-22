@@ -2223,9 +2223,9 @@ async fn kept_may_show(
     readable
 }
 
-/// The version of the PDF at `path` if it is a plain file that may be
-/// read ([`allowed`]). Blocks: run it off the main thread.
-fn may_draw(path: &Path, local_only: bool) -> Option<documents::Version> {
+/// The version of the PDF, or picture, at `path` if it is a plain file
+/// that may be read ([`allowed`]). Blocks: run it off the main thread.
+pub(in crate::window) fn may_draw(path: &Path, local_only: bool) -> Option<documents::Version> {
     documents::Version::of(path).filter(|_| allowed(path, local_only))
 }
 

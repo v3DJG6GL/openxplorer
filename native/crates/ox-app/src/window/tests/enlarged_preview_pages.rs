@@ -159,7 +159,7 @@ fn a_long_document_is_read_around_the_view() {
     let _limits = PageLimits;
     assert_eq!(pane.preview_pages_laid_out(), 120, "every page laid out");
     wait_until("the first pages", || {
-        pane.preview_page_drawn(0) && pane.preview_page_drawn(1)
+        pane.preview_page_drawn(0) && pane.reading_window_drawn()
     });
     wait_for(std::time::Duration::from_millis(500));
     assert!(!pane.preview_page_drawn(60), "nothing far below drawn");

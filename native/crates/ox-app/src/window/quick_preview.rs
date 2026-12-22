@@ -3315,7 +3315,7 @@ impl BrowserWindow {
             Kind::Folder => preview.show_icon(item.art(), None),
             Kind::Withheld | Kind::Other => preview.show_icon(item.art(), Some("No preview available.")),
             Kind::OnlineOnly => self.show_quick_online_only(generation, position, item),
-            Kind::Picture if self.show_kept_quick_picture(item, rules) => {}
+            Kind::Picture if self.show_kept_quick_picture(generation, item, rules) => {}
             _ => {
                 if let (false, Step::To(until)) = (self.show_from_pane(&kind, item, target), step) {
                     self.start_quick_loading(item, &kind, until);
@@ -3895,8 +3895,14 @@ impl BrowserWindow {
     }
 
     /// Shows the picture of `item` read ahead to fit the room
-    /// ([`preload`]), if it is kept, at once: nothing is read then.
-    fn show_kept_quick_picture(&self, item: &FileItem, rules: details_pane::PreviewRules) -> bool {
+    /// ([`preload`]), if it is kept, at once: nothing is read then, unless
+    /// the file, checked right after, is no longer the one read.
+    fn show_kept_quick_picture(
+        &self,
+        generation: u64,
+        item: &FileItem,
+        rules: details_pane::PreviewRules,
+    ) -> bool {
         let Some(preview) = self.quick_preview() else {
             return false;
         };
@@ -3907,6 +3913,7 @@ impl BrowserWindow {
         let Some(kept) = details_pane::kept_picture(&file, edge) else {
             return false;
         };
+        let (path, version) = (kept.path.clone(), kept.version);
         self.show_read_quick_picture(
             &kept.texture,
             kept.own_width,
@@ -3915,6 +3922,23 @@ impl BrowserWindow {
             file.local_only,
             edge,
         );
+        // Checked right after, as a document's kept pages are: a file
+        // replaced since, even with its size and time kept, or one that
+        // can no longer be read, is read anew, as the card reads it.
+        let (weak, item, local_only) = (self.downgrade(), item.clone(), file.local_only);
+        glib::spawn_future_local(async move {
+            let now = gio::spawn_blocking(move || details_pane::may_draw(&path, local_only))
+                .await
+                .ok()
+                .flatten();
+            if now.is_some() && now == version {
+                return;
+            }
+            details_pane::forget_kept(&file);
+            if let Some(window) = still_showing(&weak, generation) {
+                window.read_quick_preview(generation, &item, &Kind::Picture, local_only);
+            }
+        });
         true
     }
 

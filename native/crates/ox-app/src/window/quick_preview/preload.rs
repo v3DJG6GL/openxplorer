@@ -213,6 +213,9 @@ async fn preload_picture(
         return preloaded;
     };
     let read = gio::spawn_blocking(move || {
+        // Taken before it is opened: a file replaced in between is found
+        // otherwise when shown, and read anew.
+        let version = crate::thumbnails::documents::Version::of(&path);
         let opened = super::open_plain_file(&path)?;
         let size = opened.metadata().ok()?.len();
         if !allows(size, crate::thumbnails::is_on_network_filesystem(&path)) {
@@ -224,6 +227,7 @@ async fn preload_picture(
             own_width,
             size,
             path,
+            version,
         }))
     })
     .await

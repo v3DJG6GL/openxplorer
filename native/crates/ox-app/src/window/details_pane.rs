@@ -54,12 +54,13 @@ use super::window_action::WindowAction;
 pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
 pub(super) use content::{container_of, describe_tiles, pane_content, PaneContent, PaneFacts};
 use content::{MediaPreview, Preview};
+pub(super) use contents::may_draw;
 pub(super) use contents::{lay_out_text, preload_pages, PageRoom, Preloaded};
 pub(super) use document_text::TextKey;
 pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(test)]
 pub(super) use kept_pages::kept_page_count;
-pub(super) use kept_pages::{forget_kept_pages, keep_picture, kept_picture, KeptPicture};
+pub(super) use kept_pages::{forget_kept, forget_kept_pages, keep_picture, kept_picture, KeptPicture};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;
 pub(super) use preview_page::{PreviewFile, PreviewPage, PreviewRules};
