@@ -419,8 +419,9 @@ fn a_copy_waits_for_its_pages_and_the_next_file_starts_afresh() {
     });
     test.window.clipboard().set_text("copied since");
     drop(held);
-    wait_until("the pages read", || pane.document_pages_read() == 3);
-    wait_for(Duration::from_millis(200));
+    wait_until("the pages read", || {
+        pane.document_reads_and_copies() == (false, false)
+    });
     assert_eq!(copied_text(&test), "copied since");
 
     next("C Boats.pdf", 3);
