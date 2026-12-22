@@ -394,6 +394,9 @@ impl BrowserWindow {
         menu.set_style_and_strip(MenuStyle::Classic, Vec::new());
         menu.set_heading(Some(self.share_heading(&sources)));
         menu.set_heading_shown(!anchor.as_ref().is_some_and(|anchor| self.names_the_file(anchor)));
+        // Placed for its rows before it opens, when a hidden menu has not
+        // built them yet, nor cut its heading's name to their width.
+        menu.build_stale_rows();
         let from_anchor = anchor.and_then(|anchor| anchor_area(&anchor, &pane));
         if let Some(area) = from_anchor {
             menu.set_halign(gtk::Align::Start);
