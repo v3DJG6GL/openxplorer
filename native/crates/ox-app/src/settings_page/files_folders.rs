@@ -108,7 +108,7 @@ const UNRESIZED_COLUMN_WIDTHS: RowText = RowText {
                   of their contents, so the list fits the window without scrolling sideways; Fit \
                   contents makes each column as wide as most of its contents; Fixed gives every column \
                   a fixed width, as Windows does. A folder keeps the widths you give it until Reset \
-                  Folders.",
+                  Folders. Fit window is the default.",
     keywords: "column widths details view size columns to fit window contents auto fit automatic \
                resize name wide fixed default 256 horizontal scrolling windows",
 };
@@ -126,7 +126,7 @@ const UNRESIZED_COLUMN_WIDTH_CHOICES: [Choice<UnresizedColumnWidths>; 3] = [
     },
     Choice {
         value: UnresizedColumnWidths::FitWindow,
-        label: crate::i18n::message_id("Fit window (default)"),
+        label: crate::i18n::message_id("Fit window"),
     },
 ];
 
@@ -307,10 +307,11 @@ const DETAILS_PANE_OPTIONS_MENU: RowText = RowText {
 };
 
 const PANE_HOVER_DELAY: RowText = RowText {
-    title: "Show the item under the pointer in the Details and Preview panes",
+    title: "Show the item under the pointer in the panes",
     description: "Once the pointer rests on a file or folder this long, the panes describe it, and \
                   the selection again once the pointer rests off the items; moving across the \
-                  items changes nothing. Off, they follow only the selection, as in Windows.",
+                  items changes nothing. Off, they follow only the selection, as in Windows. \
+                  250 ms is the default.",
     keywords: "details pane preview pane hover pointer mouse over rest delay follow item under the \
                pointer flicker information panel windows",
 };
@@ -324,15 +325,15 @@ const PANE_HOVER_DELAYS: [Choice<PaneHoverDelay>; 4] = [
     },
     Choice {
         value: PaneHoverDelay::Ms250,
-        label: crate::i18n::message_id("After 250 ms (default)"),
+        label: crate::i18n::message_id("250 ms"),
     },
     Choice {
         value: PaneHoverDelay::Ms500,
-        label: crate::i18n::message_id("After 500 ms"),
+        label: crate::i18n::message_id("500 ms"),
     },
     Choice {
         value: PaneHoverDelay::Ms1000,
-        label: crate::i18n::message_id("After 1 second"),
+        label: crate::i18n::message_id("1 second"),
     },
 ];
 
@@ -591,7 +592,7 @@ fn unresized_column_widths_row(page: &SettingsPage) -> SettingRow {
         },
     };
     row.add_control(
-        &page.preference_choice(&UNRESIZED_COLUMN_WIDTH_CHOICES, binding),
+        &page.preference_segments(&UNRESIZED_COLUMN_WIDTH_CHOICES, binding),
         ControlName::RowTitle,
     );
     row
@@ -665,7 +666,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     pane_menu.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&pane_menu);
-    // After 250 ms by default, the owner's choice; Off, as Windows, whose
+    // 250 ms by default, the owner's choice; Off, as Windows, whose
     // panes follow only the selection.
     let pane_hover = SettingRow::new(PANE_HOVER_DELAY);
     let binding = PreferenceBinding {
@@ -676,7 +677,7 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
         },
     };
     pane_hover.add_control(
-        &page.preference_choice(&PANE_HOVER_DELAYS, binding),
+        &page.preference_segments(&PANE_HOVER_DELAYS, binding),
         ControlName::RowTitle,
     );
     group.add_row(&pane_hover);

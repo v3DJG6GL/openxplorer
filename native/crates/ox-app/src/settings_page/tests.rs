@@ -1495,7 +1495,7 @@ fn several_words_find_the_settings_they_all_name() {
 fn folder_views_choose_the_column_widths_of_folders_nobody_resized() {
     let settings = SettingsTest::open();
     let choices = choices_of(&settings.row("Column widths in folders you haven't resized"));
-    assert_eq!(choices.chosen_label(), "Fit window (default)");
+    assert_eq!(choices.chosen_label(), "Fit window");
 
     choices.choose_labelled("Fixed");
 

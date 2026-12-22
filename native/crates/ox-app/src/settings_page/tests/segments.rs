@@ -23,7 +23,7 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::text_size::TextSize;
 
 /// The rows that show segments, and their options.
-const SEGMENT_ROWS: [(&str, &[&str]); 6] = [
+const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
     ("Double-clicking a ZIP", &["Like a folder", "In a pop-up window"]),
     ("Column header style", &["OpenXplorer", "Windows"]),
     (
@@ -36,7 +36,19 @@ const SEGMENT_ROWS: [(&str, &[&str]); 6] = [
     ),
     ("Verify copied files", &["Off", "Quick", "Full"]),
     ("Buttons in the right-click menu", &["Pointer", "Top", "Bottom"]),
+    (
+        "Column widths in folders you haven't resized",
+        &["Fixed", "Fit contents", "Fit window"],
+    ),
+    (
+        "Show the item under the pointer in the panes",
+        &["Off", "250 ms", "500 ms", "1 second"],
+    ),
 ];
+
+/// The rows whose segments are wider than the row in the narrowest
+/// window, 670 px, where their drop-down shows instead.
+const DROP_DOWNS_AT_670: [&str; 2] = ["New tabs open", "Show the item under the pointer in the panes"];
 
 const NETWORK_ROW: &str = "Check network and unwatched folders every";
 
@@ -273,7 +285,7 @@ fn a_narrow_window_puts_the_segments_under_the_title() {
 /// At every window width a segment keeps its label on one line, whole,
 /// and the row its title: the segments go under the title before they cut
 /// it, and where they are wider than the row the drop-down shows instead,
-/// as for "New tabs open" in the narrowest window.
+/// as for [`DROP_DOWNS_AT_670`] in the narrowest window.
 ///
 /// parity: SET-019
 #[gtk::test]
@@ -288,7 +300,7 @@ fn no_segment_wraps_and_no_title_is_cut_at_any_window_width() {
             let segments = segments_of(&row);
             assert_eq!(
                 is_drop_down(&segments),
-                (title, width) == ("New tabs open", 670),
+                width == 670 && DROP_DOWNS_AT_670.contains(&title),
                 "{place}"
             );
             if is_drop_down(&segments) {
@@ -733,7 +745,8 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
         &file,
         r#"{"preferences": {"columnHeaderStyle": "windows", "openTabsAtEnd": true,
             "networkInterval": 300, "zipOpening": "window", "copyVerify": "quick",
-            "menuStripPosition": "top"}}"#,
+            "menuStripPosition": "top", "unresizedColumnWidths": "fitContents",
+            "paneHoverDelay": "500"}}"#,
     )
     .expect("an earlier settings file");
     settings.test.activate("refresh", None);
@@ -753,7 +766,9 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
             "At the end of the tab bar",
             "5 minutes",
             "Quick",
-            "Top"
+            "Top",
+            "Fit contents",
+            "500 ms"
         ]
     );
 

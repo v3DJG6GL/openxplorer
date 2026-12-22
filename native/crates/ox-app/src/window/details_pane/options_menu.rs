@@ -5,7 +5,7 @@
 //! It is the app's usual menu with check marks; each choice runs
 //! `win.details-pane-option` with its name, is saved at once and redraws
 //! the pane. Following the pointer is Settings' "Show the item under the
-//! pointer in the Details and Preview panes": the menu turns it off, or
+//! pointer in the panes": the menu turns it off, or
 //! on again with the last delay chosen there.
 
 use gtk::prelude::*;
