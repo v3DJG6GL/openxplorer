@@ -310,7 +310,13 @@ impl ZoomControls {
             }
             return;
         };
-        self.show_level(kind.unwrap_or(ZoomKind::Picture), &self.level_text(&zoom));
+        enable_zoom_out(&self.zoom_out, &self.zoom_in, zoom.can_zoom_out());
+        let text = self.level_text(&zoom);
+        // The badge over the preview says the same.
+        if self.group.is_mapped() {
+            zoom.say_in_badges(&text);
+        }
+        self.show_level(kind.unwrap_or(ZoomKind::Picture), &text);
         let action = match kind {
             Some(ZoomKind::Picture) if Self::picture_fits(&zoom) => FitAction::ActualSize,
             Some(ZoomKind::Picture) => FitAction::Whole {
@@ -737,6 +743,19 @@ pub(super) fn connect_roving(bar: &gtk::Box) {
     });
     bar.add_controller(keys);
     settle_roving(bar, true);
+}
+
+/// Enables − while a step out is left (`can`, #79); at the least level
+/// the keyboard and the bar's Tab stop go on to +.
+pub(super) fn enable_zoom_out(zoom_out: &gtk::Button, zoom_in: &gtk::Button, can: bool) {
+    if !can && zoom_out.is_focusable() {
+        zoom_in.set_focusable(true);
+        if zoom_out.has_focus() {
+            zoom_in.grab_focus();
+        }
+        zoom_out.set_focusable(false);
+    }
+    zoom_out.set_sensitive(can);
 }
 
 /// Settles `bar`'s Tab stop once the buttons that show change: the one
@@ -1759,6 +1778,12 @@ impl PreviewControls {
             ],
             self.zoom.level_label.label().to_string(),
         ))
+    }
+
+    /// − and +, for tests.
+    #[cfg(test)]
+    pub(super) fn zoom_buttons(&self) -> (gtk::Button, gtk::Button) {
+        (self.zoom.zoom_out.clone(), self.zoom.zoom_in.clone())
     }
 
     /// The words of the zoom's level button, and Fit, for tests.

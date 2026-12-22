@@ -263,9 +263,9 @@ impl DetailsPane {
     /// Zooms the document's pages shown.
     pub(super) fn zoom_pages(&self) {
         let pane = self.downgrade();
-        let apply = move |level: f64, at: Option<(f64, f64)>| {
+        let apply = move |level: f64, at: Option<(f64, f64)>, zoomed: bool| {
             if let Some(pane) = pane.upgrade() {
-                pane.lay_out_zoomed_pages(level, at);
+                pane.lay_out_zoomed_pages(level, at, zoomed);
             }
         };
         let scroller = self
@@ -298,11 +298,17 @@ impl DetailsPane {
     }
 
     /// Lays the pages out `level` times the pane's width, keeping the point
-    /// at `at` in the pages' scroller (the middle without one) in place.
-    fn lay_out_zoomed_pages(&self, level: f64, at: Option<(f64, f64)>) {
+    /// at `at` in the pages' scroller (the pointer's, else the middle) in
+    /// place; `zoomed` without one, by a button, a key or the menu, the
+    /// first page in view at the top instead (#79).
+    fn lay_out_zoomed_pages(&self, level: f64, at: Option<(f64, f64)>, zoomed: bool) {
         let contents = self.contents();
         let across = contents.pdf_scroller.hadjustment();
         let down = contents.pdf_scroller.vadjustment();
+        let from_top = zoomed && at.is_none();
+        if from_top {
+            self.keep_page_in_view();
+        }
         let (x, y) = at.unwrap_or((across.page_size() / 2.0, down.page_size() / 2.0));
         let anchor = |scrolling: &gtk::Adjustment, at: f64| {
             (scrolling.upper() > 0.0).then(|| PagesAnchor {
@@ -311,26 +317,22 @@ impl DetailsPane {
                 length: scrolling.upper(),
             })
         };
-        self.imp()
-            .zoom_pages_anchor
-            .set((anchor(&across, x), anchor(&down, y)));
+        let down = if from_top { None } else { anchor(&down, y) };
+        self.imp().zoom_pages_anchor.set((anchor(&across, x), down));
         self.size_zoomed_pages(level);
     }
 
     /// Makes the pages `level` times as wide as their fitted width,
     /// scrolling across them when wider than the pane's room: the room's
     /// width, or with Quick preview's Fit page the width at which the page
-    /// (or two side by side) is as tall as the room, centred (#43).
+    /// (or two side by side) is as tall as the room, centred (#43), as are
+    /// pages zoomed smaller than fitted (#79).
     pub(super) fn size_zoomed_pages(&self, level: f64) {
         let contents = self.contents();
         let margin = self.imp().page_room.get().side;
         let room = (contents.pdf_scroller.width() - 2 * margin).max(1);
         let fitted = self.fitted_pages_width(room);
-        let width = if level <= 1.0 {
-            fitted
-        } else {
-            scaled(fitted, level)
-        };
+        let width = scaled(fitted, level).max(1);
         // Narrower than the room, the pages are centred by their margins.
         let side = margin + (room - width).max(0) / 2;
         if contents.pdf_pages.margin_start() != side {
@@ -484,7 +486,9 @@ fn zoom_subject(page: &PreviewPage, media: Option<&MediaPreview>) -> Option<Stri
     }
 }
 
-/// `pixels` times `level`, at most `most` unless `pixels` is more.
+/// `pixels` times `level`, at most `most` unless `pixels` is more; never
+/// fewer than `pixels`, so what is zoomed smaller than fitted keeps the
+/// sharp picture it has.
 pub(super) fn zoomed_pixels(pixels: i32, level: f64, most: i32) -> i32 {
     if level <= 1.0 {
         return pixels;
@@ -530,6 +534,7 @@ mod tests {
     #[test]
     fn zoomed_pages_and_pictures_are_drawn_larger_within_a_limit() {
         assert_eq!(zoomed_page_pixels(500, 1.0), 500);
+        assert_eq!(zoomed_page_pixels(500, 0.25), 500, "smaller, as sharp as fitted");
         assert_eq!(zoomed_page_pixels(500, 2.0), 1000);
         assert_eq!(zoomed_page_pixels(1000, 4.0), 2560, "at most 2560 pixels wide");
         assert_eq!(zoomed_page_pixels(3000, 2.0), 3000, "never fewer than unzoomed");

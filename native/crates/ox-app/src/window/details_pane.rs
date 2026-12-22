@@ -229,9 +229,9 @@ mod imp {
         /// height (`contents.rs`, #43): the panes' are neither.
         pub(super) page_layout: Cell<(bool, bool)>,
         /// The page (from 0) shown at the top again once the pages are
-        /// laid out anew, and the frame clock's layout that shows it
-        /// (`contents.rs`).
-        pub(super) kept_page: RefCell<Option<(usize, gtk::gdk::FrameClock, glib::SignalHandlerId)>>,
+        /// laid out anew, with the share of it scrolled above the top, and
+        /// the frame clock's layout that shows it (`contents.rs`).
+        pub(super) kept_page: RefCell<Option<super::contents::KeptPage>>,
         /// The room around a text and the pages (`contents.rs`).
         pub(super) page_room: Cell<super::contents::PageRoom>,
         /// The zoomed pages drawn sharp and the batch asked for, so
