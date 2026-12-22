@@ -665,8 +665,8 @@ fn animations_stay_off_when_the_desktop_turns_them_off() {
 
 /// The app's source files, outside the snapshot hook and the test
 /// support, that move something frame by frame without reading GTK's
-/// animation setting (`gtk-enable-animations`), which would then not stop
-/// them.
+/// animation setting (`gtk-enable-animations`), themselves or through
+/// Quick preview's `reduces_motion`, which would then not stop them.
 fn frame_driven_motion() -> Vec<String> {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut folders = vec![source];
@@ -687,7 +687,8 @@ fn frame_driven_motion() -> Vec<String> {
             let moves = ["add_tick_callback", "TimedAnimation", "SpringAnimation"]
                 .iter()
                 .any(|call| text.contains(call));
-            let follows_the_setting = text.contains("is_gtk_enable_animations");
+            let follows_the_setting =
+                text.contains("is_gtk_enable_animations") || text.contains("reduces_motion(");
             if moves
                 && !follows_the_setting
                 && !path.ends_with("snapshot.rs")
