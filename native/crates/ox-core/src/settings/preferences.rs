@@ -744,6 +744,13 @@ pub struct Preferences {
     /// Windows 11.
     #[serde(skip_serializing_if = "is_true")]
     pub lock_emblems: bool,
+    /// File-type pictures name their format, "PDF", "XLS" or "ISO", from
+    /// 32 pixels up (LOOK-015). On by default; stored as
+    /// `formatNamesOnIcons` only when off, which shows every type's
+    /// unlabelled picture, as Windows 11 adds no name to the icons apps
+    /// give their types.
+    #[serde(skip_serializing_if = "is_true")]
+    pub format_names_on_icons: bool,
     /// Symbolic links to folders sort with folders instead of among files
     /// when Folders first is on. Off by default, matching Windows 11
     /// (VIEW-074). Stored as `sortFolderShortcutsWithFolders`, only when on.
@@ -896,6 +903,13 @@ pub struct Preferences {
     /// one.
     #[serde(skip_serializing_if = "FileIcons::is_empty")]
     pub file_icons: FileIcons,
+    /// [`Self::file_icons`] names the kinds of file split out of
+    /// "document", "code", "text" and "image" in 2026-12 (a PDF, a script
+    /// and so on, each a kind of its own), so a reader copies no older
+    /// choice into them again; see `read::split_the_old_file_icon_kinds`.
+    /// Stored with any chosen icon.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub file_icon_kinds_split: bool,
     /// A start without locations reopens the tabs of the last window
     /// closed (Dolphin's `RememberOpenedTabs`, Explorer's "Restore
     /// previous folder windows at logon"); off, as in Explorer.
@@ -1320,6 +1334,7 @@ impl Default for Preferences {
             show_settings_button: true,
             status_bar_notes: true,
             lock_emblems: true,
+            format_names_on_icons: true,
             sort_folder_shortcuts_with_folders: false,
             empty_space_double_click: EmptySpaceDoubleClick::Nothing,
             show_git_status: true,
@@ -1347,6 +1362,7 @@ impl Default for Preferences {
             symbol_font: None,
             explorer_icons: None,
             file_icons: FileIcons::new(),
+            file_icon_kinds_split: false,
             restore_session: false,
             ask_to_make_default: true,
             startup_folder: None,
@@ -1594,6 +1610,7 @@ impl Preferences {
         if let Some(icons) = &update.file_icons {
             self.file_icons = canonical_file_icons(icons);
         }
+        self.file_icon_kinds_split = !self.file_icons.is_empty();
     }
 
     /// Whether `uri` is among the Favorites, compared by its canonical
@@ -1844,6 +1861,7 @@ impl Preferences {
         replace_if_some(&mut self.show_settings_button, update.show_settings_button);
         replace_if_some(&mut self.status_bar_notes, update.status_bar_notes);
         replace_if_some(&mut self.lock_emblems, update.lock_emblems);
+        replace_if_some(&mut self.format_names_on_icons, update.format_names_on_icons);
         replace_if_some(
             &mut self.sort_folder_shortcuts_with_folders,
             update.sort_folder_shortcuts_with_folders,
@@ -2166,6 +2184,8 @@ pub struct PreferencesUpdate {
     pub status_bar_notes: Option<bool>,
     /// Mark items the user cannot change with a lock, or not.
     pub lock_emblems: Option<bool>,
+    /// Name formats on file-type pictures, or not.
+    pub format_names_on_icons: Option<bool>,
     /// See [`Preferences::sort_folder_shortcuts_with_folders`].
     pub sort_folder_shortcuts_with_folders: Option<bool>,
     /// See [`Preferences::empty_space_double_click`].
@@ -2477,6 +2497,7 @@ impl PreferencesUpdate {
             show_settings_button: flag("showSettingsButton"),
             status_bar_notes: flag("statusBarNotes"),
             lock_emblems: flag("lockEmblems"),
+            format_names_on_icons: flag("formatNamesOnIcons"),
             sort_folder_shortcuts_with_folders: flag("sortFolderShortcutsWithFolders"),
             empty_space_double_click: text("emptySpaceDoubleClick").and_then(EmptySpaceDoubleClick::from_key),
             show_git_status: flag("showGitStatus"),

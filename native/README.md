@@ -156,11 +156,16 @@ time budgets this way, and checks that a later launch reads no digest.
 
 ## Icons
 
-Every icon is an unmodified file from Microsoft's MIT-licensed Fluent UI System
-Icons or Fluent Emoji, vendored in `crates/ox-app/resources/icons/`.
+The icons are unmodified files from Microsoft's MIT-licensed Fluent UI System
+Icons or Fluent Emoji, original drawings of the project's own in Fluent's
+style (AGPL-3.0-only, drawn in `icon-sources/`), and the file-type pictures,
+which `tools/build_file_type_icons.py` builds from Fluent's colour page and
+glyphs, or Fluent Emoji's folder for ZIP archives (MIT), with labels in the open Selawik font (see
+`icon-sources/README.md`), vendored in `crates/ox-app/resources/icons/`.
 [SOURCES.md](crates/ox-app/resources/icons/SOURCES.md) records each file's set,
-version, upstream name and SHA-256, and a test checks the files against it; the
-licence texts are in `licenses/` and `THIRD_PARTY_NOTICES.md`. `build.rs`
+version, upstream name or source drawing and SHA-256, and a test checks the
+files against it; the licence texts are in `licenses/` and
+`THIRD_PARTY_NOTICES.md`. `build.rs`
 compiles them into the binary as a GResource (`glib-compile-resources` comes
 with the GLib development files), and the app adds it to the display's icon
 theme at startup.

@@ -1299,7 +1299,39 @@ msgid "Any tag"
 msgstr ""
 
 #: crates/ox-app/src/icons/file_icons.rs
+msgid "3D model"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Archive"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Calendar"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Certificate"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
 msgid "Code"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Contact"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Database"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Design file"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Disc image"
 msgstr ""
 
 #: crates/ox-app/src/icons/file_icons.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/search/facets.rs
@@ -1311,15 +1343,55 @@ msgid "Document with a zipper"
 msgstr ""
 
 #: crates/ox-app/src/icons/file_icons.rs
+msgid "E-book"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "E-mail"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
 msgid "Folder with a zipper"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Font"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Installer package"
 msgstr ""
 
 #: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/properties/custom_icon/folder_type.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/places/known_folders.rs crates/ox-core/src/search/facets.rs
 msgid "Music"
 msgstr ""
 
+#: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/window/home_page.rs
+msgid "PDF"
+msgstr ""
+
 #: crates/ox-app/src/icons/file_icons.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/search/facets.rs
 msgid "Picture"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Presentation"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Program"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Script"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Settings file"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/properties.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/send_to.rs crates/ox-core/src/entry/type_label.rs
+msgid "Shortcut"
 msgstr ""
 
 #: crates/ox-app/src/icons/file_icons.rs
@@ -1332,6 +1404,14 @@ msgstr ""
 
 #: crates/ox-app/src/icons/file_icons.rs crates/ox-app/src/properties/details_rows.rs crates/ox-core/src/ops/organizer/rules.rs crates/ox-core/src/search/facets.rs
 msgid "Video"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Web page"
+msgstr ""
+
+#: crates/ox-app/src/icons/file_icons.rs
+msgid "Word-processing document"
 msgstr ""
 
 #: crates/ox-app/src/integration/applications.rs crates/ox-app/src/integration/open_with_dialog.rs
@@ -1802,10 +1882,6 @@ msgstr ""
 
 #: crates/ox-app/src/properties.rs
 msgid "Sharing"
-msgstr ""
-
-#: crates/ox-app/src/properties.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/send_to.rs crates/ox-core/src/entry/type_label.rs
-msgid "Shortcut"
 msgstr ""
 
 #: crates/ox-app/src/properties/attribute_confirm.rs
@@ -4540,11 +4616,83 @@ msgid "To make OpenXplorer your default file explorer, install its distribution 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".7z, .tar.gz, .rar and other archives except ZIP archives."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".crt, .pem and .p12 certificates, keys and signatures."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".db, .sqlite, .mdb and .odb databases."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".desktop launchers and Windows shortcuts (.lnk)."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".docx, .doc, .odt, .rtf and other word-processing documents."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".eml and .msg messages and .mbox mailboxes."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".epub, .mobi and other e-books and comic books."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".exe files, AppImages and other programs."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".html and .htm pages, saved web pages and Internet shortcuts (.url)."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".ics calendars and events."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".ini, .conf and .cfg settings files, and system files such as .dll and .so libraries."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".iso and .img disc images and virtual disks."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".mp3, .flac, .ogg, .wav and other audio files."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
-msgid ".ods, .xlsx, .xls, .csv and .tsv files."
+msgid ".msi, .deb, .rpm, Flatpak and other installer packages."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".ods, .xlsx, .xls, .csv, .tsv and other spreadsheets."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".pdf files."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".pptx, .ppt, .odp and other slide presentations."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".psd, .ai, .eps, .indd, .xcf, .kra and .ora design files."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".stl, .obj, .3mf, .gltf and other 3D models."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".ttf, .otf, .woff and other fonts."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4552,7 +4700,15 @@ msgid ".txt, .md, .log and .rst files."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid ".vcf contacts."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid ".zip files, which look like folders unless you choose another icon."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "3D model icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4564,7 +4720,19 @@ msgid "A picture of yours"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Archive icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Browse for a picture…"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Calendar icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Certificate and key icon"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -4589,7 +4757,31 @@ msgid "Code icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Contact icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Database icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Design file icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Disc image icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Document icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "E-book icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "E-mail icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4609,7 +4801,15 @@ msgid "File name endings"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Files of no other type."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Folder icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Font icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4621,6 +4821,14 @@ msgid "Icons"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Icons name the file's format, such as PDF, XLS or ISO, at medium sizes and up. Off, every file shows its type's icon without a name, as Windows 11 does, so this is off in Pure Windows mode."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Installer package icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Keep custom folder icons in the folder"
 msgstr ""
 
@@ -4629,7 +4837,7 @@ msgid "Music icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
-msgid "PDFs, Word and OpenDocument files, slides, and files of no other type."
+msgid "PDF icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4638,6 +4846,14 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "Pictures that show no preview."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Presentation icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Program icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs crates/ox-app/src/window/type_applications.rs
@@ -4650,7 +4866,27 @@ msgid "Remove the icon of {ending} files"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
-msgid "Source code, HTML, JSON, XML and similar files."
+msgid "Script icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Settings file icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Shell, batch and PowerShell scripts, such as .sh, .bat and .ps1 files."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Shortcut icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Show format names on file icons"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Source code, JSON, XML and similar files."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4679,15 +4915,63 @@ msgid "Videos that show no preview."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Web page icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "Word-processing document icon"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "ZIP archive icon"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
-msgid "file icons icon code source script html json xml kind type change"
+msgid "file icons icon 3d model models stl obj 3mf gltf blend cube print kind type change"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
-msgid "file icons icon document documents pdf docx odt word kind type change"
+msgid "file icons icon archive archives compressed 7z tar gz rar zipper kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon calendar calendars event events ics ical kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon certificate certificates key keys signature crt pem p12 pfx gpg seal kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon code source json xml yaml toml kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon contact contacts vcard vcf address card kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon database databases db sqlite mdb access base kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon design drawing layout layers psd ai eps postscript indd xcf gimp kra krita ora openraster kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon disc disk image images iso img vhd qcow2 dmg cd dvd kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon document documents unknown other generic kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon ebook ebooks e-book book books epub mobi comic kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon email e-mail mail message messages eml msg mbox envelope kind type change"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4699,11 +4983,47 @@ msgid "file icons icon folder folders directory kind type change vision accessib
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon font fonts typeface ttf otf woff kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon format name names label labels type pdf docx xlsx iso 7z letters text windows"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon installer package packages setup msi deb rpm flatpak snap apk kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "file icons icon music audio song mp3 flac kind type change"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon pdf portable document kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
 msgid "file icons icon picture pictures image images photo png jpg kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon presentation presentations slides slide show pptx ppt odp impress kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon program programs application app executable exe appimage kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon script scripts shell bash batch powershell sh bat ps1 terminal kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon settings configuration config ini conf cfg system dll so library gear kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon shortcut shortcuts launcher desktop lnk link kind type change"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -4716,6 +5036,14 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
 msgid "file icons icon video videos movie mp4 mkv kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon web page pages html htm internet shortcut url browser globe kind type change"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/file_icons.rs
+msgid "file icons icon word processing document documents docx doc odt rtf writer kind type change"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/file_icons.rs
@@ -9193,10 +9521,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/home_page.rs
 msgid "No files of this kind. Choose All File Types in Filter to list every file."
-msgstr ""
-
-#: crates/ox-app/src/window/home_page.rs
-msgid "PDF"
 msgstr ""
 
 #: crates/ox-app/src/window/home_page.rs

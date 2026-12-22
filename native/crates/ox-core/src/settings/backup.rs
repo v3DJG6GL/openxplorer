@@ -367,6 +367,39 @@ mod tests {
         assert_eq!(after.preferences.star_prompt_launches, 0);
     }
 
+    /// A backup from before the kinds of file were split keeps its icons
+    /// on them when imported: an icon chosen for "document" or "code"
+    /// shows on PDFs or scripts; one exported since keeps an icon reset
+    /// there reset.
+    ///
+    /// parity: LOOK-029, SET-021
+    #[test]
+    fn an_older_backup_keeps_its_file_icons_on_the_split_kinds() {
+        let older = json!({
+            "kind": KIND,
+            "format": 1,
+            "preferences": {"fileIcons": {"document": "zip-document", "code": "text"}},
+        })
+        .to_string();
+        let after = imported(&SettingsData::default(), &older).unwrap();
+        let icons = &after.preferences.file_icons;
+        assert_eq!(icons.get("pdf").map(String::as_str), Some("zip-document"));
+        assert_eq!(icons.get("script").map(String::as_str), Some("text"));
+        assert!(after.preferences.file_icon_kinds_split);
+
+        let newer = json!({
+            "kind": KIND,
+            "format": 1,
+            "preferences": {"fileIcons": {"document": "zip-document"}, "fileIconKindsSplit": true},
+        })
+        .to_string();
+        let after = imported(&SettingsData::default(), &newer).unwrap();
+        assert!(
+            !after.preferences.file_icons.contains_key("pdf"),
+            "reset stays reset"
+        );
+    }
+
     /// Keys this version does not know are skipped, and a newer format
     /// gives what this version understands.
     #[test]
@@ -459,7 +492,7 @@ mod tests {
             "showPlacesButton": false, "showSettingsButton": false, "statusBarNotes": false,
             "lockEmblems": false, "sortFolderShortcutsWithFolders": true, "emptySpaceDoubleClick": "go-up",
             "showGitStatus": false,
-            "lockEmblems": false, "colourTags": true,
+            "lockEmblems": false, "colourTags": true, "formatNamesOnIcons": false,
             "hiddenSidebarSections": ["network"],
             "hiddenSidebarPlaces": ["file:///media/demo/USB"], "openTabsAtEnd": true,
             "returnBeforeMountOnUnmount": true,
@@ -467,7 +500,7 @@ mod tests {
             "homeFolded": ["recent"], "galleryFolders": ["file:///home/demo/Photos"],
             "useIconFiles": true, "iconFiles": ["/mnt/windows/imageres.dll.mun"], "directoryFileIcons": true,
             "symbolFont": "/mnt/windows/SegoeIcons.ttf", "explorerIcons": "/mnt/windows/Assets/images",
-            "fileIcons": {"zip": "zip-document"},
+            "fileIcons": {"zip": "zip-document"}, "fileIconKindsSplit": true,
             "restoreSession": true, "askToMakeDefault": false, "startupFolder": "file:///home/demo/Plans",
             "beginInSplitView": true, "offerSplitView": false, "tabSwitchesSplitPanes": true,
             "folderTree": {"shown": true, "showHidden": true},

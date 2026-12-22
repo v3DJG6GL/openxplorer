@@ -18,6 +18,7 @@ temporary directories.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 from collections.abc import Iterator, Sequence
 import json
 import os
@@ -114,8 +115,9 @@ GTK_AND_GIO_SETTINGS = {
 }
 
 
-# The owner ruled out icons drawn in code: every icon is an upstream Fluent
-# file, bundled as a GResource and listed with its checksum in
+# The owner ruled out icons drawn in code: every icon is a file, an upstream
+# Fluent one or one of the project's own drawings (native/icon-sources),
+# bundled as a GResource and listed with its checksum in
 # crates/ox-app/resources/icons/SOURCES.md. The guard reads the code,
 # stylesheets, GtkBuilder templates and GResource manifests under
 # native/crates, and fails on every way found so far to draw a picture there
@@ -484,8 +486,61 @@ def check_no_drawn_icons() -> None:
     crates = NATIVE / 'crates'
     findings = drawn_icon_lines(crates) + stray_images(crates)
     if findings:
-        raise CheckError('icons must be bundled Fluent files, never drawn in code or added as '
+        raise CheckError('icons must be bundled files, never drawn in code or added as '
                          'other images (see crates/ox-app/resources/icons/SOURCES.md):\n'
+                         + '\n'.join(findings))
+
+
+def debian_licence_of(copyright_text: str, path: str) -> str | None:
+    """Return the License of the last DEP-5 Files stanza matching path.
+
+    In machine-readable copyright files the last matching stanza wins, and
+    `*` also matches `/`, as fnmatch's does.
+    """
+    licence = None
+    for stanza in re.split(r'\n\s*\n', copyright_text):
+        files = re.search(r'^Files:(.*(?:\n[ \t].*)*)', stanza, re.MULTILINE)
+        found = re.search(r'^License:[ \t]*(\S.*?)[ \t]*$', stanza, re.MULTILINE)
+        if files and found and any(fnmatch.fnmatchcase(path, pattern)
+                                   for pattern in files.group(1).split()):
+            licence = found.group(1)
+    return licence
+
+
+def mislicensed_icons(native: Path) -> list[str]:
+    """Return 'file: licence' for each bundled icon the Debian copyright file
+    gives the wrong licence: AGPL-3.0-only for the project's own drawings
+    (SOURCES.md's "OpenXplorer, original" rows), AGPL-3.0-only and MIT for
+    the pictures built from Fluent's files ("OpenXplorer, from Fluent ..."),
+    MIT for Fluent's."""
+    icons = native / 'crates/ox-app/resources/icons'
+    copyright_text = (native / 'packaging/debian/copyright').read_text(encoding='utf-8')
+    findings = []
+    for line in (icons / 'SOURCES.md').read_text(encoding='utf-8').splitlines():
+        if not line.startswith('| `'):
+            continue
+        name = line.split('`')[1]
+        if '| OpenXplorer, original |' in line:
+            expected = 'AGPL-3.0-only'
+        elif '| OpenXplorer, from Fluent ' in line:
+            expected = 'AGPL-3.0-only and MIT'
+        else:
+            expected = 'MIT'
+        path = f'native/crates/ox-app/resources/icons/hicolor/scalable/{name}'
+        licence = debian_licence_of(copyright_text, path)
+        if licence != expected:
+            findings.append(f'{name}: {licence}, not {expected}')
+    return findings
+
+
+def check_icon_licences() -> None:
+    """Fail when the Debian copyright file misstates a bundled icon's licence."""
+    print('+ checking the bundled icons\' licences in packaging/debian/copyright', flush=True)
+    findings = mislicensed_icons(NATIVE)
+    if findings:
+        raise CheckError('packaging/debian/copyright must give the project\'s own icons '
+                         'AGPL-3.0-only, the pictures built from Fluent\'s "AGPL-3.0-only '
+                         'and MIT" and Fluent\'s MIT (see SOURCES.md):\n'
                          + '\n'.join(findings))
 
 
@@ -528,6 +583,7 @@ def run_all_checks(test_timeout: float) -> None:
         os.environ[python_app.VARIABLE] = str(sources)
         check_inventories_and_driver()
         check_no_drawn_icons()
+        check_icon_licences()
         check_formatting_and_lints()
         executable_count = check_rust_tests(test_timeout)
     print(f'Native checks passed ({executable_count} test executables plus doctests).')

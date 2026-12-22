@@ -47,15 +47,37 @@ pub(crate) enum Art {
     /// Windows icon file draws as the plain fixed drive (LOOK-030), never
     /// with Windows' logo.
     SystemDrive,
-    /// A ZIP archive: the folder with the zip badge in its corner.
+    /// A ZIP archive: the folder with a zipper, named "ZIP".
     ZipFolder,
-    /// The document with the zip badge in its corner, which File icons
+    /// The document with a zipper, without a name, which File icons
     /// offers so an archive need not look like a folder (LOOK-029).
     ZipDocument,
     /// A file, in the colour icon of its type.
     File(FileType),
+    /// The picture of a format without the format's name, chosen in File
+    /// icons for an item of another format ([`Art::chosen_for`]).
+    Unnamed(NamedPicture),
     /// A network location on the green network bar.
     Network(NetworkArt),
+}
+
+/// A picture File icons offers that names its format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum NamedPicture {
+    /// The folder with a zipper, named "ZIP".
+    ZipFolder,
+    /// The PDF page, named "PDF".
+    Pdf,
+}
+
+impl NamedPicture {
+    /// The art that shows this picture with its name.
+    pub(crate) const fn art(self) -> Art {
+        match self {
+            NamedPicture::ZipFolder => Art::ZipFolder,
+            NamedPicture::Pdf => Art::File(FileType::Pdf),
+        }
+    }
 }
 
 /// A network location as its icon shows it.
@@ -145,7 +167,7 @@ impl Art {
 
     /// The art of a listed item: a computer (a shortcut to a server, as
     /// Network lists one) or a share in a server listing on the bar, a
-    /// folder, a ZIP archive as a folder with the zip badge, else the
+    /// folder, a ZIP archive as a folder with a zipper, else the
     /// colour icon of the file's type. A folder whose name ends in `.zip`
     /// stays a plain folder. An icon chosen in File icons takes the place
     /// of the folder, the ZIP or the type's icon (LOOK-029).
@@ -180,15 +202,33 @@ impl Art {
     }
 
     /// The art of a file known only by its name, such as a member of a ZIP
-    /// archive: a ZIP as the folder with the zip badge, else the colour
+    /// archive: a ZIP as the folder with a zipper, else the colour
     /// icon of the file's type, or the icon chosen for it in File icons.
     pub(crate) fn for_file_name(name: &str) -> Self {
-        let usual = if is_zip(name, None) {
+        file_icons::art_for(name, Self::usual_for_file_name(name))
+    }
+
+    /// The art of a file known only by its name as [`Art::for_file_name`]
+    /// draws it when no icon is chosen in File icons.
+    pub(crate) fn usual_for_file_name(name: &str) -> Self {
+        if is_zip(name, None) {
             Art::ZipFolder
         } else {
             Art::File(FileType::of(name, None))
-        };
-        file_icons::art_for(name, usual)
+        }
+    }
+
+    /// This picture, chosen in File icons, as an item whose usual art is
+    /// `usual` shows it: with its format's name only when the item is of
+    /// that format, so a 7z archive shown as the folder with a zipper does
+    /// not say "ZIP" (LOOK-029).
+    pub(crate) fn chosen_for(self, usual: Self) -> Self {
+        match self {
+            chosen if chosen == usual => chosen,
+            Art::ZipFolder => Art::Unnamed(NamedPicture::ZipFolder),
+            Art::File(FileType::Pdf) => Art::Unnamed(NamedPicture::Pdf),
+            chosen => chosen,
+        }
     }
 
     /// The art of a network location called `label`: a server, or a share
@@ -276,6 +316,7 @@ fn names_a_drive_letter(label: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::icons::PlainFormat;
     use crate::test_support::{
         file_entry as file, folder_entry as folder, studio_nas_mapped_drive, studio_nas_server,
     };
@@ -310,11 +351,18 @@ mod tests {
     fn names_without_a_known_type_share_the_document() {
         assert_eq!(Art::for_entry(&file("ls")), Art::for_entry(&file("cargo")));
         assert_eq!(Art::for_entry(&file("ls")), Art::File(FileType::Document));
-        // A PDF is a kind of its own for Windows icon files, drawn as the
-        // document (LOOK-030).
+        // A PDF is a type of its own, with its own picture (LOOK-015) and
+        // its own kind for Windows icon files (LOOK-030).
         assert_eq!(Art::for_entry(&file("Report.PDF")), Art::File(FileType::Pdf));
-        assert_eq!(FileType::Pdf.icon(20), FileType::Document.icon(20));
-        assert_eq!(Art::for_entry(&file("Notes.txt")), Art::File(FileType::Text));
+        assert_ne!(
+            FileType::Pdf.icon(20),
+            FileType::Document.icon(20),
+            "a PDF has its own picture"
+        );
+        assert_eq!(
+            Art::for_entry(&file("Notes.txt")),
+            Art::File(FileType::Text(PlainFormat::Txt))
+        );
     }
 
     /// parity: LOOK-016

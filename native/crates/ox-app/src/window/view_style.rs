@@ -493,6 +493,7 @@ impl BrowserWindow {
         crate::icons::file_icons::follow(&preferences.file_icons);
         crate::folder_view::directory_icon::follow(preferences.directory_file_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
+        crate::icons::follow_format_names(preferences.format_names_on_icons);
         self.follow_git_status_preference();
         self.follow_colour_tags(preferences.colour_tags);
         for pane in self.folder_panes() {

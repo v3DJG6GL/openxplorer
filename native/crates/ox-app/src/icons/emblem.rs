@@ -14,8 +14,8 @@
 //!
 //! An emblem is a real bundled glyph on a small plate in the window's
 //! background colour, so it reads on any artwork. The link sits in the
-//! bottom-left corner, where Windows draws the shortcut arrow; the lock
-//! in the top-right corner, clear of the zip badge in the bottom-right.
+//! bottom-left corner, where Windows draws the shortcut arrow; the lock in
+//! the top-right corner.
 
 use std::cell::Cell;
 

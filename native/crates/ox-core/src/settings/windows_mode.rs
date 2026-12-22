@@ -169,6 +169,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("previewPaneArchives", preview_pane_archives, false, "Archive contents"),
     like_windows!("paneHoverDelay", pane_hover_delay, PaneHoverDelay::Off, "Show the item under the pointer in the Details and Preview panes"),
     like_windows!("lockEmblems", lock_emblems, false, "Mark items you can't change with a lock"),
+    like_windows!("formatNamesOnIcons", format_names_on_icons, false, "Show format names on file icons"),
     like_windows!("directoryFileIcons", directory_file_icons, false, "Keep custom folder icons in the folder"),
     like_windows!("sortFolderShortcutsWithFolders", sort_folder_shortcuts_with_folders, false, "Sort folder shortcuts with folders"),
     like_windows!("emptySpaceDoubleClick", empty_space_double_click, EmptySpaceDoubleClick::Nothing, "Double-click on empty space"),

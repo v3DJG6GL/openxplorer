@@ -80,7 +80,21 @@ and does not "improve" them away.
      is the project's own. The navigation pane's places take Fluent's colour
      icons, and the project's own colour icons in their style for Desktop,
      Downloads, Music and Network, which Fluent has no colour design of,
-     in place of Explorer's shell icons (issue #526).
+     in place of Explorer's shell icons (issue #526). Every common file
+     type has a picture of its own, as in Windows 11, but the pictures are
+     not Windows': Windows draws a type with the icon of the app that opens
+     it, such as Office's or Acrobat's, which no open icon set may copy.
+     Documents, pictures, videos and audio take Fluent's colour icons, and
+     each other type Fluent's colour page in its own colours with a white
+     Fluent glyph on it, never with a logo, a vendor's tile or its lettering;
+     a family keeps one colour, and a language takes the one its community
+     uses (the owner's decisions, 2026-12-20 and 2026-12-22). A ZIP archive
+     is the app's folder with a zipper on it, as Windows shows one. The format names the app adds to these pages
+     are a setting, not part of this exception: "Show format names on file
+     icons" (`formatNamesOnIcons`, Settings > Appearance > Icons) is on by
+     default and off in Pure Windows mode, as Windows' type icons carry no
+     name the file manager adds.
+     Windows icon files (LOOK-030) draw the types they have pictures for.
    - Running programs and scripts (`askToRunPrograms`) is not set: Windows
      runs a program or script on a double-click, which OpenXplorer does not do
      by default for safety, so Pure Windows mode leaves the setting as the user
@@ -341,7 +355,7 @@ flattened onto the named surface. Native targets are written as GTK 4.14
 | C43 | `dialog_stroke` (new) | `var(--border)` | ContentDialogBorderBrush = SurfaceStrokeColorDefault (CD#L43) | `@ox_window_stroke` | safe |
 | C44 | `shadow_ambient`, `shadow_key` (new) | `#0002`, `#0003`, `#0005`, `#20304e26` | Fluent neutral shadows `rgba(0,0,0,.12)` and `.14` in light, `.24` and `.28` in dark (FT `alias/lightColor.js` and `darkColor.js`, lines 179–180) | `alpha(black, .12)`, `alpha(black, .14)` / `alpha(black, .24)`, `alpha(black, .28)` | safe; used in §3.6 |
 | C45 | `rubberband` | none (web) | Explorer: translucent accent rectangle (observed, unverified) | border 1 px `@ox_accent`, fill `alpha(@ox_accent, .15)` | Keep (native). |
-| C46 | `doc_paper`, `doc_fold`, `doc_stroke`: file art | `#fafcfe`, `#e5ecf5`, `#c9d3df` / `#dbe3ec`, `#b7c8dc`, `#94a6bb` | none (Explorer artwork is proprietary) | current values | Keep (identity). |
+| C46 | `doc_paper`, `doc_fold`, `doc_stroke`: file art | `#fafcfe`, `#e5ecf5`, `#c9d3df` / `#dbe3ec`, `#b7c8dc`, `#94a6bb` | none (Explorer artwork is proprietary) | current values; the file types' pictures (owner, 2026-12-20) are Fluent's colour document page recoloured per type (its gradient, shade and fold; `PICTURES` in `native/tools/build_file_type_icons.py`), with the glyph and label in white fading to a tint of the page, as Fluent's `document_text` lines are, one picture for both themes and high contrast (`native/icon-sources/README.md`) | Keep (identity). |
 | C47 | `capacity`: drive bar | 4 px `@accent` on a `@hover` track | Explorer: accent bar that turns red when nearly full (observed, unverified) | 4 px `@ox_accent` on `@ox_hover`, radius 2; `@ox_critical_fill` at ≥ 90 % full | Keep; red is a gain. This PC's tiles use 6 px with a 1 px `@ox_border` trough, radius 1, as Windows 11's thin drive bar (§4.16, 2026-11-06); the sidebar keeps 3 px. |
 
 ### 3.2 Typography
@@ -1250,7 +1264,7 @@ and listed in `THIRD_PARTY_NOTICES.md`.
 | Font | Licence facts (source) | Decision |
 |---|---|---|
 | Segoe UI Variable, Segoe UI | Proprietary Windows fonts. "the redistribution of fonts supplied with Windows is generally not allowed" (L-FONTFAQ). Naming a Windows font in a font stack is allowed: "you don't even need to be a Windows licensee to include a Windows font name in a CSS font stack" (L-FONTFAQ). | Never bundle or download. Keep the names first in the stack so a legitimately installed copy is used. |
-| Selawik | Microsoft, SIL OFL 1.1, **Reserved Font Name "Selawik"**; "an open source replacement for Segoe UI"; known issues: "missing kerning to match Segoe UI", "needs improved hinting" (SEL). Covers Latin only (fc-query on Zorin's copy: no Greek or Cyrillic). Zorin's copy has no kerning at all and no `tnum` (§2). Weights: Light, Semilight, Regular, Semibold, Bold. | Not in the default stack (T01). It is a sign-off candidate, **visible** on Zorin, which ships it (`fonts-selawik-zorin-os`); elsewhere text would stay Noto Sans. Judge the missing kerning at 12 px before adopting it. Do not bundle at runtime (§6.2). Packages may recommend the distribution's Selawik; a bundled copy must stay unmodified (any subset must be renamed, per the RFN), with `OFL.txt` in `licenses/` and a notice entry. Non-Latin text falls back to Noto per glyph. |
+| Selawik | Microsoft, SIL OFL 1.1, **Reserved Font Name "Selawik"**; "an open source replacement for Segoe UI"; known issues: "missing kerning to match Segoe UI", "needs improved hinting" (SEL). Covers Latin only (fc-query on Zorin's copy: no Greek or Cyrillic). Zorin's copy has no kerning at all and no `tnum` (§2). Weights: Light, Semilight, Regular, Semibold, Bold. | Not in the default stack (T01). It is a sign-off candidate, **visible** on Zorin, which ships it (`fonts-selawik-zorin-os`); elsewhere text would stay Noto Sans. Judge the missing kerning at 12 px before adopting it. Do not bundle at runtime (§6.2). Packages may recommend the distribution's Selawik; a bundled copy must stay unmodified (any subset must be renamed, per the RFN), with `OFL.txt` in `licenses/` and a notice entry. Non-Latin text falls back to Noto per glyph. The file-type pictures' format names are Selawik Semibold 1.01 outlines: an unmodified `selawksb.ttf` is in `native/icon-sources/file-types/fonts/` as a build input of `native/tools/build_file_type_icons.py` only, with `licenses/Selawik-OFL-1.1.txt` and a notice entry; the app neither ships nor loads it (owner, 2026-12-20). |
 | Noto Sans | SIL OFL 1.1, a system font | Stays the face that actually renders on Zorin, which is today's look (T01). |
 | Desktop font (Inter on Zorin) | system | Optional setting "Use desktop font" (gain, §8). Not the default, because it would change the identity. |
 

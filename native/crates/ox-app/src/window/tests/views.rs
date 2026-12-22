@@ -9,7 +9,7 @@ use crate::folder_view::cells::FileCell;
 use crate::folder_view::column_titles;
 use crate::folder_view::grid::IconSize;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
-use crate::icons::{Art, FileType};
+use crate::icons::{Art, DiscFormat, FileType, NamedPicture, PlainFormat};
 use crate::test_support::harness::{
     application, descendants, shown_texts, skin, wait_for_frames, wait_until, Fixture, TestWindow, ThemeGuard,
 };
@@ -221,7 +221,7 @@ fn both_views_show_each_name_with_its_icon() {
         let cells = descendants::<FileCell>(&view_widget);
         let notes = cells.iter().find(|cell| cell.name() == "Notes 2.txt");
         let notes = notes.unwrap_or_else(|| panic!("the {view} view shows Notes 2.txt"));
-        let text_icon = Some(Art::File(FileType::Text));
+        let text_icon = Some(Art::File(FileType::Text(PlainFormat::Txt)));
         assert_eq!(notes.art(), text_icon, "the {view} view shows the item's icon");
     }
 }
@@ -236,6 +236,7 @@ fn icons_chosen_in_file_icons_replace_the_usual_ones_at_once() {
     let fixture = Fixture::standard();
     fixture.write("Photos 2026.zip");
     fixture.write("Disc.iso");
+    fixture.write("Plans.7z");
     let test = TestWindow::open(&fixture.uri());
     super::support::show_file_name_extensions(&test);
     let art_of = |name: &str| {
@@ -258,26 +259,94 @@ fn icons_chosen_in_file_icons_replace_the_usual_ones_at_once() {
         Some(Art::ZipFolder),
         "the usual folder with a zipper"
     );
-    assert_eq!(art_of("Disc.iso"), Some(Art::File(FileType::Document)));
+    assert_eq!(
+        art_of("Disc.iso"),
+        Some(Art::File(FileType::DiscImage(DiscFormat::Iso))),
+        "the disc image's own picture"
+    );
 
     choose("zip", Some("zip-document"));
     choose(".iso", Some("zip-folder"));
+    choose("archive", Some("zip-folder"));
+    choose("text", Some("pdf"));
     wait_until("the archive to show the document with a zipper", || {
         art_of("Photos 2026.zip") == Some(Art::ZipDocument)
     });
     wait_until("the .iso file to show its ending's icon", || {
-        art_of("Disc.iso") == Some(Art::ZipFolder)
+        art_of("Disc.iso") == Some(Art::Unnamed(NamedPicture::ZipFolder))
     });
-    assert_eq!(
-        art_of("Notes 2.txt"),
-        Some(Art::File(FileType::Text)),
-        "other types keep theirs"
-    );
+    wait_until("the 7z archive to show the folder without \"ZIP\"", || {
+        art_of("Plans.7z") == Some(Art::Unnamed(NamedPicture::ZipFolder))
+    });
+    wait_until("the text file to show the PDF page without \"PDF\"", || {
+        art_of("Notes 2.txt") == Some(Art::Unnamed(NamedPicture::Pdf))
+    });
 
+    choose("text", None);
+    wait_until("the text file to show its own icon again", || {
+        art_of("Notes 2.txt") == Some(Art::File(FileType::Text(PlainFormat::Txt)))
+    });
     choose("zip", None);
     wait_until("the archive to show the usual icon again", || {
         art_of("Photos 2026.zip") == Some(Art::ZipFolder)
     });
+}
+
+/// "Show format names on file icons" (Settings > Appearance > Icons) takes
+/// the format's name off every file's picture in the open folder at once,
+/// as Pure Windows mode does, and on puts it back.
+///
+/// parity: LOOK-015
+#[gtk::test]
+fn turning_format_names_off_redraws_the_open_folder_at_once() {
+    use ox_core::settings::PreferencesUpdate;
+
+    let fixture = Fixture::standard();
+    fixture.write("Report.pdf");
+    fixture.write("Install.iso");
+    let test = TestWindow::without_tabs();
+    test.share_one_view();
+    test.window.show_view(FolderView::Icons(IconSize::LARGE));
+    test.show(&fixture.uri());
+    let picture_of = |name: &str| {
+        let view_widget = test.window.folder_pane().view_widget();
+        descendants::<FileCell>(&view_widget)
+            .into_iter()
+            .find(|cell| cell.name().starts_with(name))
+            .and_then(|cell| cell.picture_name())
+    };
+    let show_names = |on: bool| {
+        test.change_preferences(&PreferencesUpdate {
+            format_names_on_icons: Some(on),
+            ..PreferencesUpdate::default()
+        });
+    };
+    wait_until("the PDF to show its name", || {
+        picture_of("Report").as_deref() == Some("ox-type-pdf-pdf-48-color")
+    });
+    assert_eq!(
+        picture_of("Install").as_deref(),
+        Some("ox-type-disc-image-iso-48-color")
+    );
+
+    show_names(false);
+    wait_until("the PDF to show its page without the name", || {
+        picture_of("Report").as_deref() == Some("ox-type-pdf-48-color")
+    });
+    assert_eq!(
+        picture_of("Install").as_deref(),
+        Some("ox-type-disc-image-48-color"),
+        "the disc image shows its family's picture"
+    );
+
+    show_names(true);
+    wait_until("the PDF to show its name again", || {
+        picture_of("Report").as_deref() == Some("ox-type-pdf-pdf-48-color")
+    });
+    assert_eq!(
+        picture_of("Install").as_deref(),
+        Some("ox-type-disc-image-iso-48-color")
+    );
 }
 
 /// A real symbolic link carries the link emblem and a file without write
