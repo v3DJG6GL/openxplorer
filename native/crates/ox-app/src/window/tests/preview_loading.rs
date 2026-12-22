@@ -375,13 +375,18 @@ fn card(test: &TestWindow) -> Card {
     )
 }
 
+/// Whether the file shown still loads.
+fn loads(test: &TestWindow) -> bool {
+    test.window.quick_preview_loading().is_some_and(|(loading, _)| loading)
+}
+
 /// Shows the file at `index`, waits until it is read and rests 300 ms;
 /// what shows it.
 fn rest_on(test: &TestWindow, index: usize) -> Option<Shows> {
     test.window.show_quick_preview_at(index);
     let start = Instant::now();
     wait_for(Duration::from_millis(100));
-    while test.window.quick_preview_loading().is_some_and(|(loading, _)| loading) {
+    while loads(test) {
         assert!(start.elapsed() < Duration::from_secs(10), "{index}: {:?}", card(test));
         wait_for(Duration::from_millis(20));
     }
@@ -402,7 +407,9 @@ fn open_every_kind(fixture: &Fixture) -> (TestWindow, Vec<Option<Shows>>) {
 /// hold changes nothing, read at once or a second later: the first file
 /// shows as it was, under its own name, and no loading view of either
 /// file comes later. A message replaces the file at once, so stepping
-/// back from one is a new step.
+/// back from one is a new step; so is stepping back once the other file's
+/// content showed (read at once, or kept), after which the first file
+/// shows as it was once read again.
 ///
 /// parity: VIEW-070
 #[gtk::test]
@@ -418,11 +425,17 @@ fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
                 let before = card(&test);
                 let reads = later.then(LaterReads::new);
                 test.window.show_quick_preview_at(to);
-                // The first file's content stays drawn for the hold.
+                // The first file's content stays drawn for the hold, unless
+                // the other file's is there sooner (read at once, or kept).
                 let away = Instant::now();
+                let mut arrived = false;
                 while away.elapsed() < Duration::from_millis(60) {
                     wait_for(Duration::from_millis(15));
+                    arrived = !loads(&test);
                     let now = card(&test);
+                    if arrived {
+                        break;
+                    }
                     if (now.3, &now.5, now.6) != (before.3, &before.5, before.6) {
                         changed.push(format!("{later} {from} → {to} at {:?}: {before:?} became {now:?}", away.elapsed()));
                         break;
@@ -430,6 +443,23 @@ fn stepping_back_within_the_hold_keeps_every_kind_as_it_was() {
                 }
                 test.window.show_quick_preview_at(from);
                 let back = Instant::now();
+                if arrived {
+                    // A new step: once read again, the first file shows in
+                    // the same part as before. Its "No preview available."
+                    // is the pane's or the loading view's, as the read ends
+                    // before or after the view shows.
+                    drop(reads);
+                    let again = |now: &Card| !loads(&test) && (&now.0, now.1, &now.2) == (&before.0, before.1, &before.2);
+                    let (mut now, start) = (card(&test), Instant::now());
+                    while !again(&now) && start.elapsed() < Duration::from_secs(5) {
+                        wait_for(Duration::from_millis(20));
+                        now = card(&test);
+                    }
+                    if !again(&now) {
+                        changed.push(format!("{later} {from} → {to} (shown) → back: {before:?} became {now:?}"));
+                    }
+                    continue;
+                }
                 while back.elapsed() < Duration::from_millis(900) {
                     wait_for(Duration::from_millis(15));
                     let now = card(&test);
@@ -456,14 +486,15 @@ fn stepping_back_after_the_hold_shows_only_the_first_file() {
     let fixture = every_kind();
     let (test, kinds) = open_every_kind(&fixture);
     let part = |shows: Option<Shows>| if shows == Some(Shows::Pane) { "pane" } else { "room" };
-    for from in 0..KINDS {
-        let kept = kinds[from];
+    for (from, &kept) in kinds.iter().enumerate() {
         for to in (0..KINDS).filter(|to| *to != from) {
             rest_on(&test, from);
             let name = card(&test).0;
             let later = LaterReads::new();
             test.window.show_quick_preview_at(to);
             wait_for(Duration::from_millis(400));
+            // A message, or content kept, shows in spite of the later reads.
+            let shown = !loads(&test);
             test.window.show_quick_preview_at(from);
             let back = Instant::now();
             while back.elapsed() < Duration::from_millis(600) {
@@ -471,8 +502,8 @@ fn stepping_back_after_the_hold_shows_only_the_first_file() {
                 let now = card(&test);
                 assert_eq!(now.0, name, "{from} → {to} → back");
                 // The other file's content shown stays for the hold, as any
-                // file's does: only a message shows by then.
-                let held = back.elapsed() < 2 * HOLD && kinds[to] == Some(Shows::Icon) && now.2 == "room";
+                // file's does.
+                let held = shown && back.elapsed() < 2 * HOLD;
                 if held {
                     continue;
                 }

@@ -1077,7 +1077,7 @@ impl QuickPreview {
     fn step_to(&self, uri: &str) -> Step {
         let shows_content = self.shows_content();
         self.loading.cancel();
-        self.pane.cancel_loading();
+        self.pane.stop_loading();
         let mut state = self.state.borrow_mut();
         state.loading = false;
         state.pending_tools = None;
