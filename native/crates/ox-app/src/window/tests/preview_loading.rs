@@ -19,7 +19,7 @@ use crate::test_support::harness::{wait_for, wait_for_frames, wait_until, Fixtur
 use crate::test_support::pdfs;
 use crate::thumbnails::documents;
 use crate::window::preview_controls::PreviewControls;
-use crate::window::preview_loading::{LoadingView, Placement, Subject, HOLD};
+use crate::window::preview_loading::{LoadingView, Placement, Subject, HOLD, RING_AFTER};
 use crate::window::quick_preview::Shows;
 
 /// A loading view of its own, 400 px square, in a window.
@@ -210,12 +210,13 @@ fn two_pictures() -> (Fixture, TestWindow) {
 #[gtk::test]
 fn quick_preview_shows_the_next_file_loading_after_a_moment() {
     let (_fixture, test) = two_pictures();
+    // From the start, so the next picture is not read ahead either.
+    let later = LaterReads::new();
     focus_item(&test, 0);
     press_key_space(&test);
     wait_until("the first picture", || {
         test.window.quick_preview_shows() == Some(Shows::Picture)
     });
-    let later = LaterReads::new();
     let place = |test: &TestWindow| {
         test.window
             .with_quick_preview_controls(|controls: &PreviewControls| {
@@ -227,16 +228,24 @@ fn quick_preview_shows_the_next_file_loading_after_a_moment() {
     let before = place(&test);
     let start = Instant::now();
     assert!(press(&test, gdk::Key::Right));
-    wait_for(Duration::from_millis(100));
-    assert_eq!(
-        test.window.quick_preview_shows(),
-        Some(Shows::Picture),
-        "kept at 100 ms"
-    );
-    wait_until("the loading view", || {
-        test.window.quick_preview_shows() == Some(Shows::Loading)
-    });
-    assert!(start.elapsed() >= HOLD);
+    let (_, view) = test.window.quick_preview_loading().expect("the card");
+    let until = view.moments().1.expect("the view waits");
+    assert!(until >= start + HOLD, "held 150 ms from the step");
+    // Until then, by the view's own clock, the picture stays whenever the
+    // test gets to look; then the loading view takes its place.
+    loop {
+        let (now, shows) = (Instant::now(), test.window.quick_preview_shows());
+        if now < until {
+            assert_eq!(shows, Some(Shows::Picture), "kept at {:?}", now - start);
+        } else if shows == Some(Shows::Loading) {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "the loading view: {shows:?}"
+        );
+        wait_for(Duration::from_millis(5));
+    }
     let (loading, view) = test.window.quick_preview_loading().expect("the card");
     assert!(loading && view.is_shown());
     assert!(
@@ -282,12 +291,13 @@ fn quick_preview_shows_a_cached_thumbnail_while_the_next_picture_loads() {
     let (fixture, test) = two_pictures();
     let next = fixture.uri_of("2 Lighthouse.png");
     write_thumbnail(&next, &fixture.path("2 Lighthouse.png"));
+    // From the start, so the next picture is not read ahead either.
+    let _later = LaterReads::new();
     focus_item(&test, 0);
     press_key_space(&test);
     wait_until("the first picture", || {
         test.window.quick_preview_shows() == Some(Shows::Picture)
     });
-    let _later = LaterReads::new();
     crate::thumbnails::forget_kept_previews();
     assert!(press(&test, gdk::Key::Right));
     wait_until("the loading view", || {
@@ -305,15 +315,37 @@ fn quick_preview_shows_a_cached_thumbnail_while_the_next_picture_loads() {
 #[gtk::test]
 fn stepping_fast_shows_no_ring_and_back_changes_nothing() {
     let (_fixture, test) = two_pictures();
+    // From the start, so the next picture is not read ahead either.
+    let _later = LaterReads::new();
     focus_item(&test, 0);
     press_key_space(&test);
-    wait_until("the first picture", || {
-        test.window.quick_preview_shows() == Some(Shows::Picture)
-    });
-    let _later = LaterReads::new();
-    assert!(press(&test, gdk::Key::Right));
-    wait_for(Duration::from_millis(50));
-    assert!(press(&test, gdk::Key::Left));
+    let first_picture = || {
+        wait_until("the first picture", || {
+            test.window.quick_preview_shows() == Some(Shows::Picture)
+                && test
+                    .window
+                    .quick_preview_loading()
+                    .is_some_and(|(loading, _)| !loading)
+        });
+    };
+    first_picture();
+    let (_, view) = test.window.quick_preview_loading().expect("the card");
+    // Back about 50 ms later, before the loading view took the picture's
+    // place by its own clock. A test held up past that tries again.
+    for attempt in 1.. {
+        assert!(press(&test, gdk::Key::Right));
+        let away = Instant::now();
+        while away.elapsed() < Duration::from_millis(50) && !view.is_shown() {
+            wait_for(Duration::from_millis(5));
+        }
+        let held = !view.is_shown();
+        assert!(press(&test, gdk::Key::Left));
+        if held {
+            break;
+        }
+        assert!(attempt < 5, "held up past the hold {attempt} times");
+        first_picture();
+    }
     wait_for(Duration::from_millis(250));
     assert_eq!(
         test.window.quick_preview_shows(),
@@ -330,8 +362,15 @@ fn stepping_fast_shows_no_ring_and_back_changes_nothing() {
             gdk::Key::Left
         };
         assert!(press(&test, key));
+        assert!(!view.shows().1, "a step takes the ring away");
         wait_for(Duration::from_millis(100));
-        assert!(!view.shows().1, "no ring while stepping");
+        // The ring comes 500 ms into one file's loading, by the view's own
+        // clock, so stepping faster never shows it.
+        let started = view.moments().0;
+        assert!(
+            !view.shows().1 || started.is_some_and(|started| started.elapsed() >= RING_AFTER),
+            "no ring while stepping"
+        );
     }
 }
 

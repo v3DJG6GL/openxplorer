@@ -865,6 +865,15 @@ impl LoadingView {
         icon.is_visible().then(|| icon.art()).flatten()
     }
 
+    /// When the loading began, from which the moments count, and when the
+    /// view takes the page's place if it has not, by the view's own clock,
+    /// for tests.
+    #[cfg(test)]
+    pub(in crate::window) fn moments(&self) -> (Option<Instant>, Option<Instant>) {
+        let state = self.imp().state.borrow();
+        (state.started, state.until)
+    }
+
     /// Whether a timer is waiting for the next moment, for tests.
     #[cfg(test)]
     pub(in crate::window) fn waits(&self) -> bool {
