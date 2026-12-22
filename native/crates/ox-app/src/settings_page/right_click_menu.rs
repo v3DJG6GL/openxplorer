@@ -605,18 +605,19 @@ fn source_title(source: MenuSource) -> &'static str {
 
 /// Where `command` goes by default in `arrangement`: where the menu puts
 /// it with `preferences` as they are, Windows' switches and where each
-/// source goes among them, but no command's own place; in Compact
-/// actions, behind Show more options when its menu leaves it out
-/// ([`compact_leaves_out`]).
+/// source goes among them (the sync client's as the preview's client has
+/// it), but no command's own place; in Compact actions, behind Show more
+/// options when its menu leaves it out ([`compact_leaves_out`]).
 fn default_placement(
     preferences: &Preferences,
     command: MenuCommand,
     arrangement: MenuArrangement,
 ) -> Placement {
-    let layout = RightClickLayout {
-        placements: BTreeMap::new(),
-        ..RightClickLayout::from_preferences(preferences, arrangement)
-    };
+    let mut layout = RightClickLayout::from_preferences(preferences, arrangement);
+    if let Some(client) = cloud_sync::connected_clients().into_iter().next() {
+        layout = layout.for_client(preferences, &client.title);
+    }
+    layout.placements.clear();
     let listed = arrangement != MenuArrangement::Compact || !compact_leaves_out(preferences, command);
     layout.placement(command, listed)
 }
@@ -899,23 +900,64 @@ fn filter(page: &SettingsPage, list: &CustomizeList) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cloud_sync::fake_client::{FakeClient, MenuReply, MenuScript};
+    use crate::test_support::harness::wait_until;
 
-    /// For every source, each of its places, both Windows 11 styles and
-    /// each command of the source placed in the menu, in a submenu or
-    /// hidden: the row shows the place chosen, keeps it, and the menu a
-    /// right-click builds puts the command there. Before, the default
-    /// the row compared with left out the source's place, so Submenu
-    /// under Section or Mixed in All commands was taken for the default
-    /// and forgotten, and the service actions followed their source's
-    /// place alone.
+    /// For every source (a sync client's too), each of its places, both
+    /// Windows 11 styles and each command of the source placed in the
+    /// menu, in a submenu or hidden: the row shows the place chosen, keeps
+    /// it, and the menu a right-click builds puts the command there.
+    /// Before, the default the row compared with left out the source's
+    /// place, so Submenu under Section or Mixed in All commands was taken
+    /// for the default and forgotten, and the service actions followed
+    /// their source's place alone. The client's name is longer than the
+    /// preview shows, which read its choice under the cut name.
     ///
-    /// parity: CMD-047
-    #[test]
+    /// parity: CMD-047, CMD-048
+    #[gtk::test]
     fn every_place_of_every_command_is_where_the_menu_puts_it() {
+        let title = "ExampleCloud Storage Sync";
+        let runtime = tempfile::tempdir().expect("a runtime folder");
+        let synced = tempfile::tempdir().expect("a synced folder");
+        cloud_sync::use_runtime_dir_for_tests(Some(runtime.path()));
+        let client = FakeClient::start_with_menu(
+            runtime.path(),
+            "example",
+            vec![synced.path().to_path_buf()],
+            |_| None,
+            MenuScript {
+                protocol: Some("1.1"),
+                strings: vec![format!("STRING:CONTEXT_MENU_TITLE:{title}")],
+                menu: MenuReply::Items(Box::new(|_: &[&str]| {
+                    vec!["MENU_ITEM:SHARE::Share options".to_owned()]
+                })),
+                ..MenuScript::default()
+            },
+        );
+        cloud_sync::connect(std::slice::from_ref(&client.socket));
+        wait_until("the client", || {
+            cloud_sync::connected_clients()
+                .first()
+                .is_some_and(|client| client.title == title)
+        });
+        // Its last answer, which the preview draws.
+        let file = synced.path().join("Notes.txt");
+        std::fs::write(&file, "").expect("a synced file");
+        wait_until("the client's answer", || {
+            let _ = cloud_sync::ask_menu(&client.socket, std::slice::from_ref(&file), |_| {});
+            crate::test_support::harness::wait_for(std::time::Duration::from_millis(50));
+            cloud_sync::connected_clients()[0].last_items.is_some()
+        });
+
         let places = [Placement::Menu, Placement::Submenu, Placement::Hidden];
+        let sources = [
+            (MenuSource::Services, MenuSource::Services.key().to_owned()),
+            (MenuSource::OpenXplorer, MenuSource::OpenXplorer.key().to_owned()),
+            (MenuSource::Cloud, cloud_key(title)),
+        ];
         let mut checked = Vec::new();
         for arrangement in [MenuArrangement::Compact, MenuArrangement::AllCommands] {
-            for source in MenuSource::CHOSEN {
+            for (source, key) in &sources {
                 for choice in [
                     SourcePlacement::Submenu,
                     SourcePlacement::Section,
@@ -927,10 +969,10 @@ mod tests {
                         ..MenuUpdate::default()
                     }));
                     assert_eq!(MenuArrangement::chosen(&preferences), arrangement);
-                    preferences.apply(&place_source(&preferences, source.key(), source, choice));
+                    preferences.apply(&place_source(&preferences, key, *source, choice));
                     let commands = MenuCommand::ALL
                         .into_iter()
-                        .filter(|command| command.group().source() == source);
+                        .filter(|command| command.group().source() == *source);
                     for command in commands {
                         let case = format!("{arrangement:?}, {source:?} {choice:?}, {command:?}");
                         for place in places {
@@ -962,7 +1004,16 @@ mod tests {
                 }
             }
         }
-        assert!(checked.contains(&MenuCommand::ServiceActions), "{checked:?}");
-        assert!(checked.contains(&MenuCommand::Duplicate), "{checked:?}");
+        for command in [
+            MenuCommand::ServiceActions,
+            MenuCommand::Duplicate,
+            MenuCommand::SyncClient,
+            MenuCommand::KeepOnDevice,
+            MenuCommand::FreeUpSpace,
+        ] {
+            assert!(checked.contains(&command), "{command:?} in {checked:?}");
+        }
+        client.quit();
+        cloud_sync::use_runtime_dir_for_tests(None);
     }
 }
