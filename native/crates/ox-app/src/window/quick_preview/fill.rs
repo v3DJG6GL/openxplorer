@@ -157,6 +157,11 @@ pub(super) struct Chrome {
     /// Where the controls go, and where they are drawn now.
     controls_place: Cell<Option<(i32, i32, i32, i32)>>,
     controls_glide: Glide,
+    /// The controls have a right end to keep: a file's own were placed, or
+    /// the user stepped, since the card opened. Before that only ‹ n of m ›
+    /// shows while the file is read, whose end is not kept, even with the
+    /// pointer resting there.
+    controls_settled: Cell<bool>,
     /// The controls show.
     controls_shown: Cell<bool>,
     /// Where the filmstrip's pill goes, whether that is the hidden
@@ -230,6 +235,7 @@ impl Chrome {
             last_step: Cell::new(None),
             controls_place: Cell::new(None),
             controls_glide: Glide::default(),
+            controls_settled: Cell::new(false),
             controls_shown: Cell::new(false),
             strip_place: Cell::new(None),
             strip_low: Cell::new(false),
@@ -257,6 +263,7 @@ impl Chrome {
         self.last_step.set(None);
         self.controls_glide.forget();
         self.controls_place.set(None);
+        self.controls_settled.set(false);
         self.strip_place.set(None);
         self.strip_low.set(false);
         self.strip_glide.forget();
@@ -295,6 +302,7 @@ impl Chrome {
     /// Notes a step to another item: the controls keep their right end a
     /// while.
     pub(super) fn note_step(&self) {
+        self.controls_settled.set(true);
         self.last_step.set(Some(Instant::now()));
     }
 
@@ -741,10 +749,11 @@ impl BrowserWindow {
             return Some(self.place_quick_controls(stage, bar));
         }
         if child == chrome.controls_pin.upcast_ref::<gtk::Widget>() {
-            let (x, y, width, _) = chrome.controls_place.get()?;
+            // On the controls' corner while they glide, too.
+            let drawn = layer::whole(chrome.controls_glide.drawn()?);
             return Some(gtk::Allocation::new(
-                x + width - PIN + PIN_OUT,
-                y - PIN_OUT,
+                drawn.x() + drawn.width() - PIN + PIN_OUT,
+                drawn.y() - PIN_OUT,
                 PIN,
                 PIN,
             ));
@@ -797,7 +806,11 @@ impl BrowserWindow {
         };
         let mut width = wanted.min(room).max(least);
         let in_use = chrome.in_bottom.get() || keyboard_in(self, bar) || chrome.stepped_lately();
-        let place = chrome.controls_place.get().filter(|_| in_use);
+        let settled = chrome.controls_settled.get();
+        let place = chrome.controls_place.get().filter(|_| in_use && settled);
+        chrome
+            .controls_settled
+            .set(settled || preview.controls.shown_tools() != Tools::None);
         let x = if let Some((x, _, before, _)) = place {
             let right = x + before;
             width = width.max(before).min(room).max(least);
