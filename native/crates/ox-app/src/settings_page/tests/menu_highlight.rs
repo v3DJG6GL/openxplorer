@@ -25,14 +25,9 @@ fn highlighted(drawn: &impl IsA<gtk::Widget>) -> Vec<String> {
 
 /// Waits until `labels` are what the preview highlights in its menu.
 fn expect_highlighted(preview: &MenuPreview, labels: &[&str]) {
-    let shown = || highlighted(&preview.picture());
-    for _ in 0..100 {
-        if shown() == labels {
-            break;
-        }
-        wait_for(Duration::from_millis(20));
-    }
-    assert_eq!(shown(), labels);
+    wait_until(&format!("{labels:?} to be highlighted"), || {
+        highlighted(&preview.picture()) == labels
+    });
 }
 
 /// Scrolls the settings to `setting` and puts the pointer on its title, at
@@ -256,4 +251,100 @@ fn a_highlighted_row_out_of_view_is_scrolled_to() {
     #[expect(clippy::float_cmp, reason = "nothing set it")]
     let stayed = shown.value() == scrolled;
     assert!(stayed, "nothing scrolls back");
+}
+
+/// The switches above and below the list highlight what they add or move:
+/// the strip's buttons, also as rows, Show more options and Properties;
+/// their group's heading, all of it. What the menu shown does not have
+/// highlights nothing.
+///
+/// parity: CMD-047
+#[gtk::test]
+fn the_other_switches_highlight_what_they_add_or_move() {
+    let settings = SettingsTest::open();
+    let style = |label: &str| choices_of(&settings.row("Right-click menu")).choose_labelled(label);
+    style("Windows 11");
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize(&settings, 1400);
+    let mut pointer = Pointer::connect();
+    let mut expect = |title: &str, labels: &[&str]| {
+        point_at(&settings, &mut pointer, &settings.row(title));
+        expect_highlighted(&preview, labels);
+    };
+    let strip = ["Cut", "Copy", "Paste", "Rename", "Delete"];
+    expect("Buttons in the right-click menu", &strip);
+    expect("Service actions", &["Service actions"]);
+    expect("Right-click menu", &[]);
+    expect("Shift+F10 opens the classic menu", &[]);
+    expect("Arrange primary actions inline", &strip);
+    expect(
+        "Move Properties to the bottom of the context menu",
+        &["Properties"],
+    );
+    // No client is connected.
+    expect("Keep cloud storage actions in their own section", &[]);
+    let more = settings.row("Show more options");
+    switch_of(&more).set_active(false);
+    expect("Show more options", &[]);
+    switch_of(&more).set_active(true);
+    expect("Show more options", &["Show more options"]);
+    // The buttons as rows are the strip's no more.
+    switch_of(&settings.row("Arrange primary actions inline")).set_active(true);
+    expect("Arrange primary actions inline", &strip);
+    expect("Buttons in the right-click menu", &[]);
+    style("All commands");
+    expect("Show OpenXplorer's own commands in menus", &["OpenXplorer"]);
+    expect("Show more options", &[]);
+    style("Windows 11");
+    let heading = group(&settings, "Additional options").heading();
+    point_at(&settings, &mut pointer, &heading);
+    let all = [&strip[..], &["Properties", "Show more options"]].concat();
+    expect_highlighted(&preview, &all);
+}
+
+/// A connected client's source row highlights the client's rows, and the
+/// heading of the sources all of theirs.
+///
+/// parity: CMD-047, CMD-048
+#[gtk::test]
+fn a_clients_source_and_the_sources_heading_are_highlighted() {
+    use crate::cloud_sync::fake_client::{FakeClient, MenuScript};
+    use crate::cloud_sync::{connect, use_runtime_dir_for_tests};
+
+    let settings = SettingsTest::open();
+    choices_of(&settings.row("Right-click menu")).choose_labelled("All commands");
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    resize(&settings, 1400);
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    let synced = tempfile::tempdir().expect("a synced folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let client = FakeClient::start_with_menu(
+        runtime.path(),
+        "ExampleCloud",
+        vec![synced.path().to_path_buf()],
+        |_| None,
+        MenuScript {
+            protocol: Some("1.1"),
+            strings: vec!["STRING:CONTEXT_MENU_TITLE:ExampleCloud".to_owned()],
+            ..MenuScript::default()
+        },
+    );
+    connect(std::slice::from_ref(&client.socket));
+    let sources = group(&settings, "Where each source goes");
+    let first = || sources.rows().remove(0);
+    wait_until("the client's source row", || {
+        first().title_label().text() == "ExampleCloud"
+    });
+    let mut pointer = Pointer::connect();
+    point_at(&settings, &mut pointer, &first());
+    expect_highlighted(&preview, &["ExampleCloud"]);
+    let section = settings.row("Keep cloud storage actions in their own section");
+    point_at(&settings, &mut pointer, &section);
+    expect_highlighted(&preview, &["ExampleCloud"]);
+    point_at(&settings, &mut pointer, &sources.heading());
+    expect_highlighted(&preview, &["ExampleCloud", "Service actions", "OpenXplorer"]);
+    client.quit();
+    use_runtime_dir_for_tests(None);
 }

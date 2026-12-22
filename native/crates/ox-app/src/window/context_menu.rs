@@ -56,7 +56,7 @@ pub(super) use layout::end_menu;
 use layout::{arrange, Arrangement, MenuLayout};
 pub(crate) use layout::{
     cloud_key, windows_switch, Arrangement as MenuArrangement, CommandItems, Group as MenuGroup, MenuCommand,
-    MenuLayout as RightClickLayout, MenuPart, Source as MenuSource,
+    MenuLayout as RightClickLayout, MenuPart, Source as MenuSource, MORE_OPTIONS_ROWS,
 };
 
 /// How far into a row, and from the view's corner without one, a menu

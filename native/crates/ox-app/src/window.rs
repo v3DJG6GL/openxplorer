@@ -253,7 +253,7 @@ pub(crate) use closing::{QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};
 pub(crate) use compact_density::DENSITY_CLASS as COMPACT_DENSITY_CLASS;
 pub(crate) use context_menu::{
     cloud_key, compact_leaves_out, right_click_menu_preview, windows_switch, CommandItems, MenuArrangement,
-    MenuCommand, MenuGroup, MenuPart, MenuSource, PreviewSubject, RightClickLayout,
+    MenuCommand, MenuGroup, MenuPart, MenuSource, PreviewSubject, RightClickLayout, MORE_OPTIONS_ROWS,
 };
 #[cfg(feature = "fuzzing")]
 pub(crate) use desktop_link::fuzz_link;

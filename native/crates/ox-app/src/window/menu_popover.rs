@@ -602,7 +602,8 @@ impl StillMenu {
 fn highlight(drawn: &DrawnItems, part: Option<&MenuPart>) -> Option<gtk::Widget> {
     let mut first = None;
     for (widget, item) in drawn {
-        let is_at = part.is_some_and(|part| part.is_at(item));
+        let in_strip = widget.is::<gtk::Button>();
+        let is_at = part.is_some_and(|part| part.is_at(item, in_strip));
         toggle_class(widget, SETTING_HIGHLIGHT, is_at);
         if is_at && first.is_none() {
             first = Some(widget.clone());

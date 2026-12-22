@@ -604,14 +604,21 @@ impl MenuCommand {
     }
 }
 
-/// What a setting of Settings › Customize the right-click menu places,
-/// which its preview highlights (CMD-047).
+/// What a setting of Settings › Menus & shortcuts places in the
+/// right-click menu, which its preview highlights (CMD-047).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MenuPart {
     /// The rows and buttons of these commands.
     Commands(Vec<MenuCommand>),
     /// The row `App extensions ›`.
     AppExtensions,
+    /// The buttons of the strip, whatever they run.
+    Strip,
+    /// The menu's own rows that run one of these actions, for rows that
+    /// are no command's.
+    Actions(&'static [WindowAction]),
+    /// All of these, for a group's heading.
+    Any(Vec<MenuPart>),
 }
 
 impl MenuPart {
@@ -621,10 +628,20 @@ impl MenuPart {
         Self::Commands(commands.collect())
     }
 
-    /// Whether `item` is one of the part's, or the submenu one is in.
-    pub(in crate::window) fn is_at(&self, item: &MenuItem) -> bool {
-        let MenuPart::Commands(commands) = self else {
-            return item.command_key == Some(Source::Apps.key());
+    /// The commands of `source`.
+    pub(crate) fn of_source(source: Source) -> Self {
+        Self::commands(|command| command.source() == source)
+    }
+
+    /// Whether `item`, a button of the strip where `in_strip`, is one of
+    /// the part's, or the submenu one is in.
+    pub(in crate::window) fn is_at(&self, item: &MenuItem, in_strip: bool) -> bool {
+        let commands = match self {
+            MenuPart::Commands(commands) => commands,
+            MenuPart::AppExtensions => return item.command_key == Some(Source::Apps.key()),
+            MenuPart::Strip => return in_strip,
+            MenuPart::Actions(actions) => return actions.iter().any(|action| runs(item, *action)),
+            MenuPart::Any(parts) => return parts.iter().any(|part| part.is_at(item, in_strip)),
         };
         // A service action is a row of its own in a section or mixed in.
         let command = MenuCommand::of(item)
@@ -639,7 +656,7 @@ impl MenuPart {
             && item
                 .submenu
                 .iter()
-                .any(|entry| matches!(entry, MenuEntry::Item(child) if self.is_at(child)))
+                .any(|entry| matches!(entry, MenuEntry::Item(child) if self.is_at(child, false)))
     }
 }
 
@@ -869,17 +886,13 @@ pub(crate) fn windows_switch(command: MenuCommand) -> Option<WindowsSwitch> {
     Some(switch)
 }
 
-/// Whether `item` is a Show more options row, of the file list's menus,
-/// the navigation pane's or a place's.
-fn is_more_options_row(item: &MenuItem) -> bool {
-    [
-        WindowAction::ShowMoreOptions,
-        WindowAction::SidebarMoreOptions,
-        WindowAction::PlaceMoreOptions,
-    ]
-    .into_iter()
-    .any(|action| runs(item, action))
-}
+/// The Show more options rows, of the file list's menus, the navigation
+/// pane's and a place's.
+pub(crate) const MORE_OPTIONS_ROWS: MenuPart = MenuPart::Actions(&[
+    WindowAction::ShowMoreOptions,
+    WindowAction::SidebarMoreOptions,
+    WindowAction::PlaceMoreOptions,
+]);
 
 /// `entries`, a Windows 11 menu, ended as Windows 11 ends its menus since
 /// KB5127936: its Show more options row, kept only while
@@ -891,7 +904,7 @@ pub(crate) fn end_menu(entries: Vec<MenuEntry>, show_more_options: bool) -> Vec<
     for group in split(entries) {
         let mut kept = Vec::new();
         for item in group {
-            if is_more_options_row(&item) {
+            if MORE_OPTIONS_ROWS.is_at(&item, false) {
                 more = Some(item);
             } else {
                 kept.push(item.into());
@@ -1277,9 +1290,9 @@ mod tests {
         let row = |action| MenuItem::new("A row", Icon::Info, action);
         let part = |command| MenuPart::Commands(vec![command]);
         let own = Source::OpenXplorer.submenu(vec![row(WindowAction::Duplicate).into()], "");
-        assert!(part(MenuCommand::Duplicate).is_at(&own));
-        assert!(!part(MenuCommand::BulkRename).is_at(&own));
-        assert!(!MenuPart::AppExtensions.is_at(&own));
+        assert!(part(MenuCommand::Duplicate).is_at(&own, false));
+        assert!(!part(MenuCommand::BulkRename).is_at(&own, false));
+        assert!(!MenuPart::AppExtensions.is_at(&own, false));
         // The client's own submenu, itself in App extensions ›.
         let client = MenuItem::submenu(
             "ExampleCloud",
@@ -1287,22 +1300,33 @@ mod tests {
             WindowAction::SyncClientMenu,
             vec![row(WindowAction::FreeUpSpace).into()],
         );
-        assert!(part(MenuCommand::FreeUpSpace).is_at(&client));
+        assert!(part(MenuCommand::FreeUpSpace).is_at(&client, false));
         let apps = Source::Apps.submenu(vec![client.into()], "");
-        assert!(part(MenuCommand::FreeUpSpace).is_at(&apps));
-        assert!(MenuPart::AppExtensions.is_at(&apps));
-        assert!(!part(MenuCommand::Terminal).is_at(&apps));
+        assert!(part(MenuCommand::FreeUpSpace).is_at(&apps, false));
+        assert!(MenuPart::AppExtensions.is_at(&apps, false));
+        assert!(!part(MenuCommand::Terminal).is_at(&apps, false));
         let send_to = MenuItem::submenu(
             "Send to",
             Icon::Share,
             WindowAction::SendTo,
             vec![row(WindowAction::CompressTo).into()],
         );
-        assert!(part(MenuCommand::SendTo).is_at(&send_to));
-        assert!(!part(MenuCommand::CompressTo).is_at(&send_to));
+        assert!(part(MenuCommand::SendTo).is_at(&send_to, false));
+        assert!(!part(MenuCommand::CompressTo).is_at(&send_to, false));
         // A service action in a section or mixed in.
         let action = row(WindowAction::RunServiceAction);
-        assert!(part(MenuCommand::ServiceActions).is_at(&action));
-        assert!(!part(MenuCommand::Duplicate).is_at(&action));
+        assert!(part(MenuCommand::ServiceActions).is_at(&action, false));
+        assert!(!part(MenuCommand::Duplicate).is_at(&action, false));
+        // A row that is no command's, and a button of the strip.
+        let properties = row(WindowAction::Properties);
+        let actions = MenuPart::Actions(&[WindowAction::Properties]);
+        assert!(actions.is_at(&properties, false));
+        assert!(!actions.is_at(&row(WindowAction::Cut), true));
+        assert!(!MORE_OPTIONS_ROWS.is_at(&properties, false));
+        assert!(MenuPart::Strip.is_at(&row(WindowAction::Cut), true));
+        assert!(!MenuPart::Strip.is_at(&row(WindowAction::Cut), false));
+        let either = MenuPart::Any(vec![MenuPart::Strip, actions]);
+        assert!(either.is_at(&properties, false));
+        assert!(!either.is_at(&row(WindowAction::Cut), false));
     }
 }

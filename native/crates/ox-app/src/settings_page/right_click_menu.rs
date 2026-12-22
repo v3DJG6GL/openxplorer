@@ -305,7 +305,8 @@ fn show_clients(page: &SettingsPage, list: &CustomizeList) {
         list.sources.add_row(&row);
         // The preview draws the first client's commands alone.
         if index == 0 {
-            list.highlight.follow(&row, source_part(MenuSource::Cloud));
+            list.highlight
+                .follow(&row, MenuPart::of_source(MenuSource::Cloud));
         }
     }
     for row in &list.source_rows {
@@ -614,14 +615,9 @@ fn sources_group(page: &SettingsPage, highlight: &PreviewHighlight) -> (Settings
         );
         row.add_control(&choice, ControlName::RowTitle);
         group.add_row(&row);
-        highlight.follow(&row, source_part(source));
+        highlight.follow(&row, MenuPart::of_source(source));
     }
     (group, reset)
-}
-
-/// The commands of `source`, which its row places together.
-fn source_part(source: MenuSource) -> MenuPart {
-    MenuPart::commands(|command| command.source() == source)
 }
 
 /// The title of `source`'s row.

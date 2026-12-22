@@ -2,7 +2,8 @@
 //! Highlights in the right-click menu's preview what a setting places
 //! (CMD-047), while the pointer or the keyboard is on the setting: a
 //! command's row or button, a group's or a source's for its heading or
-//! row, and a submenu's row for the commands in it.
+//! row, a submenu's row for the commands in it, and the rows and buttons
+//! that the menu's other switches add or move.
 //!
 //! The page's settings say what they place ([`PreviewHighlight::follow`]),
 //! and the preview hands over each menu it draws, so a command moved by

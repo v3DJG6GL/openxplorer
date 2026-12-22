@@ -30,7 +30,9 @@ use super::search::RowText;
 use super::section::{PageKind, SettingsSection};
 use super::windows_mode::{lock_while_on, notice, OFF_IN_WINDOWS_MODE, ON_IN_WINDOWS_MODE};
 use super::{menu_style, right_click_menu, SettingsPage};
-use crate::window::{ButtonStyle, WindowAction};
+use crate::window::{
+    ButtonStyle, MenuCommand, MenuGroup, MenuPart, MenuSource, WindowAction, MORE_OPTIONS_ROWS,
+};
 
 const CUSTOMIZE_KEYBOARD_SHORTCUTS: RowText = RowText {
     title: "Customize keyboard shortcuts",
@@ -344,9 +346,9 @@ pub(super) fn build(page: &SettingsPage) -> MenusPage {
     let highlight = PreviewHighlight::default();
     let preview_place = gtk::Box::builder().margin_bottom(12).build();
     menus.append_text(&in_a_box(&preview_place));
-    menus.append_group(&right_click_menu_group(page));
+    menus.append_group(&right_click_menu_group(page, &highlight));
     let customize = right_click_menu::append_to(page, &menus, &highlight);
-    menus.append_group(&additional_options_group(page));
+    menus.append_group(&additional_options_group(page, &highlight));
     menus.append_group(&command_palette_group(page));
     menus.append_group(&keyboard_shortcuts_group(page));
     menus.append_group(&other_menus_group(page));
@@ -421,26 +423,56 @@ fn keyboard_shortcuts_group(page: &SettingsPage) -> SettingsGroup {
 /// The right-click menu's style, its buttons, Shift+F10's menu, the app's
 /// own commands, the commands of other Linux file managers, the sync
 /// client's menu and the service actions.
-fn right_click_menu_group(page: &SettingsPage) -> SettingsGroup {
+fn right_click_menu_group(page: &SettingsPage, highlight: &PreviewHighlight) -> SettingsGroup {
     let group = SettingsGroup::new(&gettext("Right-click menu"));
-    group.add_row(&menu_style::style_row(page));
-    group.add_row(&menu_style::buttons_row(page));
-    group.add_row(&shift_f10_row(page));
-    group.add_row(&own_menu_commands_row(page));
-    group.add_row(&linux_commands_row(page));
-    group.add_row(&service_actions_row(page));
+    let own = MenuPart::of_source(MenuSource::OpenXplorer);
+    // Without Open with, which a file's menu has either way.
+    let linux = MenuPart::Commands(vec![MenuCommand::NewFolderWithSelection]);
+    let services = MenuPart::of_source(MenuSource::Services);
+    add_rows(
+        &group,
+        highlight,
+        [
+            // The whole menu.
+            (menu_style::style_row(page), None),
+            (menu_style::buttons_row(page), Some(MenuPart::Strip)),
+            // Which menu opens, not what is in it.
+            (shift_f10_row(page), None),
+            (own_menu_commands_row(page), Some(own)),
+            (linux_commands_row(page), Some(linux)),
+            (service_actions_row(page), Some(services)),
+        ],
+    );
     group
 }
 
+/// Adds `rows` to `group`, each with the part of the right-click menu it
+/// places, which the preview highlights, and all of them for the heading.
+fn add_rows<const ROWS: usize>(
+    group: &SettingsGroup,
+    highlight: &PreviewHighlight,
+    rows: [(SettingRow, Option<MenuPart>); ROWS],
+) {
+    let mut parts = Vec::new();
+    for (row, part) in rows {
+        group.add_row(&row);
+        if let Some(part) = part {
+            highlight.follow(&row, part.clone());
+            parts.push(part);
+        }
+    }
+    highlight.follow(&group.heading(), MenuPart::Any(parts));
+}
+
 /// Windows 11's Additional options, with Windows' labels (CMD-046).
-fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
+fn additional_options_group(page: &SettingsPage, highlight: &PreviewHighlight) -> SettingsGroup {
     let group = SettingsGroup::new(&gettext("Additional options"));
     group.set_pill(Some(&gettext("Also in Windows")), true);
     group.set_description(&gettext(
         "The same switches, with the same names, as Windows 11's Settings \u{203a} Personalization \u{203a} \
          Context menu.",
     ));
-    group.add_row(&menu_switch_row(
+    let primary_inline = menu_switch_row(
         page,
         MENU_PRIMARY_INLINE,
         |menu| menu.primary_inline,
@@ -448,8 +480,8 @@ fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
             primary_inline: Some(on),
             ..MenuUpdate::default()
         },
-    ));
-    group.add_row(&menu_switch_row(
+    );
+    let show_more_options = menu_switch_row(
         page,
         MENU_SHOW_MORE_OPTIONS,
         |menu| menu.show_more_options,
@@ -457,8 +489,8 @@ fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
             show_more_options: Some(on),
             ..MenuUpdate::default()
         },
-    ));
-    group.add_row(&menu_switch_row(
+    );
+    let cloud_section = menu_switch_row(
         page,
         MENU_CLOUD_SECTION,
         |menu| menu.cloud_section,
@@ -466,8 +498,8 @@ fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
             cloud_section: Some(on),
             ..MenuUpdate::default()
         },
-    ));
-    group.add_row(&menu_switch_row(
+    );
+    let properties_at_bottom = menu_switch_row(
         page,
         MENU_PROPERTIES_AT_BOTTOM,
         |menu| menu.properties_at_bottom,
@@ -475,7 +507,20 @@ fn additional_options_group(page: &SettingsPage) -> SettingsGroup {
             properties_at_bottom: Some(on),
             ..MenuUpdate::default()
         },
-    ));
+    );
+    let primary = MenuPart::commands(|command| command.group() == MenuGroup::Primary);
+    let cloud = MenuPart::of_source(MenuSource::Cloud);
+    let properties = MenuPart::Actions(&[WindowAction::Properties]);
+    add_rows(
+        &group,
+        highlight,
+        [
+            (primary_inline, Some(primary)),
+            (show_more_options, Some(MORE_OPTIONS_ROWS)),
+            (cloud_section, Some(cloud)),
+            (properties_at_bottom, Some(properties)),
+        ],
+    );
     group
 }
 
