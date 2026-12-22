@@ -66,7 +66,8 @@ pub use file_icons::{
     MAX_FILE_ICONS,
 };
 pub use menu_layout::{
-    is_menu_key, MenuPreferences, MenuUpdate, Placement, SourcePlacement, APP_EXTENSIONS, MAX_MENU_KEY,
+    is_menu_key, named_menu_key, MenuPreferences, MenuUpdate, Placement, SourcePlacement, APP_EXTENSIONS,
+    MAX_MENU_KEY,
 };
 pub use model::{Bookmark, RecentEntry, SettingsData};
 pub use mutate::{BookmarkAction, BookmarkKind, BookmarkRequest};

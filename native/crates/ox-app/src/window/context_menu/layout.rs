@@ -757,14 +757,11 @@ impl MenuLayout {
 }
 
 /// The key the place of the sync client named `title`'s commands is
-/// stored under (`menuSources`, CMD-048): `cloud` and the letters and
-/// digits of its name, such as `cloudNextcloud`, so each client keeps its
-/// own while it is not connected.
+/// stored under (`menuSources`, CMD-048), such as `cloudNextcloud`
+/// ([`ox_core::settings::named_menu_key`]), so each client keeps its own
+/// while it is not connected.
 pub(crate) fn cloud_key(title: &str) -> String {
-    let mut key = Source::Cloud.key().to_owned();
-    key.extend(title.chars().filter(char::is_ascii_alphanumeric));
-    key.truncate(ox_core::settings::MAX_MENU_KEY);
-    key
+    ox_core::settings::named_menu_key(Source::Cloud.key(), title)
 }
 
 /// The rows of one source beside Windows' commands: its own rows and its
@@ -1027,6 +1024,7 @@ fn add_sources(
             let app_extensions = sources.get_mut(&Source::Apps).map(|apps| &mut apps.submenu);
             join_client_submenu(
                 groups.iter_mut().chain([&mut rows]).chain(app_extensions),
+                &layout.cloud_title,
                 submenu,
             )
         } else {
@@ -1055,6 +1053,7 @@ fn add_sources(
 /// own.
 fn join_client_submenu<'a>(
     groups: impl Iterator<Item = &'a mut Vec<MenuEntry>>,
+    title: &str,
     extras: Vec<MenuEntry>,
 ) -> Vec<MenuEntry> {
     let row = groups
@@ -1065,7 +1064,7 @@ fn join_client_submenu<'a>(
         });
     match row {
         Some(row) => {
-            *row = super::client_menu::with_extras(row.clone(), extras);
+            *row = super::client_menu::with_extras(row.clone(), title, extras);
             Vec::new()
         }
         None => extras,
@@ -1198,9 +1197,24 @@ mod tests {
         assert_eq!(default(Arrangement::Compact, &menu), SourcePlacement::Mixed);
         menu.cloud_section = true;
         assert_eq!(default(Arrangement::Compact, &menu), SourcePlacement::Section);
-        assert_eq!(cloud_key("Example Cloud!"), "cloudExampleCloud");
-        let long = cloud_key(&"x".repeat(100));
-        assert!(ox_core::settings::is_menu_key(&long), "{long}");
+        assert_eq!(cloud_key("ExampleCloud"), "cloudExampleCloud");
+        // Every name its own key, none the source's own.
+        let keys = [
+            "ExampleCloud",
+            "Example Cloud",
+            "Example Cloud!",
+            "\u{4e91}",
+            "\u{76d8}",
+            "",
+            &"x".repeat(100),
+            &"x".repeat(101),
+        ]
+        .map(cloud_key);
+        for (at, key) in keys.iter().enumerate() {
+            assert!(ox_core::settings::is_menu_key(key), "{key}");
+            assert_ne!(key, Source::Cloud.key());
+            assert!(!keys[at + 1..].contains(key), "{key} twice");
+        }
         assert_eq!(MenuCommand::SyncClient.group(), Group::Cloud);
         assert_eq!(MenuCommand::KeepOnDevice.source(), Source::Cloud);
     }

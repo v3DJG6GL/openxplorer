@@ -1072,3 +1072,59 @@ fn the_smaller_menu_keeps_its_letters_whole() {
         }
     }
 }
+
+/// A sync client with a name as long as a client may give (40
+/// characters, of wide letters) is drawn in the preview's column with its
+/// name cut to 20, so the whole Windows 10 menu shows there (CMD-048).
+///
+/// parity: CMD-048
+#[gtk::test]
+fn a_long_client_name_keeps_the_classic_preview_in_its_column() {
+    use crate::cloud_sync::fake_client::{FakeClient, MenuScript};
+    use crate::cloud_sync::{connect, use_runtime_dir_for_tests};
+
+    let settings = SettingsTest::open();
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    let synced = tempfile::tempdir().expect("a synced folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    // Wide letters, as wide as a name can be drawn.
+    let name = "WWWWWWWWW WWWWWWWWW WWWWWWWWW WWWWWWWWWW";
+    let client = FakeClient::start_with_menu(
+        runtime.path(),
+        "ExampleCloud",
+        vec![synced.path().to_path_buf()],
+        |_| None,
+        MenuScript {
+            protocol: Some("1.1"),
+            strings: vec![format!("STRING:CONTEXT_MENU_TITLE:{name}")],
+            ..MenuScript::default()
+        },
+    );
+    connect(std::slice::from_ref(&client.socket));
+    wait_until("the client's group", || {
+        group(&settings, "Cloud storage").is_visible()
+    });
+    choices_of(&settings.row("Right-click menu")).choose_labelled("Windows 10");
+    resize(&settings, 1280);
+    wait_until("the column", || host.is_in_columns());
+    wait_until("the client's row", || {
+        drawn_rows(&preview).iter().any(|row| row.starts_with("WWW"))
+    });
+    let row = drawn_rows(&preview)
+        .into_iter()
+        .find(|row| row.starts_with("WWW"))
+        .expect("the client's row");
+    assert_eq!(row.chars().count(), 20, "{row}");
+    assert!(row.ends_with('\u{2026}'), "{row}");
+    settle();
+    // The picture, as wide as the column leaves it, cuts off what of the
+    // menu does not fit.
+    let picture = preview.picture();
+    let menu = picture.first_child().expect("the menu");
+    let (_, _, room, _) = place_in(&host, &picture);
+    let (_, _, menu_width, _) = place_in(&host, &menu);
+    assert!(menu_width <= room + 0.5, "the menu {menu_width} wide in {room}");
+    use_runtime_dir_for_tests(None);
+}

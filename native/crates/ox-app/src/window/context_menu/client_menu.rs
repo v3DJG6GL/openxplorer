@@ -79,7 +79,13 @@ pub(in crate::window) fn grayed_row(title: &str, why: Grayed) -> MenuEntry {
         Grayed::OffersNothing => OFFERS_NOTHING,
         Grayed::NoAnswer => NO_ANSWER,
     };
-    MenuItem::new(&format!("{title}…"), Icon::Cloud, WindowAction::SyncClientMenu)
+    // A name cut short already ends with one.
+    let label = if title.ends_with('…') {
+        title.to_owned()
+    } else {
+        format!("{title}…")
+    };
+    MenuItem::new(&label, Icon::Cloud, WindowAction::SyncClientMenu)
         .with_accent_glyph()
         .disabled_because(true, ox_core::i18n::gettext_static(reason))
         .into()
@@ -132,20 +138,19 @@ pub(in crate::window) fn offered_row(
 
 /// The client's `row` with `extras`, the commands of its source put in a
 /// submenu, such as "Free up space" (CMD-048), after its own commands and
-/// a divider: one submenu named as the client names it. A grayed row
-/// waiting for the client's answer becomes that submenu with the extras
-/// alone, which its answer fills in.
-pub(in crate::window) fn with_extras(row: MenuItem, extras: Vec<MenuEntry>) -> MenuItem {
+/// a divider: one submenu named `title`, as the client names it. A grayed
+/// row waiting for the client's answer becomes that submenu with the
+/// extras alone, which its answer fills in.
+pub(in crate::window) fn with_extras(row: MenuItem, title: &str, extras: Vec<MenuEntry>) -> MenuItem {
     if extras.is_empty() {
         return row;
     }
-    let title = row.label.strip_suffix('…').unwrap_or(&row.label).to_owned();
     let mut children = row.submenu;
     if !children.is_empty() {
         children.push(MenuEntry::Divider);
     }
     children.extend(extras);
-    MenuItem::submenu(&title, Icon::Cloud, WindowAction::SyncClientMenu, children).with_accent_glyph()
+    MenuItem::submenu(title, Icon::Cloud, WindowAction::SyncClientMenu, children).with_accent_glyph()
 }
 
 /// The commands of the client's `row` that are not its own: those
@@ -436,5 +441,28 @@ mod tests {
             WindowAction::KeepOnDevice
         )]));
         assert!(!lists_pin_commands(&[entry("Open", WindowAction::Open)]));
+    }
+
+    /// A client's name cut short keeps its one "…": on the grayed row,
+    /// and on its submenu once the commands placed in it join, waiting or
+    /// answered (CMD-048).
+    ///
+    /// parity: CMD-048
+    #[test]
+    fn a_name_cut_short_keeps_one_ellipsis() {
+        let long = ox_core::cloud_files::client_menu::clean_text(&"Long".repeat(20), 12).expect("a name");
+        assert_eq!(long, "LongLongLon\u{2026}");
+        let MenuEntry::Item(grayed) = grayed_row(&long, Grayed::Waiting) else {
+            panic!("an item");
+        };
+        assert_eq!(grayed.label, long);
+        let extras = vec![entry("Free up space", WindowAction::FreeUpSpace)];
+        assert_eq!(with_extras(grayed, &long, extras.clone()).label, long);
+        let Some(MenuEntry::Item(answered)) =
+            offered_row(&long, &[offered("SHARE", true, "Share options")], 1, false)
+        else {
+            panic!("a submenu row");
+        };
+        assert_eq!(with_extras(answered, &long, extras).label, long);
     }
 }

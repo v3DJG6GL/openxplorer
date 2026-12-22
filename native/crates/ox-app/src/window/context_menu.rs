@@ -1206,10 +1206,12 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
     let extras =
         super::service_actions::service_action_entries(preferences, &[(&example, "example")], configure);
     add_extras(&mut menu.entries, extras);
+    // The side column is 400 pixels wide: a long name is cut shorter there.
     let title = client
         .as_ref()
-        .map(|client| client.title.as_str())
+        .and_then(|client| ox_core::cloud_files::client_menu::clean_text(&client.title, PREVIEW_TITLE))
         .unwrap_or_default();
+    let title = title.as_str();
     let layout = MenuLayout::from_preferences(preferences, arrangement).for_client(preferences, title);
     if let Some(client) = &client {
         let place = if subject == PreviewSubject::EmptySpace {
@@ -1226,6 +1228,10 @@ pub(crate) fn preview_menu(preferences: &Preferences, subject: PreviewSubject) -
         style,
     )
 }
+
+/// The most characters of a sync client's name Settings' preview shows,
+/// so its classic menu fits the preview's column.
+const PREVIEW_TITLE: usize = 20;
 
 /// Whether `entry` runs `action`.
 fn runs(entry: &MenuEntry, action: WindowAction) -> bool {

@@ -332,6 +332,28 @@ pub fn is_menu_key(key: &str) -> bool {
     !key.is_empty() && key.len() <= MAX_MENU_KEY && key.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
+/// The key a source named `name` is stored under, starting with `prefix`,
+/// such as `cloudNextcloud` for the sync client Nextcloud: `prefix` and
+/// the name itself while it is letters and digits alone and fits
+/// [`MAX_MENU_KEY`]; else `prefix`, its letters and digits, shortened,
+/// `x` and a hash of the whole name, so two names never share a key, and
+/// no name shares the prefix alone.
+pub fn named_menu_key(prefix: &str, name: &str) -> String {
+    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric());
+    if plain && prefix.len() + name.len() <= MAX_MENU_KEY {
+        return format!("{prefix}{name}");
+    }
+    let hash = blake3::hash(name.as_bytes()).to_hex();
+    let hash = &hash.as_str()[..16];
+    let room = MAX_MENU_KEY.saturating_sub(prefix.len() + 1 + hash.len());
+    let letters: String = name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(room)
+        .collect();
+    format!("{prefix}{letters}x{hash}")
+}
+
 /// The keys of `keys` that read as such, each once, at most
 /// [`MAX_MENU_KEYS`]: the file may have been edited by hand. The known
 /// apps come in [`APP_EXTENSIONS`]' order, so turning one off and on again

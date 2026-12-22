@@ -147,7 +147,7 @@ impl ShownClientMenu {
     /// client's source.
     fn styled(&self, row: MenuEntry) -> MenuEntry {
         let row = match row {
-            MenuEntry::Item(item) => with_extras(item, self.extras.clone()).into(),
+            MenuEntry::Item(item) => with_extras(item, &self.title, self.extras.clone()).into(),
             divider @ MenuEntry::Divider => divider,
         };
         if self.classic {
@@ -376,7 +376,7 @@ impl BrowserWindow {
                     WindowAction::SyncClientMenu,
                     Vec::new(),
                 );
-                own.push(with_extras(submenu, shown.extras.clone()).into());
+                own.push(with_extras(submenu, &shown.title, shown.extras.clone()).into());
             }
             rows.splice(at..=at, own);
             shown.drawn = Some((number, menu.clone()));
