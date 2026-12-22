@@ -73,6 +73,11 @@ impl ShownPicture {
         shown
     }
 
+    /// Whether a box with the description is in the picture's place.
+    pub(super) fn is_box(&self) -> bool {
+        self.is_box.get()
+    }
+
     pub(super) fn widget(&self) -> &gtk::Box {
         &self.room
     }

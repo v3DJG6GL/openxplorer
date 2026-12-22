@@ -70,7 +70,7 @@ pub fn parse(data: &[u8]) {
         13 => names(&text),
         _ => {
             if let Ok(document) = crate::markdown::parse(&text) {
-                let _ = document.copied(0..document.body.len());
+                let _ = document.copied(0..document.body.len(), |_| true);
             }
         }
     }

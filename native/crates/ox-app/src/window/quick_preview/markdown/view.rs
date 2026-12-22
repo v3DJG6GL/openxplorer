@@ -921,7 +921,9 @@ impl MarkdownView {
     }
 
     /// Copies the cells selected in a table, or the text selected without
-    /// its layout: a table in it as cells, a picture as its description.
+    /// its layout: a table in it as cells, a box in place of a picture as
+    /// the description it shows. A picture that shows gives no words, as
+    /// nobody saw them.
     fn copy_selected(&self) {
         let tables = self.imp().tables.borrow().clone();
         if let Some(table) = tables.iter().find(|table| table.has_selection()) {
@@ -930,7 +932,10 @@ impl MarkdownView {
         }
         if let Some((start, end)) = self.buffer().selection_bounds() {
             let offset = |iter: &gtk::TextIter| usize::try_from(iter.offset()).unwrap_or(0);
-            let copied = self.read().document.copied(offset(&start)..offset(&end));
+            let pictures = self.imp().pictures.borrow();
+            let shows_words = |index: usize| pictures.get(index).is_some_and(ShownPicture::is_box);
+            let document = &self.read().document;
+            let copied = document.copied(offset(&start)..offset(&end), shows_words);
             self.clipboard().set_text(&copied);
         }
     }
@@ -1003,7 +1008,7 @@ impl MarkdownView {
                 let start = i32::try_from(link.range.start).unwrap_or(i32::MAX);
                 self.scroll_to_iter(&mut self.buffer().iter_at_offset(start), 0.1, false, 0.0, 0.0);
                 // A picture is its description.
-                document.copied(link.range.clone())
+                document.copied(link.range.clone(), |_| true)
             }
             Stop::Cell(table, place, _) => {
                 if let Some(table) = imp.tables.borrow().get(table) {

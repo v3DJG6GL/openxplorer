@@ -281,15 +281,16 @@ pub fn parse(text: &str) -> Result<Document, TooLarge> {
 impl Document {
     /// The words of the characters in `range`, as they are copied: a list
     /// item with its bullet or number, a table as rows of cells parted by
-    /// tabs, and a picture as its description.
-    pub fn copied(&self, range: Range<usize>) -> String {
+    /// tabs, and a picture as its description if `is_described` says so of
+    /// its place in [`Self::pictures`].
+    pub fn copied(&self, range: Range<usize>, is_described: impl Fn(usize) -> bool) -> String {
         let mut copied = String::new();
         let mut blocks = self.blocks.iter().peekable();
-        let mut pictures = self.pictures.iter().peekable();
+        let mut pictures = self.pictures.iter().enumerate().peekable();
         let characters = self.body.text.chars().enumerate();
         for (offset, character) in characters.skip(range.start).take(range.len()) {
             while blocks.next_if(|block| block.range.end < offset).is_some() {}
-            while pictures.next_if(|picture| picture.offset < offset).is_some() {}
+            while pictures.next_if(|(_, picture)| picture.offset < offset).is_some() {}
             let block = blocks.peek().filter(|block| block.range.contains(&offset));
             let in_marker = block.is_some_and(|block| offset < block.range.start + block.marker_length);
             match (character, block.map(|block| &block.kind)) {
@@ -303,8 +304,11 @@ impl Document {
                     copied.push_str(&rows.unwrap_or_default());
                 }
                 (OBJECT, _) => {
-                    let picture = pictures.peek().filter(|picture| picture.offset == offset);
-                    copied.push_str(picture.map_or("", |picture| &picture.description));
+                    let here = |(index, picture): &&(usize, &Picture)| {
+                        picture.offset == offset && is_described(*index)
+                    };
+                    let picture = pictures.peek().filter(here);
+                    copied.push_str(picture.map_or("", |(_, picture)| &picture.description));
                 }
                 (LINE_BREAK, _) => copied.push('\n'),
                 (character, _) => copied.push(character),

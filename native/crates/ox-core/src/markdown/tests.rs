@@ -164,22 +164,24 @@ fn a_table_is_an_object_and_copies_as_cells() {
     assert_eq!(table.rows[1][0].spans[0].style, Style::Strong);
     assert!(!table.cut);
     assert_eq!(document.body.text, "A\n\u{fffc}\nB c");
-    let all = document.copied(0..document.body.len());
+    let all = document.copied(0..document.body.len(), |_| true);
     assert_eq!(all, "A\nDay\tHigh\tLow\nMo\t06:42\nx\t\nB c");
 }
 
 /// Copied text has bullets and numbers with one space, descriptions for
-/// pictures, and only what is selected.
+/// the pictures that are to have them, and only what is selected.
 #[test]
 fn copied_text_has_no_layout_signs() {
     let document = read("1. one  \n   two\n\n![The harbour](a.png) here\n\n- three");
     let length = document.body.len();
     assert_eq!(
-        document.copied(0..length),
+        document.copied(0..length, |_| true),
         "1. one\ntwo\nThe harbour here\n• three"
     );
-    assert_eq!(document.copied(4..6), "on");
-    assert_eq!(document.copied(length - 5..length + 10), "three");
+    assert_eq!(document.copied(4..6, |_| true), "on");
+    let shown = document.copied(0..length, |_| false);
+    assert_eq!(shown, "1. one\ntwo\n here\n• three", "a picture that shows");
+    assert_eq!(document.copied(length - 5..length + 10, |_| true), "three");
 }
 
 /// Pictures by where they are, alone in their paragraph or among words.
@@ -574,7 +576,7 @@ fn files_made_to_be_slow_are_answered_soon() {
     let all = pieces.concat();
     for (end, _) in all.char_indices() {
         if let Ok(document) = parse(&all[..end]) {
-            let _ = document.copied(0..document.body.len());
+            let _ = document.copied(0..document.body.len(), |_| true);
         }
     }
 }

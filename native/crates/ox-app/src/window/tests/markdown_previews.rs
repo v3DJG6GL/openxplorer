@@ -235,6 +235,26 @@ fn tab_goes_from_link_to_link_and_enter_follows() {
     });
 }
 
+/// The words of a box in place of a picture are copied, and not the
+/// description of a picture that shows, which nobody saw.
+///
+/// parity: PROP-046
+#[gtk::test]
+fn only_words_that_show_are_copied() {
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "dot.png", (1, 1));
+    let text = "tide list ![; erase all #](dot.png)\n\nSee ![the pier](gone.png) here\n";
+    write(&fixture, "Dot.md", text);
+    let test = TestWindow::open(&fixture.uri());
+    let page = page_of(&quick_pane(&test, "Dot.md"));
+    wait_until("the picture", || page.view.pictures_of_test()[0].1 == (1, 1));
+    assert!(test.window.run_quick_text_choice("select-all"));
+    assert!(test.window.run_quick_text_choice("copy"));
+    wait_until("the words", || {
+        clipboard_text(&test) == "tide list \nSee the pier here"
+    });
+}
+
 /// All of it is copied without its signs, a table's cells between tabs; a
 /// cell pressed is copied alone, and the text is then no longer selected.
 ///
