@@ -1789,11 +1789,28 @@ msgid "This folder is read-only."
 msgstr ""
 
 #: crates/ox-app/src/photo_rotate.rs
+msgid "This picture belongs to a group you're not in."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "This picture belongs to another user."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
 msgid "This picture can't be rotated."
 msgstr ""
 
 #: crates/ox-app/src/photo_rotate.rs
 msgid "This picture is read-only."
+msgstr ""
+
+#: crates/ox-app/src/photo_rotate.rs
+msgid "This picture is too large to rotate."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/photo_rotate.rs
+msgid "{cause} The unfinished copy remains at {file}."
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -11136,7 +11153,7 @@ msgid "Compressing {name} ({number}/{count})"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/archive/create.rs crates/ox-core/src/archive/edit.rs crates/ox-core/src/archive/extract/staging.rs
+#: crates/ox-core/src/archive/create.rs crates/ox-core/src/archive/extract/staging.rs crates/ox-core/src/safe_replace.rs
 msgid "Could not reserve a private staging name. {error}"
 msgstr ""
 

@@ -12,32 +12,39 @@
 //! has no orientation viewers agree on, so its pixels are turned, which is
 //! lossless too: the `png` crate reads them and writes them turned at
 //! the depth they are stored with (1 to 16 bits a channel, a palette
-//! kept, interlaced or not), and every other chunk (colour profile,
-//! gamma, transparency, text, time, EXIF) is kept as it is; only a
-//! resolution that differs across and down swaps its two values. An animated PNG, whose frames
-//! would have to turn too, is refused. Other types are not turned.
+//! kept, interlaced or not), and the other chunks (colour profile,
+//! gamma, transparency, text, time, EXIF) and any bytes after the end are
+//! kept as they are; a resolution that differs across and down swaps its
+//! two values. A chunk that no longer fits turned pixels, such as a scale,
+//! an offset or Apple's `iDOT`, is left out. An animated PNG, whose frames
+//! would have to turn too, and one whose pixel data is split, are
+//! refused. Other types are not turned.
 //!
 //! Nothing of the picture is lost on the way:
 //!
 //! - A link is followed: the picture it points to is turned, and the link
 //!   stays a link. Another hard link to the picture keeps the old picture,
 //!   as the new one is a new file.
-//! - A picture or folder the user may not write is refused before
-//!   anything is opened to write, with the app's words.
-//! - The new file is written beside the picture, given its permissions,
-//!   its extended attributes (the app's tags, where it was downloaded
-//!   from) and its access control list, and renamed over it only once
-//!   complete, so a failure leaves the picture as it was.
-//! - The picture is renamed over only while it is still the file that was
-//!   read: if another program saved it meanwhile, its save is kept and
-//!   the turn refused.
+//! - A picture or folder the user may not write, a picture another user
+//!   owns and one larger than 512 MB are refused before anything is
+//!   written, with the app's words.
+//! - The picture is replaced as an edited archive is
+//!   ([`ox_core::safe_replace`]): the turned picture is written beside it
+//!   under a private, random name, given its group, extended attributes
+//!   (the app's tags, where it was downloaded from), access control list
+//!   and permissions, and put in its place only while the picture is still
+//!   the file that was read, so another program's save is kept and the
+//!   turn refused.
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::Write;
+use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+
+use ox_core::safe_replace::{
+    may_replace, publish, sync_folder, Fingerprint, ReplaceError, Staging, Unwritable,
+};
 
 /// Why a photo was not turned.
 #[derive(Debug, thiserror::Error)]
@@ -63,7 +70,56 @@ pub(crate) enum RotateError {
     /// An animated PNG, whose frames are not turned.
     #[error("{}", ox_core::i18n::gettext("Animated pictures can't be rotated."))]
     Animated,
+    /// Another user's picture, which a turned copy would take over.
+    #[error("{}", ox_core::i18n::gettext("This picture belongs to another user."))]
+    OtherOwner,
+    /// A picture shared with a group the user is not in, which the turned
+    /// picture could not keep.
+    #[error(
+        "{}",
+        ox_core::i18n::gettext("This picture belongs to a group you're not in.")
+    )]
+    OtherGroup,
+    /// More than [`MAX_PICTURE_BYTES`], which is not read into memory.
+    #[error("{}", ox_core::i18n::gettext("This picture is too large to rotate."))]
+    TooLarge,
+    /// A GIO error, in the app's words.
+    #[error("{0}")]
+    Gio(String),
+    /// The turn stopped for `cause`, and the turned copy could not be
+    /// removed.
+    #[error(
+        "{}",
+        ox_core::i18n::format_message(
+            "{cause} The unfinished copy remains at {file}.",
+            &[("cause", &cause.to_string()), ("file", file)]
+        )
+    )]
+    LeftBehind { cause: Box<RotateError>, file: String },
 }
+
+impl From<gtk::glib::Error> for RotateError {
+    fn from(error: gtk::glib::Error) -> Self {
+        RotateError::Gio(ox_core::system_error::describe(&error))
+    }
+}
+
+/// Rotate's errors for [`ox_core::safe_replace`].
+impl ReplaceError for RotateError {
+    fn changed() -> Self {
+        RotateError::Changed
+    }
+
+    fn left_behind(cause: Self, staging_uri: String, _cleanup: std::io::Error) -> Self {
+        RotateError::LeftBehind {
+            cause: Box::new(cause),
+            file: staging_uri,
+        }
+    }
+}
+
+/// The largest picture Rotate reads into memory.
+const MAX_PICTURE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The most bytes a PNG's pixels may take to be turned in memory.
 const PNG_BYTE_LIMIT: usize = 400_000_000;
@@ -96,29 +152,6 @@ impl Rotatable {
     }
 }
 
-/// What identifies the picture's file and its contents: the turned file
-/// replaces it only while all of it stays the same.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Fingerprint {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-}
-
-impl Fingerprint {
-    /// The fingerprint of the file at `path`, never following a link.
-    fn at(path: &Path) -> std::io::Result<Self> {
-        let metadata = fs::symlink_metadata(path)?;
-        Ok(Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-            size: metadata.len(),
-            modified: (metadata.mtime(), metadata.mtime_nsec()),
-        })
-    }
-}
-
 /// Turns the photo at `path` a quarter turn clockwise, or anticlockwise
 /// with `clockwise` false. Blocks: run it off the main thread.
 pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateError> {
@@ -129,8 +162,19 @@ pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateErro
     // A link's picture is turned where it is, and the link stays.
     let path = &fs::canonicalize(path)?;
     refuse_unwritable(path)?;
-    let read = Fingerprint::at(path)?;
-    let bytes = fs::read(path)?;
+    let read = Fingerprint::at(path)?.ok_or(RotateError::Unsupported)?;
+    refuse_other_owner(read.owner.0, rustix::process::geteuid())?;
+    if read.size() > MAX_PICTURE_BYTES {
+        return Err(RotateError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_PICTURE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    // Grown since: the turn is refused anyway, as the picture changed.
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_PICTURE_BYTES {
+        return Err(RotateError::TooLarge);
+    }
     let turned = match Rotatable::of_bytes(&bytes).ok_or(RotateError::Unsupported)? {
         Rotatable::Jpeg => {
             let quarters = if clockwise { 1 } else { 3 };
@@ -138,62 +182,90 @@ pub(crate) fn rotate_file(path: &Path, clockwise: bool) -> Result<(), RotateErro
         }
         Rotatable::Png => turn_png(&bytes, clockwise)?,
     };
-    replace_file(path, &turned, read)
+    replace_file(path, &turned, &read)
 }
 
 /// Refuses the file at `path` when the user may not write to it, or to
-/// its folder, where the turned file is written and renamed: asked of the
-/// system, so nothing opens the file to write, which a share or a phone
-/// might take as a change.
+/// its folder, where the turned file is written and renamed.
 fn refuse_unwritable(path: &Path) -> Result<(), RotateError> {
-    use rustix::fs::{access, Access};
     use rustix::io::Errno;
-    let refused = |path: &Path, read_only: RotateError| match access(path, Access::WRITE_OK) {
+    let read_only = |error: Errno| matches!(error, Errno::ACCESS | Errno::PERM | Errno::ROFS);
+    match may_replace(path) {
         Ok(()) => Ok(()),
-        Err(Errno::ACCESS | Errno::PERM | Errno::ROFS) => Err(read_only),
-        Err(error) => Err(RotateError::Io(error.into())),
-    };
-    refused(path, RotateError::ReadOnly)?;
-    refused(
-        path.parent().ok_or(RotateError::Unsupported)?,
-        RotateError::FolderReadOnly,
-    )
+        Err(Unwritable::File(error)) if read_only(error) => Err(RotateError::ReadOnly),
+        Err(Unwritable::Folder(error)) if read_only(error) => Err(RotateError::FolderReadOnly),
+        Err(Unwritable::File(error) | Unwritable::Folder(error)) => Err(RotateError::Io(error.into())),
+    }
 }
 
-/// Writes `bytes` beside `path` and renames them over it, keeping its
-/// permissions, extended attributes and access control list, while it is
-/// still the file `read` describes.
-fn replace_file(path: &Path, bytes: &[u8], read: Fingerprint) -> Result<(), RotateError> {
-    let folder = path.parent().ok_or(RotateError::Unsupported)?;
-    let name = path.file_name().ok_or(RotateError::Unsupported)?;
-    let permissions = fs::metadata(path)?.permissions();
-    let mut temporary = folder.join(format!(".{}.rotating", name.to_string_lossy()));
-    let mut attempt = 0;
-    while temporary.exists() {
-        attempt += 1;
-        temporary = folder.join(format!(".{}.rotating-{attempt}", name.to_string_lossy()));
+/// Refuses a picture that `owner` owns when `user` is someone else: the
+/// turned picture would be the user's. Root keeps the owner.
+fn refuse_other_owner(owner: u32, user: rustix::process::Uid) -> Result<(), RotateError> {
+    if owner == user.as_raw() || user.is_root() {
+        Ok(())
+    } else {
+        Err(RotateError::OtherOwner)
     }
+}
+
+/// Writes `bytes` beside `path` and puts them in its place, keeping its
+/// group, extended attributes, access control list and permissions, while
+/// it is still the file `read` describes.
+fn replace_file(path: &Path, bytes: &[u8], read: &Fingerprint) -> Result<(), RotateError> {
+    use gtk::gio::prelude::*;
+    use std::os::unix::fs::PermissionsExt;
+    let folder = path.parent().ok_or(RotateError::Unsupported)?;
+    let (staging, output) = Staging::create::<RotateError>(folder, None)?;
     let written = (|| -> Result<(), RotateError> {
-        let mut file = fs::File::options()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(bytes)?;
-        file.set_permissions(permissions)?;
-        // After the permissions: an access control list sets the group's
-        // bits from its own.
+        output.write_all(bytes, gtk::gio::Cancellable::NONE)?;
+        output.close(gtk::gio::Cancellable::NONE)?;
+        let file = staging.open_own::<RotateError>()?;
+        keep_group(&file, read)?;
+        // Before the permissions, so the new file is never open to more
+        // people than the picture: the folder's default list goes, and the
+        // picture's own list gives the same group bits as its permissions.
         copy_attributes(path, &file)?;
+        file.set_permissions(fs::Permissions::from_mode(read.mode))?;
         file.sync_all()?;
-        if Fingerprint::at(path)? != read {
-            return Err(RotateError::Changed);
-        }
-        fs::rename(&temporary, path)?;
         Ok(())
     })();
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
+    if let Err(error) = written {
+        return Err(staging.discard(error));
     }
-    written
+    publish::<RotateError>(&staging, path, read)?;
+    sync_folder(folder);
+    Ok(())
+}
+
+/// Gives the new `file` the picture's group (and, for root, its owner),
+/// so a group that shares the picture keeps its access. A group the user
+/// is not in, and so cannot give a file, refuses the turn when it has
+/// access to the picture.
+fn keep_group(file: &fs::File, read: &Fingerprint) -> Result<(), RotateError> {
+    use rustix::fs::{fchown, Gid, Uid};
+    use std::os::unix::fs::MetadataExt;
+    let (owner, group) = read.owner;
+    let new = file.metadata()?;
+    // A file system that gives every file the same owner, such as a USB
+    // stick's, has nothing to change.
+    if (new.uid(), new.gid()) == (owner, group) {
+        return Ok(());
+    }
+    let owner = rustix::process::geteuid().is_root().then(|| Uid::from_raw(owner));
+    group_kept(fchown(file, owner, Some(Gid::from_raw(group))), read.mode)
+}
+
+/// What giving the turned picture the group of a picture with the
+/// permissions `mode` came to: a group that may not be given refuses the
+/// turn only when it had access.
+fn group_kept(given: rustix::io::Result<()>, mode: u32) -> Result<(), RotateError> {
+    use rustix::io::Errno;
+    match given {
+        Ok(()) => Ok(()),
+        Err(Errno::PERM | Errno::ACCESS | Errno::NOTSUP | Errno::NOSYS) if mode & 0o070 == 0 => Ok(()),
+        Err(Errno::PERM | Errno::ACCESS | Errno::NOTSUP | Errno::NOSYS) => Err(RotateError::OtherGroup),
+        Err(error) => Err(RotateError::Io(error.into())),
+    }
 }
 
 /// Copies the extended attributes of the file at `from` onto `to`: the
@@ -298,8 +370,8 @@ pub(crate) fn failure_message(failed: &[(String, String)]) -> Option<String> {
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// The chunks of the PNG `bytes`, each whole (length, type, data and
-/// CRC), up to its end; `None` for a damaged one.
-fn png_chunks(bytes: &[u8]) -> Option<Vec<&[u8]>> {
+/// CRC), up to its end, and the bytes after it; `None` for a damaged one.
+fn png_chunks(bytes: &[u8]) -> Option<(Vec<&[u8]>, &[u8])> {
     let mut at = PNG_SIGNATURE.len();
     let mut chunks = Vec::new();
     while at < bytes.len() {
@@ -309,10 +381,35 @@ fn png_chunks(bytes: &[u8]) -> Option<Vec<&[u8]>> {
         chunks.push(chunk);
         at = end;
         if chunk_type(chunk) == b"IEND" {
-            return Some(chunks);
+            return Some((chunks, &bytes[at..]));
         }
     }
     None
+}
+
+/// The standard chunks that are kept when the pixels turn, though their
+/// type marks them as not safe to copy into a picture whose pixels
+/// changed: they describe colours and times, not where pixels are.
+/// `pHYs` is written anew.
+const KEPT_WITH_NEW_PIXELS: [&[u8; 4]; 12] = [
+    b"cHRM", b"gAMA", b"iCCP", b"sBIT", b"sRGB", b"bKGD", b"hIST", b"tRNS", b"tIME", b"sPLT", b"cICP",
+    b"cLLI",
+];
+
+/// Whether the chunk type `kind` is kept in the turned picture: a
+/// critical chunk (upper-case first letter; the palette and the end), a
+/// chunk marked safe to copy (lower-case fourth letter) or a standard one
+/// that does not depend on where pixels are. Others, such as Apple's
+/// `iDOT`, `sCAL`, `oFFs` or a signed content credential (`caBX`), no
+/// longer fit the turned pixels and are left out.
+fn is_kept(kind: &[u8]) -> bool {
+    // The picture's offset on a page, though marked safe to copy.
+    if kind == b"oFFs" {
+        return false;
+    }
+    kind[0].is_ascii_uppercase()
+        || kind[3].is_ascii_lowercase()
+        || KEPT_WITH_NEW_PIXELS.iter().any(|kept| kept.as_slice() == kind)
 }
 
 /// The type of the PNG chunk `chunk`, such as `IHDR`.
@@ -326,7 +423,14 @@ fn chunk_type(chunk: &[u8]) -> &[u8] {
 /// the turned ones; the new header, resolution and pixel data replace
 /// the old ones among the original chunks.
 fn turn_png(bytes: &[u8], clockwise: bool) -> Result<Vec<u8>, RotateError> {
-    let chunks = png_chunks(bytes).ok_or(RotateError::Unsupported)?;
+    let (chunks, after_end) = png_chunks(bytes).ok_or(RotateError::Unsupported)?;
+    // The pixel data must be one run of chunks, as the standard asks.
+    let mut runs = chunks
+        .chunk_by(|one, next| (chunk_type(one) == b"IDAT") == (chunk_type(next) == b"IDAT"))
+        .filter(|run| chunk_type(run[0]) == b"IDAT");
+    if runs.nth(1).is_some() {
+        return Err(RotateError::Unsupported);
+    }
     for chunk in &chunks {
         match chunk_type(chunk) {
             b"acTL" | b"fcTL" | b"fdAT" => return Err(RotateError::Animated),
@@ -382,7 +486,7 @@ fn turn_png(bytes: &[u8], clockwise: bool) -> Result<Vec<u8>, RotateError> {
     writer.finish().map_err(|_| RotateError::Unsupported)?;
     drop(turned);
 
-    let new_chunks = png_chunks(&written).ok_or(RotateError::Unsupported)?;
+    let (new_chunks, _) = png_chunks(&written).ok_or(RotateError::Unsupported)?;
     let mut png = PNG_SIGNATURE.to_vec();
     let add_new = |png: &mut Vec<u8>, kind: &[u8]| {
         for chunk in new_chunks.iter().filter(|chunk| chunk_type(chunk) == kind) {
@@ -399,9 +503,12 @@ fn turn_png(bytes: &[u8], clockwise: bool) -> Result<Vec<u8>, RotateError> {
                 add_new(&mut png, b"IDAT");
                 pixels_written = true;
             }
-            _ => png.extend_from_slice(chunk),
+            kind if is_kept(kind) => png.extend_from_slice(chunk),
+            _ => {}
         }
     }
+    // What another program keeps after the end stays there.
+    png.extend_from_slice(after_end);
     Ok(png)
 }
 
@@ -675,6 +782,7 @@ fn turn_tiff(tiff: &[u8], quarters: u8) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt;
 
     fn orientation_in(bytes: &[u8]) -> Option<u32> {
         let exif = exif::Reader::new()
@@ -925,9 +1033,9 @@ mod tests {
                 pixel(y, height - 1 - x)
             });
             assert_eq!(plain, read_back(&expected).1, "{case}");
-            let ihdr = chunk_data(png_chunks(&turned).expect("chunks")[0]).to_vec();
+            let ihdr = chunk_data(png_chunks(&turned).expect("chunks").0[0]).to_vec();
             assert_eq!((ihdr[8], ihdr[9]), (depth, colour), "{case}: the depth is kept");
-            let chunks = png_chunks(&turned).expect("chunks");
+            let (chunks, _) = png_chunks(&turned).expect("chunks");
             for (kind, data) in own.iter().chain(&kept) {
                 assert!(
                     chunks
@@ -1107,7 +1215,7 @@ mod tests {
         use std::time::Duration;
         let folder = tempfile::tempdir().expect("a folder");
         let path = folder.path().join("pier.jpg");
-        let saves: [&dyn Fn(&Path); 3] = [
+        let saves: [&dyn Fn(&Path); 4] = [
             &|path| fs::write(path, b"saved by another program, longer").expect("saved"),
             &|path| {
                 let file = fs::File::options().write(true).open(path).expect("opened");
@@ -1127,13 +1235,20 @@ mod tests {
                     .expect("the same time");
                 fs::rename(&other, path).expect("saved");
             },
+            // Saved in place, the same length, its time set back.
+            &|path| {
+                let modified = fs::metadata(path).expect("metadata").modified().expect("a time");
+                let file = fs::File::options().write(true).open(path).expect("opened");
+                std::os::unix::fs::FileExt::write_all_at(&file, b"A", 0).expect("saved");
+                file.set_modified(modified).expect("the same time");
+            },
         ];
         for (case, save) in saves.iter().enumerate() {
             fs::write(&path, b"a photo of the same length as saved").expect("a file");
-            let read = Fingerprint::at(&path).expect("read");
+            let read = Fingerprint::at(&path).expect("read").expect("a file");
             save(&path);
             let saved = fs::read(&path).expect("the save");
-            let refused = replace_file(&path, b"turned", read);
+            let refused = replace_file(&path, b"turned", &read);
             assert!(
                 matches!(refused, Err(RotateError::Changed)),
                 "case {case}: {refused:?}"
@@ -1216,6 +1331,190 @@ mod tests {
         let written = std::iter::from_fn(|| events.next().ok().map(|event| event.events()))
             .find(|events| events.intersects(inotify::ReadFlags::CLOSE_WRITE | inotify::ReadFlags::MODIFY));
         assert_eq!(written, None, "the picture was opened to write");
+    }
+
+    /// Bytes another program keeps after the end of a PNG stay after it.
+    ///
+    /// parity: HOME-032
+    #[gtk::test]
+    fn bytes_after_a_png_are_kept() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("harbour.png");
+        let mut png = png_of((5, 3), (8, 2), &[], |x, y| (x * 7 + y) as u64);
+        let trailer: &[u8] = b"\0\x01kept by another program";
+        png.extend_from_slice(trailer);
+        fs::write(&path, &png).expect("a PNG");
+        rotate_file(&path, true).expect("turned");
+        let turned = fs::read(&path).expect("the PNG");
+        let (chunks, after_end) = png_chunks(&turned).expect("chunks");
+        assert_eq!(chunk_type(chunks[chunks.len() - 1]), b"IEND");
+        assert_eq!(after_end, trailer);
+        assert_eq!(read_back(&turned).0, (3, 5, false));
+    }
+
+    /// A PNG whose pixel data is split by another chunk is refused and
+    /// stays as it was.
+    ///
+    /// parity: HOME-032
+    #[gtk::test]
+    fn a_png_with_split_pixel_data_is_refused() {
+        let pixel = |x: usize, y: usize| (x * 7 + y) as u64;
+        // Its chunks: IHDR, an empty IDAT, tEXt, the pixels' IDAT, IEND.
+        let split = png_of(
+            (5, 3),
+            (8, 2),
+            &[(b"IDAT", &[]), (b"tEXt", b"Comment\0between")],
+            pixel,
+        );
+        let (split, _) = png_chunks(&split).expect("chunks");
+        let whole = png_of((5, 3), (8, 2), &[], pixel);
+        let (whole, _) = png_chunks(&whole).expect("chunks");
+        // All the pixels, then another chunk and more pixel data.
+        let pngs = [
+            split.concat(),
+            [whole[0], whole[1], split[2], split[1], whole[2]].concat(),
+        ];
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("harbour.png");
+        for (case, chunks) in pngs.iter().enumerate() {
+            let png = [PNG_SIGNATURE, chunks.as_slice()].concat();
+            fs::write(&path, &png).expect("a PNG");
+            let refused = rotate_file(&path, true);
+            assert!(
+                matches!(refused, Err(RotateError::Unsupported)),
+                "case {case}: {refused:?}"
+            );
+            assert_eq!(fs::read(&path).expect("the PNG"), png, "case {case}");
+        }
+    }
+
+    /// Chunks that no longer fit turned pixels are left out; chunks that
+    /// are safe to copy and the standard colour chunks are kept.
+    ///
+    /// parity: HOME-032
+    #[gtk::test]
+    fn chunks_that_do_not_fit_turned_pixels_are_left_out() {
+        let chromaticities: Vec<u8> = [31270_u32, 32900, 64000, 33000, 30000, 60000, 15000, 6000]
+            .iter()
+            .flat_map(|value| value.to_be_bytes())
+            .collect();
+        let kept: [(&[u8; 4], &[u8]); 3] = [
+            (b"cHRM", &chromaticities),
+            (b"bKGD", &[0, 1, 0, 2, 0, 3]),
+            (b"prVt", b"a private chunk safe to copy"),
+        ];
+        let left_out: [(&[u8; 4], &[u8]); 5] = [
+            (b"iDOT", &[0; 28]),
+            (b"sCAL", b"\x011.5\x002.5"),
+            (b"oFFs", &[0, 0, 0, 4, 0, 0, 0, 9, 0]),
+            (b"caBX", b"a signed content credential"),
+            (b"prVT", b"a private chunk not safe to copy"),
+        ];
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("harbour.png");
+        let extra: Vec<(&[u8; 4], &[u8])> = kept.iter().chain(&left_out).copied().collect();
+        let png = png_of((5, 3), (8, 2), &extra, |x, y| (x * 7 + y) as u64);
+        fs::write(&path, &png).expect("a PNG");
+        rotate_file(&path, true).expect("turned");
+        let turned = fs::read(&path).expect("the PNG");
+        let (chunks, _) = png_chunks(&turned).expect("chunks");
+        let has = |(kind, data): &(&[u8; 4], &[u8])| {
+            chunks
+                .iter()
+                .any(|chunk| chunk_type(chunk) == *kind && chunk_data(chunk) == *data)
+        };
+        for chunk in &kept {
+            assert!(has(chunk), "{} is kept", String::from_utf8_lossy(chunk.0));
+        }
+        for chunk in &left_out {
+            assert!(!has(chunk), "{} is left out", String::from_utf8_lossy(chunk.0));
+        }
+        assert_eq!(read_back(&turned).0, (3, 5, false));
+    }
+
+    /// A picture larger than 512 MB is refused from its size, before it is
+    /// read, and stays as it was.
+    ///
+    /// parity: HOME-032
+    #[gtk::test]
+    fn a_picture_too_large_is_not_read() {
+        use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("panorama.jpg");
+        let file = fs::File::create(&path).expect("a file");
+        std::io::Write::write_all(&mut &file, &[0xff, 0xd8, 0xff, 0xe0]).expect("a header");
+        // Sparse: no disk space is taken.
+        file.set_len(MAX_PICTURE_BYTES + 1).expect("a size");
+        drop(file);
+        let before = fs::metadata(&path).expect("metadata");
+        let watch = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC).expect("a watch");
+        inotify::add_watch(&watch, &path, WatchFlags::OPEN).expect("watched");
+        let refused = rotate_file(&path, true);
+        assert!(matches!(refused, Err(RotateError::TooLarge)), "{refused:?}");
+        let mut buffer = [std::mem::MaybeUninit::<u8>::uninit(); 1024];
+        let opened = inotify::Reader::new(&watch, &mut buffer).next().is_ok();
+        assert!(!opened, "the picture was opened");
+        let after = fs::metadata(&path).expect("metadata");
+        assert_eq!(
+            (after.ino(), after.len(), after.mtime(), after.mtime_nsec()),
+            (before.ino(), before.len(), before.mtime(), before.mtime_nsec())
+        );
+        assert_eq!(fs::read_dir(folder.path()).expect("listed").count(), 1);
+        assert_eq!(
+            RotateError::TooLarge.to_string(),
+            "This picture is too large to rotate."
+        );
+    }
+
+    /// The turned picture keeps a group the user shares it with; another
+    /// user's picture is refused, and a group the user may not give
+    /// refuses the turn when it had access.
+    ///
+    /// parity: HOME-032
+    #[gtk::test]
+    fn the_owner_and_group_are_kept() {
+        use rustix::io::Errno;
+        use rustix::process::Uid;
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("pier.jpg");
+        fs::write(
+            &path,
+            crate::test_support::pictures::jpeg_bytes(0x0011_2233, None),
+        )
+        .expect("a JPEG");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).expect("shared");
+        let own = rustix::process::getegid();
+        let shared = rustix::process::getgroups()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|group| *group != own);
+        if let Some(shared) = shared {
+            std::os::unix::fs::chown(&path, None, Some(shared.as_raw())).expect("the group");
+        }
+        let group = fs::metadata(&path).expect("metadata").gid();
+        rotate_file(&path, true).expect("turned");
+        let turned = fs::metadata(&path).expect("metadata");
+        assert_eq!((turned.gid(), turned.mode() & 0o7777), (group, 0o660));
+
+        let user = Uid::from_raw(1000);
+        assert!(refuse_other_owner(1000, user).is_ok());
+        assert!(refuse_other_owner(1001, Uid::ROOT).is_ok());
+        let refused = refuse_other_owner(1001, user);
+        assert!(matches!(refused, Err(RotateError::OtherOwner)), "{refused:?}");
+        assert_eq!(
+            RotateError::OtherOwner.to_string(),
+            "This picture belongs to another user."
+        );
+
+        assert!(group_kept(Ok(()), 0o660).is_ok());
+        assert!(group_kept(Err(Errno::PERM), 0o600).is_ok());
+        let refused = group_kept(Err(Errno::PERM), 0o640);
+        assert!(matches!(refused, Err(RotateError::OtherGroup)), "{refused:?}");
+        assert!(matches!(
+            group_kept(Err(Errno::IO), 0o600),
+            Err(RotateError::Io(_))
+        ));
     }
 
     /// One failure names the picture and why; several say how many, and

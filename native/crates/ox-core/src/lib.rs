@@ -62,6 +62,7 @@ pub mod network;
 pub mod ops;
 pub mod permissions;
 pub mod places;
+pub mod safe_replace;
 pub(crate) mod safe_walk;
 pub mod search;
 pub mod service_actions;
