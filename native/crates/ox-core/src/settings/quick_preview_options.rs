@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What Quick preview's card keeps as its own controls left it (#43): Fill
-//! window's pins and how a document's pages lie.
+//! window's pins, how a document's pages lie and how wide a table's columns
+//! are.
 
 use serde::Serialize;
 use serde_json::Value;
 
-/// The card's pins and page layout, for every window and after a restart
+/// The card's pins, page layout and table columns, for every window and after a restart
 /// (owner, 2026-12-20). Stored as `quickPreviewOptions`, only once changed.
 /// Part of the owner's exception for Quick preview, which Windows lacks,
 /// so no line of `WINDOWS_SETTINGS`.
@@ -26,6 +27,9 @@ pub struct QuickPreviewOptions {
     pub two_pages: bool,
     /// A document's pages are fitted to their height, not their width.
     pub fit_page: bool,
+    /// A table's columns share the window's width, cut short, rather than
+    /// each being as wide as its contents.
+    pub table_fits_window: bool,
 }
 
 impl Default for QuickPreviewOptions {
@@ -36,6 +40,7 @@ impl Default for QuickPreviewOptions {
             filmstrip_pinned: false,
             two_pages: false,
             fit_page: false,
+            table_fits_window: false,
         }
     }
 }
@@ -58,6 +63,7 @@ impl QuickPreviewOptions {
             filmstrip_pinned: flag("filmstripPinned", defaults.filmstrip_pinned),
             two_pages: flag("twoPages", defaults.two_pages),
             fit_page: flag("fitPage", defaults.fit_page),
+            table_fits_window: flag("tableFitsWindow", defaults.table_fits_window),
         })
     }
 }
@@ -83,6 +89,7 @@ mod tests {
             filmstrip_pinned: true,
             two_pages: true,
             fit_page: true,
+            table_fits_window: true,
         };
         preferences.apply(&PreferencesUpdate {
             quick_preview_options: Some(options),

@@ -5,7 +5,8 @@
 //! page then fills, an upright page or, when all of them are wide, a wide
 //! one; a picture and a video between "1:1", their own size,
 //! and Fit, whose icon is an upright page when it then fills the room's
-//! height and a wide one when it fills the width.
+//! height and a wide one when it fills the width; a table's columns between
+//! Fit contents and Fit window.
 
 use gtk::prelude::*;
 use ox_core::i18n::gettext;
@@ -27,6 +28,10 @@ pub(in crate::window) enum FitAction {
     Width { wide: bool },
     /// Pages shown whole.
     Page { wide: bool },
+    /// A table's columns each as wide as their contents.
+    Contents,
+    /// A table's columns all in the room, cut short.
+    Window,
 }
 
 impl FitAction {
@@ -42,11 +47,13 @@ impl FitAction {
             Self::Width { wide: false } if small => Icon::FitWidthPortrait16,
             Self::Width { wide: false } => Icon::FitWidthPortrait20,
             Self::Width { wide: true } if small => Icon::FitWidthLandscape16,
-            Self::Width { wide: true } => Icon::FitWidthLandscape20,
+            // Quick preview's bar alone has a table's two, at 20 px.
+            Self::Width { wide: true } | Self::Window => Icon::FitWidthLandscape20,
             Self::Page { wide: false } if small => Icon::FitPagePortrait16,
             Self::Page { wide: false } => Icon::FitPagePortrait20,
             Self::Page { wide: true } if small => Icon::FitPageLandscape16,
             Self::Page { wide: true } => Icon::FitPageLandscape20,
+            Self::Contents => Icon::TextColumnTwo,
         })
     }
 
@@ -58,6 +65,8 @@ impl FitAction {
             Self::Whole { .. } => gettext("Fit (Ctrl+0)"),
             Self::Width { .. } => gettext("Fit width (Ctrl+0)"),
             Self::Page { .. } => gettext("Fit page (Ctrl+0)"),
+            Self::Contents => gettext("Fit contents (Ctrl+0)"),
+            Self::Window => gettext("Fit window (Ctrl+0)"),
         }
     }
 

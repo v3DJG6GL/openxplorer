@@ -337,7 +337,8 @@ fn keyboard_in(window: &BrowserWindow, widget: &impl IsA<gtk::Widget>) -> bool {
 }
 
 impl BrowserWindow {
-    /// Saves the pins, Two pages and Fit page as the user left them.
+    /// Saves the pins, Two pages, Fit page and a table's fit as the user
+    /// left them.
     pub(super) fn save_quick_preview_options(&self) {
         let Some(preview) = self
             .quick_preview()
@@ -355,6 +356,7 @@ impl BrowserWindow {
                 filmstrip_pinned,
                 two_pages,
                 fit_page,
+                table_fits_window: preview.controls.table_fits_window(),
             }),
             ..PreferencesUpdate::default()
         };
@@ -377,7 +379,8 @@ impl BrowserWindow {
         });
     }
 
-    /// Sets the pins, Two pages and Fit page as saved, by any window.
+    /// Sets the pins, Two pages, Fit page and a table's fit as saved, by
+    /// any window.
     pub(super) fn follow_quick_preview_options(&self, saved: QuickPreviewOptions) {
         let Some(preview) = self
             .quick_preview()
@@ -395,6 +398,7 @@ impl BrowserWindow {
             pin.set_active(pinned);
         }
         preview.controls.set_page_layout(saved.two_pages, saved.fit_page);
+        preview.controls.set_table_fits_window(saved.table_fits_window);
         preview.chrome.follows_saved.set(false);
     }
 
@@ -874,8 +878,8 @@ impl BrowserWindow {
         let room = (stage.width() - 2 * EDGE).max(1);
         let (least, natural) = preview.controls.width_wanted();
         let wanted = match preview.controls.shown_tools() {
-            // Only ‹ n of m ›: no wider than that.
-            Tools::None => natural,
+            // Only ‹ n of m ›, or a table's fit before it: no wider than that.
+            Tools::None | Tools::Table => natural,
             // A recording's position runs as wide as the panel may be (§3.2).
             tools if tools.plays() => super::FLOATING_MOST,
             _ => natural.max(LEAST_WIDTH),

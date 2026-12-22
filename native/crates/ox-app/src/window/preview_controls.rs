@@ -61,6 +61,9 @@ pub(super) const GLYPH: i32 = 16;
 /// Told of Two pages and Fit page, as they change.
 type LayoutChanged = Rc<dyn Fn(bool, bool)>;
 
+/// Told whether a table's columns share the room's width.
+type TableFitChanged = Rc<dyn Fn(bool)>;
+
 /// Told of a move of the pages' buttons or field.
 type PageMoved = Rc<dyn Fn(PageMove)>;
 
@@ -102,8 +105,9 @@ pub(super) const SMALL_MENU_CLASSES: [&str; 3] = ["ox-menu", "compact", "submenu
 /// Which controls the bar shows, by the kind of file shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tools {
-    /// None of the file's own: a folder, a table, an archive, a font.
+    /// None of the file's own: a folder, an archive, a font.
     None,
+    Table,
     Picture,
     Document,
     Text,
@@ -119,7 +123,7 @@ impl Tools {
             Tools::Picture => Some(ZoomKind::Picture),
             Tools::Document => Some(ZoomKind::Pages),
             Tools::Text => Some(ZoomKind::Text),
-            Tools::None | Tools::Media | Tools::Video => None,
+            Tools::None | Tools::Table | Tools::Media | Tools::Video => None,
         }
     }
 
@@ -175,8 +179,10 @@ struct ZoomControls {
     level: gtk::MenuButton,
     level_label: gtk::Label,
     zoom_in: gtk::Button,
-    /// Fit ⇄ 1:1 (a picture), Fit width ⇄ Fit page (pages).
+    /// Fit ⇄ 1:1 (a picture), Fit width ⇄ Fit page (pages), Fit contents ⇄
+    /// Fit window (a table), and the rule between them and the zoom.
     fit_group: gtk::Box,
+    fit_rule: gtk::Separator,
     fit: gtk::Button,
     /// The kind of file shown.
     tools: Cell<Tools>,
@@ -193,6 +199,10 @@ struct ZoomControls {
     two_pages: gtk::ToggleButton,
     /// Told when Two pages or Fit page changes.
     layout_changed: RefCell<Option<LayoutChanged>>,
+    /// A table's columns share the room's width: kept across files, as Fit
+    /// page is (owner, 2026-12-22); and who is told when it changes.
+    table_fits_window: Cell<bool>,
+    table_fit_changed: RefCell<Option<TableFitChanged>>,
 }
 
 impl std::fmt::Debug for ZoomControls {
@@ -231,7 +241,8 @@ impl ZoomControls {
         FitAction::ActualSize.show_on(&fit, BAR_GLYPH);
         let two_pages = icon_toggle(Icon::BookOpen, &gettext("Two pages"));
         // A document's Two pages comes before its fit (V1).
-        let fit_group = group(&[rule().upcast_ref(), two_pages.upcast_ref(), fit.upcast_ref()]);
+        let fit_rule = rule();
+        let fit_group = group(&[fit_rule.upcast_ref(), two_pages.upcast_ref(), fit.upcast_ref()]);
         Rc::new(Self {
             group: zoom_group,
             zoom_out,
@@ -239,6 +250,7 @@ impl ZoomControls {
             level_label,
             zoom_in,
             fit_group,
+            fit_rule,
             fit,
             tools: Cell::new(Tools::None),
             waiting: Cell::new(false),
@@ -247,6 +259,8 @@ impl ZoomControls {
             fit_page: Cell::new(false),
             two_pages,
             layout_changed: RefCell::default(),
+            table_fits_window: Cell::new(false),
+            table_fit_changed: RefCell::default(),
         })
     }
 
@@ -340,8 +354,20 @@ impl ZoomControls {
             .filter(|_| self.zooms.borrow().iter().any(Zoom::is_enabled));
         let kind = active.as_ref().and_then(Zoom::kind).or(unread);
         self.group.set_visible(kind.is_some());
+        self.fit_rule.set_visible(kind.is_some());
+        let is_table = self.tools.get() == Tools::Table;
         self.fit_group
-            .set_visible(matches!(kind, Some(ZoomKind::Picture | ZoomKind::Pages)));
+            .set_visible(is_table || matches!(kind, Some(ZoomKind::Picture | ZoomKind::Pages)));
+        if is_table {
+            let action = if self.table_fits_window.get() {
+                FitAction::Contents
+            } else {
+                FitAction::Window
+            };
+            action.show_on(&self.fit, BAR_GLYPH);
+            self.fit.set_sensitive(true);
+            return;
+        }
         let Some(zoom) = active else {
             if let Some(kind) = unread {
                 self.show_level(kind, &self.first_level_text(kind));
@@ -380,12 +406,12 @@ impl ZoomControls {
     }
 
     /// Fit, as the Fit button does: a picture fitted goes to its own size
-    /// and back; pages as [`Self::fit_key`].
+    /// and back; pages and a table as [`Self::fit_key`].
     fn fit_pressed(&self) {
-        let Some(zoom) = self.active() else {
-            return;
-        };
-        if zoom.kind() == Some(ZoomKind::Picture) && Self::picture_fits(&zoom) {
+        let picture_fits = self
+            .active()
+            .is_some_and(|zoom| zoom.kind() == Some(ZoomKind::Picture) && Self::picture_fits(&zoom));
+        if picture_fits {
             self.actual_size();
         } else {
             self.fit_key();
@@ -394,9 +420,13 @@ impl ZoomControls {
 
     /// Ctrl+0: a picture fitted (a small one enlarged to the room); pages
     /// zoomed back to their fit, or fitted turned to the other fit (Fit
-    /// width ⇄ Fit page, as Edge does); a text at its own size. Whether
-    /// anything is zoomable.
+    /// width ⇄ Fit page, as Edge does); a text at its own size; a table's
+    /// columns turned to their other fit. Whether anything is zoomable.
     fn fit_key(&self) -> bool {
+        if self.tools.get() == Tools::Table {
+            self.set_table_fits_window(!self.table_fits_window.get());
+            return true;
+        }
         let Some(zoom) = self.active() else {
             return false;
         };
@@ -445,6 +475,19 @@ impl ZoomControls {
         }
         self.tell_layout();
         self.refresh();
+    }
+
+    /// Has a table's columns share the room's width, or be as wide as
+    /// their contents, and tells the card.
+    fn set_table_fits_window(&self, fits: bool) {
+        if self.table_fits_window.replace(fits) == fits {
+            return;
+        }
+        self.refresh();
+        let changed = self.table_fit_changed.borrow().clone();
+        if let Some(changed) = changed {
+            changed(fits);
+        }
     }
 
     /// Tells the card the pages' layout.
@@ -953,6 +996,7 @@ pub(super) fn toolbar_name(tools: Tools) -> String {
         Tools::Picture => gettext("Picture controls"),
         Tools::Document => gettext("Page controls"),
         Tools::Text => gettext("Text controls"),
+        Tools::Table => gettext("Table controls"),
         Tools::None => gettext("Preview controls"),
     }
 }
@@ -1587,6 +1631,22 @@ impl PreviewControls {
             return true;
         }
         self.zoom.fit_key()
+    }
+
+    /// Whether a table's columns share the room's width: kept across files.
+    pub(super) fn table_fits_window(&self) -> bool {
+        self.zoom.table_fits_window.get()
+    }
+
+    /// Fits a table's columns as another window or the last run left them.
+    pub(super) fn set_table_fits_window(&self, fits: bool) {
+        self.zoom.set_table_fits_window(fits);
+    }
+
+    /// Calls `changed` whenever a table's columns are to share the room's
+    /// width, or no longer.
+    pub(super) fn connect_table_fit(&self, changed: impl Fn(bool) + 'static) {
+        self.zoom.table_fit_changed.replace(Some(Rc::new(changed)));
     }
 
     /// Ctrl+1: actual size, of a picture, a text or a video. Whether it

@@ -1554,6 +1554,16 @@ impl BrowserWindow {
                 window.save_quick_preview_options();
             }
         ));
+        preview.controls.connect_table_fit(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |fits| {
+                if let Some(view) = window.quick_preview_shown::<gtk::ColumnView>() {
+                    table::fit_columns(&view, fits);
+                }
+                window.save_quick_preview_options();
+            }
+        ));
         preview.controls.connect_video_fit(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1872,11 +1882,15 @@ impl BrowserWindow {
     }
 
     /// Zooms what the quick preview shows as `step` says: its picture or
-    /// code, or its Preview pane's page.
+    /// code, or its Preview pane's page. Ctrl+0 fits as the bar's Fit does
+    /// (#43), also as the window's text size key, which GTK runs first.
     pub(super) fn zoom_quick_preview_key(&self, step: preview_zoom::KeyStep) -> bool {
         let Some(preview) = self.quick_preview() else {
             return false;
         };
+        if self.quick_preview_loads() || step == preview_zoom::KeyStep::Reset && preview.controls.fit_key() {
+            return true;
+        }
         preview.zoom.key(step) || (preview.pane.is_visible() && preview.pane.zoom().key(step))
     }
 
@@ -2060,17 +2074,9 @@ impl BrowserWindow {
         }
         // The keys for the content do nothing while it loads (#77).
         let loads = self.quick_preview_loads();
-        // Ctrl+plus, Ctrl+minus and Ctrl+0 zoom what it shows (VIEW-078);
-        // Ctrl+0 fits as the bar's Fit does (#43).
+        // Ctrl+plus, Ctrl+minus and Ctrl+0 zoom what it shows (VIEW-078).
         if let Some(step) = preview_zoom::key_step(key, modifiers) {
-            let fitted = loads
-                || step == preview_zoom::KeyStep::Reset
-                    && self
-                        .quick_preview()
-                        .is_some_and(|preview| preview.controls.fit_key());
-            if !fitted {
-                self.zoom_quick_preview_key(step);
-            }
+            self.zoom_quick_preview_key(step);
             return glib::Propagation::Stop;
         }
         let only =
@@ -3475,6 +3481,7 @@ impl BrowserWindow {
             Kind::Video => Tools::Video,
             Kind::Audio => Tools::Media,
             Kind::Code(_) => Tools::Text,
+            Kind::Table(_) => Tools::Table,
             _ => Tools::None,
         };
         let placement = match kind {
@@ -4538,6 +4545,7 @@ impl BrowserWindow {
         // a document's text does.
         let view = table::table_view(
             read,
+            preview.controls.table_fits_window(),
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -4545,7 +4553,7 @@ impl BrowserWindow {
             ),
         );
         preview.fill_room(&view, Shows::Table);
-        preview.controls.show_tools(Tools::None, None);
+        preview.controls.show_tools(Tools::Table, None);
         preview.add_detail(&detail);
     }
 

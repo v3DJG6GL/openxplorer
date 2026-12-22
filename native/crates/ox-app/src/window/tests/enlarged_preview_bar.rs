@@ -764,7 +764,7 @@ fn the_pins_and_the_pages_layout_are_saved_for_every_window() {
     assert_eq!(state(&first), left);
 }
 
-/// With no controls of the file's own, here for a table, Fill window's bar
+/// With no controls of the file's own, here for an unknown file, Fill window's bar
 /// is as wide as ‹ n of m ›, with the same room at both ends; a kind with
 /// controls keeps its least width.
 ///
@@ -773,13 +773,13 @@ fn the_pins_and_the_pages_layout_are_saved_for_every_window() {
 fn fill_windows_bar_fits_the_counter_alone() {
     let _still = super::tab_dragging::AnimationsOff::new();
     let fixture = Fixture::empty();
-    std::fs::write(fixture.path("A Stops.csv"), "one,two\n").expect("a table");
+    std::fs::write(fixture.path("A Stops.bin"), b"\x00\x01").expect("a file");
     write_picture(&fixture, "B Pebble.png", (64, 48));
     let test = TestWindow::open(&fixture.uri());
-    assert!(test.window.open_quick_preview(test.position_of("A Stops.csv")));
+    assert!(test.window.open_quick_preview(test.position_of("A Stops.bin")));
     assert!(press(&test, gdk::Key::f));
-    wait_until("the table", || {
-        test.window.quick_preview_shows() == Some(Shows::Table)
+    wait_until("its icon", || {
+        test.window.quick_preview_shows() == Some(Shows::Icon)
     });
     wait_for_frames(&test.window, 3);
     let place = || test.window.quick_controls_place().expect("placed");
