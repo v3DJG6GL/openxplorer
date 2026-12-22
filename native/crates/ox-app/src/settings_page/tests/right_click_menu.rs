@@ -103,51 +103,95 @@ fn place_in(host: &impl IsA<gtk::Widget>, widget: &impl IsA<gtk::Widget>) -> (f3
     (bounds.x(), bounds.y(), bounds.width(), bounds.height())
 }
 
-/// A choice that is one style's default is still kept for the others:
-/// Duplicate "Menu" in All commands, then "Hidden" in Compact
-/// actions (its default there) stays hidden back in All commands.
+/// A command and a source whose defaults differ between the styles
+/// (Duplicate: Hidden in Compact actions, in the menu elsewhere; the
+/// app's commands: Mixed in Compact actions, a Submenu in All commands)
+/// turned away from their default and back in each style leave no choice
+/// and the settings file as it was; a choice made in one style counts in
+/// the others, and goes when the default is chosen there.
 ///
 /// parity: CMD-047
 #[gtk::test]
-fn a_choice_that_is_one_styles_default_is_kept_for_the_others() {
-    use ox_core::settings::Placement;
+fn a_choice_turned_back_in_any_style_is_forgotten_and_counts_in_every_style() {
+    use crate::window::MenuArrangement;
     let settings = SettingsTest::open();
+    let file = settings
+        .test
+        .settings_directory()
+        .join(ox_core::settings::Settings::FILE_NAME);
+    let saved = || std::fs::read_to_string(&file).unwrap_or_default();
     let style = choices_of(&settings.row("Right-click menu"));
-    let duplicate = || choices_of(&command_row(&settings, "Duplicate"));
-    let placement = || {
-        settings
-            .saved_preferences()
-            .menu
-            .placements
-            .get("duplicate")
-            .copied()
+    let duplicate = || command_row(&settings, "Duplicate");
+    let source = || choices_of(&command_row(&settings, "OpenXplorer's own commands"));
+    let menu = || settings.saved_preferences().menu;
+    let choose_style = |label: &str, arrangement: MenuArrangement| {
+        style.choose_labelled(label);
+        wait_until(label, || {
+            MenuArrangement::chosen(&settings.saved_preferences()) == arrangement
+        });
     };
+    // The file exists once a style was chosen.
+    choose_style("All commands", MenuArrangement::AllCommands);
+    for (label, arrangement) in [
+        ("Windows 10", MenuArrangement::Classic),
+        ("Windows 11", MenuArrangement::Compact),
+        ("All commands", MenuArrangement::AllCommands),
+    ] {
+        choose_style(label, arrangement);
+        let before = saved();
+        if arrangement == MenuArrangement::Classic {
+            let switch = switch_of(&duplicate());
+            let shown = switch.is_active();
+            switch.set_active(!shown);
+            wait_until("Duplicate's choice", || {
+                menu().placements.contains_key("duplicate")
+            });
+            switch_of(&duplicate()).set_active(shown);
+        } else {
+            let choices = choices_of(&duplicate());
+            let shown = choices.chosen_label();
+            let other = if shown == "Hidden" { "Submenu" } else { "Hidden" };
+            choices.choose_labelled(other);
+            wait_until("Duplicate's choice", || {
+                menu().placements.contains_key("duplicate")
+            });
+            choices_of(&duplicate()).choose_labelled(&shown);
+            let shown = source().chosen_label();
+            let other = if shown == "Section" { "Submenu" } else { "Section" };
+            wait_until(&format!("Duplicate turned back in {label}"), || saved() == before);
+            source().choose_labelled(other);
+            wait_until("the source's choice", || {
+                menu().sources.contains_key("openxplorer")
+            });
+            source().choose_labelled(&shown);
+        }
+        wait_until(&format!("{label}'s settings as before"), || saved() == before);
+        assert!(
+            menu().placements.is_empty() && menu().sources.is_empty(),
+            "{label}"
+        );
+    }
 
-    style.choose_labelled("All commands");
-    wait_until("All commands", || settings.saved_preferences().menu.all_commands);
-    duplicate().choose_labelled("Menu");
-    wait_until("Duplicate in the menu", || placement() == Some(Placement::Menu));
-    style.choose_labelled("Windows 11");
-    wait_until("Compact actions", || {
-        !settings.saved_preferences().menu.all_commands
+    // Chosen in All commands, where it is not the default, it counts in
+    // Compact actions and the classic menu too.
+    choices_of(&duplicate()).choose_labelled("Menu");
+    source().choose_labelled("Section");
+    wait_until("both choices", || {
+        menu().placements.contains_key("duplicate") && menu().sources.contains_key("openxplorer")
     });
-    duplicate().choose_labelled("Hidden");
-    wait_until("Duplicate hidden", || placement() == Some(Placement::Hidden));
-    style.choose_labelled("All commands");
-    wait_until("All commands again", || {
-        settings.saved_preferences().menu.all_commands
+    choose_style("Windows 11", MenuArrangement::Compact);
+    assert_eq!(choices_of(&duplicate()).chosen_label(), "Menu");
+    assert_eq!(source().chosen_label(), "Section");
+    choose_style("Windows 10", MenuArrangement::Classic);
+    assert!(switch_of(&duplicate()).is_active(), "in the classic menu");
+    // Its default chosen in Compact actions, it goes everywhere.
+    choose_style("Windows 11", MenuArrangement::Compact);
+    choices_of(&duplicate()).choose_labelled("Hidden");
+    wait_until("Duplicate's choice to go", || {
+        !menu().placements.contains_key("duplicate")
     });
-    assert_eq!(duplicate().chosen_label(), "Hidden");
-    let saved = settings.saved_preferences();
-    let layout = crate::window::RightClickLayout::from_preferences(
-        &saved,
-        crate::window::MenuArrangement::AllCommands,
-    );
-    assert_eq!(
-        layout.placement(crate::window::MenuCommand::Duplicate, true),
-        Placement::Hidden,
-        "the All commands menu leaves it out"
-    );
+    choose_style("All commands", MenuArrangement::AllCommands);
+    assert_ne!(choices_of(&duplicate()).chosen_label(), "Hidden");
 }
 
 /// Settings › Menus & shortcuts › Customize the right-click menu: each
