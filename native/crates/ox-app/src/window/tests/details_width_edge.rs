@@ -282,17 +282,6 @@ fn draw_every_page(pane: &DetailsPane, pages: usize) {
     wait_for(std::time::Duration::from_millis(300));
 }
 
-/// Whether every page around the view is drawn at least `pixels` wide,
-/// and every other page that shows a picture (#76: pages never drawn,
-/// far from the view, stay empty).
-fn drawn_again(pane: &DetailsPane, pixels: i32) -> bool {
-    pane.reading_window_drawn()
-        && pane
-            .preview_page_sizes()
-            .iter()
-            .all(|(_, drawn)| *drawn == (0, 0) || drawn.0 >= pixels)
-}
-
 /// A document's pages follow the pane's edge as it is dragged, without
 /// the document being selected again: each page is at once as tall as its
 /// shape needs at the new width, drawn from the picture it has meanwhile,
@@ -356,9 +345,13 @@ fn a_documents_pages_follow_the_panes_width() {
     // view on, then the batch above it.
     DetailsPane::take_redrawn_batches();
     pane.let_go_of_width_edge();
-    wait_until("every page with a picture drawn for the wider pane", || {
-        drawn_again(pane, wide * scale)
-    });
+    let redrawn = |pane: &DetailsPane| {
+        pane.preview_page_sizes()
+            .iter()
+            .map(|(_, drawn)| drawn.0 >= wide * scale)
+            .collect::<Vec<_>>()
+    };
+    wait_for_ten_pages(|| redrawn(pane).iter().filter(|&&again| again).count());
     assert_eq!(pane.preview_page_sizes().len(), 10, "drawn again in place");
     assert_eq!(
         DetailsPane::take_redrawn_batches(),
@@ -431,8 +424,9 @@ fn the_pages_above_the_one_in_view_are_drawn_again() {
     pane.let_go_of_width_edge();
 
     let scale = pane.scale_factor();
-    wait_until("every page with a picture drawn for the wider pane", || {
-        drawn_again(pane, wide * scale)
+    wait_for_ten_pages(|| {
+        let pages = pane.preview_page_sizes();
+        pages.iter().filter(|(_, drawn)| drawn.0 >= wide * scale).count()
     });
     assert_eq!(
         DetailsPane::take_redrawn_batches(),
@@ -555,6 +549,17 @@ fn a_page_not_drawn_again_keeps_its_picture() {
 
     // The tests share their settings: the next one starts without it.
     clear_width(&test);
+}
+
+/// Waits until `drawn` counts all ten pages of a document, one batch
+/// after the other: each is drawn by a sandboxed program of its own, so
+/// together they may take a busy computer longer than one wait.
+fn wait_for_ten_pages(drawn: impl Fn() -> usize) {
+    let mut seen = 0;
+    while seen < 10 {
+        wait_until("the next batch of pages", || drawn() > seen);
+        seen = drawn();
+    }
 }
 
 /// The first page shown of a document: how large it is laid out, and how

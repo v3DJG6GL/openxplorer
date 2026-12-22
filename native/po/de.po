@@ -4581,9 +4581,6 @@ msgstr "Prüft jede kopierte Datei, bevor sie ihren Namen erhält. „Schnell“
 msgid "Clipboard"
 msgstr "Zwischenablage"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "Schließt sie (Standard)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4771,8 +4768,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Bilder, Videos und Dokumente zeigen ihren Inhalt statt eines Symbols."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Gibt Video und Audio wieder und hält sie an; schließt andere Dateien"
+msgid "Play/pause"
+msgstr "Wiedergabe/Pause"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4931,8 +4928,8 @@ msgid "Verify copied files"
 msgstr "Kopierte Dateien überprüfen"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Was die Leertaste bewirkt, solange die Schnellvorschau oder die vergrößerte Vorschau eines Bereichs geöffnet ist: sie schließen, wie Esc, oder ein Video oder Musikstück wiedergeben und anhalten und bei jeder anderen Datei schließen. K gibt in beiden Fällen wieder und hält an."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Was die Leertaste tut, während Quick preview oder die vergrößerte Vorschau des Bereichs offen ist: Schließen schließt sie wie Esc; Wiedergabe/Pause spielt ein Video oder einen Song ab oder pausiert ihn und schließt jede andere Datei. K spielt in beiden Fällen ab und pausiert. Schließen ist die Standardeinstellung."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"

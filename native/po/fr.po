@@ -4581,9 +4581,6 @@ msgstr "Vérifie chaque fichier copié avant qu’il prenne son nom. Rapide comp
 msgid "Clipboard"
 msgstr "Presse-papiers"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "Le ferme (par défaut)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4771,8 +4768,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Les images, vidéos et documents affichent leur contenu au lieu d’une icône."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Lit et met en pause la vidéo et l’audio ; ferme les autres fichiers"
+msgid "Play/pause"
+msgstr "Lecture/pause"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4931,8 +4928,8 @@ msgid "Verify copied files"
 msgstr "Vérifier les fichiers copiés"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Ce que fait Espace quand l’aperçu rapide ou l’aperçu agrandi d’un volet est ouvert : le fermer, comme Échap, ou lire et mettre en pause une vidéo ou un morceau et fermer tout autre fichier. K lit et met en pause dans les deux cas."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Ce que fait Espace pendant que l’aperçu rapide ou l’aperçu agrandi du volet est ouvert : Fermer le ferme, comme Échap ; Lecture/pause lit et met en pause une vidéo ou un morceau, et ferme tout autre fichier. K lit et met en pause dans les deux cas. Fermer est la valeur par défaut."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"

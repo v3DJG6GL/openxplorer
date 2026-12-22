@@ -302,16 +302,19 @@ fn the_details_strips_rows_have_the_boards_size() {
             .filter(|label| label.is_mapped() && label.has_css_class(class))
             .collect::<Vec<_>>()
     };
-    // Drawn again as the readers find more of the file, the rows are
-    // placed a frame after they show.
+    // Each time a reader finds more of the file, all rows are new labels,
+    // which have no place until the window is laid out, before it is drawn
+    // again: they are measured at once when they have one, in the strip,
+    // which the card's opening does not scale.
     let row = || {
-        let names = labels("detail-key");
-        names
-            .get(1)
-            .map_or(0.0, |second| edges(&test, second)[1] - edges(&test, &names[0])[1])
+        let tops = labels("detail-key")
+            .iter()
+            .map(|name| name.compute_bounds(&strip).filter(|place| place.height() > 0.0))
+            .map(|place| place.map(|place| place.y()))
+            .collect::<Option<Vec<_>>>()?;
+        (tops.len() > 2).then(|| tops[1] - tops[0])
     };
-    wait_until("the rows", || labels("detail-key").len() > 2 && row() > 0.0);
-    wait_for_frames(&test.window, 2);
+    wait_until("the rows laid out", || row().is_some());
     let size = |label: &gtk::Label| {
         let context = label.pango_context();
         let font = context.font_description().expect("its font");
@@ -326,7 +329,7 @@ fn the_details_strips_rows_have_the_boards_size() {
         [size(&heading[0]), size(&names[0]), size(&values[0])],
         [14, 12, 13]
     );
-    let row = row();
+    let row = row().expect("the rows laid out");
     assert!((row - 46.0).abs() <= 1.0, "a row every {row}");
 }
 

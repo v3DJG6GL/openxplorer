@@ -4745,9 +4745,6 @@ msgstr "在每个复制的文件采用其名称之前先进行检查。“快速
 msgid "Clipboard"
 msgstr "剪贴板"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "关闭预览（默认）"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4939,8 +4936,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "图片、视频和文档显示其内容，而不是图标。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "播放和暂停视频与音频；关闭其他文件"
+msgid "Play/pause"
+msgstr "播放/暂停"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -5107,8 +5104,8 @@ msgid "Verify copied files"
 msgstr "验证复制的文件"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "快速预览或窗格的放大预览打开时空格键的作用：像 Esc 一样关闭它，或者播放和暂停视频或歌曲，并关闭任何其他文件。K 在两种情况下都可播放和暂停。"
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "快速预览或窗格的放大预览打开时空格键的作用：“关闭”像 Esc 一样将其关闭；“播放/暂停”播放和暂停视频或歌曲，并关闭其他文件。K 在两种情况下都会播放和暂停。默认为“关闭”。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
