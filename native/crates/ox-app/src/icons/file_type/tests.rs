@@ -408,7 +408,7 @@ fn content_types_name_every_new_type() {
 }
 
 /// The names older shared-mime-info releases give Apple's formats and
-/// AppImages name the same types as today's names do.
+/// `AppImage` files name the same types as today's names do.
 ///
 /// parity: LOOK-015
 #[test]
@@ -720,6 +720,7 @@ fn the_content_type_decides_between_the_two_kinds_of_vhd_and_obj_files() {
 ///
 /// parity: LOOK-015
 #[test]
+#[expect(clippy::too_many_lines, reason = "one sample for each content type")]
 fn the_content_types_gio_returns_name_their_types() {
     use crate::icons::ArchiveFormat as A;
     use crate::icons::DiscFormat as D;
@@ -1014,6 +1015,10 @@ impl Drop for FormatNamesShown {
 ///
 /// parity: LOOK-015
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm for each way a family of types drops its name"
+)]
 fn format_names_off_shows_every_type_without_its_name() {
     let _shown_again = FormatNamesShown;
     let before = crate::icons::file_icons::generation();
