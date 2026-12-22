@@ -690,6 +690,10 @@ pub(crate) fn client_title(socket: &Path) -> Option<String> {
 pub(crate) struct ConnectedClient {
     /// Its name for its submenu ([`title_of`]).
     pub(crate) title: String,
+    /// Where it listens, which [`ask_menu`] takes.
+    pub(crate) socket: PathBuf,
+    /// The real path of the first folder it registered.
+    pub(crate) root: PathBuf,
     /// The items of its last menu, if it answered one.
     pub(crate) last_items: Option<Vec<OfferedItem>>,
 }
@@ -704,6 +708,8 @@ pub(crate) fn connected_clients() -> Vec<ConnectedClient> {
             .filter(|(_, client)| matches!(client.link, Link::Connected(_)) && !client.roots.is_empty())
             .map(|(socket, client)| ConnectedClient {
                 title: title_of(socket, client),
+                socket: socket.clone(),
+                root: client.roots[0].real.clone(),
                 last_items: client.menus.last.as_ref().map(|(menu, _)| menu.items.clone()),
             })
             .filter(|client| !client.title.is_empty())
