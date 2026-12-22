@@ -75,29 +75,13 @@ impl PaneHoverDelay {
     pub(super) fn is_default(&self) -> bool {
         *self == Self::default()
     }
-
-    /// The delay for the preferences `values` of a settings file written
-    /// before it existed: the default for everybody who never chose, as in
-    /// a new installation (the owner's rule, 2026-12-20); only a stored
-    /// `detailsPaneOptions.followHover` of `false` is
-    /// [`PaneHoverDelay::Off`].
-    pub(super) fn before_the_delay(values: &serde_json::Map<String, Value>) -> Self {
-        let follows = values
-            .get("detailsPaneOptions")
-            .and_then(|options| options.get("followHover"));
-        if follows == Some(&Value::Bool(false)) {
-            Self::Off
-        } else {
-            Self::default()
-        }
-    }
 }
 
 /// How the details pane behaves. Stored as `detailsPaneOptions`, which
 /// the Python app does not read. Whether the pane follows the pointer
-/// was its `followHover` before it became [`PaneHoverDelay`], which
-/// reads that key from a file written before it
-/// ([`PaneHoverDelay::before_the_delay`]); it is no longer written.
+/// was its `followHover` before it became [`PaneHoverDelay`]. That key is
+/// neither read nor written: it was stored off with any other option, so
+/// it says nothing of a choice.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetailsPaneOptions {
@@ -122,8 +106,7 @@ impl DetailsPaneOptions {
     }
 
     /// The options stored in `value`; a missing or mistyped option keeps
-    /// its default, and `None` when `value` is not an object. The legacy
-    /// `followHover` is read by [`PaneHoverDelay::before_the_delay`].
+    /// its default, and `None` when `value` is not an object.
     pub fn from_json(value: &Value) -> Option<Self> {
         let values = value.as_object()?;
         let defaults = Self::default();
@@ -175,13 +158,12 @@ mod tests {
         );
     }
 
-    /// The delay is stored by its key; preferences from before it
-    /// existed give the default delay, unless they hold the pane's old
-    /// switch off.
+    /// The delay is stored by its key, and the pane's old switch is not
+    /// read.
     ///
     /// parity: PROP-010
     #[test]
-    fn the_hover_delay_reads_its_key_or_the_old_switch() {
+    fn the_hover_delay_reads_its_key_alone() {
         for delay in PaneHoverDelay::ALL {
             assert_eq!(serde_json::to_value(delay).unwrap(), json!(delay.as_str()));
             assert_eq!(PaneHoverDelay::from_key(delay.as_str()), Some(delay));
@@ -204,28 +186,9 @@ mod tests {
         );
         assert_eq!(read(json!({"paneHoverDelay": "fast"})), None, "an unknown delay");
         assert_eq!(
-            read(json!({"detailsPaneOptions": {"followHover": true}})),
+            read(json!({"detailsPaneOptions": {"followHover": false}})),
             None,
-            "the old switch is read only from a file written before"
-        );
-
-        let before = |value: Value| PaneHoverDelay::before_the_delay(value.as_object().unwrap());
-        for never_refused in [
-            json!({}),
-            json!({"detailsPaneOptions": {"hiddenFields": ["Size"]}}),
-            json!({"detailsPaneOptions": {"followHover": "yes"}}),
-            json!({"detailsPaneOptions": {"followHover": true}}),
-            json!({"detailsPaneOptionsMenu": false, "detailsPaneOptions": {"followHover": true}}),
-        ] {
-            assert_eq!(
-                before(never_refused.clone()),
-                PaneHoverDelay::Ms250,
-                "{never_refused}"
-            );
-        }
-        assert_eq!(
-            before(json!({"detailsPaneOptions": {"followHover": false}})),
-            PaneHoverDelay::Off
+            "the old switch"
         );
     }
 
