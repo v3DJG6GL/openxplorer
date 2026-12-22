@@ -4685,9 +4685,6 @@ msgstr "Comprueba cada archivo copiado antes de que tome su nombre. Rápida comp
 msgid "Clipboard"
 msgstr "Portapapeles"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "La cierra (predeterminado)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4891,8 +4888,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Las imágenes, los vídeos y los documentos muestran su contenido en lugar de un icono."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Reproduce y pausa vídeo y audio; cierra los demás archivos"
+msgid "Play/pause"
+msgstr "Reproducir/pausar"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -5071,8 +5068,8 @@ msgid "Verify copied files"
 msgstr "Comprobar los archivos copiados"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Qué hace Espacio mientras la vista previa rápida o la vista previa ampliada del panel está abierta: cerrarla, como Esc, o reproducir y pausar un vídeo o una canción y cerrar cualquier otro archivo. K reproduce y pausa en ambos casos."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Lo que hace Espacio mientras la vista rápida o la vista previa ampliada del panel está abierta: Cerrar la cierra, como Esc; Reproducir/pausar reproduce y pausa un vídeo o una canción y cierra cualquier otro archivo. K reproduce y pausa en ambos casos. Cerrar es el valor predeterminado."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "What a double-click on the empty space of a folder or search results does: go up one folder, as Up (Alt+Up) does, or select all, as Ctrl+A does. Windows does nothing."

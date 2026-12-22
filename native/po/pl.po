@@ -4592,9 +4592,6 @@ msgstr "Sprawdza każdy skopiowany plik, zanim otrzyma on swoją nazwę. Szybkie
 msgid "Clipboard"
 msgstr "Schowek"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "Zamyka go (domyślnie)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4782,8 +4779,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Obrazy, filmy i dokumenty pokazują swoją zawartość zamiast ikony."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Odtwarza i wstrzymuje wideo i audio; zamyka inne pliki"
+msgid "Play/pause"
+msgstr "Odtwórz/wstrzymaj"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4942,8 +4939,8 @@ msgid "Verify copied files"
 msgstr "Weryfikuj skopiowane pliki"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Działanie spacji, gdy otwarty jest szybki podgląd lub powiększony podgląd okienka: zamyka go, jak Esc, albo odtwarza i wstrzymuje wideo lub utwór, a każdy inny plik zamyka. K odtwarza i wstrzymuje w obu przypadkach."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Co robi Spacja, gdy otwarty jest szybki podgląd lub powiększony podgląd panelu: Zamknij zamyka go, jak Esc; Odtwórz/wstrzymaj odtwarza i wstrzymuje wideo lub utwór, a każdy inny plik zamyka. K odtwarza i wstrzymuje w obu przypadkach. Domyślnie: Zamknij."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"

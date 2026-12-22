@@ -4685,9 +4685,6 @@ msgstr "コピーした各ファイルを、名前が付けられる前に確認
 msgid "Clipboard"
 msgstr "クリップボード"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "閉じる (既定)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4875,8 +4872,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "画像、ビデオ、ドキュメントで、アイコンの代わりに内容を表示します。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "ビデオとオーディオを再生および一時停止し、ほかのファイルは閉じる"
+msgid "Play/pause"
+msgstr "再生/一時停止"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -5035,8 +5032,8 @@ msgid "Verify copied files"
 msgstr "コピーしたファイルを検証する"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "クイック プレビューまたはウィンドウの拡大プレビューが開いているときの Space キーの動作です。Esc キーと同じく閉じるか、ビデオや曲を再生および一時停止し、ほかのファイルでは閉じます。K キーはどちらの場合も再生と一時停止を行います。"
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "クイック プレビューまたはウィンドウの拡大プレビューが開いているときの Space キーの動作です。[閉じる] は Esc と同様に閉じます。[再生/一時停止] は動画や曲を再生・一時停止し、その他のファイルは閉じます。K はどちらの場合も再生・一時停止します。既定は [閉じる] です。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"

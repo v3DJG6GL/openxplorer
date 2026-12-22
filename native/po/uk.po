@@ -4707,9 +4707,6 @@ msgstr "Перевіряє кожен скопійований файл, пер�
 msgid "Clipboard"
 msgstr "Буфер обміну"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "Закриває його (стандартно)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4897,8 +4894,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Зображення, відео та документи показують свій вміст замість значка."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Відтворює та призупиняє відео й аудіо; закриває інші файли"
+msgid "Play/pause"
+msgstr "Відтворення/пауза"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -5057,8 +5054,8 @@ msgid "Verify copied files"
 msgstr "Перевіряти скопійовані файли"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Що робить пробіл, доки відкрито швидкий перегляд або збільшений перегляд області: закриває його, як Esc, або відтворює та призупиняє відео чи пісню, а будь-який інший файл закриває. K відтворює та призупиняє в обох випадках."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Що робить пробіл, поки відкрито швидкий перегляд або збільшений перегляд панелі: «Закрити» закриває його, як Esc; «Відтворення/пауза» відтворює та призупиняє відео чи пісню, а будь-який інший файл закриває. K відтворює та призупиняє в обох випадках. Типово вибрано «Закрити»."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"

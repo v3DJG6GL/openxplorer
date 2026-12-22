@@ -4581,9 +4581,6 @@ msgstr "Controleert elk gekopieerd bestand voordat het zijn naam krijgt. Snel ve
 msgid "Clipboard"
 msgstr "Klembord"
 
-#: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Closes it (default)"
-msgstr "Sluit het (standaard)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Colour tags"
@@ -4771,8 +4768,8 @@ msgid "Pictures, videos and documents show their contents instead of an icon."
 msgstr "Afbeeldingen, video's en documenten tonen hun inhoud in plaats van een pictogram."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Plays and pauses video and audio; closes other files"
-msgstr "Speelt video en audio af en onderbreekt ze; sluit andere bestanden"
+msgid "Play/pause"
+msgstr "Afspelen/pauzeren"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Power tools"
@@ -4931,8 +4928,8 @@ msgid "Verify copied files"
 msgstr "Gekopieerde bestanden controleren"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "What Space does while Quick preview or the pane's enlarged preview is open: close it, as Esc does, or play and pause a video or a song, and close any other file. K plays and pauses either way."
-msgstr "Wat de spatiebalk doet terwijl het snelle voorbeeld of het vergrote voorbeeld van een venster is geopend: het sluiten, zoals Esc, of een video of nummer afspelen en onderbreken en elk ander bestand sluiten. K speelt in beide gevallen af en onderbreekt."
+msgid "What Space does while Quick preview or the pane's enlarged preview is open: Close closes it, as Esc does; Play/pause plays and pauses a video or a song, and closes any other file. K plays and pauses either way. Close is the default."
+msgstr "Wat Spatie doet terwijl Snelle voorbeeldweergave of het vergrote voorbeeld van het deelvenster open is: Sluiten sluit het, net als Esc; Afspelen/pauzeren speelt een video of nummer af of pauzeert het en sluit elk ander bestand. K speelt af en pauzeert in beide gevallen. Sluiten is de standaard."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "When replacing a file, move the old one to the Recycle Bin"
