@@ -19,7 +19,7 @@ use super::super::root::HiddenItems;
 use super::tree::SearchTree;
 use super::{matches_by_contents, LiveSearch};
 use crate::archive::{is_supported_archive, ArchiveEntryKind};
-use crate::entry::{Entry, EntryError, EntryKind, FolderSpelling};
+use crate::entry::{CloudListing, Entry, EntryError, EntryKind, FolderSpelling};
 use crate::location::ArchiveLocation;
 use crate::transfer::Cancellation;
 
@@ -79,14 +79,20 @@ impl FolderSearch<'_> {
     /// `report` stops it.
     pub(super) fn read(self, uri: &str, report: &mut dyn FnMut(Found) -> Reading) -> Result<(), SearchError> {
         let file = gio::File::for_uri(uri);
+        // Links are followed here, and may lead into an `OpenVFS` mount.
+        let cloud = if self.tree == SearchTree::Smb {
+            CloudListing::default()
+        } else {
+            CloudListing::following_links(&file)
+        };
         if let Some(path) = self.path_to_list(&file) {
             let named = self.names(&file)?;
             let entries = named.iter().filter(|item| item.needs_entry).count();
             if entries <= named.len() / FEWEST_NAMES_PER_MATCH {
-                return self.read_named(&file, &path, named, report);
+                return self.read_named(&file, &path, named, cloud, report);
             }
         }
-        self.read_whole(uri, &file, report)
+        self.read_whole(uri, &file, cloud, report)
     }
 
     /// The path of `folder` when listing its names is enough to search it:
@@ -156,6 +162,7 @@ impl FolderSearch<'_> {
         folder: &gio::File,
         path: &Path,
         named: Vec<Named>,
+        cloud: CloudListing,
         report: &mut dyn FnMut(Found) -> Reading,
     ) -> Result<(), SearchError> {
         let reads_text = self.search.search_in == SearchIn::NamesAndContents;
@@ -166,12 +173,16 @@ impl FolderSearch<'_> {
             }
             let matches_text = || {
                 let name = item.name.to_string_lossy().to_lowercase();
-                lowercase_text_at(&path.join(&item.name))
-                    .is_some_and(|text| self.search.pattern.matches_lowercase(&name, &text))
+                let file = path.join(&item.name);
+                // A file a cloud client keeps online only would be
+                // downloaded by reading it.
+                !(cloud.is_cloud() && crate::cloud_files::is_online_only(&file))
+                    && lowercase_text_at(&file)
+                        .is_some_and(|text| self.search.pattern.matches_lowercase(&name, &text))
             };
             let is_file = item.file_type == gio::FileType::Regular;
             if item.needs_entry || (reads_text && is_file && matches_text()) {
-                if let Err(error) = self.look_at(&folder.child(&item.name), &mut found) {
+                if let Err(error) = self.look_at(&folder.child(&item.name), cloud, &mut found) {
                     report(found);
                     return Err(error);
                 }
@@ -192,15 +203,15 @@ impl FolderSearch<'_> {
     }
 
     /// Reads all of `child`, as listing its folder in full would.
-    fn look_at(self, child: &gio::File, found: &mut Found) -> Result<(), SearchError> {
-        let (attributes, flags) = self.tree.attributes();
+    fn look_at(self, child: &gio::File, cloud: CloudListing, found: &mut Found) -> Result<(), SearchError> {
+        let (attributes, flags) = self.tree.attributes_in(cloud);
         let info = match child.query_info(attributes, flags, Some(self.cancellable)) {
             Ok(info) => info,
             // Gone since its folder was listed.
             Err(error) if error.matches(gio::IOErrorEnum::NotFound) => return Ok(()),
             Err(error) => return Err(EntryError::from(error).into()),
         };
-        self.look_at_info(&FolderSpelling::Unchanged, child, &info, found);
+        self.look_at_info(&FolderSpelling::Unchanged, child, &info, cloud, found);
         Ok(())
     }
 
@@ -209,9 +220,10 @@ impl FolderSearch<'_> {
         self,
         uri: &str,
         folder: &gio::File,
+        cloud: CloudListing,
         report: &mut dyn FnMut(Found) -> Reading,
     ) -> Result<(), SearchError> {
-        let (attributes, flags) = self.tree.attributes();
+        let (attributes, flags) = self.tree.attributes_in(cloud);
         let enumerator = folder
             .enumerate_children(attributes, flags, Some(self.cancellable))
             .map_err(EntryError::from)?;
@@ -233,7 +245,7 @@ impl FolderSearch<'_> {
                     break Err(SearchError::from(EntryError::from(error)));
                 }
             };
-            self.look_at_info(&spelling, &enumerator.child(&info), &info, &mut found);
+            self.look_at_info(&spelling, &enumerator.child(&info), &info, cloud, &mut found);
             looked_at += 1;
             if looked_at % ITEMS_PER_REPORT == 0 && report(std::mem::take(&mut found)) == Reading::Stop {
                 break Ok(());
@@ -251,6 +263,7 @@ impl FolderSearch<'_> {
         spelling: &FolderSpelling<'_>,
         child: &gio::File,
         info: &gio::FileInfo,
+        cloud: CloudListing,
         found: &mut Found,
     ) {
         // Read as an attribute, which a share may leave out (see
@@ -258,7 +271,7 @@ impl FolderSearch<'_> {
         if self.search.hidden_items == HiddenItems::Skip && info.boolean("standard::is-hidden") {
             return;
         }
-        let entry = self.tree.entry(spelling, child, info);
+        let entry = self.tree.entry(spelling, child, info, cloud);
         let is_real_folder = entry.kind == EntryKind::Directory && !entry.is_symlink && !entry.is_virtual;
         if is_real_folder && self.enters_folders() {
             found.folders.push(Subfolder {
@@ -285,8 +298,11 @@ impl FolderSearch<'_> {
         let Some(browser) = &self.search.archives else {
             return Vec::new();
         };
+        // An archive a cloud client keeps online only is not opened: that
+        // would download it.
         let is_archive = entry.kind == EntryKind::File
             && !entry.is_symlink
+            && !entry.is_online_only()
             && is_supported_archive(&entry.name, entry.content_type.as_deref());
         if self.tree != SearchTree::Local || !is_archive {
             return Vec::new();

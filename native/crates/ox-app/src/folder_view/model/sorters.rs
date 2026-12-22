@@ -356,6 +356,9 @@ fn sort_key(items: &[FileItem], by: SortBy, direction: SortDirection) -> Key {
             ranks(&items.iter().map(FileItem::git_status).collect::<Vec<_>>())
         }
         SortBy::Column(SortColumn::Tags) => ranks(&items.iter().map(tag_sort_key).collect::<Vec<_>>()),
+        SortBy::Column(SortColumn::Status) => {
+            ranks(&items.iter().map(FileItem::cloud_shown).collect::<Vec<_>>())
+        }
         SortBy::Column(SortColumn::Created) | SortBy::Role(SortRole::Created) => {
             numbers(&|item| known(item.entry().meta.created))
         }

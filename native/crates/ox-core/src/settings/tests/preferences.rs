@@ -173,6 +173,77 @@ fn a_folders_old_default_columns_gain_status_only_once() {
     );
 }
 
+/// The Status column taken away in this app stays away through every
+/// start and every other change, wherever columns are kept: in the
+/// settings, in the shared style, in a folder's own and in its
+/// sub-folders'. An older file gains Status at every start until it is
+/// saved. Opening a file never writes it, and only a file with such a
+/// list holds the mark.
+/// parity: DEV-017
+#[test]
+fn a_removed_status_column_stays_removed_wherever_columns_are_kept() {
+    let old = json!(["modified", "type", "size"]);
+    let new = json!(["status", "modified", "type", "size"]);
+    let projects = "file:///home/demo/Projects";
+    let places = [
+        (
+            "/viewOptions/detailsColumns",
+            json!({"viewOptions": {"previewVideos": false, "detailsColumns": []}}),
+        ),
+        (
+            "/viewDefaults/detailsColumns",
+            json!({"viewDefaults": {"detailsColumns": []}}),
+        ),
+        (
+            "/folderViews/0/detailsColumns",
+            json!({"folderViews": [{"uri": projects, "detailsColumns": []}]}),
+        ),
+        (
+            "/folderViews/0/subfoldersView/detailsColumns",
+            json!({"folderViews": [
+                {"uri": projects, "subfolders": true, "subfoldersView": {"detailsColumns": []}}
+            ]}),
+        ),
+    ];
+    for (place, mut preferences) in places {
+        *preferences.pointer_mut(place).unwrap() = old.clone();
+        let root = temporary_folder();
+        let path = root.path().join("settings.json");
+        let stored = || -> Value {
+            let file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            file["preferences"].clone()
+        };
+        let columns_at_start = || {
+            let before = std::fs::read_to_string(&path).unwrap();
+            let read = Settings::open(root.path()).snapshot().to_json();
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                before,
+                "a start writes nothing"
+            );
+            read["preferences"].pointer(place).cloned()
+        };
+        let older = json!({"version": 2, "preferences": &preferences});
+        std::fs::write(&path, older.to_string()).unwrap();
+        for _start in 0..2 {
+            assert_eq!(columns_at_start().as_ref(), Some(&new), "{place}");
+        }
+        let mut store = Settings::open(root.path());
+        save_preferences(&mut store, &json!({"theme": "dark"}));
+        assert_eq!(stored().pointer(place), Some(&new), "{place}");
+        assert_eq!(stored().get("statusColumnOffered"), None, "{place}");
+
+        save_preferences(&mut store, &preferences);
+        assert_eq!(stored()["statusColumnOffered"], json!(true), "{place}");
+        for theme in ["light", "dark"] {
+            assert_eq!(columns_at_start().as_ref(), Some(&old), "{place}");
+            save_preferences(&mut store, &json!({"theme": theme}));
+        }
+        assert_eq!(columns_at_start().as_ref(), Some(&old), "{place}");
+        assert_eq!(stored()["statusColumnOffered"], json!(true), "{place}");
+    }
+}
+
 /// Icons in network folders that 2.0.19 to 2.0.26 stored as their
 /// default, with another view option, give way to thumbnails there once;
 /// icons chosen in this app are marked and stay after a restart, and
@@ -220,7 +291,8 @@ fn stored_old_default_network_icons_turn_to_thumbnails_unless_chosen() {
     // stored at all: that choice stays.
     let chosen_in_2_0_18 = json!({"version": 2, "preferences": {"viewOptions": {
         "showPreviews": true, "remotePreviews": false, "skipLargePreviews": true,
-        "previewPictures": true, "previewVideos": true, "previewDocuments": true
+        "previewPictures": true, "previewVideos": true, "previewDocuments": true,
+        "countFolderItems": false, "detailsColumns": ["modified", "type", "size"]
     }}});
     std::fs::write(root.path().join("settings.json"), chosen_in_2_0_18.to_string()).unwrap();
     let options = Settings::open(root.path()).snapshot().preferences.view_options;

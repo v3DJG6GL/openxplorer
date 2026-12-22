@@ -21,7 +21,7 @@ pub const DEFAULT_DETAILS_COLUMNS: [&str; 4] = ["status", "modified", "type", "s
 
 /// The details columns of a new installation before Status (DEV-017): a
 /// stored list equal to it gives way to [`DEFAULT_DETAILS_COLUMNS`] once,
-/// unless the columns were changed in a release that offers Status
+/// unless it was chosen in a release that offers Status
 /// (`statusColumnOffered`, `read.rs`).
 pub const OLD_DEFAULT_DETAILS_COLUMNS: [&str; 3] = ["modified", "type", "size"];
 

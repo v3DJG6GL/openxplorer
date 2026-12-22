@@ -574,10 +574,6 @@ mod tests {
             assert_ne!(changed_file[section], exported_file[section], "{section} changed");
         }
         for (key, value) in exported_file["preferences"].as_object().unwrap() {
-            if key == "statusColumnOffered" {
-                // A mark every read sets (`offer_the_status_column`).
-                continue;
-            }
             assert_ne!(changed_file["preferences"].get(key), Some(value), "{key} changed");
         }
 
