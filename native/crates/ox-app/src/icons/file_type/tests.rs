@@ -720,10 +720,7 @@ fn the_content_type_decides_between_the_two_kinds_of_vhd_and_obj_files() {
 ///
 /// parity: LOOK-015
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one line per sample file and the type its content type names"
-)]
+#[expect(clippy::too_many_lines, reason = "one sample for each content type")]
 fn the_content_types_gio_returns_name_their_types() {
     use crate::icons::ArchiveFormat as A;
     use crate::icons::DiscFormat as D;
@@ -1020,7 +1017,7 @@ impl Drop for FormatNamesShown {
 #[test]
 #[expect(
     clippy::too_many_lines,
-    reason = "one arm per kind of type, each checked as it shows without its name"
+    reason = "one arm for each way a family of types drops its name"
 )]
 fn format_names_off_shows_every_type_without_its_name() {
     let _shown_again = FormatNamesShown;
