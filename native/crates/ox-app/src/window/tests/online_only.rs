@@ -243,7 +243,8 @@ fn a_file_whose_space_was_freed_up_again_is_not_read_again() {
 /// result read from the index, or rows listed before the client marked
 /// their files, are read by nothing either: the readers ask the file
 /// system first, and the Preview pane and Quick preview then offer
-/// "Download and preview", an archive included, with network previews on.
+/// "Download and preview", an archive and a picture included, with
+/// network previews on.
 ///
 /// parity: DEV-016
 #[gtk::test]
@@ -259,23 +260,35 @@ fn a_row_that_says_nothing_of_its_state_is_not_read() {
         b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
     )
     .expect("fixture file");
+    fs::write(fixture.path("Harbor.png"), png_sized(400, 200, 0x33_6699)).expect("the picture");
     let test = laid_out_with_details_pane(&fixture.uri());
     wait_for(Duration::from_millis(300));
     // Listed as an ordinary folder; then the client marks the files.
-    let files = ["Minutes.txt", "Prices.csv", "Bundle.zip"].map(|name| fixture.path(name));
+    let files = ["Minutes.txt", "Prices.csv", "Bundle.zip", "Harbor.png"].map(|name| fixture.path(name));
     for file in &files {
         cloud_files::mark_for_tests(file, 1, 0).expect("attribute");
     }
+    // The rows hear of the new attributes before the folder is a mount,
+    // so they keep saying nothing of the files' state.
+    wait_for(Duration::from_millis(300));
     let _mount = cloud_files::pretend_openvfs_mount(fixture.root());
     let watch = OpenWatch::new(&files.iter().map(std::path::PathBuf::as_path).collect::<Vec<_>>());
     let pane = test.window.imp().details_pane.get();
 
     test.activate("preview-pane", None);
     wait_for_frames(&test.window, 2);
-    test.select_named("Minutes.txt");
-    wait_until("the online-only page", || {
-        pane.online_only_message().as_deref() == Some("Available when online")
-    });
+    // The picture first, so no earlier page can answer for it.
+    for name in ["Harbor.png", "Minutes.txt"] {
+        test.select_named(name);
+        let selected = test.window.folder_model().selected_items();
+        assert!(
+            !selected[0].entry().is_online_only(),
+            "{name}'s row says nothing of its state"
+        );
+        wait_until(&format!("{name}'s online-only page"), || {
+            pane.online_only_message().as_deref() == Some("Available when online")
+        });
+    }
     for name in ["Prices.csv", "Bundle.zip"] {
         assert!(test.window.open_quick_preview(test.position_of(name)));
         wait_until("Quick preview's online-only page", || {
