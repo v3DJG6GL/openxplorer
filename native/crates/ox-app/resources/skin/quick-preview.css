@@ -32,10 +32,12 @@ ox-quick-preview .quick-preview-table { background-color: transparent; }
 ox-quick-preview columnview.quick-preview-table cell.quick-table-selected { background-color: @ox_text_selection_bg; color: @ox_text_selection_fg; }
 window.text-preview-paper ox-quick-preview columnview.quick-preview-table cell.quick-table-selected { background-color: @ox_text_paper_selection_bg; color: @ox_text_paper_selection_fg; }
 /* The lines around a table's cells, between the column letters too, in
-   one colour. */
+   one colour; the letters stand 6 px in, as the cells' text does (GTK's
+   cell padding), where the skin's button reset would put them at 0. */
 ox-quick-preview columnview.quick-preview-table.column-separators > listview > row { border-bottom-color: @ox_table_line; }
 ox-quick-preview columnview.quick-preview-table.column-separators > listview > row > cell { border-left-color: @ox_table_line; }
 ox-quick-preview columnview.quick-preview-table.column-separators > header > button {
+  padding: 0 6px;
   border-radius: 0;
   border-style: none none solid solid;
   border-width: 1px;
