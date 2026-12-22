@@ -7705,6 +7705,30 @@ msgstr "调整预览大小"
 msgid "No preview available."
 msgstr "没有可用的预览。"
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "正在加载预览"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "正在加载预览…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "加载时间过长。"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "预览已加载"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "首次加载需要稍长时间。"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "所需时间比平常长。"
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "选择一个文件以预览。"

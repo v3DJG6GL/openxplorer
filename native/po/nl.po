@@ -7399,6 +7399,30 @@ msgstr "Formaat van deelvenster wijzigen"
 msgid "No preview available."
 msgstr "Er is geen voorbeeld beschikbaar."
 
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview"
+msgstr "Voorbeeld laden"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading preview…"
+msgstr "Voorbeeld laden…"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Loading took too long."
+msgstr "Het laden duurde te lang."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "Preview loaded"
+msgstr "Voorbeeld geladen"
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "The first time takes a little longer."
+msgstr "De eerste keer duurt het wat langer."
+
+#: crates/ox-app/src/window/preview_loading.rs
+msgid "This is taking longer than usual."
+msgstr "Dit duurt langer dan normaal."
+
 #: crates/ox-app/src/window/details_pane/preview_page.rs
 msgid "Select a file to preview."
 msgstr "Selecteer een bestand om een voorbeeld te bekijken."
