@@ -6,10 +6,11 @@
 //! as the pane allows and never stretched, or a message in the middle of
 //! the pane. What it shows is [`super::preview_page`]'s choice.
 //!
-//! Nothing is read on the main thread. A new selection waits
-//! [`SETTLE`] before anything is read, so arrowing through a folder
-//! reads only the file it stops on; it cancels the read of the one
-//! before, and anything that arrives for an earlier selection is dropped.
+//! Nothing is read on the main thread. A selection after a pause is read
+//! at once; one that follows another within 90 ms waits that long
+//! before anything is read, so arrowing through a folder reads only the
+//! file it stops on ([`wait_before_reading`]); it cancels the read of the
+//! one before, and anything that arrives for an earlier selection is dropped.
 //! The page before stays until the new one is read, so moving between
 //! files never blanks the pane; it is dimmed as outdated once [`OUTDATED`]
 //! has passed since it first went out of date, however often the
@@ -58,15 +59,12 @@ use crate::icons::{Art, ArtImage};
 use crate::picture_guard::{self, Limits};
 use crate::thumbnails::documents;
 
-use super::super::quick_preview::{readable_path, Unread};
+use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
 use super::rich_text::{is_rtf, rtf_text};
 use super::{zooming, DetailsPane};
 use crate::window::preview_zoom::{is_wide, ZoomPaintable};
-
-/// How long a selection must stay before its file is read.
-const SETTLE: Duration = Duration::from_millis(90);
 
 /// How long the page before shows as it was once the new page is being
 /// read, before it is dimmed as outdated: Dolphin's 100 ms.
@@ -598,7 +596,8 @@ impl DetailsPane {
         imp.page_cancellation.replace(Some(cancellation.clone()));
         let pane = self.downgrade();
         let page = page.clone();
-        let timer = glib::timeout_add_local_once(SETTLE, move || {
+        let wait = wait_before_reading(&imp.last_page_change, self.is_mapped());
+        let timer = glib::timeout_add_local_once(wait, move || {
             let Some(pane) = pane.upgrade() else {
                 return;
             };
@@ -655,6 +654,7 @@ impl DetailsPane {
         }
         imp.page_outdated.set(false);
         imp.page_read_again.set(false);
+        imp.first_page_alone.set(false);
         if let Some(timer) = imp.page_outdated_timer.take() {
             timer.remove();
         }
@@ -1044,12 +1044,17 @@ impl DetailsPane {
     /// The page of a document shown, from 1, and how many pages are drawn,
     /// while the contents show a PDF's or an office document's pages: the
     /// enlarged preview's "Page n of m" and the pill's "n/m"; none while
-    /// they still show the document before. Scrolled to
+    /// they still show the document before, or only its first page, drawn
+    /// alone to show it sooner ([`pdf_pages`]). Scrolled to
     /// the end, the last page, which may never reach the top of a tall
     /// view.
     pub(in crate::window) fn document_page(&self) -> Option<(usize, usize)> {
         let contents = self.contents();
-        if self.imp().page_outdated.get() || contents.stack.visible_child_name().as_deref() != Some(PDF) {
+        let imp = self.imp();
+        if imp.page_outdated.get()
+            || imp.first_page_alone.get()
+            || contents.stack.visible_child_name().as_deref() != Some(PDF)
+        {
             return None;
         }
         let count = self.shown_pages().count();
@@ -1279,6 +1284,9 @@ impl DetailsPane {
 
     /// Notes whether all pages of the document shown, now read, are wide.
     fn note_page_shapes(&self) {
+        if self.imp().first_page_alone.get() {
+            return;
+        }
         let mut pages = self.shown_pages().filter_map(|page| page.paintable()).peekable();
         let all_wide = pages.peek().is_some() && pages.all(|page| is_wide(&page));
         self.imp().zoom.set_pages_wide(all_wide);
@@ -1637,7 +1645,15 @@ async fn pdf_pages(
         if cancellation.is_cancelled() {
             return;
         }
-        let last = (first + PDF_BATCH - 1).min(PDF_PAGE_LIMIT);
+        // A read's first page is drawn alone, to show as soon as it can;
+        // the batches after it end where whole batches from the first page
+        // do, as a redraw draws them.
+        let last = if first == start && !redraw {
+            first
+        } else {
+            (first - 1) / PDF_BATCH * PDF_BATCH + PDF_BATCH
+        }
+        .min(PDF_PAGE_LIMIT);
         let onwards = |whole: bool| (whole && first >= start && last < PDF_PAGE_LIMIT).then_some(last + 1);
         if redraw {
             let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
@@ -1701,6 +1717,10 @@ async fn pdf_pages(
             if first == 1 && !redraw {
                 pane.show_no_preview(document.as_ref().map(|(art, _)| *art));
             }
+            // None after the first: the document has one page.
+            if first > 1 && pane.imp().first_page_alone.replace(false) {
+                pane.pages_shown();
+            }
             // Past the document's end, the pages above the one in view
             // are next; a batch that fails from there up ends the redraw.
             next = (first > start).then(|| earlier.next()).flatten();
@@ -1715,6 +1735,7 @@ async fn pdf_pages(
             pixels += texture_pixels(page);
         }
         pane.contents().pdf_pages.set_source(source.clone());
+        pane.imp().first_page_alone.set(first == 1 && last == 1);
         pane.pages_shown();
         #[cfg(test)]
         if redraw {

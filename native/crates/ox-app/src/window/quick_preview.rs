@@ -114,9 +114,27 @@ use kind::has_preview;
 pub(super) use kind::Kind;
 pub(super) use layer::{reduces_motion, QuickPreviewLayer};
 
-/// How long an item must stay shown before it is read, so stepping
-/// through a folder reads only the item it stops on.
-const SETTLE: Duration = Duration::from_millis(90);
+/// How long an item must stay shown before it is read while steps follow
+/// one another within it, so stepping through a folder reads only the item
+/// it stops on ([`wait_before_reading`]).
+pub(super) const SETTLE: Duration = Duration::from_millis(90);
+
+/// How long the item a step shows waits before it is read, the step's
+/// time noted in `last_step`: nothing after a pause of [`SETTLE`], so a
+/// single step reads at once; [`SETTLE`] while steps follow one another,
+/// or while what shows it, not `laid_out` yet, has no size to read it at.
+/// The panes and Quick preview each keep their own steps.
+pub(super) fn wait_before_reading(last_step: &std::cell::Cell<Option<std::time::Instant>>, laid_out: bool) -> Duration {
+    let now = std::time::Instant::now();
+    let following = last_step
+        .replace(Some(now))
+        .is_some_and(|before| now.duration_since(before) < SETTLE);
+    if following || !laid_out {
+        SETTLE
+    } else {
+        Duration::ZERO
+    }
+}
 
 #[cfg(test)]
 thread_local! {
@@ -280,6 +298,8 @@ pub(super) struct QuickPreview {
     /// Reads what a recording says of itself; stopped with the item.
     reader: ReaderProcess,
     state: RefCell<State>,
+    /// When the last step came ([`wait_before_reading`]).
+    last_step: std::cell::Cell<Option<std::time::Instant>>,
     current_changed: RefCell<Vec<CurrentChanged>>,
 }
 
@@ -763,6 +783,7 @@ impl QuickPreview {
             progress,
             reader: ReaderProcess::default(),
             state: RefCell::default(),
+            last_step: std::cell::Cell::default(),
             current_changed: RefCell::default(),
         }
     }
@@ -2949,15 +2970,16 @@ impl BrowserWindow {
         }
     }
 
-    /// Runs `read` once the item shown has stayed [`SETTLE`], so stepping
-    /// through a folder reads only the item it stops on; showing another
-    /// item first stops it.
+    /// Runs `read` at once after a pause, or once the item shown has
+    /// stayed [`SETTLE`] while steps follow one another, so stepping
+    /// through a folder reads only the item it stops on
+    /// ([`wait_before_reading`]); showing another item first stops it.
     fn once_settled(&self, read: impl FnOnce(&BrowserWindow) + 'static) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
         let window = self.downgrade();
-        let settle = SETTLE;
+        let settle = wait_before_reading(&preview.last_step, preview.layer.is_mapped());
         #[cfg(test)]
         let settle = settle + READ_LATER.get();
         let timer = glib::timeout_add_local_once(settle, move || {
@@ -3200,7 +3222,13 @@ impl BrowserWindow {
         match on_bar {
             Some(control) if !control.is_mapped() => self.focus_quick_content(),
             Some(control) if !control.is_sensitive() => preview.controls.focus_stop(),
-            _ => {}
+            // The pages just shown may have hidden and shown its group
+            // again, after which GTK would move the keyboard to the card:
+            // taken again, it stays.
+            Some(control) => {
+                control.grab_focus();
+            }
+            None => {}
         }
         // The pages are counted as they are drawn.
         if let Some(count) = page.and_then(|(_, count)| u64::try_from(count).ok()) {
@@ -4413,6 +4441,22 @@ fn thumbnail_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step after a pause is read at once; steps that follow one
+    /// another wait [`SETTLE`], as does one shown where nothing is laid
+    /// out yet.
+    ///
+    /// parity: VIEW-070
+    #[test]
+    fn only_steps_in_quick_succession_wait_before_reading() {
+        let last = std::cell::Cell::new(None);
+        assert_eq!(wait_before_reading(&last, true), Duration::ZERO, "the first step");
+        assert_eq!(wait_before_reading(&last, true), SETTLE, "a step right after it");
+        std::thread::sleep(SETTLE + Duration::from_millis(10));
+        assert_eq!(wait_before_reading(&last, true), Duration::ZERO, "a step after a pause");
+        std::thread::sleep(SETTLE + Duration::from_millis(10));
+        assert_eq!(wait_before_reading(&last, false), SETTLE, "a step not laid out");
+    }
 
     /// A picture the app cannot decode is asked of the thumbnailer only as
     /// the folder views' preview settings allow: never a file a cloud

@@ -279,6 +279,16 @@ fn a_folders_arrow_sits_inside_its_rows_highlight() {
     }
 }
 
+/// Turns the Details pane's full preview off, so a text shows its art in
+/// the preview's box as Windows 11's pane does, never its words, which a
+/// selection after a pause reads at once.
+fn without_the_full_preview(test: &TestWindow) {
+    test.change_preferences(&PreferencesUpdate {
+        details_full_preview: Some(false),
+        ..PreferencesUpdate::default()
+    });
+}
+
 /// The pane stacks Windows 11's parts: the preview's box at the top,
 /// 220 pixels tall across the pane's whole width (inside its border),
 /// with no heading or close button above it, then 26 pixels below it the
@@ -289,6 +299,7 @@ fn a_folders_arrow_sits_inside_its_rows_highlight() {
 fn the_details_pane_stacks_its_parts_as_windows_does() {
     let fixture = Fixture::standard();
     let test = laid_out_with_details_pane(&fixture.uri());
+    without_the_full_preview(&test);
     let pane = test.window.details_pane();
     test.select_named("Notes 2.txt");
     wait_for_frames(&test.window, 2);
@@ -359,6 +370,7 @@ fn several_selected_items_are_pictured_stacked() {
 fn the_details_values_line_up() {
     let fixture = Fixture::standard();
     let test = laid_out_with_details_pane(&fixture.uri());
+    without_the_full_preview(&test);
     test.select_named("Notes 2.txt");
     wait_for_frames(&test.window, 2);
     let pane = test.window.details_pane();

@@ -148,6 +148,11 @@ mod imp {
         pub(super) page_cancellation: RefCell<Option<gtk::gio::Cancellable>>,
         /// The wait before the page shown is read.
         pub(super) page_timer: RefCell<Option<glib::SourceId>>,
+        /// When the page shown last changed (`quick_preview::wait_before_reading`).
+        pub(super) last_page_change: Cell<Option<std::time::Instant>>,
+        /// Only the first page of the document shown is drawn yet, alone,
+        /// so neither how many pages it has nor their shape is known.
+        pub(super) first_page_alone: Cell<bool>,
         /// The wait for the pane's width to rest before the page shown is
         /// drawn again for a wider pane (`contents.rs`).
         pub(super) page_redraw_timer: RefCell<Option<glib::SourceId>>,
