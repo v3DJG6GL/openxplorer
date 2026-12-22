@@ -133,15 +133,21 @@ impl MenuPopover {
     /// Clicks the row labelled `label` with the primary button, through
     /// the list's own click handling, for tests.
     pub(crate) fn click_row(&self, label: &str) {
-        let row = self.row(label);
         let list = self.list();
-        // Rows just put in place are laid out on the next frame.
+        // Rows just put in place are laid out on the next frame, and a menu
+        // builds its rows anew when what it is for changes, also while it
+        // is open: the row is looked for again until it is laid out.
+        let laid_out = std::cell::RefCell::new(None);
         crate::test_support::harness::wait_until("the row laid out", || {
+            let row = self.row(label);
             let top = row.compute_point(list, &gtk::graphene::Point::new(0.0, 1.0));
             #[expect(clippy::cast_possible_truncation, reason = "menu rows are small")]
             let at = top.and_then(|top| list.row_at_y(top.y() as i32));
-            row.height() > 0 && at.as_ref() == Some(&row)
+            let is_laid_out = row.height() > 0 && at.as_ref() == Some(&row);
+            laid_out.replace(Some(row).filter(|_| is_laid_out));
+            is_laid_out
         });
+        let row = laid_out.take().expect("the row laid out");
         let point = row.compute_point(list, &gtk::graphene::Point::new(4.0, 4.0));
         let (x, y) = point.map_or((0.0, 0.0), |point| (f64::from(point.x()), f64::from(point.y())));
         let gesture = list
