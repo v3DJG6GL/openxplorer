@@ -277,7 +277,10 @@ impl ArchiveEditor {
         let written = self
             .write(&mut archive, format, &plan, &output, (&name, cancel))
             .and_then(|()| Ok(cancel.check()?))
-            .and_then(|()| staging.finish(original.mode))
+            // The archive keeps its group, tags, origin and access list as
+            // far as the user may give them; what it cannot keep stops no
+            // edit, as before.
+            .and_then(|()| staging.finish::<ArchiveError>(&path, &original).map(drop))
             .and_then(|()| Ok(cancel.check()?));
         // The archive's file is closed before it is replaced.
         drop(archive);

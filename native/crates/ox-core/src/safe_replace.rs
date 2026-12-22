@@ -14,13 +14,21 @@
 //!   replacement, and the replacement exchanges the two names and checks
 //!   what it took out, putting it back when another program changed it,
 //!   so a change made meanwhile is never lost ([`publish`]).
+//! - The new version keeps what the file had besides its bytes
+//!   ([`Staging::finish`]): its group (and, for root, its owner), its
+//!   extended attributes (the app's tags, where it was downloaded from),
+//!   its access control list and its permissions, never giving more
+//!   people access than the file did. A folder's default list does not
+//!   apply to it.
 //! - The folder is written to the disk after the replacement
 //!   ([`sync_folder`]).
 //!
 //! Each caller keeps its own errors through [`ReplaceError`].
 
+use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -187,20 +195,35 @@ impl Staging {
         Ok(file)
     }
 
-    /// Gives the finished staging file the permissions `mode` and writes
-    /// it to the disk.
+    /// Gives the finished staging file what the file at `path`, which
+    /// `original` describes, has besides its bytes, and writes it to the
+    /// disk: its group (see [`keep_owner`]), its extended attributes and
+    /// access control list (see [`copy_attributes`]), then its
+    /// permissions, without the group's when its group could not be kept.
+    /// Returns what could not be kept.
     ///
     /// # Errors
     ///
-    /// The errors of [`Self::open_own`], of setting the permissions (a
-    /// location that cannot set them refuses the replacement) and of
-    /// writing to the disk.
-    pub fn finish<E: ReplaceError>(&self, mode: u32) -> Result<(), E> {
+    /// The errors of [`Self::open_own`], of giving the group, of copying
+    /// the access control list, of setting the permissions (a location
+    /// that cannot set them refuses the replacement) and of writing to the
+    /// disk.
+    pub fn finish<E: ReplaceError>(&self, path: &Path, original: &Fingerprint) -> Result<Kept, E> {
         use std::os::unix::fs::PermissionsExt;
         let file = self.open_own::<E>()?;
+        let group = keep_owner(&file, original)?;
+        // Before the permissions, so the new file is never open to more
+        // people than the original: the folder's default list goes, and the
+        // original's own list gives the same group bits as its permissions.
+        let attributes = copy_attributes(path, &file)?;
+        let mode = if group {
+            original.mode
+        } else {
+            original.mode & !0o070
+        };
         file.set_permissions(std::fs::Permissions::from_mode(mode))?;
         file.sync_all()?;
-        Ok(())
+        Ok(Kept { group, attributes })
     }
 
     /// Removes the staging file after `cause` stopped the run, and returns
@@ -218,6 +241,117 @@ impl Staging {
             Err(error) => E::left_behind(cause, file_uri(&self.path), error),
         }
     }
+}
+
+/// What [`Staging::finish`] kept of the original besides its bytes.
+#[derive(Debug)]
+pub struct Kept {
+    /// False when the original's group, which had access to it, could not
+    /// be given: the user is not in it. The new file is then the user's
+    /// group's, with no access for its group.
+    pub group: bool,
+    /// The error of the first extended attribute that could not be copied,
+    /// such as the app's tags; the others are copied.
+    pub attributes: io::Result<()>,
+}
+
+/// Gives the new `file` the group of the original `original` describes
+/// (and, for root, its owner), so a group that shares it keeps its
+/// access. Returns false when the group could not be given and had access
+/// to the original; a group with no access is not missed.
+fn keep_owner(file: &File, original: &Fingerprint) -> io::Result<bool> {
+    use rustix::fs::{fchown, Gid, Uid};
+    let (owner, group) = original.owner;
+    let new = file.metadata()?;
+    // A file system that gives every file the same owner, such as a USB
+    // stick's, has nothing to change.
+    if (new.uid(), new.gid()) == (owner, group) {
+        return Ok(true);
+    }
+    let owner = rustix::process::geteuid().is_root().then(|| Uid::from_raw(owner));
+    group_given(fchown(file, owner, Some(Gid::from_raw(group))), original.mode)
+}
+
+/// What giving a group to the new version of a file with the permissions
+/// `mode` came to: false when it could not be given and had access.
+fn group_given(given: rustix::io::Result<()>, mode: u32) -> io::Result<bool> {
+    use rustix::io::Errno;
+    match given {
+        Ok(()) => Ok(true),
+        Err(Errno::PERM | Errno::ACCESS | Errno::NOTSUP | Errno::NOSYS) => Ok(mode & 0o070 == 0),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The extended attribute that holds a file's access control list.
+const ACCESS_ACL: &str = "system.posix_acl_access";
+
+/// Copies the extended attributes of the file at `from`, never following
+/// a link, onto `to`: the user's (such as the app's tags and where a file
+/// was downloaded from) and the system's access control list. A label the
+/// system gives every file itself, such as `security.selinux`, is left to
+/// it. The new file's own list, taken from its folder's default list,
+/// goes when `from` has none. Returns the first error of an attribute
+/// that could not be set; the others are still copied.
+///
+/// # Errors
+///
+/// The errors of reading `from`'s attributes, and of setting or removing
+/// the access control list: without the original's list, the new file
+/// could give more people access than the original did.
+pub fn copy_attributes(from: &Path, to: &File) -> io::Result<io::Result<()>> {
+    use rustix::fs::{fsetxattr, lgetxattr, lgetxattr_query, llistxattr, llistxattr_query, XattrFlags};
+    use rustix::io::Errno;
+    let size = match llistxattr_query(from) {
+        Ok(size) => size,
+        // A file system without extended attributes has none to keep.
+        Err(Errno::NOTSUP | Errno::NOSYS) => return Ok(Ok(())),
+        Err(error) => return Err(error.into()),
+    };
+    let mut names = vec![0_u8; size];
+    let listed = llistxattr(from, &mut names[..])?;
+    let names: Vec<&[u8]> = names[..listed]
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .collect();
+    if !names.contains(&ACCESS_ACL.as_bytes()) {
+        match rustix::fs::fremovexattr(to, ACCESS_ACL) {
+            Ok(()) | Err(Errno::NODATA | Errno::NOTSUP) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let mut unkept = Ok(());
+    for name in names {
+        let name = OsStr::from_bytes(name);
+        let value = match lgetxattr_query(from, name) {
+            Ok(length) => {
+                let mut value = vec![0_u8; length];
+                let read = lgetxattr(from, name, &mut value[..])?;
+                value.truncate(read);
+                value
+            }
+            // Removed since it was listed.
+            Err(Errno::NODATA) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        match fsetxattr(to, name, &value, XattrFlags::empty()) {
+            Ok(()) => {}
+            Err(_) if is_systems_label(name.as_bytes()) => {}
+            Err(error) if name == ACCESS_ACL => return Err(error.into()),
+            Err(error) => {
+                if unkept.is_ok() {
+                    unkept = Err(error.into());
+                }
+            }
+        }
+    }
+    Ok(unkept)
+}
+
+/// Whether the extended attribute `name` is a label the system gives
+/// files itself, which a user cannot set.
+fn is_systems_label(name: &[u8]) -> bool {
+    name.starts_with(b"security.") || name.starts_with(b"trusted.")
 }
 
 /// Replaces the file at `path` with the finished staging file, only while
@@ -301,7 +435,7 @@ pub fn sync_folder(folder: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -336,22 +470,57 @@ mod tests {
         }
     }
 
-    /// A default access control list that lets user 65534 read and write
-    /// what is created in a folder.
-    fn default_list() -> Vec<u8> {
+    /// An access control list, as `system.posix_acl_access` or
+    /// `system.posix_acl_default` hold it, that lets user 65534 read and
+    /// write, the group `group_permissions` (4 read, 6 read and write) and
+    /// others read.
+    pub(crate) fn access_list(group_permissions: u16) -> Vec<u8> {
         let mut list = 2_u32.to_le_bytes().to_vec();
         for (tag, permissions, id) in [
             (0x01_u16, 6_u16, u32::MAX),
             (0x02, 6, 65534),
-            (0x04, 6, u32::MAX),
+            (0x04, group_permissions, u32::MAX),
             (0x10, 6, u32::MAX),
-            (0x20, 6, u32::MAX),
+            (0x20, 4, u32::MAX),
         ] {
             list.extend_from_slice(&tag.to_le_bytes());
             list.extend_from_slice(&permissions.to_le_bytes());
             list.extend_from_slice(&id.to_le_bytes());
         }
         list
+    }
+
+    /// The extended attribute `name` of the item at `path`, if it has it.
+    pub(crate) fn attribute(path: &Path, name: &str) -> Option<Vec<u8>> {
+        let length = rustix::fs::lgetxattr_query(path, name).ok()?;
+        let mut value = vec![0_u8; length];
+        let read = rustix::fs::lgetxattr(path, name, &mut value[..]).ok()?;
+        value.truncate(read);
+        Some(value)
+    }
+
+    /// One of the user's groups other than their own, if they are in one.
+    pub(crate) fn another_group() -> Option<u32> {
+        let own = rustix::process::getegid();
+        rustix::process::getgroups()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|group| *group != own)
+            .map(rustix::process::Gid::as_raw)
+    }
+
+    /// A group that could not be given is missed only when it had access;
+    /// other failures stop the replacement.
+    ///
+    /// parity: ARC-030
+    #[test]
+    fn a_group_that_cannot_be_given_is_missed_when_it_had_access() {
+        use rustix::io::Errno;
+        assert!(group_given(Ok(()), 0o660).expect("given"));
+        assert!(group_given(Err(Errno::PERM), 0o600).expect("not needed"));
+        assert!(!group_given(Err(Errno::PERM), 0o640).expect("missed"));
+        assert!(!group_given(Err(Errno::NOTSUP), 0o660).expect("missed"));
+        assert!(group_given(Err(Errno::IO), 0o600).is_err());
     }
 
     /// The staging file is the user's alone while it is written, also in
@@ -367,7 +536,7 @@ mod tests {
         let shared = setxattr(
             folder.path(),
             "system.posix_acl_default",
-            &default_list(),
+            &access_list(6),
             XattrFlags::empty(),
         )
         .is_ok();

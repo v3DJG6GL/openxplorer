@@ -515,3 +515,87 @@ fn a_windows_made_zips_kept_members_keep_their_attributes() {
     }
     assert_eq!(contents(&path).len(), 5);
 }
+
+/// An edited archive keeps its group, its tags, where it was downloaded
+/// from and its access control list, and takes no list of its folder's.
+///
+/// parity: ARC-030
+#[test]
+fn an_edited_archive_keeps_its_group_attributes_and_access_list() {
+    use crate::safe_replace::tests::{access_list, another_group, attribute};
+    use rustix::fs::{setxattr, XattrFlags};
+    use std::os::unix::fs::MetadataExt;
+    const ACCESS_ACL: &str = "system.posix_acl_access";
+    let root = tempfile::tempdir().unwrap();
+    let path = archive(root.path(), "Bundle.zip");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    if let Some(group) = another_group() {
+        std::os::unix::fs::chown(&path, None, Some(group)).unwrap();
+    }
+    if setxattr(&path, "user.xdg.tags", b"Projects,Spring", XattrFlags::empty()).is_err() {
+        // A file system without extended attributes.
+        return;
+    }
+    setxattr(
+        &path,
+        "user.xdg.origin.url",
+        b"https://example.invalid/Bundle.zip",
+        XattrFlags::empty(),
+    )
+    .unwrap();
+    let has_lists = setxattr(&path, ACCESS_ACL, &access_list(4), XattrFlags::empty()).is_ok();
+    let list = attribute(&path, ACCESS_ACL);
+    let before = fs::metadata(&path).unwrap();
+
+    edit(
+        &path,
+        &ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "New folder".to_owned(),
+        },
+    )
+    .unwrap();
+
+    let after = fs::metadata(&path).unwrap();
+    assert_ne!(after.ino(), before.ino(), "the archive was written anew");
+    assert_eq!((after.gid(), after.mode()), (before.gid(), before.mode()));
+    assert_eq!(
+        attribute(&path, "user.xdg.tags").as_deref(),
+        Some(&b"Projects,Spring"[..])
+    );
+    assert_eq!(
+        attribute(&path, "user.xdg.origin.url").as_deref(),
+        Some(&b"https://example.invalid/Bundle.zip"[..])
+    );
+    assert_eq!(
+        attribute(&path, ACCESS_ACL),
+        list,
+        "the access control list is kept"
+    );
+    assert!(contents(&path).contains_key("New folder/"));
+    if !has_lists {
+        return;
+    }
+    let plain = archive(root.path(), "Plain.zip");
+    setxattr(
+        root.path(),
+        "system.posix_acl_default",
+        &access_list(6),
+        XattrFlags::empty(),
+    )
+    .unwrap();
+    edit(
+        &plain,
+        &ArchiveEdit::CreateFolder {
+            folder: String::new(),
+            name: "New folder".to_owned(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        attribute(&plain, ACCESS_ACL),
+        None,
+        "no list of the folder's is added"
+    );
+    assert_eq!(fs::metadata(&plain).unwrap().mode() & 0o7777, 0o644);
+}

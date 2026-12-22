@@ -36,10 +36,8 @@
 //!   the file that was read, so another program's save is kept and the
 //!   turn refused.
 
-use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use ox_core::safe_replace::{
@@ -213,21 +211,17 @@ fn refuse_other_owner(owner: u32, user: rustix::process::Uid) -> Result<(), Rota
 /// it is still the file `read` describes.
 fn replace_file(path: &Path, bytes: &[u8], read: &Fingerprint) -> Result<(), RotateError> {
     use gtk::gio::prelude::*;
-    use std::os::unix::fs::PermissionsExt;
     let folder = path.parent().ok_or(RotateError::Unsupported)?;
     let (staging, output) = Staging::create::<RotateError>(folder, None)?;
     let written = (|| -> Result<(), RotateError> {
         output.write_all(bytes, gtk::gio::Cancellable::NONE)?;
         output.close(gtk::gio::Cancellable::NONE)?;
-        let file = staging.open_own::<RotateError>()?;
-        keep_group(&file, read)?;
-        // Before the permissions, so the new file is never open to more
-        // people than the picture: the folder's default list goes, and the
-        // picture's own list gives the same group bits as its permissions.
-        copy_attributes(path, &file)?;
-        file.set_permissions(fs::Permissions::from_mode(read.mode))?;
-        file.sync_all()?;
-        Ok(())
+        let kept = staging.finish::<RotateError>(path, read)?;
+        // A turn keeps everything of the picture or does not happen.
+        if !kept.group {
+            return Err(RotateError::OtherGroup);
+        }
+        Ok(kept.attributes?)
     })();
     if let Err(error) = written {
         return Err(staging.discard(error));
@@ -235,95 +229,6 @@ fn replace_file(path: &Path, bytes: &[u8], read: &Fingerprint) -> Result<(), Rot
     publish::<RotateError>(&staging, path, read)?;
     sync_folder(folder);
     Ok(())
-}
-
-/// Gives the new `file` the picture's group (and, for root, its owner),
-/// so a group that shares the picture keeps its access. A group the user
-/// is not in, and so cannot give a file, refuses the turn when it has
-/// access to the picture.
-fn keep_group(file: &fs::File, read: &Fingerprint) -> Result<(), RotateError> {
-    use rustix::fs::{fchown, Gid, Uid};
-    use std::os::unix::fs::MetadataExt;
-    let (owner, group) = read.owner;
-    let new = file.metadata()?;
-    // A file system that gives every file the same owner, such as a USB
-    // stick's, has nothing to change.
-    if (new.uid(), new.gid()) == (owner, group) {
-        return Ok(());
-    }
-    let owner = rustix::process::geteuid().is_root().then(|| Uid::from_raw(owner));
-    group_kept(fchown(file, owner, Some(Gid::from_raw(group))), read.mode)
-}
-
-/// What giving the turned picture the group of a picture with the
-/// permissions `mode` came to: a group that may not be given refuses the
-/// turn only when it had access.
-fn group_kept(given: rustix::io::Result<()>, mode: u32) -> Result<(), RotateError> {
-    use rustix::io::Errno;
-    match given {
-        Ok(()) => Ok(()),
-        Err(Errno::PERM | Errno::ACCESS | Errno::NOTSUP | Errno::NOSYS) if mode & 0o070 == 0 => Ok(()),
-        Err(Errno::PERM | Errno::ACCESS | Errno::NOTSUP | Errno::NOSYS) => Err(RotateError::OtherGroup),
-        Err(error) => Err(RotateError::Io(error.into())),
-    }
-}
-
-/// Copies the extended attributes of the file at `from` onto `to`: the
-/// user's (such as the app's tags and where a file was downloaded from)
-/// and the system's access control list. A label the system gives every
-/// file itself, such as `security.selinux`, is left to it.
-fn copy_attributes(from: &Path, to: &fs::File) -> Result<(), RotateError> {
-    use rustix::fs::{fsetxattr, getxattr, getxattr_query, listxattr, listxattr_query, XattrFlags};
-    use rustix::io::Errno;
-    let size = match listxattr_query(from) {
-        Ok(size) => size,
-        // A file system without extended attributes has none to keep.
-        Err(Errno::NOTSUP | Errno::NOSYS) => return Ok(()),
-        Err(error) => return Err(RotateError::Io(error.into())),
-    };
-    let mut names = vec![0_u8; size];
-    let listed = listxattr(from, &mut names[..]).map_err(std::io::Error::from)?;
-    let names: Vec<&[u8]> = names[..listed]
-        .split(|byte| *byte == 0)
-        .filter(|name| !name.is_empty())
-        .collect();
-    // The new file took the folder's default access control list, which
-    // a picture without a list of its own did not keep.
-    if !names.contains(&ACCESS_ACL.as_bytes()) {
-        match rustix::fs::fremovexattr(to, ACCESS_ACL) {
-            Ok(()) | Err(Errno::NODATA | Errno::NOTSUP) => {}
-            Err(error) => return Err(RotateError::Io(error.into())),
-        }
-    }
-    for name in names {
-        let name = OsStr::from_bytes(name);
-        let value = match getxattr_query(from, name) {
-            Ok(length) => {
-                let mut value = vec![0_u8; length];
-                let read = getxattr(from, name, &mut value[..]).map_err(std::io::Error::from)?;
-                value.truncate(read);
-                value
-            }
-            // Removed since it was listed.
-            Err(Errno::NODATA) => continue,
-            Err(error) => return Err(RotateError::Io(error.into())),
-        };
-        match fsetxattr(to, name, &value, XattrFlags::empty()) {
-            Ok(()) => {}
-            Err(_) if is_systems_label(name.as_bytes()) => {}
-            Err(error) => return Err(RotateError::Io(error.into())),
-        }
-    }
-    Ok(())
-}
-
-/// The extended attribute that holds a file's access control list.
-const ACCESS_ACL: &str = "system.posix_acl_access";
-
-/// Whether the extended attribute `name` is a label the system gives
-/// files itself, which a user cannot set.
-fn is_systems_label(name: &[u8]) -> bool {
-    name.starts_with(b"security.") || name.starts_with(b"trusted.")
 }
 
 /// The words that say why the pictures of `failed`, each with why, were
@@ -783,6 +688,9 @@ fn turn_tiff(tiff: &[u8], quarters: u8) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
+
+    /// The extended attribute that holds a file's access control list.
+    const ACCESS_ACL: &str = "system.posix_acl_access";
 
     fn orientation_in(bytes: &[u8]) -> Option<u32> {
         let exif = exif::Reader::new()
@@ -1473,7 +1381,6 @@ mod tests {
     /// parity: HOME-032
     #[gtk::test]
     fn the_owner_and_group_are_kept() {
-        use rustix::io::Errno;
         use rustix::process::Uid;
         use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().expect("a folder");
@@ -1507,14 +1414,10 @@ mod tests {
             "This picture belongs to another user."
         );
 
-        assert!(group_kept(Ok(()), 0o660).is_ok());
-        assert!(group_kept(Err(Errno::PERM), 0o600).is_ok());
-        let refused = group_kept(Err(Errno::PERM), 0o640);
-        assert!(matches!(refused, Err(RotateError::OtherGroup)), "{refused:?}");
-        assert!(matches!(
-            group_kept(Err(Errno::IO), 0o600),
-            Err(RotateError::Io(_))
-        ));
+        assert_eq!(
+            RotateError::OtherGroup.to_string(),
+            "This picture belongs to a group you're not in."
+        );
     }
 
     /// One failure names the picture and why; several say how many, and
