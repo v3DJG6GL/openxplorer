@@ -185,7 +185,7 @@ fn a_redirect_is_followed() {
 fn a_redirect_to_a_file_is_refused() {
     let server = Server::start(|path| match path {
         "/file" => Answer::Redirect(302, "file:///etc/hostname".to_owned()),
-        "/data" => Answer::Redirect(302, "data:image/png;base64,iVBORw0KGgo=".to_owned()),
+        "/data" => Answer::Redirect(302, "data:,icon".to_owned()),
         _ => Answer::Status(404),
     });
     let client = client();
@@ -331,7 +331,7 @@ fn only_web_addresses_are_taken() {
         "   ",
         "file:///etc/passwd",
         "FILE:/etc/passwd",
-        "data:image/png;base64,iVBORw0KGgo=",
+        "data:,icon",
         "javascript:alert(1)",
         "ftp://files.example.com/icon.png",
         "smb://nas.example.com/share/icon.png",
@@ -376,7 +376,7 @@ fn the_page_is_tokenized_as_a_browser_does() {
         <link rel=icon href=icon-192.png sizes="16x16 192x192">
         <link rel="mask-icon" href="pinned.svg" color="#000">
         <link rel="apple-touch-icon-precomposed" href="touch.png">
-        <link rel="icon" href="data:image/png;base64,AAAA">
+        <link rel="icon" href="data:,">
         <link rel="stylesheet" href="site.css">
         <link rel="icon" sizes="any" href="https://cdn.example.com/logo.svg">
         </head><body><link rel="icon" href="/in-body.svg"></body></html>"##;
