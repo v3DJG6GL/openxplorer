@@ -679,10 +679,9 @@ pub struct Preferences {
     /// How long the pointer rests on an item before the Details and
     /// Preview panes describe it instead of the selection (PROP-010), or
     /// never, as Windows' panes follow only the selection. A quarter of a
-    /// second by default for a new installation, the owner's choice;
-    /// always stored as `paneHoverDelay`, as a file without it was
-    /// written before it existed, and keeps what the pane did then
-    /// (`read.rs`).
+    /// second by default, the owner's choice; always stored as
+    /// `paneHoverDelay`, as a file without it was written before it
+    /// existed, and may hold the pane's old switch off (`read.rs`).
     #[serde(rename = "paneHoverDelay")]
     pub pane_hover_delay: PaneHoverDelay,
     /// Choosing a date, kind or size in Search options writes

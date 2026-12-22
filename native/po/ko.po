@@ -4658,16 +4658,16 @@ msgid "Above the file's details, the Details pane shows what the Preview pane sh
 msgstr "세부 정보 창은 파일의 세부 정보 위에 미리 보기 창과 같은 내용을 표시합니다. 텍스트 파일의 텍스트와 PDF 또는 Office 문서의 페이지이며 스크롤할 수 있습니다. 끄면 Windows처럼 파일의 썸네일이나 아이콘을 표시합니다."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 1 second"
-msgstr "1초 후"
+msgid "1000 ms"
+msgstr "1000밀리초"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 250 ms (default)"
-msgstr "250밀리초 후(기본값)"
+msgid "250 ms"
+msgstr "250밀리초"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 500 ms"
-msgstr "500밀리초 후"
+msgid "500 ms"
+msgstr "500밀리초"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"

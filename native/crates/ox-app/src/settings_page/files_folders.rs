@@ -339,15 +339,15 @@ const PANE_HOVER_DELAYS: [Choice<PaneHoverDelay>; 4] = [
     },
     Choice {
         value: PaneHoverDelay::Ms250,
-        label: crate::i18n::message_id("After 250 ms (default)"),
+        label: crate::i18n::message_id("250 ms"),
     },
     Choice {
         value: PaneHoverDelay::Ms500,
-        label: crate::i18n::message_id("After 500 ms"),
+        label: crate::i18n::message_id("500 ms"),
     },
     Choice {
         value: PaneHoverDelay::Ms1000,
-        label: crate::i18n::message_id("After 1 second"),
+        label: crate::i18n::message_id("1000 ms"),
     },
 ];
 

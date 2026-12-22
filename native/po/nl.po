@@ -4554,16 +4554,16 @@ msgid "Above the file's details, the Details pane shows what the Preview pane sh
 msgstr "Boven de details van het bestand toont het detailvenster wat het voorbeeldvenster toont: de tekst van een tekstbestand en de pagina's van een PDF- of Office-document, waar u doorheen kunt schuiven. Uit: het toont de miniatuur of het pictogram van het bestand, zoals in Windows."
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 1 second"
-msgstr "Na 1 seconde"
+msgid "1000 ms"
+msgstr "1000 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 250 ms (default)"
-msgstr "Na 250 ms (standaard)"
+msgid "250 ms"
+msgstr "250 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 500 ms"
-msgstr "Na 500 ms"
+msgid "500 ms"
+msgstr "500 ms"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"

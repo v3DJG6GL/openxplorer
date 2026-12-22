@@ -4718,16 +4718,16 @@ msgid "Above the file's details, the Details pane shows what the Preview pane sh
 msgstr "在文件的详细信息上方，详细信息窗格显示与预览窗格相同的内容：文本文件的文本，以及 PDF 或 Office 文档的页面，可以滚动。关闭时显示文件的缩略图或图标，与 Windows 相同。"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 1 second"
-msgstr "1 秒后"
+msgid "1000 ms"
+msgstr "1000 毫秒"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 250 ms (default)"
-msgstr "250 毫秒后（默认）"
+msgid "250 ms"
+msgstr "250 毫秒"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "After 500 ms"
-msgstr "500 毫秒后"
+msgid "500 ms"
+msgstr "500 毫秒"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Allow Linux file name characters when renaming"
