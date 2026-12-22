@@ -605,6 +605,47 @@ impl Header {
     }
 }
 
+/// The card's body: the Preview pane's own page, for what it shows, and
+/// the room the rest shows in, with its zoom.
+fn card_body() -> (gtk::Stack, DetailsPane, gtk::Box, Zoom) {
+    let body = gtk::Stack::builder()
+        .hexpand(true)
+        .vexpand(true)
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .transition_type(gtk::StackTransitionType::None)
+        // The content takes the keyboard as the card opens, as Peek's
+        // does, rather than a header button a second Space would press.
+        .focusable(true)
+        .css_classes(["quick-preview-body"])
+        .build();
+    body.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
+    let pane: DetailsPane = glib::Object::new();
+    pane.set_mode(PaneMode::Preview);
+    // The card's preview is a page, not the Details pane: a right-click
+    // on it opens no pane options.
+    pane.set_offers_options_menu(false);
+    pane.set_hexpand(true);
+    pane.set_vexpand(true);
+    pane.set_visible(false);
+    body.add_named(&pane, Some(PANE));
+    let room = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .hexpand(true)
+        .vexpand(true)
+        .margin_start(MARGIN)
+        .margin_end(MARGIN)
+        .margin_top(MARGIN)
+        .margin_bottom(MARGIN)
+        .build();
+    let zoom = Zoom::with_plain_wheel();
+    zoom.attach(&room);
+    let room_overlay = gtk::Overlay::builder().child(&room).build();
+    zoom.add_badge(&room_overlay);
+    body.add_named(&room_overlay, Some(ROOM));
+    (body, pane, room, zoom)
+}
+
 /// The Details strip at the body's right, sliding in, with the Details
 /// pane's own rows of the item: its revealer and its pane.
 fn details_strip() -> (gtk::Revealer, DetailsPane) {
@@ -674,41 +715,7 @@ impl QuickPreview {
             .orientation(gtk::Orientation::Horizontal)
             .vexpand(true)
             .build();
-        let body = gtk::Stack::builder()
-            .hexpand(true)
-            .vexpand(true)
-            .hhomogeneous(false)
-            .vhomogeneous(false)
-            .transition_type(gtk::StackTransitionType::None)
-            // The content takes the keyboard as the card opens, as Peek's
-            // does, rather than a header button a second Space would press.
-            .focusable(true)
-            .css_classes(["quick-preview-body"])
-            .build();
-        body.update_property(&[gtk::accessible::Property::Label(&gettext("Preview"))]);
-        let pane: DetailsPane = glib::Object::new();
-        pane.set_mode(PaneMode::Preview);
-        // The card's preview is a page, not the Details pane: a right-click
-        // on it opens no pane options.
-        pane.set_offers_options_menu(false);
-        pane.set_hexpand(true);
-        pane.set_vexpand(true);
-        pane.set_visible(false);
-        body.add_named(&pane, Some(PANE));
-        let room = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .hexpand(true)
-            .vexpand(true)
-            .margin_start(MARGIN)
-            .margin_end(MARGIN)
-            .margin_top(MARGIN)
-            .margin_bottom(MARGIN)
-            .build();
-        let zoom = Zoom::with_plain_wheel();
-        zoom.attach(&room);
-        let room_overlay = gtk::Overlay::builder().child(&room).build();
-        zoom.add_badge(&room_overlay);
-        body.add_named(&room_overlay, Some(ROOM));
+        let (body, pane, room, zoom) = card_body();
         middle.append(&body);
 
         let (strip, strip_pane) = details_strip();
@@ -3491,6 +3498,35 @@ impl BrowserWindow {
         });
     }
 
+    /// Puts the player of `stream` in the room: its video, or `item`'s
+    /// song card with its cover, with the bar's controls for it.
+    fn put_quick_player(
+        &self,
+        preview: &QuickPreview,
+        stream: &crate::media_player::PlayerStream,
+        is_video: bool,
+        item: &FileItem,
+    ) {
+        if is_video {
+            let video = self.quick_video(stream);
+            preview.fill_room(&video, Shows::Player);
+            preview
+                .controls
+                .show_tools(Tools::Video, Some(stream.upcast_ref::<gtk::MediaStream>()));
+        } else {
+            let song = AudioCard::large(item.art(), &item.entry().name);
+            song.show_cover(thumbnail_request(
+                self.folder_pane().owners().previews(),
+                item.entry(),
+            ));
+            preview.fill_room(song.widget(), Shows::Player);
+            preview.state.borrow_mut().song = Some(song);
+            preview
+                .controls
+                .show_tools(Tools::Media, Some(stream.upcast_ref::<gtk::MediaStream>()));
+        }
+    }
+
     /// Shows `item`, `stream`'s recording: a video in GTK's player, audio
     /// as its cover, title, artists and album. The pane's own player
     /// (`borrowed`) goes on as it was, at the same moment, its frames now
@@ -3507,24 +3543,7 @@ impl BrowserWindow {
             return;
         };
         let art = item.art();
-        if is_video {
-            let video = self.quick_video(stream);
-            preview.fill_room(&video, Shows::Player);
-            preview
-                .controls
-                .show_tools(Tools::Video, Some(stream.upcast_ref::<gtk::MediaStream>()));
-        } else {
-            let song = AudioCard::large(art, &item.entry().name);
-            song.show_cover(thumbnail_request(
-                self.folder_pane().owners().previews(),
-                item.entry(),
-            ));
-            preview.fill_room(song.widget(), Shows::Player);
-            preview.state.borrow_mut().song = Some(song);
-            preview
-                .controls
-                .show_tools(Tools::Media, Some(stream.upcast_ref::<gtk::MediaStream>()));
-        }
+        self.put_quick_player(preview, stream, is_video, item);
         let generation = {
             let mut state = preview.state.borrow_mut();
             state.player = Some(stream.clone());
