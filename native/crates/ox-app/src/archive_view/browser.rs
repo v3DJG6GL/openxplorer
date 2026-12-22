@@ -530,6 +530,7 @@ mod tests {
             prefix: String::new(),
             entries: Vec::new(),
             hidden_unsafe_count: 2,
+            item_count: 5_001,
             is_truncated: true,
         };
 

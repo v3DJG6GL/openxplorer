@@ -21,6 +21,35 @@ const PREVIEWABLE_EXTENSIONS: [&str; 30] = [
 /// The folder name suggested when nothing is left of the archive's name.
 const FALLBACK_FOLDER_NAME: &str = "Extracted files";
 
+/// True for a character that is invisible or changes how the text around
+/// it reads: a control (`Cc`, such as U+0085), a format character (`Cf`,
+/// such as the bidirectional overrides U+202E and U+2066 or a zero-width
+/// space) or a line or paragraph separator (U+2028, U+2029). The
+/// zero-width non-joiner and joiner (U+200C, U+200D) are not: they belong
+/// in ordinary Persian and Indic names and in emoji sequences.
+pub fn is_hidden_character(character: char) -> bool {
+    use glib::Unichar;
+    const ZERO_WIDTH_NON_JOINER: char = '\u{200c}';
+    const ZERO_WIDTH_JOINER: char = '\u{200d}';
+    if matches!(character, ZERO_WIDTH_NON_JOINER | ZERO_WIDTH_JOINER) {
+        return false;
+    }
+    matches!(
+        character.unicode_type(),
+        glib::UnicodeType::Control
+            | glib::UnicodeType::Format
+            | glib::UnicodeType::LineSeparator
+            | glib::UnicodeType::ParagraphSeparator
+    )
+}
+
+/// A member name as a preview shows it: every hidden character
+/// ([`is_hidden_character`]) as U+FFFD, so that a program named with a
+/// right-to-left override does not read as a picture.
+pub fn clean_member_name(name: &str) -> String {
+    name.replace(is_hidden_character, "\u{fffd}")
+}
+
 /// ARC-004: true for a member path the browser may show and open.
 ///
 /// Refused are empty and overlong names, control characters, backslashes,
@@ -173,6 +202,24 @@ fn strip_zip_extension(archive_name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// parity: ARC-004
+    #[test]
+    fn a_clean_name_shows_its_hidden_characters() {
+        assert_eq!(clean_member_name("Harbor map.pdf"), "Harbor map.pdf");
+        assert_eq!(
+            clean_member_name("map\u{202e}gpj.exe\u{2066}\u{200b}\u{85}\u{2028}"),
+            "map\u{fffd}gpj.exe\u{fffd}\u{fffd}\u{fffd}\u{fffd}"
+        );
+        // A Persian name with a non-joiner and an emoji family joined by
+        // joiners are shown as written.
+        for name in [
+            "\u{645}\u{6cc}\u{200c}\u{62e}.txt",
+            "\u{1f468}\u{200d}\u{1f469}.png",
+        ] {
+            assert_eq!(clean_member_name(name), name);
+        }
+    }
 
     /// Ported from `v2.0.0:desktop/tests/test_v05.py::ZipTests::test_absolute_rejected`,
     /// `test_windows_path_rejected` and `test_backslash_rejected`.

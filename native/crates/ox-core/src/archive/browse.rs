@@ -6,7 +6,6 @@
 //! and nothing is written (ARC-003). Members with unsafe names, altered
 //! names, links and special files are left out and counted (ARC-004).
 
-use std::collections::HashSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -92,7 +91,10 @@ pub struct ArchiveListing {
     /// ARC-004: how many members were hidden for unsafe or altered names,
     /// or for being links or special files.
     pub hidden_unsafe_count: usize,
-    /// True when the listing stopped at [`MAX_LISTED_ENTRIES`] rows.
+    /// How many rows the folder has, also when not all are listed.
+    pub item_count: usize,
+    /// True when the folder has more than [`MAX_LISTED_ENTRIES`] rows, the
+    /// most listed.
     pub is_truncated: bool,
 }
 
@@ -129,18 +131,7 @@ impl ArchiveBrowser {
         cancel: &Cancellation,
     ) -> Result<ArchiveListing, ArchiveError> {
         let prefix = folder_prefix(prefix)?;
-        let archive = open_archive(&self.opener, uri, cancel)?;
-        let mut rows = ListingRows::new(prefix);
-        let link_targets = archive.link_targets();
-        for (index, member) in archive.members().iter().enumerate() {
-            cancel.check()?;
-            let link_target = link_targets.and_then(|targets| targets.get(&index));
-            rows.add(member, link_target.map(String::as_str));
-            if rows.is_full() {
-                break;
-            }
-        }
-        Ok(rows.into_listing(uri))
+        Ok(self.contents(uri, cancel)?.listing(prefix))
     }
 
     /// [`Self::list`] on a GIO worker thread, for the main loop to await.
@@ -212,7 +203,7 @@ impl ArchiveBrowser {
 }
 
 /// The folder to list as a member prefix: empty, or ending with one `/`.
-fn folder_prefix(prefix: &str) -> Result<String, ArchiveError> {
+pub(super) fn folder_prefix(prefix: &str) -> Result<String, ArchiveError> {
     if prefix.is_empty() {
         return Ok(String::new());
     }
@@ -236,7 +227,7 @@ pub(crate) fn is_listable(member: &ZipMember) -> bool {
 /// archive (the rule of [`check_link_target`]). A link named with a
 /// folder's ending (`link/`) is hidden, as extracting refuses its empty
 /// last segment. Every other link, and every special file, stays hidden.
-fn is_listable_link(member: &ZipMember, target: &str) -> bool {
+pub(super) fn is_listable_link(member: &ZipMember, target: &str) -> bool {
     if !is_safe_member(&member.name) || !member.has_unaltered_name() {
         return false;
     }
@@ -248,81 +239,19 @@ fn is_listable_link(member: &ZipMember, target: &str) -> bool {
     check_link_target(&member.name, &segments, target).is_ok()
 }
 
-/// The rows of one folder, collected member by member.
-#[derive(Debug)]
-struct ListingRows {
-    prefix: String,
-    entries: Vec<ArchiveEntry>,
-    /// The member paths already shown, so a folder appears once however
-    /// many members are inside it.
-    shown: HashSet<String>,
-    hidden_unsafe_count: usize,
-}
-
-impl ListingRows {
-    fn new(prefix: String) -> Self {
-        Self {
-            prefix,
-            entries: Vec::new(),
-            shown: HashSet::new(),
-            hidden_unsafe_count: 0,
-        }
-    }
-
-    /// Adds the row `member` shows in this folder, if any: itself, or the
-    /// folder of this folder's that it is inside. `link_target` is where a
-    /// TAR's symbolic link points.
-    fn add(&mut self, member: &ZipMember, link_target: Option<&str>) {
-        let is_link = link_target.is_some();
-        let is_shown =
-            link_target.map_or_else(|| is_listable(member), |target| is_listable_link(member, target));
-        if !is_shown {
-            self.hidden_unsafe_count += 1;
-            return;
-        }
-        let relative = match member.name.strip_prefix(self.prefix.as_str()) {
-            Some(relative) if !relative.is_empty() => relative,
-            _ => return,
-        };
-        let mut entry = entry_for(&self.prefix, relative, member);
-        if is_link && matches!(entry.kind, ArchiveEntryKind::File { .. }) {
-            // A link holds no data of its own to open as a copy.
-            entry.can_open = false;
-        }
-        if self.shown.insert(entry.member.clone()) {
-            self.entries.push(entry);
-        }
-    }
-
-    fn is_full(&self) -> bool {
-        self.entries.len() >= MAX_LISTED_ENTRIES
-    }
-
-    /// The listing, folders first and each group by case-folded name.
-    fn into_listing(mut self, archive_uri: &str) -> ArchiveListing {
-        let is_truncated = self.is_full();
-        self.entries.sort_by_cached_key(|entry| {
-            let is_file = matches!(entry.kind, ArchiveEntryKind::File { .. });
-            (is_file, glib::casefold(&entry.name))
-        });
-        ArchiveListing {
-            archive_uri: archive_uri.to_owned(),
-            prefix: self.prefix,
-            entries: self.entries,
-            hidden_unsafe_count: self.hidden_unsafe_count,
-            is_truncated,
-        }
+/// The first name of `relative`, `member`'s path below a listed folder,
+/// and whether it names a folder: the row the member shows there.
+pub(super) fn first_name<'a>(relative: &'a str, member: &ZipMember) -> (&'a str, bool) {
+    let trimmed = relative.trim_end_matches('/');
+    match trimmed.split_once('/') {
+        Some((first, _rest)) => (first, true),
+        None => (trimmed, member.is_directory()),
     }
 }
 
 /// The row for `member`, whose path below the listed folder is `relative`.
-fn entry_for(prefix: &str, relative: &str, member: &ZipMember) -> ArchiveEntry {
-    let trimmed = relative.trim_end_matches('/');
-    let (name, is_inside_subfolder) = match trimmed.split_once('/') {
-        Some((first, _rest)) => (first, true),
-        None => (trimmed, false),
-    };
-    let is_folder = is_inside_subfolder || member.is_directory();
+pub(super) fn entry_for(prefix: &str, relative: &str, member: &ZipMember) -> ArchiveEntry {
+    let (name, is_folder) = first_name(relative, member);
     let kind = if is_folder {
         ArchiveEntryKind::Folder
     } else {

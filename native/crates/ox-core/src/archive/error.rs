@@ -158,6 +158,13 @@ pub enum ArchiveError {
         )
     )]
     TarNamesTooLarge,
+    /// More of the archive would be read to list it than a preview reads
+    /// ([`ContentsLimits`](super::ContentsLimits)).
+    #[error("{}", crate::i18n::gettext("This archive is too large to preview."))]
+    TooLargeToPreview,
+    /// Listing the archive for a preview took longer than it may.
+    #[error("{}", crate::i18n::gettext("Loading took too long."))]
+    TooSlowToPreview,
     /// ARC-007: the share cannot seek, which reading a ZIP needs.
     #[error(
         "{}",
