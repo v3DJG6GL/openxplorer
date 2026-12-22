@@ -1111,9 +1111,13 @@ impl MenuPopover {
         self.list().remove_all();
         let mut after_divider = false;
         let entries = self.imp().entries.borrow().clone();
-        // A menu with a choice or toggle keeps a column for the marks, as
-        // Windows 11 does, so every glyph lines up.
-        let marks = if items_of(&entries).any(|item| item.check != ItemCheck::Plain) {
+        // A menu with a row that shows a mark, or whose action can give it
+        // one while the menu is open, keeps a column for the marks, as
+        // Windows 11 does, so every glyph lines up. An unchecked `Fixed`
+        // item gets no mark before the menu closes.
+        let can_show_mark =
+            |item: &MenuItem| !matches!(item.check, ItemCheck::Plain | ItemCheck::Fixed(false));
+        let marks = if items_of(&entries).any(can_show_mark) {
             MarkColumn::Shown
         } else {
             MarkColumn::None
@@ -2315,9 +2319,9 @@ fn describe_unavailable_row(menu: &MenuPopover, row: &gtk::ListBoxRow, item: &Me
 /// their glyphs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MarkColumn {
-    /// The menu has no choice or toggle.
+    /// No row shows a mark or can get one while the menu is open.
     None,
-    /// The menu has one, so every row keeps the column.
+    /// A row does or can, so every row keeps the column.
     Shown,
 }
 

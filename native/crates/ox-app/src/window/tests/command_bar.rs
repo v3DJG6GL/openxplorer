@@ -1054,6 +1054,81 @@ fn menu_marks_are_dots_for_choices_and_checks_for_toggles_beside_the_glyph() {
     view.popdown();
 }
 
+/// A menu whose only checkable command is off keeps no empty column for
+/// its mark: its rows start where those of a menu without such a command
+/// do, and a screen reader still hears the command as not checked. With
+/// the command on, or a choice that follows its action, which can change
+/// while the menu is open, every row keeps the column.
+///
+/// parity: CMD-031
+#[gtk::test]
+fn a_menu_keeps_the_mark_column_only_for_a_mark_it_shows_or_can_get() {
+    use crate::window::cache_folder::cache_item;
+    use crate::window::menu_popover::MenuItem;
+    use ox_core::search::Caching;
+
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("sort", Some("name"));
+    let button = super::support::menu_button_with_class(&test, "new-command");
+    let menu = super::support::app_menu(&button);
+    // Where the Open row's text starts, and whether the row keeps the mark
+    // column, in a menu of Open and `other`.
+    let open_row_with = |other: Option<MenuItem>| {
+        let open = MenuItem::new("Open", Icon::Folder, WindowAction::NewFolder);
+        menu.set_entries(std::iter::once(open).chain(other).map(Into::into).collect());
+        button.popup();
+        wait_until("the menu", || menu.is_mapped());
+        wait_for_frames(&test.window, 2);
+        let row = menu.row("Open");
+        let text = descendants::<gtk::Label>(&row)
+            .into_iter()
+            .next()
+            .expect("a label");
+        let start = text
+            .compute_point(&row, &gtk::graphene::Point::zero())
+            .map(|point| point.x());
+        let has_column = descendants::<gtk::Widget>(&row)
+            .iter()
+            .any(|widget| widget.has_css_class("menu-mark-slot"));
+        (start, has_column)
+    };
+    let close = || {
+        menu.popdown();
+        wait_until("the menu to close", || !menu.is_mapped());
+    };
+    let cache = |caching| Some(cache_item(&fixture.uri(), caching));
+    let is_checkbox_with_state = || {
+        let row = menu.row("Cache this folder for search");
+        row.accessible_role() == gtk::AccessibleRole::MenuItemCheckbox
+            && gtk::test_accessible_has_state(&row, gtk::AccessibleState::Checked)
+    };
+
+    let plain = open_row_with(None);
+    assert!(plain.0.is_some_and(|start| start > 0.0) && !plain.1, "{plain:?}");
+    close();
+
+    assert_eq!(open_row_with(cache(Caching::Disabled)), plain, "no empty column");
+    assert!(is_checkbox_with_state(), "still announced as not checked");
+    assert!(menu.checked_labels().is_empty());
+    close();
+
+    let checked = open_row_with(cache(Caching::Enabled));
+    assert!(checked.1 && checked.0 > plain.0, "{checked:?} after {plain:?}");
+    assert!(is_checkbox_with_state());
+    assert_eq!(menu.checked_labels(), ["Cache this folder for search"]);
+    close();
+
+    let by_size = MenuItem::choice("Size", Icon::ArrowSort, WindowAction::Sort, "size");
+    assert_eq!(
+        open_row_with(Some(by_size)),
+        checked,
+        "Size can be chosen meanwhile"
+    );
+    assert!(menu.checked_labels().is_empty(), "sorted by name");
+    close();
+}
+
 /// The glyphs of "…" and View are Windows 11's: original icons made to
 /// match Windows' for Select all, Select none, Invert selection, Options
 /// and the network commands (no Fluent glyph has them), and the bundled
