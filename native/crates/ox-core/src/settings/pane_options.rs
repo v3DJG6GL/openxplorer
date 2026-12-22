@@ -67,25 +67,28 @@ impl PaneHoverDelay {
         }
     }
 
-    /// What the panes did with the preferences `values` of a settings
-    /// file written before the delay existed, which keeps it on upgrade:
-    /// they followed the pointer, at once, when the pane's menu was shown
-    /// and its `detailsPaneOptions.followHover` was on, so the default
-    /// delay; anything else, and a menu Pure Windows mode or the user hid
-    /// (whose options were then read as their defaults, with the switch
-    /// off), is [`PaneHoverDelay::Off`]. Only a new installation, with no
-    /// settings file, starts at the default.
+    /// Whether this is the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The delay for the preferences `values` of a settings file written
+    /// before it existed: the default for everybody who never chose, as in
+    /// a new installation (the owner's rule, 2026-12-20); only a stored
+    /// `detailsPaneOptions.followHover` of `false` is
+    /// [`PaneHoverDelay::Off`].
     pub(super) fn before_the_delay(values: &serde_json::Map<String, Value>) -> Self {
         let follows = values
             .get("detailsPaneOptions")
-            .and_then(|options| options.get("followHover"))
-            .and_then(Value::as_bool)
-            == Some(true);
-        let menu_shown = values.get("detailsPaneOptionsMenu").and_then(Value::as_bool) != Some(false);
-        if follows && menu_shown {
-            Self::default()
-        } else {
+            .and_then(|options| options.get("followHover"));
+        if follows == Some(&Value::Bool(false)) {
             Self::Off
+        } else {
+            Self::default()
         }
     }
 }
@@ -173,13 +176,12 @@ mod tests {
     }
 
     /// The delay is stored by its key; preferences from before it
-    /// existed say what the panes did then: followed the pointer, which
-    /// is the default delay, only with the pane's menu shown and its
-    /// switch on.
+    /// existed give the default delay, unless they hold the pane's old
+    /// switch off.
     ///
     /// parity: PROP-010
     #[test]
-    fn the_hover_delay_reads_its_key_or_what_the_pane_did_before() {
+    fn the_hover_delay_reads_its_key_or_the_old_switch() {
         for delay in PaneHoverDelay::ALL {
             assert_eq!(serde_json::to_value(delay).unwrap(), json!(delay.as_str()));
             assert_eq!(PaneHoverDelay::from_key(delay.as_str()), Some(delay));
@@ -208,28 +210,27 @@ mod tests {
         );
 
         let before = |value: Value| PaneHoverDelay::before_the_delay(value.as_object().unwrap());
-        assert_eq!(
-            before(json!({"detailsPaneOptions": {"followHover": true}})),
-            PaneHoverDelay::Ms250
-        );
-        assert_eq!(
-            before(json!({"detailsPaneOptionsMenu": true, "detailsPaneOptions": {"followHover": true}})),
-            PaneHoverDelay::Ms250
-        );
-        for off in [
+        for never_refused in [
             json!({}),
             json!({"detailsPaneOptions": {"hiddenFields": ["Size"]}}),
-            json!({"detailsPaneOptions": {"followHover": false}}),
             json!({"detailsPaneOptions": {"followHover": "yes"}}),
+            json!({"detailsPaneOptions": {"followHover": true}}),
             json!({"detailsPaneOptionsMenu": false, "detailsPaneOptions": {"followHover": true}}),
         ] {
-            assert_eq!(before(off.clone()), PaneHoverDelay::Off, "{off}");
+            assert_eq!(
+                before(never_refused.clone()),
+                PaneHoverDelay::Ms250,
+                "{never_refused}"
+            );
         }
+        assert_eq!(
+            before(json!({"detailsPaneOptions": {"followHover": false}})),
+            PaneHoverDelay::Off
+        );
     }
 
-    /// The delay is always written, so a file without it is known to be
-    /// from before it, and reads back as written; the legacy switch is
-    /// never written.
+    /// Every delay reads back as written; the default is not stored, as in
+    /// a new installation's file. The legacy switch is never written.
     ///
     /// parity: PROP-010
     #[test]
@@ -247,7 +248,8 @@ mod tests {
                 ..Preferences::default()
             };
             let stored = serde_json::to_value(&preferences).expect("serialises");
-            assert_eq!(stored["paneHoverDelay"], json!(delay.as_str()));
+            let key = (delay != PaneHoverDelay::Ms250).then(|| json!(delay.as_str()));
+            assert_eq!(stored.get("paneHoverDelay"), key.as_ref());
             assert_eq!(read(stored).pane_hover_delay, delay, "read back");
         }
         let preferences = Preferences {
