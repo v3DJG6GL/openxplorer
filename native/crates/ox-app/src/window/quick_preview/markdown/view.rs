@@ -1032,6 +1032,9 @@ impl MarkdownView {
             let (last, height) = self.line_yrange(&place(end));
             (top + gap, last + height)
         };
+        let fill = |colour: &gdk::RGBA, area: &graphene::Rect| {
+            snapshot.append_color(colour, area);
+        };
         let left = self.left_margin();
         // Code that runs on is wider than the page.
         let across = self.hadjustment().map_or(0.0, |across| across.upper());
@@ -1047,12 +1050,12 @@ impl MarkdownView {
                 BlockKind::Code(_) => {
                     let shape = rectangle(start, top, right - start, bottom - top);
                     snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(shape, CODE_CORNER));
-                    snapshot.append_color(&skin.shade(CODE_BOX_SHADE), &shape);
+                    fill(&skin.shade(CODE_BOX_SHADE), &shape);
                     snapshot.pop();
                 }
                 BlockKind::Rule => {
                     let line = rectangle(start, top.midpoint(bottom), right - start, 1);
-                    snapshot.append_color(&skin.colours[2], &line);
+                    fill(&skin.colours[2], &line);
                 }
                 _ => {}
             }
@@ -1070,7 +1073,7 @@ impl MarkdownView {
             let (top, bottom) = extent(quote.range.start, quote.range.end);
             let start = left + pixels(indent(&quote.inside, em));
             let bar = rectangle(start, top, pixels(QUOTE_BAR), bottom - top);
-            snapshot.append_color(&skin.colours[3], &bar);
+            fill(&skin.colours[3], &bar);
         }
     }
 

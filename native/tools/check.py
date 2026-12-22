@@ -171,6 +171,13 @@ DRAWN_ICON_EXCEPTIONS = {
     'ox-app/src/window/details_pane/document_text.rs': (
         'snapshot.append_color(&color.with_alpha(1.0), &area);',
     ),
+    # A formatted Markdown file: the box behind code, the bar along a quote and
+    # the line across, all plain rectangles in the text's own view, and the
+    # ring around the link the keyboard is on. Text tags give none of them.
+    'ox-app/src/window/quick_preview/markdown/view.rs': (
+        'snapshot.append_color(colour, area);',
+        'snapshot.append_border(&ring, &[2.0; 4], &[skin.colours[4]; 4]);',
+    ),
 }
 
 
