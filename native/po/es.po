@@ -4679,8 +4679,8 @@ msgid "Details pane options menu"
 msgstr "Menú de opciones del panel de detalles"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Nothing"
-msgstr "Nada"
+msgid "Do nothing"
+msgstr "No hacer nada"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Documents and other files"
@@ -4727,8 +4727,8 @@ msgid "Full (read back and check contents)"
 msgstr "Completa (volver a leer y comprobar el contenido)"
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgid "Go up"
-msgstr "Subir"
+msgid "Go up one folder"
+msgstr "Subir una carpeta"
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/folder_options.rs
 msgid "Hide extensions for known file types"

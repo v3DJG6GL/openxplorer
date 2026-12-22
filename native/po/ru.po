@@ -14578,9 +14578,5 @@ msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs an
 msgstr "ZIP-архивы могут открываться как папки, а «Извлечь все», диалоговые окна открытия и сохранения и Shift+Delete работают как в Windows. Добавлены компактное представление Windows 11, сворачиваемые разделы «Этот компьютер» и «Сеть» и параметр, скрывающий стрелки развертывания в области навигации."
 
 #: crates/ox-app/src/settings_page
-msgid "Nothing"
-msgstr "Ничего"
-
-#: crates/ox-app/src/settings_page
-msgid "Go up"
-msgstr "Вверх"
+msgid "Do nothing"
+msgstr "Ничего не делать"

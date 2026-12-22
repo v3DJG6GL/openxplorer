@@ -14468,9 +14468,5 @@ msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs an
 msgstr "ZIP をフォルダーのように開けるようになり、「すべて展開」、「開く」/「保存」ダイアログ、Shift キーと Delete キーの組み合わせが Windows と同様に機能するようになりました。Windows 11 のコンパクト ビュー、折りたたみ可能な「PC」と「ネットワーク」のセクション、ナビゲーション ウィンドウの展開矢印を非表示にするオプションを追加しました。"
 
 #: crates/ox-app/src/settings_page
-msgid "Nothing"
+msgid "Do nothing"
 msgstr "何もしない"
-
-#: crates/ox-app/src/settings_page
-msgid "Go up"
-msgstr "上へ"

@@ -14468,9 +14468,5 @@ msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs an
 msgstr "ZIP 파일을 폴더처럼 열 수 있고, 모두 압축 풀기, 열기 및 저장 대화 상자, Shift+Delete가 Windows처럼 작동합니다. Windows 11의 간단히 보기, 접을 수 있는 내 PC 및 네트워크 섹션, 탐색 창의 확장 화살표를 숨기는 옵션이 추가되었습니다."
 
 #: crates/ox-app/src/settings_page
-msgid "Nothing"
-msgstr "없음"
-
-#: crates/ox-app/src/settings_page
-msgid "Go up"
-msgstr "위로"
+msgid "Do nothing"
+msgstr "아무것도 안 함"

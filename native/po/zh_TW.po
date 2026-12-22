@@ -14468,9 +14468,5 @@ msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs an
 msgstr "ZIP 可以像資料夾一樣開啟，而「解壓縮全部」、開啟與儲存對話方塊以及 Shift 搭配 Delete 的運作方式都與 Windows 相同。新增 Windows 11 的精簡檢視、可摺疊的「本機」與「網路」區段，以及隱藏瀏覽窗格展開箭號的選項。"
 
 #: crates/ox-app/src/settings_page
-msgid "Nothing"
-msgstr "無動作"
-
-#: crates/ox-app/src/settings_page
-msgid "Go up"
-msgstr "向上"
+msgid "Do nothing"
+msgstr "不執行任何動作"

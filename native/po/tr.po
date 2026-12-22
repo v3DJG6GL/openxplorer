@@ -14523,9 +14523,5 @@ msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs an
 msgstr "ZIP dosyaları klasör gibi açılabilir; Tümünü ayıkla, Aç ve Kaydet iletişim kutuları ve Shift ile Delete Windows'taki gibi çalışır. Windows 11'in Sıkıştırılmış görünümünü, daraltılabilir Bu Bilgisayar ve Ağ bölümlerini ve gezinti bölmesinin genişletme oklarını gizleme seçeneğini ekler."
 
 #: crates/ox-app/src/settings_page
-msgid "Nothing"
-msgstr "Hiçbir şey"
-
-#: crates/ox-app/src/settings_page
-msgid "Go up"
-msgstr "Yukarı"
+msgid "Do nothing"
+msgstr "Hiçbir şey yapma"

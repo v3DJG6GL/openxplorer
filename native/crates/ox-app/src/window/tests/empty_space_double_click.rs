@@ -133,7 +133,7 @@ fn select_all_selects_every_item_in_folders_and_search_results() {
     wait_until("every result to be selected", all_selected);
 }
 
-/// "Go up" opens the folder that contains this one, as Up
+/// "Go up one folder" opens the folder that contains this one, as Up
 /// (Alt+Up) does, in Details and the icon views.
 #[gtk::test]
 fn go_up_opens_the_folder_above_as_up_does() {

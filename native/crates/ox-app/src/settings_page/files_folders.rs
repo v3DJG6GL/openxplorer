@@ -78,7 +78,7 @@ const EMPTY_SPACE_DOUBLE_CLICK: RowText = RowText {
     description: "What a double-click on the empty space of a folder or search results does, such as \
                   go up one folder (Alt+Up), select all (Ctrl+A), open Terminal there, or run a \
                   command you type, in which {path} stands for the folder. Windows does nothing; \
-                  Nothing is the default.",
+                  Do nothing is the default.",
     // The actions are the drop-down's options, which the search finds
     // one at a time.
     keywords: "double-click double click empty space blank area background parent folder mouse \
@@ -89,7 +89,7 @@ const EMPTY_SPACE_MIDDLE_CLICK: RowText = RowText {
     title: "Middle-click on empty space",
     description: "What a middle-click on the empty space of a folder or search results does, with \
                   the choices of a double-click; a middle-click on a folder still opens it in a new \
-                  tab. Windows does nothing; Nothing is the default.",
+                  tab. Windows does nothing; Do nothing is the default.",
     keywords: "middle-click middle click wheel click empty space blank area background mouse \
                windows",
 };
@@ -99,11 +99,11 @@ const EMPTY_SPACE_MIDDLE_CLICK: RowText = RowText {
 const EMPTY_SPACE_ACTIONS: [Choice<EmptySpaceAction>; 10] = [
     Choice {
         value: EmptySpaceAction::Nothing,
-        label: crate::i18n::message_id("Nothing"),
+        label: crate::i18n::message_id("Do nothing"),
     },
     Choice {
         value: EmptySpaceAction::GoUp,
-        label: crate::i18n::message_id("Go up"),
+        label: crate::i18n::message_id("Go up one folder"),
     },
     Choice {
         value: EmptySpaceAction::SelectAll,
@@ -111,7 +111,7 @@ const EMPTY_SPACE_ACTIONS: [Choice<EmptySpaceAction>; 10] = [
     },
     Choice {
         value: EmptySpaceAction::OpenTerminal,
-        label: crate::i18n::message_id("Terminal"),
+        label: crate::i18n::message_id("Open in Terminal"),
     },
     Choice {
         value: EmptySpaceAction::Paste,
@@ -131,7 +131,7 @@ const EMPTY_SPACE_ACTIONS: [Choice<EmptySpaceAction>; 10] = [
     },
     Choice {
         value: EmptySpaceAction::NewTab,
-        label: crate::i18n::message_id("New tab"),
+        label: crate::i18n::message_id("Open in new tab"),
     },
     Choice {
         value: EmptySpaceAction::CustomCommand,

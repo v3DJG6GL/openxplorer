@@ -2088,21 +2088,21 @@ fn the_new_switches_start_at_the_owners_defaults_and_save_their_keys() {
 fn the_empty_space_clicks_offer_their_actions_and_a_command_field() {
     let settings = SettingsTest::open();
     let actions = [
-        "Nothing",
-        "Go up",
+        "Do nothing",
+        "Go up one folder",
         "Select all",
-        "Terminal",
+        "Open in Terminal",
         "Paste",
         "New folder",
         "Refresh",
         "Back",
-        "New tab",
+        "Open in new tab",
         "Custom command…",
     ];
     for title in ["Double-click on empty space", "Middle-click on empty space"] {
         let row = settings.row(title);
         assert_eq!(choices_of(&row).options(), actions, "{title}");
-        assert_eq!(choices_of(&row).chosen_label(), "Nothing");
+        assert_eq!(choices_of(&row).chosen_label(), "Do nothing");
     }
     let row = settings.row("Middle-click on empty space");
     let field = row
@@ -2155,7 +2155,7 @@ fn the_empty_space_clicks_offer_their_actions_and_a_command_field() {
     // other text fields of Settings.
     field.grab_focus();
     field.set_text("code --new-window {path}");
-    choices_of(&row).choose_labelled("Nothing");
+    choices_of(&row).choose_labelled("Do nothing");
     wait_until("the choice to be saved", || {
         settings.saved_preferences().empty_space_middle_click == EmptySpaceAction::Nothing
     });

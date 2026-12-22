@@ -14033,9 +14033,5 @@ msgid "ZIPs can open like folders, and Extract all, the Open and Save dialogs an
 msgstr "Les ZIP peuvent s’ouvrir comme des dossiers, et Extraire tout, les boîtes de dialogue Ouvrir et Enregistrer ainsi que Maj avec Suppr fonctionnent comme dans Windows. Ajoute l’affichage compact de Windows 11, des sections Ce PC et Réseau réductibles et une option pour masquer les flèches de développement du volet de navigation."
 
 #: crates/ox-app/src/settings_page
-msgid "Nothing"
-msgstr "Rien"
-
-#: crates/ox-app/src/settings_page
-msgid "Go up"
-msgstr "Remonter"
+msgid "Do nothing"
+msgstr "Ne rien faire"
