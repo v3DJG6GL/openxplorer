@@ -108,7 +108,9 @@ pub(crate) use commit::verify_installation;
 pub use engine::{ElevatedDestination, TransferEngine};
 pub use error::TransferError;
 pub use guard::MAX_DEPTH;
-pub(crate) use guard::{check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable};
+pub(crate) use guard::{
+    check_write_tree, check_write_tree_reading, nesting_error, SourceChange, Unreadable, WritePreflight,
+};
 pub use item_failure::{FailedItem, FailureAnswer, FailureCause, FailureQuestion};
 pub use journal::{
     JournalFolder, JournalRun, ResumePoint, TransferJournal, UnfinishedTransfer, CHECKPOINT_BYTES,
@@ -122,7 +124,7 @@ pub(crate) use modes::{
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
 pub(crate) use names::staging_name;
 pub use names::{is_own_backup_name, is_own_staging_name};
-pub use node::{ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
+pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;
 pub(crate) use staged_name::StagedName;
