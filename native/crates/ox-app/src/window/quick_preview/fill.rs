@@ -180,6 +180,9 @@ pub(super) struct Chrome {
     /// The pins and the pages' layout are being set as saved, not by the
     /// user.
     follows_saved: Cell<bool>,
+    /// How many saves of them are still under way: what an earlier one
+    /// saved is not taken back over a later choice.
+    saving: Cell<u32>,
 }
 
 /// A pin: a small round button, its pin filled in the accent while on.
@@ -248,6 +251,7 @@ impl Chrome {
             strip_rise: Cell::new(None),
             strip_fade: RefCell::default(),
             follows_saved: Cell::new(false),
+            saving: Cell::new(0),
         }
     }
 
@@ -350,13 +354,31 @@ impl BrowserWindow {
             }),
             ..PreferencesUpdate::default()
         };
-        self.context()
-            .update_preferences(update, self.preference_failure_reply());
+        let saving = &preview.chrome.saving;
+        saving.set(saving.get() + 1);
+        let failed = self.preference_failure_reply();
+        let window = self.downgrade();
+        self.context().update_preferences(update, move |result| {
+            if let Some(window) = window.upgrade() {
+                let saved = window.context().settings_data().preferences.quick_preview_options;
+                if let Some(preview) = window.quick_preview() {
+                    let saving = &preview.chrome.saving;
+                    saving.set(saving.get().saturating_sub(1));
+                }
+                if result.is_ok() {
+                    window.follow_quick_preview_options(saved);
+                }
+            }
+            failed(result);
+        });
     }
 
     /// Sets the pins, Two pages and Fit page as saved, by any window.
     pub(super) fn follow_quick_preview_options(&self, saved: QuickPreviewOptions) {
-        let Some(preview) = self.quick_preview() else {
+        let Some(preview) = self
+            .quick_preview()
+            .filter(|preview| preview.chrome.saving.get() == 0)
+        else {
             return;
         };
         preview.chrome.follows_saved.set(true);

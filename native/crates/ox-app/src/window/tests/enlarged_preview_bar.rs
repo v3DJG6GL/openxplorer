@@ -726,6 +726,15 @@ fn the_pins_and_the_pages_layout_are_saved_for_every_window() {
     assert!(!options.title_bar_pinned && !options.fit_page);
     let later = first.open_beside(&fixture.uri());
     assert_eq!(state(&later), left, "and a window opened later");
+
+    // Pressed twice before the first choice is saved, the second stays.
+    controls_pin.set_active(false);
+    controls_pin.set_active(true);
+    controls_pin.set_active(false);
+    let left = ([false, false, true], (true, false));
+    wait_until("the last choice saved", || state(&later) == left);
+    wait_for_frames(&first.window, 3);
+    assert_eq!(state(&first), left);
 }
 
 /// With no controls of the file's own, here for a table, Fill window's bar
