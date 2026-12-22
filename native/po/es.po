@@ -7559,10 +7559,6 @@ msgstr "Abrir vista previa ampliada (Espacio)"
 msgid "Pages"
 msgstr "Páginas"
 
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} píxeles"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Fechas condensadas"

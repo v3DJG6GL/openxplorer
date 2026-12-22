@@ -7488,11 +7488,6 @@ msgstr "확대된 미리 보기 열기 (Space)"
 msgid "Pages"
 msgstr "페이지"
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height}픽셀"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "날짜 줄여 표시"

@@ -7331,10 +7331,6 @@ msgstr "Vergroot voorbeeld openen (Spatiebalk)"
 msgid "Pages"
 msgstr "Pagina's"
 
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} pixels"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Ingekorte datums"

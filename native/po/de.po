@@ -7331,10 +7331,6 @@ msgstr "Vergrößerte Vorschau öffnen (Leertaste)"
 msgid "Pages"
 msgstr "Seiten"
 
-#: crates/ox-app/src/window/details_pane/media.rs
-msgid "{width} × {height} pixels"
-msgstr "{width} × {height} Pixel"
-
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Condensed dates"
 msgstr "Verkürzte Datumsangaben"

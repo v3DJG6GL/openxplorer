@@ -1235,7 +1235,7 @@ impl FileCell {
     fn show_picture_dimensions(&self, dimensions: Option<(i32, i32)>) {
         let imp = self.imp();
         let text = dimensions
-            .map(|(width, height)| format!("{width} x {height}"))
+            .map(|(width, height)| crate::properties::dimensions_text(width, height))
             .unwrap_or_default();
         imp.line_widgets().picture_dimensions.set_text(&text);
         if let Some(line) = imp.line_widgets().picture_dimensions.parent() {
