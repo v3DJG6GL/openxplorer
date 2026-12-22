@@ -91,9 +91,11 @@ const MAX_MENU_PATHS: usize = 1_000;
 const MENU_KEPT: Duration = Duration::from_secs(60);
 
 /// How long a menu question waits for its answer before its asker is told
-/// there is none; tests wait less.
+/// there is none; tests wait less, but long enough for an answer on a
+/// busy test machine, where one took over a second, and short enough for
+/// a test to wait for "no answer" within its limit (8 seconds).
 pub(crate) const MENU_ANSWER_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(1)
+    Duration::from_secs(4)
 } else {
     Duration::from_secs(5)
 };
