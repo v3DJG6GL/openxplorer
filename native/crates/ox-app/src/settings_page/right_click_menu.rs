@@ -599,17 +599,19 @@ fn source_title(source: MenuSource) -> &'static str {
     }
 }
 
-/// Where `command` goes by default in `arrangement`, with Windows'
-/// switches as `preferences` set them: in Compact actions, behind Show
-/// more options when its menu leaves it out ([`compact_leaves_out`]).
+/// Where `command` goes by default in `arrangement`: where the menu puts
+/// it with `preferences` as they are, Windows' switches and where each
+/// source goes among them, but no command's own place; in Compact
+/// actions, behind Show more options when its menu leaves it out
+/// ([`compact_leaves_out`]).
 fn default_placement(
     preferences: &Preferences,
     command: MenuCommand,
     arrangement: MenuArrangement,
 ) -> Placement {
     let layout = RightClickLayout {
-        menu: preferences.menu.clone(),
-        ..RightClickLayout::new(arrangement)
+        placements: BTreeMap::new(),
+        ..RightClickLayout::from_preferences(preferences, arrangement)
     };
     let listed = arrangement != MenuArrangement::Compact || !compact_leaves_out(preferences, command);
     layout.placement(command, listed)
@@ -886,4 +888,75 @@ fn filter(page: &SettingsPage, list: &CustomizeList) {
         &[("query", &typed)],
     ));
     page.search_again();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// For every source, each of its places, both Windows 11 styles and
+    /// each command of the source placed in the menu, in a submenu or
+    /// hidden: the row shows the place chosen, keeps it, and the menu a
+    /// right-click builds puts the command there. Before, the default
+    /// the row compared with left out the source's place, so Submenu
+    /// under Section or Mixed in All commands was taken for the default
+    /// and forgotten, and the service actions followed their source's
+    /// place alone.
+    ///
+    /// parity: CMD-047
+    #[test]
+    fn every_place_of_every_command_is_where_the_menu_puts_it() {
+        let places = [Placement::Menu, Placement::Submenu, Placement::Hidden];
+        let mut checked = Vec::new();
+        for arrangement in [MenuArrangement::Compact, MenuArrangement::AllCommands] {
+            for source in MenuSource::CHOSEN {
+                for choice in [
+                    SourcePlacement::Submenu,
+                    SourcePlacement::Section,
+                    SourcePlacement::Mixed,
+                ] {
+                    let mut preferences = Preferences::default();
+                    preferences.apply(&menu_update(MenuUpdate {
+                        all_commands: Some(arrangement == MenuArrangement::AllCommands),
+                        ..MenuUpdate::default()
+                    }));
+                    assert_eq!(MenuArrangement::chosen(&preferences), arrangement);
+                    preferences.apply(&place_source(&preferences, source.key(), source, choice));
+                    let commands = MenuCommand::ALL
+                        .into_iter()
+                        .filter(|command| command.group().source() == source);
+                    for command in commands {
+                        let case = format!("{arrangement:?}, {source:?} {choice:?}, {command:?}");
+                        for place in places {
+                            let mut placed = preferences.clone();
+                            placed.apply(&place_command(&placed, command, place));
+                            assert_eq!(shown_placement(&placed, command), place, "{case} {place:?}");
+                            let found: Vec<Placement> = crate::window::placed_in_preview(&placed, command)
+                                .into_iter()
+                                .flatten()
+                                .collect();
+                            // A command no sample menu has, such as Sign
+                            // out of server…, is left out.
+                            if place == Placement::Menu && found.is_empty() {
+                                break;
+                            }
+                            let expected = if place == Placement::Hidden {
+                                Vec::new()
+                            } else {
+                                vec![place]
+                            };
+                            let mut kinds = found.clone();
+                            kinds.dedup();
+                            assert_eq!(kinds, expected, "{case} {place:?}: {found:?}");
+                            if place == Placement::Hidden {
+                                checked.push(command);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked.contains(&MenuCommand::ServiceActions), "{checked:?}");
+        assert!(checked.contains(&MenuCommand::Duplicate), "{checked:?}");
+    }
 }

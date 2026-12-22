@@ -124,10 +124,15 @@ fn a_choice_turned_back_in_any_style_is_forgotten_and_counts_in_every_style() {
     let duplicate = || command_row(&settings, "Duplicate");
     let source = || choices_of(&command_row(&settings, "OpenXplorer's own commands"));
     let menu = || settings.saved_preferences().menu;
+    // The file holds the style before the page hears of it, and only
+    // then does the page show that style's rows.
     let choose_style = |label: &str, arrangement: MenuArrangement| {
         style.choose_labelled(label);
         wait_until(label, || {
             MenuArrangement::chosen(&settings.saved_preferences()) == arrangement
+        });
+        wait_until("the page to hear of it", || {
+            settings.page.imp().pending_saves.get() == 0
         });
     };
     // The file exists once a style was chosen.

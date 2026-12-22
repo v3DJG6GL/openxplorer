@@ -251,6 +251,8 @@ pub(crate) use button_style::ButtonStyle;
 pub(crate) use caller_window::fuzz_parent;
 pub(crate) use closing::{QUIT_WHILE_WRITING, WAIT_FOR_FORMAT};
 pub(crate) use compact_density::DENSITY_CLASS as COMPACT_DENSITY_CLASS;
+#[cfg(test)]
+pub(crate) use context_menu::placed_in_preview;
 pub(crate) use context_menu::{
     cloud_key, compact_leaves_out, right_click_menu_preview, windows_switch, CommandItems, MenuArrangement,
     MenuCommand, MenuGroup, MenuSource, PreviewSubject, RightClickLayout,

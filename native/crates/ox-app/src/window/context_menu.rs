@@ -1276,6 +1276,56 @@ fn add_extras(entries: &mut Vec<MenuEntry>, extras: Vec<MenuEntry>) {
     }
 }
 
+/// Where the preview's menu of each of a file, a folder and blank space,
+/// built and laid out as a right-click does ([`preview_menu`]), puts
+/// `command`: a row of the menu or in a submenu, `None` where it has none.
+/// The service actions are their actions' rows.
+#[cfg(test)]
+pub(crate) fn placed_in_preview(
+    preferences: &Preferences,
+    command: MenuCommand,
+) -> Vec<Option<ox_core::settings::Placement>> {
+    use ox_core::settings::Placement;
+    fn holds(entries: &[MenuEntry], is: &dyn Fn(&MenuItem) -> bool) -> bool {
+        entries.iter().any(|entry| match entry {
+            MenuEntry::Item(item) => is(item) || holds(&item.submenu, is),
+            MenuEntry::Divider => false,
+        })
+    }
+    let is = |item: &MenuItem| {
+        if command == MenuCommand::ServiceActions {
+            item.action == MenuAction::Window(WindowAction::RunServiceAction)
+        } else {
+            MenuCommand::of(item) == Some(command)
+        }
+    };
+    [
+        PreviewSubject::File,
+        PreviewSubject::Folder,
+        PreviewSubject::EmptySpace,
+    ]
+    .into_iter()
+    .map(|subject| {
+        let (menu, _) = preview_menu(preferences, subject);
+        let rows: Vec<&MenuItem> = menu
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => Some(item),
+                MenuEntry::Divider => None,
+            })
+            .collect();
+        if rows.iter().any(|item| is(item)) {
+            Some(Placement::Menu)
+        } else if holds(&menu.entries, &is) {
+            Some(Placement::Submenu)
+        } else {
+            None
+        }
+    })
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
