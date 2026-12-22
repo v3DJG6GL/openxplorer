@@ -614,6 +614,105 @@ fn the_wheel_and_the_arrows_only_reveal_under_the_pointer() {
     wait_until("in the middle", || is_centred(&test, "Beach 19.png"));
 }
 
+/// While there are more tiles than fit, the row's scroll bar shows where in
+/// it one is; dragged or clicked it scrolls the row and shows nothing new,
+/// and only a file shown meanwhile comes to the middle once the pointer has
+/// left; the wheel over it steps. With every tile in view there is none. In
+/// the card and in Fill window. Real pointer (owner, 2026-12-22).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_strips_scroll_bar_shows_where_one_is() {
+    for fills in [false, true] {
+        let fixture = Fixture::empty();
+        let test = long_strip(&fixture, fills);
+        let mut pointer = Pointer::connect();
+        let strip = || test.window.quick_filmstrip().expect("the filmstrip");
+        let bar = strip().bar;
+        let picture = |step: &str| {
+            let place = if fills { "fill" } else { "card" };
+            capture_in_both_themes(&test.window, &format!("bar-{place}-{step}"));
+        };
+        wait_until("the scroll bar", || bar.is_mapped());
+        wait_until("8 px taller", || strip().root.height() == 80);
+        assert!(!bar.is_focusable(), "no Tab stop");
+        let on = |test: &TestWindow| (shown(test), current(test));
+        let first = on(&test);
+
+        // Its handle dragged to the start, past the row's own end.
+        let row = bar.adjustment();
+        let handle = (row.value() + row.page_size() / 2.0) / row.upper();
+        let held = on_screen(&mut pointer, &bar, (handle, 0.7));
+        let start = on_screen(&mut pointer, &bar, (0.0, 0.7));
+        pointer.move_to(held.0, held.1);
+        pointer.press(Button::Primary);
+        pointer.glide(held, start, 8);
+        wait_until("at the start", || scrolled(&test) < 0.5);
+        pointer.glide(start, (start.0, start.1 - 200), 4);
+        pointer.release(Button::Primary);
+        wait_for(Duration::from_millis(500));
+        assert_eq!(on(&test), first, "fills {fills}: nothing new");
+        assert!(scrolled(&test) < 0.5, "fills {fills}: it stays there");
+        picture("at-the-start");
+
+        // A click at its other end goes there.
+        let end = on_screen(&mut pointer, &bar, (0.995, 0.7));
+        pointer.move_to(end.0, end.1);
+        pointer.tap(Button::Primary);
+        wait_until("at the end", || {
+            scrolled(&test) > row.upper() - row.page_size() - 60.0
+        });
+        assert_eq!(on(&test), first, "fills {fills}: nothing new");
+
+        // The wheel over it steps, as over the tiles; then it settles.
+        pointer.tap(Button::WheelDown);
+        wait_until("the next file", || shown(&test) == "Beach 16.png");
+        wait_for(Duration::from_millis(400));
+        assert!(
+            !is_centred(&test, "Beach 16.png"),
+            "the pointer on the bar holds it"
+        );
+        leave_strip(&test, &mut pointer);
+        wait_until("in the middle", || is_centred(&test, "Beach 16.png"));
+        picture("in-the-middle");
+        assert!(press_with(&test, gdk::Key::End, gdk::ModifierType::CONTROL_MASK));
+        wait_until("the last file", || {
+            shown(&test) == "Beach 30.png" && !strip().glides
+        });
+        wait_for(Duration::from_millis(400));
+        assert!((row.value() + row.page_size() - row.upper()).abs() < 1.0);
+        picture("at-the-end");
+
+        // Held, the bar keeps the row, also off it with a file shown before
+        // that is to come to the middle; let go, it comes.
+        let handle = (row.value() + row.page_size() / 2.0) / row.upper();
+        let held = on_screen(&mut pointer, &bar, (handle, 0.7));
+        pointer.move_to(held.0, held.1);
+        pointer.tap(Button::WheelUp);
+        wait_until("the file before", || shown(&test) == "Beach 29.png");
+        wait_for(Duration::from_millis(300));
+        pointer.press(Button::Primary);
+        pointer.glide(held, start, 8);
+        pointer.glide(start, (start.0, start.1 - 200), 4);
+        wait_for(Duration::from_millis(400));
+        assert!(scrolled(&test) < 0.5, "fills {fills}: held at the start");
+        pointer.release(Button::Primary);
+        wait_until("the file shown", || scrolled(&test) > 300.0);
+    }
+
+    let fixture = Fixture::empty();
+    let test = strip_window(&fixture);
+    wait_for(Duration::from_millis(200));
+    let strip = test.window.quick_filmstrip().expect("the filmstrip");
+    assert!(!strip.bar.is_visible(), "every tile is in view");
+    assert_eq!(strip.root.height(), 72);
+    capture_in_both_themes(&test.window, "bar-card-all-fit");
+    assert!(press(&test, gdk::Key::f));
+    wait_for(Duration::from_millis(500));
+    assert!(!strip.bar.is_visible(), "nor in the pill");
+    capture_in_both_themes(&test.window, "bar-fill-all-fit");
+}
+
 /// The row hidden under the pointer (Ctrl+B) keeps nothing of it: shown
 /// again, and with Quick preview closed and opened there again, the file
 /// shown is in the middle. A drag that ends outside the row leaves the

@@ -10,6 +10,7 @@
 //! does the same with `innerHTML = ''` and `children` in
 //! `v2.0.0:desktop/ui/app.js`.
 
+use gtk::glib;
 use gtk::prelude::*;
 
 /// The children of `widget`, first to last.
@@ -56,6 +57,35 @@ pub(super) fn show_bar(widget: &impl IsA<gtk::Widget>, shown: bool) {
     let widget = widget.as_ref();
     toggle_class(widget, "idle", !shown);
     widget.set_can_target(shown);
+}
+
+/// Shows the scroll bar `bar` only while there is more than its adjustment
+/// has room for: always then, not only under the pointer as a scroller's
+/// own overlay bar would.
+pub(crate) fn show_while_it_overflows(bar: &gtk::Scrollbar) {
+    let adjustment = bar.adjustment();
+    // Shown or hidden after the layout that changed the room, as a
+    // widget may not change what it shows while it is laid out.
+    let bar = bar.downgrade();
+    // A view that is not on screen, such as the pane of a tab in
+    // the background, has no room to measure and keeps its bar as
+    // it was.
+    let follow = move |adjustment: &gtk::Adjustment| {
+        if adjustment.page_size() <= 0.0 {
+            return;
+        }
+        let overflows = adjustment.upper() > adjustment.page_size() + 0.5;
+        let bar = bar.clone();
+        glib::idle_add_local_once(move || {
+            let Some(bar) = bar.upgrade() else { return };
+            let on_screen = bar.parent().is_some_and(|view| view.is_mapped());
+            if on_screen && bar.is_visible() != overflows {
+                bar.set_visible(overflows);
+            }
+        });
+    };
+    adjustment.connect_changed(follow.clone());
+    adjustment.connect_notify_local(Some("page-size"), move |adjustment, _| follow(adjustment));
 }
 
 /// Adds `class` to `widget` when `on`, and removes it otherwise.

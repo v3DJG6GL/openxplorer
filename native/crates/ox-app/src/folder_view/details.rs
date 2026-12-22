@@ -456,28 +456,7 @@ mod imp {
             bar.set_visible(false);
             bar.set_parent(&*self.obj());
             self.scroller.set_hscrollbar_policy(gtk::PolicyType::External);
-            // Shown or hidden after the layout that changed the room, as a
-            // widget may not change what it shows while it is laid out.
-            let bar = bar.downgrade();
-            // A view that is not on screen, such as the pane of a tab in
-            // the background, has no room to measure and keeps its bar as
-            // it was.
-            let follow = move |adjustment: &gtk::Adjustment| {
-                if adjustment.page_size() <= 0.0 {
-                    return;
-                }
-                let overflows = adjustment.upper() > adjustment.page_size() + 0.5;
-                let bar = bar.clone();
-                glib::idle_add_local_once(move || {
-                    let Some(bar) = bar.upgrade() else { return };
-                    let on_screen = bar.parent().is_some_and(|view| view.is_mapped());
-                    if on_screen && bar.is_visible() != overflows {
-                        bar.set_visible(overflows);
-                    }
-                });
-            };
-            adjustment.connect_changed(follow.clone());
-            adjustment.connect_notify_local(Some("page-size"), move |adjustment, _| follow(adjustment));
+            crate::window::widget_tree::show_while_it_overflows(bar);
         }
     }
 

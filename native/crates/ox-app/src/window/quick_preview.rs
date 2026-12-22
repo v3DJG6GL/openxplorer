@@ -867,7 +867,7 @@ impl QuickPreview {
             0
         };
         let filmstrip = if self.filmstrip.widget().is_visible() {
-            filmstrip::HEIGHT
+            self.filmstrip.height()
         } else {
             0
         };
@@ -1294,6 +1294,12 @@ impl BrowserWindow {
                 }
             ));
         }
+        // Its scroll bar makes it taller.
+        preview.filmstrip.connect_height(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || window.keep_room_under_quick_bars()
+        ));
         // The row keeps its place under the pointer.
         let on_strip = |run: fn(&filmstrip::Filmstrip)| {
             let window = self.downgrade();

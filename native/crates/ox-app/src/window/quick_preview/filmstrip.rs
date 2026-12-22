@@ -37,6 +37,10 @@
 //!   as far as the tile shown needs to be in view. The tile comes to the
 //!   middle once the pointer has left (owner, 2026-12-22). A finger is no
 //!   pointer: the row follows it as before.
+//! * While there are more tiles than fit, a thin scroll bar under them
+//!   always shows where in the row one is (owner, 2026-12-22). Dragged or
+//!   clicked it scrolls the row and shows nothing new; the pointer on it is
+//!   on the row. It is no Tab stop.
 //! * The current tile has an accent ring; the others are a little faded
 //!   until pointed at. Grouped, a new group starts after a gap and a line,
 //!   and its first tile's tooltip names it.
@@ -61,6 +65,7 @@ use crate::folder_view::details::GroupTitle;
 use crate::folder_view::item::FileItem;
 use crate::icons::{self, ArtImage, Icon};
 use crate::thumbnails::{self, OnScreen, PreviewPolicy};
+use crate::window::widget_tree::show_while_it_overflows;
 
 /// A tile's edge (§5).
 const TILE: i32 = 56;
@@ -91,8 +96,14 @@ impl Thumbnails {
     }
 }
 
-/// The docked filmstrip's height: a 1 px line over 8 px, a tile and 8 px.
-pub(super) const HEIGHT: i32 = 73;
+/// The docked filmstrip's height without its scroll bar: a 1 px line over
+/// 8 px, a tile and 8 px.
+const HEIGHT: i32 = 73;
+
+/// The scroll bar's height (resources/skin/quick-preview.css), and how much
+/// of it is below the room under the tiles.
+const BAR: i32 = 12;
+const BAR_ROOM: i32 = 8;
 
 /// The icon of a tile without a thumbnail, and the type icon on one with.
 const ICON: i32 = 32;
@@ -107,8 +118,8 @@ const SLOP: f64 = 4.0;
 /// How far one notch of the wheel scrolls the row: a tile and its gap.
 const NOTCH: f64 = 60.0;
 
-/// How far from the row's ends a tile is in view: clear of the fades
-/// (resources/skin/quick-preview.css).
+/// How far from the row's ends a tile is in view, inside its 6 px: with its
+/// ring clear of the 24 px fades (resources/skin/quick-preview.css).
 const FADES: f64 = 24.0;
 
 /// How long the row glides to centre a tile.
@@ -319,6 +330,8 @@ pub(super) struct Filmstrip {
     /// The row with its fades: docked under the controls, or the pill.
     root: gtk::Overlay,
     list: gtk::ListView,
+    /// Where in the row one is, while it scrolls.
+    bar: gtk::Scrollbar,
     /// The card's scope ([`Scope`]) over the folder's items.
     model: gtk::FilterListModel,
     filter: gtk::CustomFilter,
@@ -414,9 +427,25 @@ impl Filmstrip {
         };
         adjustment.connect_value_changed(show_fades.clone());
         adjustment.connect_changed(show_fades);
+        // Over the fades, in the room it adds under the tiles.
+        let bar = gtk::Scrollbar::builder()
+            .adjustment(&adjustment)
+            .height_request(BAR)
+            .valign(gtk::Align::End)
+            .visible(false)
+            // Screen readers hear "n of m".
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build();
+        root.add_overlay(&bar);
+        show_while_it_overflows(&bar);
+        bar.bind_property("visible", &scroller, "margin-bottom")
+            .transform_to(|_, shown: bool| Some(if shown { BAR_ROOM } else { 0 }))
+            .sync_create()
+            .build();
         let strip = Self {
             root,
             list,
+            bar,
             model,
             filter,
             selection,
@@ -439,7 +468,7 @@ impl Filmstrip {
         strip.list.set_factory(Some(&strip.factory()));
         strip.connect_choosing();
         strip.connect_drag(&scroller);
-        strip.connect_wheel(&scroller);
+        strip.connect_wheel(&adjustment);
         strip
     }
 
@@ -599,10 +628,10 @@ impl Filmstrip {
     /// it scrolls the row sideways (Gwenview #508393), and never zooms. A
     /// touchpad's or a tilting wheel's sideways scroll is the scroller's
     /// own.
-    fn connect_wheel(&self, scroller: &gtk::ScrolledWindow) {
+    fn connect_wheel(&self, adjustment: &gtk::Adjustment) {
         let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
         wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let adjustment = scroller.hadjustment();
+        let adjustment = adjustment.clone();
         let (glide, tick) = (Rc::clone(&self.glide), Rc::clone(&self.tick));
         let (stepped, rest) = (Rc::clone(&self.stepped), Rc::clone(&self.wheel_rest));
         let ended = Rc::clone(&rest);
@@ -635,12 +664,22 @@ impl Filmstrip {
             adjustment.set_value((adjustment.value() + down * step).clamp(adjustment.lower(), most));
             glib::Propagation::Stop
         });
-        scroller.add_controller(wheel);
+        self.root.add_controller(wheel);
     }
 
     /// The row with its fades, to dock under the controls or float.
     pub(super) fn widget(&self) -> &gtk::Overlay {
         &self.root
+    }
+
+    /// Its height docked, with its scroll bar while that shows.
+    pub(super) fn height(&self) -> i32 {
+        HEIGHT + if self.bar.is_visible() { BAR_ROOM } else { 0 }
+    }
+
+    /// Calls `changed` when its height changed.
+    pub(super) fn connect_height(&self, changed: impl Fn() + 'static) {
+        self.bar.connect_visible_notify(move |_| changed());
     }
 
     /// The items Quick preview goes through.
@@ -1240,6 +1279,7 @@ impl BrowserWindow {
             glides: strip.glides(),
             scrolled: strip.list.hadjustment().map_or(0.0, |row| row.value()),
             root: strip.root.clone(),
+            bar: strip.bar.clone(),
             count: strip.model.n_items(),
         })
     }
@@ -1270,6 +1310,7 @@ pub(in crate::window) struct QuickFilmstrip {
     /// How far the row is scrolled.
     pub(in crate::window) scrolled: f64,
     pub(in crate::window) root: gtk::Overlay,
+    pub(in crate::window) bar: gtk::Scrollbar,
     pub(in crate::window) count: u32,
 }
 

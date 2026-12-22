@@ -29,9 +29,9 @@ ox-quick-preview textview.quick-preview-code text { background-color: transparen
 ox-quick-preview .quick-preview-table { background-color: transparent; }
 /* In Fill window a list runs under the bars to the window's edge, and its
    last row scrolls clear of the controls, 50 px and 12 around, and of the
-   pinned filmstrip, 73 and 8 (fill.rs). */
+   pinned filmstrip, 73, 8 for its scroll bar and 8 (fill.rs). */
 ox-quick-preview.fills .quick-preview-table > listview { padding-bottom: 74px; background-color: transparent; }
-ox-quick-preview.fills .under-strip .quick-preview-table > listview { padding-bottom: 155px; }
+ox-quick-preview.fills .under-strip .quick-preview-table > listview { padding-bottom: 163px; }
 /* A text preview that follows the theme sits on the card as the code
    does. Black on white, as Windows' ("Text previews follow the theme" off:
    window.text-preview-paper), text, code and tables are on a white box,
@@ -238,6 +238,17 @@ ox-quick-preview .quick-preview-filmstrip-divider { min-width: 1px; margin: 8px 
 ox-quick-preview .quick-preview-filmstrip-fade { min-width: 24px; }
 ox-quick-preview .quick-preview-filmstrip-fade.start { background-image: linear-gradient(to right, @ox_flyout, alpha(@ox_flyout, 0)); }
 ox-quick-preview .quick-preview-filmstrip-fade.end { background-image: linear-gradient(to left, @ox_flyout, alpha(@ox_flyout, 0)); }
+/* The strip's scroll bar, always shown while there is more than fits: the
+   app's 3 px line, 2 px from the edge, that widens to 8 px under the
+   pointer (skin/base.css), up into the bar's own 12 px. */
+ox-quick-preview .quick-preview-filmstrip scrollbar { margin: 0 6px; }
+window.ox ox-quick-preview .quick-preview-filmstrip scrollbar.horizontal slider {
+  min-height: 3px;
+  margin: 7px 2px 2px;
+  transition: margin-top 167ms cubic-bezier(0, 0, 0, 1);
+}
+window.ox ox-quick-preview .quick-preview-filmstrip scrollbar.horizontal:hover slider,
+window.ox ox-quick-preview .quick-preview-filmstrip scrollbar.horizontal slider:active { margin-top: 2px; }
 /* A short card's header is 48 px (§4). */
 ox-quick-preview .quick-preview-card.short .quick-preview-header { min-height: 47px; }
 ox-quick-preview .quick-preview-place { color: @ox_flyout_muted; font-feature-settings: "tnum"; }

@@ -888,7 +888,7 @@ impl QuickPreview {
                 0
             };
             if self.chrome.strip_pin.is_active() && self.filmstrip.widget().is_visible() {
-                strip = super::filmstrip::HEIGHT + ABOVE_STRIP;
+                strip = self.filmstrip.height() + ABOVE_STRIP;
             }
             (
                 title,
