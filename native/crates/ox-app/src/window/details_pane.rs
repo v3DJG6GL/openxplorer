@@ -54,7 +54,9 @@ pub(super) use content::keys::{DIMENSIONS, LENGTH, SIZE};
 pub(super) use content::{container_of, describe_tiles, pane_content, PaneFacts};
 use content::{MediaPreview, PaneContent, Preview};
 pub(super) use contents::{lay_out_text, PageRoom};
-pub(super) use document_text::{offer_text_menu, run_text_view_choice, text_menu, TextKey};
+pub(super) use document_text::{
+    graphene_point, offer_text_menu, run_text_view_choice, scroll_toward, text_menu, TextKey,
+};
 pub(super) use enlarge::{FolderLine, FRAME_SIZE, PAGES};
 #[cfg(feature = "fuzzing")]
 pub(crate) use preview_page::fuzz_text;

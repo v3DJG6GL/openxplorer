@@ -488,13 +488,7 @@ impl DocumentPages {
                 move || {
                     pages.extend();
                     if let Some((across, down)) = pages.scrolling() {
-                        let (x, y) = pages.imp().pointer.get();
-                        let nearer = SCROLL_EDGE / EDGE;
-                        let step = |at: f64, room: f64| scroll_step(at * nearer, room * nearer);
-                        pages.scroll_to((
-                            across.value() + step(x, across.page_size()),
-                            down.value() + step(y, down.page_size()),
-                        ));
+                        scroll_toward(pages.imp().pointer.get(), &across, &down);
                     }
                     glib::ControlFlow::Continue
                 }
@@ -874,8 +868,18 @@ impl DocumentPages {
     }
 }
 
+/// Scrolls `across` and `down` one tick of a drag held at `point` of the
+/// room they scroll: toward the edge the pointer is near or past, faster
+/// the nearer or further past it is.
+pub(in crate::window) fn scroll_toward((x, y): (f64, f64), across: &gtk::Adjustment, down: &gtk::Adjustment) {
+    let nearer = SCROLL_EDGE / EDGE;
+    let step = |at: f64, room: f64| scroll_step(at * nearer, room * nearer);
+    across.set_value(across.value() + step(x, across.page_size()));
+    down.set_value(down.value() + step(y, down.page_size()));
+}
+
 /// `point` as a widget's coordinates are given.
-fn graphene_point((x, y): (f64, f64)) -> graphene::Point {
+pub(in crate::window) fn graphene_point((x, y): (f64, f64)) -> graphene::Point {
     #[expect(clippy::cast_possible_truncation, reason = "a place on the screen")]
     graphene::Point::new(x as f32, y as f32)
 }

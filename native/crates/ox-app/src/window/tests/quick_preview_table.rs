@@ -328,3 +328,41 @@ fn the_menu_copies_and_a_cut_cell_has_its_text_as_a_tooltip() {
     assert_eq!(shown_tooltip(&test).expect("a tooltip"), long_note());
 }
 
+/// A drag held past the table's edge scrolls it, and the selection goes
+/// on to the rows that come into view, as on the document pages.
+///
+/// parity: VIEW-080
+#[gtk::test]
+fn a_drag_past_the_tables_edge_scrolls_it() {
+    let fixture = Fixture::empty();
+    let test = open_table(&fixture, false);
+    let view = table(&test);
+    let scroller = view
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .and_downcast::<gtk::ScrolledWindow>()
+        .expect("the table scrolls");
+    let mut pointer = Pointer::connect();
+
+    let start = on_screen(&mut pointer, &view, "Ostmoor");
+    let below = screen_point(
+        &mut pointer,
+        &scroller,
+        (
+            f64::from(scroller.width()) / 2.0,
+            f64::from(scroller.height()) + 20.0,
+        ),
+        (700, 500),
+    );
+    pointer.move_to(start.0, start.1);
+    pointer.press(Button::Primary);
+    pointer.glide(start, below, 6);
+    wait_until("the table scrolled down", || scroller.vadjustment().value() > 0.0);
+    wait_until("rows below selected", || {
+        selected(&view).iter().any(|text| text == "Town 30")
+    });
+    pointer.release(Button::Primary);
+    wait_for(Duration::from_millis(450));
+    let copied = copied(&test, &mut pointer);
+    assert!(copied.starts_with("Ostmoor\t"), "{copied:?}");
+    assert!(copied.lines().count() > 20, "{copied:?}");
+}

@@ -16,6 +16,8 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 
 use crate::announcement::announce;
+use crate::window::details_pane::{graphene_point, scroll_toward};
+use crate::window::file_drop::SCROLL_TICK;
 use crate::window::menu_popover::MenuPopover;
 
 /// The most rows shown.
@@ -439,15 +441,96 @@ fn is_in_header(view: &gtk::ColumnView, (x, y): (f64, f64)) -> bool {
     })
 }
 
+/// The rows of `view`, the part of it that scrolls down.
+fn rows_of(view: &gtk::ColumnView) -> Option<gtk::Widget> {
+    std::iter::successors(view.first_child(), WidgetExt::next_sibling)
+        .find(|child| child.css_name() == "listview")
+}
+
+/// Selects to the cell at `point` of `view`, or, past the rows shown, to
+/// the nearest one shown.
+fn select_to(view: &gtk::ColumnView, cells: &Cells, (x, y): (f64, f64)) {
+    let shown = rows_of(view).and_then(|rows| rows.compute_bounds(view));
+    let point = shown.map_or((x, y), |shown| {
+        let (left, top) = (f64::from(shown.x()), f64::from(shown.y()));
+        let (right, bottom) = (left + f64::from(shown.width()), top + f64::from(shown.height()));
+        (
+            x.clamp(left + 1.0, (right - 2.0).max(left + 1.0)),
+            y.clamp(top + 1.0, (bottom - 2.0).max(top + 1.0)),
+        )
+    });
+    if let Some(place) = place_at(view, cells, point) {
+        if cells.focus.get() != Some(place) {
+            cells.select(cells.anchor.get(), Some(place));
+        }
+    }
+}
+
+/// Where a drag over the cells holds the pointer, in the table's
+/// coordinates, and what scrolls the table while it is held near or past
+/// the rows' edge, as the document pages scroll.
+#[derive(Default)]
+struct Held {
+    pointer: Cell<(f64, f64)>,
+    timer: RefCell<Option<glib::SourceId>>,
+}
+
+impl Held {
+    /// Scrolls `view` toward the pointer and selects to the cell under
+    /// it, every tick until [`Held::stop`].
+    fn scroll(self: &Rc<Self>, view: &gtk::ColumnView, cells: &Rc<Cells>) {
+        if self.timer.borrow().is_some() {
+            return;
+        }
+        let held = Rc::downgrade(self);
+        let cells = Rc::downgrade(cells);
+        let timer = glib::timeout_add_local(
+            SCROLL_TICK,
+            glib::clone!(
+                #[weak]
+                view,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move || {
+                    let (Some(held), Some(cells)) = (held.upgrade(), cells.upgrade()) else {
+                        return glib::ControlFlow::Break;
+                    };
+                    let pointer = held.pointer.get();
+                    let scroller = view.parent().and_downcast::<gtk::ScrolledWindow>();
+                    let at =
+                        rows_of(&view).and_then(|rows| view.compute_point(&rows, &graphene_point(pointer)));
+                    if let (Some(scroller), Some(at)) = (scroller, at) {
+                        let at = (f64::from(at.x()), f64::from(at.y()));
+                        scroll_toward(at, &scroller.hadjustment(), &scroller.vadjustment());
+                    }
+                    select_to(&view, &cells, pointer);
+                    glib::ControlFlow::Continue
+                }
+            ),
+        );
+        self.timer.replace(Some(timer));
+    }
+
+    /// Stops scrolling.
+    fn stop(&self) {
+        if let Some(timer) = self.timer.take() {
+            timer.remove();
+        }
+    }
+}
+
 /// A press on a cell selects it, or with Shift the rectangle from the
 /// cell selected before; a drag selects the rectangle to the cell the
-/// pointer is over. A press beside the cells selects none; one on the
-/// columns' titles is theirs, to resize them.
+/// pointer is over, and held near or past the rows' edge scrolls them.
+/// A press beside the cells selects none; one on the columns' titles is
+/// theirs, to resize them.
 fn select_by_pointer(view: &gtk::ColumnView, cells: &Rc<Cells>, take_keyboard: Rc<dyn Fn()>) {
     let drag = gtk::GestureDrag::new();
     drag.set_button(gdk::BUTTON_PRIMARY);
     drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let held = Rc::new(Held::default());
     let pressed = Rc::downgrade(cells);
+    let holds = Rc::clone(&held);
     drag.connect_drag_begin(glib::clone!(
         #[weak]
         view,
@@ -468,9 +551,12 @@ fn select_by_pointer(view: &gtk::ColumnView, cells: &Rc<Cells>, take_keyboard: R
                 && cells.anchor.get().is_some();
             let anchor = if extends { cells.anchor.get() } else { Some(place) };
             cells.select(anchor, Some(place));
+            holds.pointer.set((x, y));
+            holds.scroll(&view, &cells);
         }
     ));
     let moved = Rc::downgrade(cells);
+    let moves = Rc::clone(&held);
     drag.connect_drag_update(glib::clone!(
         #[weak]
         view,
@@ -478,11 +564,8 @@ fn select_by_pointer(view: &gtk::ColumnView, cells: &Rc<Cells>, take_keyboard: R
             let (Some(cells), Some((x, y))) = (moved.upgrade(), drag.start_point()) else {
                 return;
             };
-            if let Some(place) = place_at(&view, &cells, (x + across, y + down)) {
-                if cells.focus.get() != Some(place) {
-                    cells.select(cells.anchor.get(), Some(place));
-                }
-            }
+            moves.pointer.set((x + across, y + down));
+            select_to(&view, &cells, (x + across, y + down));
         }
     ));
     let ended = Rc::downgrade(cells);
@@ -490,6 +573,7 @@ fn select_by_pointer(view: &gtk::ColumnView, cells: &Rc<Cells>, take_keyboard: R
         #[weak]
         view,
         move |_, _, _| {
+            held.stop();
             if ended.upgrade().is_some_and(|cells| cells.selection().is_some()) {
                 announce(
                     &view,
