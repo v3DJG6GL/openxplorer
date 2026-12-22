@@ -19,7 +19,7 @@ Every other icon is a Fluent file, listed in
 | `downloads-color.svg` | `ox-downloads-20-color.svg` | Downloads in colour, in the same places |
 | `music-color.svg` | `ox-music-20-color.svg` | Music in colour, in the same places |
 | `network-color.svg` | `ox-network-20-color.svg` | Network in colour, in the same places |
-| `file-types/<picture>-<size>-color.svg` | `ox-<picture>-<size>-color.svg` (351 files, `mimetypes/`) | The pictures of file types, built by `native/tools/build_file_type_icons.py` (below) |
+| `file-types/<picture>-<size>-color.svg` | `ox-<picture>-<size>-color.svg` (354 files, `mimetypes/`) | The pictures of file types, built by `native/tools/build_file_type_icons.py` (below) |
 
 The first seven are original icons made for OpenXplorer to match Windows 11 File
 Explorer's command-bar glyphs: Microsoft publishes no Fluent design of
@@ -222,6 +222,7 @@ them, following Fluent's own `document_text_*_color` icons (owner's choice,
 | `type-archive-lz4` | LZ4 files | a zipper drawn here (Fluent has none) | "LZ4", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-cab` | Cabinet files | a zipper drawn here (Fluent has none) | "CAB", 32 and 48 px only | #f7cf6b → #c98a10 |
 | `type-archive-lzma` | LZMA files, .tar.lzma too | a zipper drawn here (Fluent has none) | "LZMA", 48 px only | #f7cf6b → #c98a10 |
+| `type-zip-document` | "Document with a zipper", which Settings > File icons offers | a zipper drawn here (Fluent has none) | — | #74dcff → #2f8be8 |
 | `type-zip-folder` | ZIP archives with format names off; the ZIP picture at 20 px | a zipper drawn here, on the folder of Fluent Emoji (below) | — | — |
 | `type-zip-folder-zip` | ZIP archives | the same | "ZIP", 32 and 48 px only | — |
 | `type-disc-image` | Other disc and disk images (.qcow2); the disc-image picture in Settings | `cd` | — | #a9b6c8 → #4f5d73 |
@@ -300,7 +301,10 @@ keep one colour each, except PowerShell's blue.
 ZIP archives keep the folder with a zipper, as in Windows. It is the app's
 own folder (Fluent Emoji's, `places/ox-file-folder-flat.svg`, unchanged) with
 a zipper drawn on it and, at 32 and 48 pixels, "ZIP" in dark brown beside it (owner,
-2026-12-22). `ZIP_FOLDERS` in the script holds its measurements.
+2026-12-22). `ZIP_FOLDERS` in the script holds its measurements. The document
+with a zipper, for people who do not want archives to look like folders, is
+the blue text page with the zipper of the other archives, and names no
+format.
 
 Each design format takes the colour family of the
 programs that make it, and a glyph of its own, so the formats are told

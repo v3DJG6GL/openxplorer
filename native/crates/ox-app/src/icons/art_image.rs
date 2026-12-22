@@ -26,7 +26,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::art::Art;
-use super::composition::{compose, Badge, Corner, NetworkBar, Picture};
+use super::composition::{compose, Badge, NetworkBar, Picture};
 use super::emblem::{EmblemPieces, Emblems};
 
 /// The CSS name of the widget, for the skin's rules about icons.
@@ -87,8 +87,8 @@ impl NetworkBarPieces {
     }
 }
 
-/// The small icon over a bottom corner, and the white disc behind a red
-/// cross, which shows through the cross's cut-out lines.
+/// The red cross over the bottom-left corner, and the white disc behind it,
+/// which shows through the cross's cut-out lines.
 #[derive(Debug)]
 struct BadgePieces {
     plate: gtk::Box,
@@ -98,31 +98,27 @@ struct BadgePieces {
 impl BadgePieces {
     fn new() -> Self {
         let plate = decorative_box("badge-plate");
+        plate.set_halign(gtk::Align::Start);
         plate.set_valign(gtk::Align::End);
         let badge = super::decorative_image();
+        badge.set_halign(gtk::Align::Start);
         badge.set_valign(gtk::Align::End);
         Self { plate, badge }
     }
 
-    /// Shows `badge` in its corner, over its disc when it has one.
+    /// Shows `badge` in the corner, over its disc.
     fn show_badge(&self, badge: Badge) {
         super::set_icon(&self.badge, badge.icon, badge.size);
         self.badge.set_css_classes(&[badge.class]);
-        self.badge.set_halign(corner_alignment(badge.corner));
         self.badge.set_margin_bottom(badge.raised_by);
         self.badge.set_visible(true);
         self.show_plate(badge);
     }
 
-    /// Centres the disc of `badge`, if it has one, behind it.
+    /// Centres the disc of `badge` behind it.
     fn show_plate(&self, badge: Badge) {
-        let Some(plate_size) = badge.plate else {
-            self.plate.set_visible(false);
-            return;
-        };
-        let inset = (badge.size - plate_size) / 2;
-        self.plate.set_size_request(plate_size, plate_size);
-        self.plate.set_halign(corner_alignment(badge.corner));
+        let inset = (badge.size - badge.plate) / 2;
+        self.plate.set_size_request(badge.plate, badge.plate);
         self.plate.set_margin_start(inset);
         self.plate.set_margin_end(inset);
         self.plate.set_margin_bottom(badge.raised_by + inset);
@@ -430,14 +426,6 @@ impl ArtImage {
     }
 }
 
-/// The horizontal alignment that puts a badge in `corner`.
-const fn corner_alignment(corner: Corner) -> gtk::Align {
-    match corner {
-        Corner::BottomLeft => gtk::Align::Start,
-        Corner::BottomRight => gtk::Align::End,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use ox_core::places::NetworkKind;
@@ -533,15 +521,12 @@ mod tests {
         );
     }
 
-    /// parity: ARC-001
+    /// parity: LOOK-016
     #[gtk::test]
     fn showing_other_art_replaces_every_piece() {
-        let image = ArtImage::new(Art::ZipDocument, 21);
-        assert!(badge_pieces(&image).badge.is_visible(), "the zip badge");
-        assert!(
-            !badge_pieces(&image).plate.is_visible(),
-            "the zip badge has no disc"
-        );
+        let drive = Art::for_network_location(NetworkKind::Share, "Media (M:)", Connection::Disconnected);
+        let image = ArtImage::new(drive, 21);
+        assert!(badge_pieces(&image).badge.is_visible(), "the red cross");
         // The full Recycle Bin: a place glyph without a colour picture.
         image.set_art(Art::TintedGlyph(Icon::Delete, Tint::Home), 18);
         assert_eq!(Shown::of(&image), Shown::alone(Icon::Delete, 18));

@@ -53,7 +53,7 @@ no third-party drawing as their source, and are under the project's licence
 (AGPL-3.0-only). Each file here is its drawing in `native/icon-sources/`,
 byte for byte. They too await the owner's acceptance.
 
-**Built from Fluent, the file types:** the 351 `mimetypes/ox-type-*` files
+**Built from Fluent, the file types:** the 354 `mimetypes/ox-type-*` files
 that the table below lists as "OpenXplorer, from Fluent UI System Icons
 1.1.348" or, for the ZIP folder, "OpenXplorer, from Fluent Emoji 1ffb34c"
 (text, source code, programs, scripts, shortcuts, PDFs, word-processing documents,
@@ -567,6 +567,9 @@ here, which equals the upstream file's (for a file-type picture, its copy in
 | `mimetypes/ox-type-word-processing-odt-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-odt-48-color.svg` | 65d816dd22f60b7e3957854ce5f698862bf8f3ad1e641261b698d6da5e2dcb24 |
 | `mimetypes/ox-type-word-processing-rtf-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-rtf-32-color.svg` | 2bb5df2a6e2766a1a7244d38cba53256c731dfb0b12d3c975b7566bcd8a75be2 |
 | `mimetypes/ox-type-word-processing-rtf-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-word-processing-rtf-48-color.svg` | cca1ab6c9f4408731c40f1f38d067b71a2e68edb2fbb8781505e3063b6c4c3ef |
+| `mimetypes/ox-type-zip-document-20-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-zip-document-20-color.svg` | e267d998d682043825ad1533ae6ce41c268ce44c15a6e046c253220db8210517 |
+| `mimetypes/ox-type-zip-document-32-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-zip-document-32-color.svg` | 969aaa9f318ed0abcdf15206545d72a4f48d0a40af16884f8986312ac1da7216 |
+| `mimetypes/ox-type-zip-document-48-color.svg` | OpenXplorer, from Fluent UI System Icons 1.1.348 | `native/icon-sources/file-types/type-zip-document-48-color.svg` | 7fd5ab4e29c319c6ef8c6be478de0a948ed51293c8e757e27cf3e6545eda9503 |
 | `mimetypes/ox-type-zip-folder-20-color.svg` | OpenXplorer, from Fluent Emoji 1ffb34c | `native/icon-sources/file-types/type-zip-folder-20-color.svg` | 4c03b1a420076a9d632ae9428095f4669e0b29ae02c1139503c2c3f10a30c3f8 |
 | `mimetypes/ox-type-zip-folder-32-color.svg` | OpenXplorer, from Fluent Emoji 1ffb34c | `native/icon-sources/file-types/type-zip-folder-32-color.svg` | 46fd10feb44d55a11737a8f17dbe248397de1558fa066cb34bb0acc9822422e6 |
 | `mimetypes/ox-type-zip-folder-48-color.svg` | OpenXplorer, from Fluent Emoji 1ffb34c | `native/icon-sources/file-types/type-zip-folder-48-color.svg` | 561dfc0fec553b68660017022f57896a2b13fc688f84ee0705570bfe66942bcf |

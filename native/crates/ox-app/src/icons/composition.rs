@@ -14,7 +14,7 @@ use std::cell::Cell;
 use ox_core::places::KnownFolder;
 
 use super::art::{Art, Connection, NetworkArt, NetworkPlace};
-use super::file_type::{zip_folder_icon, FileType};
+use super::file_type::{zip_document_icon, zip_folder_icon};
 use super::tint::Tint;
 use super::Icon;
 
@@ -24,9 +24,6 @@ const MAPPED_DRIVE_CLASS: &str = "mapped-drive";
 /// The CSS class of a server's glyph, which the skin draws in the share
 /// blue of the current app (`#4b96c0`).
 const SERVER_CLASS: &str = "server";
-
-/// The CSS class of the zip badge.
-const ZIP_BADGE_CLASS: &str = "zip-badge";
 
 /// The CSS class of the red cross of a disconnected location.
 const DISCONNECTED_BADGE_CLASS: &str = "disconnected-badge";
@@ -79,15 +76,14 @@ impl Picture {
     }
 }
 
-/// A small icon over a bottom corner of the picture.
+/// A small icon over the bottom-left corner of the picture, where Windows
+/// puts the red cross of a disconnected drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Badge {
     /// What it shows.
     pub(super) icon: Icon,
     /// Its edge in logical pixels.
     pub(super) size: i32,
-    /// Which bottom corner it covers.
-    pub(super) corner: Corner,
     /// Pixels between its bottom edge and the icon's: the network bar's
     /// height, so the badge sits on the picture, not on the bar.
     pub(super) raised_by: i32,
@@ -95,16 +91,7 @@ pub(super) struct Badge {
     pub(super) class: &'static str,
     /// The edge of the white disc behind a red cross, which makes its
     /// cross white as Windows draws it; `None` for other badges.
-    pub(super) plate: Option<i32>,
-}
-
-/// A bottom corner of an icon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Corner {
-    /// Where Windows puts the red cross of a disconnected drive.
-    BottomLeft,
-    /// Where the zip badge goes.
-    BottomRight,
+    pub(super) plate: i32,
 }
 
 /// The Windows-style network bar: a short stem centred under the picture
@@ -163,10 +150,7 @@ pub(super) fn compose(art: Art, size: i32) -> Composition {
         Art::RemovableDrive(_) | Art::SystemDrive => plain(Icon::HardDrive, size),
         Art::File(file_type) => plain(file_type.icon(size), size),
         Art::ZipFolder => plain(zip_folder_icon(size), size),
-        Art::ZipDocument => Composition {
-            badge: Some(zip_badge(size)),
-            ..plain(FileType::Document.icon(size), size)
-        },
+        Art::ZipDocument => plain(zip_document_icon(size), size),
         Art::Network(network) => on_network_bar(network, size),
     }
 }
@@ -190,19 +174,6 @@ fn plain(icon: Icon, size: i32) -> Composition {
         picture: Picture::plain(icon, size),
         badge: None,
         network_bar: None,
-    }
-}
-
-/// The zip badge in the bottom-right corner of the document File icons
-/// offers for ZIP archives.
-fn zip_badge(size: i32) -> Badge {
-    Badge {
-        icon: Icon::FolderZip,
-        size: badge_size(size),
-        corner: Corner::BottomRight,
-        raised_by: 0,
-        class: ZIP_BADGE_CLASS,
-        plate: None,
     }
 }
 
@@ -252,10 +223,9 @@ fn disconnected_badge(size: i32, bar: NetworkBar) -> Badge {
     Badge {
         icon: Icon::DismissCircleFilled,
         size: badge,
-        corner: Corner::BottomLeft,
         raised_by: bar.height(),
         class: DISCONNECTED_BADGE_CLASS,
-        plate: Some((badge + 1) / 2),
+        plate: (badge + 1) / 2,
     }
 }
 
@@ -343,8 +313,7 @@ mod tests {
         assert_eq!(drive.picture.classes, [MAPPED_DRIVE_CLASS]);
         let cross = drive.badge.expect("a disconnected drive shows the cross");
         assert_eq!(cross.icon, Icon::DismissCircleFilled);
-        assert_eq!(cross.corner, Corner::BottomLeft);
-        assert_eq!((cross.size, cross.raised_by, cross.plate), (9, 4, Some(5)));
+        assert_eq!((cross.size, cross.raised_by, cross.plate), (9, 4, 5));
     }
 
     #[test]
@@ -392,16 +361,18 @@ mod tests {
         );
     }
 
+    /// The document with a zipper names no format, at any size.
+    ///
     /// parity: LOOK-029
     #[test]
-    fn the_document_with_a_zipper_carries_the_zip_badge_in_its_corner() {
-        let zip = compose(Art::ZipDocument, 21);
-        assert_eq!(zip.picture.icon, Icon::DocumentColor20);
-        assert_eq!(zip.picture.size, 21);
-        let badge = zip.badge.expect("the zip badge");
-        assert_eq!((badge.icon, badge.corner), (Icon::FolderZip, Corner::BottomRight));
-        assert_eq!((badge.size, badge.raised_by, badge.plate), (12, 0, None));
-        assert_eq!(zip.network_bar, None);
+    fn the_document_with_a_zipper_is_one_picture_without_a_name() {
+        for (size, icon) in [
+            (21, Icon::TypeZipDocumentColor20),
+            (32, Icon::TypeZipDocumentColor32),
+            (96, Icon::TypeZipDocumentColor48),
+        ] {
+            assert_eq!(compose(Art::ZipDocument, size), plain(icon, size));
+        }
     }
 
     /// parity: LOOK-015

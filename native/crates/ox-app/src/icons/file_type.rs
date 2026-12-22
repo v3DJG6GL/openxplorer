@@ -1259,6 +1259,17 @@ pub(super) fn zip_folder_icon(size: i32) -> Icon {
     nearest_design(shown, size)
 }
 
+/// The document with a zipper that File icons offers, for `size` pixels: the
+/// blue text page with the archives' zipper, without a name.
+pub(super) const fn zip_document_icon(size: i32) -> Icon {
+    let designs = [
+        Icon::TypeZipDocumentColor20,
+        Icon::TypeZipDocumentColor32,
+        Icon::TypeZipDocumentColor48,
+    ];
+    nearest_design(designs, size)
+}
+
 /// `.zip` names and ZIP content types, as `isZipEntry` in app.js.
 pub(crate) fn is_zip(name: &str, content_type: Option<&str>) -> bool {
     let zip_name = name.to_lowercase().ends_with(".zip");

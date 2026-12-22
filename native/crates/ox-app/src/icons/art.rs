@@ -49,7 +49,7 @@ pub(crate) enum Art {
     SystemDrive,
     /// A ZIP archive: the folder with a zipper, named "ZIP".
     ZipFolder,
-    /// The document with the zip badge in its corner, which File icons
+    /// The document with a zipper, without a name, which File icons
     /// offers so an archive need not look like a folder (LOOK-029).
     ZipDocument,
     /// A file, in the colour icon of its type.

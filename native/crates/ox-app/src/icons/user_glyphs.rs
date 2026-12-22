@@ -463,6 +463,9 @@ pub(crate) const fn windows_source(icon: Icon) -> WindowsSource {
         | Icon::TypeArchiveTarGzColor48
         | Icon::TypeArchiveTarBz2Color48
         | Icon::TypeArchiveTarZstColor48
+        | Icon::TypeZipDocumentColor20
+        | Icon::TypeZipDocumentColor32
+        | Icon::TypeZipDocumentColor48
         | Icon::TypeZipFolderColor20
         | Icon::TypeZipFolderColor32
         | Icon::TypeZipFolderColor48

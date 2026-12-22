@@ -142,6 +142,7 @@ SLIDE = Palette('#ffa56b', '#d24a1c', '#8a2a0b')
 
 ARCHIVE = Palette('#f7cf6b', '#c98a10', '#80520a')
 DISC = Palette('#a9b6c8', '#4f5d73', '#283244')
+TEXT = Palette('#74dcff', '#2f8be8', '#1d4fa8', tint_amount=0.6)
 CONFIG = Palette('#b0bac4', '#5d6875', '#2f3740')
 SCRIPT = Palette('#7d90a5', '#36414e', '#151b22')
 WEB = Palette('#4cc2ff', '#0f6cbd', '#0a3d7a')
@@ -167,7 +168,7 @@ def family(name: str, what: str, symbol: str, palette: Palette, formats: dict[st
 # of its own: at 20 pixels no name is drawn and only the colour tells them apart.
 TEXT_AND_CODE = [
     *family('type-text', 'Other plain text; the text picture in Settings', 'line_horizontal_3',
-            Palette('#74dcff', '#2f8be8', '#1d4fa8', tint_amount=0.6), {'TXT': 'Plain text'}),
+            TEXT, {'TXT': 'Plain text'}),
     *family('type-text-markup', 'Markdown and reStructuredText with format names off', 'number_symbol',
             Palette('#a3b4ff', '#4a5fd0', '#27328a'), {'MD': 'Markdown', 'RST': 'reStructuredText'}),
     *family('type-text-log', 'Logs with format names off', 'clock',
@@ -289,6 +290,8 @@ PICTURES = [
             family='type-archive', label_sizes=(48,)),
     Picture('type-archive-lzma', 'LZMA files, .tar.lzma too', 'own:zipper', ARCHIVE, 'LZMA',
             family='type-archive', label_sizes=(48,)),
+    # File icons' "Document with a zipper": the blue text page with the zipper.
+    Picture('type-zip-document', 'The document with a zipper that Settings > File icons offers', 'own:zipper', TEXT),
     Picture('type-disc-image',
             'Other disc and disk images (.qcow2); the disc-image picture in Settings',
             'cd', DISC),

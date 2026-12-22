@@ -742,6 +742,12 @@ pub(crate) enum Icon {
     TypeArchiveTarBz2Color48,
     /// .tar.zst archives with the label "TAR.ZST", at large sizes only.
     TypeArchiveTarZstColor48,
+    /// The document with a zipper File icons offers, at small sizes.
+    TypeZipDocumentColor20,
+    /// The same at medium sizes.
+    TypeZipDocumentColor32,
+    /// The same at large sizes.
+    TypeZipDocumentColor48,
     /// ZIP archives: the folder with a zipper, at small sizes.
     TypeZipFolderColor20,
     /// The same at medium sizes.
@@ -1458,6 +1464,9 @@ impl Icon {
             Icon::TypeArchiveTarGzColor48 => "ox-type-archive-tar-gz-48-color",
             Icon::TypeArchiveTarBz2Color48 => "ox-type-archive-tar-bz2-48-color",
             Icon::TypeArchiveTarZstColor48 => "ox-type-archive-tar-zst-48-color",
+            Icon::TypeZipDocumentColor20 => "ox-type-zip-document-20-color",
+            Icon::TypeZipDocumentColor32 => "ox-type-zip-document-32-color",
+            Icon::TypeZipDocumentColor48 => "ox-type-zip-document-48-color",
             Icon::TypeZipFolderColor20 => "ox-type-zip-folder-20-color",
             Icon::TypeZipFolderColor32 => "ox-type-zip-folder-32-color",
             Icon::TypeZipFolderColor48 => "ox-type-zip-folder-48-color",
@@ -2005,6 +2014,9 @@ pub(crate) const ALL_ICONS: &[Icon] = &[
     Icon::TypeArchiveTarGzColor48,
     Icon::TypeArchiveTarBz2Color48,
     Icon::TypeArchiveTarZstColor48,
+    Icon::TypeZipDocumentColor20,
+    Icon::TypeZipDocumentColor32,
+    Icon::TypeZipDocumentColor48,
     Icon::TypeZipFolderColor20,
     Icon::TypeZipFolderColor32,
     Icon::TypeZipFolderColor48,
