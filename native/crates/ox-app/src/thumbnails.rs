@@ -551,6 +551,35 @@ pub(crate) fn kept_preview_of(uri: &str, modified: Option<u64>) -> Option<gdk::T
 /// place while it loads, well above the icon size of a list or details row.
 const KEPT_PREVIEW_LEAST: i32 = 64;
 
+/// The thumbnail the shared cache holds of the item at `uri` as it was
+/// `modified`, for an item no view keeps one of ([`kept_preview_of`]),
+/// drawn while its page loads (#77). It is read off the main thread and
+/// never made, and nothing is asked of the file itself: the cache knows
+/// an entry by the URI and the time the item was listed with, so a file
+/// kept online only or on a share is not touched. An entry of another
+/// version of the file is not taken.
+pub(crate) async fn cached_preview_of(uri: String, modified: u64) -> Option<gdk::Texture> {
+    let cache_dir = glib::user_cache_dir();
+    if writer::inside_cache(&cache_dir, &uri) {
+        return None;
+    }
+    let version = Version {
+        uri,
+        modified,
+        size: None,
+    };
+    // The normal size or a larger one, decoded to fit a large thumbnail's
+    // edge: enough to tell the page or the picture.
+    match reader::read(cache_dir, version, true, ThumbnailFlavor::Normal, CACHED_PREVIEW_PIXELS).await {
+        Cached::Hit(texture) => Some(texture),
+        Cached::Failed | Cached::Missing => None,
+    }
+}
+
+/// The edge a thumbnail read from the cache for a loading page is decoded
+/// to fit.
+const CACHED_PREVIEW_PIXELS: i32 = 256;
+
 fn remembered(request: &PreviewRequest) -> Option<gdk::Texture> {
     MEMORY.with_borrow_mut(|memory| {
         memory.get(
@@ -733,7 +762,7 @@ pub(crate) fn restart_unused_check() {
 }
 
 /// Lets go of every kept preview and sharp picture.
-fn forget_kept_previews() {
+pub(crate) fn forget_kept_previews() {
     MEMORY.with_borrow_mut(Memory::clear);
     SHARP_KEPT.with_borrow_mut(Vec::clear);
 }
