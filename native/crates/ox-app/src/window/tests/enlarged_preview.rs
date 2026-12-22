@@ -134,6 +134,9 @@ fn the_expand_button_enlarges_the_preview_and_has_the_keyboard_again_after() {
         button.can_focus() && (button.is_focusable() || reached),
         "in the Tab order"
     );
+    // Mapped with the pill, the button is given its size on the next
+    // frame.
+    wait_until("the Expand button laid out", || button.width() > 0);
     assert!(
         button.width() >= 24 && button.height() >= 24,
         "a target of 24 pixels"
