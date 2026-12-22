@@ -706,9 +706,9 @@ impl LoadingView {
         }
         // Made only while it shows a thumbnail, so the view holds no
         // picture of its own otherwise.
-        if let Some((texture, _)) = thumbnail {
+        if let Some((texture, placement)) = thumbnail {
             let picture = gtk::Picture::builder()
-                .paintable(texture)
+                .paintable(&TrimmedThumbnail::new(texture, edge_trim(*placement)))
                 .content_fit(gtk::ContentFit::Fill)
                 .can_shrink(true)
                 .accessible_role(gtk::AccessibleRole::Presentation)
@@ -1064,6 +1064,105 @@ pub(in crate::window) fn ring_tile() -> gtk::Widget {
     tile.upcast()
 }
 
+/// How much of a thumbnail's edge is left out, in its own pixels: a page's
+/// thumbnail drops the gray line the app frames it with
+/// (`thumbnails::thumbnailers::documents`), and the half pixel bilinear
+/// enlarging blends with it, as the page's own 1 px edge draws it; a
+/// picture or a video drops half a pixel, so its edge colours run out to
+/// the clip and nothing from beyond the picture blends in.
+fn edge_trim(placement: Placement) -> f64 {
+    match placement {
+        Placement::Page { .. } => 1.5,
+        Placement::Picture { .. } | Placement::Video => 0.5,
+    }
+}
+
+glib::wrapper! {
+    /// A thumbnail drawn enlarged with its edge trimmed ([`edge_trim`]),
+    /// a little larger than its place and clipped to it: its colours reach
+    /// a sharp edge, never a gray band blended from its frame or what lies
+    /// around it.
+    pub(crate) struct TrimmedThumbnail(ObjectSubclass<trimmed::TrimmedThumbnail>)
+        @implements gdk::Paintable;
+}
+
+impl TrimmedThumbnail {
+    fn new(texture: &gdk::Texture, trim: f64) -> Self {
+        let paintable: Self = glib::Object::new();
+        paintable.imp().texture.replace(Some(texture.clone()));
+        paintable.imp().trim.set(trim);
+        paintable
+    }
+}
+
+/// Where `texture`, `trim` of its pixels left out at each edge, is drawn so
+/// the rest fills `width` × `height`: the rectangle it is drawn in, before
+/// the clip to that size.
+fn trimmed_bounds(texture: (i32, i32), trim: f64, width: f64, height: f64) -> (f64, f64, f64, f64) {
+    let (own_width, own_height) = (f64::from(texture.0), f64::from(texture.1));
+    let (kept_width, kept_height) = (own_width - 2.0 * trim, own_height - 2.0 * trim);
+    if kept_width < 1.0 || kept_height < 1.0 {
+        return (0.0, 0.0, width, height);
+    }
+    let (x_scale, y_scale) = (width / kept_width, height / kept_height);
+    (-trim * x_scale, -trim * y_scale, own_width * x_scale, own_height * y_scale)
+}
+
+mod trimmed {
+    use std::cell::{Cell, RefCell};
+
+    use gtk::prelude::*;
+    use gtk::subclass::prelude::*;
+    use gtk::{gdk, glib, graphene};
+
+    /// Private state of [`super::TrimmedThumbnail`].
+    #[derive(Debug, Default)]
+    pub(crate) struct TrimmedThumbnail {
+        pub(super) texture: RefCell<Option<gdk::Texture>>,
+        /// Its own pixels left out at each edge.
+        pub(super) trim: Cell<f64>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for TrimmedThumbnail {
+        const NAME: &'static str = "OxTrimmedThumbnail";
+        type Type = super::TrimmedThumbnail;
+        type Interfaces = (gdk::Paintable,);
+    }
+
+    impl ObjectImpl for TrimmedThumbnail {}
+
+    impl PaintableImpl for TrimmedThumbnail {
+        fn intrinsic_width(&self) -> i32 {
+            self.texture.borrow().as_ref().map_or(0, gdk::Texture::width)
+        }
+
+        fn intrinsic_height(&self) -> i32 {
+            self.texture.borrow().as_ref().map_or(0, gdk::Texture::height)
+        }
+
+        fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
+            let Some(texture) = self.texture.borrow().clone() else {
+                return;
+            };
+            let Some(snapshot) = snapshot.downcast_ref::<gtk::Snapshot>() else {
+                texture.snapshot(snapshot, width, height);
+                return;
+            };
+            let (x, y, w, h) =
+                super::trimmed_bounds((texture.width(), texture.height()), self.trim.get(), width, height);
+            #[expect(clippy::cast_possible_truncation, reason = "sizes on the screen")]
+            let (clip, bounds) = (
+                graphene::Rect::new(0.0, 0.0, width as f32, height as f32),
+                graphene::Rect::new(x as f32, y as f32, w as f32, h as f32),
+            );
+            snapshot.push_clip(&clip);
+            snapshot.append_scaled_texture(&texture, gtk::gsk::ScalingFilter::Linear, &bounds);
+            snapshot.pop();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1075,6 +1174,19 @@ mod tests {
         gap: 12,
         covered: 0,
     };
+
+    /// A thumbnail is drawn past its place by its trimmed edge, scaled
+    /// with it, so the rest fills the place exactly: a page's frame and
+    /// the half pixel blended with it fall outside the clip.
+    #[test]
+    fn a_thumbnail_s_trimmed_edge_falls_outside_its_place() {
+        let (x, y, w, h) = trimmed_bounds((103, 203), 1.5, 500.0, 1000.0);
+        assert!((x + 7.5).abs() < 1e-9 && (y + 7.5).abs() < 1e-9, "{x} {y}");
+        assert!((x + w - 507.5).abs() < 1e-9 && (y + h - 1007.5).abs() < 1e-9, "{w} {h}");
+        // A picture loses half a pixel; one too small to trim is drawn whole.
+        assert_eq!(trimmed_bounds((10, 10), 0.5, 90.0, 90.0), (-5.0, -5.0, 100.0, 100.0));
+        assert_eq!(trimmed_bounds((2, 2), 1.5, 90.0, 90.0), (0.0, 0.0, 90.0, 90.0));
+    }
 
     /// A page's thumbnail lies where the first page will: as wide as the
     /// room less its sides at Fit width, from the top; as tall as the
