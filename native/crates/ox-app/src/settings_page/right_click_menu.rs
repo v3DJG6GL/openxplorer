@@ -525,16 +525,14 @@ fn by_windows_switch(command: MenuCommand, arrangement: MenuArrangement) -> bool
 }
 
 /// Saves `choice` as the user's choice of `key` in `choices`, or forgets
-/// it when it is the default in every style, `defaults`: the defaults
-/// differ by style, so a choice that is one style's default is still a
-/// change in another.
-fn remember<T: Copy + PartialEq>(
-    choices: &mut BTreeMap<String, T>,
-    key: &str,
-    choice: T,
-    defaults: impl IntoIterator<Item = T>,
-) {
-    if defaults.into_iter().all(|default| default == choice) {
+/// it when it is `default`, the default in the style shown, where it is
+/// chosen: the user sees no change there, and every style shows its own
+/// default again. A choice counts in every style and the defaults differ
+/// by style, so keeping it would change the other styles unseen, and
+/// turning a choice over and back would not undo it. A choice made in
+/// another style goes too when the default is chosen here.
+fn remember<T: Copy + PartialEq>(choices: &mut BTreeMap<String, T>, key: &str, choice: T, default: T) {
+    if choice == default {
         choices.remove(key);
     } else {
         choices.insert(key.to_owned(), choice);
@@ -556,8 +554,8 @@ fn shown_placement(preferences: &Preferences, command: MenuCommand) -> Placement
 }
 
 /// The change that puts `command` at `placement`. Choosing where it goes
-/// by default in every style forgets the choice; in Compact actions, a File
-/// action's choice is Windows' switch of it.
+/// by default in the style shown forgets the choice; in Compact actions, a
+/// File action's choice is Windows' switch of it.
 fn place_command(preferences: &Preferences, command: MenuCommand, placement: Placement) -> PreferencesUpdate {
     let mut placements = preferences.menu.placements.clone();
     let compact_switch =
@@ -570,12 +568,8 @@ fn place_command(preferences: &Preferences, command: MenuCommand, placement: Pla
             ..switch(placement == Placement::Menu)
         });
     }
-    // The styles whose menu reads the choice.
-    let defaults = MenuArrangement::ALL
-        .into_iter()
-        .filter(|arrangement| !by_windows_switch(command, *arrangement))
-        .map(|arrangement| default_placement(preferences, command, arrangement));
-    remember(&mut placements, command.key(), placement, defaults);
+    let default = default_placement(preferences, command, MenuArrangement::chosen(preferences));
+    remember(&mut placements, command.key(), placement, default);
     menu_update(MenuUpdate {
         placements: Some(placements),
         ..MenuUpdate::default()
@@ -585,10 +579,10 @@ fn place_command(preferences: &Preferences, command: MenuCommand, placement: Pla
 /// The change that puts `source`'s commands at `choice` together.
 fn place_source(preferences: &Preferences, source: MenuSource, choice: SourcePlacement) -> PreferencesUpdate {
     let mut sources = preferences.menu.sources.clone();
-    // The classic menu has no sources' places.
-    let defaults = [MenuArrangement::Compact, MenuArrangement::AllCommands]
-        .map(|arrangement| source.default_placement(arrangement));
-    remember(&mut sources, source.key(), choice, defaults);
+    // The sources' rows are offered only in a style with their places, so
+    // the style shown is Compact actions or All commands here.
+    let default = source.default_placement(MenuArrangement::chosen(preferences));
+    remember(&mut sources, source.key(), choice, default);
     menu_update(MenuUpdate {
         sources: Some(sources),
         ..MenuUpdate::default()
