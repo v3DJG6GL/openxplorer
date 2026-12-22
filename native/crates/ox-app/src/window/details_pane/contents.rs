@@ -67,7 +67,7 @@ use crate::thumbnails::documents;
 use crate::thumbnails::{PDF_PAGE_ASPECT_LIMIT, PDF_SHAPE_LIMIT};
 use crate::window::preview_loading::{LoadingView, NextHold, Placement, Subject};
 
-use super::super::archive_list::{read_archive, ArchiveList, Unlisted};
+use super::super::archive_list::{read_archive, ArchiveList, ReadArchive, Unlisted};
 use super::super::quick_preview::{readable_path, wait_before_reading, Unread};
 use super::document_text::{Converted, DocumentPages, Source};
 use super::kept_pages::{forget_kept, forget_later, keep_pages, kept_pages, still_used};
@@ -1261,12 +1261,12 @@ impl DetailsPane {
         &self,
         generation: u64,
         art: Art,
-        read: Result<ox_core::archive::ArchiveContents, Unlisted>,
+        read: Result<ReadArchive, Unlisted>,
         online_only: &super::preview_page::OnlineOnly,
     ) {
         match read {
-            Ok(contents) => {
-                let list = ArchiveList::new(contents, "", self.picture_width(), true);
+            Ok(read) => {
+                let list = ArchiveList::new(read, "", self.picture_width(), true);
                 self.fresh_contents()
                     .show_alone(ARCHIVE, list.upcast_ref::<gtk::Widget>());
                 // Expand keeps clear of the line over a list.
@@ -2353,7 +2353,7 @@ async fn kept_may_show(
     readable
 }
 
-/// The version of the PDF, or picture, at `path` if it is a plain file
+/// The version of the PDF, picture or archive at `path` if it is a plain file
 /// that may be read ([`allowed`]). Blocks: run it off the main thread.
 pub(in crate::window) fn may_draw(path: &Path, local_only: bool) -> Option<documents::Version> {
     documents::Version::of(path).filter(|_| allowed(path, local_only))

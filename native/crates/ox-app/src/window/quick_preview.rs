@@ -98,7 +98,7 @@ use crate::icons::{self, Art, ArtImage, Icon};
 use crate::media_details::{self, MediaKind, ReaderProcess};
 use crate::picture_guard::{self, Limits};
 
-use super::archive_list::{read_archive, ArchiveList, Unlisted};
+use super::archive_list::{read_archive, ArchiveList, ReadArchive, Unlisted};
 use super::audio_card::AudioCard;
 use super::cut_name::CutName;
 use super::details_pane::{self, DetailsPane, FolderLine, PaneFacts, PaneMode, TextKey};
@@ -235,6 +235,17 @@ fn moves_slider(key: gdk::Key) -> bool {
 /// shows then alone (resources/skin/quick-preview.css).
 const TABBED: &str = "tabbed";
 
+/// An archive's list a step left ([`QuickPreview::leave_archive`]).
+#[derive(Debug)]
+struct LeftArchive {
+    /// The archive's item.
+    uri: String,
+    list: ArchiveList,
+    /// The item the step went to: the list is there for the step straight
+    /// back from it.
+    left_for: String,
+}
+
 /// How a step to another item begins ([`QuickPreview::step_to`]).
 #[derive(Debug, Clone, Copy)]
 enum Step {
@@ -333,12 +344,10 @@ pub(super) struct QuickPreview {
     /// The first pages of the files next to the one shown, drawn while
     /// the card rests (#78).
     preload: preload::Preloader,
-    /// The archive's list the last step left, and the one the step before
-    /// left, which the step straight back shows again, folder and all
-    /// (#93). Kept apart from the pages kept for #78: an archive is never
-    /// read ahead.
-    left_archive: RefCell<Option<ArchiveList>>,
-    back_archive: RefCell<Option<ArchiveList>>,
+    /// The archives' lists left for the file shown, which the step
+    /// straight back shows again, folder and all (#93). Kept apart from
+    /// the pages kept for #78: an archive is never read ahead.
+    left_archives: RefCell<Vec<LeftArchive>>,
     current_changed: RefCell<Vec<CurrentChanged>>,
 }
 
@@ -847,8 +856,7 @@ impl QuickPreview {
             state: RefCell::default(),
             last_step: std::cell::Cell::default(),
             preload: preload::Preloader::default(),
-            left_archive: RefCell::default(),
-            back_archive: RefCell::default(),
+            left_archives: RefCell::default(),
             current_changed: RefCell::default(),
         }
     }
@@ -1127,6 +1135,28 @@ impl QuickPreview {
         self.state.borrow_mut().content = None;
     }
 
+    /// Keeps the archive's list the room shows for the step straight back
+    /// from the item at `uri`, unless that is the archive itself; a list
+    /// left for another item goes, unless `uri` is its archive.
+    fn leave_archive(&self, uri: &str) {
+        let mut left = self.left_archives.borrow_mut();
+        left.retain(|left| left.left_for == uri || left.uri == uri);
+        let content = self.state.borrow().content.clone();
+        let Some((archive, _)) = content.filter(|(shown, shows)| *shows == Shows::Archive && shown != uri)
+        else {
+            return;
+        };
+        let Some(list) = self.room.first_child().and_downcast::<ArchiveList>() else {
+            return;
+        };
+        left.retain(|left| left.uri != archive);
+        left.push(LeftArchive {
+            uri: archive,
+            list,
+            left_for: uri.to_owned(),
+        });
+    }
+
     /// Begins the step to the item at `uri` (#77), the one place that
     /// decides what the body keeps: the loading of the item before stops,
     /// in the room and in the pane, so no loading view of another file
@@ -1135,10 +1165,7 @@ impl QuickPreview {
     /// its loading view until the hold, counted from the first step away
     /// from the content, or not at all after a loading view.
     fn step_to(&self, uri: &str) -> Step {
-        let leaving = (self.state.borrow().shows == Some(Shows::Archive))
-            .then(|| self.room.first_child().and_downcast::<ArchiveList>())
-            .flatten();
-        self.back_archive.replace(self.left_archive.replace(leaving));
+        self.leave_archive(uri);
         let shows_content = self.shows_content();
         self.loading.cancel();
         self.pane.stop_loading();
@@ -2888,8 +2915,7 @@ impl BrowserWindow {
             state.content = None;
         }
         preview.preload.close();
-        preview.left_archive.take();
-        preview.back_archive.take();
+        preview.left_archives.take();
         details_pane::forget_kept_pages();
         self.unwatch_quick_place();
         self.details_pane().hold_auto_play_for_viewer(false);
@@ -3398,8 +3424,8 @@ impl BrowserWindow {
             Kind::Picture if self.show_kept_quick_picture(generation, item, rules) => {}
             _ => {
                 let shown = self.show_from_pane(&kind, item, target);
-                let is_listed =
-                    kind == Kind::Archive && (shown || self.keeps_archive_list(step, item, target));
+                let is_listed = kind == Kind::Archive
+                    && (shown || self.keeps_archive_list(generation, step, item, !rules.remote_previews));
                 if let (false, false, Step::To(until)) = (shown, is_listed, step) {
                     self.start_quick_loading(item, &kind, until);
                 }
@@ -3579,7 +3605,7 @@ impl BrowserWindow {
                 let from_pane = state.is_some_and(|state| state.invoker.is_some() && !state.stepped);
                 let list = pane.archive_list_of(target).filter(|_| from_pane);
                 if let Some(list) = &list {
-                    self.show_quick_archive(list.contents().clone(), &list.folder());
+                    self.show_quick_archive(list.read().clone(), &list.folder());
                 }
                 list.is_some()
             }
@@ -3840,7 +3866,7 @@ impl BrowserWindow {
                     return;
                 };
                 match read {
-                    Ok(contents) => window.show_quick_archive(contents, ""),
+                    Ok(read) => window.show_quick_archive(read, ""),
                     Err(Unlisted::OnlineOnly) => {
                         window.show_quick_unread(generation, &item, Unread::OnlineOnly);
                     }
@@ -4030,10 +4056,32 @@ impl BrowserWindow {
             file.local_only,
             edge,
         );
-        // Checked right after, as a document's kept pages are: a file
-        // replaced since, even with its size and time kept, or one that
-        // can no longer be read, is read anew, as the card reads it.
-        let (weak, item, local_only) = (self.downgrade(), item.clone(), file.local_only);
+        self.check_quick_file(
+            generation,
+            item,
+            Kind::Picture,
+            file.local_only,
+            (path, version),
+            move || details_pane::forget_kept(&file),
+        );
+        true
+    }
+
+    /// Checks the file of `item`, of `kind`, the item of `generation`,
+    /// whose content was shown from memory, right after, as a document's
+    /// kept pages are: a file that is no longer the `path` and version
+    /// read, even with its size and time kept, or one that can no longer be
+    /// read, is `forget`-ten and read anew, as the card reads it.
+    fn check_quick_file(
+        &self,
+        generation: u64,
+        item: &FileItem,
+        kind: Kind,
+        local_only: bool,
+        (path, version): (PathBuf, Option<crate::thumbnails::documents::Version>),
+        forget: impl FnOnce() + 'static,
+    ) {
+        let (weak, item) = (self.downgrade(), item.clone());
         glib::spawn_future_local(async move {
             let now = gio::spawn_blocking(move || details_pane::may_draw(&path, local_only))
                 .await
@@ -4042,12 +4090,11 @@ impl BrowserWindow {
             if now.is_some() && now == version {
                 return;
             }
-            details_pane::forget_kept(&file);
+            forget();
             if let Some(window) = still_showing(&weak, generation) {
-                window.read_quick_preview(generation, &item, &Kind::Picture, local_only);
+                window.read_quick_preview(generation, &item, &kind, local_only);
             }
         });
-        true
     }
 
     /// Puts `texture` in the room, as large as it allows and never larger
@@ -4513,41 +4560,50 @@ impl BrowserWindow {
     }
 
     /// Shows what an archive holds, from its folder `folder` on (#93).
-    fn show_quick_archive(&self, contents: ox_core::archive::ArchiveContents, folder: &str) {
+    fn show_quick_archive(&self, read: ReadArchive, folder: &str) {
         let Some(preview) = self.quick_preview() else {
             return;
         };
         let (width, _) = preview.room_size(0);
-        let list = ArchiveList::new(contents, folder, width, false);
-        let item = preview.state.borrow().item.clone();
-        list.set_as_of(item.map_or((None, None), |item| archive_version(&item)));
+        let list = ArchiveList::new(read, folder, width, false);
         preview.fill_room(&list, Shows::Archive);
         preview.controls.show_tools(Tools::None, None);
     }
 
-    /// Whether `step`, back to the archive `item` at `target`, keeps its
-    /// list, folder and all: the list still shown, or the one the step
-    /// before left, as when the file between showed at once (#78); unless
-    /// the archive changed on disk since, its time or its size.
-    fn keeps_archive_list(&self, step: Step, item: &FileItem, target: &str) -> bool {
-        let version = archive_version(item);
-        if matches!(step, Step::Back) {
-            return self
-                .quick_archive_list()
-                .is_some_and(|list| list.as_of() == version);
-        }
+    /// Whether `step`, back to the archive `item`, the item of
+    /// `generation`, keeps its list, folder and all: the list still shown,
+    /// or the one left for the file between, as when that showed at once
+    /// (#78). It is read anew if the archive, checked right after, is no
+    /// longer the one read; one with no path to check is always.
+    fn keeps_archive_list(&self, generation: u64, step: Step, item: &FileItem, local_only: bool) -> bool {
         let Some(preview) = self.quick_preview() else {
             return false;
         };
-        let kept = preview
-            .back_archive
-            .take()
-            .filter(|list| list.contents().archive_uri() == target && list.as_of() == version);
-        let Some(list) = kept else {
+        let list = if matches!(step, Step::Back) {
+            self.quick_archive_list()
+        } else {
+            let mut left = preview.left_archives.borrow_mut();
+            let kept = left.iter().position(|left| left.uri == item.entry().uri);
+            kept.map(|kept| left.remove(kept).list)
+        };
+        let Some((list, (path, version))) = list.and_then(|list| {
+            let file = list.read().file.clone()?;
+            Some((list, file))
+        }) else {
             return false;
         };
-        preview.fill_room(&list, Shows::Archive);
-        preview.controls.show_tools(Tools::None, None);
+        if matches!(step, Step::To(_)) {
+            preview.fill_room(&list, Shows::Archive);
+            preview.controls.show_tools(Tools::None, None);
+        }
+        self.check_quick_file(
+            generation,
+            item,
+            Kind::Archive,
+            local_only,
+            (path, Some(version)),
+            || {},
+        );
         true
     }
 
@@ -5027,13 +5083,6 @@ struct PictureRead {
     art: Art,
     edge: i32,
     previews: crate::thumbnails::PreviewPolicy,
-}
-
-/// When the archive `item` was last changed and its size, as its list
-/// keeps them ([`ArchiveList::as_of`]).
-fn archive_version(item: &FileItem) -> (Option<i64>, Option<u64>) {
-    let entry = item.entry();
-    (entry.modified, entry.size)
 }
 
 /// Decodes the picture `file` to fit `edge` device pixels, within the

@@ -383,47 +383,73 @@ fn the_keys_go_through_the_folders_and_the_files() {
     wait_until("closed", || !test.window.shows_quick_preview());
 }
 
-/// Back to an archive replaced since with one of another size but the
-/// same time, Quick preview reads it again: the time alone does not tell
-/// that it changed.
+/// Straight back from a file that showed at once, and was shown again
+/// meanwhile, the archive's list is still there, folder and all, however
+/// long that took.
 ///
 /// parity: PROP-045
 #[gtk::test]
-fn back_to_an_archive_replaced_with_the_same_time_reads_it_again() {
+fn back_from_the_file_between_the_list_is_still_there() {
     let fixture = Fixture::empty();
-    write_contracts(&fixture);
+    write_lake_trip(&fixture);
     write_picture(&fixture, "Pier.png", (200, 100));
     let test = TestWindow::open(&fixture.uri());
     resize(&test, 1280, 900);
+    let list = quick_list(&test, "Lake trip.zip");
+    list.open_for_test("Photos/");
+    assert!(press(&test, gdk::Key::Right));
+    let pier_shows = || test.window.quick_preview_shows() == Some(Shows::Picture);
+    wait_until("the picture", pier_shows);
+    test.window.show_quick_preview_at(1);
+    wait_for(Duration::from_millis(600));
+    assert!(pier_shows());
+
+    assert!(press(&test, gdk::Key::Left));
+    assert_eq!(test.window.quick_archive_list().as_ref(), Some(&list));
+    wait_for(Duration::from_millis(600));
+    assert_eq!(test.window.quick_archive_list().as_ref(), Some(&list));
+    assert_eq!(way(&list).0, "Lake trip.zip > Photos");
+}
+
+/// Back to an archive replaced since with one of the same size and time,
+/// Quick preview shows its list at once and reads it again: the folder's
+/// entry does not tell that it changed.
+///
+/// parity: PROP-045
+#[gtk::test]
+fn back_to_an_archive_replaced_with_its_size_and_time_kept_reads_it_again() {
+    let fixture = Fixture::empty();
     let path = fixture.path("Contracts.zip");
+    let holding = |name: &str| zip_entries(&[member(name, 12, dos(4, 3, 10, 0))]);
+    let (before, after) = (holding("Addendum.pdf"), holding("Schedule.pdf"));
+    assert_eq!(before.len(), after.len(), "the same size");
+    std::fs::write(&path, before).expect("the archive");
+    write_picture(&fixture, "Pier.png", (200, 100));
+    let test = TestWindow::open(&fixture.uri());
+    resize(&test, 1280, 900);
+    let list = quick_list(&test, "Contracts.zip");
+    assert_eq!(names(&list), ["Addendum.pdf"]);
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("the picture", || {
+        test.window.quick_preview_shows() == Some(Shows::Picture)
+    });
+
     let time = std::fs::metadata(&path)
         .and_then(|file| file.modified())
         .expect("its time");
-    let list = quick_list(&test, "Contracts.zip");
-    assert!(!names(&list).contains(&"Addendum.pdf".to_owned()));
-
-    let members = [member("Addendum.pdf", 12, dos(4, 3, 10, 0))];
-    std::fs::write(&path, zip_entries(&members)).expect("the archive");
+    std::fs::write(&path, after).expect("the archive");
     let replaced = std::fs::File::options().write(true).open(&path);
     replaced
         .and_then(|file| file.set_modified(time))
         .expect("the same time");
-    let size = std::fs::metadata(&path).expect("the archive").len();
-    let model = test.window.folder_model();
-    wait_until("the folder to read the new size", || {
-        let item = model.item(test.position_of("Contracts.zip"));
-        item.is_some_and(|item| item.entry().size == Some(size))
-    });
+    wait_for(Duration::from_millis(600));
 
-    assert!(press(&test, gdk::Key::Right));
-    wait_until("the next file", || {
-        test.window.quick_preview_name().as_deref() == Some("Pier.png")
-    });
     assert!(press(&test, gdk::Key::Left));
+    assert_eq!(test.window.quick_archive_list(), Some(list), "at once");
     wait_until("the archive read again", || {
         test.window
             .quick_archive_list()
-            .is_some_and(|list| names(&list).contains(&"Addendum.pdf".to_owned()))
+            .is_some_and(|list| names(&list) == ["Schedule.pdf"])
     });
 }
 

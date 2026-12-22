@@ -40,7 +40,7 @@ use ox_core::archive::{clean_member_name, ArchiveContents, ArchiveEntry, Archive
 use ox_core::format::{column_date_text, DateStyle};
 use ox_core::i18n::gettext;
 
-pub(in crate::window) use reading::{read_archive, Unlisted};
+pub(in crate::window) use reading::{read_archive, ReadArchive, Unlisted};
 
 use self::line::Line;
 pub(in crate::window) use self::row::ArchiveRow;
@@ -133,17 +133,13 @@ mod imp {
     use gtk::glib;
     use gtk::prelude::*;
     use gtk::subclass::prelude::*;
-    use ox_core::archive::ArchiveContents;
 
-    use super::{Columns, Line, Page};
+    use super::{Columns, Line, Page, ReadArchive};
 
     /// Private state of [`super::ArchiveList`].
     #[derive(Debug, Default)]
     pub(crate) struct ArchiveList {
-        pub(super) contents: OnceCell<ArchiveContents>,
-        /// When the archive listed was last changed and its size, if
-        /// known.
-        pub(super) as_of: Cell<(Option<i64>, Option<u64>)>,
+        pub(super) read: OnceCell<ReadArchive>,
         /// Holds the line, the column titles and the folder shown.
         pub(super) column: OnceCell<gtk::Box>,
         pub(super) line: OnceCell<Line>,
@@ -216,9 +212,9 @@ glib::wrapper! {
 }
 
 impl ArchiveList {
-    /// Lists `contents` from the folder `folder` (empty for the top), in a
+    /// Lists what was `read` from the folder `folder` (empty for the top), in a
     /// room about `width` pixels wide; `compact` in a pane.
-    pub(in crate::window) fn new(contents: ArchiveContents, folder: &str, width: i32, compact: bool) -> Self {
+    pub(in crate::window) fn new(read: ReadArchive, folder: &str, width: i32, compact: bool) -> Self {
         let list: Self = glib::Object::builder()
             .property("hexpand", true)
             .property("vexpand", true)
@@ -227,7 +223,7 @@ impl ArchiveList {
         if compact {
             list.add_css_class("compact");
         }
-        let line = Line::new(&archive_name(contents.archive_uri()));
+        let line = Line::new(&archive_name(read.contents.archive_uri()));
         let weak = list.downgrade();
         line.connect_opened(move |prefix| {
             if let Some(list) = weak.upgrade() {
@@ -250,7 +246,7 @@ impl ArchiveList {
         column.set_parent(&list);
         let imp = list.imp();
         imp.columns.set(columns);
-        imp.contents.set(contents).expect("set once");
+        imp.read.set(read).expect("set once");
         imp.line.set(line).expect("set once");
         imp.titles.set(titles).expect("set once");
         imp.stack.set(stack).expect("set once");
@@ -274,20 +270,15 @@ impl ArchiveList {
         self.imp().titles.get().expect("built with the list")
     }
 
-    /// What it lists, for another preview of the same archive.
+    /// What it lists and the file it was read from, for another preview of
+    /// the same archive.
+    pub(in crate::window) fn read(&self) -> &ReadArchive {
+        self.imp().read.get().expect("built with the list")
+    }
+
+    /// What it lists.
     pub(in crate::window) fn contents(&self) -> &ArchiveContents {
-        self.imp().contents.get().expect("built with the list")
-    }
-
-    /// When the archive was last changed and its size as it was listed,
-    /// which tell one changed on disk since: one replaced with the same
-    /// time has another size.
-    pub(in crate::window) fn as_of(&self) -> (Option<i64>, Option<u64>) {
-        self.imp().as_of.get()
-    }
-
-    pub(in crate::window) fn set_as_of(&self, version: (Option<i64>, Option<u64>)) {
-        self.imp().as_of.set(version);
+        &self.read().contents
     }
 
     /// The folder shown: empty for the archive's top, else ending with `/`.
