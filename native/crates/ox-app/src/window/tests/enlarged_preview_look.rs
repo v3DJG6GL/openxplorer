@@ -10,9 +10,11 @@ use std::time::Duration;
 use gtk::gdk;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use ox_core::format;
 
 use super::details_preview::write_thumbnail;
 use super::enlarged_preview::{copied_text, press, press_with};
+use super::gallery::set_modified;
 use super::geometry::laid_out_with_details_pane;
 use super::icons::{assert_same_colour, css_colour};
 use super::preview_zoom::write_picture;
@@ -147,6 +149,59 @@ fn the_header_says_what_is_known_of_the_file() {
             .quick_preview_subtitle()
             .ends_with(" · 0:02 · 320 × 240")
     });
+}
+
+/// After the type and the size the header says when the file was
+/// modified, as the Date modified column writes it, before what is known
+/// of its kind; a folder is not dated. A file that changes while it shows
+/// has its new size and date there and in the Details strip.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn the_header_dates_the_file_and_follows_it() {
+    let fixture = Fixture::empty();
+    std::fs::create_dir(fixture.path("Drafts")).expect("a folder");
+    let write = |text: &str, date: &str| {
+        std::fs::write(fixture.path("Notes.txt"), text).expect("a text");
+        set_modified(&fixture.path("Notes.txt"), date);
+    };
+    write("Synthetic test data\n", "2026-03-04");
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("Drafts")));
+    let folder = test.window.quick_preview_subtitle();
+    assert!(!folder.is_empty() && !folder.contains('·'), "{folder}");
+
+    assert!(press(&test, gdk::Key::Right));
+    let says = |bytes: u64, date: &str| {
+        let size = format::size_text(Some(bytes));
+        test.window
+            .quick_preview_subtitle()
+            .ends_with(&format!(" · {size} · Modified: {date} · UTF-8"))
+    };
+    let date_of = |day: &str| {
+        let local = gtk::glib::DateTime::from_iso8601(
+            &format!("{day}T12:00:00"),
+            Some(&gtk::glib::TimeZone::local()),
+        );
+        format::date_short_time_text(Some(local.expect("a date").to_unix()))
+    };
+    let (first, second) = (date_of("2026-03-04"), date_of("2026-05-06"));
+    wait_until("the date before the encoding", || says(20, &first));
+
+    assert!(press(&test, gdk::Key::i));
+    write("Longer synthetic test data\n", "2026-05-06");
+    wait_until("the new size and date", || says(27, &second));
+    let (_, strip) = test.window.quick_preview_strip().expect("the strip");
+    let values: Vec<String> = strip
+        .shown_properties()
+        .into_iter()
+        .map(|row| row.value)
+        .collect();
+    assert!(
+        values.contains(&format::size_text(Some(27))) && values.contains(&second),
+        "{values:?}"
+    );
 }
 
 /// The Details strip is beside the preview from 760 px on, and over its

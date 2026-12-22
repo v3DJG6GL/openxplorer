@@ -961,6 +961,17 @@ impl QuickPreview {
         state.subtitle = line;
     }
 
+    /// Describes the card to screen readers by its header's second line
+    /// and `place`, the item's index among how many.
+    fn describe(&self, place: Option<(usize, usize)>) {
+        let mut description = self.state.borrow().subtitle.clone();
+        if let Some((index, count)) = place {
+            description = format!("{description}, {}", place_words(index, count));
+        }
+        self.layer
+            .update_property(&[gtk::accessible::Property::Description(&description)]);
+    }
+
     /// Stops reading and playing what is shown. The pane's player shown
     /// larger is only let go: its owner, the pane, ends it.
     fn stop(&self) {
@@ -2586,13 +2597,7 @@ impl BrowserWindow {
                 .map(|(index, count)| place_words(index, count))
                 .unwrap_or_default(),
         );
-        let mut description = preview.state.borrow().subtitle.clone();
-        if let Some((index, count)) = place {
-            description = format!("{description}, {}", place_words(index, count));
-        }
-        preview
-            .layer
-            .update_property(&[gtk::accessible::Property::Description(&description)]);
+        preview.describe(place);
         // The filmstrip marks the item shown and brings it to the middle;
         // the filter shows with several files (#42).
         let current = place
@@ -2626,8 +2631,45 @@ impl BrowserWindow {
         ox_core::i18n::format_message("Items in {folder}", &[("folder", folder.as_str())])
     }
 
+    /// Has the header and the Details strip say the size and date of the
+    /// file shown anew, if it is among the `count` items from `position`
+    /// the list just replaced or added, and either changed.
+    fn follow_quick_file(&self, position: u32, count: u32) {
+        let Some(preview) = self.quick_preview() else {
+            return;
+        };
+        let Some(shown) = preview.state.borrow().item.clone() else {
+            return;
+        };
+        let shown = shown.entry();
+        let model = self.folder_pane().model();
+        let Some(mut entry) = (position..position + count)
+            .filter_map(|position| model.item(position))
+            .find(|item| item.entry().uri == shown.uri)
+            .map(|item| item.entry().clone())
+            .filter(|entry| (entry.size, entry.modified) != (shown.size, shown.modified))
+        else {
+            return;
+        };
+        // What it is read through stays (`read_through_trash`, a copy).
+        entry.meta.recent_target.clone_from(&shown.meta.recent_target);
+        let item = FileItem::new(entry);
+        {
+            let mut state = preview.state.borrow_mut();
+            state.file_line = file_line(item.entry());
+            for (_, size) in state.facts.iter_mut().filter(|(name, _)| *name == SIZE) {
+                *size = ox_core::format::size_text(item.entry().size);
+            }
+            state.item = Some(item.clone());
+        }
+        preview.show_subtitle();
+        preview.describe(self.quick_preview_place());
+        self.describe_in_quick_strip(&item);
+    }
+
     /// Has "n of m" follow the files added to and removed from the list
-    /// while the card is open, once they settle.
+    /// while the card is open, once they settle, and the header the file
+    /// shown as it changes.
     fn watch_quick_place(&self) {
         let Some(preview) = self.quick_preview() else {
             return;
@@ -2635,13 +2677,14 @@ impl BrowserWindow {
         self.unwatch_quick_place();
         let selection = self.folder_pane().model().selection().clone();
         let window = self.downgrade();
-        let handler = selection.connect_items_changed(move |_, _, removed, added| {
-            if removed == added {
-                return;
-            }
+        let handler = selection.connect_items_changed(move |_, position, removed, added| {
             let Some(window) = window.upgrade() else {
                 return;
             };
+            window.follow_quick_file(position, added);
+            if removed == added {
+                return;
+            }
             let Some(preview) = window.quick_preview() else {
                 return;
             };
@@ -2862,14 +2905,9 @@ impl BrowserWindow {
         let withheld = !rules.remote_previews && (rules.remote || is_smb_location(target));
         let kind = kind::kind_of(entry, withheld);
         let mut facts = Vec::new();
-        let file_line = if entry.is_dir {
-            entry.type_label.clone()
-        } else {
-            let size = ox_core::format::size_text(entry.size);
-            let line = format!("{} · {size}", entry.type_label);
-            facts.push((SIZE, size));
-            line
-        };
+        if !entry.is_dir {
+            facts.push((SIZE, ox_core::format::size_text(entry.size)));
+        }
         // Each item starts unzoomed.
         preview.zoom.set_subject(Some(&entry.uri));
         preview.art.set_art(item.art(), HEADER_ICON);
@@ -2891,7 +2929,7 @@ impl BrowserWindow {
             }
             state.item = Some(item.clone());
             state.kind = Some(kind.clone());
-            state.file_line = file_line;
+            state.file_line = file_line(entry);
             state.length.clear();
             state.detail.clear();
             state.song = None;
@@ -4219,6 +4257,26 @@ fn fill_open_with(list: &gtk::ListBox, choices: &[Option<crate::integration::App
 /// fast duration.
 const STRIP_SLIDE: u32 = 167;
 
+/// The start of the header's second line for `entry`: a folder's type; a
+/// file's type, size and, when known, the date it was modified, as the
+/// Date modified column writes it.
+fn file_line(entry: &ox_core::entry::Entry) -> String {
+    if entry.is_dir {
+        return entry.type_label.clone();
+    }
+    let size = ox_core::format::size_text(entry.size);
+    let line = format!("{} · {size}", entry.type_label);
+    if entry.modified.is_none() {
+        return line;
+    }
+    let date = ox_core::format::date_short_time_text(entry.modified);
+    let modified = ox_core::i18n::format_message(
+        "{name}: {value}",
+        &[("name", &gettext("Modified")), ("value", &date)],
+    );
+    format!("{line} · {modified}")
+}
+
 /// "n of m", for the item at `index` (from 0) of `count`.
 fn place_words(index: usize, count: usize) -> String {
     ox_core::i18n::format_message(
@@ -4432,6 +4490,23 @@ fn thumbnail_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file whose date is not known, as an archive's member can be, has
+    /// nothing in its place.
+    ///
+    /// parity: PROP-012
+    #[test]
+    fn the_header_leaves_an_unknown_date_out() {
+        let mut entry = crate::test_support::file_entry("Harbor.txt");
+        entry.modified = None;
+        entry.size = Some(2048);
+        let undated = file_line(&entry);
+        let size = ox_core::format::size_text(entry.size);
+        assert_eq!(undated, format!("{} · {size}", entry.type_label));
+        entry.modified = Some(1_790_000_000);
+        let date = ox_core::format::date_short_time_text(entry.modified);
+        assert_eq!(file_line(&entry), format!("{undated} · Modified: {date}"));
+    }
 
     /// A picture the app cannot decode is asked of the thumbnailer only as
     /// the folder views' preview settings allow: never a file a cloud

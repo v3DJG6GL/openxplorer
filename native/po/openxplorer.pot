@@ -1057,7 +1057,7 @@ msgstr ""
 msgid "Ignored"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs
+#: crates/ox-app/src/folder_view/details/column_text.rs crates/ox-app/src/properties/general_tab.rs crates/ox-app/src/window/quick_preview.rs
 msgid "Modified"
 msgstr ""
 
@@ -2370,7 +2370,7 @@ msgid "Value"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-app/src/properties/details_tab.rs crates/ox-app/src/window/details_pane.rs
+#: crates/ox-app/src/properties/details_tab.rs crates/ox-app/src/window/details_pane.rs crates/ox-app/src/window/quick_preview.rs
 msgid "{name}: {value}"
 msgstr ""
 
