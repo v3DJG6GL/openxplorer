@@ -4,9 +4,8 @@
 
 use gtk::gdk;
 use gtk::prelude::*;
-use ox_core::settings::EmptySpaceAction;
 
-use super::{choices_of, wait_until, SettingRow, SettingsTest};
+use super::{choices_of, resize, wait_until, SettingRow, SettingsTest};
 use crate::settings_page::pages::{Category, SettingsView};
 use crate::test_support::harness::{capture, descendants, wait_for_frames, RegionFormats, ThemeGuard};
 use crate::test_support::pointer::Pointer;
@@ -32,10 +31,10 @@ fn with_custom_choices() -> SettingsTest {
     let settings = SettingsTest::open();
     choices_of(&settings.row("Middle-click on empty space")).choose_labelled("Custom command…");
     choices_of(&settings.row("Short date")).choose_labelled("Custom…");
-    // A setting saved shows every setting again, so also the fields.
-    wait_until("the choice to be saved", || {
-        settings.saved_preferences().empty_space_middle_click == EmptySpaceAction::CustomCommand
-    });
+    // The page shows every setting again as it hears of a save, so also
+    // the fields; only then is the command's one there.
+    let command = field_of(&settings.row("Middle-click on empty space"));
+    wait_until("the choice to be saved", || command.get_visible());
     settings
 }
 
@@ -133,33 +132,6 @@ fn a_wrong_pattern_says_what_is_wrong_instead() {
     assert!(hint.text().is_empty() && reason());
     field.set_text("yyyy.MM");
     assert!(!hint.text().is_empty() && !reason());
-}
-
-/// Between a narrow and a wide window the command's field is on a second
-/// line, and the row is high enough for it.
-///
-/// parity: SET-023
-#[gtk::test]
-fn a_row_is_high_enough_for_its_second_line() {
-    let settings = with_custom_choices();
-    settings
-        .page
-        .show_view(SettingsView::Category(Category::FilesAndFolders));
-    let row = settings.row("Middle-click on empty space");
-    for width in [900, 1000, 1100, 1300] {
-        resize(&settings, width);
-        let slot = field_of(&row).parent().expect("the row's controls");
-        let (needed, ..) = slot.measure(gtk::Orientation::Vertical, slot.width());
-        assert!(slot.height() >= needed, "{width}: {} of {needed}", slot.height());
-    }
-}
-
-/// Resizes the window to `width` pixels and waits until it is laid out.
-fn resize(settings: &SettingsTest, width: i32) {
-    let window = &settings.test.window;
-    window.set_default_size(width, 720);
-    wait_until("the new width", || (window.width() - width).abs() <= 8);
-    wait_for_frames(window, 3);
 }
 
 /// Scrolls the page so that `row` is in the middle of what shows.

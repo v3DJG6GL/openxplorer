@@ -13,6 +13,13 @@ use gtk::prelude::*;
 use crate::icons::{self, Icon};
 use crate::window::{children, ButtonStyle};
 
+/// The glyph before a note.
+const NOTE_GLYPH: i32 = 16;
+/// The chevron of a row that opens a page.
+const CHEVRON_GLYPH: i32 = 12;
+/// The glyph inside a button, before its label.
+const BUTTON_GLYPH: i32 = 16;
+
 /// The scrolled window of a page, which holds `content`. A row that cannot
 /// narrow further, at a large text size in a narrow window, scrolls
 /// sideways rather than widening the window. Every row gets the height it
@@ -29,13 +36,6 @@ pub(super) fn page_scroller(content: &gtk::Box) -> gtk::ScrolledWindow {
         .child(&viewport)
         .build()
 }
-
-/// The glyph before a note.
-const NOTE_GLYPH: i32 = 16;
-/// The chevron of a row that opens a page.
-const CHEVRON_GLYPH: i32 = 12;
-/// The glyph inside a button, before its label.
-const BUTTON_GLYPH: i32 = 16;
 
 /// A short muted paragraph after a group, with `glyph` before it, for
 /// what a row's one line cannot say.
