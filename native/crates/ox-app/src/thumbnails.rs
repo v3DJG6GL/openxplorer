@@ -1241,7 +1241,7 @@ async fn make_thumbnail_with(
 
 /// Whether a missing thumbnail is made at `request`'s size: not of an
 /// office document in a row ([`SMALLEST_DOCUMENT_MADE`]).
-fn is_made(request: &PreviewRequest) -> bool {
+pub(crate) fn is_made(request: &PreviewRequest) -> bool {
     request.pixels >= SMALLEST_DOCUMENT_MADE || !is_document(request)
 }
 
@@ -1688,9 +1688,9 @@ mod tests {
         assert!(is_made(&text));
     }
 
-    /// Writes a green thumbnail of the 4096-byte file at `uri`, modified
-    /// at 1700000000, to `cache`, and answers where.
-    fn write_green_entry(cache: &Path, uri: &str) -> PathBuf {
+    /// Writes a green thumbnail of the file at `uri`, modified at
+    /// `modified` and `size` bytes long, to `cache`, and answers where.
+    fn write_green_entry(cache: &Path, uri: &str, modified: u64, size: u64) -> PathBuf {
         let cached = Pixbuf::new(Colorspace::Rgb, false, 8, 128, 64).expect("a thumbnail");
         cached.fill(0x00ff_00ff);
         let entry = thumbnail_file(cache, uri, ThumbnailFlavor::Normal);
@@ -1701,8 +1701,8 @@ mod tests {
                 "png",
                 &[
                     ("tEXt::Thumb::URI", uri),
-                    ("tEXt::Thumb::MTime", "1700000000"),
-                    ("tEXt::Thumb::Size", "4096"),
+                    ("tEXt::Thumb::MTime", &modified.to_string()),
+                    ("tEXt::Thumb::Size", &size.to_string()),
                 ],
             )
             .expect("the entry");
@@ -1736,9 +1736,44 @@ mod tests {
             "a larger view may still make it"
         );
 
-        write_green_entry(&cache, &request.uri);
+        write_green_entry(&cache, &request.uri, 1_700_000_000, 4096);
         let shown = context.block_on(preview(request)).expect("the cached thumbnail");
         assert_eq!(first_pixel(&shown), (0, 255, 0));
+    }
+
+    /// A row on the screen shows its document's thumbnail as soon as it is
+    /// made elsewhere, as by Quick preview's filmstrip.
+    ///
+    /// parity: VIEW-058
+    #[gtk::test]
+    fn a_row_on_the_screen_shows_a_documents_thumbnail_once_it_is_made() {
+        use crate::folder_view::cells::FileCell;
+        use crate::test_support::harness::{descendants, wait_for, wait_until, Fixture, TestWindow};
+        let Some(cache) = private_cache() else {
+            return;
+        };
+        let fixture = Fixture::empty();
+        fixture.write("Harbor plan.odt");
+        let test = TestWindow::open(&fixture.uri());
+        test.activate("view", Some("details"));
+        test.wait_for_listing("the document");
+        let shown = || {
+            descendants::<FileCell>(&test.window)
+                .into_iter()
+                .find(|cell| cell.is_mapped() && cell.name().starts_with("Harbor"))
+                .expect("its row")
+                .shown_preview()
+        };
+        wait_for(Duration::from_millis(600));
+        assert!(shown().is_none(), "none is made for the row");
+
+        let file = fs::metadata(fixture.path("Harbor plan.odt")).expect("the document");
+        let modified = file.modified().expect("a time");
+        let modified = modified.duration_since(std::time::UNIX_EPOCH).expect("a time");
+        let uri = fixture.uri_of("Harbor plan.odt");
+        write_green_entry(&cache, &uri, modified.as_secs(), file.len());
+        written::announce(&uri);
+        wait_until("the thumbnail in the row", || shown().is_some());
     }
 
     /// The request for the file at `path`, of `content_type` at the normal
@@ -2145,7 +2180,7 @@ mod tests {
             ..request_of(&item, "image/png")
         };
         let version = request.version().expect("a version");
-        let entry = write_green_entry(&cache, &request.uri);
+        let entry = write_green_entry(&cache, &request.uri, 1_700_000_000, 4096);
         let context = glib::MainContext::default();
 
         let shown = context

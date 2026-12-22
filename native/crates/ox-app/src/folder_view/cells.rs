@@ -486,6 +486,10 @@ mod imp {
         /// Counts the items the cell was bound to and unbound from, so a
         /// preview read for one item is never shown for another.
         pub(super) binding: Cell<u32>,
+        /// The document's preview a row shows once it is made elsewhere, and
+        /// whether the cell is told of thumbnails made.
+        pub(super) awaited_preview: RefCell<Option<super::custom_icon::AwaitedPreview>>,
+        pub(super) awaits_previews: Cell<bool>,
         /// Holds the icon, and on a tile spans it, with the check box in
         /// its top left corner.
         pub(super) icon_frame: gtk::Overlay,
