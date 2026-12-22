@@ -14471,3 +14471,235 @@ msgstr "mantener acciones almacenamiento en la nube propia sección cliente de s
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "sync client cloud storage nextcloud opencloud owncloud"
 msgstr "cliente de sincronización almacenamiento en la nube nextcloud opencloud owncloud"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 10"
+msgstr "Windows 10"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11"
+msgstr "Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "All commands"
+msgstr "Todos los comandos"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 in Pure Windows mode"
+msgstr "Windows 11 en el modo Windows puro"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 shows the compact actions with Show more options; Windows 10 shows the classic menu at once; All commands shows everything in Windows 11's look. Windows 11 is the default."
+msgstr "Windows 11 muestra las acciones compactas con Mostrar más opciones; Windows 10 muestra el menú clásico de inmediato; Todos los comandos lo muestra todo con el aspecto de Windows 11. Windows 11 es el valor predeterminado."
+
+#: crates/ox-app/src/settings_page
+msgid "Menu"
+msgstr "Menú"
+
+#: crates/ox-app/src/settings_page
+msgid "Submenu"
+msgstr "Submenú"
+
+#: crates/ox-app/src/settings_page
+msgid "Section"
+msgstr "Sección"
+
+#: crates/ox-app/src/settings_page
+msgid "Mixed"
+msgstr "Mezclados"
+
+#: crates/ox-app/src/settings_page
+msgid "All"
+msgstr "Todos"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Drive"
+msgstr "Unidad"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space"
+msgstr "Espacio vacío"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space in Trips 2026"
+msgstr "Espacio vacío en Viajes 2026"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Fits a 768 px tall screen"
+msgstr "Cabe en una pantalla de 768 px de alto"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Packing list.docx"
+msgstr "Lista de equipaje.docx"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a drive"
+msgstr "Menú contextual de una unidad"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a file"
+msgstr "Menú contextual de un archivo"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a folder"
+msgstr "Menú contextual de una carpeta"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of empty space"
+msgstr "Menú contextual del espacio vacío"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Scrolls on a 768 px tall screen"
+msgstr "Se desplaza en una pantalla de 768 px de alto"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Trips 2026"
+msgstr "Viajes 2026"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "USB stick (E:)"
+msgstr "Memoria USB (E:)"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, drive menu"
+msgstr "{style}, menú de unidad"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, empty space menu"
+msgstr "{style}, menú del espacio vacío"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, file menu"
+msgstr "{style}, menú de archivo"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, folder menu"
+msgstr "{style}, menú de carpeta"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Near the pointer in Pure Windows mode, as in Windows."
+msgstr "Cerca del puntero en el modo Windows puro, como en Windows."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The buttons are rows now: Arrange primary actions inline is on."
+msgstr "Los botones ahora son filas: “Organizar acciones principales en línea” está activado."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The classic menu has no buttons; its commands are rows."
+msgstr "El menú clásico no tiene botones; sus comandos son filas."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Where the Cut, Copy, Rename and Delete buttons appear. Pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Dónde aparecen los botones Cortar, Copiar, Cambiar nombre y Eliminar. Puntero los coloca arriba en un menú que se abre hacia abajo y abajo en uno que se abre hacia arriba, como hace Windows."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+msgstr "menú contextual clic derecho franja botones iconos cortar copiar cambiar nombre compartir eliminar pegar arriba abajo cerca posición del puntero windows 11 compacto context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu style windows 10 11 classic compact all commands every full layout submenu"
+msgstr "estilo del menú contextual windows 10 11 clásico compacto todos los comandos cada completo diseño submenú context menu style windows 10 11 classic compact all commands every full layout submenu"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Also in Windows"
+msgstr "También en Windows"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/context_menu/layout.rs
+msgid "App extensions"
+msgstr "Extensiones de aplicaciones"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "As in Windows in Pure Windows mode"
+msgstr "Como en Windows en el modo Windows puro"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands Windows doesn't have. OpenXplorer › keeps them one click away."
+msgstr "Comandos que Windows no tiene. OpenXplorer › los mantiene a un clic."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu."
+msgstr "Comandos que agregan otras aplicaciones y scripts. Windows muestra cada aplicación en el menú si su interruptor está activado, o en el submenú Extensiones de aplicaciones."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Customize the right-click menu"
+msgstr "Personalizar el menú contextual"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Hidden while own commands are off"
+msgstr "Oculto mientras los comandos propios están desactivados"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "No command matches “{query}”. Check the spelling, or clear the search to see every command."
+msgstr "Ningún comando coincide con “{query}”. Revisa la ortografía o borra la búsqueda para ver todos los comandos."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, OpenXplorer's own placements are paused and every command goes back to its default place. Windows' own switches keep working. Your changes stay saved for when you turn this on."
+msgstr "Desactivado, las ubicaciones propias de OpenXplorer se pausan y cada comando vuelve a su lugar predeterminado. Los interruptores propios de Windows siguen funcionando. Tus cambios se guardan para cuando lo actives."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, apps set to the submenu are hidden. Windows: on."
+msgstr "Desactivado, las aplicaciones asignadas al submenú se ocultan. Windows: activado."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Open and pin"
+msgstr "Abrir y anclar"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "OpenXplorer's own commands"
+msgstr "Comandos propios de OpenXplorer"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Primary actions"
+msgstr "Acciones principales"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Put each command in the menu, in a submenu, or hide it. One list covers files, folders and empty space."
+msgstr "Coloca cada comando en el menú o en un submenú, u ocúltalo. Una sola lista abarca archivos, carpetas y espacio vacío."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset group"
+msgstr "Restablecer grupo"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset {group}"
+msgstr "Restablecer {group}"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Search commands"
+msgstr "Buscar comandos"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Show app extensions submenu"
+msgstr "Mostrar el submenú Extensiones de aplicaciones"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands."
+msgstr "Los comandos que agrega cada origen, juntos en un submenú o una sección, o mezclados con los comandos de Windows."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The menu's icon row. Off, the menu leaves the command out."
+msgstr "La fila de iconos del menú. Desactivado, el menú omite el comando."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Use my right-click menu changes"
+msgstr "Usar mis cambios en el menú contextual"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where each source goes"
+msgstr "Dónde va cada origen"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where the Open commands go. Windows shows these the same way for everyone."
+msgstr "Dónde van los comandos Abrir. Windows los muestra igual para todos."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Windows 11 has these switches in Settings › Personalization › Context menu."
+msgstr "Windows 11 tiene estos interruptores en Configuración › Personalización › Menú contextual."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+msgstr "extensiones de aplicaciones submenú terminal editores compartir con menú contextual clic derecho windows 11 personalizar menú app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
+msgstr "menú contextual clic derecho personalizar cambios personalizado modo windows puro suspender pausar acciones principales restablecer ocultar mostrar quitar comandos submenú sección orden context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"

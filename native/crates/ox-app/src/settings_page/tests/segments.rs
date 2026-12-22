@@ -23,7 +23,7 @@ use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::text_size::TextSize;
 
 /// The rows that show segments, and their options.
-const SEGMENT_ROWS: [(&str, &[&str]); 6] = [
+const SEGMENT_ROWS: [(&str, &[&str]); 7] = [
     ("Double-clicking a ZIP", &["Like a folder", "In a pop-up window"]),
     ("Column header style", &["OpenXplorer", "Windows"]),
     (
@@ -35,6 +35,7 @@ const SEGMENT_ROWS: [(&str, &[&str]); 6] = [
         &["30 seconds", "1 minute", "5 minutes"],
     ),
     ("Verify copied files", &["Off", "Quick", "Full"]),
+    ("Right-click menu", &["Windows 10", "Windows 11", "All commands"]),
     ("Buttons in the right-click menu", &["Pointer", "Top", "Bottom"]),
 ];
 
@@ -92,7 +93,7 @@ fn title_of(row: &SettingRow) -> gtk::Label {
 }
 
 /// Whether the drop-down shows in place of `segments`.
-fn is_drop_down(segments: &RadioCards) -> bool {
+pub(super) fn is_drop_down(segments: &RadioCards) -> bool {
     segments
         .drop_down()
         .is_some_and(gtk::prelude::WidgetExt::is_child_visible)
@@ -461,14 +462,25 @@ fn a_segments_label_is_in_its_middle_and_a_choice_moves_nothing() {
         assert_eq!(radio.height(), 22, "24 px with its border");
         let labels = descendants::<gtk::Label>(radio);
         let text = labels.last().expect("the label");
-        assert_eq!(text.height(), 22, "the whole segment, its line in the middle");
+        assert_eq!(
+            text.height(),
+            20,
+            "the segment but 2 px at the foot, its line in the middle"
+        );
         assert!((text.yalign() - 0.5).abs() < f32::EPSILON);
         assert_eq!(text.pango_context().font_description().map(|font| font.size()), {
             let title = title_of(&settings.row(NETWORK_ROW));
             title.pango_context().font_description().map(|font| font.size())
         });
-        let (_, bottom) = extent_in(&pill_of(radio), radio);
-        assert!((bottom - 20.0).abs() < 1.1, "2 px over the bottom edge: {bottom}");
+        let (top, bottom) = extent_in(&pill_of(radio), radio);
+        assert!((bottom - 21.0).abs() < 1.1, "1 px over the bottom edge: {bottom}");
+        // 2 px of air between the letters' foot and the pill.
+        let (ink, _) = text.layout().pixel_extents();
+        let (_, offset) = text.layout_offsets();
+        let (text_top, _) = extent_in(text, radio);
+        #[expect(clippy::cast_precision_loss, reason = "a few pixels")]
+        let foot = text_top + (offset + ink.y() + ink.height()) as f32;
+        assert!(top - foot >= 1.5, "air under the letters: {foot} to {top}");
     }
 
     choices_of(&settings.row(NETWORK_ROW)).choose_labelled("30 seconds");
@@ -504,7 +516,7 @@ fn the_last_letter_of_every_segment_is_drawn_whole() {
     let settings = SettingsTest::open();
     skin().set_theme(Theme::Dark);
     settings.shown_segments(Category::Search, NETWORK_ROW);
-    let names = ["In a submenu", "In their own section", "Mixed in"];
+    let names = ["Submenu", "Section", "Mixed"];
     let segments = RadioCards::segments(&names.map(str::to_owned));
     let followed = RadioCards::segments(&names.map(|name| format!("{name}{FOLLOWED}")));
     let group = settings.row(NETWORK_ROW).parent().and_downcast::<gtk::Box>();
@@ -764,6 +776,7 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
             "At the end of the tab bar",
             "5 minutes",
             "Quick",
+            "Windows 11",
             "Top"
         ]
     );

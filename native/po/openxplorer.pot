@@ -5919,6 +5919,10 @@ msgstr ""
 msgid "Preview"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/window/details_pane/preview_divider.rs
+msgid "Resize preview"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/menu_preview.rs
 msgid "Right-click menu of a drive"
 msgstr ""
@@ -5945,18 +5949,6 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_preview.rs
 msgid "USB stick (E:)"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/settings_page/menu_style.rs
-msgid "Windows 10 · Classic"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menu_preview.rs crates/ox-app/src/settings_page/menu_style.rs
-msgid "Windows 11 · All commands"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menu_preview.rs
-msgid "Windows 11 · Compact actions"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -5994,19 +5986,15 @@ msgid "{style}, folder menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
+msgid "All commands"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/menu_style.rs
 msgid "Bottom"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
 msgid "Buttons in the right-click menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menu_style.rs
-msgid "Every command, in the Windows 10 look."
-msgstr ""
-
-#: crates/ox-app/src/settings_page/menu_style.rs
-msgid "How the menu looks, and whether every command shows at once."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
@@ -6038,19 +6026,19 @@ msgid "Where the Cut, Copy, Rename and Delete buttons appear. Pointer puts them 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
-msgid "Windows 11 · Compact actions (default)"
+msgid "Windows 10"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
-msgid "Windows 11 · Compact actions in Pure Windows mode"
+msgid "Windows 11"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
-msgid "Windows 11's look with every command at once."
+msgid "Windows 11 in Pure Windows mode"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
-msgid "Windows 11's short menu. The rest is hidden or under Show more options."
+msgid "Windows 11 shows the compact actions with Show more options; Windows 10 shows the classic menu at once; All commands shows everything in Windows 11's look. Windows 11 is the default."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/menu_style.rs
@@ -6374,10 +6362,6 @@ msgid "As in Windows in Pure Windows mode"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Both"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Cloud storage"
 msgstr ""
 
@@ -6406,24 +6390,20 @@ msgstr ""
 msgid "Files"
 msgstr ""
 
+#: crates/ox-app/resources/manual.md crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/service_actions.rs
+msgid "Files and folders"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Hidden while own commands are off"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "In a submenu"
+msgid "Menu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "In the menu"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "In their own section"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/right_click_menu.rs
-msgid "Mixed in"
+msgid "Mixed"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
@@ -6472,12 +6452,20 @@ msgstr ""
 msgid "Search commands"
 msgstr ""
 
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Section"
+msgstr ""
+
 #: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/choose_details.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/sidebar/menu.rs
 msgid "Show"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "Show app extensions submenu"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Submenu"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/cloud_menu.rs
@@ -8019,10 +8007,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/details_pane/options_menu.rs
 msgid "Show the item under the pointer"
-msgstr ""
-
-#: crates/ox-app/src/window/details_pane/preview_divider.rs
-msgid "Resize preview"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/preview_page.rs
@@ -10237,10 +10221,6 @@ msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs
 msgid "Enable only actions you trust. Enabled programs run with your permissions when chosen from an item’s menu. Edited definitions must be enabled again."
-msgstr ""
-
-#: crates/ox-app/resources/manual.md crates/ox-app/src/window/service_actions.rs
-msgid "Files and folders"
 msgstr ""
 
 #: crates/ox-app/src/window/service_actions.rs

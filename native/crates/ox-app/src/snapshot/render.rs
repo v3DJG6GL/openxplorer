@@ -51,7 +51,10 @@ pub(super) fn open_menus(window: &gtk::Window) -> Vec<OpenMenu> {
 /// up.
 fn position_on_window(popup: &gdk::Popup) -> (f64, f64) {
     let own = (f64::from(popup.position_x()), f64::from(popup.position_y()));
-    match popup.parent().and_then(|parent| parent.downcast::<gdk::Popup>().ok()) {
+    match popup
+        .parent()
+        .and_then(|parent| parent.downcast::<gdk::Popup>().ok())
+    {
         Some(parent) => {
             let (x, y) = position_on_window(&parent);
             (x + own.0, y + own.1)

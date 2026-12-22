@@ -53,6 +53,10 @@ pub const SEARCH_BOX_WIDTHS: RangeInclusive<u32> = 173..=1200;
 /// name and Details under it keep their room.
 pub const DETAILS_PREVIEW_HEIGHTS: RangeInclusive<u32> = 96..=640;
 
+/// The heights kept for the menu drawn in Settings' right-click menu
+/// preview card, in pixels, once its lower edge was dragged.
+pub const MENU_PREVIEW_HEIGHTS: RangeInclusive<u32> = 40..=2000;
+
 /// The details and Preview panes' widths kept, in pixels, once the user
 /// dragged the pane's left edge; a narrow window shows less of a wide one,
 /// so the files keep their room.
@@ -406,6 +410,13 @@ pub struct Preferences {
     /// preview's content needs. Stored as `detailsPreviewHeight`.
     #[serde(rename = "detailsPreviewHeight", skip_serializing_if = "Option::is_none")]
     pub details_preview_height: Option<u32>,
+    /// The height in pixels of the menu that Settings' right-click menu
+    /// preview card draws, once the user dragged the card's lower edge: a
+    /// taller menu is drawn smaller to fit it, never larger than its own
+    /// size. Until then, and after a double-click on the edge, the menu's
+    /// own height. Stored as `menuPreviewHeight`.
+    #[serde(rename = "menuPreviewHeight", skip_serializing_if = "Option::is_none")]
+    pub menu_preview_height: Option<u32>,
     /// The width of the details and Preview panes in pixels, once the user
     /// dragged the pane's left edge, as Windows remembers it; until then,
     /// and again after a double-click on the edge or a layout reset, the
@@ -1191,6 +1202,7 @@ impl Default for Preferences {
             sidebar_width: None,
             search_box_width: None,
             details_preview_height: None,
+            menu_preview_height: None,
             details_pane_width: None,
             column_widths: None,
             window_size: None,
@@ -1567,6 +1579,9 @@ impl Preferences {
         let details_preview_height = update
             .details_preview_height
             .map(|height| height.map(|height| bounded_width(height, DETAILS_PREVIEW_HEIGHTS)));
+        let menu_preview_height = update
+            .menu_preview_height
+            .map(|height| height.map(|height| bounded_width(height, MENU_PREVIEW_HEIGHTS)));
         let details_pane_width = update
             .details_pane_width
             .map(|width| width.map(|width| bounded_width(width, DETAILS_PANE_WIDTHS)));
@@ -1649,6 +1664,11 @@ impl Preferences {
         match details_preview_height {
             Some(None) => self.details_preview_height = None,
             Some(Some(Some(height))) => self.details_preview_height = Some(height),
+            Some(Some(None)) | None => {}
+        }
+        match menu_preview_height {
+            Some(None) => self.menu_preview_height = None,
+            Some(Some(Some(height))) => self.menu_preview_height = Some(height),
             Some(Some(None)) | None => {}
         }
         match details_pane_width {
@@ -1927,6 +1947,10 @@ pub struct PreferencesUpdate {
     /// saved; `Some(None)`, stored as `null`, returns it to the height its
     /// content needs.
     pub details_preview_height: Option<Option<f64>>,
+    /// New height of the menu in Settings' right-click menu preview card,
+    /// rounded when saved; `Some(None)`, stored as `null`, returns it to
+    /// the menu's own height.
+    pub menu_preview_height: Option<Option<f64>>,
     /// New width of the details and Preview panes in pixels, rounded when
     /// saved; `Some(None)`, stored as `null`, returns it to the width the
     /// window's size gives it.
@@ -2281,6 +2305,13 @@ impl PreferencesUpdate {
             sidebar_width: values.get("sidebarWidth").and_then(Value::as_f64),
             search_box_width: values.get("searchBoxWidth").and_then(Value::as_f64),
             details_preview_height: values.get("detailsPreviewHeight").and_then(|height| {
+                if height.is_null() {
+                    Some(None)
+                } else {
+                    height.as_f64().map(Some)
+                }
+            }),
+            menu_preview_height: values.get("menuPreviewHeight").and_then(|height| {
                 if height.is_null() {
                     Some(None)
                 } else {

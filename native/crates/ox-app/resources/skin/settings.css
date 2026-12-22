@@ -251,6 +251,10 @@ window.ox menubutton.choice-button image { color: @ox_muted; }
 }
 .settings checkbutton.segment:checked label,
 .settings checkbutton.segment label.segment-room { font-weight: 600; }
+/* The label stands 1px higher and the pill 1px lower than in the middle
+   and 2px over the edge, so 2px of air part the letters from the pill
+   at every text size (review of 2026-12-22). */
+.settings checkbutton.segment label { margin-bottom: 2px; }
 /* White in dark and black in light, as an item's ring. */
 .settings checkbutton.segment:focus-visible { outline: 2px solid @ox_item_focus_outer; outline-offset: 1px; }
 .settings checkbutton.segment:disabled { color: @ox_text_disabled; }
@@ -259,7 +263,7 @@ window.ox menubutton.choice-button image { color: @ox_muted; }
 .settings .segment-pill {
   min-width: 16px;
   min-height: 3px;
-  margin-bottom: 2px;
+  margin-bottom: 1px;
   border-radius: 2px;
   color: transparent;
   background-color: currentColor;
@@ -449,61 +453,6 @@ window.ox button.setting-button.reset-group { min-height: 26px; padding: 0 10px;
 window.ox .settings-notice-card button.link-button { padding: 0; min-height: 0; }
 window.ox .settings-notice-card button.link-button label { text-decoration: underline; }
 
-/* ---- The right-click menu's style cards (menu_style.rs) ---- */
-.style-card {
-  padding: 12px;
-  border: 1px solid @ox_border;
-  border-radius: 6px;
-  color: @ox_text;
-}
-.style-card:hover { background-color: @ox_title_hover; }
-.style-card.chosen {
-  padding: 11px;
-  border: 2px solid @ox_accent;
-  background-color: @ox_title_hover;
-}
-.style-card:disabled { opacity: .55; }
-.style-card:disabled:hover { background-color: transparent; }
-.style-card .style-name { font-weight: 600; }
-.style-card .style-drawing {
-  border: 1px solid @ox_border;
-  border-radius: 6px;
-  background-color: @ox_bg;
-  color: @ox_text;
-}
-.style-card .style-drawing.square { border-radius: 0; }
-
-/* ---- Radio buttons in a box each, and in a line ---- */
-.settings checkbutton.boxed-option {
-  min-height: 30px;
-  padding: 0 11px 0 8px;
-  border: 1px solid @ox_border;
-  border-radius: 4px;
-  background-color: @ox_control_fill;
-  color: @ox_text;
-  transition: background-color 83ms linear;
-}
-.settings checkbutton.boxed-option:hover { background-color: @ox_control_fill_hover; }
-.settings checkbutton.boxed-option:checked { border-color: @ox_accent; background-color: @ox_selected; }
-/* Smaller rings than the cards', so four options fit the preview's
-   column. */
-.settings checkbutton.boxed-option,
-.settings checkbutton.plain-option { border-spacing: 0; }
-.settings checkbutton.boxed-option > radio,
-.settings checkbutton.plain-option > radio {
-  min-width: 11px;
-  min-height: 11px;
-  margin-right: 6px;
-  -gtk-icon-size: 11px;
-}
-.settings checkbutton.boxed-option > radio:checked,
-.settings checkbutton.plain-option > radio:checked {
-  min-width: 5px;
-  min-height: 5px;
-  border-width: 4px;
-  -gtk-icon-size: 5px;
-}
-
 /* ---- The right-click menu's preview (menu_preview.rs, preview_host.rs) ----
    A column beside the settings, 400px wide with 28px at its sides, or a
    card above them that stays at the top while they scroll. */
@@ -524,6 +473,8 @@ window.ox .settings-notice-card button.link-button label { text-decoration: unde
    under it. */
 .menu-preview-band { padding: 8px 0 12px 0; background-color: @ox_bg; }
 .menu-preview-card { border: 1px solid @ox_border; border-radius: 10px; background-color: @ox_card; }
+/* The card's lower edge follows its corners (preview_card_size.rs). */
+.settings resizer.menu-preview-handle { border-radius: 0 0 10px 10px; }
 window.ox button.menu-preview-header {
   min-height: 36px;
   padding: 8px 16px;

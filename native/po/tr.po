@@ -14545,3 +14545,235 @@ msgstr "bulut depolama eylemleri kendi bölümü eşitleme istemcisi nextcloud o
 #: crates/ox-app/src/settings_page/right_click_menu.rs
 msgid "sync client cloud storage nextcloud opencloud owncloud"
 msgstr "eşitleme istemcisi bulut depolama nextcloud opencloud owncloud"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 10"
+msgstr "Windows 10"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11"
+msgstr "Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "All commands"
+msgstr "Tüm komutlar"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 in Pure Windows mode"
+msgstr "Saf Windows modunda Windows 11"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Windows 11 shows the compact actions with Show more options; Windows 10 shows the classic menu at once; All commands shows everything in Windows 11's look. Windows 11 is the default."
+msgstr "Windows 11, sıkıştırılmış eylemleri Daha fazla seçenek göster ile gösterir; Windows 10 klasik menüyü hemen gösterir; Tüm komutlar her şeyi Windows 11 görünümünde gösterir. Varsayılan Windows 11'dir."
+
+#: crates/ox-app/src/settings_page
+msgid "Menu"
+msgstr "Menü"
+
+#: crates/ox-app/src/settings_page
+msgid "Submenu"
+msgstr "Alt menü"
+
+#: crates/ox-app/src/settings_page
+msgid "Section"
+msgstr "Bölüm"
+
+#: crates/ox-app/src/settings_page
+msgid "Mixed"
+msgstr "Karışık"
+
+#: crates/ox-app/src/settings_page
+msgid "All"
+msgstr "Tümü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Drive"
+msgstr "Sürücü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space"
+msgstr "Boş alan"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Empty space in Trips 2026"
+msgstr "Geziler 2026 içindeki boş alan"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Fits a 768 px tall screen"
+msgstr "768 px yüksekliğindeki ekrana sığar"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Packing list.docx"
+msgstr "Bavul listesi.docx"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a drive"
+msgstr "Bir sürücünün sağ tık menüsü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a file"
+msgstr "Bir dosyanın sağ tık menüsü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of a folder"
+msgstr "Bir klasörün sağ tık menüsü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Right-click menu of empty space"
+msgstr "Boş alanın sağ tık menüsü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Scrolls on a 768 px tall screen"
+msgstr "768 px yüksekliğindeki ekranda kaydırılır"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "Trips 2026"
+msgstr "Geziler 2026"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "USB stick (E:)"
+msgstr "USB bellek (E:)"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, drive menu"
+msgstr "{style}, sürücü menüsü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, empty space menu"
+msgstr "{style}, boş alan menüsü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, file menu"
+msgstr "{style}, dosya menüsü"
+
+#: crates/ox-app/src/settings_page/menu_preview.rs
+msgid "{style}, folder menu"
+msgstr "{style}, klasör menüsü"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Near the pointer in Pure Windows mode, as in Windows."
+msgstr "Saf Windows modunda, Windows'ta olduğu gibi işaretçinin yakınında."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The buttons are rows now: Arrange primary actions inline is on."
+msgstr "Düğmeler artık satır: “Birincil eylemleri satır içinde düzenle” açık."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "The classic menu has no buttons; its commands are rows."
+msgstr "Klasik menüde düğme yoktur; komutları satırlardır."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "Where the Cut, Copy, Rename and Delete buttons appear. Pointer puts them at the top of a menu that opens downward and at the bottom of one that opens upward, as Windows does."
+msgstr "Kes, Kopyala, Yeniden adlandır ve Sil düğmelerinin göründüğü yer. İşaretçi, Windows'ta olduğu gibi bunları aşağı doğru açılan bir menünün üstüne, yukarı doğru açılan bir menünün altına yerleştirir."
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+msgstr "bağlam menüsü sağ tık şerit düğmeler simgeler kes kopyala yeniden adlandır paylaş sil yapıştır üst alt yakın işaretçi konum windows 11 sıkıştırılmış context menu right-click strip buttons icons cut copy rename share delete paste top bottom near pointer position windows 11 compact"
+
+#: crates/ox-app/src/settings_page/menu_style.rs
+msgid "context menu style windows 10 11 classic compact all commands every full layout submenu"
+msgstr "bağlam menüsü stili windows 10 11 klasik sıkıştırılmış tüm komutlar her tam düzen alt menü context menu style windows 10 11 classic compact all commands every full layout submenu"
+
+#: crates/ox-app/src/settings_page/menus_shortcuts.rs crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Also in Windows"
+msgstr "Windows'ta da var"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs crates/ox-app/src/window/context_menu/layout.rs
+msgid "App extensions"
+msgstr "Uygulama uzantıları"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "As in Windows in Pure Windows mode"
+msgstr "Saf Windows modunda Windows'taki gibi"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands Windows doesn't have. OpenXplorer › keeps them one click away."
+msgstr "Windows'ta olmayan komutlar. OpenXplorer › bunları bir tık uzağınızda tutar."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Commands that other apps and scripts add. Windows puts each app in the menu, its switch on, or in the App extensions submenu."
+msgstr "Diğer uygulamaların ve betiklerin eklediği komutlar. Windows, anahtarı açık olan her uygulamayı menüye, diğerlerini Uygulama uzantıları alt menüsüne koyar."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Customize the right-click menu"
+msgstr "Sağ tık menüsünü özelleştir"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Hidden while own commands are off"
+msgstr "Kendi komutları kapalıyken gizli"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "No command matches “{query}”. Check the spelling, or clear the search to see every command."
+msgstr "“{query}” ile eşleşen komut yok. Yazımı denetleyin veya tüm komutları görmek için aramayı temizleyin."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, OpenXplorer's own placements are paused and every command goes back to its default place. Windows' own switches keep working. Your changes stay saved for when you turn this on."
+msgstr "Kapalı: OpenXplorer'ın kendi yerleşimleri duraklatılır ve her komut varsayılan yerine döner. Windows'un kendi anahtarları çalışmaya devam eder. Değişiklikleriniz, bunu açtığınızda kullanılmak üzere kayıtlı kalır."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Off, apps set to the submenu are hidden. Windows: on."
+msgstr "Kapalı: alt menüye ayarlanan uygulamalar gizlenir. Windows: açık."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Open and pin"
+msgstr "Aç ve sabitle"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "OpenXplorer's own commands"
+msgstr "OpenXplorer'ın kendi komutları"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Primary actions"
+msgstr "Birincil eylemler"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Put each command in the menu, in a submenu, or hide it. One list covers files, folders and empty space."
+msgstr "Her komutu menüye veya bir alt menüye koyun ya da gizleyin. Tek liste dosyaları, klasörleri ve boş alanı kapsar."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset group"
+msgstr "Grubu sıfırla"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Reset {group}"
+msgstr "Sıfırla: {group}"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Search commands"
+msgstr "Komut ara"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Show app extensions submenu"
+msgstr "Uygulama uzantıları alt menüsünü göster"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The commands each source adds, together in a submenu or a section, or mixed in with Windows' commands."
+msgstr "Her kaynağın eklediği komutlar; bir alt menüde veya bölümde bir arada ya da Windows komutlarıyla karışık."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "The menu's icon row. Off, the menu leaves the command out."
+msgstr "Menünün simge satırı. Kapalı: menü komutu göstermez."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Use my right-click menu changes"
+msgstr "Sağ tık menüsü değişikliklerimi kullan"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where each source goes"
+msgstr "Her kaynağın yeri"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Where the Open commands go. Windows shows these the same way for everyone."
+msgstr "Aç komutlarının yeri. Windows bunları herkes için aynı şekilde gösterir."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "Windows 11 has these switches in Settings › Personalization › Context menu."
+msgstr "Windows 11'de bu anahtarlar Ayarlar › Kişiselleştirme › Bağlam menüsü altındadır."
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+msgstr "uygulama uzantıları alt menü terminal düzenleyiciler birlikte paylaş bağlam menüsü sağ tık windows 11 özelleştir menü app extensions submenu terminal editors share with context menu right-click windows 11 customize menu"
+
+#: crates/ox-app/src/settings_page/right_click_menu.rs
+msgid "context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
+msgstr "bağlam menüsü sağ tık özelleştir değişiklikler özel saf windows modu askıya al duraklat birincil eylemler sıfırla gizle göster kaldır komutlar alt menü bölüm sıra context menu right-click customize changes custom pure windows mode suspend primary actions reset hide show remove commands submenu section order"
