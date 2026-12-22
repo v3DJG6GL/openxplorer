@@ -59,14 +59,10 @@ ox-quick-preview .quick-preview-header menubutton.bordered > button:not(:hover):
 /* The enlarged preview (#40, the "Peek sheet"): the card 32 px from the
    sides and 24 px from the top and bottom (quick_preview/layer.rs), on a
    40% smoke; Fill window (F) takes the whole layer, with square corners,
-   on an 88% smoke. */
-ox-quick-preview.fills { background-color: @ox_smoke_fill; }
-ox-quick-preview.fills .quick-preview-card { border-radius: 0; border: none; box-shadow: none; background-color: transparent; }
-ox-quick-preview.fills .quick-preview-canvas,
-ox-quick-preview.fills .quick-preview-video-room { background-color: transparent; }
-/* Words are read on a sheet of the window's color, not on the smoke, which
-   the files under it shine through. */
-ox-quick-preview.fills .quick-preview-body.has-words { background-color: @ox_bg; }
+   on the window's color, so nothing of the files under it shines through
+   (#116). */
+ox-quick-preview.fills .quick-preview-card { border-radius: 0; border: none; box-shadow: none; background-color: @ox_bg; }
+ox-quick-preview.fills .quick-preview-canvas { background-color: transparent; }
 /* Only once Tab brought the keyboard to the content. */
 ox-quick-preview .quick-preview-body.tabbed:focus-visible { outline: 2px solid @ox_focus_outer; outline-offset: -2px; }
 /* The Details strip at the body's right: the Details pane's rows. */

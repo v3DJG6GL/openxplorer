@@ -315,7 +315,7 @@ fn keyboard_in(window: &BrowserWindow, widget: &impl IsA<gtk::Widget>) -> bool {
 }
 
 impl BrowserWindow {
-    /// Makes the card fill the window, edge to edge on a heavy smoke, its
+    /// Makes the card fill the window, edge to edge, its
     /// header and controls floating over the preview, or sit inside its
     /// margins again; a recording's frames follow its size.
     pub(super) fn fill_with_quick_preview(&self, fills: bool) {

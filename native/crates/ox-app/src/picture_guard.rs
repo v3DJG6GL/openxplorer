@@ -47,6 +47,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use gtk::gdk;
 use gtk::gdk_pixbuf::{Pixbuf, PixbufFormat, PixbufLoader};
 use gtk::gio;
 use gtk::prelude::*;
@@ -165,6 +166,37 @@ impl Decoded {
             self.height
         }
     }
+
+    /// The picture as a texture, whose format has alpha only if some of the
+    /// picture is transparent: many files with alpha, such as screenshots,
+    /// are opaque throughout. Reads the pixels up to the first row that is not
+    /// opaque, 4 ms at most for a 4K screen's: call it off the main thread.
+    pub(crate) fn texture(&self) -> gdk::Texture {
+        let pixbuf = &self.pixbuf;
+        let (width, stride) = (pixbuf.width(), pixbuf.rowstride().unsigned_abs() as usize);
+        if pixbuf.has_alpha() {
+            let pixels = pixbuf.read_pixel_bytes();
+            if !has_clear_pixel(&pixels, width, stride) {
+                let format = gdk::MemoryFormat::R8g8b8x8;
+                return gdk::MemoryTexture::new(width, pixbuf.height(), format, &pixels, stride).upcast();
+            }
+        }
+        gdk::Texture::for_pixbuf(pixbuf)
+    }
+}
+
+/// Whether a pixel of `pixels`, rows of `stride` bytes with `width` pixels
+/// of red, green, blue and alpha, is not opaque.
+pub(crate) fn has_clear_pixel(pixels: &[u8], width: i32, stride: usize) -> bool {
+    let row = width.unsigned_abs() as usize * 4;
+    pixels.chunks(stride.max(1)).any(|line| {
+        let alphas = line[..row.min(line.len())]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[3]);
+        alphas.fold(u8::MAX, |all, alpha| all & alpha) != u8::MAX
+    })
 }
 
 /// What the loader reported while the picture was fed to it.
@@ -1884,6 +1916,39 @@ mod tests {
                 height: 100
             })
         );
+    }
+
+    /// A picture's texture has alpha only if a pixel of it is not opaque:
+    /// an opaque PNG with an alpha channel, as most screenshots are, tells
+    /// as little shows through it as one without.
+    ///
+    /// parity: PROP-012
+    #[test]
+    fn only_a_picture_with_a_clear_pixel_has_alpha() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let texture = |name: &str, clear: Option<(i32, i32)>| {
+            let pixbuf = Pixbuf::new(Colorspace::Rgb, true, 8, 41, 30).expect("a picture");
+            pixbuf.fill(0x3366_99ff);
+            if let Some((x, y)) = clear {
+                pixbuf.put_pixel(x.unsigned_abs(), y.unsigned_abs(), 0x33, 0x66, 0x99, 0xfe);
+            }
+            let path = folder.path().join(name);
+            pixbuf.savev(&path, "png", &[]).expect("the picture is saved");
+            decode(&path, Limits::DISPLAY).expect("a preview").texture()
+        };
+        let opaque = texture("Screenshot.png", None);
+        assert_eq!(opaque.format(), gdk::MemoryFormat::R8g8b8x8);
+        assert_eq!((opaque.width(), opaque.height()), (41, 30));
+        for (name, clear) in [("First.png", (0, 0)), ("Last.png", (40, 29))] {
+            assert_eq!(
+                texture(name, Some(clear)).format(),
+                gdk::MemoryFormat::R8g8b8a8,
+                "{name}"
+            );
+        }
+        let photo = saved_picture(folder.path(), "Pier.jpg", "jpeg", 40, 30);
+        let photo = decode(&photo, Limits::DISPLAY).expect("a preview").texture();
+        assert_eq!(photo.format(), gdk::MemoryFormat::R8g8b8);
     }
 
     /// A PNG or JPEG cut short, or a file that is no picture at all, is

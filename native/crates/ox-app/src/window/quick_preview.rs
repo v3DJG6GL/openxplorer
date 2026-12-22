@@ -772,6 +772,7 @@ impl QuickPreview {
         let (body, pane, room, zoom) = card_body();
         let loading = LoadingView::default();
         loading.set_busy_target(&body);
+        loading.put_pictures_on_board();
         middle.append(&body);
 
         let (strip, strip_pane) = details_strip();
@@ -859,8 +860,8 @@ impl QuickPreview {
         self.keep_room_under_bars();
     }
 
-    /// Whether the body shows words, which get a sheet of their own over
-    /// Fill window's smoke, or only a picture, a video or pages.
+    /// Whether the body shows words, which end where the Details strip over
+    /// them begins, or only a picture, a video or pages.
     fn has_words(&self, words: bool) {
         super::widget_tree::toggle_class(&self.body, "has-words", words);
     }
@@ -1262,7 +1263,7 @@ impl BrowserWindow {
                 }
             }
         ));
-        // A thumbnail needs no sheet of words in Fill window.
+        // A thumbnail goes on under the Details strip, as its picture will.
         preview.loading.connect_thumbnail_drawn(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1866,7 +1867,7 @@ impl BrowserWindow {
                 let decoded =
                     picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(&reading))
                         .ok()?;
-                Some(gdk::Texture::for_pixbuf(&decoded.pixbuf))
+                Some(decoded.texture())
             })
             .await
             .ok()
@@ -4724,8 +4725,10 @@ impl BrowserWindow {
 /// A picture as large as the room allows and never larger than the image
 /// it is of, `own_width` pixels wide (0: than `texture`).
 fn quick_picture(texture: &gdk::Texture, own_width: i32) -> gtk::Picture {
+    let paintable = ZoomPaintable::with_own_width(texture, own_width);
+    paintable.put_on_board();
     let picture = gtk::Picture::builder()
-        .paintable(&ZoomPaintable::with_own_width(texture, own_width))
+        .paintable(&paintable)
         .content_fit(gtk::ContentFit::ScaleDown)
         .can_shrink(true)
         .hexpand(true)
@@ -4932,7 +4935,7 @@ fn decode_picture(
 ) -> Option<(gdk::Texture, i32, (i32, i32))> {
     let decoded = picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(reading)).ok()?;
     Some((
-        gdk::Texture::for_pixbuf(&decoded.pixbuf),
+        decoded.texture(),
         decoded.upright_width(),
         (decoded.width, decoded.height),
     ))

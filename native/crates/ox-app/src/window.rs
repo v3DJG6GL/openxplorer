@@ -147,6 +147,7 @@ mod pane_folders;
 mod pane_pool;
 mod pane_row;
 mod picker;
+mod picture_board;
 mod place_commands;
 mod place_editor;
 mod place_menus;

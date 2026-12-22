@@ -5,7 +5,7 @@
 //! the "Peek sheet"): the room under the title bar less [`MARGIN_X`] at
 //! each side and [`MARGIN_Y`] above and below, on a light smoke. Fill
 //! window ([`QuickPreviewLayer::set_fills`]) makes the card edge to edge,
-//! with square corners, on a heavy smoke.
+//! with square corners, in the window's colour.
 //!
 //! It comes in over 167 ms on Fluent's decelerate curve (the CSS) and goes
 //! in [`EXIT`], or at once with reduced motion: GTK's animations off, or
@@ -383,7 +383,7 @@ impl QuickPreviewLayer {
     }
 
     /// Makes the card fill the window, edge to edge with square corners on
-    /// a heavy smoke, or sit inside its margins again.
+    /// the window's colour, or sit inside its margins again.
     pub(super) fn set_fills(&self, fills: bool) {
         if self.imp().fills.replace(fills) == fills {
             return;

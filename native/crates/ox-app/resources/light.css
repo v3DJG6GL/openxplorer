@@ -160,7 +160,6 @@
 /* Dialogs, the snapshot banner and tab marker (skin/in-window-dialogs.css) */
 @define-color ox_smoke alpha(black, .3);           /* C36 modal scrim */
 @define-color ox_smoke_preview alpha(black, .4);   /* the enlarged preview's smoke (#40) */
-@define-color ox_smoke_fill alpha(black, .88);     /* the same, filling the window */
 @define-color ox_canvas shade(@ox_flyout, .95);       /* Quick preview's picture canvas (#43) */
 @define-color ox_flyout_muted #5d5d5d;   /* second-rank words of the previews and their bars, on a flyout (#43) */
 @define-color ox_flyout_control_fill alpha(white, .35);  /* a button on a flyout: ox_control_fill is as dark as the flyout itself (#43) */

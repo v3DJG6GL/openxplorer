@@ -6,11 +6,12 @@
 
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use gtk::gdk;
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 
 use super::details_preview::write_thumbnail;
 use super::enlarged_preview::{press, LaterReads};
+use super::enlarged_preview_look::draws_board;
 use super::preview_zoom::write_picture;
 use super::quick_preview::focus_item;
 use crate::icons::Art;
@@ -280,6 +281,40 @@ fn quick_preview_shows_the_next_file_loading_after_a_moment() {
         .with_quick_preview_controls(PreviewControls::is_loading)
         .expect("the bar"));
     assert_eq!(place(&test), before, "› keeps its place after");
+}
+
+/// A picture's thumbnail lies on the checkerboard only in Quick preview
+/// and only if something shows through it, as the picture then will, so
+/// neither comes or goes as the picture takes its place (#116).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_transparent_picture_s_thumbnail_lies_on_the_checkerboard() {
+    let texture = |alpha: u8| {
+        let pixels = glib::Bytes::from_owned([0x20, 0x20, 0x20, alpha].repeat(16 * 16));
+        gdk::MemoryTexture::new(16, 16, gdk::MemoryFormat::R8g8b8a8, &pixels, 64).upcast::<gdk::Texture>()
+    };
+    let picture = Placement::Picture { margin: 0, own: None };
+    let shows_board = |on_board: bool, alpha: u8, placement: Placement| {
+        let (window, view) = view_in_window();
+        if on_board {
+            view.put_pictures_on_board();
+        }
+        let subject = Subject {
+            thumbnail: Some((texture(alpha), placement)),
+            ..icon_only()
+        };
+        view.begin(subject, None);
+        wait_until("the thumbnail", || view.shows().0);
+        wait_for_frames(&window, 2);
+        let board = draws_board(&view);
+        window.destroy();
+        board
+    };
+    assert!(shows_board(true, 0, picture), "a clear one");
+    assert!(!shows_board(true, 0xff, picture), "an opaque one with alpha");
+    assert!(!shows_board(true, 0, Placement::Video), "a video");
+    assert!(!shows_board(false, 0, picture), "in a pane");
 }
 
 /// Quick preview's loading view shows the next picture's thumbnail from

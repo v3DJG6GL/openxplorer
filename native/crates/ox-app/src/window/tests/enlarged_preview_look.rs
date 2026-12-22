@@ -14,7 +14,9 @@ use gtk::subclass::prelude::*;
 use super::details_preview::write_thumbnail;
 use super::enlarged_preview::{copied_text, press, press_with};
 use super::geometry::laid_out_with_details_pane;
-use super::icons::{assert_same_colour, css_colour};
+use super::icons::{
+    assert_same_colour, css_colour, painted, painted_colour, pixel_rows, try_painted, unpremultiplied_rgb,
+};
 use super::preview_zoom::write_picture;
 use crate::icons::ArtImage;
 use crate::media_details::tests::{gstreamer_lock, write_song, write_video};
@@ -545,4 +547,156 @@ fn fill_window_shows_the_type_icon_and_a_videos_progress_line() {
 
     assert!(press(&test, gdk::Key::Right));
     wait_until("another file's icon", || face() != video);
+}
+
+/// Whether `widget` draws the checkerboard, the only thing repeated, also
+/// where something opaque covers it.
+pub(super) fn draws_board(widget: &impl IsA<gtk::Widget>) -> bool {
+    let snapshot = gtk::Snapshot::new();
+    let (width, height) = (widget.as_ref().width(), widget.as_ref().height());
+    gtk::WidgetPaintable::new(Some(widget)).snapshot(&snapshot, f64::from(width), f64::from(height));
+    let node = snapshot.to_node().expect("it draws").serialize();
+    let node = String::from_utf8_lossy(&node).into_owned();
+    assert!(node.contains("texture"), "it draws its picture: {node:.400}");
+    node.contains("repeat")
+}
+
+/// The colour of the layer at `x` and `y`.
+fn layer_shows(test: &TestWindow, x: f32, y: f32) -> gdk::RGBA {
+    let layer = test.window.quick_preview_layer().expect("the layer");
+    // A playing video has it drawn again all the time.
+    wait_until("drawn", || try_painted(&layer).is_some());
+    #[expect(clippy::cast_possible_truncation, reason = "a place on the screen")]
+    painted_colour(&layer, x.round() as i32, y.round() as i32)
+}
+
+/// Fill window lies on the window's colour alone, in both themes, with
+/// nothing of the files under it shining through beside a picture; a video
+/// lies on black, as in the card (#116).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn fill_window_is_solid_and_a_video_lies_on_black() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let _theme = ThemeGuard::keep();
+    let fixture = Fixture::empty();
+    write_picture(&fixture, "A tower.png", (60, 400));
+    super::preview_player::write_clip(&fixture.path("B harbor.ogv"), 30);
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("A tower.png")));
+    assert!(press(&test, gdk::Key::f));
+    let middle = || {
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        #[expect(clippy::cast_precision_loss, reason = "a size on the screen")]
+        let height = layer.height() as f32;
+        height / 2.0
+    };
+    for (shows, colours) in [
+        (Shows::Picture, [("light", "#ffffff"), ("dark", "#191919")]),
+        (Shows::Player, [("light", "#000000"), ("dark", "#000000")]),
+    ] {
+        if shows == Shows::Player {
+            assert!(press(&test, gdk::Key::Right));
+        }
+        wait_until("it shows", || test.window.quick_preview_shows() == Some(shows));
+        for (theme, colour) in colours {
+            test.activate("theme", Some(theme));
+            wait_for_frames(&test.window, 3);
+            let beside = layer_shows(&test, 3.0, middle());
+            assert_same_colour(beside, css_colour(colour), &format!("{theme}, {shows:?}"));
+        }
+    }
+}
+
+/// A picture lies on the checkerboard where it is transparent, in the card
+/// and in Fill window and in both themes: from its own corner to its own
+/// edge, and with squares as large when zoomed. An opaque picture with an
+/// alpha channel has none (#116).
+///
+/// parity: PROP-012
+#[gtk::test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "places on the screen"
+)]
+fn only_a_transparent_picture_lies_on_the_checkerboard() {
+    let _still = super::tab_dragging::AnimationsOff::new();
+    let _theme = ThemeGuard::keep();
+    let fixture = Fixture::empty();
+    for (name, colour) in [("A clear.png", 0x0000_0000), ("B opaque.png", 0x3366_99ff)] {
+        let picture = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 200, 120)
+            .expect("a picture");
+        picture.fill(colour);
+        picture
+            .savev(fixture.path(name), "png", &[])
+            .expect("the picture is saved");
+    }
+    let test = TestWindow::open(&fixture.uri());
+    super::support::show_file_name_extensions(&test);
+    assert!(test.window.open_quick_preview(test.position_of("A clear.png")));
+    let picture = || {
+        let layer = test.window.quick_preview_layer().expect("the layer");
+        descendants::<gtk::Picture>(&layer)
+            .into_iter()
+            .find(|picture| picture.is_mapped() && picture.has_css_class("quick-preview-picture"))
+    };
+    // How a row of the picture's own pixels reads: the shades of the
+    // board, `None` for anything else, and how far each goes.
+    let greys = [css_colour("#707070"), css_colour("#8f8f8f")].map(|grey| (grey.red() * 255.0).round() as u8);
+    let runs = |row: &[[u8; 4]]| -> Vec<(Option<u8>, usize)> {
+        let shades: Vec<Option<u8>> = row
+            .iter()
+            .map(|pixel| {
+                let [red, green, blue] =
+                    unpremultiplied_rgb(*pixel).map(|share| (share * 255.0).round() as u8);
+                (pixel[3] == u8::MAX && red == green && green == blue && greys.contains(&red)).then_some(red)
+            })
+            .collect();
+        shades
+            .chunk_by(|a, b| a == b)
+            .map(|run| (run[0], run.len()))
+            .collect()
+    };
+    // What the picture draws is as large as the picture and all of it is
+    // board, in squares of 8, the next row's the other way round.
+    let check = |(width, height): (usize, usize), what: &str| {
+        let rows = pixel_rows(&painted(&picture().expect("the picture")));
+        assert_eq!(
+            (rows[0].len(), rows.len()),
+            (width, height),
+            "{what}: as large as the picture"
+        );
+        let (first, second) = (runs(&rows[3]), runs(&rows[11]));
+        assert!(
+            first.iter().all(|(shade, _)| shade.is_some()),
+            "{what}: {first:?}"
+        );
+        let whole = &first[1..first.len() - 1];
+        assert!(whole.iter().all(|(_, wide)| *wide == 8), "{what}: {first:?}");
+        assert_ne!(first[0].0, second[0].0, "{what}: the next row");
+    };
+    wait_until("the clear picture", || picture().is_some());
+    for theme in ["light", "dark"] {
+        test.activate("theme", Some(theme));
+        for place in ["the card", "Fill window"] {
+            wait_for_frames(&test.window, 3);
+            check((200, 120), &format!("{place}, {theme}"));
+            assert!(press(&test, gdk::Key::f));
+        }
+    }
+    let zoom = test.window.quick_preview_zoom().expect("the zoom");
+    assert!(zoom.set_level(1.5));
+    wait_for_frames(&test.window, 3);
+    check((300, 180), "zoomed");
+
+    let clear = picture();
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("the opaque picture", || picture().is_some() && picture() != clear);
+    wait_for_frames(&test.window, 3);
+    assert!(
+        !draws_board(&picture().expect("the picture")),
+        "none behind an opaque one"
+    );
 }

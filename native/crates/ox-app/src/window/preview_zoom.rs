@@ -37,6 +37,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene};
 
+use super::picture_board;
+
 /// How long the zoom rests before it is read to screen readers and the
 /// owner draws the preview again for it ([`Zoom::connect_settled`]).
 pub(super) const SETTLE: Duration = Duration::from_millis(300);
@@ -740,6 +742,7 @@ impl Zoom {
         if let Some((_, paintable)) = self.zoomed_picture() {
             paintable.set_sharper(texture);
             paintable.lay_out_as(texture, own_width);
+            paintable.put_on_board();
         }
     }
 
@@ -1347,6 +1350,8 @@ mod paintable {
         pub(super) offset: Cell<(f64, f64)>,
         /// The width it was last drawn fitted at.
         pub(super) fitted_width: Cell<f64>,
+        /// The checkerboard lies behind it ([`super::picture_board`]).
+        pub(super) board: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -1380,11 +1385,25 @@ mod paintable {
             }
             let level = self.level.get();
             let zoomed = level > 0.0 && (level - 1.0).abs() > f64::EPSILON;
+            let (x, y) = self.offset.get();
+            if let Some(snapshot) = snapshot
+                .downcast_ref::<gtk::Snapshot>()
+                .filter(|_| self.board.get())
+            {
+                let level = if zoomed { level } else { 1.0 };
+                #[expect(clippy::cast_possible_truncation, reason = "a place on the screen")]
+                let bounds = graphene::Rect::new(
+                    (x * width) as f32,
+                    (y * height) as f32,
+                    (width * level) as f32,
+                    (height * level) as f32,
+                );
+                super::picture_board::draw(snapshot, &bounds);
+            }
             let Some(snapshot) = snapshot.downcast_ref::<gtk::Snapshot>().filter(|_| zoomed) else {
                 inner.snapshot(snapshot, width, height);
                 return;
             };
-            let (x, y) = self.offset.get();
             snapshot.save();
             #[expect(clippy::cast_possible_truncation, reason = "a point on the screen")]
             snapshot.translate(&graphene::Point::new((x * width) as f32, (y * height) as f32));
@@ -1458,6 +1477,14 @@ impl ZoomPaintable {
         };
         self.imp().size.set((size.0, size.1, aspect));
         self.invalidate_size();
+    }
+
+    /// Puts the checkerboard behind the picture if something shows through
+    /// it, as Quick preview draws one.
+    pub(super) fn put_on_board(&self) {
+        let shows_through = self.texture().as_ref().is_some_and(picture_board::shows_through);
+        self.imp().board.set(shows_through);
+        self.invalidate_contents();
     }
 
     /// The picture drawn, as decoded: a preview's `gtk::Picture` has this

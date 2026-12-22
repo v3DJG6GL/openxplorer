@@ -39,6 +39,7 @@ use crate::icons::Art;
 use crate::progress_ring::ProgressRing;
 
 use super::details_pane::PageRoom;
+use super::picture_board;
 use super::quick_preview::reduces_motion;
 
 /// How long the page of the file before stays once another file is
@@ -280,6 +281,9 @@ mod imp {
         /// How often the shared cache answered, for tests.
         #[cfg(test)]
         pub(super) cache_answers: std::cell::Cell<u32>,
+        /// A picture's thumbnail lies on the checkerboard where it is
+        /// transparent, as the picture then will.
+        pub(super) board: std::cell::Cell<bool>,
         /// The next moment's timer: one at a time.
         pub(super) timer: RefCell<Option<glib::SourceId>>,
         /// What is marked busy while the file loads.
@@ -630,6 +634,12 @@ impl LoadingView {
         self.read_cached_thumbnail();
     }
 
+    /// Puts the checkerboard behind the pictures' thumbnails that something
+    /// shows through, as Quick preview puts it behind the pictures.
+    pub(in crate::window) fn put_pictures_on_board(&self) {
+        self.imp().board.set(true);
+    }
+
     /// Tells `drawn` each time a thumbnail takes the icon's place.
     pub(in crate::window) fn connect_thumbnail_drawn(&self, drawn: impl Fn() + 'static) {
         self.imp()
@@ -954,8 +964,11 @@ impl LoadingView {
         // Made only while it shows a thumbnail, so the view holds no
         // picture of its own otherwise.
         if let Some((texture, placement)) = thumbnail {
+            let board = imp.board.get()
+                && matches!(placement, Placement::Picture { .. })
+                && picture_board::shows_through(texture);
             let picture = gtk::Picture::builder()
-                .paintable(&TrimmedThumbnail::new(texture, edge_trim(*placement)))
+                .paintable(&TrimmedThumbnail::new(texture, edge_trim(*placement), board))
                 .content_fit(gtk::ContentFit::Fill)
                 .can_shrink(true)
                 .accessible_role(gtk::AccessibleRole::Presentation)
@@ -1365,8 +1378,9 @@ glib::wrapper! {
 }
 
 impl TrimmedThumbnail {
-    fn new(texture: &gdk::Texture, trim: f64) -> Self {
+    fn new(texture: &gdk::Texture, trim: f64, board: bool) -> Self {
         let paintable: Self = glib::Object::new();
+        paintable.imp().board.set(board);
         paintable.imp().texture.replace(Some(texture.clone()));
         paintable.imp().trim.set(trim);
         paintable
@@ -1404,6 +1418,8 @@ mod trimmed {
         pub(super) texture: RefCell<Option<gdk::Texture>>,
         /// Its own pixels left out at each edge.
         pub(super) trim: Cell<f64>,
+        /// The checkerboard lies behind it ([`super::picture_board`]).
+        pub(super) board: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -1443,6 +1459,9 @@ mod trimmed {
                 graphene::Rect::new(0.0, 0.0, width as f32, height as f32),
                 graphene::Rect::new(x as f32, y as f32, w as f32, h as f32),
             );
+            if self.board.get() {
+                super::picture_board::draw(snapshot, &clip);
+            }
             snapshot.push_clip(&clip);
             snapshot.append_scaled_texture(&texture, gtk::gsk::ScalingFilter::Linear, &bounds);
             snapshot.pop();
