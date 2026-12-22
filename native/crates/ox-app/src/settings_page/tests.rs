@@ -839,7 +839,7 @@ fn appearance_offers_the_python_choices() {
     );
 }
 
-/// "Show Git status in repositories" offers Off, Column, Badges and Both,
+/// "Show Git status in repositories" offers Off, Column, Badges, and Column and badges,
 /// the column by default, as segments, and saves the choice. Under it, indented, "Show
 /// the Git status column as" offers Text, Icon, and Icon and text, the
 /// last by default; it can be changed only while the column shows.
@@ -856,7 +856,7 @@ fn the_git_status_rows_offer_their_choices_and_the_style_needs_the_column() {
     }
     let display = choices_of(&display_row);
     let style = choices_of(&style_row);
-    assert_eq!(display.options(), ["Off", "Column", "Badges", "Both"]);
+    assert_eq!(display.options(), ["Off", "Column", "Badges", "Column and badges"]);
     assert_eq!(style.options(), ["Text", "Icon", "Icon and text"]);
     assert_eq!(display.chosen_label(), "Column");
     assert_eq!(style.chosen_label(), "Icon and text");
@@ -867,7 +867,7 @@ fn the_git_status_rows_offer_their_choices_and_the_style_needs_the_column() {
     for (label, column_shown) in [
         ("Badges", false),
         ("Off", false),
-        ("Both", true),
+        ("Column and badges", true),
         ("Column", true),
     ] {
         display.choose_labelled(label);

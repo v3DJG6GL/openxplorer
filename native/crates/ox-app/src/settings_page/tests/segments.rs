@@ -38,7 +38,7 @@ const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
     ("Buttons in the right-click menu", &["Pointer", "Top", "Bottom"]),
     (
         "Show Git status in repositories",
-        &["Off", "Column", "Badges", "Both"],
+        &["Off", "Column", "Badges", "Column and badges"],
     ),
     (
         "Show the Git status column as",

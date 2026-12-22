@@ -4773,11 +4773,6 @@ msgid "Badges"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
-msgctxt "Git status shown in"
-msgid "Both"
-msgstr ""
-
-#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Checks each copied file before it takes its name. Quick compares its size and date with the original's; Full reads it back from the destination and compares every byte. A copy that does not match is not kept, and you can try again. Off is the default, as in Windows."
 msgstr ""
 
@@ -4792,6 +4787,11 @@ msgstr ""
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgctxt "Git status shown in"
 msgid "Column"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgctxt "Git status shown in"
+msgid "Column and badges"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/command_palette.rs

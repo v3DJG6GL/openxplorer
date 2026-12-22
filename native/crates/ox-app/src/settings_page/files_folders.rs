@@ -381,7 +381,7 @@ const GIT_STATUS_DISPLAYS: [Choice<GitStatusDisplay>; 4] = [
     },
     Choice {
         value: GitStatusDisplay::Both,
-        label: crate::i18n::message_in("Git status shown in", "Both"),
+        label: crate::i18n::message_in("Git status shown in", "Column and badges"),
     },
 ];
 
