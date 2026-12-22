@@ -18,10 +18,11 @@
 //! Windows 11's segmented control does: every option shows, one click
 //! chooses it, and it offers a drop-down's `selected` property, so a
 //! preference binds to either alike (`bindings.rs`). A segment's label
-//! never takes a second line: where the segments are wider than the row,
-//! at a large text size, in a longer language or in the narrowest window,
-//! the drop-down they stand in for ([`ChoiceButton`]) shows in their
-//! place, with the same choice.
+//! never takes a second line. The segments are of equal width where that
+//! fits the row, and else each as wide as its label ([`SegmentsLayout`]);
+//! where even that is wider than the row, at a large text size, in a
+//! longer language or in the narrowest window, the drop-down they stand
+//! in for ([`ChoiceButton`]) shows in their place, with the same choice.
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -101,10 +102,11 @@ mod imp {
             self.obj().first_child().expect("the group holds its cards")
         }
 
-        /// The drop-down, when `width` pixels are too few for the segments.
+        /// The drop-down, when `width` pixels are too few for the segments,
+        /// even each only as wide as its label ([`SegmentsLayout`]).
         fn drop_down_in(&self, width: i32) -> Option<&gtk::MenuButton> {
             self.drop_down.get().filter(|_| {
-                let (_, segments, _, _) = self.cards().measure(gtk::Orientation::Horizontal, -1);
+                let (segments, _, _, _) = self.cards().measure(gtk::Orientation::Horizontal, -1);
                 (0..segments).contains(&width)
             })
         }
@@ -226,11 +228,10 @@ impl RadioCards {
     /// Narrower than the segments, it is a drop-down of the same options.
     pub(crate) fn segments(labels: &[String]) -> Self {
         let row = gtk::Box::builder()
-            .homogeneous(true)
-            .spacing(1)
             .valign(gtk::Align::Center)
             .css_classes(["segments"])
             .build();
+        row.set_layout_manager(Some(glib::Object::new::<SegmentsLayout>()));
         let mut radios: Vec<gtk::CheckButton> = Vec::new();
         for label in labels {
             let radio = segment(label, radios.first());
@@ -360,6 +361,129 @@ impl RadioCards {
     }
 }
 
+/// The pixels between two segments.
+const SEGMENT_GAP: i32 = 1;
+
+/// The shown children of `widget`, the segments.
+fn shown_children(widget: &gtk::Widget) -> Vec<gtk::Widget> {
+    let mut shown = Vec::new();
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if widget.should_layout() {
+            shown.push(widget);
+        }
+    }
+    shown
+}
+
+/// The width each of `segments` needs for its label.
+fn label_widths(segments: &[gtk::Widget]) -> Vec<i32> {
+    let widths = segments.iter();
+    widths
+        .map(|segment| segment.measure(gtk::Orientation::Horizontal, -1).1)
+        .collect()
+}
+
+/// The gaps between `count` segments.
+fn gaps(count: i32) -> i32 {
+    SEGMENT_GAP * (count - 1).max(0)
+}
+
+/// The narrowest `widths` fit in side by side, each as wide as its own
+/// label, and their width all as wide as the widest, gaps included.
+fn own_and_equal(widths: &[i32]) -> (i32, i32) {
+    let count = i32::try_from(widths.len()).unwrap_or(0);
+    let widest = widths.iter().copied().max().unwrap_or(0);
+    (
+        widths.iter().sum::<i32>() + gaps(count),
+        widest * count + gaps(count),
+    )
+}
+
+/// The widths of segments whose labels need `labels` in `width` pixels:
+/// all equal where that fits, else each its label's own; the room left
+/// is shared alike, its last pixels to the first segments.
+fn segment_widths(labels: &[i32], width: i32) -> Vec<i32> {
+    let (own, equal) = own_and_equal(labels);
+    let count = i32::try_from(labels.len()).unwrap_or(0).max(1);
+    let equal_fits = width >= equal;
+    let used = if equal_fits { gaps(count) } else { own };
+    let spare = (width - used).max(0);
+    let shares = (0..count).map(|index| spare / count + i32::from(index < spare % count));
+    let bases = labels.iter().map(|label| if equal_fits { 0 } else { *label });
+    bases.zip(shares).map(|(base, share)| base + share).collect()
+}
+
+mod layout {
+    use gtk::glib;
+    use gtk::prelude::*;
+    use gtk::subclass::prelude::*;
+
+    use super::{label_widths, own_and_equal, segment_widths, shown_children, SEGMENT_GAP};
+
+    /// Private state of [`super::SegmentsLayout`]: none.
+    #[derive(Debug, Default)]
+    pub(crate) struct SegmentsLayout;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for SegmentsLayout {
+        const NAME: &'static str = "OxSegmentsLayout";
+        type Type = super::SegmentsLayout;
+        type ParentType = gtk::LayoutManager;
+    }
+
+    impl ObjectImpl for SegmentsLayout {}
+
+    impl LayoutManagerImpl for SegmentsLayout {
+        fn request_mode(&self, _widget: &gtk::Widget) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::ConstantSize
+        }
+
+        /// Horizontally, the segments each as wide as its label at least,
+        /// and all as wide as the widest naturally.
+        fn measure(
+            &self,
+            widget: &gtk::Widget,
+            orientation: gtk::Orientation,
+            _for_size: i32,
+        ) -> (i32, i32, i32, i32) {
+            let segments = shown_children(widget);
+            if orientation == gtk::Orientation::Horizontal {
+                let (own, equal) = own_and_equal(&label_widths(&segments));
+                return (own, equal, -1, -1);
+            }
+            let heights = segments.iter().map(|segment| segment.measure(orientation, -1));
+            heights.fold((0, 0, -1, -1), |(minimum, natural, _, _), (low, high, _, _)| {
+                (minimum.max(low), natural.max(high), -1, -1)
+            })
+        }
+
+        fn allocate(&self, widget: &gtk::Widget, width: i32, height: i32, baseline: i32) {
+            let segments = shown_children(widget);
+            let widths = segment_widths(&label_widths(&segments), width);
+            let rtl = widget.direction() == gtk::TextDirection::Rtl;
+            let mut left = 0;
+            for (segment, segment_width) in segments.iter().zip(widths) {
+                let x = if rtl { width - left - segment_width } else { left };
+                segment.size_allocate(&gtk::Allocation::new(x, 0, segment_width, height), baseline);
+                left += segment_width + SEGMENT_GAP;
+            }
+        }
+    }
+}
+
+glib::wrapper! {
+    /// Lays segments out side by side, all as wide as the widest wherever
+    /// that fits, as Windows 11's segmented control draws them. Where it
+    /// does not, as in the narrowest window, each is as wide as its own
+    /// label needs, so the row keeps its segments rather than show their
+    /// drop-down: that is the segments' minimum width, and equal widths
+    /// their natural one.
+    pub(crate) struct SegmentsLayout(ObjectSubclass<layout::SegmentsLayout>)
+        @extends gtk::LayoutManager;
+}
+
 /// One segment: a radio of the group of `first`, showing `label` on one
 /// line in its middle, with the accent pill over its bottom edge, which
 /// only the chosen segment's style shows. Screen readers hear it as a
@@ -402,4 +526,25 @@ fn segment_text(radio: &gtk::CheckButton) -> String {
     let content = radio.child().and_then(|content| content.first_child());
     let label = content.and_downcast::<gtk::Label>();
     label.map(|label| label.text().into()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::segment_widths;
+
+    /// Equal widths wherever they fit, the room shared out to the last
+    /// pixel; else each label's own width and an equal share of the rest.
+    ///
+    /// parity: SET-019
+    #[test]
+    fn segments_are_equal_where_that_fits_and_their_labels_width_else() {
+        // Labels of 40, 60 and 100 pixels: 302 equal, 202 each its own.
+        let labels = [40, 60, 100];
+        assert_eq!(segment_widths(&labels, 302), [100, 100, 100]);
+        assert_eq!(segment_widths(&labels, 312), [104, 103, 103]);
+        assert_eq!(segment_widths(&labels, 301), [73, 93, 133]);
+        assert_eq!(segment_widths(&labels, 202), [40, 60, 100]);
+        assert_eq!(segment_widths(&[50, 50], 101), [50, 50]);
+        assert_eq!(segment_widths(&[], 100), Vec::<i32>::new());
+    }
 }

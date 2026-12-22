@@ -856,7 +856,10 @@ fn the_git_status_rows_offer_their_choices_and_the_style_needs_the_column() {
     }
     let display = choices_of(&display_row);
     let style = choices_of(&style_row);
-    assert_eq!(display.options(), ["Off", "Column", "Badges", "Column and badges"]);
+    assert_eq!(
+        display.options(),
+        ["Off", "Column", "Badges", "Column and badges"]
+    );
     assert_eq!(style.options(), ["Text", "Icon", "Icon and text"]);
     assert_eq!(display.chosen_label(), "Column");
     assert_eq!(style.chosen_label(), "Icon and text");

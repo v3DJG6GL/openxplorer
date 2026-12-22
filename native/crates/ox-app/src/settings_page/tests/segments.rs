@@ -48,7 +48,7 @@ const SEGMENT_ROWS: [(&str, &[&str]); 8] = [
 
 /// The rows whose segments are wider than the row in the narrowest
 /// window, 670 px, where their drop-down shows instead.
-const DROP_DOWNS_AT_670: [&str; 2] = ["New tabs open", "Show the Git status column as"];
+const DROP_DOWNS_AT_670: [&str; 2] = ["New tabs open", "Show Git status in repositories"];
 
 const NETWORK_ROW: &str = "Check network and unwatched folders every";
 

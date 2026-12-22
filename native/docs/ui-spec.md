@@ -141,7 +141,10 @@ and does not "improve" them away.
      as the segments that show a row's two to four short options, with no
      setting: Windows 11 File Explorer has no such page to copy (the owner's
      decision, 2026-12-20). Dialogs that copy Windows, such as Folder
-     Options, keep Windows' radio buttons and drop-downs.
+     Options, keep Windows' radio buttons and drop-downs. Segments are of
+     equal width where that fits the row; where not, each is as wide as its
+     label, and only a row whose labels do not fit even so shows the
+     drop-down in their place (decided 2026-12-22).
 3. Where Windows gives no value, keep the current one. Do not invent a
    Windows-looking number. This is about values such as sizes and colours,
    not about features Windows lacks (rule 2).
