@@ -159,7 +159,7 @@ pub(in crate::window) struct MenuItem {
 /// How a menu item's glyph is drawn: as the bundled file draws it, or
 /// mirrored, or in Windows' blue, or both, as Windows 11 draws Redo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(in crate::window) struct GlyphLook {
+pub(crate) struct GlyphLook {
     /// Mirrored left to right, as Windows 11 draws Redo with Undo's arrow.
     pub mirrored: bool,
     /// In Windows' blue, as Windows 11 draws Undo, Redo and Pin in its "…".
@@ -268,6 +268,11 @@ impl MenuItem {
             },
             ..self
         }
+    }
+
+    /// The same item with its glyph drawn as `glyph_look` says.
+    pub(in crate::window) fn with_glyph_look(self, glyph_look: GlyphLook) -> Self {
+        Self { glyph_look, ..self }
     }
 
     /// The same item without its glyph: its mark and label alone.

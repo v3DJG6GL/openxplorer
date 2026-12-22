@@ -311,7 +311,7 @@ fn cloud_source_row(page: &SettingsPage, title: &str) -> SettingRow {
         keywords: "sync client cloud storage nextcloud opencloud owncloud",
     });
     row.set_title(title);
-    row.set_icon(crate::icons::Icon::Cloud);
+    row.set_icon(MenuCommand::SyncClient);
     let key = cloud_key(title);
     let read_key = key.clone();
     let choice = page.bound_segments(
@@ -474,7 +474,7 @@ fn command_rows(page: &SettingsPage, command: MenuCommand) -> Vec<CommandRow> {
             description: "",
             keywords: keywords(command),
         });
-        row.set_icon(command.icon());
+        row.set_icon(command);
         row.set_tag(&gettext(match command.items() {
             CommandItems::Files => message_id("Files"),
             CommandItems::Folders => message_id("Folders"),

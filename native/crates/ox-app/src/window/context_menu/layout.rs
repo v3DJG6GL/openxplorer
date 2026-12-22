@@ -27,7 +27,7 @@ use ox_core::settings::{MenuPreferences, MenuUpdate, Placement, Preferences, Sou
 
 use super::entries::ContextMenu;
 use crate::icons::Icon;
-use crate::window::menu_popover::{ItemAvailability, MenuAction, MenuEntry, MenuItem};
+use crate::window::menu_popover::{GlyphLook, ItemAvailability, MenuAction, MenuEntry, MenuItem};
 use crate::window::window_action::WindowAction;
 
 /// How a menu is laid out: the Settings choice "Right-click menu".
@@ -103,10 +103,10 @@ impl Source {
     /// client's is named `cloud_title`, as the client names its own.
     fn submenu(self, children: Vec<MenuEntry>, cloud_title: &str) -> MenuItem {
         match self {
-            // The cloud in the accent colour, as the client's own row.
+            // The cloud looks as the client's own row does.
             Source::Cloud => {
                 MenuItem::submenu(cloud_title, Icon::Cloud, WindowAction::CustomizeMenu, children)
-                    .with_accent_glyph()
+                    .with_glyph_look(MenuCommand::SyncClient.glyph_look())
             }
             Source::Windows | Source::Apps => MenuItem::submenu(
                 ox_core::i18n::gettext_static("App extensions"),
@@ -505,6 +505,15 @@ impl MenuCommand {
     /// The group it is listed in.
     pub(crate) const fn group(self) -> Group {
         self.facts().group
+    }
+
+    /// How its glyph is drawn, in its menu row and in Settings' list: the
+    /// sync client's cloud in the accent colour, the others as they are.
+    pub(crate) const fn glyph_look(self) -> GlyphLook {
+        GlyphLook {
+            mirrored: false,
+            accent: matches!(self, MenuCommand::SyncClient),
+        }
     }
 
     /// Its glyph in Settings' list, the one its menu row has.
