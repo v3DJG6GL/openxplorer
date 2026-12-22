@@ -1010,6 +1010,113 @@ fn a_connected_sync_client_gets_its_rows_and_its_part_in_the_preview() {
     use_runtime_dir_for_tests(None);
 }
 
+/// A sync client that never answered a menu, as before any right-click
+/// in its folder, is asked once for its menu when Menus & shortcuts is
+/// first shown, and the preview draws its answer: its row with its arrow
+/// in a submenu, its commands as rows in the menu. Before, its row stayed
+/// a grayed "<client>…" in both places. Showing the page again, or
+/// choosing again, asks nothing more.
+///
+/// parity: CMD-048
+#[gtk::test]
+fn a_client_is_asked_once_for_its_menu_so_the_preview_draws_each_place() {
+    use crate::cloud_sync::fake_client::{FakeClient, MenuReply, MenuScript};
+    use crate::cloud_sync::{connect, connected_clients, use_runtime_dir_for_tests};
+    use ox_core::settings::{MenuUpdate, PreferencesUpdate};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let runtime = tempfile::tempdir().expect("a runtime folder");
+    let synced = tempfile::tempdir().expect("a synced folder");
+    use_runtime_dir_for_tests(Some(runtime.path()));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&asked);
+    let client = FakeClient::start_with_menu(
+        runtime.path(),
+        "ExampleCloud",
+        vec![synced.path().to_path_buf()],
+        |_| None,
+        MenuScript {
+            protocol: Some("1.1"),
+            strings: vec!["STRING:CONTEXT_MENU_TITLE:ExampleCloud".to_owned()],
+            menu: MenuReply::Items(Box::new(move |_: &[&str]| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                vec![
+                    "MENU_ITEM:SHARE::Share options".to_owned(),
+                    "MENU_ITEM:COPY_PRIVATE_LINK::Copy internal link".to_owned(),
+                ]
+            })),
+            ..MenuScript::default()
+        },
+    );
+    connect(std::slice::from_ref(&client.socket));
+    wait_until("the client", || {
+        connected_clients()
+            .first()
+            .is_some_and(|client| client.title == "ExampleCloud" && client.last_items.is_none())
+    });
+
+    let settings = SettingsTest::open();
+    let key = crate::window::cloud_key("ExampleCloud");
+    settings.test.change_preferences(&PreferencesUpdate {
+        menu: MenuUpdate {
+            all_commands: Some(true),
+            sources: Some([(key.clone(), SourcePlacement::Section)].into_iter().collect()),
+            ..MenuUpdate::default()
+        },
+        ..PreferencesUpdate::default()
+    });
+    wait_until("the settings", || {
+        settings.saved_preferences().menu.sources.get(&key) == Some(&SourcePlacement::Section)
+    });
+    wait_for(Duration::from_millis(300));
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "not before the page shows");
+    let host = shown_host(&settings);
+    let preview = host.preview().clone();
+    let subjects = descendants::<RadioCards>(&preview.body)
+        .into_iter()
+        .next()
+        .expect("the preview has a switcher");
+    subjects.choose_labelled("File");
+    // Submenu, its default: its row, with its arrow.
+    let has_arrow = |label: &str| {
+        descendants::<gtk::ListBoxRow>(&preview.picture())
+            .into_iter()
+            .find(|row| crate::window::menu_popover_row_label(row).as_deref() == Some(label))
+            .is_some_and(|row| {
+                descendants::<gtk::Image>(&row)
+                    .iter()
+                    .any(|image| image.has_css_class("submenu-arrow"))
+            })
+    };
+    wait_until("the client's row with its arrow", || {
+        has_arrow("ExampleCloud") && !drawn_rows(&preview).iter().any(|row| row == "Share options")
+    });
+    // Menu: its commands as rows.
+    let client_row = group(&settings, "Cloud storage")
+        .rows()
+        .into_iter()
+        .find(|row| row.get_visible() && row.title_label().text() == "ExampleCloud")
+        .expect("the client's row");
+    let choices = choices_of(&client_row);
+    choices.choose_labelled("Menu");
+    wait_until("its commands as rows", || {
+        let drawn = drawn_rows(&preview);
+        drawn.iter().any(|row| row == "Share options")
+            && !drawn.iter().any(|row| row.starts_with("ExampleCloud"))
+    });
+    choices.choose_labelled("Submenu");
+    wait_until("its row again", || has_arrow("ExampleCloud"));
+    settings.page.show_view(SettingsView::Category(Category::General));
+    settle();
+    shown_host(&settings);
+    wait_for(Duration::from_millis(300));
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "asked once");
+
+    client.quit();
+    use_runtime_dir_for_tests(None);
+}
+
 /// The drawn menu's left edge stays in line with the text above it at
 /// every scale, and beside the preview's column the list's search, filter
 /// and Reset all share one line.

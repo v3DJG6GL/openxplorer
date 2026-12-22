@@ -29,6 +29,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gtk::glib;
@@ -194,6 +195,8 @@ struct CustomizeList {
     source_rows: Vec<SettingRow>,
     /// The sync clients connected, by name (CMD-048).
     clients: RefCell<Vec<String>>,
+    /// The clients asked for a menu for the preview, by socket: each once.
+    asked: RefCell<Vec<PathBuf>>,
     /// Whether the sources' rows apply: the changes are on and the menu is
     /// not the flat classic one.
     sources_apply: Cell<bool>,
@@ -236,6 +239,7 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
         sources,
         source_rows,
         clients: RefCell::new(Vec::new()),
+        asked: RefCell::new(Vec::new()),
         sources_apply: Cell::new(true),
         apps_apply: Cell::new(true),
         reset_sources,
@@ -246,20 +250,55 @@ pub(super) fn append_to(page: &SettingsPage, section: &SettingsSection) -> Setti
     });
     connect_list(page, &list, &toolbar);
     show_clients(page, &list);
+    let weak_page = page.downgrade();
+    let weak_list = Rc::downgrade(&list);
+    head.connect_map(move |_| {
+        if let (Some(page), Some(list)) = (weak_page.upgrade(), weak_list.upgrade()) {
+            ask_clients(&page, &list);
+        }
+    });
+    let shown = head.downgrade();
     let page = page.downgrade();
     let weak_list = Rc::downgrade(&list);
     cloud_sync::subscribe(move |changes| {
-        let (Some(page), Some(list)) = (page.upgrade(), weak_list.upgrade()) else {
+        let (Some(page), Some(list), Some(shown)) = (page.upgrade(), weak_list.upgrade(), shown.upgrade())
+        else {
             return false;
         };
         // The preview draws the client's part too.
         if changes.roots {
             show_clients(&page, &list);
+            if shown.is_mapped() {
+                ask_clients(&page, &list);
+            }
             page.show_current_preferences();
         }
         true
     });
     head
+}
+
+/// Asks each connected client that has not answered a menu yet, once, for
+/// its menu for its folder, so the preview draws its commands, in the menu
+/// or in its submenu as chosen, before any right-click asked it (CMD-048);
+/// the preview is drawn again when the answer comes. It only asks for the
+/// list: nothing runs, and a client that does not answer leaves its row
+/// grayed.
+fn ask_clients(page: &SettingsPage, list: &CustomizeList) {
+    for client in cloud_sync::connected_clients() {
+        if client.last_items.is_some() || list.asked.borrow().contains(&client.socket) {
+            continue;
+        }
+        let page = page.downgrade();
+        let answered = move |_| {
+            if let Some(page) = page.upgrade() {
+                page.show_current_preferences();
+            }
+        };
+        if cloud_sync::ask_menu(&client.socket, std::slice::from_ref(&client.root), answered).is_some() {
+            list.asked.borrow_mut().push(client.socket);
+        }
+    }
 }
 
 /// Shows the sync clients connected now (CMD-048): "Cloud storage" names
