@@ -902,6 +902,10 @@ mod tests {
     ///
     /// parity: CMD-037, DEV-018
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the section in each of its states, one after another: offered, for several files, waiting, heard and offering nothing"
+    )]
     fn the_sync_clients_section_lists_its_share_options() {
         let items = vec![
             offered("LOCKED_FILE_OWNER", false, "Locked by Demo"),
