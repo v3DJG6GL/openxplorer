@@ -12,6 +12,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use gtk::gio;
 use gtk::prelude::*;
@@ -28,6 +29,19 @@ pub(super) const LINE_LIMIT: usize = 20_000;
 
 /// The most lines coloured; the rest of a long file is plain.
 const COLOURED_LINES: usize = 5_000;
+
+/// The most runs a line is coloured in; one with more, such as a long
+/// list of numbers in a JSON file, is plain. GTK gets much slower with
+/// each run it lays out in one line, which would freeze the window.
+const LINE_RUNS: usize = 100;
+
+/// The most runs coloured in all, give or take a line, so putting them in
+/// the view takes no noticeable time; the rest is plain.
+pub(super) const RUN_LIMIT: usize = 100_000;
+
+/// How long a file is coloured; the rest of one whose lines are slow to
+/// colour is plain.
+const COLOUR_TIME: Duration = Duration::from_secs(1);
 
 /// The theme of a light window: dark text on white, as Visual Studio's.
 const LIGHT_THEME: &str = "InspiredGitHub";
@@ -103,7 +117,9 @@ pub(super) fn read_code(
         return None;
     }
     let (text, truncated) = decode(&bytes)?;
-    Some(colour(&text, truncated, key, dark, || cancellable.is_cancelled()))
+    let start = Instant::now();
+    let stop = || cancellable.is_cancelled() || start.elapsed() > COLOUR_TIME;
+    Some(colour(&text, truncated, key, dark, stop))
 }
 
 /// The text of `bytes`, the first bytes of a file, cut to whole lines
@@ -178,11 +194,12 @@ pub(super) fn colour(
     let mut stopped = false;
     for (number, line) in LinesWithEndings::from(text).enumerate() {
         let length = i32::try_from(line.chars().count()).unwrap_or(i32::MAX);
-        stopped = stopped || (number % 64 == 0 && cancelled());
+        stopped = stopped || runs.len() >= RUN_LIMIT || cancelled();
         let colours_line = number < COLOURED_LINES && !stopped;
         if colours_line {
             if let Ok(pieces) = highlighter.highlight_line(line, syntaxes()) {
                 let mut start = offset;
+                let before = runs.len();
                 for (style, piece) in pieces {
                     let end = start.saturating_add(i32::try_from(piece.chars().count()).unwrap_or(i32::MAX));
                     let bold = style.font_style.contains(FontStyle::BOLD);
@@ -199,6 +216,9 @@ pub(super) fn colour(
                         });
                     }
                     start = end;
+                }
+                if runs.len() - before > LINE_RUNS {
+                    runs.truncate(before);
                 }
             }
         }
@@ -255,6 +275,47 @@ mod tests {
         assert_eq!(line_ending(""), "LF");
         assert_eq!(caption("a\r\nb\r\n"), "UTF-8 · CRLF · 2 lines");
         assert_eq!(caption("one"), "UTF-8 · LF · 1 line");
+    }
+
+    /// A line of too many runs, which would freeze the window, is plain;
+    /// the lines around it keep their colours.
+    #[test]
+    fn a_line_of_too_many_runs_is_plain() {
+        let numbers = |count: usize| format!("[{}1]\n", "1,".repeat(count - 1));
+        let coloured = |line: String| {
+            let runs = colour(&format!("[1]\n{line}[2]\n"), false, "json", false, || false).runs;
+            assert_eq!(runs.first().map(|run| run.start), Some(1));
+            let last = 4 + i32::try_from(line.len()).unwrap() + 1;
+            assert_eq!(runs.last().map(|run| run.start), Some(last));
+            runs.len() - 2
+        };
+        assert_eq!(coloured(numbers(LINE_RUNS)), LINE_RUNS);
+        assert_eq!(coloured(numbers(LINE_RUNS + 1)), 0);
+
+        let many = numbers(LINE_RUNS).repeat(RUN_LIMIT / LINE_RUNS + 2);
+        let runs = colour(&many, false, "json", false, || false).runs;
+        assert_eq!(runs.len(), RUN_LIMIT, "in all");
+    }
+
+    /// Colouring asks at every line whether to stop, and the rest of the
+    /// text is plain; so is the rest of a file slow to colour.
+    #[test]
+    fn colouring_stops_at_the_next_line() {
+        let asked = std::cell::Cell::new(0);
+        let runs = colour("[1]\n[2]\n[3]\n[4]\n", false, "json", false, || {
+            asked.set(asked.get() + 1);
+            asked.get() > 2
+        })
+        .runs;
+        assert_eq!(runs.iter().map(|run| run.start).collect::<Vec<_>>(), [1, 5]);
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Slow.cs");
+        let slow = "_".repeat(800) + "\n";
+        std::fs::write(&path, format!("int a;\n{}int b;\n", slow.repeat(30))).unwrap();
+        let code = read_code(&path, "cs", false, &gio::Cancellable::new()).unwrap();
+        assert!(code.text.ends_with("int b;\n"));
+        assert_eq!(code.runs.len(), 1, "only the first line: {:?}", code.runs);
     }
 
     /// A binary file is no code; a long one is cut to whole lines and

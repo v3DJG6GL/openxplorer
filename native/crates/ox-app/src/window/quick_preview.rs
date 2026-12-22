@@ -3755,7 +3755,9 @@ impl BrowserWindow {
         let buffer = gtk::TextBuffer::new(None);
         buffer.set_text(&code.text);
         let mut tags: Vec<(code::Run, gtk::TextTag)> = Vec::new();
-        for run in &code.runs {
+        // From the last to the first: GTK finds a place in a line slower with
+        // every run before it.
+        for run in code.runs.iter().rev() {
             let same_look = |known: &code::Run| {
                 known.colour == run.colour && known.bold == run.bold && known.italic == run.italic
             };
