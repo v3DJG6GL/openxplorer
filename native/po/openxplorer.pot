@@ -7725,6 +7725,10 @@ msgid "Text copied up to page {page}: the rest is too long"
 msgstr ""
 
 #: crates/ox-app/src/window/details_pane/document_text.rs
+msgid "Text not copied: it is too long"
+msgstr ""
+
+#: crates/ox-app/src/window/details_pane/document_text.rs
 msgid "Text selected"
 msgstr ""
 

@@ -183,6 +183,46 @@ fn a_count_for_the_file_before_is_not_shown() {
     });
 }
 
+/// A document whose count `pdfinfo` could not give does not keep the
+/// next one from being counted (#76).
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_count_that_failed_does_not_stay_with_the_next_file() {
+    let Some(_pdfs) = UsedPdfSandbox::new() else {
+        return;
+    };
+    if gtk::glib::find_program_in_path("pdfinfo").is_none() {
+        eprintln!("skipped: no pdfinfo here");
+        return;
+    }
+    let _answers = ShapeAnswers;
+    let fixture = Fixture::empty();
+    pdfs::write_pages_of(&fixture.path("A Long report.pdf"), &[(200, 300); 34]);
+    pdfs::write_pages_of(&fixture.path("B Long report.pdf"), &[(200, 300); 36]);
+    let test = TestWindow::open(&fixture.uri());
+    DetailsPane::fail_page_shapes(true);
+    assert!(test.window.open_quick_preview(0));
+    let pane = test.window.quick_preview_pane().expect("the pages");
+    wait_until("the first pages", || pane.preview_page_count() > 1);
+    wait_for(std::time::Duration::from_millis(500));
+    assert_ne!(pane.preview_pages_laid_out(), 34, "not counted");
+    DetailsPane::fail_page_shapes(false);
+    assert!(press(&test, gdk::Key::Right));
+    wait_until("36 pages", || {
+        pane.document_page() == Some((1, 36)) && pane.preview_pages_laid_out() == 36
+    });
+}
+
+/// Has `pdfinfo` answer again when dropped.
+struct ShapeAnswers;
+
+impl Drop for ShapeAnswers {
+    fn drop(&mut self) {
+        DetailsPane::fail_page_shapes(false);
+    }
+}
+
 /// Opens `pages` pages of one shape in Quick preview, once `pdfinfo` is
 /// here to count them; the window and its pages.
 fn open_long(pages: usize) -> Option<(UsedPdfSandbox, Fixture, TestWindow, DetailsPane)> {
@@ -290,6 +330,29 @@ fn the_screen_below_the_view_is_drawn_with_it() {
     assert!(pane.preview_page_drawn(first + shown), "the page below the view");
 }
 
+/// A jump far down a long document reads the batches around the view,
+/// not every batch above it: the main loop stays free.
+///
+/// parity: PROP-012
+#[gtk::test]
+fn a_jump_far_down_reads_only_around_the_view() {
+    let Some((_pdfs, _fixture, _test, pane)) = open_long(5_000) else {
+        return;
+    };
+    wait_until("the first pages", || {
+        pane.preview_page_drawn(0) && pane.reading_window_drawn()
+    });
+    wait_for(std::time::Duration::from_millis(300));
+    DetailsPane::take_batches_visited();
+    pane.show_document_page(4_799);
+    wait_until("page 4,800 drawn", || {
+        pane.preview_page_drawn(4_799) && pane.reading_window_drawn()
+    });
+    wait_for(std::time::Duration::from_millis(300));
+    let visited = DetailsPane::take_batches_visited();
+    assert!(visited < 30, "{visited} batches looked at");
+}
+
 /// Scrolling on and on, the pages passed are not read: the pages are
 /// read once the scroll rests.
 ///
@@ -352,6 +415,16 @@ fn a_page_still_to_be_drawn_shows_the_ring() {
     pane.show_document_page(49);
     wait_until("the ring over page 50", || pane.ring_tile_page() == Some(49));
     assert!(!pane.preview_page_drawn(49));
+    // Another page missing at the top takes the same tile, not one that
+    // fades in again.
+    let tile = pane.ring_tile_widget().expect("the tile");
+    pane.show_document_page(52);
+    wait_until("the ring over page 53", || pane.ring_tile_page() == Some(52));
+    assert_eq!(pane.ring_tile_widget(), Some(tile), "the same tile");
+    pane.show_document_page(49);
+    wait_until("the ring over page 50 again", || {
+        pane.ring_tile_page() == Some(49)
+    });
     DetailsPane::draw_pages_later(std::time::Duration::ZERO);
     wait_until("drawn, and no ring", || {
         pane.preview_page_drawn(49) && pane.ring_tile_page().is_none()

@@ -534,7 +534,8 @@ impl DetailsPane {
     /// Goes a page back (`by` -1) or on (1) in the document shown.
     fn step_document_page(&self, by: isize) {
         if let Some((page, count)) = self.document_page() {
-            let index = (page - 1).saturating_add_signed(by).min(count.saturating_sub(1));
+            let last = crate::window::preview_controls::reachable_pages(count);
+            let index = (page - 1).saturating_add_signed(by).min(last.saturating_sub(1));
             self.show_document_page(index);
         }
     }
