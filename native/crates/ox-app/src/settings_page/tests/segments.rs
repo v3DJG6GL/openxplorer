@@ -753,6 +753,7 @@ fn the_segments_read_and_write_the_values_the_drop_downs_did() {
             "Windows",
             "At the end of the tab bar",
             "5 minutes",
+            "Formatted",
             "Quick",
             "Top"
         ]

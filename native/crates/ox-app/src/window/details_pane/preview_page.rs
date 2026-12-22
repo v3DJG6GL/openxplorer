@@ -498,7 +498,6 @@ mod tests {
     fn each_kind_of_selection_gets_windows_preview() {
         for (name, content_type) in [
             ("Notes.txt", "text/plain"),
-            ("Read me.md", "text/markdown"),
             ("main.rs", "text/rust"),
             ("build.sh", "application/x-shellscript"),
             ("data.json", "application/json"),
@@ -510,6 +509,10 @@ mod tests {
                 "{name}"
             );
         }
+        assert!(matches!(
+            page_of("Read me.md", "text/markdown"),
+            PreviewPage::Markdown(_)
+        ));
         assert!(matches!(
             page_of("Beach.jpg", "image/jpeg"),
             PreviewPage::Picture(_)
@@ -551,7 +554,6 @@ mod tests {
     fn an_archive_lists_its_contents_unless_settings_say_not() {
         let off = PreviewRules {
             archive_contents: false,
-            markdown_formatted: true,
             ..LOCAL
         };
         for (name, content_type) in [
@@ -587,7 +589,6 @@ mod tests {
         let on = PreviewRules {
             remote_previews: true,
             archive_contents: true,
-            markdown_formatted: true,
             ..off
         };
         assert!(matches!(preview_page(&notes, on), PreviewPage::Text(_)));
