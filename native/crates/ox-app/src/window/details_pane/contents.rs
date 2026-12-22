@@ -33,7 +33,7 @@ use gtk::{gdk, gio, glib};
 
 use crate::device_texture::{self, DeviceTexture};
 use crate::icons::{Art, ArtImage};
-use crate::picture_guard::{self, Limits};
+use crate::picture_guard::{self, Decoded, Limits, Refusal};
 use crate::thumbnails::documents;
 
 use super::preview_page::{decode_text, shown_text, PreviewPage, NO_PREVIEW, TEXT_LIMIT};
@@ -331,6 +331,27 @@ impl DetailsPane {
         self.imp().page_read_scale.set(picture_scale);
         let page = page.clone();
         glib::spawn_future_local(async move {
+            if let PreviewPage::Picture(ref file) = page {
+                let edge = device_texture::device_pixels(width.max(height), picture_scale);
+                let file = file.clone();
+                let decoded = gio::spawn_blocking(move || {
+                    decode_picture(&file, edge, edge, &cancellation)
+                        .map(|picture| gdk::Texture::for_pixbuf(&picture.pixbuf))
+                })
+                .await;
+                if let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) {
+                    match decoded {
+                        Ok(Ok(texture)) => {
+                            // Measured in the display's pixels, so a picture
+                            // smaller than the pane is not enlarged.
+                            let picture = DeviceTexture::new(&texture, picture_scale);
+                            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&picture));
+                        }
+                        _ => pane.contents().show_message(NO_PREVIEW),
+                    }
+                }
+                return;
+            }
             // The file's path: its own, or for an SMB file the path of a
             // kernel mount or GVfs's FUSE export, which reading the mount
             // table and the export can take a while to find.
@@ -368,27 +389,6 @@ impl DetailsPane {
                         _ => pane.contents().show_message(NO_PREVIEW),
                     }
                 }
-                PreviewPage::Picture(_) => {
-                    let edge = device_texture::device_pixels(width.max(height), picture_scale);
-                    let decoded = gio::spawn_blocking(move || {
-                        allowed(&path, local_only)
-                            .then(|| decode_picture(&path, edge, &cancellation))
-                            .flatten()
-                    })
-                    .await;
-                    let Some(pane) = pane.upgrade().filter(|pane| pane.is_current(generation)) else {
-                        return;
-                    };
-                    match decoded {
-                        Ok(Some(texture)) => {
-                            // Measured in the display's pixels, so a picture
-                            // smaller than the pane is not enlarged.
-                            let picture = DeviceTexture::new(&texture, picture_scale);
-                            crate::crash_guard::guarded("the Preview pane", || pane.show_picture(&picture));
-                        }
-                        _ => pane.contents().show_message(NO_PREVIEW),
-                    }
-                }
                 PreviewPage::Pdf(_) => {
                     let pages = Pages {
                         local_only,
@@ -409,7 +409,7 @@ impl DetailsPane {
                     )
                     .await;
                 }
-                PreviewPage::Message(_) | PreviewPage::Media => {}
+                PreviewPage::Message(_) | PreviewPage::Media | PreviewPage::Picture(_) => {}
             }
         });
     }
@@ -828,17 +828,23 @@ fn page_read_size(page: &PreviewPage, width: i32, height: i32) -> i32 {
     }
 }
 
-/// The picture at `path` decoded to fit `edge` pixels square, or at its
-/// own size when smaller, and turned upright, within the app's limits for
-/// a picture shown ([`picture_guard`]: its pixels, a GIF's first frame
-/// only, a time limit, and `cancellation`); `None` when it is not a plain
-/// file ([`open_plain_file`]) or a picture gdk-pixbuf reads, or was
-/// refused. Blocks.
-fn decode_picture(path: &Path, edge: i32, cancellation: &gio::Cancellable) -> Option<gdk::Texture> {
-    let file = open_plain_file(path)?;
-    let decoded =
-        picture_guard::decode_file_to_fit(file, edge, edge, Limits::DISPLAY, Some(cancellation)).ok()?;
-    Some(gdk::Texture::for_pixbuf(&decoded.pixbuf))
+/// Both panes stream SMB pictures through GIO, without requiring a
+/// FUSE export. Local paths keep the plain-file and network checks.
+pub(super) fn decode_picture(
+    file: &super::preview_page::PreviewFile,
+    width: i32,
+    height: i32,
+    cancellation: &gio::Cancellable,
+) -> Result<Decoded, Refusal> {
+    if !file.local_only && ox_core::location::is_smb_location(&file.uri) {
+        let source = gio::File::for_uri(&file.uri);
+        return picture_guard::decode_to_fit(&source, width, height, Limits::DISPLAY, Some(cancellation));
+    }
+    let path = ox_core::network::local_path(&file.uri)
+        .filter(|path| allowed(path, file.local_only))
+        .ok_or(Refusal::Unreadable)?;
+    let source = open_plain_file(&path).ok_or(Refusal::Unreadable)?;
+    picture_guard::decode_file_to_fit(source, width, height, Limits::DISPLAY, Some(cancellation))
 }
 
 #[cfg(test)]
