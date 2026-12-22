@@ -5,7 +5,8 @@
 Each picture is Fluent's colour document (`document_{20,32,48}_color`, each
 size its own design) in the type's colours, with a white symbol on it in the
 style of Fluent's `document_text_*_color` lines: a Fluent `_filled` glyph
-where Microsoft publishes one, or one of the few drawn here (the zipper). A
+where Microsoft publishes one, or one of the few drawn here (the zipper, the
+braces). A ZIP archive is the app's folder with a zipper on it instead. A
 picture that names one format, such as PDF or ODS, also carries the format's
 name in capitals at 32 and 48 pixels, written as the outlines of a real
 typeface (Selawik Semibold, SIL OFL 1.1) so that no font is needed to show
@@ -32,7 +33,7 @@ type-pdf-pdf), and a design format's drawing without its name, for format
 names off, is type-design-<format>-plain at 32 and 48 pixels (its 20-pixel
 design has no name anyway). A format drawn in its family's colour and symbol has files only
 at the sizes its name is drawn at (32 and 48, or 48 alone for a name too wide
-for the 32-pixel page); elsewhere it would look exactly like the family's
+for the 32-pixel page even in the smallest letters allowed there); elsewhere it would look exactly like the family's
 picture, and the app shows the family's, as it does for every type with
 Settings' "Show format names on file icons" off. The generator writes each
 picture to native/icon-sources/file-types/<name>-<size>-color.svg and, byte
@@ -141,6 +142,87 @@ SLIDE = Palette('#ffa56b', '#d24a1c', '#8a2a0b')
 
 ARCHIVE = Palette('#f7cf6b', '#c98a10', '#80520a')
 DISC = Palette('#a9b6c8', '#4f5d73', '#283244')
+CONFIG = Palette('#b0bac4', '#5d6875', '#2f3740')
+SCRIPT = Palette('#7d90a5', '#36414e', '#151b22')
+WEB = Palette('#4cc2ff', '#0f6cbd', '#0a3d7a')
+
+
+
+def family(name: str, what: str, symbol: str, palette: Palette, formats: dict[str, str]) -> list[Picture]:
+    """A family's unlabelled picture and one labelled picture for each of
+    `formats`, which maps a label to the files it names. The picture's
+    <format> is the label in lower case, `+` as p and `#` as sharp."""
+    pictures = [Picture(name, what, symbol, palette)]
+    for label, files in formats.items():
+        slug = label.lower().replace('+', 'p').replace('#', 'sharp')
+        pictures.append(Picture(f'{name}-{slug}', files, symbol, palette, label, family=name))
+    return pictures
+
+
+# Text and source code: a few symbols, one per kind of content (lines for
+# plain text, a hash for markup, a clock for logs, braces or an indented list
+# for data, </> for programming and markup languages, a paint bucket for style
+# sheets, a database for queries), in the colour a language's own community
+# uses, never its logo. Unlike the document families each language is a family
+# of its own: at 20 pixels no name is drawn and only the colour tells them apart.
+TEXT_AND_CODE = [
+    *family('type-text', 'Other plain text; the text picture in Settings', 'line_horizontal_3',
+            Palette('#74dcff', '#2f8be8', '#1d4fa8', tint_amount=0.6), {'TXT': 'Plain text'}),
+    *family('type-text-markup', 'Markdown and reStructuredText with format names off', 'number_symbol',
+            Palette('#a3b4ff', '#4a5fd0', '#27328a'), {'MD': 'Markdown', 'RST': 'reStructuredText'}),
+    *family('type-text-log', 'Logs with format names off', 'clock',
+            Palette('#cdbfae', '#76675a', '#40352b'), {'LOG': 'Log files'}),
+    *family('type-code', 'Other source code; the code picture in Settings', 'code',
+            Palette('#cf8bff', '#7a3fe0', '#431d96'), {}),
+    *family('type-code-json', 'JSON with format names off', 'own:braces',
+            Palette('#ffd257', '#b97a00', '#6e4400', tint_amount=0.6), {'JSON': 'JSON'}),
+    *family('type-code-yaml', 'YAML with format names off', 'text_bullet_list_tree',
+            Palette('#ff8f87', '#c02a35', '#7a1019'), {'YAML': 'YAML'}),
+    *family('type-code-toml', 'TOML with format names off', 'own:braces',
+            Palette('#d9a184', '#8a4526', '#4c2210'), {'TOML': 'TOML'}),
+    *family('type-code-xml', 'XML with format names off', 'code',
+            Palette('#c4e070', '#5d8a14', '#34500a', tint_amount=0.6), {'XML': 'XML'}),
+    *family('type-code-css', 'CSS with format names off', 'paint_bucket',
+            Palette('#a98bf0', '#5b2f9e', '#31155e'), {'CSS': 'CSS style sheets'}),
+    *family('type-code-sass', 'Sass with format names off', 'paint_bucket',
+            Palette('#f5a3c7', '#b8437f', '#6d1c45'),
+            {'SCSS': 'Sass style sheets (.scss)', 'SASS': 'Sass style sheets (.sass)'}),
+    *family('type-code-less', 'Less with format names off', 'paint_bucket',
+            Palette('#7fa8dc', '#254a80', '#10254a'), {'LESS': 'Less style sheets'}),
+    *family('type-code-js', 'JavaScript with format names off', 'code',
+            Palette('#ffe24a', '#ac8a00', '#6b5200', tint_amount=0.65),
+            {'JS': 'JavaScript', 'JSX': 'JavaScript with JSX'}),
+    *family('type-code-ts', 'TypeScript with format names off', 'code',
+            Palette('#68b0f5', '#2468b4', '#123c70'), {'TS': 'TypeScript', 'TSX': 'TypeScript with JSX'}),
+    *family('type-code-php', 'PHP with format names off', 'code',
+            Palette('#b4b8ea', '#5f65a8', '#343867'), {'PHP': 'PHP'}),
+    *family('type-code-py', 'Python with format names off', 'code',
+            Palette('#ffd84f', '#255a92', '#a07400', middle=((0.4, '#4f8fc6'),), tint_amount=0.8), {'PY': 'Python'}),
+    *family('type-code-rs', 'Rust with format names off', 'code',
+            Palette('#e88a5c', '#8c3410', '#4e1a06'), {'RS': 'Rust'}),
+    *family('type-code-c', 'C and its headers with format names off', 'code',
+            Palette('#a9bdd6', '#4b6789', '#263a54'), {'C': 'C', 'H': 'C and C++ headers (.h)'}),
+    *family('type-code-cpp', 'C++ with format names off', 'code',
+            Palette('#5f95dd', '#0c4388', '#04224c'), {'C++': 'C++', 'HPP': 'C++ headers (.hpp)'}),
+    *family('type-code-cs', 'C# with format names off', 'code',
+            Palette('#d98ad9', '#7d1f80', '#480c4a'), {'C#': 'C#'}),
+    *family('type-code-go', 'Go with format names off', 'code',
+            Palette('#6fe3f7', '#0088ab', '#004e66'), {'GO': 'Go'}),
+    *family('type-code-java', 'Java with format names off', 'code',
+            Palette('#ffb858', '#c06000', '#7a3500', tint_amount=0.6), {'JAVA': 'Java'}),
+    *family('type-code-kt', 'Kotlin with format names off', 'code',
+            Palette('#ff8f5c', '#7043e6', '#a02a50', middle=((0.45, '#d4459c'),), tint_amount=0.8), {'KT': 'Kotlin'}),
+    *family('type-code-swift', 'Swift with format names off', 'code',
+            Palette('#ffa07a', '#d93f1e', '#8a1f08'), {'SWIFT': 'Swift'}),
+    *family('type-code-rb', 'Ruby with format names off', 'code',
+            Palette('#f2707a', '#9c1420', '#56060e'), {'RB': 'Ruby'}),
+    *family('type-code-lua', 'Lua with format names off', 'code',
+            Palette('#7f8ce8', '#1c2486', '#0a0f4a'), {'LUA': 'Lua'}),
+    *family('type-code-vue', 'Vue components with format names off', 'code',
+            Palette('#6fe0ab', '#22805a', '#0d4a33'), {'VUE': 'Vue components'}),
+    *family('type-code-sql', 'SQL with format names off', 'database',
+            Palette('#f0a07a', '#a34a2a', '#5c2410'), {'SQL': 'SQL queries'}),
+]
 
 # Every picture is named ox-type-<kind>[-<format>], <kind> being the key
 # Settings > File icons saves for the type (src/icons/file_icons.rs).
@@ -197,6 +279,15 @@ PICTURES = [
     Picture('type-archive-lz', 'lzip files', 'own:zipper', ARCHIVE, 'LZ', family='type-archive'),
     Picture('type-archive-lz4', 'LZ4 files', 'own:zipper', ARCHIVE, 'LZ4', family='type-archive'),
     Picture('type-archive-cab', 'Cabinet files', 'own:zipper', ARCHIVE, 'CAB', family='type-archive'),
+    Picture('type-archive-zip', 'ZIP archives, as a page', 'own:zipper', ARCHIVE, 'ZIP', family='type-archive'),
+    Picture('type-archive-tar-xz', '.tar-xz archives', 'own:zipper', ARCHIVE, 'TAR.XZ',
+            family='type-archive', label_sizes=(48,)),
+    Picture('type-archive-tar-gz', '.tar-gz archives', 'own:zipper', ARCHIVE, 'TAR.GZ',
+            family='type-archive', label_sizes=(48,)),
+    Picture('type-archive-tar-bz2', '.tar-bz2 archives', 'own:zipper', ARCHIVE, 'TAR.BZ2',
+            family='type-archive', label_sizes=(48,)),
+    Picture('type-archive-tar-zst', '.tar-zst archives', 'own:zipper', ARCHIVE, 'TAR.ZST',
+            family='type-archive', label_sizes=(48,)),
     Picture('type-archive-lzma', 'LZMA files, .tar.lzma too', 'own:zipper', ARCHIVE, 'LZMA',
             family='type-archive', label_sizes=(48,)),
     Picture('type-disc-image',
@@ -213,15 +304,23 @@ PICTURES = [
             family='type-disc-image', label_sizes=(48,)),
     Picture('type-disc-image-qcow', 'QEMU disk images (.qcow)', 'cd', DISC, 'QCOW',
             family='type-disc-image', label_sizes=(48,)),
+    *TEXT_AND_CODE,
     Picture('type-font', 'Fonts', 'text_font', Palette('#c29bff', '#6b3fd1', '#3a1d8a')),
-    Picture('type-config', 'Settings and system files', 'settings', Palette('#b0bac4', '#5d6875', '#2f3740')),
+    *family('type-config', 'Other settings and system files; the family picture', 'settings', CONFIG,
+            {'INI': 'INI files', 'CFG': 'Configuration files (.cfg)', 'CONF': 'Configuration files (.conf)',
+             'REG': 'Registry files', 'INF': 'Setup information files', 'DLL': 'Windows libraries',
+             'SO': 'Linux libraries', 'SYS': 'Windows system files'}),
     Picture('type-certificate', 'Certificates, keys and signatures', 'certificate',
             Palette('#ffc94d', '#c27100', '#7a3d00')),
     Picture('type-shortcut', 'Shortcuts', 'link', Palette('#5fdbe3', '#0e8a9c', '#0a4f5c')),
     Picture('type-program', 'Programs', 'app_generic', Palette('#8fa2ff', '#3a4bc8', '#1f2680')),
-    Picture('type-script', 'Scripts', 'window_console', Palette('#7d90a5', '#36414e', '#151b22')),
-    Picture('type-web', 'Web pages and Internet shortcuts',
-            'globe', Palette('#4cc2ff', '#0f6cbd', '#0a3d7a')),
+    *family('type-script', 'Other scripts; the family picture', 'window_console', SCRIPT,
+            {'SH': 'Shell scripts', 'BASH': 'Bash scripts', 'ZSH': 'Z shell scripts', 'FISH': 'fish scripts',
+             'BAT': 'Batch files', 'CMD': 'Command scripts', 'VBS': 'VBScript'}),
+    *family('type-script-ps1', 'PowerShell scripts with format names off', 'window_console',
+            Palette('#5f9df5', '#143c86', '#061d4a'), {'PS1': 'PowerShell scripts'}),
+    *family('type-web', 'Other web pages (.mht); the family picture', 'globe', WEB,
+            {'HTML': 'Web pages', 'URL': 'Internet shortcuts'}),
     Picture('type-package', 'Installer packages', 'box', Palette('#e8b77e', '#9a612a', '#5a3410')),
     Picture('type-ebook', 'E-books', 'book', Palette('#5cd1b0', '#0f7d64', '#064a3b')),
     Picture('type-calendar', 'Calendars', 'calendar_ltr', Palette('#ff8a9b', '#c4314b', '#7a1028')),
@@ -266,15 +365,17 @@ class Layout:
     centre: float = 0
     tracking: float = 0.04
     max_width: float = 0
+    # A name wider than `max_width` is drawn smaller, down to this height.
+    min_cap: float = 0
     gradient: tuple[float, float, float, float] = (0, 0, 0, 0)
 
 
 LAYOUTS = {
     20: Layout(symbol=(4.5, 7, 11), gradient=(14, 17, 9.4, 6.51)),
     32: Layout(symbol=(8, 13, 16), labelled_symbol=(10, 11.25, 12), cap=5, baseline=28,
-               centre=16, max_width=19, gradient=(22, 29, 11.11, 10.35)),
+               centre=16, max_width=19, min_cap=4.4, gradient=(22, 29, 11.11, 10.35)),
     48: Layout(symbol=(12, 18, 24), labelled_symbol=(16, 17, 16), cap=6, baseline=40,
-               centre=24, max_width=28, gradient=(33, 43.3, 17.47, 15.8)),
+               centre=24, max_width=28, min_cap=4.8, gradient=(33, 43.3, 17.47, 15.8)),
 }
 
 
@@ -384,16 +485,24 @@ def zipper(size: int, labelled: bool = False) -> str:
     centre line, as on Fluent's `folder_zip`."""
     z = LABELLED_ZIPPERS[size] if labelled else ZIPPERS[size]
     cx, pitch, tooth = z['centre'], z['pitch'], z['tooth']
-    parts = []
-    for row in range(z['rows']):
-        y = z['top'] + row * pitch
-        x = cx - tooth if row % 2 == 0 else cx
-        r = min(pitch, tooth) / 2 * 0.6
-        parts.append(_rounded_rect(x, y, tooth, pitch, r))
+    parts = zipper_teeth(cx, z['top'], z['rows'], pitch, tooth)
     top, w, h, r, hw, hh = z['pull']
-    parts.append(_rounded_rect(cx - w / 2, top, w, h, r))
-    parts.append(_rounded_rect(cx - hw / 2, top + h - hh - (w - hw) / 2, hw, hh, hw / 2, reverse=True))
+    parts += zipper_pull(cx, top, w, h, r, hw, hh)
     return transformed_path(parts, 1, 0, 0)
+
+
+def zipper_teeth(cx, top, rows, pitch, tooth) -> list[str]:
+    """`rows` teeth from `top` down, alternately left and right of `cx`."""
+    r = min(pitch, tooth) / 2 * 0.6
+    return [_rounded_rect(cx - tooth if row % 2 == 0 else cx, top + row * pitch, tooth, pitch, r)
+            for row in range(rows)]
+
+
+def zipper_pull(cx, top, w, h, r, hole_w, hole_h) -> list[str]:
+    """A zipper's pull, centred on `cx`, with the hole near its lower end."""
+    return [_rounded_rect(cx - w / 2, top, w, h, r),
+            _rounded_rect(cx - hole_w / 2, top + h - hole_h - (w - hole_w) / 2, hole_w, hole_h, hole_w / 2,
+                          reverse=True)]
 
 
 def _rounded_rect(x, y, w, h, r, reverse=False) -> str:
@@ -404,7 +513,39 @@ def _rounded_rect(x, y, w, h, r, reverse=False) -> str:
             f'a{r} {r} 0 0 0 {r} -{r}v-{h - 2 * r}a{r} {r} 0 0 0 -{r} -{r}z')
 
 
-OWN_DRAWINGS = {'zipper': zipper}
+# The braces of each size, in page coordinates: the left brace's nib tip,
+# its top, the pair's height, and the stroke, nib, hook and corner sizes.
+# The right one mirrors it across the page's centre.
+BRACES = {
+    20: dict(tip=5, top=9, height=7, stroke=1, nib=1, hook=2.5, corner=1),
+    32: dict(tip=8, top=15, height=13, stroke=2, nib=2, hook=4.5, corner=2),
+    48: dict(tip=12, top=20, height=20, stroke=3, nib=3, hook=7, corner=3),
+}
+LABELLED_BRACES = {
+    32: dict(tip=10, top=13, height=9, stroke=1.25, nib=1.75, hook=3, corner=1.25),
+    48: dict(tip=15.5, top=19, height=13, stroke=1.75, nib=2.25, hook=4.5, corner=1.75),
+}
+
+
+def braces(size: int, labelled: bool = False) -> str:
+    """A pair of braces, drawn here: Fluent's have so small a nib that they
+    read as round brackets at these sizes."""
+    b = (LABELLED_BRACES if labelled else BRACES)[size]
+    t, r, inner = b['stroke'], b['corner'], b['corner'] / 2
+    stem, end = b['tip'] + b['nib'], b['tip'] + b['nib'] + b['hook']
+    top, bottom, mid = b['top'], b['top'] + b['height'], b['top'] + b['height'] / 2
+
+    def brace(x, sweep):
+        return (f'M{x(end)} {top}H{x(stem + r)}A{r} {r} 0 0 {1 - sweep} {x(stem)} {top + r}V{mid - t}'
+                f'L{x(b["tip"])} {mid - t / 2}V{mid + t / 2}L{x(stem)} {mid + t}V{bottom - r}'
+                f'A{r} {r} 0 0 {1 - sweep} {x(stem + r)} {bottom}H{x(end)}V{bottom - t}H{x(stem + t + inner)}'
+                f'A{inner} {inner} 0 0 {sweep} {x(stem + t)} {bottom - t - inner}V{top + t + inner}'
+                f'A{inner} {inner} 0 0 {sweep} {x(stem + t + inner)} {top + t}H{x(end)}z')
+
+    return transformed_path([brace(lambda x: x, 1), brace(lambda x: size - x, 0)], 1, 0, 0)
+
+
+OWN_DRAWINGS = {'zipper': zipper, 'braces': braces}
 
 
 # --- the label --------------------------------------------------------------
@@ -437,8 +578,9 @@ class Font:
         return self
 
     def label(self, text: str, cap: float, baseline: float, centre: float,
-              tracking: float, max_width: float) -> str:
-        """The text's outlines, kerned by HarfBuzz, `cap` pixels tall."""
+              tracking: float, max_width: float, min_cap: float) -> str:
+        """The text's outlines, kerned by HarfBuzz, `cap` pixels tall, or
+        less, but at least `min_cap`, for a name wider than `max_width`."""
         import uharfbuzz as hb
         from fontTools.pens.boundsPen import BoundsPen
         from fontTools.pens.svgPathPen import SVGPathPen
@@ -469,8 +611,10 @@ class Font:
         scale = cap / self.cap_height
         width = (xmax - xmin) * scale
         if width > max_width:
-            # A name too long for the page is an error, never squeezed.
-            raise InputError(f'label {text} is {width:.1f} px wide, over {max_width}')
+            cap *= max_width / width
+            if cap < min_cap:
+                raise InputError(f'label {text} fits {max_width} px only {cap:.1f} px tall, under {min_cap}')
+            scale, width = cap / self.cap_height, max_width
         left = centre - width / 2 - xmin * scale
         out = SVGPathPen(self.glyphs, ntos=num)
         for name, gx in placed:
@@ -513,7 +657,7 @@ def picture(pic: Picture, size: int, font: Font | None) -> str:
     content = symbol_path(pic.symbol, box, size, labelled)
     if labelled:
         content += font.label(pic.label, layout.cap, layout.baseline, layout.centre,
-                              layout.tracking, layout.max_width)
+                              layout.tracking, layout.max_width, layout.min_cap)
     x1, y1, x2, y2 = layout.gradient
     gid = prefix + 'z'
     body += f'<path fill="url(#{gid})" fill-opacity=".9" d="{content}"/>'
@@ -522,6 +666,57 @@ def picture(pic: Picture, size: int, font: Font | None) -> str:
              f'<stop offset="1" stop-color="#fff"/></linearGradient>')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" fill="none" '
             f'viewBox="0 0 {size} {size}">{body}<defs>{defs}</defs></svg>\n')
+
+
+# --- the ZIP folder ---------------------------------------------------------
+
+# A ZIP opens like a folder, so its picture is the app's own folder with a
+# zipper down its right side: a darker strip from the folder's top edge to its
+# bottom one, cream teeth all the way down, and a brown slider with its tab. The
+# name stands on the free part of the front.
+@dataclass(frozen=True)
+class ZipFolder:
+    strip: tuple[float, float, float, float]        # left, top, width, height
+    teeth: tuple[float, float, int, float, float]   # as zipper_teeth()
+    slider: tuple[float, float, float, float]       # left, top, width, height
+    tab: tuple[float, float, float, float, float, float, float]    # as zipper_pull()
+    label: tuple[float, float, float, float] | None = None         # cap, baseline, centre, max width
+
+
+ZIP_FOLDERS = {
+    20: ZipFolder((12, 5, 4, 13.75), (14, 5, 13, 1, 2), (12, 8, 4, 2), (14, 9, 3, 5, 0.75, 1, 2)),
+    32: ZipFolder((20, 8, 6, 22), (23, 8, 11, 2, 2), (20, 13, 6, 3), (23, 15, 4, 8, 1.25, 1.5, 3),
+                  (6, 25, 11, 15)),
+    48: ZipFolder((30, 12, 9, 33), (34.5, 12, 16, 2, 3), (30, 19, 9, 5), (34.5, 23, 6, 12, 2, 2.5, 5),
+                  (8.5, 37, 16.5, 22)),
+}
+ZIP_STRIP, ZIP_TEETH, ZIP_DARK = '#d98200', '#fff3cf', '#7a4600'
+FOLDER = ICONS / 'hicolor' / 'scalable' / 'places' / 'ox-file-folder-flat.svg'
+FOLDER_SIZE = 32
+
+
+def zip_folder(size: int, font: Font | None) -> str:
+    """The ZIP folder of this size, named when `font` is given and the size
+    has room for the name."""
+    z = ZIP_FOLDERS[size]
+    shapes = [(fill, transformed_path([d], size / FOLDER_SIZE, 0, 0))
+              for d, fill in re.findall(r'<path d="([^"]+)" fill="([^"]+)"/>', FOLDER.read_text(encoding='utf-8'))]
+    left, top, width, height = z.strip
+    shapes += [
+        (ZIP_STRIP, transformed_path([_rounded_rect(left, top, width, height, 0)], 1, 0, 0)),
+        (ZIP_TEETH, transformed_path(zipper_teeth(*z.teeth), 1, 0, 0)),
+        # Plain strip under the slider and the tab, so no tooth shows in its hole.
+        (ZIP_STRIP, transformed_path([_rounded_rect(left, z.slider[1], width, z.tab[1] + z.tab[3] - z.slider[1], 0)],
+                                     1, 0, 0)),
+        (ZIP_DARK, transformed_path([_rounded_rect(*z.slider, z.slider[3] / 4)], 1, 0, 0)),
+        (ZIP_DARK, transformed_path(zipper_pull(*z.tab), 1, 0, 0)),
+    ]
+    if font is not None and z.label is not None:
+        cap, baseline, centre, max_width = z.label
+        shapes.append((ZIP_DARK, font.label('ZIP', cap, baseline, centre, 0.04, max_width, cap)))
+    body = ''.join(f'<path fill="{fill}" d="{d}"/>' for fill, d in shapes)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" fill="none" '
+            f'viewBox="0 0 {size} {size}">{body}</svg>\n')
 
 
 # --- writing ----------------------------------------------------------------
@@ -565,6 +760,10 @@ def outputs(font: Font) -> dict[str, str]:
     for pic in PICTURES:
         for size in picture_sizes(pic):
             files[f'{pic.name}-{size}-color.svg'] = picture(pic, size, font)
+    for size, drawing in ZIP_FOLDERS.items():
+        files[f'type-zip-folder-{size}-color.svg'] = zip_folder(size, None)
+        if drawing.label is not None:
+            files[f'type-zip-folder-zip-{size}-color.svg'] = zip_folder(size, font)
     return files
 
 
