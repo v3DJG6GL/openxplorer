@@ -74,14 +74,17 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
     wait_until("the photo laid out", || {
         pane.zoom().fitted_share(1600.0).is_some()
     });
-    wait_until("the photo's own share", || pill_of(&pane).1 == Some(own(1.0)));
     let (names, level) = pill_of(&pane);
     assert_eq!(
         names,
         ["Zoom out", "Zoom in", "Open enlarged preview"],
         "a picture's pill, without Fit while nothing is zoomed"
     );
-    assert_ne!(level.as_deref(), Some("Fit"), "the picture's own share");
+    assert_eq!(
+        level.as_deref(),
+        Some("Fit"),
+        "unzoomed, as Quick preview says it"
+    );
     let pill = pane.shown_pill().expect("a pill");
     let places = ["Zoom out", "Zoom in"].map(|name| place_of(&pane, name));
     assert!(pill.corner.height() <= 28, "{}", pill.corner.height());
@@ -111,6 +114,12 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
         "− and + stay under the pointer"
     );
     assert_eq!(pane.zoom_badge(), None, "no badge beside the pill");
+    // A narrower pane draws it smaller: the level follows.
+    let before = pill_of(&pane).1;
+    pane.give_width(pane.width() - 60);
+    wait_until("the smaller share", || {
+        pill_of(&pane).1 != before && pill_of(&pane).1 == Some(own(1.25))
+    });
     let fit = pane.shown_pill().expect("a pill").buttons[0].clone();
     assert!(pill.stops.1[0].grab_focus());
     assert!(press_on(
@@ -121,15 +130,9 @@ fn the_preview_panes_pill_zooms_and_enlarges() {
     ));
     assert!(fit.has_focus(), "Home to Fit, now the first");
     fit.emit_clicked();
-    assert_eq!(pill_of(&pane).1, Some(own(1.0)), "Fit goes back");
+    assert_eq!(pill_of(&pane).1.as_deref(), Some("Fit"), "Fit goes back");
     assert!(!fit.is_visible(), "and Fit goes");
     assert!(pill.buttons[0].has_focus(), "its keyboard on −");
-    // A narrower pane draws it smaller: the level follows.
-    let before = pill_of(&pane).1;
-    pane.give_width(pane.width() - 60);
-    wait_until("the smaller share", || {
-        pill_of(&pane).1 != before && pill_of(&pane).1 == Some(own(1.0))
-    });
 
     test.select_named("Notes 2.txt");
     wait_until("the text's pill", || {
