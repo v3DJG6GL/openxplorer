@@ -78,7 +78,7 @@ impl FinishedOperation {
 fn numbered_text(numbered: &[NumberedEntry]) -> Option<String> {
     items_message(
         crate::i18n::message_id(
-            "These names may not work in this location, so they were changed:\n\n{items}",
+            "These names were already taken in this location, so they were changed:\n\n{items}",
         ),
         "",
         numbered,
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(
             text(&["Project/readme", "Letters/2026/readme"]).as_deref(),
             Some(
-                "These names may not work in this location, so they were changed:\n\n\
+                "These names were already taken in this location, so they were changed:\n\n\
                  \u{200e}\u{2068}Project/readme\u{2069} → \u{2068}readme (2)\u{2069}\n\
                  \u{200e}\u{2068}Letters/2026/readme\u{2069} → \u{2068}readme (2)\u{2069}"
             )

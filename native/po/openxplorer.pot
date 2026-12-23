@@ -8629,7 +8629,7 @@ msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/window/file_ops/running.rs
-msgid "These names may not work in this location, so they were changed:\n\n{items}"
+msgid "These names were already taken in this location, so they were changed:\n\n{items}"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/transfer.rs

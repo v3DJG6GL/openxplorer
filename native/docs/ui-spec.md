@@ -116,11 +116,12 @@ and does not "improve" them away.
      the later one with a number as "Keep both" gives it (`readme (2)`); so
      do `a:b`, stored as `a_b`, and an `a_b` beside it, which keeps its name
      (the owner's decision, 2026-12-23). When the action ends, also by Cancel,
-     the message "Some items were renamed" lists what arrived with a number,
-     as `Project/readme → readme (2)`, at most 20 and then a count (the
-     owner's decision, 2026-12-23); without a number there is no message. It
-     has no setting: a Windows folder holds no two such names, and without it
-     the folder could not be copied at all
+     the message "Some items were renamed" says "These names were already
+     taken in this location, so they were changed:" and lists what arrived
+     with a number, as `Project/readme → readme (2)`, at most 20 and then a
+     count (the owner's decision, 2026-12-23); without a number there is no
+     message. It has no setting: a Windows folder holds no two such names,
+     and without it the folder could not be copied at all
      (`native/crates/ox-core/src/transfer/entry_names.rs`).
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows
