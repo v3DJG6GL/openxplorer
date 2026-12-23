@@ -12084,11 +12084,6 @@ msgstr ""
 msgid "A native move is not supported here. Cross-filesystem/cross-share moves are deliberately disabled. Copy, verify, then trash the source separately."
 msgstr ""
 
-#. Keep each {name} as it is: the app puts a value there.
-#: crates/ox-core/src/gio_node/move_item.rs crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/copy.rs
-msgid "An item named “{name}” already exists. Nothing was overwritten."
-msgstr ""
-
 #: crates/ox-core/src/gio_node/move_item.rs
 msgid "The backend does not support direct overwrite."
 msgstr ""
@@ -12989,6 +12984,11 @@ msgstr ""
 
 #: crates/ox-core/src/ops/context.rs crates/ox-core/src/transfer/parallel.rs
 msgid "The file operation stopped unexpectedly. Check the folder before trying again."
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/names.rs
+msgid "An item named “{name}” already exists. Nothing was overwritten."
 msgstr ""
 
 #: crates/ox-core/src/ops/create.rs crates/ox-core/src/transfer/containment.rs

@@ -70,6 +70,7 @@ pub(super) fn copy_in_steps(
     let Ok(output) = rustix::fs::open(target, create, Mode::RUSR | Mode::WUSR) else {
         return Ok(false);
     };
+    progress(0, size);
     if rustix::fs::ioctl_ficlone(&output, &input).is_ok() {
         progress(size, size);
         return Ok(true);
@@ -192,9 +193,9 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), bytes);
         assert_eq!(reports.last(), Some(&(size, size)));
         if clones_files(folder.path()) {
-            assert_eq!(reports.len(), 1, "cloned at once: {reports:?}");
+            assert_eq!(reports, [(0, size), (size, size)], "cloned at once");
         } else {
-            assert_eq!(reports, [(STEP, size), (STEP * 2, size), (size, size)]);
+            assert_eq!(reports, [(0, size), (STEP, size), (STEP * 2, size), (size, size)]);
         }
         let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "owner-only until the caller gives it the original's");

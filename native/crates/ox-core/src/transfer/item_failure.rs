@@ -280,19 +280,7 @@ impl ItemFailures {
         source_uri: &str,
         error: &TransferError,
     ) -> EntryDecision {
-        let per_entry = !matches!(
-            error,
-            TransferError::Cancelled
-                | TransferError::Exists(_)
-                | TransferError::RecoveryRequired(_)
-                | TransferError::NotSupported(_)
-                | TransferError::ReplaceUnsupported(_)
-                | TransferError::InsideSource(_)
-                // The share or device is gone: every later entry would
-                // fail too.
-                | TransferError::NotMounted(_)
-        );
-        if !per_entry {
+        if !is_about_entry(error) {
             return EntryDecision::Fail;
         }
         // The drive written to went away: every later entry would fail
@@ -406,6 +394,23 @@ impl ItemFailures {
         }
         self.tell(item)
     }
+}
+
+/// Whether `error` is about the entry inside a folder that failed with it,
+/// so that the rest of the folder can still be copied.
+pub(crate) fn is_about_entry(error: &TransferError) -> bool {
+    !matches!(
+        error,
+        TransferError::Cancelled
+            | TransferError::Exists(_)
+            | TransferError::RecoveryRequired(_)
+            | TransferError::NotSupported(_)
+            | TransferError::ReplaceUnsupported(_)
+            | TransferError::InsideSource(_)
+            // The share or device is gone: every later entry would fail
+            // too.
+            | TransferError::NotMounted(_)
+    )
 }
 
 /// Whether an item that failed with `error` may be asked about: not a name

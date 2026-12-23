@@ -208,10 +208,13 @@ pub trait Node: Send + Sync {
     fn create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError>;
 
     /// Copies one file, or one symbolic link as a link, to the new name
-    /// `target`. `progress(current, total)` may be called often. The
-    /// callback cannot abort the copy, so implementations must stop with an
-    /// error soon after `cancel` is cancelled (GIO does this through the
-    /// cancellable; the engine stops reporting progress then).
+    /// `target`. `progress(current, total)` may be called often, and only
+    /// once this copy has created `target`: what is there when it fails
+    /// after a report is its own to remove (XFER-002), so a backend reports
+    /// as soon as it has created a file. The callback cannot abort the
+    /// copy, so implementations must stop with an error soon after `cancel`
+    /// is cancelled (GIO does this through the cancellable; the engine
+    /// stops reporting progress then).
     ///
     /// # Errors
     ///

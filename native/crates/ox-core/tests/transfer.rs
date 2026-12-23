@@ -7,6 +7,7 @@
 //! |---|---|
 //! | `operations` | Copy, move and delete on local files |
 //! | `containment` | Refusing to place a folder inside itself |
+//! | `case_twins` | Names the destination takes for the same, such as `A.txt` and `a.txt` |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
 //! | `replace` | Replace: overwriting files and merging folders |
 //! | `cross_moves` | Moves finished by a staged copy and removing what was copied |
@@ -30,6 +31,8 @@
 
 mod transfer_support;
 
+#[path = "transfer_cases/case_twins.rs"]
+mod case_twins;
 #[path = "transfer_cases/conflicts.rs"]
 mod conflicts;
 #[path = "transfer_cases/containment.rs"]

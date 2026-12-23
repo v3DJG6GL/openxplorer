@@ -238,6 +238,7 @@ impl Provider for Workers {
             // Part of the file is written before it fails, as a pulled
             // cable leaves it.
             fs::write(local_path_of(target), b"part").expect("part");
+            progress(0, 5);
             Err(TransferError::failed(format!("{name} could not be read")))
         } else {
             Workers::base(self).copy_file(node, target, cancel, progress)

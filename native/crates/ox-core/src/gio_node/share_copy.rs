@@ -94,6 +94,7 @@ pub(super) fn copy(
 
     // XFER-002: `create` never replaces an existing item.
     let output = target.create(gio::FileCreateFlags::NONE, cancellable)?;
+    progress(0, facts.size);
     let written = write_all(&input, &output, to_share, facts.size, cancel, progress)?;
     // A share may report a failed write only when the file is closed.
     output.close(cancellable)?;

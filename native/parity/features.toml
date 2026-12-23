@@ -8534,7 +8534,7 @@ native_note = "Implemented in native/crates/ox-core/src/transfer/staged_copy.rs 
 id = "XFER-002"
 area = "XFER"
 title = "Only an exclusively created stage is ever cleaned up"
-behaviour = "The staging directory must be created by an exclusive mkdir. If that fails, nothing at that name is ever deleted. Cleanup removes only this engine's own stage, recursively with NOFOLLOW, and never a user-selected path."
+behaviour = "The staging directory must be created by an exclusive mkdir. If that fails, nothing at that name is ever deleted. Cleanup removes only this engine's own stage, recursively with NOFOLLOW, and never a user-selected path. Inside the stage too, a failed entry removes only what it created itself: where the destination takes two names for one (A.txt and a.txt on a share), the other entry's copy is kept, the folder is not published and the message names the taken name."
 origin = ["openxplorer"]
 priority = "must"
 openxplorer = "has"
@@ -8545,7 +8545,7 @@ python_tests = [
 ]
 bridge = ["operate"]
 native = "done"
-native_note = "Implemented in native/crates/ox-core/src/transfer/staging.rs and native/crates/ox-core/src/transfer/staged_copy.rs: only an exclusively created stage (or a free random upload name) is recorded for cleanup; local cleanup is pinned to the created folder identity. Tests: native/crates/ox-core/tests/transfer_cases/failures.rs (failed_stage_reservation_grants_no_cleanup_rights), native/crates/ox-core/tests/transfer_cases/device_cleanup.rs, native/crates/ox-core/tests/transfer_cases/staging_cleanup.rs, native/crates/ox-core/src/transfer/names.rs unit tests."
+native_note = "Implemented in native/crates/ox-core/src/transfer/staging.rs and native/crates/ox-core/src/transfer/staged_copy.rs: only an exclusively created stage (or a free random upload name) is recorded for cleanup; local cleanup is pinned to the created folder identity. Tests: native/crates/ox-core/tests/transfer_cases/failures.rs (failed_stage_reservation_grants_no_cleanup_rights), native/crates/ox-core/tests/transfer_cases/device_cleanup.rs, native/crates/ox-core/tests/transfer_cases/staging_cleanup.rs, native/crates/ox-core/tests/transfer_cases/case_twins.rs, native/crates/ox-core/src/transfer/names.rs unit tests."
 
 [[feature]]
 id = "XFER-003"

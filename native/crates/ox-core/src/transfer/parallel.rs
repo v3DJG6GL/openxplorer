@@ -291,6 +291,8 @@ pub(crate) struct FileJob {
 /// A file a worker has copied, or failed to.
 pub(crate) struct Finished {
     pub(crate) job: FileJob,
+    /// Whether the worker created what is at the target.
+    pub(crate) created: bool,
     pub(crate) result: Result<Handled, TransferError>,
 }
 
@@ -515,10 +517,12 @@ impl Shared {
             let Ok(job) = job else {
                 return;
             };
+            let mut created = false;
             let result = if self.abandoned.load(Ordering::Acquire) {
                 Err(TransferError::Cancelled)
             } else {
-                let copy = AssertUnwindSafe(|| copy_small_file(&job, &self.cancel, &self.copying));
+                let copy =
+                    AssertUnwindSafe(|| copy_small_file(&job, &self.cancel, &self.copying, &mut created));
                 panic::catch_unwind(copy).unwrap_or_else(|panic| {
                     // The copy waiting for this file hears of it, so it
                     // never waits forever.
@@ -527,7 +531,7 @@ impl Shared {
                     Err(stopped_unexpectedly())
                 })
             };
-            if self.done.send(Finished { job, result }).is_err() {
+            if self.done.send(Finished { job, created, result }).is_err() {
                 return;
             }
         }
@@ -543,10 +547,13 @@ impl Shared {
 /// before, and changed since. What it is now is what the copy is checked
 /// against (a change while it is copied then fails the check, as it does
 /// one at a time) and what a move records of it (XFER-013).
+///
+/// `created` is set once the copy created its target.
 fn copy_small_file(
     job: &FileJob,
     cancel: &Cancellation,
     copying: &Copying,
+    created: &mut bool,
 ) -> Result<Handled, TransferError> {
     cancel.wait_while_paused();
     cancel.check()?;
@@ -554,11 +561,14 @@ fn copy_small_file(
         let copied = job
             .source
             .inspect_and_copy(job.target.as_ref(), SMALL_FILE, cancel, &mut |_, _| {
+                *created = true;
                 cancel.wait_while_paused();
             })?;
         if let Some(info) = copied {
             return Ok(Handled::Copied(info));
         }
+        // What it created it has removed.
+        *created = false;
     }
     // XFER-017: inspected without following a symbolic link.
     let info = job.source.info(Some(cancel))?;
@@ -573,11 +583,13 @@ fn copy_small_file(
             copying,
             cancel,
             &mut |_| {
+                *created = true;
                 cancel.wait_while_paused();
             },
         )
     } else {
         job.source.copy_file(job.target.as_ref(), cancel, &mut |_, _| {
+            *created = true;
             cancel.wait_while_paused();
         })
     };

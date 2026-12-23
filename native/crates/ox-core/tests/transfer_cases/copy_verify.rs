@@ -13,8 +13,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use ox_core::gio_node::GioNode;
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, CopyOptions, CopyVerify, FilesystemInfo, ItemIdentity, Node, NodeInfo,
-    NodeKind, ReadStream, TransferEngine, TransferError, WriteGuard, WriteStream,
+    Cancellation, ConflictPolicy, CopyOptions, CopyVerify, FailureAnswer, FilesystemInfo, ItemIdentity, Node,
+    NodeInfo, NodeKind, ReadStream, TransferEngine, TransferError, WriteGuard, WriteStream,
 };
 
 use crate::transfer_support::*;
@@ -28,6 +28,8 @@ enum Fault {
     /// Every streamed copy ends at this offset, as a write the drive
     /// lost would.
     EndAt(u64),
+    /// The drive is full: the first write of every streamed copy fails.
+    DriveFull,
     /// The user cancels as the copy is about to be read back.
     CancelOnReadBack(Cancellation),
 }
@@ -60,6 +62,7 @@ struct FaultyWriter {
 enum WriterFault {
     FlipBit(u64),
     EndAt(u64),
+    DriveFull,
 }
 
 impl Write for FaultyWriter {
@@ -81,6 +84,7 @@ impl Write for FaultyWriter {
                 let kept = end.saturating_sub(start).min(block.len() as u64);
                 block.truncate(usize::try_from(kept).expect("a block"));
             }
+            WriterFault::DriveFull => return Err(io::ErrorKind::StorageFull.into()),
         }
         self.inner.write_all(&block)?;
         self.written += buffer.len() as u64;
@@ -149,6 +153,7 @@ impl Node for Faulty {
         let fault = match self.fault {
             Fault::FlipBit(at) => WriterFault::FlipBit(at),
             Fault::EndAt(end) => WriterFault::EndAt(end),
+            Fault::DriveFull => WriterFault::DriveFull,
             Fault::CancelOnReadBack(_) => WriterFault::EndAt(u64::MAX),
         };
         Ok(Box::new(FaultyWriter {
@@ -295,6 +300,31 @@ fn a_full_check_finds_a_flipped_bit_and_publishes_nothing() {
         bytes,
         "the source is kept"
     );
+}
+
+/// A streamed copy inside a folder that fails before its first byte is
+/// asked about alone, and the empty file it created is removed.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn a_streamed_copy_that_fails_at_once_leaves_only_its_file_out() {
+    for workers in [1, 4] {
+        let (fixture, source, _) = fixture_with_source();
+        let folder = fixture.source_folder.join("photos");
+        fs::create_dir(&folder).expect("a folder");
+        for number in 0..10 {
+            fs::copy(&source, folder.join(format!("{number}.raw"))).expect("a photo");
+        }
+        let mut engine = engine(options(CopyVerify::Quick, 0), Some(Fault::DriveFull))
+            .with_copy_workers(workers)
+            .with_failure_question(|_| FailureAnswer::Skip);
+
+        let result = fixture.run(&mut engine, &[&folder], Request::Copy(ConflictPolicy::Skip));
+
+        assert_eq!(result.errors.len(), 10, "{result:?}");
+        assert!(result.errors[0].starts_with("photos/"), "{result:?}");
+        assert!(list(&fixture.destination_folder.join("photos")).is_empty());
+    }
 }
 
 #[test]

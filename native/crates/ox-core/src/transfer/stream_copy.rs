@@ -219,6 +219,7 @@ pub(crate) fn copy_checked(
     let total = source_info.size;
     let copied = match open_streams(source, target, cancel)? {
         Some((mut reader, writer)) => {
+            report(FileStep::Writing { written: 0, total });
             let copier = StreamCopier::new(cancel, copying.throttle(), verify == CopyVerify::Full);
             let streamed = write_stream(&copier, &mut reader, writer, &mut |written| {
                 report(FileStep::Writing { written, total });

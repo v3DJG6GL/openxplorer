@@ -41,6 +41,7 @@ impl Provider for PartialSubtree {
     ) -> Result<(), TransferError> {
         if self.copies.fetch_add(1, Ordering::SeqCst) == 1 {
             fs::write(target.path().expect("local test destination"), "partial")?;
+            progress(7, 15);
             return Err(TransferError::failed("Injected second-file copy failure."));
         }
         node.local_copy_file(target, cancel, progress)

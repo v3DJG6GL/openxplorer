@@ -173,6 +173,7 @@ impl LocalNode {
             .write(true)
             .create_new(true)
             .open(target_path)?;
+        progress(0, total);
         let mut buffer = [0u8; 8192];
         let mut current = 0u64;
         loop {

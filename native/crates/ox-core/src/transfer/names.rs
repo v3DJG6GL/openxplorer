@@ -129,6 +129,14 @@ pub(crate) fn child_node(folder: &dyn Node, name: impl AsRef<OsStr>) -> Result<B
     Ok(folder.child(name))
 }
 
+/// The refusal to write `target`, whose name is taken.
+pub(crate) fn name_taken(target: &dyn Node) -> TransferError {
+    TransferError::Exists(crate::i18n::format_message(
+        "An item named “{name}” already exists. Nothing was overwritten.",
+        &[("name", &target.display_name())],
+    ))
+}
+
 /// True when `name` would not name an item in `folder` but lead elsewhere:
 /// SMB separates folders with a backslash, so on a share
 /// `..\..\Budget.xlsx` is a file two folders up.

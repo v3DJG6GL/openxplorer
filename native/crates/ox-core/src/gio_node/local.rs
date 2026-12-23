@@ -196,6 +196,7 @@ pub(super) fn copy_small(
     let Ok(output) = rustix::fs::open(target, create, Mode::RUSR | Mode::WUSR).map(File::from) else {
         return Ok(None);
     };
+    progress(0, info.size);
     // Cloned where the file system shares blocks between files, as GIO's
     // copy tries first.
     if info.size > 0 && rustix::fs::ioctl_ficlone(&output, &input).is_ok() {
@@ -444,6 +445,40 @@ mod tests {
 
         assert!(!path("new").exists());
         assert_eq!(fs::read(path("taken")).unwrap(), b"keep me");
+    }
+
+    /// A copy reports as soon as it has created its file, an empty one too,
+    /// and never when it created none, so the engine knows whose file is
+    /// there after a failure.
+    ///
+    /// parity: XFER-002
+    #[test]
+    fn the_first_report_says_that_the_copy_created_its_file() {
+        let folder = temporary_folder();
+        let path = |name: &str| folder.path().join(name);
+        fs::write(path("empty"), b"").unwrap();
+        fs::write(path("full"), b"full").unwrap();
+        fs::write(path("taken"), b"keep me").unwrap();
+        let reports = |source: &str, target: &str| {
+            let mut reports = Vec::new();
+            let target = path(target);
+            copy_small(
+                &path(source),
+                &target,
+                LIMIT,
+                &Cancellation::new(),
+                &mut |done, size| {
+                    reports.push((done, size, target.exists()));
+                },
+            )
+            .expect("no failure");
+            reports
+        };
+
+        assert_eq!(reports("empty", "a").first(), Some(&(0, 0, true)));
+        assert_eq!(reports("full", "b").first(), Some(&(0, 4, true)));
+        assert!(reports("full", "taken").is_empty());
+        assert!(reports("missing", "taken").is_empty());
     }
 
     /// parity: XFER-007, XFER-017

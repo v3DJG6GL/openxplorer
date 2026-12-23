@@ -125,7 +125,7 @@ pub(crate) use modes::{
 };
 pub use move_by_copying::{MoveByCopyingItem, MoveByCopyingQuestion};
 pub use names::{is_own_backup_name, is_own_staging_name};
-pub(crate) use names::{is_path_on_share, planned_child, staging_name};
+pub(crate) use names::{is_path_on_share, name_taken, planned_child, staging_name};
 pub use node::{ItemIdentity, ListedChild, Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 pub use options::{CopyOptions, CopyVerify, COPY_SPEED_LIMITS, QUICK_TIME_TOLERANCE};
 pub use request::MAX_ITEMS;
