@@ -332,7 +332,8 @@ impl BrowserWindow {
     /// Opens `entry` as a double-click on it does: read again, a share
     /// mounted or signed in to first, a folder in the tab, a file in its
     /// application, a link followed, an item gone said so. Home's Recent
-    /// and Favorites rows open this way too.
+    /// and Favorites rows and a file typed into the address bar open this
+    /// way too.
     pub(super) fn activate_listed_entry(&self, entry: Entry) {
         // An item in the Recycle Bin is not opened: as in Windows, its
         // Properties show where it came from and when it was deleted.
@@ -524,8 +525,10 @@ impl BrowserWindow {
         ));
     }
 
-    /// Opens an entry of a typed address or another app's request; in a
-    /// file dialog, a file is the choice (INT-032).
+    /// Opens the item a typed address named: a file as a double-click on it
+    /// does ([`Self::activate_listed_entry`]), a program's question and a
+    /// broken shortcut's included; in a file dialog, a file is the choice
+    /// (INT-032).
     fn activate_entry(&self, entry: &Entry) {
         if self.is_picking() && matches!(activation_for(entry), Activation::File | Activation::Archive) {
             self.pick_activated(entry);
@@ -533,15 +536,11 @@ impl BrowserWindow {
         }
         match activation_for(entry) {
             Activation::Folder(uri) => self.navigate_or_report(&uri),
-            Activation::File => {
-                let file = entry.clone();
-                self.after_mounting(&entry.uri, move |window| window.open_file(&file));
-            }
+            Activation::File | Activation::Refused(_) => self.activate_listed_entry(entry.clone()),
             Activation::Archive => {
                 let archive = entry.clone();
                 self.after_mounting(&entry.uri, move |window| window.open_archive_or_file(&archive));
             }
-            Activation::Refused(message) => self.show_message(message),
         }
     }
 
@@ -881,7 +880,12 @@ impl BrowserWindow {
             }
         };
         match activation_for(&entry) {
-            Activation::Refused(message) => self.show_message(message),
+            Activation::Refused(message) if request.source == AddressSource::Pasted => {
+                self.show_message(message);
+            }
+            // As a double-click says it, a broken shortcut's question
+            // included; a refused address is not added to the history.
+            Activation::Refused(_) => self.activate_entry(&entry),
             Activation::File if request.source == AddressSource::Pasted => {
                 self.accept_address(request.typed, request.source);
                 self.show_in_its_folder(&entry.uri);

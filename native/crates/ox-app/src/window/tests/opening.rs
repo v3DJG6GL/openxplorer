@@ -366,6 +366,33 @@ fn enter_on_several_items_opens_each_and_asks_for_many() {
     assert_eq!(test.context.recorded_launches().len(), 14, "nothing more opened");
 }
 
+/// Adds a script, `tidy.sh`, and a binary, `tool`, the user may run.
+pub(super) fn write_programs(fixture: &Fixture) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let script = fixture.path("tidy.sh");
+    fs::write(&script, "#!/bin/sh\ntouch ran\n").expect("fixture script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let tool = fixture.path("tool");
+    fs::copy("/usr/bin/true", &tool).expect("the test system has true");
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).expect("executable");
+}
+
+/// Turns on "Running programs and scripts", which is off by default.
+pub(super) fn ask_to_run_scripts(test: &TestWindow) {
+    let update = PreferencesUpdate {
+        ask_to_run_programs: Some(true),
+        ..PreferencesUpdate::default()
+    };
+    Settings::open(test.settings_directory())
+        .update_preferences(&update)
+        .expect("the settings file takes the choice");
+    test.context.reload_settings();
+    wait_until("the window to read the choice", || {
+        test.context.settings_data().preferences.ask_to_run_programs
+    });
+}
+
 /// An executable script opens in its application; with "Running
 /// programs and scripts" on, opening it asks first: Open opens it
 /// without running it, Cancel does nothing and Run runs it. A binary asks
@@ -378,12 +405,7 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
     use std::os::unix::fs::PermissionsExt;
 
     let fixture = Fixture::standard();
-    let script = fixture.path("tidy.sh");
-    fs::write(&script, "#!/bin/sh\ntouch ran\n").expect("fixture script");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
-    let tool = fixture.path("tool");
-    fs::copy("/usr/bin/true", &tool).expect("the test system has true");
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).expect("executable");
+    write_programs(&fixture);
     let test = TestWindow::open(&fixture.uri());
     test.context.record_runs();
 
@@ -402,17 +424,7 @@ fn opening_a_script_asks_to_run_it_only_when_the_settings_say_so() {
     assert_eq!(test.context.recorded_launches().len(), 1, "Run does not open it");
     test.context.record_runs();
 
-    let update = PreferencesUpdate {
-        ask_to_run_programs: Some(true),
-        ..PreferencesUpdate::default()
-    };
-    Settings::open(test.settings_directory())
-        .update_preferences(&update)
-        .expect("the settings file takes the choice");
-    test.context.reload_settings();
-    wait_until("the window to read the choice", || {
-        test.context.settings_data().preferences.ask_to_run_programs
-    });
+    ask_to_run_scripts(&test);
     test.window.activate_item(test.position_of("tidy.sh"));
     let dialog = open_dialog(&test);
     assert_eq!(dialog.title_text(), "Run this program?");

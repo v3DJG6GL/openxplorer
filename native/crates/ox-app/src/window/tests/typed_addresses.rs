@@ -15,6 +15,8 @@ use ox_core::typed_addresses::{TypedAddresses, TYPED_ADDRESSES_FILE};
 use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::address_bar::AddressMode;
+use crate::window::tests::file_ops_support::{dialog_over, open_dialog, wait_for_no_dialog};
+use crate::window::tests::opening::{ask_to_run_scripts, write_programs};
 
 /// A fixture with a folder whose name has a space, as Copy as path quotes
 /// it.
@@ -111,6 +113,170 @@ fn environment_variables_in_a_typed_address_are_expanded() {
     test.window.submit_address("%OX_TEST_NOT_SET%/Team files");
     wait_until("the not-found box", || test.window.has_open_dialog());
     assert_eq!(test.window.current_uri(), Some(team_files));
+}
+
+/// Types the path of `name`, an item of `fixture`, into the address bar
+/// and presses Enter.
+fn type_path(test: &TestWindow, fixture: &Fixture, name: &str) {
+    test.activate("location", None);
+    test.window
+        .submit_address(&fixture.path(name).display().to_string());
+}
+
+/// The typed path of a program asks "Run this program?" as a double-click
+/// on it does: Cancel and Escape do nothing and Run runs it. The address
+/// goes to the typed history. The program used to open at once, which only
+/// reached Open with.
+///
+/// parity: OPEN-008, NAV-033
+#[gtk::test]
+fn a_typed_program_asks_before_it_runs() {
+    let fixture = Fixture::standard();
+    write_programs(&fixture);
+    let test = TestWindow::open(&fixture.uri());
+    test.context.record_runs();
+
+    type_path(&test, &fixture, "tool");
+    let dialog = open_dialog(&test);
+    assert_eq!(dialog.title_text(), "Run this program?");
+    assert_eq!(dialog.button_labels(), ["Cancel", "Open", "Run"]);
+    dialog.press("Cancel");
+    wait_for_no_dialog(&test);
+    type_path(&test, &fixture, "tool");
+    // Escape closes the dialog window.
+    open_dialog(&test).close();
+    wait_for_no_dialog(&test);
+    wait_for(Duration::from_millis(200));
+    assert!(test.context.recorded_launches().is_empty(), "nothing opened");
+    assert!(test.context.recorded_runs().is_empty(), "nothing ran");
+
+    type_path(&test, &fixture, "tool");
+    open_dialog(&test).press("Run");
+    wait_until("the program to run", || {
+        test.context.recorded_runs() == [fixture.uri_of("tool")]
+    });
+    assert!(
+        test.context.recorded_launches().is_empty(),
+        "Run does not open it"
+    );
+    assert_eq!(test.window.current_uri(), Some(fixture.uri()), "the tab stays");
+    assert_eq!(
+        test.window.address_bar().typed_history(),
+        [fixture.path("tool").display().to_string()]
+    );
+}
+
+/// A typed script asks only with "Running programs and scripts" on, and an
+/// ordinary file never does. Open, the default, opens it and Run runs it.
+///
+/// parity: OPEN-008
+#[gtk::test]
+fn a_typed_script_asks_only_when_the_settings_say_so() {
+    let fixture = Fixture::standard();
+    write_programs(&fixture);
+    let test = TestWindow::open(&fixture.uri());
+    test.context.record_runs();
+
+    type_path(&test, &fixture, "tidy.sh");
+    wait_until("the script to open", || {
+        test.context.recorded_launches() == [fixture.uri_of("tidy.sh")]
+    });
+    ask_to_run_scripts(&test);
+    type_path(&test, &fixture, "Notes 2.txt");
+    wait_until("the text file to open", || {
+        test.context.recorded_launches().len() == 2
+    });
+    assert!(dialog_over(&test).is_none(), "neither asked");
+
+    type_path(&test, &fixture, "tidy.sh");
+    let dialog = open_dialog(&test);
+    assert_eq!(dialog.title_text(), "Run this program?");
+    dialog.press_primary();
+    wait_until("the script to open again", || {
+        test.context.recorded_launches().len() == 3
+    });
+    assert!(test.context.recorded_runs().is_empty(), "Open does not run it");
+    wait_for_no_dialog(&test);
+    type_path(&test, &fixture, "tidy.sh");
+    open_dialog(&test).press("Run");
+    wait_until("the script to run", || {
+        test.context.recorded_runs() == [fixture.uri_of("tidy.sh")]
+    });
+    assert_eq!(test.context.recorded_launches().len(), 3, "Run does not open it");
+}
+
+/// A pasted program or script is shown in its folder: it neither asks nor
+/// opens nor runs, whatever the settings say.
+///
+/// parity: NAV-032, OPEN-008
+#[gtk::test]
+fn a_pasted_program_is_only_shown_in_its_folder() {
+    let fixture = Fixture::standard();
+    write_programs(&fixture);
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    test.context.record_runs();
+    ask_to_run_scripts(&test);
+
+    for name in ["tool", "tidy.sh"] {
+        test.window
+            .go_to_pasted_address(&fixture.path(name).display().to_string());
+        wait_until("the program selected in its folder", || {
+            test.window.folder_pane().model().selected_uris() == [fixture.uri_of(name)]
+        });
+        wait_for(Duration::from_millis(200));
+        assert!(dialog_over(&test).is_none(), "{name} asks nothing");
+    }
+    assert!(test.context.recorded_launches().is_empty(), "nothing opened");
+    assert!(test.context.recorded_runs().is_empty(), "nothing ran");
+}
+
+/// A typed `.desktop` link goes where it points, as a double-click on it
+/// does.
+///
+/// parity: OPEN-009, NAV-033
+#[gtk::test]
+fn a_typed_desktop_link_goes_where_it_points() {
+    let fixture = Fixture::standard();
+    let link = format!(
+        "[Desktop Entry]\nType=Link\nName=Documents\nURL={}\n",
+        fixture.uri_of("Documents")
+    );
+    fs::write(fixture.path("Documents link.desktop"), link).expect("the fixture is writable");
+    let test = TestWindow::open(&fixture.uri());
+
+    type_path(&test, &fixture, "Documents link.desktop");
+
+    wait_until("the linked folder", || {
+        test.window.current_uri() == Some(fixture.uri_of("Documents"))
+    });
+    assert!(
+        test.context.recorded_launches().is_empty(),
+        "the link file is not opened"
+    );
+}
+
+/// A typed broken shortcut asks "Problem with Shortcut", as a double-click
+/// on it does; the address was refused, so it is not in the typed history.
+///
+/// parity: OPEN-028, NAV-033, NAV-043
+#[gtk::test]
+fn a_typed_broken_shortcut_says_so() {
+    let fixture = Fixture::standard();
+    let broken = fixture.path("Old plan.txt - Shortcut");
+    std::os::unix::fs::symlink(fixture.path("Old plan.txt"), &broken).expect("link");
+    let test = TestWindow::open(&fixture.uri());
+
+    type_path(&test, &fixture, "Old plan.txt - Shortcut");
+
+    let dialog = open_dialog(&test);
+    assert_eq!(dialog.title_text(), "Problem with Shortcut");
+    dialog.press("No");
+    wait_for_no_dialog(&test);
+    assert!(fs::symlink_metadata(&broken).is_ok(), "No keeps the shortcut");
+    assert!(
+        test.window.address_bar().typed_history().is_empty(),
+        "a refused address is not remembered"
+    );
 }
 
 /// Only a typed address that opens a folder marks the tab for its first
