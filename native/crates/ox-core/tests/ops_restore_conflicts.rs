@@ -787,6 +787,40 @@ fn a_restored_item_is_not_replaced_by_the_next_one() {
     }
 }
 
+/// A folder that was restored in place of a newer one has no file of the
+/// name another item is restored to: that item is restored into it.
+///
+/// parity: OPS-041, XFER-009
+#[test]
+fn a_file_is_restored_into_a_folder_restored_before_it() {
+    let _recycle_bin = use_recycle_bin();
+    for replaced_files in [ReplacedFiles::Overwrite, ReplacedFiles::RecycleBin] {
+        let temp = tempfile::tempdir().unwrap();
+        let docs = temp.path().join("Docs");
+        let plan = docs.join("plan.txt");
+        fs::create_dir(&docs).unwrap();
+        fs::write(&plan, b"trashed").unwrap();
+        trash(&[&plan]);
+        let plan_uri = recycled_from(&plan, 1)[0].uri.clone();
+        fs::write(docs.join("other.txt"), b"other").unwrap();
+        trash(&[&docs]);
+        let docs_uri = recycled_from(&docs, 1)[0].uri.clone();
+        fs::create_dir(&docs).unwrap();
+        fs::write(&plan, b"newer").unwrap();
+        let context = OperationContext {
+            replaced_files,
+            ..OperationContext::default()
+        };
+
+        let outcome = restore(&scan(&[docs_uri, plan_uri]), &[Resolution::Replace; 2], &context);
+
+        assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result.errors);
+        assert_eq!(outcome.result.done.len(), 2, "{replaced_files:?}");
+        assert_eq!(fs::read(&plan).unwrap(), b"trashed");
+        assert_eq!(fs::read(docs.join("other.txt")).unwrap(), b"other");
+    }
+}
+
 /// With the switch off, a restore cancelled before the swap leaves the
 /// newer file as it was and the item in the Recycle Bin.
 ///

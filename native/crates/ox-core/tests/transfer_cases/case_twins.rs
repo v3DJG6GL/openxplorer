@@ -33,6 +33,19 @@ enum Fails {
     MidwayUnsaid,
 }
 
+/// How the share tells its items apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// It says who an item is, as a FAT drive on this computer does.
+    Identified,
+    /// Only its listing does.
+    Listed,
+    /// Its listing would, but is refused.
+    Unlistable,
+    /// Only its listing does, and case counts.
+    ListedWithCase,
+}
+
 /// A share at `root` that ignores case in names. Nothing is moved onto it
 /// by a rename.
 struct CaseShare {
@@ -41,6 +54,7 @@ struct CaseShare {
     other: bool,
     /// Lists `a.txt` before `A.txt`.
     lower_first: bool,
+    names: Names,
     /// The names whose copy fails, or whose folder cannot be listed.
     failing: Mutex<HashSet<OsString>>,
     fails: Fails,
@@ -58,6 +72,7 @@ impl CaseShare {
             root: fixture.destination_folder.clone(),
             other: false,
             lower_first,
+            names: Names::Identified,
             failing: Mutex::default(),
             fails: Fails::Unreadable,
             creating: Mutex::default(),
@@ -72,6 +87,9 @@ impl CaseShare {
         let Ok(below) = node.local_path().strip_prefix(&self.root) else {
             return node.clone();
         };
+        if self.names == Names::ListedWithCase {
+            return node.clone();
+        }
         let mut path = self.root.clone();
         for name in below {
             let wanted = name.to_string_lossy().to_lowercase();
@@ -127,7 +145,11 @@ impl Provider for CaseShare {
     }
 
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
-        self.stored(node).local_info(cancel)
+        let mut info = self.stored(node).local_info(cancel)?;
+        if self.names != Names::Identified && self.is_inside(node.local_path()) {
+            info.identity = None;
+        }
+        Ok(info)
     }
 
     fn children(
@@ -140,6 +162,9 @@ impl Provider for CaseShare {
         }
         if self.is_inside(node.local_path()) {
             self.listed.fetch_add(1, Ordering::SeqCst);
+            if self.names == Names::Unlistable {
+                return Err(TransferError::PermissionDenied("Permission denied".into()));
+            }
         }
         let mut children = self.stored(node).local_children(cancel)?;
         children.sort_by_key(|child| child.name());
@@ -284,6 +309,7 @@ impl Case {
             root: fixture.destination_folder.clone(),
             other: self.other,
             lower_first: self.lower_first,
+            names: Names::Identified,
             failing: Mutex::new(self.failing.into_iter().map(OsString::from).collect()),
             fails: self.fails,
             creating: Mutex::default(),
@@ -608,6 +634,11 @@ fn replace_never_takes_a_case_twin_the_same_run_put_there() {
         assert_eq!(landed.len(), 1, "{case}: {landed:?}");
         assert_eq!(read(&fixture.destination_folder.join(&landed[0])), "upper");
         assert_eq!(share.copied.load(Ordering::SeqCst), 1, "{case}");
+        assert_eq!(
+            share.listed.load(Ordering::SeqCst),
+            0,
+            "a drive says who they are"
+        );
         fixture.assert_no_staging();
     }
 }
@@ -702,4 +733,101 @@ fn replacing_items_of_other_names_lists_no_folder() {
 
     assert_eq!(result.done.len(), 20, "{result:?}");
     assert_eq!(share.listed.load(Ordering::SeqCst), 0);
+}
+
+/// A share does not say who an item is, so its listing decides: with one
+/// name in it the twins are one item and the second is refused, also when
+/// the folder cannot be listed; with both, each replaces its own.
+///
+/// parity: XFER-009, XFER-013
+#[test]
+fn a_share_tells_twins_apart_by_its_listing() {
+    for (names, replaced) in [
+        (Names::Listed, 1),
+        (Names::Unlistable, 1),
+        (Names::ListedWithCase, 2),
+    ] {
+        let fixture = Fixture::new();
+        two_files(&fixture.source_folder);
+        write(&fixture.destination_folder.join("A.txt"), "old");
+        if names == Names::ListedWithCase {
+            write(&fixture.destination_folder.join("a.txt"), "old");
+        }
+        let mut share = Arc::into_inner(CaseShare::new(&fixture, false)).unwrap();
+        share.names = names;
+        let mut engine = fixture
+            .engine(Arc::new(share))
+            .with_move_by_copying_question(|_| true);
+        let twins = FILES.map(|(name, _)| fixture.source_folder.join(name));
+
+        let result = fixture.run(
+            &mut engine,
+            &[&twins[0], &twins[1]],
+            Request::Move(ConflictPolicy::Replace),
+        );
+
+        assert_eq!(result.done.len(), replaced, "{result:?}");
+        assert_eq!(result.errors.len(), 2 - replaced, "{result:?}");
+        assert_eq!(read(&fixture.destination_folder.join("A.txt")), "upper");
+        assert_eq!(twins[1].exists(), replaced == 1);
+        let left = [&twins[1], &fixture.destination_folder.join("a.txt")];
+        assert!(left
+            .into_iter()
+            .any(|path| path.exists() && read(path) == "lower"));
+    }
+}
+
+/// Try Again after a folder's merge stopped half way replaces what the
+/// first attempt put there, as its originals are all still in place; but
+/// not what another item brought.
+///
+/// parity: XFER-009, OPS-047
+#[test]
+fn try_again_replaces_what_the_first_attempt_put_there() {
+    for (moves, brought) in [(true, false), (false, false), (true, true)] {
+        let fixture = Fixture::new();
+        let folder = fixture.source_folder.join("Docs");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            write_below(&folder.join(name), "new");
+            write_below(&fixture.destination_folder.join("Docs").join(name), "old");
+        }
+        let other = fixture.source_folder.join("other/Docs");
+        write_below(&other.join("a.txt"), "other");
+        // A folder where `b.txt` goes stops the merge until it is removed.
+        let clash = fixture.destination_folder.join("Docs/b.txt");
+        fs::remove_file(&clash).unwrap();
+        fs::create_dir(&clash).unwrap();
+        let mut engine = fixture
+            .engine(CaseShare::new(&fixture, false))
+            .with_move_by_copying_question(|_| true)
+            .with_failure_question(move |_: &FailedItem| {
+                if fs::remove_dir(&clash).is_ok() {
+                    FailureAnswer::Retry
+                } else {
+                    FailureAnswer::Skip
+                }
+            });
+        let items: &[&Path] = if brought { &[&other, &folder] } else { &[&folder] };
+        let request = if moves {
+            Request::Move(ConflictPolicy::Replace)
+        } else {
+            Request::Copy(ConflictPolicy::Replace)
+        };
+
+        let result = fixture.run(&mut engine, items, request);
+
+        assert_eq!(result.errors.len(), usize::from(brought), "{result:?}");
+        let landed = fixture.destination_folder.join("Docs");
+        assert_eq!(read(&landed.join("a.txt")), if brought { "other" } else { "new" });
+        if !brought {
+            assert_eq!(read(&landed.join("c.txt")), "new");
+        }
+        assert_eq!(folder.join("a.txt").exists(), !moves || brought);
+    }
+}
+
+/// Writes `text` to `path`, whose folders are made first.
+fn write_below(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write(path, text);
 }

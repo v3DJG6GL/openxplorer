@@ -237,15 +237,20 @@ impl Replacement<'_> {
                 // leave the source in place. The destination already holds
                 // the file, so only the source name goes, as the move asked.
                 let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
-                if same_file {
+                let backup = if same_file {
                     source.delete()?;
-                } else if self.arrivals.holds(destination, existing.identity, self.cancel) {
+                    None
+                } else if self
+                    .arrivals
+                    .holds_known(destination, existing.identity, self.cancel)
+                {
                     return Err(Arrivals::refusal(destination));
                 } else {
-                    self.overwrite(source, destination)?;
-                }
+                    self.overwrite(source, destination)?
+                };
+                // The new file is there, also if the backup has to stay.
                 self.arrivals.add(destination, incoming.identity);
-                Ok(true)
+                backup.map_or(Ok(true), |backup| discard_backup(backup.as_ref()).map(|()| true))
             }
             _ => Err(TransferError::failed(crate::i18n::gettext(
                 "This item type cannot be replaced automatically.",
@@ -282,11 +287,18 @@ impl Replacement<'_> {
 
     /// Overwrites one file or link through the backend's explicit overwrite
     /// move, or reversibly (XFER-010) where the backend cannot do it in one
-    /// step.
-    fn overwrite(&self, source: &dyn Node, destination: &dyn Node) -> Result<(), TransferError> {
+    /// step; the old file's backup is then returned, for
+    /// [`discard_backup`].
+    fn overwrite(
+        &self,
+        source: &dyn Node,
+        destination: &dyn Node,
+    ) -> Result<Option<Box<dyn Node>>, TransferError> {
         match source.replace_native(destination, Some(self.cancel)) {
-            Err(TransferError::ReplaceUnsupported(_)) => replace_via_backup(source, destination, self.cancel),
-            other => other,
+            Err(TransferError::ReplaceUnsupported(_)) => {
+                replace_via_backup(source, destination, self.cancel).map(Some)
+            }
+            other => other.map(|()| None),
         }
     }
 }
@@ -314,17 +326,18 @@ pub(crate) fn is_same_file(
 ///
 /// The old destination is kept under an unguessable sibling name until the
 /// completed incoming file is installed. If installing fails, the old name
-/// is restored. No copy/delete fallback is used.
+/// is restored. No copy/delete fallback is used. Returns the old file under
+/// its backup name.
 fn replace_via_backup(
     source: &dyn Node,
     destination: &dyn Node,
     cancel: &Cancellation,
-) -> Result<(), TransferError> {
+) -> Result<Box<dyn Node>, TransferError> {
     let parent = destination
         .parent()
         .ok_or_else(|| TransferError::failed(crate::i18n::gettext("Filesystem roots cannot be replaced.")))?;
-    let backup = reserve_backup_name(parent.as_ref(), cancel)?;
-    let backup = backup.as_ref();
+    let reserved = reserve_backup_name(parent.as_ref(), cancel)?;
+    let backup = reserved.as_ref();
     // Last chance to stop: from here on, the renames run to completion.
     cancel.check()?;
     move_aside(destination, backup)?;
@@ -337,8 +350,13 @@ fn replace_via_backup(
         restore_backup(backup, destination)?;
         return Err(install_error);
     }
-    // Only now, with the new file installed, is the old one discarded, as the
-    // user's Replace asked. A failure leaves it, and the message says where.
+    Ok(reserved)
+}
+
+/// Discards the old file `backup`, only now that the new one is installed,
+/// as the user's Replace asked. A failure leaves it, and the message says
+/// where.
+fn discard_backup(backup: &dyn Node) -> Result<(), TransferError> {
     backup.delete().map_err(|cleanup_error| {
         TransferError::RecoveryRequired(crate::i18n::format_message("Replacement completed, but the prior file remains at {uri}. Remove that backup after checking the new file. {cleanup_error}", &[("uri", &backup.uri()), ("cleanup_error", &(cleanup_error).to_string())]))
     })

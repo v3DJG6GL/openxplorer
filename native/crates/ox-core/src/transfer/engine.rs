@@ -261,8 +261,8 @@ impl TransferEngine {
     }
 
     /// What this engine's runs put at the destination.
-    pub(crate) fn arrivals(&self) -> &Arrivals {
-        &self.arrivals
+    pub(crate) fn arrivals(&mut self) -> &mut Arrivals {
+        &mut self.arrivals
     }
 
     /// Records in `journal` which items of its copies and moves ended, the
@@ -1105,12 +1105,11 @@ impl TransferEngine {
             return Ok(ItemOutcome::Skipped);
         };
         let destination = destination.as_ref();
-        // XFER-009: refused before a big file is copied for nothing. What
-        // only the item itself tells is found when it would be replaced.
+        self.arrivals.start_item(&selected.uri, destination);
+        // XFER-009: refused before a big file is copied for nothing.
         if placement.policy == ConflictPolicy::Replace
             && selected.kind != NodeKind::Directory
-            && self.arrivals.holds(destination, None, batch.cancel)
-            && destination.exists(Some(batch.cancel))
+            && self.arrivals.holds(destination, batch.cancel)
         {
             return Err(Arrivals::refusal(destination));
         }

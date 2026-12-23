@@ -405,7 +405,7 @@ impl<'a> Run<'a> {
     }
 
     /// What the items without a conflict did, to go on with later.
-    fn into_free_items_done(self) -> FreeItemsDone {
+    fn into_free_items_done(mut self) -> FreeItemsDone {
         let job = lock(&self.job).clone();
         FreeItemsDone {
             total: self.total,
@@ -414,7 +414,7 @@ impl<'a> Run<'a> {
             before: self.before,
             removed_folders: self.removed_folders,
             job,
-            arrivals: self.engine.arrivals().clone(),
+            arrivals: std::mem::take(self.engine.arrivals()),
         }
     }
 
@@ -568,14 +568,12 @@ impl<'a> Run<'a> {
         let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin;
         // An item this transfer put there is not the one to replace: the
         // engine refuses it, and asks about the incoming one.
-        let is_own = || {
-            let identity = existing.info(Some(cancel)).ok().and_then(|info| info.identity);
-            self.engine.arrivals().holds(&existing, identity, cancel)
-        };
+        let arrivals = self.engine.arrivals();
+        arrivals.start_item(&canonical_item(&item.uri), &existing);
         let keepable = recycles
             && both_files
             && path.is_some()
-            && !is_own()
+            && !arrivals.holds(&existing, cancel)
             && existing.can_trash(Some(cancel)).unwrap_or(false);
         let (true, Some(path)) = (keepable, path) else {
             let part = run_on_engine(&mut self.engine, &request(ConflictPolicy::Replace), self.context)?;

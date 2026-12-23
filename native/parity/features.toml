@@ -8712,7 +8712,7 @@ python_tests = [
 ]
 bridge = ["operate"]
 native = "done"
-native_note = "Implemented in native/crates/ox-core/src/transfer/commit.rs (Replacement: explicit overwrite move, recursive folder merge keeping destination-only children, type mismatch and other types refused with the Python messages) and native/crates/ox-core/src/transfer/arrivals.rs (what the run put there). Tests: native/crates/ox-core/tests/transfer_cases/replace.rs, native/crates/ox-core/tests/transfer_cases/case_twins.rs, native/crates/ox-core/tests/ops_name_conflicts.rs, native/crates/ox-core/tests/ops_restore_conflicts.rs, native/crates/ox-core/tests/transfer_cases/conflicts.rs, native/crates/ox-core/tests/transfer_cases/gio_integration.rs, native/crates/ox-core/tests/transfer_cases/device_replace.rs, native/crates/ox-core/tests/gio_node_cases/local_adapter.rs."
+native_note = "Implemented in native/crates/ox-core/src/transfer/commit.rs (Replacement: explicit overwrite move, recursive folder merge keeping destination-only children, type mismatch and other types refused with the Python messages) and native/crates/ox-core/src/transfer/arrivals.rs (what the run put there). Tests: native/crates/ox-core/tests/transfer_cases/replace.rs, native/crates/ox-core/tests/transfer_cases/same_run.rs, native/crates/ox-core/tests/transfer_cases/case_twins.rs, native/crates/ox-core/tests/ops_name_conflicts.rs, native/crates/ox-core/tests/ops_restore_conflicts.rs, native/crates/ox-core/tests/transfer_cases/conflicts.rs, native/crates/ox-core/tests/transfer_cases/gio_integration.rs, native/crates/ox-core/tests/transfer_cases/device_replace.rs, native/crates/ox-core/tests/gio_node_cases/local_adapter.rs."
 
 [[feature]]
 id = "XFER-010"

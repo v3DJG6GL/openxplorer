@@ -485,7 +485,6 @@ pub async fn restore_answered_items(
         // What these answers put in place. The user saw none of it when
         // they answered, unlike the items restored before the question.
         let mut arrivals = Arrivals::default();
-        let identity = |item: &GioNode| item.info(None).ok().and_then(|info| info.identity);
         'answers: for resolution in [Resolution::KeepBoth, Resolution::Replace] {
             for item in &scan.items {
                 let PlannedKind::Conflict(index) = item.kind else {
@@ -509,10 +508,9 @@ pub async fn restore_answered_items(
                     more_items: true,
                 };
                 let existing = GioNode::new(&conflict.existing_uri);
+                arrivals.start_item(&item.uri, &existing);
                 match resolution {
-                    Resolution::Replace
-                        if arrivals.holds(&existing, identity(&existing), &context.cancel) =>
-                    {
+                    Resolution::Replace if arrivals.holds(&existing, &context.cancel) => {
                         questions.tell(&mut so_far.outcome.result, asked, &taken_here(&name));
                     }
                     Resolution::KeepBoth => {
@@ -525,7 +523,8 @@ pub async fn restore_answered_items(
                 }
                 if let Some((_, restored)) = so_far.placed.last().filter(|(uri, _)| *uri == item.uri) {
                     let restored = GioNode::new(restored);
-                    arrivals.add(&restored, identity(&restored));
+                    let identity = restored.info(None).ok().and_then(|info| info.identity);
+                    arrivals.add(&restored, identity);
                 }
                 if so_far.cancelled() {
                     break 'answers;

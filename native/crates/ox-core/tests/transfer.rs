@@ -10,6 +10,7 @@
 //! | `case_twins` | Names the destination takes for the same, such as `A.txt` and `a.txt` |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
 //! | `replace` | Replace: overwriting files and merging folders |
+//! | `same_run` | Replace never takes away an item the same run put there |
 //! | `cross_moves` | Moves finished by a staged copy and removing what was copied |
 //! | `failures` | Failures injected at every step of a copy or replacement |
 //! | `elevation` | Continue writes into a denied destination as administrator |
@@ -73,6 +74,8 @@ mod parallel;
 mod replace;
 #[path = "transfer_cases/same_device.rs"]
 mod same_device;
+#[path = "transfer_cases/same_run.rs"]
+mod same_run;
 #[path = "transfer_cases/skipped_moves.rs"]
 mod skipped_moves;
 #[path = "transfer_cases/snapshots.rs"]
