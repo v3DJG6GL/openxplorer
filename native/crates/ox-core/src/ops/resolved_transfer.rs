@@ -63,11 +63,11 @@ use super::run_transfer::{
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
+use crate::transfer::{planned_child, ListedFiles, SourceChange, Unreadable};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
     Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
 };
-use crate::transfer::{ListedFiles, SourceChange, Unreadable};
 
 /// The most numbers tried for a kept-both name.
 pub(super) const MAX_KEPT_NUMBER: u32 = 10_000;
@@ -239,7 +239,7 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
         ListedFiles::default()
     };
     for (uri, source) in scan.selection.iter().zip(&sources) {
-        let target = destination.child(&source.name());
+        let target = planned_child(&destination, &source.name())?;
         let merged = !merged_folders.is_empty() && merged_folders.contains(&canonical_item(uri));
         let unreadable = if merged {
             Unreadable::Fails

@@ -50,7 +50,6 @@ use super::guard::{nesting_error, MAX_DEPTH};
 use super::item_failure::{EntryDecision, ItemFailures};
 use super::journal::{ResumableFile, TransferJournal};
 use super::labels::{copy_label, verify_label};
-use super::limits::StorageRules;
 use super::modes::{
     is_admin, path_for_unix_modes, secure_local_staging, DirectoryModes, ModeTarget, ADMIN_MODE_MASK,
     PRIVATE_DIRECTORY_MODE,
@@ -342,9 +341,17 @@ impl<'a> Copier<'a> {
     ) -> Result<(), TransferError> {
         // XFER-028: on a drive that renames names it cannot store, or
         // folds case, two entries can take one name; one at a time, the
-        // second finds it taken and stops the item.
-        if self.workers.maximum() > 1 && self.unstorable.rules == StorageRules::default() {
-            return self.copy_children_in_parallel(source.planning_children(self.cancel)?, target, depth);
+        // second finds it taken and stops the item. On a share only a
+        // folder with a name to be made storable needs that.
+        let rules = self.unstorable.rules;
+        if self.workers.maximum() > 1 && !rules.restricts_names {
+            let entries = source.planning_children(self.cancel)?;
+            if entries
+                .iter()
+                .all(|entry| rules.name_problem(&entry.node.name()).is_none())
+            {
+                return self.copy_children_in_parallel(entries, target, depth);
+            }
         }
         for child in source.children(Some(self.cancel))? {
             self.copy_one(child, target, depth)?;
@@ -712,7 +719,7 @@ impl<'a> Copier<'a> {
         // XFER-028: a name made storable, or one the drive folds to another's
         // case, may be an earlier entry's. It stops the item, as a copy onto
         // it would, and is never taken for this entry's to remove.
-        if self.unstorable.rules != StorageRules::default() && child_target.exists(Some(self.cancel)) {
+        if self.unstorable.names_can_meet() && child_target.exists(Some(self.cancel)) {
             return Err(TransferError::Exists(crate::i18n::format_message(
                 "An item named “{name}” already exists. Nothing was overwritten.",
                 &[("name", &child_target.display_name())],

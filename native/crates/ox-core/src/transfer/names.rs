@@ -15,6 +15,7 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 
 use super::error::TransferError;
+use super::limits::storable_name;
 use super::node::Node;
 use crate::random::{random_hex, NAME_BYTES};
 
@@ -109,18 +110,45 @@ fn is_generated_digits(digits: &str) -> bool {
 /// unchecked name could address an item outside the folder.
 ///
 /// The check works on bytes, so names that are not valid UTF-8 pass through
-/// unchanged. Backslashes are allowed: they are ordinary characters in POSIX
-/// names.
+/// unchanged. Backslashes are ordinary characters in POSIX names, but not on
+/// a share ([`is_path_on_share`]).
 ///
 /// # Errors
 ///
-/// A name that is empty, `.`, `..`, or contains `/` or a NUL byte.
+/// A name that is empty, `.`, `..`, or contains `/` or a NUL byte, and on a
+/// share one with a backslash.
 pub(crate) fn child_node(folder: &dyn Node, name: impl AsRef<OsStr>) -> Result<Box<dyn Node>, TransferError> {
     let name = name.as_ref();
     if !is_single_component(name) {
         return Err(TransferError::failed(crate::i18n::gettext("Invalid child name.")));
     }
+    if is_path_on_share(folder, name) {
+        return Err(TransferError::failed(crate::i18n::gettext(
+            "A name cannot contain slashes or control characters.",
+        )));
+    }
     Ok(folder.child(name))
+}
+
+/// True when `name` would not name an item in `folder` but lead elsewhere:
+/// SMB separates folders with a backslash, so on a share
+/// `..\..\Budget.xlsx` is a file two folders up.
+pub(crate) fn is_path_on_share(folder: &dyn Node, name: &OsStr) -> bool {
+    folder.is_on_share() && name.as_bytes().contains(&b'\\')
+}
+
+/// Where in `folder` an item called `name` is going to be, for a check made
+/// before the user is asked about its name: a name a share would take for a
+/// path counts as made storable, the only name it can be written under.
+///
+/// # Errors
+///
+/// As [`child_node`].
+pub(crate) fn planned_child(folder: &dyn Node, name: &OsStr) -> Result<Box<dyn Node>, TransferError> {
+    if is_path_on_share(folder, name) {
+        return child_node(folder, storable_name(name));
+    }
+    child_node(folder, name)
 }
 
 /// True for a non-empty name that is not `.` or `..` and contains no `/` or
@@ -205,5 +233,24 @@ mod tests {
         for bad in ["", ".", "..", "a/b", "/", "nul\0byte"] {
             assert!(!is_single_component(OsStr::new(bad)), "{bad:?}");
         }
+    }
+
+    /// parity: XFER-028
+    #[test]
+    fn a_name_with_a_backslash_is_no_place_on_a_share() {
+        let share = crate::gio_node::GioNode::new("smb://nas.example/Projects/a");
+        let local = crate::gio_node::GioNode::new("file:///home/oxtest");
+        let name = OsStr::new("..\\Budget.xlsx");
+
+        let address = share.child(name).uri();
+        assert!(
+            address.ends_with("/a/..%5CBudget.xlsx"),
+            "GIO escapes it: {address}"
+        );
+        assert!(child_node(&share, name).is_err());
+        assert_eq!(child_node(&local, name).unwrap().name(), name);
+        let planned = |folder| planned_child(folder, name).unwrap().name();
+        assert_eq!(planned(&share), OsStr::new(".._Budget.xlsx"));
+        assert_eq!(planned(&local), name);
     }
 }

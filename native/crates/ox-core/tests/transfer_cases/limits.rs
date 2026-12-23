@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use ox_core::transfer::{
-    ConflictPolicy, FilesystemInfo, UnstorableAnswer, UnstorableReason, FAT_MAX_FILE_SIZE,
+    Cancellation, ConflictPolicy, FailureAnswer, FilesystemInfo, Node, Operation, TransferError,
+    UnstorableAnswer, UnstorableReason, FAT_MAX_FILE_SIZE,
 };
 
 use crate::transfer_support::{
@@ -134,7 +135,7 @@ fn a_copy_that_does_not_fit_is_refused_before_anything_is_written() {
 fn a_copy_that_does_not_fit_asks_and_checks_again_on_try_again() {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use ox_core::transfer::{FailedItem, FailureAnswer, FailureCause, TransferError};
+    use ox_core::transfer::{FailedItem, FailureCause};
 
     /// A stick whose free space the test changes.
     struct FillingStick(Arc<AtomicU64>);
@@ -349,4 +350,220 @@ fn a_move_needs_free_space_only_across_file_systems() {
 
         assert_eq!(run.is_ok(), fits, "{source_id:?}: {run:?}");
     }
+}
+
+/// A share mounted at `root`, on which a backslash separates folders.
+struct Share {
+    root: PathBuf,
+    /// False when the share does not say what its file system is.
+    named: bool,
+}
+
+impl Provider for Share {
+    fn is_on_share(&self, node: &LocalNode) -> bool {
+        node.local_path().starts_with(&self.root)
+    }
+
+    fn filesystem(&self, node: &LocalNode) -> Option<FilesystemInfo> {
+        let kind = if self.is_on_share(node) { "cifs" } else { "ext4" };
+        self.named.then(|| FilesystemInfo {
+            kind: Some(kind.into()),
+            free: None,
+            id: Some(kind.into()),
+        })
+    }
+
+    /// A copy onto a taken name fails as one whose source cannot be read,
+    /// which is found out first: an error the user can skip.
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        if target.exists(None) {
+            return Err(TransferError::PermissionDenied("Permission denied".into()));
+        }
+        node.local_copy_file(target, cancel, progress)
+    }
+}
+
+/// A share with the file `Budget.xlsx` and the folder `a/b` in it, and a
+/// local file whose name leads from `a/b` to that file.
+struct ShareFixture {
+    fixture: Fixture,
+    /// The folder on the share the items go into.
+    folder: PathBuf,
+    /// The local file `..\..\Budget.xlsx`.
+    source: PathBuf,
+}
+
+impl ShareFixture {
+    fn new() -> Self {
+        let fixture = Fixture::new();
+        write(&fixture.destination_folder.join("Budget.xlsx"), "theirs");
+        let folder = fixture.destination_folder.join("a").join("b");
+        fs::create_dir_all(&folder).unwrap();
+        let source = fixture.source_folder.join("..\\..\\Budget.xlsx");
+        write(&source, "mine");
+        Self {
+            fixture,
+            folder,
+            source,
+        }
+    }
+
+    /// The share, telling its file system when `named`.
+    fn share(&self, named: bool) -> Arc<Share> {
+        let root = self.fixture.destination_folder.clone();
+        Arc::new(Share { root, named })
+    }
+
+    /// The other file on the share, which no run may touch.
+    fn assert_other_file_is_untouched(&self) {
+        let root = &self.fixture.destination_folder;
+        assert_eq!(read(&root.join("Budget.xlsx")), "theirs");
+        assert_eq!(list(root), ["Budget.xlsx", "a"]);
+    }
+}
+
+/// A share takes a backslash in a name for a separator, so a file called
+/// `..\..\Budget.xlsx` is asked about like a name a USB stick cannot store.
+/// Copied or moved, with any answer to a taken name, it lands in the chosen
+/// folder under a storable name, where Undo finds it: on a share it
+/// deletes the item the run reported.
+///
+/// parity: XFER-028
+#[test]
+fn a_backslash_in_a_name_is_replaced_on_a_share_and_never_leads_to_another_item() {
+    for policy in [
+        ConflictPolicy::Skip,
+        ConflictPolicy::KeepBoth,
+        ConflictPolicy::Replace,
+    ] {
+        for moves in [false, true] {
+            let case = ShareFixture::new();
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let questions = Arc::clone(&asked);
+            let mut engine = case
+                .fixture
+                .engine(case.share(true))
+                .with_move_by_copying_question(|_| true)
+                .with_unstorable_question(move |item| {
+                    questions.lock().unwrap().push((item.name.clone(), item.reason));
+                    UnstorableAnswer::Replace
+                });
+            let request = if moves {
+                Request::MoveInto(&case.folder, policy)
+            } else {
+                Request::CopyInto(&case.folder, policy)
+            };
+
+            let result = case.fixture.run(&mut engine, &[&case.source], request);
+
+            assert!(result.errors.is_empty(), "{request:?}: {result:?}");
+            case.assert_other_file_is_untouched();
+            let stored = case.folder.join(".._.._Budget.xlsx");
+            assert_eq!(read(&stored), "mine", "{request:?}");
+            assert_eq!(result.landed[0].destination, file_uri(&stored));
+            assert_eq!(
+                *asked.lock().unwrap(),
+                [(
+                    "..\\..\\Budget.xlsx".to_owned(),
+                    UnstorableReason::InvalidCharacters
+                )]
+            );
+            let landed = [result.landed[0].destination.clone()];
+            let undone = engine.run(Operation::Delete, &landed, &case.fixture.cancel);
+            assert!(undone.is_ok_and(|undone| undone.errors.is_empty()));
+            assert!(list(&case.folder).is_empty(), "{request:?}");
+            case.assert_other_file_is_untouched();
+        }
+    }
+}
+
+/// A share that does not name its file system, or a caller without a
+/// question, gets no such name written: the item fails, at the top and
+/// inside a folder, and nothing else changes.
+///
+/// parity: XFER-028
+#[test]
+fn a_backslash_in_a_name_is_refused_on_a_share_when_nothing_asks_about_it() {
+    for named in [false, true] {
+        for policy in [ConflictPolicy::Skip, ConflictPolicy::Replace] {
+            let case = ShareFixture::new();
+            let inside = case.fixture.source_folder.join("notes");
+            fs::create_dir(&inside).unwrap();
+            write(&inside.join("..\\..\\..\\Budget.xlsx"), "mine");
+            let mut engine = case.fixture.engine(case.share(named));
+
+            let request = Request::CopyInto(&case.folder, policy);
+            let result = case.fixture.run(&mut engine, &[&case.source, &inside], request);
+
+            assert_eq!(result.errors.len(), 2, "{result:?}");
+            assert!(
+                result.errors[0].ends_with("A name cannot contain slashes or control characters."),
+                "{result:?}"
+            );
+            case.assert_other_file_is_untouched();
+            assert_eq!(list(&case.folder), ["notes"], "without the refused entry");
+            assert!(list(&case.folder.join("notes")).is_empty());
+        }
+    }
+}
+
+/// Inside a folder too, and an entry that already has the name another one
+/// gets stops the folder instead of taking its place.
+///
+/// parity: XFER-028
+#[test]
+fn backslashes_inside_a_folder_are_replaced_on_a_share_without_losing_an_entry() {
+    let case = ShareFixture::new();
+    let folder = case.fixture.source_folder.join("notes");
+    fs::create_dir(&folder).unwrap();
+    // Enough small files to be copied several at a time.
+    for number in 0..40 {
+        write(&folder.join(format!("{number}.txt")), "plain");
+    }
+    write(&folder.join("..\\..\\Budget.xlsx"), "mine");
+    let guarded = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&guarded);
+    let mut engine = case
+        .fixture
+        .engine(case.share(true))
+        .with_write_guard(move |uri: &str| {
+            seen.lock().unwrap().push(uri.to_owned());
+            Ok(())
+        })
+        .with_copy_workers(4)
+        .with_unstorable_question(|_| UnstorableAnswer::ReplaceAll);
+
+    let request = Request::CopyInto(&case.folder, ConflictPolicy::Skip);
+    let result = case.fixture.run(&mut engine, &[&folder], request);
+
+    assert!(result.errors.is_empty(), "{result:?}");
+    case.assert_other_file_is_untouched();
+    let copied = case.folder.join("notes");
+    assert_eq!(list(&copied).len(), 41);
+    assert_eq!(read(&copied.join(".._.._Budget.xlsx")), "mine");
+    let (share, chosen) = (file_uri(&case.fixture.destination_folder), file_uri(&case.folder));
+    let guarded = guarded.lock().unwrap().clone();
+    assert!(
+        guarded
+            .iter()
+            .all(|uri| !uri.starts_with(&share) || uri.starts_with(&chosen)),
+        "the write protection is asked about the items written: {guarded:?}"
+    );
+
+    // Two entries for one name: the folder stops, and skipping the second
+    // never removes the first one's copy.
+    write(&folder.join(".._.._Budget.xlsx"), "another");
+    fs::remove_dir_all(&copied).unwrap();
+    let mut engine = engine.with_failure_question(|_| FailureAnswer::Skip);
+    let result = case.fixture.run(&mut engine, &[&folder], request);
+
+    assert_eq!(result.errors.len(), 1, "{result:?}");
+    assert!(result.errors[0].contains("already exists"), "{result:?}");
+    assert!(list(&case.folder).is_empty(), "nothing half copied");
 }

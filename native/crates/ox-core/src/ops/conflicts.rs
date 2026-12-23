@@ -26,7 +26,7 @@ use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
 use crate::transfer::{
-    Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
+    is_path_on_share, Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
 };
 
 /// What the File Conflict window shows of one side of a conflict.
@@ -346,8 +346,10 @@ impl Scanner<'_> {
     ) -> Result<(), OpsError> {
         let cancel = self.cancel;
         let name = source.name();
-        // Listed as free a moment ago: nothing to ask.
-        if free_names.is_free(&name) {
+        // Listed as free a moment ago: nothing to ask. Nor is there where
+        // a share takes the name for a path, which leads to another item:
+        // the engine asks about such a name first.
+        if free_names.is_free(&name) || is_path_on_share(folder, &name) {
             unless_cancelled(cancel, || ())?;
             self.free(source_uri, folder_uri);
             return Ok(());

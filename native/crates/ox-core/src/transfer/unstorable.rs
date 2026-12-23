@@ -2,7 +2,8 @@
 //! Items the destination's file system cannot store (XFER-028): names with
 //! characters FAT, exFAT and NTFS forbid, names Windows cannot use there
 //! (a device name such as `CON` or `nul.txt`, or a dot or space at the
-//! end), and symbolic links on FAT and exFAT. The engine asks the app about each one, as KIO's
+//! end), names with a backslash on an SMB share, and symbolic links on FAT
+//! and exFAT. The engine asks the app about each one, as KIO's
 //! `handleMsdosFsQuirks` asks Dolphin's user: "Replace invalid characters"
 //! (with `_`), "Replace all", "Skip", "Skip all" or "Cancel". Without a
 //! question installed, the item is attempted as it is and the backend's
@@ -88,6 +89,9 @@ pub(crate) struct Unstorable {
     same_filesystem: bool,
     /// The "all" answers given so far in this operation.
     answers: RunAnswers,
+    /// True once a name inside the current item, or its own, was made
+    /// storable.
+    renamed: bool,
     /// Items left out since [`Unstorable::take_skipped`] was last called.
     skipped: usize,
 }
@@ -119,10 +123,26 @@ impl Unstorable {
     /// ntfs-3g without `windows_names` stores the characters Windows forbids.
     pub(crate) fn start_item(&mut self, source: &dyn Node, cancel: &Cancellation) {
         self.skipped = 0;
-        let restricts = self.rules != StorageRules::default();
+        self.renamed = false;
+        // A name on an `smb://` share has no backslash, so an item there
+        // needs no question, which would cost round trips.
+        let restricts = self.rules.restricts_names || (self.rules.is_smb_share && !source.is_on_share());
         self.same_filesystem = restricts
             && self.destination_id.is_some()
             && source.filesystem(Some(cancel)).and_then(|info| info.id) == self.destination_id;
+    }
+
+    /// True when two entries of a folder in the current item can take one
+    /// name in the destination: on Windows' file systems, which also fold
+    /// case, and elsewhere once a name was made storable.
+    pub(crate) fn names_can_meet(&self) -> bool {
+        self.rules.restricts_names || self.renamed
+    }
+
+    /// `name` made storable.
+    fn storable(&mut self, name: &OsStr) -> Fix {
+        self.renamed = true;
+        Fix::Name(storable_name(name))
     }
 
     /// The number of items left out since the last call.
@@ -163,7 +183,7 @@ impl Unstorable {
             return Ok(Fix::Name(name));
         };
         if self.answers.replace_all {
-            return Ok(Fix::Name(storable_name(&name)));
+            return Ok(self.storable(&name));
         }
         if self.answers.skip_all_names {
             self.skipped += 1;
@@ -172,9 +192,9 @@ impl Unstorable {
         match self.ask(&name, reason, cancel)? {
             UnstorableAnswer::ReplaceAll => {
                 self.answers.replace_all = true;
-                Ok(Fix::Name(storable_name(&name)))
+                Ok(self.storable(&name))
             }
-            UnstorableAnswer::Replace => Ok(Fix::Name(storable_name(&name))),
+            UnstorableAnswer::Replace => Ok(self.storable(&name)),
             answer => {
                 self.answers.skip_all_names |= answer == UnstorableAnswer::SkipAll;
                 self.skipped += 1;

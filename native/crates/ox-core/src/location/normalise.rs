@@ -233,10 +233,18 @@ pub fn require_item_uri(uri: &str) -> Result<String, LocationError> {
 ///
 /// # Errors
 ///
-/// As [`normalise`].
+/// As [`normalise`], and for an escaped backslash in an `smb:` URI: it was
+/// part of a name, but SMB separates folders with it, so the address leads
+/// to another item.
 pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
     if let Some(canonical) = plain_file_uri(uri) {
         return Ok(canonical);
+    }
+    let is_smb = split_scheme(uri).is_some_and(|(scheme, _)| scheme == "smb");
+    if is_smb && (uri.contains("%5C") || uri.contains("%5c")) {
+        return Err(LocationError::new(crate::i18n::gettext(
+            "A name cannot contain slashes or control characters.",
+        )));
     }
     normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
 }
@@ -998,5 +1006,32 @@ mod tests {
         );
         assert!(canonical("smb://nas/a%00b").is_err(), "a typed address");
         assert!(canonical("file:///tmp/a%0Ab").is_err(), "a typed address");
+    }
+
+    /// SMB has no backslash in a name: a typed one separates folders, but
+    /// in the URI of an item it came from a name, and what it leads to is
+    /// another item, so it is refused. Elsewhere it is an ordinary
+    /// character.
+    ///
+    /// parity: OPS-035
+    #[test]
+    fn a_backslash_in_an_items_name_never_leads_to_another_item_on_a_share() {
+        for uri in [
+            "smb://nas.example/Projects/a/b/..%5C..%5CBudget.xlsx",
+            "smb://nas.example/Projects/a%5cb",
+            "SMB://nas.example/Projects/a%5Cb/c.txt",
+            "smb://nas.example/Projects/a%5Cb%0A",
+        ] {
+            assert!(require_item_uri(uri).is_err(), "{uri}");
+            assert!(normalise_item(uri).is_err(), "{uri}");
+        }
+        assert_eq!(
+            require_item_uri("\\\\nas.example\\Projects\\a\\b.txt").as_deref(),
+            Ok("smb://nas.example/Projects/a/b.txt"),
+            "a typed path"
+        );
+        for uri in ["file:///home/oxtest/a%5Cb", "sftp://build.example/srv/a%5Cb"] {
+            assert_eq!(require_item_uri(uri).as_deref(), Ok(uri));
+        }
     }
 }

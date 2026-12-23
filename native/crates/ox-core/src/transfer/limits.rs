@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What the destination's file system can hold (XFER-028): its free space,
-//! the FAT file size limit, and whether it stores names with the
-//! characters Windows file systems forbid and symbolic links.
+//! the FAT file size limit, and whether it stores symbolic links and names
+//! with the characters Windows file systems forbid, or SMB shares: the
+//! backslash.
 //!
 //! Beyond the Python app, which showed only the raw GIO error of the item
 //! that failed. Follows KIO's `CopyJob` (`ERR_DISK_FULL` after the stat
@@ -52,6 +53,11 @@ pub(crate) struct StorageRules {
     pub(crate) restricts_names: bool,
     /// False when it cannot store symbolic links (FAT, exFAT).
     pub(crate) stores_links: bool,
+    /// True for an SMB share. SMB separates folders with a backslash:
+    /// `GVfs` would write a name with one in another folder, and the
+    /// kernel refuses it. What else a share refuses depends on its server,
+    /// so nothing else is asked about.
+    pub(crate) is_smb_share: bool,
 }
 
 impl Default for StorageRules {
@@ -61,6 +67,7 @@ impl Default for StorageRules {
             max_file_size: None,
             restricts_names: false,
             stores_links: true,
+            is_smb_share: false,
         }
     }
 }
@@ -70,13 +77,8 @@ impl Default for StorageRules {
 /// share, which makes them only with server extensions or mount options a
 /// file manager cannot see.
 pub fn stores_symbolic_links(kind: Option<&str>) -> bool {
-    let is_smb_mount = kind.is_some_and(|kind| {
-        matches!(
-            kind.to_ascii_lowercase().as_str(),
-            "cifs" | "smb3" | "smbfs" | "smb2"
-        )
-    });
-    StorageRules::of(kind).stores_links && !is_smb_mount
+    let rules = StorageRules::of(kind);
+    rules.stores_links && !rules.is_smb_share
 }
 
 /// The type of the file system that holds `path`, for its storage rules:
@@ -108,12 +110,13 @@ pub(crate) fn mounted_kind(
 }
 
 impl StorageRules {
-    /// The rules of the file system GIO names `kind`. `fuseblk` is any
-    /// FUSE block file system: NTFS through ntfs-3g in practice, which
-    /// stores links, but also exFAT through exfat-fuse, whose links are
-    /// then not detected. GIO does not report the FUSE subtype. Items
-    /// already on the destination's file system are never asked about
-    /// (`Unstorable::start_item`).
+    /// The rules of the file system GIO names `kind`. `cifs` is a kernel
+    /// mount of a share and also `GVfs`'s name for an `smb://` one.
+    /// `fuseblk` is any FUSE block file system: NTFS through ntfs-3g in
+    /// practice, which stores links, but also exFAT through exfat-fuse,
+    /// whose links are then not detected. GIO does not report the FUSE
+    /// subtype. Items already on the destination's file system are never
+    /// asked about (`Unstorable::start_item`).
     pub(crate) fn of(kind: Option<&str>) -> Self {
         let kind = kind.map(str::to_ascii_lowercase);
         match kind.as_deref() {
@@ -121,14 +124,19 @@ impl StorageRules {
                 max_file_size: Some(FAT_MAX_FILE_SIZE),
                 restricts_names: true,
                 stores_links: false,
+                ..Self::default()
             },
             Some("exfat") => Self {
-                max_file_size: None,
                 restricts_names: true,
                 stores_links: false,
+                ..Self::default()
             },
             Some("ntfs" | "ntfs3" | "fuseblk") => Self {
                 restricts_names: true,
+                ..Self::default()
+            },
+            Some("cifs" | "smb3" | "smbfs" | "smb2") => Self {
+                is_smb_share: true,
                 ..Self::default()
             },
             _ => Self::default(),
@@ -151,8 +159,12 @@ impl StorageRules {
     /// character the file system forbids, or Windows cannot use it (a
     /// device name such as `CON` or `nul.txt`, or a dot or space at its
     /// end). FAT, exFAT and NTFS are Windows' own file systems, and a name
-    /// Windows cannot open there is as good as lost to it.
+    /// Windows cannot open there is as good as lost to it. An SMB share
+    /// refuses only a backslash.
     pub(crate) fn name_problem(&self, name: &OsStr) -> Option<UnstorableReason> {
+        if self.is_smb_share && name.as_bytes().contains(&b'\\') {
+            return Some(UnstorableReason::InvalidCharacters);
+        }
         if !self.restricts_names {
             return None;
         }
@@ -508,6 +520,22 @@ mod tests {
         );
         assert!(exfat.check_file_size("big.iso", u64::MAX).is_ok());
         assert_eq!(storable_name(OsStr::new("a:b*c?.txt")), OsStr::new("a_b_c_.txt"));
+    }
+
+    /// Of the names Windows forbids, a share is only known to refuse those
+    /// with a backslash; the others are its server's to decide.
+    ///
+    /// parity: XFER-028
+    #[test]
+    fn a_share_is_only_known_to_refuse_a_backslash() {
+        for kind in ["cifs", "smb2", "smb3"] {
+            let share = StorageRules::of(Some(kind));
+            assert!(share.forbids_name(OsStr::new("..\\..\\Budget.xlsx")), "{kind}");
+            for name in ["a:b.txt", "why?", "CON", "notes."] {
+                assert!(!share.forbids_name(OsStr::new(name)), "{kind}: {name}");
+            }
+        }
+        assert!(!StorageRules::of(Some("nfs")).forbids_name(OsStr::new("a\\b")));
     }
 
     /// Windows' device names and names ending in a dot or a space cannot

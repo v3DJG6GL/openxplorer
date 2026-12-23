@@ -8,7 +8,7 @@
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::names::child_node;
+use super::names::planned_child;
 use super::node::{Node, NodeKind, WriteGuard};
 
 /// The deepest folder nesting the engine walks. Deeper trees are refused
@@ -167,7 +167,7 @@ impl WritePreflight<'_> {
         };
         for child in children {
             let child_destination = match destination {
-                Some(folder) => Some(child_node(folder, child.node.name())?),
+                Some(folder) => Some(planned_child(folder, &child.node.name())?),
                 None => None,
             };
             // Copies check every destination again when placing the child.

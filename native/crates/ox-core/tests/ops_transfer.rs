@@ -18,8 +18,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use ox_core::ops::{
-    run_answered_items, run_free_items, run_resolved_transfer, run_transfer, scan_name_conflicts,
-    OperationContext, OpsError, ReplacedFiles, Resolution, TransferRequest, UndoRecord,
+    rename_item, run_answered_items, run_free_items, run_resolved_transfer, run_transfer,
+    scan_name_conflicts, OperationContext, OpsError, ReplacedFiles, Resolution, TransferRequest, UndoRecord,
 };
 use ox_core::transfer::{Cancellation, ConflictPolicy, ItemCount, Progress, ProgressScope, TransferMode};
 
@@ -574,6 +574,37 @@ fn requests_with_a_whole_share_or_a_server_listing_are_refused_before_anything_c
         matches!(trashed, Err(OpsError::Failed(message)) if message.starts_with("Open the network share first"))
     );
     assert_eq!(fs::read(&file).unwrap(), b"a");
+}
+
+/// A backslash in the name of an item on a share leads to another item
+/// there: such an item is refused, whatever is asked for it, and never
+/// taken for the other one.
+///
+/// parity: OPS-035, XFER-028
+#[test]
+fn an_item_on_a_share_with_a_backslash_in_its_name_is_never_taken_for_another() {
+    let folders = Folders::new();
+    let context = OperationContext::default();
+    let item = "smb://nas.example/Projects/a/b/..%5C..%5CBudget.xlsx";
+    let refusal = OpsError::Failed("A name cannot contain slashes or control characters.".into());
+
+    for mode in [
+        TransferMode::Copy,
+        TransferMode::Move,
+        TransferMode::Trash,
+        TransferMode::Delete,
+    ] {
+        let request = TransferRequest {
+            mode,
+            uris: vec![item.into()],
+            destination_folder: Some(file_uri(&folders.destination())),
+            policy: ConflictPolicy::Replace,
+        };
+        let ran = block_on(run_transfer(&request, &context, |_| {}));
+        assert_eq!(ran, Err(refusal.clone()), "{mode:?}");
+    }
+    let renamed = block_on(rename_item(item, "Plan.xlsx", &context));
+    assert_eq!(renamed, Err(refusal));
 }
 
 /// parity: XFER-020

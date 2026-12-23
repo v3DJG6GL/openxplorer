@@ -244,7 +244,20 @@ impl Node for LocalNode {
     }
 
     fn child(&self, name: &OsStr) -> Box<dyn Node> {
-        Box::new(self.at(self.path.join(name)))
+        if !self.is_on_share() {
+            return Box::new(self.at(self.path.join(name)));
+        }
+        let mut path = self.path.clone();
+        for part in name.to_string_lossy().split('\\') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    path.pop();
+                }
+                part => path.push(part),
+            }
+        }
+        Box::new(self.at(path))
     }
 
     fn parent(&self) -> Option<Box<dyn Node>> {
@@ -323,6 +336,10 @@ impl Node for LocalNode {
             }
         }
         self.delete()
+    }
+
+    fn is_on_share(&self) -> bool {
+        self.provider.is_on_share(self)
     }
 
     fn has_sibling_staging(&self) -> bool {

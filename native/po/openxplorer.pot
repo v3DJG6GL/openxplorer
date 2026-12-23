@@ -12558,7 +12558,7 @@ msgstr ""
 msgid "Connected device"
 msgstr ""
 
-#: crates/ox-core/src/location/names.rs
+#: crates/ox-core/src/location/names.rs crates/ox-core/src/location/normalise.rs crates/ox-core/src/transfer/names.rs
 msgid "A name cannot contain slashes or control characters."
 msgstr ""
 

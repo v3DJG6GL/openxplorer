@@ -392,3 +392,28 @@ fn roots_and_whole_network_shares_are_refused_before_mutation() {
         assert!(moved.is_err(), "{uri}");
     }
 }
+
+/// A backslash in an item's name on a share separates folders there, so
+/// the address leads to another item: it is never deleted, trashed or
+/// moved in its place.
+///
+/// parity: OPS-035, XFER-028
+#[test]
+fn an_address_that_leads_to_another_item_on_a_share_is_refused() {
+    let cancel = Cancellation::new();
+    let item = GioNode::new("smb://example.invalid/Shared/a/b/..%5C..%5CBudget.xlsx");
+    let target = GioNode::new("file:///tmp/unused");
+
+    for outcome in [
+        item.delete_tree(&cancel, None),
+        item.trash(&cancel),
+        item.move_native(&target, Some(&cancel)),
+    ] {
+        assert_eq!(
+            outcome,
+            Err(TransferError::failed(
+                "A name cannot contain slashes or control characters."
+            ))
+        );
+    }
+}
