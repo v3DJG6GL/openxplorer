@@ -273,4 +273,38 @@ mod tests {
         assert_ne!(Path::new(network), own);
         assert!(processes.split_whitespace().count() <= 3, "{processes}");
     }
+
+    /// A program gets none of the app's environment, which may hold the
+    /// user's secrets or change what it does (`XZ_OPT`), and is in a
+    /// session of its own, so that it cannot type into the app's terminal.
+    ///
+    /// parity: ARC-005
+    #[test]
+    fn a_program_gets_a_clean_environment_and_its_own_session() {
+        let limits = Limits {
+            memory: 1 << 28,
+            is_nice: false,
+        };
+        assert!(std::env::vars_os().any(|(name, _)| name == "HOME"));
+        let shell = system_program("sh").expect("a shell");
+        let script = OsStr::new("cut -d ' ' -f 6 /proc/self/stat; env");
+        let arguments = [OsStr::new("-c"), script];
+        let output = command(&shell, &arguments, limits).output().expect("runs");
+        let output = String::from_utf8(output.stdout).expect("text");
+        let (session, variables) = output.split_once('\n').expect("the session");
+
+        let names = variables.lines().filter_map(|line| line.split_once('='));
+        for (name, value) in names {
+            // The shell and the sandbox set the last three.
+            assert!(
+                ["LC_ALL", "PATH", "PWD", "SHLVL", "_"].contains(&name),
+                "{name}={value}"
+            );
+        }
+        assert!(variables.contains("LC_ALL=C.UTF-8"), "{variables}");
+        // A session from outside the sandbox is 0 in it.
+        if sandbox().is_some() {
+            assert_ne!(session, "0");
+        }
+    }
 }

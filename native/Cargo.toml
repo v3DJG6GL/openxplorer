@@ -51,7 +51,8 @@ oo7 = { version = "0.6", default-features = false, features = ["async-std", "nat
 # are the methods besides "stored" that v2.0.0:desktop/zip_extraction.py accepts; the
 # same gzip, bzip2 and XZ decoders read .tar.gz, .tar.bz2 and .tar.xz
 # archives, and XZ writes .tar.xz (ARC-023, ARC-024). All are pure Rust, so no
-# C library is linked.
+# C library is linked. A large .tar.xz goes to the system's xz where there is
+# one.
 flate2 = "1.1"
 bzip2 = "0.6"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz", "encoder"] }

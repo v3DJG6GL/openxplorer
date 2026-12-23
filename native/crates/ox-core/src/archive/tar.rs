@@ -18,7 +18,9 @@
 //! ([`TarArchive::open_member`]), so data never belongs to another member
 //! than the one that was checked.
 
+mod by_program;
 mod header;
+mod xz_program;
 mod zstd;
 mod zstd_program;
 
@@ -143,7 +145,13 @@ impl SharedStream {
 
     /// Whether every byte has been read.
     fn is_at_end(&self) -> io::Result<bool> {
-        Ok(self.0.borrow_mut().stream.fill_buf()?.is_empty())
+        let mut source = self.0.borrow_mut();
+        if source.reads_ahead {
+            return Ok(source.stream.fill_buf()?.is_empty());
+        }
+        let count = source.stream.get_mut().read(&mut [0])?;
+        source.stream.seek_relative(-i64::from(count == 1))?;
+        Ok(count == 0)
     }
 
     /// Goes back to the first byte.
@@ -166,7 +174,7 @@ impl SharedStream {
 /// A Zstandard stream of one frame or more, as `pzstd` writes it or as
 /// `.zst` files joined together make it; skippable frames are passed over.
 /// A large one may be unpacked by the system's `zstd` instead, which this
-/// one takes over from where it does not succeed (`zstd_program`).
+/// one takes over from where it does not succeed (`by_program`).
 struct ZstdFrames {
     source: SharedStream,
     frame: Option<ruzstd::decoding::StreamingDecoder<ZstdSource, ruzstd::decoding::FrameDecoder>>,
@@ -844,12 +852,8 @@ fn decoder(
         TarCompression::None => Box::new(source),
         TarCompression::Gzip => Box::new(flate2::read::MultiGzDecoder::new(source)),
         TarCompression::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(source)),
-        TarCompression::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
-            source,
-            true,
-            super::MAX_DECODER_MEMORY_KIB,
-        )),
-        TarCompression::Zstd => zstd_program::decoder(source, length, cancel),
+        TarCompression::Xz => by_program::decoder(&xz_program::FORMAT, source, length, cancel),
+        TarCompression::Zstd => by_program::decoder(&zstd_program::FORMAT, source, length, cancel),
     }
 }
 
