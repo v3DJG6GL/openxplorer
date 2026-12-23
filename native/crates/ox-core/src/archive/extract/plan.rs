@@ -10,9 +10,9 @@
 //!   it as it is ([`NameRules`]), the item gets a new name (see `rename`).
 //! - ARC-015: no two members share a path, and no path is used as both a
 //!   file and a folder. Names that differ only in case or Unicode
-//!   normalisation are told apart by a number, except on Linux's own file
-//!   systems, so a case-insensitive share ends up with exactly the
-//!   archive's contents.
+//!   normalisation are told apart by a number, except in a new folder on
+//!   one of Linux's own file systems, so a folder that ignores case ends
+//!   up with exactly the archive's contents.
 //! - ARC-016: encrypted members, exotic compression and folders carrying
 //!   data are refused. A symbolic link is extracted as a link when its
 //!   target is relative and stays inside the extracted folder
@@ -32,9 +32,9 @@
 //!
 //! Copying items out of a ZIP (ARC-026) checks only the members it
 //! copies, and takes only names every destination stores
-//! ([`plan_selected`]): a link or a broken
-//! name elsewhere in the archive does not stop the copy, and one the
-//! archive browser hides inside a copied folder is left out and counted.
+//! ([`plan_selected`]): a link or a broken name elsewhere in the archive
+//! does not stop the copy, and one the archive browser hides inside a
+//! copied folder is left out and counted.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -240,9 +240,10 @@ enum Disposition {
 }
 
 /// Checks every member of `archive`, names each for a destination that
-/// stores `names`, and summarises it (`plan`). Links that cannot be extracted and special files are left out, and so is
-/// every link when `into_existing` says the archive is extracted into a
-/// folder that already exists.
+/// stores `names`, and summarises it (`plan`). Links that cannot be
+/// extracted and special files are left out, and so is every link when
+/// `into_existing` says the archive is extracted into a folder that
+/// already exists.
 ///
 /// # Errors
 ///
@@ -315,7 +316,7 @@ pub(super) fn plan(
     }
     summary.folder_count = paths.folder_count();
     summary.left_out = left_out.len();
-    let renames = Renames::new(paths, &left_out_paths, names, cancel)?;
+    let renames = Renames::new(paths, &left_out_paths, names, into_existing, cancel)?;
     for member in &mut planned {
         renames.apply(&mut member.segments);
     }
@@ -602,7 +603,7 @@ fn check_name(member: &ZipMember, names: NameRules) -> Result<(), ArchiveError> 
 pub(super) fn check_segment(segment: &str, names: NameRules) -> Result<(), ArchiveError> {
     // `..` and `.` would leave or re-enter a folder; an empty segment means
     // `//`. SMB and Windows drop trailing spaces and dots and read a colon
-    // as a stream name.
+    // as a stream name and a backslash as a folder separator.
     let is_relative = matches!(segment, "" | "." | "..");
     let is_portable = names != NameRules::Linux;
     let is_altered_by_smb = is_portable && (segment.contains([':', '\\']) || segment.ends_with([' ', '.']));

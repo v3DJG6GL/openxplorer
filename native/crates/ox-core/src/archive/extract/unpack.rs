@@ -184,7 +184,13 @@ impl<'a> Unpacking<'a> {
                         Some(target) if plan.renames.are_on_the_way(&name, &target) => {
                             unpacked.leave_out(member.index, &name, LeftOutMemberReason::LinkToRenamedItem);
                         }
-                        Some(target) if !check_link_target(&member.segments, &target, plan.names) => {
+                        // A ZIP's or a 7z's target may be written with
+                        // backslashes for `/`: on Linux it would lead to
+                        // nothing.
+                        Some(target)
+                            if (*link == PlannedLink::InData && target.contains('\\'))
+                                || !check_link_target(&member.segments, &target, plan.names) =>
+                        {
                             unpacked.leave_out(member.index, &name, LeftOutMemberReason::UnsafeLink);
                         }
                         Some(target) => links.push(PendingLink { member, name, target }),

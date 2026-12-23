@@ -157,9 +157,14 @@ and does not "improve" them away.
      one of Linux's own file systems (ARC-014, ARC-015), in Pure Windows
      mode as well, with no setting. Windows has no such names to compare
      with: its own drives cannot hold them. Refusing or renaming them
-     would keep the user from their own files.
+     would keep the user from their own files. Two exceptions: of two
+     names that differ only in case, the later one gets a number when the
+     archive goes into a folder that already exists, as a folder in it may
+     ignore case; and an archive with items below a top folder named like a
+     drive (`C:`) is refused everywhere, as a path that is absolute on
+     Windows.
    - On every other destination, items with such names are extracted under
-     new ones and a message lists the old and new names afterwards: the
+     new ones, and a message lists the old and new names afterwards: the
      characters become `_` as when copying (XFER-028), and the later of
      two names that become the same one gets a number (the owner's
      decision, 2026-12-23). It has no setting: without it the user would

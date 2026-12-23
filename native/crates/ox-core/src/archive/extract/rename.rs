@@ -7,7 +7,11 @@
 //!   `dir\.name` becomes `dir_.name`.
 //! - Of two names in one folder that the destination would read as the
 //!   same, the later one gets a number as "Keep both" gives it
-//!   ([`kept_both_name`]): `readme (2)`.
+//!   ([`kept_both_name`]): `readme (2)`. An extraction into an existing
+//!   folder numbers such names on Linux's own file systems too: its items
+//!   are merged into folders already there, and one of those may ignore
+//!   case or be a mounted share, where the second name would find the
+//!   first.
 //!
 //! Every name that can stay is given out first, wherever the archive lists
 //! it, so a new name never takes one that belongs to another member. A
@@ -48,8 +52,9 @@ pub(super) struct Renames {
 }
 
 impl Renames {
-    /// The new names `paths` need on a destination with the rules `names`.
-    /// The members `left_out` are not created, so they need and take no
+    /// The new names `paths` need on a destination with the rules `names`,
+    /// or in a folder there that already exists (`into_existing`). The
+    /// members `left_out` are not created, so they need and take no
     /// name.
     ///
     /// # Errors
@@ -60,9 +65,10 @@ impl Renames {
         paths: ArchivePaths,
         left_out: &HashSet<PathId>,
         names: NameRules,
+        into_existing: bool,
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
-        if names == NameRules::Linux {
+        if names == NameRules::Linux && !into_existing {
             return Ok(Self::default());
         }
         let mut given = GivenNames::default();
@@ -230,6 +236,9 @@ impl GivenNames {
         name: &str,
         kind: ItemKind,
     ) -> Result<String, ArchiveError> {
+        // `kept_both_name` takes no backslash, which only a name on a Linux
+        // disk still has here.
+        let name = &name.replace('\\', "_");
         // An extension that leaves no room for the number is cut like the
         // rest of the name.
         let with_number = |number| {

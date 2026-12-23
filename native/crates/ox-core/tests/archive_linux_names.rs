@@ -2,9 +2,11 @@
 //! Archives made on Linux hold names Windows and shares cannot store: a
 //! backslash, a colon, a dot or space at the end, a device name, names
 //! that differ only in case. On a folder known to be on one of Linux's
-//! own file systems they extract unchanged (ARC-014, ARC-015, ARC-016);
-//! anywhere else, and where the file system is unknown, the items get new
-//! names, which the result lists. Nothing else is relaxed: no name leaves
+//! own file systems they extract unchanged (ARC-014, ARC-015, ARC-016),
+//! except that into a folder that already exists the later of two names
+//! that differ only in case gets a number. Anywhere else, and where the
+//! file system is unknown, the items get new names. The result lists every
+//! new name. Nothing else is relaxed: no name leaves
 //! the extracted folder and nothing is replaced or merged.
 //!
 //! The tests with [`ExtractionFixture::extract`] use the real temporary
@@ -23,13 +25,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ox_core::archive::{
-    lift_single_folder, private_extraction_name, ArchiveError, ExtractedFolder, ExtractionOutput,
-    LeftOutMember, LeftOutMemberReason, OutputFile, RenamedMember, ZipExtractor,
+    lift_single_folder, private_extraction_name, ArchiveBrowser, ArchiveError, ExtractedFolder,
+    ExtractionOutput, LeftOutMember, LeftOutMemberReason, OutputFile, RenamedMember, ZipExtractor,
 };
 use ox_core::location::normalise;
 use ox_core::transfer::{Cancellation, FilesystemInfo, Node, TransferError};
 
-use archive_support::{file_type, left_out, write_tar, ExtractionFixture, LocalFileOutput, TestMember};
+use archive_support::{
+    file_type, left_out, opener, write_tar, ExtractionFixture, LocalFileOutput, TestMember,
+};
 use transfer_support::local::{LocalNode, OnFilesystem, Provider};
 
 /// A fixture whose archive is a TAR of `entries` (see [`write_tar`]).
@@ -840,6 +844,191 @@ fn a_backslash_stays_one_name_when_moving_in_and_lifting() {
     assert_eq!(lifted.name, "top\\..\\x:y");
     assert!(is_canonical(&lifted), "{}", lifted.uri);
     assert_eq!(tree(&fixture.destination), ["/top\\..\\x:y/a\\b.txt"]);
+}
+
+/// Into a folder that already exists, the later of two names that differ
+/// only in case or composition gets a number on a Linux disk too: a folder
+/// the items are merged into may ignore case or be a share, where the
+/// second would be taken for the first. Every other Linux name stays.
+///
+/// parity: ARC-012, ARC-015
+#[test]
+fn twins_are_numbered_in_an_existing_folder_on_a_linux_disk() {
+    let fixture = tar_fixture(&[
+        "f|sub/Tide:1.txt|x",
+        "f|sub/tide:1.txt|x",
+        "f|sub/Docs/a|x",
+        "f|sub/docs/b|x",
+        "f|sub/A\\b.|x",
+        "f|sub/a\\b.|x",
+        "f|CON|x",
+    ]);
+    let private = private_extraction_name().expect("random");
+
+    let extracted = fixture
+        .extract_with(&mut fixture.extractor().into_existing_folder(), &private)
+        .expect("extracts");
+
+    let renamed: Vec<(&str, &str)> = extracted
+        .renamed
+        .iter()
+        .map(|item| (item.name.as_str(), item.new_name.as_str()))
+        .collect();
+    assert_eq!(
+        renamed,
+        [
+            ("sub/tide:1.txt", "tide:1 (2).txt"),
+            ("sub/docs", "docs (2)"),
+            ("sub/a\\b.", "a_b (2)."),
+        ]
+    );
+    let mut found = tree(&fixture.destination.join(&private));
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "/CON",
+            "/sub/A\\b.",
+            "/sub/Docs/a",
+            "/sub/Tide:1.txt",
+            "/sub/a_b (2).",
+            "/sub/docs (2)/b",
+            "/sub/tide:1 (2).txt",
+        ]
+    );
+}
+
+/// What the check before the choice of a destination accepts, no
+/// destination refuses for a name afterwards: names at the length limit,
+/// device names, endings and every character, each with a twin.
+///
+/// parity: ARC-008, ARC-014, ARC-015
+#[test]
+fn no_name_the_check_accepts_is_refused_later() {
+    // `start`, then as many of `unit` as fit in 255 bytes before `end`.
+    let long = |start: &str, unit: &str, end: &str| {
+        let count = (255 - start.len() - end.len()) / unit.len();
+        format!("{start}{}{end}", unit.repeat(count))
+    };
+    let mut names: Vec<String> = [
+        "...",
+        " ",
+        ". .",
+        "con",
+        "con.",
+        "nul .txt",
+        "a\\b",
+        "\\",
+        ":",
+        "::",
+        "a.b.",
+        ".x:",
+        "*?\"<>",
+        "\u{85}",
+        "\u{202e}x",
+        "ß",
+        "z:",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for start in ["", "con.", "."] {
+        for unit in ["x", "é", "😀", ":", "\\", ".", " ", "?"] {
+            for end in ["", ".", " ", ".txt", ":", "\\"] {
+                names.push(long(start, unit, end));
+            }
+        }
+    }
+    // The same names in capitals: a twin of each that has letters.
+    let capitals: Vec<String> = names.iter().map(|name| name.to_uppercase()).collect();
+    names.extend(capitals);
+    names.sort();
+    names.dedup();
+    let entries: Vec<String> = names.iter().map(|name| format!("f|one/{name}|x")).collect();
+    let fixture = tar_fixture(&entries.iter().map(String::as_str).collect::<Vec<_>>());
+    fixture
+        .extractor()
+        .inspect(&fixture.archive_uri(), &fixture.cancel)
+        .expect("the check passes");
+
+    let mut destinations = other_destinations();
+    destinations.push(("Linux".to_owned(), Box::new(OnFilesystem(Some("btrfs")))));
+    for (destination, provider) in destinations {
+        let mut extractor = extractor_into(&fixture, Boxed(provider)).into_existing_folder();
+        let extracted = fixture
+            .extract_with(&mut extractor, "Unpacked")
+            .unwrap_or_else(|error| panic!("{destination}: {error:?}"));
+        assert_eq!(extracted.summary.file_count, entries.len(), "{destination}");
+        let folder = fixture.destination.join("Unpacked");
+        assert_eq!(tree(&folder).len(), entries.len(), "{destination}");
+        fs::remove_dir_all(folder).expect("cleared");
+    }
+}
+
+/// A ZIP's link target written with backslashes is left out and named on a
+/// Linux disk as everywhere, rather than extracted as a link to nothing.
+/// Its other Linux characters are kept, and so is a backslash in a TAR's
+/// target.
+///
+/// parity: ARC-016
+#[test]
+fn a_zips_link_target_with_a_backslash_is_left_out() {
+    let link = |name: &str, target: &str| {
+        TestMember::with_unix_mode(name, file_type::SYMLINK | 0o777, target.as_bytes())
+    };
+    let fixture = ExtractionFixture::new();
+    fixture.write_zip(&[
+        TestMember::file("dir/a:b.txt", b"text"),
+        link("sub/up", "..\\dir\\a:b.txt"),
+        link("windows", "C:\\Windows"),
+        link("colon", "dir/a:b.txt"),
+    ]);
+
+    let extracted = fixture.extract("Unpacked").expect("the rest extracts");
+
+    assert_eq!(
+        extracted.left_out,
+        [
+            left_out("sub/up", LeftOutMemberReason::UnsafeLink),
+            left_out("windows", LeftOutMemberReason::UnsafeLink),
+        ]
+    );
+    let kept = fixture.destination.join("Unpacked/colon");
+    assert_eq!(fs::read_to_string(kept).expect("a link"), "text");
+    let tar = tar_fixture(&["f|a\\b|text", "l|kept|a\\b"]);
+    assert_eq!(tar.extract("Unpacked").expect("extracts").left_out, []);
+}
+
+/// A lone top folder is lifted although a link in it has a target only
+/// Linux can store: the target stays inside that folder.
+///
+/// parity: ARC-016, ARC-025
+#[test]
+fn a_folder_with_a_linux_link_target_is_lifted() {
+    let fixture = tar_fixture(&["f|top/plan:a|text", "l|top/lock|plan:a"]);
+
+    let lifted = lift_single_folder(fixture.extract("Unpacked").expect("extracts"));
+
+    assert_eq!(lifted.name, "top");
+    assert_eq!(tree(&fixture.destination), ["/top/lock", "/top/plan:a"]);
+}
+
+/// The archive browser shows a link only when every destination keeps it,
+/// whatever this computer's disk could store.
+///
+/// parity: ARC-004, ARC-016
+#[test]
+fn the_browser_hides_a_link_only_linux_can_store() {
+    let fixture = tar_fixture(&["f|a.txt|text", "l|plain|a.txt", "l|lock|127.0.0.1:+1234"]);
+    let previews = tempfile::tempdir().expect("a folder");
+    let browser = ArchiveBrowser::new(opener(), previews.path().to_owned());
+
+    let listing = browser
+        .list(&fixture.archive_uri(), "", &fixture.cancel)
+        .expect("lists");
+
+    let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(names, ["a.txt", "plain"]);
+    assert_eq!(listing.hidden_unsafe_count, 1);
 }
 
 /// Items copied out of an archive wait in the user's cache, and may be

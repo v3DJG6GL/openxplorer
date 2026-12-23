@@ -74,8 +74,11 @@ const ROOT: u32 = 0;
 const WRITABLE_BY_OTHERS: u32 = 0o022;
 
 /// The filesystems whose owners and modes only the kernel writes, as
-/// 2.0.12 trusted them. They are Linux's own, so extracting an archive
-/// also takes them to store every Linux name (`stores_every_name`).
+/// 2.0.12 trusted them.
+///
+/// The list serves two purposes: extracting an archive also takes these
+/// file systems to store every Linux name (`stores_every_name`). One added
+/// here must do both; one that does only one needs a list of its own.
 pub(crate) const TRUSTED_FILESYSTEMS: &[&str] = &[
     "ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "bcachefs", "jfs", "zfs", "tmpfs", "ramfs", "overlay",
 ];

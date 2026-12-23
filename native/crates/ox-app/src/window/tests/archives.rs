@@ -716,8 +716,9 @@ fn write_tar_gz(fixture: &Fixture, members: &[&str]) {
 }
 
 /// An archive with names only Linux can store passes the Extract dialog's
-/// check, goes into an existing folder with those names, and Undo takes
-/// exactly those items away; Extract here lifts its lone top folder and
+/// check and goes into an existing folder with those names, except that
+/// the later of two names differing only in case gets a number, which the
+/// message says. Undo takes exactly those items away; Extract here lifts its lone top folder and
 /// Undo takes that away too. A backslash is never read as a folder.
 ///
 /// parity: ARC-009, ARC-014, ARC-025, OPS-029
@@ -736,11 +737,21 @@ fn names_only_linux_can_store_extract_and_undo() {
     });
     descendants::<gtk::Entry>(&frame)[0].set_text(&fixture.root().display().to_string());
     press(&frame, "Extract");
-    let names = ["dir\\.name/plan:a.txt", "Tide.txt", "tide.txt"];
+    let names = ["dir\\.name/plan:a.txt", "Tide.txt", "tide (2).txt"];
     wait_until("the extracted items", || {
         names.iter().all(|name| fixture.path(name).exists())
     });
-    super::file_ops_support::assert_ended_without_a_message(&test);
+    let find = || {
+        test.shown_dialog()
+            .filter(|dialog| dialog.title() == "Some items were renamed")
+    };
+    wait_until("the message", || find().is_some());
+    let message = find().expect("wait_until returned only once it showed");
+    let has_line = |text: &String| text.ends_with("\n\ntide.txt → tide (2).txt");
+    assert!(texts(&message).iter().any(has_line), "{:?}", texts(&message));
+    press(&message, "OK");
+    wait_until("the message to close", || test.shown_dialog().is_none());
+    wait_until("the extraction to end", || !test.window.is_writing_files());
 
     test.activate("undo", None);
     wait_until("the extracted items to go", || {
