@@ -36,7 +36,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{glib, pango};
 
-pub(crate) use cell_owners::{CellOwners, ShownRow, TileSlot, ViewRows};
+pub(crate) use cell_owners::{CellOwners, ShownRow, TileSlot, ViewRows, HIDDEN_CSS_CLASS};
 pub(crate) use custom_icon::{icon_texture, CUSTOM_ICON};
 pub(crate) use expander::connect_expanders;
 pub(crate) use folder_contents::FolderContents;

@@ -84,7 +84,7 @@ fn order_after_sort_key(column: SortColumn, current: SortOrder) -> SortOrder {
             SortDirection::Descending => SortDirection::Ascending,
         }
     } else {
-        SortDirection::Ascending
+        column.first_direction()
     };
     SortOrder { column, direction }
 }

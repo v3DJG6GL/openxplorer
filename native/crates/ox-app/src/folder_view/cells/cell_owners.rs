@@ -53,7 +53,7 @@ const CUT_CSS_CLASS: &str = "cut";
 /// The CSS class of a cell whose item is hidden, shown only while "Show
 /// hidden files" is on; the stylesheet draws it faded, as Windows Explorer
 /// and Dolphin do (VIEW-026).
-const HIDDEN_CSS_CLASS: &str = "hidden-item";
+pub(crate) const HIDDEN_CSS_CLASS: &str = "hidden-item";
 
 /// The CSS class of a cell whose item is being dragged out
 /// (`.file-dragging .drag-source{opacity:.55}`).

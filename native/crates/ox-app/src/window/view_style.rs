@@ -79,12 +79,24 @@ impl BrowserWindow {
         }
     }
 
-    /// Sorts by the key `key` in the current direction, and saves it.
+    /// Sorts by the key `key` in the current direction, and saves it. In
+    /// Recent files and Recent locations, Date accessed starts newest
+    /// first, as they open.
     pub(super) fn sort_by_key(&self, key: &str) -> bool {
         let Some(by) = SortBy::from_key(key) else {
             return false;
         };
-        let direction = self.sort_state().direction;
+        let current = self.sort_state();
+        let returns_to_newest = by == SortBy::Column(SortColumn::Accessed)
+            && current.by != by
+            && self
+                .current_uri()
+                .is_some_and(|uri| ox_core::location::is_recent_list(&uri));
+        let direction = if returns_to_newest {
+            SortColumn::Accessed.first_direction()
+        } else {
+            current.direction
+        };
         self.show_sort(SortState { by, direction });
         self.remember_style();
         true
@@ -483,7 +495,7 @@ impl BrowserWindow {
         self.show_update_notices();
         for (side, uri) in self.shown_panes() {
             let pane = self.pane_on(side);
-            let style = preferences.view_for(&uri);
+            let style = preferences.view_in(&uri, None);
             if let Some(columns) = &style.details_columns {
                 pane.details()
                     .show_chosen_columns(crate::folder_view::details::chosen_from_keys(columns));

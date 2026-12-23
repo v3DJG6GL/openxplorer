@@ -166,6 +166,9 @@ impl Art {
                 Art::SHARE
             };
         }
+        if let Some(row) = entry.meta.network_row.as_deref() {
+            return Art::for_network_row(row);
+        }
         if entry.is_dir {
             // A standard folder keeps the yellow folder; a Windows icon
             // file can draw it as the folder's own tile (LOOK-030).

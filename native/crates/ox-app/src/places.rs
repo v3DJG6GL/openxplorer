@@ -206,7 +206,7 @@ pub(crate) fn network_drive_mounts(volumes: &[VolumeRow]) -> Vec<NetworkMount> {
 
 /// True when a mounted row's root is the share or contains it, compared
 /// with GIO's own `equal` and `has_prefix`, as winspace.py does.
-fn is_share_connected(share_uri: &str, volumes: &[VolumeRow]) -> bool {
+pub(crate) fn is_share_connected(share_uri: &str, volumes: &[VolumeRow]) -> bool {
     let share = gio::File::for_uri(share_uri);
     volumes
         .iter()

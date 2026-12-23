@@ -273,6 +273,18 @@ impl Entry {
         }
     }
 
+    /// The folder called `name` at `uri`, known only by its address, as
+    /// Recent locations lists one on a share that is not connected: what it
+    /// lets the user do and its dates are not known.
+    pub fn unread_folder(uri: String, name: String) -> Self {
+        Self {
+            can_rename: None,
+            can_trash: None,
+            can_delete: None,
+            ..Self::archive_member(uri, name, true, None, None)
+        }
+    }
+
     /// A computer or server found on the network, as Network lists it
     /// (`network:///`, HOME-008): a shortcut to `uri`, the server's list
     /// of shared folders, called `name`, of the type "Computer", as

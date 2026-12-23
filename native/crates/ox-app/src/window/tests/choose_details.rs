@@ -44,6 +44,7 @@ fn the_choice_lists_the_shown_columns_first_then_the_rest_alphabetically() {
             SortColumn::Modified,
             SortColumn::Type,
             SortColumn::Size,
+            SortColumn::Accessed,
             SortColumn::Created,
             SortColumn::Extension,
             SortColumn::Owner,
@@ -51,7 +52,7 @@ fn the_choice_lists_the_shown_columns_first_then_the_rest_alphabetically() {
         ]
     );
     let shown: Vec<bool> = choice.rows().iter().map(|row| row.shown).collect();
-    assert_eq!(shown, [true, true, true, true, false, false, false, false]);
+    assert_eq!(shown, [true, true, true, true, false, false, false, false, false]);
 
     let other = DetailsChoice::new(&[SortColumn::Size, SortColumn::Owner], |_| 120);
     assert_eq!(
@@ -60,6 +61,7 @@ fn the_choice_lists_the_shown_columns_first_then_the_rest_alphabetically() {
             SortColumn::Name,
             SortColumn::Size,
             SortColumn::Owner,
+            SortColumn::Accessed,
             SortColumn::Created,
             SortColumn::Modified,
             SortColumn::Extension,
@@ -98,7 +100,8 @@ fn the_choice_lists_the_shown_columns_first_then_the_rest_alphabetically() {
 #[test]
 fn showing_hiding_and_moving_change_the_columns_chosen() {
     let mut choice = DetailsChoice::new(&DEFAULT_CHOSEN, |_| 120);
-    choice.set_shown(4, true);
+    choice.set_shown(5, true);
+    assert_eq!(choice.move_up(5), 4);
     assert_eq!(choice.move_up(4), 3);
     assert_eq!(
         choice.chosen(),
@@ -235,6 +238,7 @@ fn more_opens_choose_details_as_windows_draws_it() {
             ("Date modified".to_owned(), true, true),
             ("Type".to_owned(), true, true),
             ("Size".to_owned(), true, true),
+            ("Date accessed".to_owned(), false, true),
             ("Date created".to_owned(), false, true),
             ("File extension".to_owned(), false, true),
             ("Owner".to_owned(), false, true),
@@ -259,8 +263,8 @@ fn more_opens_choose_details_as_windows_draws_it() {
     shown.select(1);
     assert_eq!(sensitive(&shown), [true, true, false, true], "Date modified");
     shown.select(4);
-    assert_eq!(sensitive(&shown), [true, true, true, false], "Date created");
-    shown.select(7);
+    assert_eq!(sensitive(&shown), [true, true, true, false], "Date accessed");
+    shown.select(8);
     // Permissions is last: colour tags, and their Tags column, are off by
     // default, as in Windows.
     assert_eq!(sensitive(&shown), [true, false, true, false], "Permissions");
@@ -295,8 +299,8 @@ fn more_opens_choose_details_as_windows_draws_it() {
 fn ok_applies_the_choice_and_cancel_discards_it() {
     let (fixture, test) = window_with_files();
     let details = test.window.folder_pane().details().clone();
-    let created = details.column(SortColumn::Created).expect("Date created");
-    let created_before = created.fixed_width();
+    let accessed = details.column(SortColumn::Accessed).expect("Date accessed");
+    let accessed_before = accessed.fixed_width();
 
     let change = |shown: &ChooseDetails| {
         shown.select(4);
@@ -314,7 +318,7 @@ fn ok_applies_the_choice_and_cancel_discards_it() {
         ChooseDetails::shown_over(&test.window).is_none()
     });
     assert_eq!(details.chosen_columns(), DEFAULT_CHOSEN);
-    assert_eq!(created.fixed_width(), created_before);
+    assert_eq!(accessed.fixed_width(), accessed_before);
 
     let shown = open_from_more(&test);
     change(&shown);
@@ -325,7 +329,7 @@ fn ok_applies_the_choice_and_cancel_discards_it() {
     assert_eq!(details.chosen_columns(), DEFAULT_CHOSEN);
 
     let shown = open_from_more(&test);
-    assert_eq!(shown.row_states()[4], ("Date created".to_owned(), false, true));
+    assert_eq!(shown.row_states()[4], ("Date accessed".to_owned(), false, true));
     change(&shown);
     shown.ok.emit_clicked();
     wait_until("OK to close it", || {
@@ -333,13 +337,13 @@ fn ok_applies_the_choice_and_cancel_discards_it() {
     });
     assert_eq!(
         details.chosen_columns(),
-        [SortColumn::Type, SortColumn::Created, SortColumn::Size]
+        [SortColumn::Type, SortColumn::Accessed, SortColumn::Size]
     );
     assert_eq!(
-        created.fixed_width(),
-        column_widths::fixed_width(SortColumn::Created, Some(222))
+        accessed.fixed_width(),
+        column_widths::fixed_width(SortColumn::Accessed, Some(222))
     );
-    assert!(created.is_visible());
+    assert!(accessed.is_visible());
     let saved = || {
         Settings::open(test.settings_directory())
             .data()
@@ -348,9 +352,12 @@ fn ok_applies_the_choice_and_cancel_discards_it() {
     };
     wait_until("the folder's columns to be saved", || {
         saved().details_columns.as_deref()
-            == Some(&["type".to_owned(), "created".to_owned(), "size".to_owned()][..])
+            == Some(&["type".to_owned(), "accessed".to_owned(), "size".to_owned()][..])
     });
-    assert_eq!(saved().column_widths.and_then(|widths| widths.created), Some(222));
+    assert_eq!(
+        saved().column_widths.and_then(|widths| widths.accessed),
+        Some(222)
+    );
 
     let shown = open_from_more(&test);
     assert_eq!(
@@ -358,12 +365,13 @@ fn ok_applies_the_choice_and_cancel_discards_it() {
             .row_states()
             .into_iter()
             .map(|(label, checked, _)| (label, checked))
-            .collect::<Vec<_>>()[..5],
+            .collect::<Vec<_>>()[..6],
         [
             ("Name".to_owned(), true),
             ("Type".to_owned(), true),
-            ("Date created".to_owned(), true),
+            ("Date accessed".to_owned(), true),
             ("Size".to_owned(), true),
+            ("Date created".to_owned(), false),
             ("Date modified".to_owned(), false),
         ]
     );
@@ -476,7 +484,7 @@ fn ok_saves_the_shared_view_when_folders_share_one() {
     let (_fixture, test) = window_with_files();
     test.share_one_view();
     let shown = open_from_more(&test);
-    shown.select(6);
+    shown.select(7);
     shown.show.emit_clicked();
     shown.ok.emit_clicked();
     wait_until("the shared columns to be saved", || {
@@ -567,14 +575,14 @@ fn choose_details_works_with_the_keyboard_alone() {
         for _ in 0..4 {
             pointer.tap_key(gdk::Key::Down);
         }
-        wait_until("Date created selected", || shown.selected_index() == Some(4));
+        wait_until("Date accessed selected", || shown.selected_index() == Some(4));
         pointer.tap_key(gdk::Key::space);
-        wait_until("Date created checked", || shown.row_states()[4].1);
+        wait_until("Date accessed checked", || shown.row_states()[4].1);
         pointer.tap_key(gdk::Key::Tab);
         wait_for_frames(&shown.dialog, 2);
         wait_until("Move Up focused", || shown.move_up.has_focus());
         pointer.tap_key(gdk::Key::space);
-        wait_until("Date created moved up", || shown.selected_index() == Some(3));
+        wait_until("Date accessed moved up", || shown.selected_index() == Some(3));
     };
 
     let shown = open_by_keys(&mut pointer);
@@ -603,7 +611,7 @@ fn choose_details_works_with_the_keyboard_alone() {
         [
             SortColumn::Modified,
             SortColumn::Type,
-            SortColumn::Created,
+            SortColumn::Accessed,
             SortColumn::Size
         ]
     );
@@ -880,6 +888,7 @@ fn a_search_and_the_recycle_bin_list_their_own_columns() {
             SortColumn::FolderPath,
             SortColumn::Type,
             SortColumn::Size,
+            SortColumn::Accessed,
             SortColumn::Created,
             SortColumn::Extension,
             SortColumn::Owner,
@@ -921,6 +930,7 @@ fn a_search_and_the_recycle_bin_list_their_own_columns() {
             SortColumn::Modified,
             SortColumn::Type,
             SortColumn::Size,
+            SortColumn::Accessed,
             SortColumn::Created,
             SortColumn::Extension,
             SortColumn::Owner,
@@ -934,7 +944,7 @@ fn a_search_and_the_recycle_bin_list_their_own_columns() {
         assert!(bin.rows()[fixed].shown, "the listing's own columns stay checked");
     }
     bin.set_shown(6, true);
-    assert_eq!(bin.move_down(5), 6, "Size moves below Date created");
+    assert_eq!(bin.move_down(5), 6, "Size moves below Date accessed");
     assert_eq!(bin.move_up(4), 3, "Type moves above Date modified");
     assert_eq!(bin.move_up(3), 0, "Type moves above Name, past its columns");
     assert_eq!(
@@ -945,7 +955,7 @@ fn a_search_and_the_recycle_bin_list_their_own_columns() {
             SortColumn::OriginalLocation,
             SortColumn::Deleted,
             SortColumn::Modified,
-            SortColumn::Created,
+            SortColumn::Accessed,
             SortColumn::Size,
         ],
         "Original location and Date deleted keep following Name"
@@ -956,7 +966,7 @@ fn a_search_and_the_recycle_bin_list_their_own_columns() {
             SortColumn::Type,
             SortColumn::Name,
             SortColumn::Modified,
-            SortColumn::Created,
+            SortColumn::Accessed,
             SortColumn::Size
         ]
     );
@@ -1004,7 +1014,7 @@ fn choose_details_lists_a_search_s_columns() {
             SortColumn::Modified,
             SortColumn::Type,
             SortColumn::Size,
-            SortColumn::Created
+            SortColumn::Accessed
         ]
     );
 }

@@ -19,7 +19,6 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 
-use ox_core::location::{same_location, TRASH_URI};
 use ox_core::search::{
     HiddenItems, SearchFacets, SearchHit, SearchIn, SearchQuery, SearchResults, UNLIMITED_RESULTS,
 };
@@ -613,14 +612,12 @@ impl BrowserWindow {
     }
 
     /// What the details view lists, for its columns: search results, the
-    /// Recycle Bin or a folder.
+    /// Recycle Bin, one of the recent lists or a folder.
     pub(super) fn details_listing(&self, uri: &str) -> DetailsListing {
         if self.is_searching() {
             DetailsListing::SearchResults
-        } else if same_location(uri, TRASH_URI) {
-            DetailsListing::RecycleBin
         } else {
-            DetailsListing::Folder
+            DetailsListing::of(uri)
         }
     }
 

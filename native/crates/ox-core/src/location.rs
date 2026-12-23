@@ -86,8 +86,8 @@ pub use parts::{
 pub use text::{breaks_a_line, unquote_lossy, without_line_breaks};
 pub use typed::{environment_variable, typed_address};
 pub use virtual_place::{
-    is_virtual_location, normalise_navigation, VirtualPlace, GALLERY_URI, HOME_URI, NETWORK_URI, PC_URI,
-    RECENT_LOCATIONS_URI, RECENT_URI, SETTINGS_URI, TRASH_URI,
+    is_recent_list, is_virtual_location, normalise_navigation, VirtualPlace, GALLERY_URI, HOME_URI,
+    NETWORK_URI, PC_URI, RECENT_LOCATIONS_URI, RECENT_URI, SETTINGS_URI, TRASH_URI,
 };
 
 /// A user-facing validation error. Its `Display` text is the message,

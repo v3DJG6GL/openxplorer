@@ -432,6 +432,8 @@ impl BrowserWindow {
         // This PC sorts and groups its drives by Windows' choices there.
         self.command_bar()
             .show_this_pc_menus(Page::from_uri(uri) == Some(Page::ThisPc));
+        // Recent files and Recent locations sort by Date accessed first.
+        self.command_bar().follow_menu_extras(self.menu_extras());
         self.update_cache_folder_action();
         self.render_tabs();
         self.show_pane_captions();

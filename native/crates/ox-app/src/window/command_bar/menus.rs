@@ -37,6 +37,9 @@ pub(in crate::window) struct MenuExtras {
     /// Sort > Folders first, and Sort > More's Permissions and User
     /// group (VIEW-017, VIEW-019).
     pub(in crate::window) sort_items: bool,
+    /// Sort > Date accessed at the top rather than under More: the menu is
+    /// that of Recent files or Recent locations (SIDE-026).
+    pub(in crate::window) by_access: bool,
 }
 
 impl MenuExtras {
@@ -47,6 +50,7 @@ impl MenuExtras {
             folder_tree_and_terminal: preferences.folder_tree_and_terminal_in_view_menu,
             text_size: preferences.text_size_in_view_menu,
             sort_items: preferences.more_sort_and_column_items,
+            by_access: false,
         }
     }
 }
@@ -146,17 +150,22 @@ fn role_item(role: SortRole) -> MenuEntry {
 /// Folders first. As in Windows 11, no row has a glyph: a dot marks the
 /// chosen column, direction and grouping, and a check mark Folders first.
 /// Without `extras.sort_items`, Folders first and the keys Windows cannot
-/// sort by are left out, as Windows 11's Sort menu has neither.
+/// sort by are left out, as Windows 11's Sort menu has neither. With
+/// `extras.by_access`, Date accessed follows Name instead of being in More.
 pub(in crate::window) fn sort_menu(extras: MenuExtras) -> Vec<MenuEntry> {
     let mut entries: Vec<MenuEntry> = [SortColumn::Name, SortColumn::Modified, SortColumn::Type]
         .into_iter()
         .map(column_item)
         .collect();
+    if extras.by_access {
+        entries.insert(1, column_item(SortColumn::Accessed));
+    }
     let mut more = vec![column_item(SortColumn::Size)];
     let roles = SortRole::ALL.into_iter();
     more.extend(
         roles
             .filter(|role| extras.sort_items || windows_sorts_by(*role))
+            .filter(|role| !extras.by_access || *role != SortRole::Accessed)
             .map(role_item),
     );
     entries.extend([
@@ -1106,6 +1115,34 @@ mod tests {
         labels
     }
 
+    /// Recent files and Recent locations offer Date accessed at the top of
+    /// Sort and not again under More; elsewhere it is under More alone.
+    ///
+    /// parity: SIDE-026, VIEW-019
+    #[test]
+    fn the_recent_lists_sort_by_date_accessed_from_the_top() {
+        let recent = sort_menu(MenuExtras {
+            by_access: true,
+            ..MenuExtras::default()
+        });
+        let top = |menu: &[MenuEntry]| {
+            let items = menu.iter().filter_map(|entry| match entry {
+                MenuEntry::Item(item) => Some(item.label.clone()),
+                MenuEntry::Divider => None,
+            });
+            items.take(4).collect::<Vec<_>>()
+        };
+        assert_eq!(top(&recent), ["Name", "Date accessed", "Date modified", "Type"]);
+        let count = |menu: &[MenuEntry]| {
+            let labels = all_labels(menu);
+            labels.iter().filter(|label| *label == "Date accessed").count()
+        };
+        assert_eq!(count(&recent), 1);
+        let folder = sort_menu(MenuExtras::default());
+        assert_eq!(top(&folder), ["Name", "Date modified", "Type", "More"]);
+        assert_eq!(count(&folder), 1);
+    }
+
     /// The View and Sort menus list the app's own items by default, and
     /// none at Pure Windows mode's values, as Windows 11 File Explorer's
     /// menus have none: no Split view, Folder tree, Terminal or text size,
@@ -1128,6 +1165,7 @@ mod tests {
             folder_tree_and_terminal: false,
             text_size: false,
             sort_items: false,
+            by_access: false,
         };
         let view = all_labels(&view_menu(MenuExtras::default()));
         let sort = all_labels(&sort_menu(MenuExtras::default()));

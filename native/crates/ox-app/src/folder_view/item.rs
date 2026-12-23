@@ -116,7 +116,9 @@ impl FolderPath {
         if entry.trash_orig_path.is_some() {
             return Self::original_of(entry);
         }
-        let folder = parent_location(&entry.uri).unwrap_or_else(|| entry.uri.clone());
+        // A row of Recent files is where the file it stands for is.
+        let uri = entry.item_uri();
+        let folder = parent_location(uri).unwrap_or_else(|| uri.to_owned());
         Self::shown_as(display_path(&folder))
     }
 
@@ -260,9 +262,13 @@ impl FileItem {
             .get_or_init(|| prepared.entry.name.to_lowercase().into())
     }
 
-    /// Whether GIO marks the item hidden, for the filter.
+    /// Whether the filter treats the item as hidden: one GIO marks hidden,
+    /// but not a row of Recent files or Recent locations, which list what
+    /// was used, hidden or not, as Home does (SIDE-026). It is still drawn
+    /// as a hidden item.
     pub(crate) fn visibility(&self) -> Visibility {
-        if self.entry().is_hidden {
+        let entry = self.entry();
+        if entry.is_hidden && entry.meta.recent_used.is_none() {
             Visibility::Hidden
         } else {
             Visibility::Visible

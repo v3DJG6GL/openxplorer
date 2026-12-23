@@ -20,6 +20,13 @@ pub(crate) enum SortColumn {
     /// The folder a search result is in, shown instead of Date modified
     /// while searching (VIEW-042).
     FolderPath,
+    /// When the item was last opened, or for a row of Recent files or
+    /// Recent locations when it was last used there (SIDE-026).
+    Accessed,
+    /// The folder an item of Recent files or Recent locations is in, as
+    /// Windows 11's Home names it; [`Self::FolderPath`] under another name
+    /// that can be hidden and moved (SIDE-026).
+    FileLocation,
     /// The folder a Recycle Bin item was deleted from, shown in the
     /// Recycle Bin instead of Date modified (VIEW-062).
     OriginalLocation,
@@ -50,7 +57,7 @@ impl SortColumn {
     /// search Folder path (`columnFields` in app.js) and the Recycle Bin
     /// Original location and Date deleted, in the same place, as Windows
     /// File Explorer and Dolphin do.
-    pub(crate) const ALL: [SortColumn; 13] = [
+    pub(crate) const ALL: [SortColumn; 15] = [
         SortColumn::Name,
         SortColumn::Modified,
         SortColumn::FolderPath,
@@ -64,12 +71,14 @@ impl SortColumn {
         SortColumn::Permissions,
         SortColumn::GitStatus,
         SortColumn::Tags,
+        SortColumn::Accessed,
+        SortColumn::FileLocation,
     ];
 
     /// The columns the header's menu shows and hides; Name and Folder
     /// path always show where they apply. Tags only while colour tags
-    /// are on.
-    pub(crate) const CHOOSABLE: [SortColumn; 8] = [
+    /// are on, File location only in Recent files and Recent locations.
+    pub(crate) const CHOOSABLE: [SortColumn; 10] = [
         SortColumn::Modified,
         SortColumn::Created,
         SortColumn::Type,
@@ -78,6 +87,8 @@ impl SortColumn {
         SortColumn::Owner,
         SortColumn::Permissions,
         SortColumn::Tags,
+        SortColumn::Accessed,
+        SortColumn::FileLocation,
     ];
 
     /// The columns the Sort menu offers, as app.js's Sort menu does; a
@@ -105,6 +116,8 @@ impl SortColumn {
             SortColumn::Permissions => "permissions",
             SortColumn::GitStatus => "gitStatus",
             SortColumn::Tags => "tags",
+            SortColumn::Accessed => "accessed",
+            SortColumn::FileLocation => "fileLocation",
         }
     }
 
@@ -129,6 +142,17 @@ impl SortColumn {
             SortColumn::Permissions => ox_core::i18n::gettext_static("Permissions"),
             SortColumn::GitStatus => ox_core::i18n::gettext_static("Git status"),
             SortColumn::Tags => ox_core::i18n::gettext_static("Tags"),
+            SortColumn::Accessed => ox_core::i18n::gettext_static("Date accessed"),
+            SortColumn::FileLocation => ox_core::i18n::gettext_static("File location"),
+        }
+    }
+
+    /// Which way a list sorts when it starts to sort by this column's
+    /// title: Date accessed newest first, the others ascending.
+    pub(crate) const fn first_direction(self) -> SortDirection {
+        match self {
+            SortColumn::Accessed => SortDirection::Descending,
+            _ => SortDirection::Ascending,
         }
     }
 }

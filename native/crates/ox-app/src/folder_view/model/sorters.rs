@@ -30,7 +30,9 @@ pub(super) fn compare_column(column: SortColumn, a: &FileItem, b: &FileItem) -> 
     match column {
         SortColumn::Name => a.sort_name().key.natural_cmp(b.sort_name().key),
         SortColumn::Modified => a.entry().modified.cmp(&b.entry().modified),
-        SortColumn::FolderPath => a.folder_path().key.natural_cmp(&b.folder_path().key),
+        SortColumn::FolderPath | SortColumn::FileLocation => {
+            a.folder_path().key.natural_cmp(&b.folder_path().key)
+        }
         SortColumn::OriginalLocation => {
             let (a, b) = (a.original_location(), b.original_location());
             a.key.natural_cmp(&b.key)
@@ -39,6 +41,7 @@ pub(super) fn compare_column(column: SortColumn, a: &FileItem, b: &FileItem) -> 
         SortColumn::Type => a.type_sort_key().natural_cmp(b.type_sort_key()),
         SortColumn::Size => a.sort_size().cmp(&b.sort_size()),
         SortColumn::Created => SortRole::Created.compare(a, b),
+        SortColumn::Accessed => SortRole::Accessed.compare(a, b),
         SortColumn::Extension => SortRole::Extension.compare(a, b),
         SortColumn::Owner => SortRole::Owner.compare(a, b),
         SortColumn::Permissions => SortRole::Permissions.compare(a, b),
@@ -347,7 +350,9 @@ fn sort_key(items: &[FileItem], by: SortBy, direction: SortDirection) -> Key {
         SortBy::Column(SortColumn::Size) => numbers(&|item| item.sort_size().into()),
         SortBy::Column(SortColumn::Deleted) => numbers(&|item| known(item.entry().trash_deletion_date)),
         SortBy::Column(SortColumn::Type) => by_text(&|item| Some(&item.entry().type_label)),
-        SortBy::Column(SortColumn::FolderPath) => by_key(&|item| item.folder_path().key.clone()),
+        SortBy::Column(SortColumn::FolderPath | SortColumn::FileLocation) => {
+            by_key(&|item| item.folder_path().key.clone())
+        }
         SortBy::Column(SortColumn::OriginalLocation) => by_key(&|item| item.original_location().key.clone()),
         SortBy::Column(SortColumn::GitStatus) => {
             ranks(&items.iter().map(FileItem::git_status).collect::<Vec<_>>())
@@ -356,7 +361,9 @@ fn sort_key(items: &[FileItem], by: SortBy, direction: SortDirection) -> Key {
         SortBy::Column(SortColumn::Created) | SortBy::Role(SortRole::Created) => {
             numbers(&|item| known(item.entry().meta.created))
         }
-        SortBy::Role(SortRole::Accessed) => numbers(&|item| known(accessed_date(item.entry()))),
+        SortBy::Column(SortColumn::Accessed) | SortBy::Role(SortRole::Accessed) => {
+            numbers(&|item| known(accessed_date(item.entry())))
+        }
         SortBy::Role(SortRole::Taken) => numbers(&|item| known(photo_date(item.entry()))),
         SortBy::Column(SortColumn::Permissions) | SortBy::Role(SortRole::Permissions) => {
             numbers(&|item| known(item.entry().meta.permissions))

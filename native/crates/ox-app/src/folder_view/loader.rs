@@ -20,11 +20,10 @@ use gtk::glib;
 use ox_core::archive::{ArchiveBrowser, ArchiveEntryKind, ArchiveError, ArchiveListing};
 use ox_core::entry::{self, Entry, EntryError};
 use ox_core::location::ArchiveLocation;
-use ox_core::location::RECENT_LOCATIONS_URI;
 use ox_core::network::{service_row_name, DiscoveredComputer};
 use ox_core::transfer::Cancellation;
 
-use super::recent_locations::list_recent_locations;
+use super::recent_locations::{self, NetworkPlaces};
 use crate::archive_view::{archive_browser, listing_notice};
 use crate::network::{discover_computers, Discoverer, DiscoveryProblem};
 
@@ -64,8 +63,7 @@ impl Listing {
 }
 
 /// Lists `uri`, calling `on_batch` with rows as they arrive and `on_done`
-/// once at the end. Recent locations are listed from the desktop's
-/// recently used list (SIDE-026). Neither is called after the [`Listing`] is dropped.
+/// once at the end. Neither is called after the [`Listing`] is dropped.
 pub(crate) fn list_folder(
     uri: &str,
     on_batch: impl Fn(Vec<Entry>) + 'static,
@@ -87,14 +85,28 @@ pub(crate) fn list_folder_with_preload(
         crate::test_support::held::wait_while_held(&uri).await;
         #[cfg(test)]
         crate::test_support::held::wait_while_held(&crate::test_support::held::listing_key(&uri)).await;
-        let result = if uri == RECENT_LOCATIONS_URI {
-            list_recent_locations(on_batch).await
-        } else if let Some(reader) = preload {
+        let result = if let Some(reader) = preload {
             reader.finish(on_batch).await
         } else {
             entry::enumerate_folder_for_view(&uri, on_batch).await
         };
         on_done(result);
+    })
+}
+
+/// Lists Recent locations from the desktop's recently used list (SIDE-026),
+/// calling `on_batch` with rows as they arrive and `on_done` once at the
+/// end. Neither is called after the [`Listing`] is dropped.
+pub(crate) fn list_recent_locations(
+    network: NetworkPlaces,
+    on_batch: impl Fn(Vec<Entry>) + 'static,
+    on_done: impl FnOnce(Result<(), EntryError>) + 'static,
+) -> Listing {
+    Listing::spawn(async move {
+        #[cfg(test)]
+        crate::test_support::held::wait_while_held(ox_core::location::RECENT_LOCATIONS_URI).await;
+        recent_locations::list_recent_locations(network, on_batch).await;
+        on_done(Ok(()));
     })
 }
 

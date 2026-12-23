@@ -47,14 +47,16 @@ use gtk::{gio, glib};
 use ox_core::entry::{Entry, EntryError};
 use ox_core::integration::FOLDER_CONTENT_TYPE;
 use ox_core::location::{
-    is_archive_location, is_smb_location, parent_location, remember_cloud_name, unnamed_cloud_folders,
-    ArchiveLocation, GALLERY_URI, RECENT_LOCATIONS_URI,
+    is_archive_location, is_remote_location, is_smb_location, parent_location, remember_cloud_name,
+    unnamed_cloud_folders, ArchiveLocation, GALLERY_URI, RECENT_LOCATIONS_URI,
 };
 use ox_core::search::HiddenItems;
+use ox_core::settings::may_remember;
 
 use crate::app_context::add_to_desktop_history;
 use crate::folder_view::gallery_view::GalleryCanvas;
 use crate::folder_view::item::FileItem;
+use crate::folder_view::recent_locations::NetworkPlaces;
 use crate::folder_view::{loader, reconcile, watch};
 use crate::locations::Page;
 
@@ -141,6 +143,14 @@ struct LoadRun {
     mount_retry: MountRetry,
     /// A reload's rows, held back until the listing is complete.
     held_rows: RefCell<Vec<Entry>>,
+}
+
+/// Whether the folder at `uri` joins the desktop's recent list: one on
+/// disk or on a server. The landing pages and the Recycle Bin are not
+/// places to reopen, and an address with a user name stays in the session
+/// (SAFE-010).
+fn is_reopened_later(uri: &str) -> bool {
+    uri.starts_with("file://") || is_smb_location(uri) || (is_remote_location(uri) && may_remember(uri))
 }
 
 impl BrowserWindow {
@@ -534,6 +544,28 @@ impl BrowserWindow {
         }
     }
 
+    /// Lists Recent locations, with what the window knows of the network
+    /// now (SIDE-026).
+    fn list_recent_locations_tab(&self, run: Rc<LoadRun>, batch_run: Rc<LoadRun>) -> loader::Listing {
+        loader::list_recent_locations(
+            NetworkPlaces {
+                locations: self.imp().locations.borrow().clone(),
+                rows: self.network_locations(),
+                volumes: self.imp().volumes.borrow().clone(),
+            },
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |entries| window.receive_batch(&batch_run, entries)
+            ),
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |result| window.finish_load(&run, result)
+            ),
+        )
+    }
+
     fn start_listing(
         &self,
         id: TabId,
@@ -611,6 +643,9 @@ impl BrowserWindow {
                     }
                 ),
             );
+        }
+        if start.uri == RECENT_LOCATIONS_URI {
+            return self.list_recent_locations_tab(run, batch_run);
         }
         loader::list_folder_with_preload(
             &start.uri,
@@ -700,12 +735,10 @@ impl BrowserWindow {
         if is_listed {
             // NET-016: a listed share joins Network for the session only.
             self.context().remember_network(&run.uri);
-            // OPEN-025: a folder on disk or on a share that was visited and
-            // listed joins the desktop's recent list; the landing pages and
-            // the Recycle Bin are not places to reopen.
-            let is_folder = run.uri.starts_with("file://") || run.uri.starts_with("smb://");
+            // OPEN-025: a folder on disk or on a server that was visited and
+            // listed joins the desktop's recent list.
             let remembers = self.context().recent_policy().remember;
-            if run.mode == LoadMode::Navigate && is_folder && remembers {
+            if run.mode == LoadMode::Navigate && is_reopened_later(&run.uri) && remembers {
                 add_to_desktop_history(&run.uri, FOLDER_CONTENT_TYPE);
             }
             // SRCH-041: a folder the user went to and that listed counts
@@ -1050,5 +1083,20 @@ mod tests {
         assert!(waits_until_shown(false, "smb://nas/media"));
         assert!(!waits_until_shown(true, "smb://nas/media"));
         assert!(!waits_until_shown(false, "file:///home/demo"));
+    }
+
+    /// parity: OPEN-025
+    #[test]
+    fn folders_on_disk_and_on_servers_join_the_recent_list() {
+        for uri in [
+            "file:///home/ana/Plans",
+            "smb://harbornas.local/projects",
+            "sftp://harbornas.local/projects",
+        ] {
+            assert!(is_reopened_later(uri), "{uri}");
+        }
+        for uri in ["trash:///", "ox:home", "sftp://ana@harbornas.local/projects"] {
+            assert!(!is_reopened_later(uri), "{uri}");
+        }
     }
 }

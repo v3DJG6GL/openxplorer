@@ -1176,3 +1176,70 @@ fn recent_places_default_to_accessed_descending_even_with_shared_view() {
     assert_eq!((folder.sort.as_str(), folder.descending), ("name", false));
     assert!(folder.folders_first);
 }
+
+/// Recent files and Recent locations show Date accessed and File location
+/// before the shared columns, Recent locations without Size, which a folder
+/// has only while folders show their item count.
+///
+/// parity: SIDE-026
+#[test]
+fn recent_places_show_access_and_location_first() {
+    use crate::location::{RECENT_LOCATIONS_URI, RECENT_URI};
+    let root = temporary_folder();
+    let mut store = Settings::open(root.path());
+    let columns = |preferences: &Preferences, place: &str| {
+        let style = preferences.view_in(place, None);
+        style.details_columns.unwrap_or_default().join(" ")
+    };
+    let preferences = store.snapshot().preferences;
+    assert_eq!(
+        columns(&preferences, RECENT_URI),
+        "accessed fileLocation modified type size"
+    );
+    assert_eq!(
+        columns(&preferences, RECENT_LOCATIONS_URI),
+        "accessed fileLocation modified type"
+    );
+    assert_eq!(
+        columns(&preferences, "file:///home/ana/Plans"),
+        "modified type size"
+    );
+    save_preferences(&mut store, &json!({"viewOptions": {"countFolderItems": true}}));
+    let preferences = store.snapshot().preferences;
+    assert_eq!(
+        columns(&preferences, RECENT_LOCATIONS_URI),
+        "accessed fileLocation modified type size"
+    );
+}
+
+/// A style saved for a recent list before it had Date accessed and File
+/// location gains both once; hiding them afterwards lasts.
+///
+/// parity: SIDE-026
+#[test]
+fn a_recent_style_saved_before_gains_its_columns_once() {
+    let uri = crate::location::RECENT_LOCATIONS_URI;
+    let root = temporary_folder();
+    let older = json!({"preferences": {"folderViews": [
+        {"uri": uri, "sort": "name", "detailsColumns": ["type"]},
+        {"uri": "file:///home/ana/Plans", "sort": "name", "detailsColumns": ["type"]},
+    ]}});
+    std::fs::write(root.path().join("settings.json"), older.to_string()).unwrap();
+    let mut store = Settings::open(root.path());
+    let mut style = store.snapshot().preferences.view_in(uri, None);
+    assert_eq!(style.sort, "name");
+    assert_eq!(
+        style.details_columns.as_deref(),
+        Some(&["accessed", "fileLocation", "type"].map(str::to_owned)[..])
+    );
+    let folder = store.snapshot().preferences.view_for("file:///home/ana/Plans");
+    assert_eq!(folder.details_columns, Some(vec!["type".to_owned()]));
+
+    style.details_columns = Some(vec!["type".to_owned()]);
+    store.remember_view(uri, style, ViewScope::Folder).unwrap();
+    let reread = Settings::open(root.path())
+        .snapshot()
+        .preferences
+        .view_in(uri, None);
+    assert_eq!(reread.details_columns, Some(vec!["type".to_owned()]));
+}

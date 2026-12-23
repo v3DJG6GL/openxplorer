@@ -107,6 +107,7 @@ mod preview_pane;
 mod preview_player;
 mod properties_width;
 mod quick_preview;
+mod recent_lists;
 mod recent_rows;
 mod recycle_bin;
 mod removable_delete;

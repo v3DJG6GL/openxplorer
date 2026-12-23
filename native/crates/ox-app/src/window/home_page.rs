@@ -45,6 +45,7 @@ use ox_core::location::{LocationContext, RECENT_URI};
 use ox_core::places::Place;
 use ox_core::settings::{Preferences, SettingsError};
 
+use crate::folder_view::cells::HIDDEN_CSS_CLASS;
 use crate::folder_view::shown_name::{shown_name, Extensions};
 use crate::i18n::message_id;
 use crate::icons::{self, Art, ArtImage, Icon, Storage};
@@ -2228,7 +2229,13 @@ fn list_recent(page: &gtk::Box, list: &gtk::Box, favorites: Vec<String>) {
         let rows = files
             .iter()
             .filter(|(entry, _, _)| filter.lets_through(&entry.name))
-            .map(|(entry, target, used)| file_row(&entry.name, target, *used, (&favorites, true), &columns))
+            .map(|(entry, target, used)| {
+                let row = file_row(&entry.name, target, *used, (&favorites, true), &columns);
+                if entry.is_hidden {
+                    row.child.add_css_class(HIDDEN_CSS_CLASS);
+                }
+                row
+            })
             .collect();
         fill_list(&page, &list, rows, Tab::Recent, &columns);
         list.set_visible(shown_tab(&page) == Tab::Recent);

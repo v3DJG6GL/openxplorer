@@ -263,6 +263,23 @@ pub(crate) enum DetailsListing {
     /// The Recycle Bin's items, which show Original location and Date
     /// deleted in place of Date modified (VIEW-062).
     RecycleBin,
+    /// Recent files or Recent locations, which show Date accessed and File
+    /// location before the others (SIDE-026).
+    Recent,
+}
+
+impl DetailsListing {
+    /// What a view of `uri` lists, while it is not searched.
+    pub(crate) fn of(uri: &str) -> Self {
+        use ox_core::location::{is_recent_list, same_location, TRASH_URI};
+        if same_location(uri, TRASH_URI) {
+            Self::RecycleBin
+        } else if is_recent_list(uri) {
+            Self::Recent
+        } else {
+            Self::Folder
+        }
+    }
 }
 
 /// Whether `listing` has `column` at all, whatever the room.
@@ -272,7 +289,8 @@ pub(crate) fn lists_column(listing: DetailsListing, column: SortColumn) -> bool 
         SortColumn::Tags => ox_core::tags::enabled(),
         // The Recycle Bin shows Date modified too, after its own columns,
         // as Windows 11 does.
-        SortColumn::Modified => matches!(listing, DetailsListing::Folder | DetailsListing::RecycleBin),
+        SortColumn::Modified => !matches!(listing, DetailsListing::SearchResults),
+        SortColumn::FileLocation => matches!(listing, DetailsListing::Recent),
         SortColumn::FolderPath => matches!(listing, DetailsListing::SearchResults),
         SortColumn::OriginalLocation | SortColumn::Deleted => matches!(listing, DetailsListing::RecycleBin),
         SortColumn::GitStatus => matches!(listing, DetailsListing::Folder),
@@ -317,6 +335,8 @@ fn is_column_shown(
             SortColumn::Deleted => is_roomy,
             SortColumn::GitStatus => is_roomy && in_git,
             _ if !chosen.contains(&column) => false,
+            // What the recent lists are for, also in a narrow window.
+            SortColumn::Accessed if matches!(listing, DetailsListing::Recent) => true,
             SortColumn::Size => is_roomy || !is_search,
             _ => is_roomy,
         }
@@ -368,6 +388,10 @@ mod imp {
         /// Set while the view puts its own columns in order, which is not
         /// the user reordering them.
         pub(super) arranging: Cell<bool>,
+        /// Set while the app sorts, so a click on a title is told apart.
+        pub(super) sorting: Cell<bool>,
+        /// The column the view last sorted by.
+        pub(super) sorted_by: Cell<Option<SortColumn>>,
         /// Size's narrowest width when the view was last laid out, so a
         /// new font or text size is noticed ([`super::DetailsView::fit_size_to_its_font`]).
         pub(super) size_minimum: Cell<u32>,
@@ -607,6 +631,7 @@ impl DetailsView {
             .cells
             .set(cells)
             .expect("DetailsView::new sets the cells' context once");
+        view.start_titles_in_their_direction();
         view.apply_column_widths(None);
         view.show_fitting_columns();
         view.watch_column_widths();
@@ -882,7 +907,12 @@ impl DetailsView {
 
     /// Binds the date cells shown again.
     fn redraw_dates(&self) {
-        for column in [SortColumn::Modified, SortColumn::Created, SortColumn::Deleted] {
+        for column in [
+            SortColumn::Modified,
+            SortColumn::Created,
+            SortColumn::Accessed,
+            SortColumn::Deleted,
+        ] {
             self.redraw_column(column);
         }
     }
@@ -1305,6 +1335,7 @@ impl DetailsView {
 
     /// Sorts by `order`.
     pub(crate) fn sort_by(&self, order: SortOrder) {
+        let was_sorting = self.imp().sorting.replace(true);
         let column_view = self.column_view();
         let sort_type = order.direction.to_sort_type();
         if self.sort_order().column != order.column {
@@ -1315,6 +1346,37 @@ impl DetailsView {
             column_view.sort_by_column(None, sort_type);
         }
         column_view.sort_by_column(self.column(order.column).as_ref(), sort_type);
+        self.imp().sorting.set(was_sorting);
+    }
+
+    /// Sorts by a title just clicked in its own first direction: GTK
+    /// starts every column ascending, Date accessed starts newest first
+    /// ([`SortColumn::first_direction`]).
+    fn start_titles_in_their_direction(&self) {
+        let Some(sorter) = self.column_view().sorter() else {
+            return;
+        };
+        sorter.connect_changed(glib::clone!(
+            #[weak(rename_to = view)]
+            self,
+            move |_, _| {
+                let imp = view.imp();
+                let sorted = view.primary_sort();
+                let earlier = imp.sorted_by.replace(sorted.map(|order| order.column));
+                let Some(order) = sorted.filter(|order| {
+                    !imp.sorting.get()
+                        && earlier != Some(order.column)
+                        && order.direction == SortDirection::Ascending
+                        && order.column.first_direction() == SortDirection::Descending
+                }) else {
+                    return;
+                };
+                view.sort_by(SortOrder {
+                    direction: SortDirection::Descending,
+                    ..order
+                });
+            }
+        ));
     }
 
     /// The column and direction the view sorts by (Name ascending while
@@ -1511,6 +1573,10 @@ mod tests {
             ColumnWidth {
                 column: Column::Tags,
                 pixels: 110.0,
+            },
+            ColumnWidth {
+                column: Column::Accessed,
+                pixels: 176.0,
             },
         ];
         assert_eq!(

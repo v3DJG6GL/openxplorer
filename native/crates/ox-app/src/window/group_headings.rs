@@ -426,9 +426,14 @@ impl BrowserWindow {
     }
 
     /// The app's own items the View and Sort menus list, as Settings
-    /// chose them.
+    /// chose them, for the location shown.
     pub(super) fn menu_extras(&self) -> super::command_bar::MenuExtras {
-        super::command_bar::MenuExtras::of(&self.context().settings_data().preferences)
+        super::command_bar::MenuExtras {
+            by_access: self
+                .current_uri()
+                .is_some_and(|uri| ox_core::location::is_recent_list(&uri)),
+            ..super::command_bar::MenuExtras::of(&self.context().settings_data().preferences)
+        }
     }
 
     /// The folder menu's View: the command bar's, then Collapse all groups

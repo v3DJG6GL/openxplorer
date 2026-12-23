@@ -31,6 +31,10 @@ pub struct EntryMeta {
     /// name is a hash of it. Kept only when it normalises to a real
     /// location, never a virtual one.
     pub recent_target: Option<String>,
+    /// For a folder of Recent locations on the network, the Network row
+    /// whose icon it shows, as its tab does; `None` for any other item, so
+    /// a folder inside a share keeps the plain folder there.
+    pub network_row: Option<Box<crate::places::NetworkLocation>>,
     /// For an item in the Recycle Bin (`trash:`), the local file that
     /// holds it in the trash folder, as `GVfs` names it in
     /// `standard::target-uri`; `None` for any other item.
@@ -76,6 +80,7 @@ impl EntryMeta {
                 .has_attribute("recent::modified")
                 .then(|| info.attribute_int64("recent::modified")),
             recent_target: None,
+            network_row: None,
             trash_file: None,
             web_target: None,
             taken: None,

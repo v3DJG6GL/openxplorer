@@ -19,7 +19,7 @@ use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
 use super::shortcuts::{canonical_custom_shortcuts, read_custom_shortcuts, CustomShortcuts};
 use super::tree_options::FolderTreeOptions;
-use super::view_options::ViewOptions;
+use super::view_options::{with_recent_columns, ViewOptions};
 use super::view_properties::{read_folder_views, FolderView, ViewProperties};
 use super::windows_mode;
 use super::windows_mode::{read_before as read_windows_mode, STORED_KEY as WINDOWS_MODE_KEY};
@@ -122,12 +122,14 @@ pub enum Column {
     GitStatus,
     /// The colour tags (`ox_core::tags`), while colour tags are on.
     Tags,
+    /// Date accessed.
+    Accessed,
 }
 
 impl Column {
     /// Every column: the Python app's, in the order it stores them, then
     /// the native app's own.
-    pub const ALL: [Column; 11] = [
+    pub const ALL: [Column; 12] = [
         Column::Name,
         Column::Modified,
         Column::ParentUri,
@@ -139,6 +141,7 @@ impl Column {
         Column::Permissions,
         Column::GitStatus,
         Column::Tags,
+        Column::Accessed,
     ];
 
     /// The key used in `columnWidths` and by the UI (`parentUri`, ...).
@@ -155,6 +158,7 @@ impl Column {
             Column::Permissions => "permissions",
             Column::GitStatus => "gitStatus",
             Column::Tags => "tags",
+            Column::Accessed => "accessed",
         }
     }
 
@@ -162,7 +166,7 @@ impl Column {
     pub fn width_range(self) -> RangeInclusive<u32> {
         match self {
             Column::Name | Column::ParentUri => 140..=1600,
-            Column::Modified | Column::Created => 100..=1000,
+            Column::Modified | Column::Created | Column::Accessed => 100..=1000,
             Column::Type | Column::Owner | Column::Permissions | Column::Tags => 80..=1000,
             Column::Size | Column::Extension | Column::GitStatus => 70..=600,
         }
@@ -216,6 +220,9 @@ pub struct ColumnWidths {
     /// Width of [`Column::Tags`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<u32>,
+    /// Width of [`Column::Accessed`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accessed: Option<u32>,
 }
 
 impl ColumnWidths {
@@ -233,6 +240,7 @@ impl ColumnWidths {
             Column::Permissions => self.permissions,
             Column::GitStatus => self.git_status,
             Column::Tags => self.tags,
+            Column::Accessed => self.accessed,
         }
     }
 
@@ -266,6 +274,7 @@ impl ColumnWidths {
             Column::Permissions => &mut self.permissions,
             Column::GitStatus => &mut self.git_status,
             Column::Tags => &mut self.tags,
+            Column::Accessed => &mut self.accessed,
         }
     }
 }
@@ -1812,11 +1821,21 @@ impl Preferences {
     /// own whether or not each folder does: the one saved for it, else
     /// Windows 11's Tiles grouped by type (This PC sorted by type too),
     /// with the shared columns and widths.
+    /// Recent files and Recent locations add their own columns to the
+    /// shared ones.
     fn own_place_style(&self, place: &str) -> ViewProperties {
         let mut style = self.view_for(place);
+        if location::is_recent_list(place) {
+            let mut shared = style.details_columns.take().unwrap_or_default();
+            // A folder has a size only while folders show their item count.
+            if place == location::RECENT_LOCATIONS_URI && !self.view_options.count_folder_items {
+                shared.retain(|column| column != "size");
+            }
+            style.details_columns = Some(with_recent_columns(&shared));
+        }
         let Some((saved, _)) = super::view_properties::saved_style_for(&self.folder_views, place) else {
             // 最近文件和最近位置保留用户常规视图模式，默认按使用时间倒序排列（最新使用的在前）。
-            if matches!(place, location::RECENT_URI | location::RECENT_LOCATIONS_URI) {
+            if location::is_recent_list(place) {
                 style.set_grouping(GroupBy::None);
                 "accessed".clone_into(&mut style.sort);
                 style.descending = true;

@@ -455,11 +455,7 @@ impl BrowserWindow {
         self.redraw_when_slow(id);
         let side = self.imp().active_side.get().other();
         // The toast speaks for the active pane only.
-        let listing = if ox_core::location::same_location(&uri, ox_core::location::TRASH_URI) {
-            crate::folder_view::details::DetailsListing::RecycleBin
-        } else {
-            crate::folder_view::details::DetailsListing::Folder
-        };
+        let listing = crate::folder_view::details::DetailsListing::of(&uri);
         self.pane_on(side).details().show_listing(listing);
         let _ = show_pane_state(self.pane_on(side), state, || None);
         self.apply_view_options();

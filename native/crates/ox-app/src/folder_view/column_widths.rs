@@ -25,12 +25,13 @@ const NO_FIXED_WIDTH: i32 = -1;
 
 /// The settings column of a details column. The Recycle Bin's columns
 /// share the width of the column they stand in for: Original location
-/// that of Folder path, Date deleted that of Date modified.
+/// that of Folder path, Date deleted that of Date modified; File location
+/// shares that of Folder path too.
 pub(crate) const fn settings_column(column: SortColumn) -> Column {
     match column {
         SortColumn::Name => Column::Name,
         SortColumn::Modified | SortColumn::Deleted => Column::Modified,
-        SortColumn::FolderPath | SortColumn::OriginalLocation => Column::ParentUri,
+        SortColumn::FolderPath | SortColumn::OriginalLocation | SortColumn::FileLocation => Column::ParentUri,
         SortColumn::Type => Column::Type,
         SortColumn::Size => Column::Size,
         SortColumn::Created => Column::Created,
@@ -39,6 +40,7 @@ pub(crate) const fn settings_column(column: SortColumn) -> Column {
         SortColumn::Permissions => Column::Permissions,
         SortColumn::GitStatus => Column::GitStatus,
         SortColumn::Tags => Column::Tags,
+        SortColumn::Accessed => Column::Accessed,
     }
 }
 
@@ -69,8 +71,10 @@ const fn edge_gutter(column: SortColumn) -> u32 {
 const fn default_width(column: SortColumn) -> Option<u32> {
     match column {
         SortColumn::Name => None,
-        SortColumn::Modified | SortColumn::Created | SortColumn::Deleted => Some(176),
+        SortColumn::Modified | SortColumn::Created | SortColumn::Accessed | SortColumn::Deleted => Some(176),
         SortColumn::FolderPath | SortColumn::OriginalLocation => Some(330),
+        // Beside more columns than a search or the Recycle Bin shows.
+        SortColumn::FileLocation => Some(240),
         SortColumn::Type => Some(135),
         SortColumn::Size | SortColumn::Extension => Some(90),
         SortColumn::GitStatus => Some(100),
@@ -87,7 +91,7 @@ pub(crate) const WINDOWS_NAME_WIDTH: u32 = 256;
 /// others' at 100%.
 const fn default_fits_percent(column: SortColumn) -> f64 {
     match column {
-        SortColumn::Modified | SortColumn::Created | SortColumn::Deleted => 125.0,
+        SortColumn::Modified | SortColumn::Created | SortColumn::Accessed | SortColumn::Deleted => 125.0,
         _ => 100.0,
     }
 }

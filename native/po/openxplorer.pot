@@ -1222,7 +1222,7 @@ msgstr ""
 msgid "Small icons"
 msgstr ""
 
-#: crates/ox-app/src/folder_view/sort_roles.rs crates/ox-app/src/window/home_page.rs
+#: crates/ox-app/src/folder_view/sort_roles.rs crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/window/home_page.rs
 msgid "Date accessed"
 msgstr ""
 
@@ -1276,6 +1276,10 @@ msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/properties/versions_panel.rs crates/ox-app/src/search/info_strip.rs crates/ox-app/src/window/command_bar/menus.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-core/src/grouping.rs crates/ox-core/src/search/facets.rs
 msgid "Date modified"
+msgstr ""
+
+#: crates/ox-app/src/folder_view/sorting.rs crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/home_page.rs
+msgid "File location"
 msgstr ""
 
 #: crates/ox-app/src/folder_view/sorting.rs
@@ -2080,10 +2084,6 @@ msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/command_palette.rs crates/ox-core/src/entry/type_label.rs
 msgid "File"
-msgstr ""
-
-#: crates/ox-app/src/properties/details_rows.rs crates/ox-app/src/window/details_pane/content.rs crates/ox-app/src/window/details_pane/options_menu.rs crates/ox-app/src/window/home_page.rs
-msgid "File location"
 msgstr ""
 
 #: crates/ox-app/src/properties/details_rows.rs

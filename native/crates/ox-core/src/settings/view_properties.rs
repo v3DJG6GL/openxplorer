@@ -29,10 +29,10 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use super::preferences::{read_column_widths, ColumnWidths};
-use super::view_options::read_column_keys;
+use super::view_options::{read_column_keys, with_recent_columns};
 
 use crate::grouping::GroupBy;
-use crate::location::{parent_location, same_location};
+use crate::location::{is_recent_list, parent_location, same_location};
 
 /// The most folders whose own style is kept; the oldest go first.
 pub const MAX_FOLDER_VIEWS: usize = 500;
@@ -231,6 +231,11 @@ impl FolderTemplate {
 /// The icon edge of Explorer's Large icons, in pixels.
 const LARGE_ICONS: u32 = 96;
 
+/// Marks a saved style of Recent files or Recent locations whose columns
+/// were chosen with Date accessed and File location on offer, so that
+/// hiding them there lasts.
+const RECENT_COLUMNS_MARK: &str = "recentColumns";
+
 /// One folder's own style.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderView {
@@ -270,13 +275,18 @@ fn read_template(value: &Value) -> Option<FolderTemplate> {
 impl FolderView {
     /// The folder style stored in `value`, if it names a folder that may
     /// be kept. An entry saved before `subfoldersView` gave its sub-folders
-    /// its own style and template.
+    /// its own style and template. One of Recent files or Recent locations
+    /// saved before they had columns of their own gains them, once.
     fn from_json(value: &Value) -> Option<Self> {
         let uri = value.get("uri")?.as_str()?;
         if !may_remember(uri) {
             return None;
         }
-        let properties = ViewProperties::from_json(value)?;
+        let mut properties = ViewProperties::from_json(value)?;
+        let knows_recent_columns = value.get(RECENT_COLUMNS_MARK).and_then(Value::as_bool) == Some(true);
+        if is_recent_list(uri) && !knows_recent_columns {
+            properties.details_columns = properties.details_columns.as_deref().map(with_recent_columns);
+        }
         let template = read_template(value);
         let reaches_below = value.get("subfolders").and_then(Value::as_bool).unwrap_or(false);
         let subfolders = reaches_below.then(|| {
@@ -318,6 +328,9 @@ impl Serialize for FolderView {
             template: Option<FolderTemplate>,
             #[serde(rename = "subfoldersView", skip_serializing_if = "Option::is_none")]
             below: Option<&'a SubfolderStyle>,
+            // [`RECENT_COLUMNS_MARK`].
+            #[serde(rename = "recentColumns", skip_serializing_if = "std::ops::Not::not")]
+            recent_columns: bool,
         }
         let below = self
             .subfolders
@@ -329,6 +342,7 @@ impl Serialize for FolderView {
             subfolders: self.subfolders.is_some(),
             template: self.template,
             below,
+            recent_columns: is_recent_list(&self.uri),
         }
         .serialize(serializer)
     }

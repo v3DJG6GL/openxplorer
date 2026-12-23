@@ -18,6 +18,18 @@ pub const PREVIEW_SIZE_LIMIT: u64 = 50 * 1024 * 1024;
 /// order.
 pub const DEFAULT_DETAILS_COLUMNS: [&str; 3] = ["modified", "type", "size"];
 
+/// The columns only Recent files and Recent locations show from the start,
+/// before the others: Date accessed and File location, in the order of the
+/// Recent list of Windows 11's Home (SIDE-026).
+const RECENT_DETAILS_COLUMNS: [&str; 2] = ["accessed", "fileLocation"];
+
+/// `columns` with [`RECENT_DETAILS_COLUMNS`] first.
+pub(super) fn with_recent_columns(columns: &[String]) -> Vec<String> {
+    let recent = RECENT_DETAILS_COLUMNS.map(str::to_owned);
+    let others = columns.iter().filter(|column| !recent.contains(column));
+    recent.iter().chain(others).take(MAX_COLUMNS).cloned().collect()
+}
+
 /// The most details columns that may be stored, and the longest key.
 const MAX_COLUMNS: usize = 16;
 const MAX_COLUMN_KEY: usize = 24;

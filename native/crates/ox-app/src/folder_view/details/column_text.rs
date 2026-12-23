@@ -18,6 +18,7 @@ use ox_core::search::display_path;
 
 use crate::folder_view::cells::{CellOwners, CellTooltip};
 use crate::folder_view::item::FileItem;
+use crate::folder_view::sort_roles::accessed_date;
 use crate::folder_view::sorting::SortColumn;
 use crate::thumbnails::Slots;
 
@@ -49,7 +50,10 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
             .created
             .map(|created| date_text(Some(created)))
             .unwrap_or_default(),
-        SortColumn::FolderPath => item.folder_path().text.clone(),
+        SortColumn::Accessed => accessed_date(entry)
+            .map(|accessed| date_text(Some(accessed)))
+            .unwrap_or_default(),
+        SortColumn::FolderPath | SortColumn::FileLocation => item.folder_path().text.clone(),
         SortColumn::OriginalLocation => item.original_location().text.clone(),
         SortColumn::Deleted => date_text(entry.trash_deletion_date),
         SortColumn::Type => entry.type_label.clone(),
@@ -122,14 +126,12 @@ pub(crate) fn shown_cell_text(
 /// how a measured folder size was counted in Size, else none.
 pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
     match column {
-        SortColumn::FolderPath => |item| {
+        SortColumn::FolderPath | SortColumn::FileLocation => |item| {
             let entry = item.entry();
-            Some(
-                entry
-                    .trash_orig_path
-                    .as_ref()
-                    .map_or_else(|| display_path(&entry.uri), |path| path.display().to_string()),
-            )
+            Some(entry.trash_orig_path.as_ref().map_or_else(
+                || display_path(entry.item_uri()),
+                |path| path.display().to_string(),
+            ))
         },
         SortColumn::Size => |item| item.folder_size().map(|measured| measured.cell_tooltip()),
         SortColumn::OriginalLocation => |item| {

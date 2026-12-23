@@ -57,6 +57,14 @@ pub const RECENT_URI: &str = "recent:///";
 /// recently used list (SIDE-026).
 pub const RECENT_LOCATIONS_URI: &str = "ox:recent-locations";
 
+/// Whether `uri` is Recent files or Recent locations, the two lists of what
+/// was used lately.
+pub fn is_recent_list(uri: &str) -> bool {
+    [RECENT_URI, RECENT_LOCATIONS_URI]
+        .iter()
+        .any(|place| super::same_location(uri, place))
+}
+
 /// One of the places described in the module documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VirtualPlace {

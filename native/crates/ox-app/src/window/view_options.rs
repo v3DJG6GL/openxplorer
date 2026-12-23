@@ -29,9 +29,14 @@ use crate::thumbnails::PreviewPolicy;
 /// 11 File Explorer's Name, Date modified, Type, Size and Date created,
 /// then the app's own columns ([`APP_MENU_COLUMNS`]), with Tags, the
 /// colour tags, only while they are on. Windows' Authors and Title are
-/// left out, as the listing does not read them.
-const MENU_COLUMNS: [SortColumn; 9] = [
+/// left out, as the listing does not read them. Date accessed and File
+/// location stand where the recent lists show them; elsewhere Date
+/// accessed is listed only while it shows, as in Windows, and More...
+/// offers it.
+const MENU_COLUMNS: [SortColumn; 11] = [
     SortColumn::Name,
+    SortColumn::Accessed,
+    SortColumn::FileLocation,
     SortColumn::Modified,
     SortColumn::Type,
     SortColumn::Size,
@@ -134,6 +139,9 @@ fn column_toggle_entries(
         })
     };
     let listed = |column: &SortColumn| {
+        if *column == SortColumn::Accessed && listing != DetailsListing::Recent {
+            return chosen.contains(column);
+        }
         !APP_MENU_COLUMNS.contains(column) || showing.is_none_or(|showing| showing.contains(column))
     };
     menu_columns(listing)
@@ -445,6 +453,13 @@ mod tests {
         let with_owner = toggled(chosen.clone(), SortColumn::Owner);
         assert_eq!(windows(&with_owner), [&windows_columns[..], &["Owner"]].concat());
 
+        // Date accessed as Windows lists it: only while it shows.
+        let with_accessed = toggled(chosen.clone(), SortColumn::Accessed);
+        assert_eq!(
+            windows(&with_accessed),
+            [&["Name", "Date accessed"], &windows_columns[1..]].concat()
+        );
+
         assert_eq!(with_owner.last(), Some(&SortColumn::Owner));
         assert!(!toggled(chosen.clone(), SortColumn::Type).contains(&SortColumn::Type));
         assert_eq!(
@@ -462,7 +477,8 @@ mod tests {
     /// In search results and the Recycle Bin the titles' menu lists the
     /// columns they show: their own after Name, checked and grayed; search
     /// results list no Date modified, and the Recycle Bin lists it after
-    /// its own, as Windows 11 does.
+    /// its own, as Windows 11 does. Recent files and Recent locations list
+    /// Date accessed and File location, which can be hidden (SIDE-026).
     ///
     /// parity: VIEW-033, VIEW-042, VIEW-062
     #[test]
@@ -496,7 +512,16 @@ mod tests {
             item("Date deleted", true, true),
             item("Date modified", true, false),
         ];
-        expected.extend(rest);
+        expected.extend(rest.clone());
         assert_eq!(bin, expected);
+        let recent = shown(&column_toggle_entries(&chosen, DetailsListing::Recent, None));
+        let mut expected = vec![
+            item("Name", true, true),
+            item("Date accessed", false, false),
+            item("File location", false, false),
+            item("Date modified", true, false),
+        ];
+        expected.extend(rest);
+        assert_eq!(recent, expected);
     }
 }
