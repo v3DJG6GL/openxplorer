@@ -11,9 +11,10 @@
 //! one very long name does not widen it. In Fit window the columns after
 //! Name get their typical widths and Name its typical width, then the
 //! others grow to their 95th percentiles and their widest texts (a
-//! column of paths only to its 95th percentile), and Name takes the room
-//! left: a narrower pane takes the room from Name
-//! first, down to its typical width, before any other column is cut.
+//! column of paths past its 95th percentile only with the room left once
+//! every name shows whole), and Name takes the room left: a narrower pane
+//! takes the room from Name first, down to its typical width, before any
+//! other column is cut.
 //! When the pane is too narrow for the typical widths, Name gives up its
 //! room first, down to its narrowest, then the other columns shrink by
 //! shares of what they have above their own narrowest, the widest the
@@ -133,9 +134,10 @@ fn grow_towards(widths: &mut [i64], targets: &[i64], spare: i64) -> i64 {
 /// 2. Name grows to its typical width, the median of its names;
 /// 3. the others grow towards their wanted widths;
 /// 4. then towards their widest texts, so every type and date shows
-///    whole, but for a column of paths ([`shows_paths`]), whose longest
-///    path stays cut short;
-/// 5. Name takes the rest, most of its names first.
+///    whole, but for a column of paths ([`shows_paths`]);
+/// 5. Name grows until every name shows whole;
+/// 6. a column of paths grows towards its longest path;
+/// 7. Name takes the rest.
 ///
 /// Read the other way, a pane getting narrower takes the room from Name
 /// first, down to its typical width, then from the others' room beyond
@@ -181,25 +183,29 @@ pub(crate) fn fit_window(others: &[ColumnNeed], name: &ColumnNeed, room: i32) ->
     let mut widths: Vec<i64> = others.iter().map(|need| i64::from(need.typical)).collect();
     let wanted: Vec<i64> = others.iter().map(|need| i64::from(need.wanted)).collect();
     spare = grow_towards(&mut widths, &wanted, spare);
-    let widest: Vec<i64> = others
+    let widest = |need: &ColumnNeed| i64::from(need.widest);
+    let but_paths: Vec<i64> = others
         .iter()
         .map(|need| {
             if shows_paths(need.column) {
                 i64::from(need.wanted)
             } else {
-                i64::from(need.widest)
+                widest(need)
             }
         })
         .collect();
-    grow_towards(&mut widths, &widest, spare);
+    spare = grow_towards(&mut widths, &but_paths, spare);
+    spare -= i64::from((name.widest - name.typical).max(0));
+    let all: Vec<i64> = others.iter().map(widest).collect();
+    grow_towards(&mut widths, &all, spare);
     back(widths)
 }
 
 /// Whether `column` shows the folders items are in (a search's Folder,
 /// the Recycle Bin's Original location): one item deep in a tree has a
 /// path far longer than most, which is no reason to take Name's room, so
-/// Fit window widens such a column only to the width most of its paths
-/// fit in.
+/// Fit window widens such a column past the width most of its paths fit in
+/// only once every name shows whole.
 const fn shows_paths(column: SortColumn) -> bool {
     matches!(column, SortColumn::FolderPath | SortColumn::OriginalLocation)
 }
@@ -393,24 +399,31 @@ mod tests {
     }
 
     /// A search's Folder and the Recycle Bin's Original location grow to
-    /// the width most of their paths fit in, not to their longest path,
-    /// before Name takes the rest; Type still grows to its longest type.
+    /// the width most of their paths fit in, then only with the room left
+    /// once every name shows whole, to their longest path; a longer one
+    /// still takes no room from the names or the other columns. Type grows
+    /// to its longest type before Name, as without a column of paths.
     ///
     /// parity: VIEW-076
     #[test]
-    fn a_column_of_paths_grows_only_to_most_of_its_paths() {
-        let others = [
-            need_at(SortColumn::FolderPath, 200, 320, 900, 100),
-            need_at(SortColumn::Type, 95, 194, 199, 70),
-        ];
+    fn a_column_of_paths_outgrows_most_of_its_paths_once_every_name_shows() {
         let name = need_at(SortColumn::Name, 250, 330, 405, 142);
-        let widths = fit_window(&others, &name, 2_000);
-        assert_eq!(widths, [(SortColumn::FolderPath, 320), (SortColumn::Type, 199)]);
-        let others = [need_at(SortColumn::OriginalLocation, 200, 320, 900, 100)];
-        assert_eq!(
-            fit_window(&others, &name, 2_000),
-            [(SortColumn::OriginalLocation, 320)]
-        );
+        let types = need_at(SortColumn::Type, 95, 194, 199, 70);
+        for column in [SortColumn::FolderPath, SortColumn::OriginalLocation] {
+            let path_in = |room: i32, longest: i32| {
+                let widths = fit_window(&[need_at(column, 200, 320, longest, 100), types], &name, room);
+                assert_eq!(widths[1], (SortColumn::Type, 199), "in {room}");
+                assert!(widths[0].1 + 199 <= room - name.typical, "in {room}");
+                widths[0].1
+            };
+            assert_eq!(path_in(2_000, 900), 900, "Name takes the rest");
+            assert_eq!(path_in(900 + 199 + 405, 900), 900, "every text whole");
+            assert_eq!(path_in(900 + 199 + 404, 900), 899, "the names first");
+            assert_eq!(path_in(320 + 199 + 405, 900), 320, "just every name whole");
+            assert_eq!(path_in(800, 900), 320, "the names cut short");
+            assert_eq!(path_in(1_200, 1_600), 1_200 - 199 - 405, "an extreme path");
+        }
+        assert_eq!(fit_window(&[types], &name, 2_000), [(SortColumn::Type, 199)]);
     }
 
     /// The owner's home folder narrowed (2026-12-20): Name's names are
@@ -649,10 +662,11 @@ mod tests {
             need_at(SortColumn::Type, 95, 194, 233, 70),
             need_at(SortColumn::Size, 97, 103, 117, 91),
             need_at(SortColumn::Extension, 90, 97, 131, 83),
+            need_at(SortColumn::FolderPath, 150, 210, 700, 140),
         ];
         let name = need_at(SortColumn::Name, 210, 293, 405, 142);
         let mut before = fit_window(&others, &name, 300);
-        for room in 301..1_400 {
+        for room in 301..2_000 {
             let widths = fit_window(&others, &name, room);
             for ((column, width), (_, was)) in widths.iter().zip(&before) {
                 assert!(
