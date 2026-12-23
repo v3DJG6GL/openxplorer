@@ -331,6 +331,17 @@ impl Node for LocalNode {
         self.provider.copy_file(self, target, cancel, progress)
     }
 
+    fn inspect_and_copy(
+        &self,
+        target: &dyn Node,
+        limit: u64,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<NodeInfo>, TransferError> {
+        self.provider
+            .inspect_and_copy(self, target, limit, cancel, progress)
+    }
+
     fn read_stream(&self, _cancel: &Cancellation) -> Result<ReadStream, TransferError> {
         Ok(Box::new(fs::File::open(&self.path)?))
     }

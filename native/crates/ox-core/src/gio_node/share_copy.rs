@@ -44,7 +44,8 @@ pub(super) enum ShareCopy {
 
 /// Copies the regular file `source` to the new file `target` when either
 /// is on an SMB share and the file holds at most `limit` bytes. `progress`
-/// receives the bytes written and the file's size, and may wait.
+/// receives the bytes written and the file's size, first 0 once `target` is
+/// created, and may wait.
 ///
 /// # Errors
 ///

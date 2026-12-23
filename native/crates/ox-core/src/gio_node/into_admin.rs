@@ -179,13 +179,13 @@ mod tests {
         );
         assert_eq!(target_meta.mode() & 0o7777, 0o755);
         assert_eq!(target_meta.mtime(), source_meta.mtime());
-        assert_eq!(reported.last(), Some(&(8, 8)));
+        assert_eq!(reported, [(0, 8), (8, 8)], "first once the item is created");
 
         let again = copy_into_admin(
             &gio::File::for_path(&source),
             &gio::File::for_path(&target),
             &cancel,
-            &mut |_, _| {},
+            &mut |_, _| panic!("a report says that the item there is this copy's"),
         );
         assert!(again.is_err(), "an existing item is never overwritten");
 

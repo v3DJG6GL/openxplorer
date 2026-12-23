@@ -160,8 +160,8 @@ pub(super) fn list(
 /// permissions, modification time and extended attributes. Returns what
 /// the original was when it was opened to be copied, or `None`, with
 /// nothing created, when it is not such a file or cannot be copied here.
-/// `progress` receives the bytes copied and the file's size after each
-/// block, and may wait.
+/// `progress` receives the bytes copied and the file's size, first 0 once
+/// the new file is created, then after each block, and may wait.
 ///
 /// The new file is created exclusively and owner-only, never through a
 /// link (XFER-002, XFER-017). As with GIO's copy, a destination that

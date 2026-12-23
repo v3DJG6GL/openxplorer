@@ -717,6 +717,7 @@ impl TransferEngine {
                 Some(FailureAnswer::Retry) => {
                     self.discard_leftover_stage(
                         batch.mode(),
+                        uri,
                         std::mem::take(&mut staging),
                         &mut state.result,
                     );
@@ -738,6 +739,7 @@ impl TransferEngine {
                 Some(answer @ (FailureAnswer::Elevate | FailureAnswer::ElevateAll)) => {
                     self.discard_leftover_stage(
                         batch.mode(),
+                        uri,
                         std::mem::take(&mut staging),
                         &mut state.result,
                     );
@@ -818,7 +820,7 @@ impl TransferEngine {
                 self.record_failure(batch, uri, &error, answered, result);
             }
         }
-        self.discard_leftover_stage(batch.mode(), staging, result);
+        self.discard_leftover_stage(batch.mode(), uri, staging, result);
     }
 
     /// The first attempt at the item at `uri`, and whether it ended as
@@ -1344,19 +1346,26 @@ impl TransferEngine {
     /// no question asked about, in the question about failed items; true
     /// when it showed.
     fn tell(&mut self, mode: TransferMode, uri: &str, error: &TransferError) -> bool {
-        let item = FailedItem {
-            more_items: false,
-            cause: FailureCause::NeedsAttention,
-            ..FailedItem::new(mode, self.display_name(uri), uri, None, error)
-        };
+        let item = self.item_to_tell(mode, uri, error);
         self.failures.tell(&item)
     }
 
-    /// Removes the staging an item of a `mode` run left behind. XFER-003: a
-    /// leftover is told with its exact location, worded for that run.
+    /// The item at `uri` as [`Self::tell`] shows it, with `error`.
+    fn item_to_tell(&self, mode: TransferMode, uri: &str, error: &TransferError) -> FailedItem {
+        FailedItem {
+            more_items: false,
+            cause: FailureCause::NeedsAttention,
+            ..FailedItem::new(mode, self.display_name(uri), uri, None, error)
+        }
+    }
+
+    /// Removes the staging the item at `uri` of a `mode` run left behind.
+    /// XFER-003: a leftover is told with its exact location, worded for that
+    /// run, as a problem of that item: the user never chose the hidden name.
     fn discard_leftover_stage(
         &mut self,
         mode: TransferMode,
+        uri: &str,
         staging: ItemStaging,
         result: &mut TransferResult,
     ) {
@@ -1367,17 +1376,8 @@ impl TransferEngine {
         if let Err(problem) = discard_stage(root, staging.created, staging.place, &*self.sleep) {
             let problem = self.failures.explain(problem);
             let message = leftover_report(root, staging.place, &problem);
-            let item = FailedItem {
-                more_items: false,
-                cause: FailureCause::NeedsAttention,
-                ..FailedItem::new(
-                    mode,
-                    root.display_name(),
-                    &root.uri(),
-                    None,
-                    &TransferError::RecoveryRequired(message.clone()),
-                )
-            };
+            let error = TransferError::RecoveryRequired(message.clone());
+            let item = self.item_to_tell(mode, uri, &error);
             if self.failures.tell_leftover(&item) {
                 result.presented.push(message.clone());
             }

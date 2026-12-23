@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -45,6 +46,8 @@ enum Place {
     Remote,
     /// A USB stick formatted with FAT.
     Stick,
+    /// A phone.
+    Phone,
 }
 
 /// What goes wrong with the staging folder a file is copied into.
@@ -55,6 +58,11 @@ enum Trouble {
     Stranger(&'static str),
     /// The server calls every name taken.
     AllTaken,
+    /// The first question about this name gets no answer.
+    NoAnswer(&'static str),
+    /// The first two questions about this name are answered "not found", as
+    /// a phone does for a file it did not list yet.
+    Unlisted(&'static str),
     /// The app crashes when the file of this name is copied.
     Crash(&'static str),
 }
@@ -123,6 +131,13 @@ impl CaseShare {
         }
     }
 
+    /// How often the question `kind` was asked about `node`'s name.
+    fn times_asked(&self, kind: &'static str, node: &LocalNode) -> usize {
+        let question = (kind, node.name());
+        let questions = self.questions.lock().unwrap();
+        questions.iter().filter(|asked| **asked == question).count()
+    }
+
     fn is_failing(&self, node: &LocalNode) -> bool {
         self.failing.lock().unwrap().contains(&node.name()) && !self.is_inside(node.local_path())
     }
@@ -143,6 +158,7 @@ impl Provider for CaseShare {
             Place::Share => "cifs",
             Place::Remote => "sftp",
             Place::Stick => "msdos",
+            Place::Phone => "mtpfs",
         };
         Some(FilesystemInfo {
             kind: Some(kind.into()),
@@ -152,6 +168,10 @@ impl Provider for CaseShare {
         })
     }
 
+    fn has_sibling_staging(&self) -> bool {
+        self.place == Place::Phone
+    }
+
     fn exists(&self, node: &LocalNode, _cancel: Option<&Cancellation>) -> bool {
         self.asked("exists", node);
         self.stored(node).local_exists()
@@ -159,6 +179,18 @@ impl Provider for CaseShare {
 
     fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
         self.asked("info", node);
+        if self.is_inside(node.local_path()) {
+            let times = self.times_asked("info", node);
+            match self.trouble {
+                Some(Trouble::NoAnswer(name)) if node.name() == name && times == 1 => {
+                    return Err(TransferError::failed("Connection timed out"));
+                }
+                Some(Trouble::Unlisted(name)) if node.name() == name && times <= 2 => {
+                    return Err(TransferError::NotFound("File not found".into()));
+                }
+                _ => {}
+            }
+        }
         self.stored(node).local_info(cancel)
     }
 
@@ -220,6 +252,23 @@ impl Provider for CaseShare {
             progress(4, 8);
         }
         Err(TransferError::NoSpace("No space left on device".into()))
+    }
+
+    /// As the app copies a small file to or from a share in one step.
+    fn inspect_and_copy(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        _limit: u64,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<NodeInfo>, TransferError> {
+        if self.place != Place::Share {
+            return Ok(None);
+        }
+        let info = node.local_info(Some(cancel))?;
+        self.copy_file(node, target, cancel, progress)?;
+        Ok(Some(info))
     }
 
     fn create_stream(&self, node: &LocalNode) -> Result<Box<dyn WriteStream>, TransferError> {
@@ -687,6 +736,32 @@ fn an_entry_whose_name_can_stay_keeps_it_beside_one_made_storable() {
     }
 }
 
+/// A checked copy, which the engine writes itself, opens the original before
+/// it creates anything: a twin that cannot be opened leaves nothing behind,
+/// so nothing is removed.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn a_checked_copy_that_cannot_be_opened_never_takes_its_case_twin_with_it() {
+    let options = CopyOptions {
+        verify: CopyVerify::Full,
+        speed_limit_mib: 0,
+    };
+    for case in Case::failing(["A.txt", "a.txt"], Fails::Unreadable) {
+        if case.answer != FailureAnswer::Skip || case.place == Place::Stick {
+            continue;
+        }
+        let failing = case.failing.unwrap();
+        let ran = case.run_with(None, options, |folder| {
+            two_files(folder);
+            set_mode(&folder.join(failing), 0o000);
+        });
+
+        set_mode(&ran.fixture.source_folder.join("notes").join(failing), 0o600);
+        ran.assert_answered(case, FILES, NUMBERED_FILES);
+    }
+}
+
 /// Copies checked by reading them back keep both twins too.
 ///
 /// parity: XFER-002
@@ -896,15 +971,19 @@ fn a_resumed_folder_numbers_its_case_twins_once() {
     }
 }
 
-/// An ordinary folder costs a share no request for this: none of its
-/// entries is looked up, and the staging folder is never listed.
+/// An ordinary folder costs a share no request for this, nor a phone, which
+/// lists every folder down to a name it is asked about: none of its entries
+/// is looked up, a big one neither, and the staging folder is never listed.
 ///
 /// parity: XFER-002
 #[test]
-fn a_folder_without_twins_asks_a_share_nothing_more() {
-    for case in Case::readable(Place::Share) {
+fn a_folder_without_twins_asks_a_share_or_a_phone_nothing_more() {
+    let big = "b".repeat(1024 * 1024 + 1);
+    let cases = [Place::Share, Place::Phone].map(Case::readable);
+    for case in cases.into_iter().flatten() {
         let fixture = Fixture::new();
-        let folder = notes(&fixture, |folder| fill(folder, &[("Docs/plan.txt", "plain")]));
+        let files = [("Docs/plan.txt", "plain"), ("big.txt", big.as_str())];
+        let folder = notes(&fixture, |folder| fill(folder, &files));
         let share = Arc::new(case.share(&fixture));
         let mut engine = fixture
             .engine(Arc::clone(&share) as Arc<dyn Provider>)
@@ -978,6 +1057,343 @@ fn a_part_of_a_big_file_is_removed_without_a_word_from_the_backend() {
     assert_eq!(ran.asked, ["notes/big.bin"], "{:?}", ran.result);
     assert_eq!(list(&ran.fixture.destination_folder.join("notes")).len(), 20);
     assert_eq!(list(&ran.fixture.source_folder.join("notes")), ["big.bin"]);
+}
+
+/// A question that gets no answer is no proof that a name is free: the big
+/// file that has it for its case twin stays when that one fails.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn an_unanswered_question_never_makes_a_twins_copy_the_failing_files_own() {
+    let big = "b".repeat(1024 * 1024 + 1);
+    let lower = "c".repeat(1024 * 1024 + 1);
+    let files = [("A.bin", big.as_str()), ("a.bin", lower.as_str())];
+    for case in Case::failing(["a.bin", "a.bin"], Fails::Unreadable) {
+        if case.answer != FailureAnswer::Skip || case.place != Place::Remote || case.lower_first {
+            continue;
+        }
+        let trouble = Some(Trouble::NoAnswer("a.bin"));
+        let ran = case.run_with(trouble, CopyOptions::default(), |folder| {
+            fill(folder, &files);
+        });
+
+        assert_eq!(ran.asked, ["notes/a.bin"], "{case:?}: {:?}", ran.result);
+        assert!(ran.arrived() == listed(&files[..1]), "{case:?}: A.bin is there");
+    }
+}
+
+/// A phone may say "not found" for a file that is there, so its listing is
+/// asked too: a part it still lists is never published, whether the backend
+/// vouched for it or not.
+///
+/// parity: XFER-002, XFER-022
+#[test]
+fn a_part_a_phone_denies_but_lists_is_never_published() {
+    for fails in [Fails::Midway, Fails::MidwayUnsaid] {
+        for moves in [false, true] {
+            let case = Case {
+                workers: 1,
+                moves,
+                lower_first: false,
+                failing: Some("7.txt"),
+                fails,
+                answer: FailureAnswer::Skip,
+                place: Place::Phone,
+            };
+            let trouble = Some(Trouble::Unlisted("7.txt"));
+            let ran = case.run_with(trouble, CopyOptions::default(), |_| {});
+
+            assert_eq!(ran.asked, ["notes/7.txt", "notes"], "{case:?}: {:?}", ran.result);
+            assert!(list(&ran.fixture.destination_folder).is_empty(), "{case:?}");
+            assert_eq!(list(&ran.fixture.source_folder.join("notes")).len(), 20);
+        }
+    }
+}
+
+/// A [`CaseShare`] whose connection is lost while `at` is copied: nothing on
+/// it answers until it is back.
+struct LostConnection {
+    share: Arc<CaseShare>,
+    at: &'static str,
+    /// What the copy of `at` left there: nothing when [`Fails::Unreadable`].
+    leaves: Fails,
+    was_lost: AtomicBool,
+    is_down: AtomicBool,
+    /// Whether it comes back by itself for the next file.
+    comes_back: bool,
+}
+
+impl LostConnection {
+    /// `node`, when it can be reached.
+    fn reach(&self, node: &LocalNode) -> Result<(), TransferError> {
+        if self.is_down.load(Ordering::SeqCst) && self.share.is_inside(node.local_path()) {
+            return Err(TransferError::failed("Connection timed out"));
+        }
+        Ok(())
+    }
+
+    /// Loses the connection when it is time to, while `node` is copied to
+    /// `target`, which must be reached.
+    fn copying(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        let target = node.at(local::local_path_of(target));
+        if node.name() == self.at && !self.was_lost.swap(true, Ordering::SeqCst) {
+            if self.leaves != Fails::Unreadable {
+                write(target.local_path(), "part");
+            }
+            if self.leaves == Fails::Midway {
+                progress(4, 8);
+            }
+            self.is_down.store(true, Ordering::SeqCst);
+        } else if self.comes_back && node.name() != self.at {
+            self.is_down.store(false, Ordering::SeqCst);
+        }
+        self.reach(&target)
+    }
+}
+
+impl Provider for LostConnection {
+    fn base(&self) -> Option<&dyn Provider> {
+        Some(self.share.as_ref())
+    }
+
+    fn exists(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> bool {
+        self.reach(node).is_ok() && self.share.exists(node, cancel)
+    }
+
+    fn info(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<NodeInfo, TransferError> {
+        self.reach(node)?;
+        self.share.info(node, cancel)
+    }
+
+    fn children(
+        &self,
+        node: &LocalNode,
+        cancel: Option<&Cancellation>,
+    ) -> Result<Vec<Box<dyn Node>>, TransferError> {
+        self.reach(node)?;
+        self.share.children(node, cancel)
+    }
+
+    fn copy_file(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(), TransferError> {
+        self.copying(node, target, progress)?;
+        self.share.copy_file(node, target, cancel, progress)
+    }
+
+    fn inspect_and_copy(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        limit: u64,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<NodeInfo>, TransferError> {
+        self.copying(node, target, progress)?;
+        self.share.inspect_and_copy(node, target, limit, cancel, progress)
+    }
+
+    fn delete(&self, node: &LocalNode) -> Result<(), TransferError> {
+        self.reach(node)?;
+        self.share.delete(node)
+    }
+}
+
+/// Runs `case`, whose failing file loses the connection, over the twins and
+/// the 20 other files. The connection is back when the user answers the
+/// question number `back_at`, or, without one, by itself for the next file.
+/// Every question is answered as the case says.
+fn run_with_lost_connection(case: Case, back_at: Option<usize>) -> Ran {
+    let fixture = Fixture::new();
+    let folder = notes(&fixture, two_files);
+    let share = Arc::new(LostConnection {
+        share: Arc::new(CaseShare {
+            failing: Mutex::default(),
+            ..case.share(&fixture)
+        }),
+        at: case.failing.unwrap(),
+        leaves: case.fails,
+        was_lost: AtomicBool::new(false),
+        is_down: AtomicBool::new(false),
+        comes_back: back_at.is_none(),
+    });
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&asked);
+    let mut engine = fixture
+        .engine(Arc::clone(&share) as Arc<dyn Provider>)
+        .with_copy_workers(case.workers)
+        .with_move_by_copying_question(|_| true)
+        .with_failure_question(move |item: &FailedItem| {
+            let mut log = log.lock().unwrap();
+            log.push(item.name.clone());
+            if back_at.is_some_and(|question| log.len() >= question) {
+                share.is_down.store(false, Ordering::SeqCst);
+            }
+            case.answer
+        });
+    let request = if case.moves {
+        Request::Move(ConflictPolicy::Skip)
+    } else {
+        Request::Copy(ConflictPolicy::Skip)
+    };
+    let result = fixture.run(&mut engine, &[&folder], request);
+    let asked = asked.lock().unwrap().clone();
+    Ran {
+        fixture,
+        result,
+        asked,
+        counted: (0, 0),
+    }
+}
+
+/// The cases for a connection lost while `7.txt` is copied, which left
+/// there what `fails` says, with every question answered `answer`.
+fn lost_connections(fails: &[Fails], answer: FailureAnswer) -> Vec<Case> {
+    let places = [Place::Share, Place::Remote].map(Case::readable);
+    let mut cases = Vec::new();
+    for case in places.into_iter().flatten() {
+        for fails in fails {
+            cases.push(Case {
+                failing: Some("7.txt"),
+                fails: *fails,
+                answer,
+                ..case
+            });
+        }
+    }
+    cases
+}
+
+/// What every file directly in `folder` holds, sorted.
+fn contents_of(folder: &Path) -> Vec<String> {
+    let names = list(folder);
+    let mut contents: Vec<_> = names.iter().map(|name| read(&folder.join(name))).collect();
+    contents.sort_unstable();
+    contents
+}
+
+/// A lost connection is asked about for the files it failed, never for the
+/// folder, which would be copied again from its start. Once it is back,
+/// Retry copies them, twins under their numbers, and Skip leaves only them
+/// out, without a part of them.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn a_lost_connection_is_asked_about_for_its_files_alone() {
+    for answer in [FailureAnswer::Retry, FailureAnswer::Skip] {
+        for case in lost_connections(&[Fails::Unreadable, Fails::Midway], answer) {
+            let ran = run_with_lost_connection(case, Some(1));
+
+            let asked = &ran.asked;
+            assert!(asked.contains(&"notes/7.txt".into()), "{case:?}: {asked:?}");
+            assert!(case.workers > 1 || asked.len() == 1, "{case:?}: {asked:?}");
+            assert!(
+                asked.iter().all(|name| name.starts_with("notes/")),
+                "{case:?}: {asked:?}"
+            );
+            let arrived = contents_of(&ran.fixture.destination_folder.join("notes"));
+            assert!(!arrived.contains(&"part".into()), "{case:?}: {arrived:?}");
+            let left_out = if answer == FailureAnswer::Skip {
+                asked.len()
+            } else {
+                0
+            };
+            assert_eq!(arrived.len(), 22 - left_out, "{case:?}: {:?}", ran.result);
+            if answer == FailureAnswer::Retry {
+                assert_eq!(arrived[..2], ["lower", "plain"], "{case:?}");
+                assert_eq!(arrived[21], "upper", "{case:?}");
+                assert!(ran.result.errors.is_empty(), "{case:?}: {:?}", ran.result);
+            }
+            let folder = ran.fixture.source_folder.join("notes");
+            let left = if case.moves { left_out } else { 22 };
+            let originals = fs::read_dir(folder).map_or(0, Iterator::count);
+            assert_eq!(originals, left, "{case:?}: {:?}", ran.result);
+            ran.fixture.assert_no_staging();
+        }
+    }
+}
+
+/// Retry before the connection is back asks about the same file again, also
+/// where its part cannot be removed yet.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn retry_without_a_connection_asks_about_the_same_file_again() {
+    for case in lost_connections(&[Fails::Unreadable, Fails::Midway], FailureAnswer::Retry) {
+        if case.workers > 1 {
+            continue;
+        }
+        let ran = run_with_lost_connection(case, Some(3));
+
+        assert_eq!(ran.asked, ["notes/7.txt"; 3], "{case:?}: {:?}", ran.result);
+        ran.assert_both_arrived(case, FILES, NUMBERED_FILES);
+        ran.fixture.assert_no_staging();
+    }
+}
+
+/// Skip without a connection publishes nothing: a part of the file may still
+/// be there, also when the connection is back right after. The folder fails
+/// with one question, and the staging folder that cannot be removed is told
+/// as a problem of that folder, not under a name the user never saw.
+///
+/// parity: XFER-002, XFER-003, OPS-047
+#[test]
+fn skip_without_a_connection_never_publishes_a_part() {
+    let fails = [Fails::Unreadable, Fails::Midway, Fails::MidwayUnsaid];
+    for case in lost_connections(&fails, FailureAnswer::Skip) {
+        if case.workers > 1 {
+            continue;
+        }
+        let ran = run_with_lost_connection(case, None);
+
+        assert_eq!(
+            ran.asked,
+            ["notes/7.txt", "notes", "notes"],
+            "{case:?}: {:?}",
+            ran.result
+        );
+        let left = list(&ran.fixture.destination_folder);
+        assert_eq!(left.len(), 1, "{case:?}: {left:?}");
+        let stage = ran.fixture.destination_folder.join(&left[0]);
+        assert!(is_staging_path(&stage), "{case:?}: {left:?}");
+        let recovery = &ran.result.recovery;
+        assert_eq!(recovery.len(), 1, "{case:?}: {recovery:?}");
+        assert!(recovery[0].contains(&file_uri(&stage)), "{case:?}: {recovery:?}");
+        assert_eq!(ran.left(), listed(&FILES), "{case:?}");
+    }
+}
+
+/// Once the connection is back, a part that the backend did not vouch for
+/// is found: the folder is asked about instead, as without an outage.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn a_part_nobody_vouches_for_is_found_once_the_connection_is_back() {
+    for answer in [FailureAnswer::Retry, FailureAnswer::Skip] {
+        for case in lost_connections(&[Fails::MidwayUnsaid], answer) {
+            if case.workers > 1 {
+                continue;
+            }
+            let ran = run_with_lost_connection(case, Some(1));
+
+            assert_eq!(ran.asked, ["notes/7.txt", "notes"], "{case:?}: {:?}", ran.result);
+            if answer == FailureAnswer::Retry {
+                ran.assert_both_arrived(case, FILES, NUMBERED_FILES);
+            } else {
+                assert!(list(&ran.fixture.destination_folder).is_empty(), "{case:?}");
+                assert_eq!(ran.left(), listed(&FILES), "{case:?}");
+            }
+        }
+    }
 }
 
 /// Two selected twins: the second finds its name taken by the first and is

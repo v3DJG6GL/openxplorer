@@ -31,8 +31,8 @@ use crate::transfer::{Cancellation, TransferError};
 pub(crate) const STEP: u64 = 16 * 1024 * 1024;
 
 /// Copies the regular file at `source` to the new file at `target`,
-/// reporting the bytes copied so far and the file's size to `progress`
-/// after each step. Returns `false`, with nothing created, when the file
+/// reporting the bytes copied so far and the file's size to `progress`,
+/// first 0 once the new file is created, then after each step. Returns `false`, with nothing created, when the file
 /// is not one copied here, so the caller copies it its own way.
 ///
 /// The new file is created exclusively and owner-only, never through a
@@ -202,7 +202,10 @@ mod tests {
     }
 
     /// A small file, a link and a name already taken are left to the
-    /// caller's copy, with nothing created or changed.
+    /// caller's copy, with nothing created, changed or reported: a report
+    /// says that the file there is this copy's.
+    ///
+    /// parity: XFER-002
     #[test]
     fn anything_but_a_large_regular_file_is_left_to_the_callers_copy() {
         let folder = folder();
@@ -215,13 +218,15 @@ mod tests {
         let taken = folder.path().join("taken.bin");
         fs::write(&taken, b"keep me").unwrap();
         let cancel = Cancellation::new();
-        let mut ignore = |_, _| {};
+        let mut reports = 0;
+        let mut count = |_, _| reports += 1;
 
         let target = |name: &str| folder.path().join(name);
-        assert!(!copy_in_steps(&small, &target("a"), &cancel, &mut ignore).unwrap());
-        assert!(!copy_in_steps(&link, &target("b"), &cancel, &mut ignore).unwrap());
-        assert!(!copy_in_steps(&big, &taken, &cancel, &mut ignore).unwrap());
+        assert!(!copy_in_steps(&small, &target("a"), &cancel, &mut count).unwrap());
+        assert!(!copy_in_steps(&link, &target("b"), &cancel, &mut count).unwrap());
+        assert!(!copy_in_steps(&big, &taken, &cancel, &mut count).unwrap());
 
+        assert_eq!(reports, 0);
         assert!(!target("a").exists() && !target("b").exists());
         assert_eq!(fs::read(&taken).unwrap(), b"keep me");
     }

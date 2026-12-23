@@ -112,6 +112,22 @@ pub trait Provider: Send + Sync + 'static {
         }
     }
 
+    /// [`Node::inspect_and_copy`]: not offered by default, so the engine
+    /// asks what a file is and has [`Self::copy_file`] copy it.
+    fn inspect_and_copy(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        limit: u64,
+        cancel: &Cancellation,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Option<NodeInfo>, TransferError> {
+        match self.base() {
+            Some(base) => base.inspect_and_copy(node, target, limit, cancel, progress),
+            None => Ok(None),
+        }
+    }
+
     /// [`Node::create_stream`]: not offered by default, so the engine has
     /// [`Self::copy_file`] copy every file.
     fn create_stream(&self, node: &LocalNode) -> Result<Box<dyn WriteStream>, TransferError> {

@@ -65,7 +65,7 @@ use super::options::Copying;
 use super::parallel::{FileJob, FilePool, Finished, Handled, Workers, MIN_SMALL_FILES, SMALL_FILE};
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
-use super::staging::clean_staging;
+use super::staging::{already_removed, clean_staging};
 use super::stream_copy::{copy_checked, copy_resumed, FileStep};
 use super::types::{progress_fraction, ByteProgress, ConflictPolicy, Progress, ProgressScope};
 use super::unstorable::{Fix, Unstorable};
@@ -96,6 +96,8 @@ enum Found {
     Part(Box<dyn Node>),
     /// Another entry's copy, whose name the destination takes for the same.
     Twin,
+    /// The destination does not say, as while a share is not reachable.
+    Unknown,
 }
 
 /// Copies one source tree into staging, reporting byte progress.
@@ -736,12 +738,15 @@ impl<'a> Copier<'a> {
     /// what it left in staging, which `made` tells. Returns whether to copy
     /// it again, taking back the bytes it wrote since `checkpoint`, or an
     /// error when the whole item stops. An entry whose name another one has
-    /// is copied again under a number, without a question.
+    /// is copied again under a number, without a question. While what the
+    /// entry left cannot be removed, as before a lost connection is back,
+    /// Retry asks again, and Skip fails the folder the entry is in, which
+    /// would else be published with a part of a file.
     fn entry_failed(
         &mut self,
         child: &dyn Node,
         target: &dyn Node,
-        error: TransferError,
+        mut error: TransferError,
         made: Made,
         checkpoint: Option<Checkpoint>,
     ) -> Result<bool, TransferError> {
@@ -752,29 +757,39 @@ impl<'a> Copier<'a> {
             return Err(error);
         }
         // Before the question, whose answers could not be carried out.
-        let partial = match self.found_under_name(target, &made, &error)? {
-            Found::Nothing => None,
-            Found::Part(partial) => Some(partial),
-            Found::Twin => {
-                self.names.refuse(&made.name.unwrap_or_default());
-                self.take_back(checkpoint);
-                return Ok(true);
-            }
-        };
-        let decision = match self.failures.as_deref_mut() {
-            Some(failures) => failures.entry_failed(&self.entry_path.join("/"), &child.uri(), &error),
-            None => EntryDecision::Fail,
-        };
-        match decision {
-            EntryDecision::Fail => return Err(error),
-            EntryDecision::Cancel => return Err(TransferError::Cancelled),
-            EntryDecision::Retry | EntryDecision::Skip => {
-                if let Some(partial) = partial {
-                    self.discard_partial(partial.as_ref())?;
-                    self.names.remove_part();
-                }
-            }
+        let found = self.found_under_name(target, &made, &error)?;
+        if matches!(found, Found::Twin) {
+            self.names.refuse(&made.name.unwrap_or_default());
+            self.take_back(checkpoint);
+            return Ok(true);
         }
+        let decision = loop {
+            let decision = match self.failures.as_deref_mut() {
+                Some(failures) => failures.entry_failed(&self.entry_path.join("/"), &child.uri(), &error),
+                None => EntryDecision::Fail,
+            };
+            match decision {
+                EntryDecision::Fail => return Err(error),
+                EntryDecision::Cancel => return Err(TransferError::Cancelled),
+                EntryDecision::Retry | EntryDecision::Skip => {}
+            }
+            let cleared = match &found {
+                Found::Part(part) => self.discard_part(part.as_ref()),
+                // The user may have brought the connection back.
+                Found::Unknown => match self.found_under_name(target, &made, &error)? {
+                    Found::Unknown if decision == EntryDecision::Skip => Err(error.clone()),
+                    _ => Ok(()),
+                },
+                Found::Nothing | Found::Twin => Ok(()),
+            };
+            match cleared {
+                Ok(()) => break decision,
+                Err(problem) if decision == EntryDecision::Skip || self.cancel.is_cancelled() => {
+                    return Err(problem);
+                }
+                Err(problem) => error = self.name.apply(problem),
+            }
+        };
         if decision == EntryDecision::Retry {
             self.take_back(checkpoint);
         }
@@ -787,6 +802,14 @@ impl<'a> Copier<'a> {
         if let (Some(accounting), Some(checkpoint)) = (self.accounting, checkpoint) {
             Accounting::roll_back(accounting, checkpoint);
         }
+    }
+
+    /// Removes `part`, which a failed entry created in staging.
+    fn discard_part(&mut self, part: &dyn Node) -> Result<(), TransferError> {
+        self.modes.forget_below(&part.uri());
+        remove_partial(part)?;
+        self.names.remove_part();
+        Ok(())
     }
 
     /// What is in the folder `target` under the name of an entry that
@@ -820,12 +843,16 @@ impl<'a> Copier<'a> {
         let is_refused = made.is_refused(error);
         if !is_refused {
             match found.info(Some(self.cancel)) {
-                Err(query) if query.is_not_found() => return Ok(Found::Nothing),
-                Err(_) => return Err(error.clone()),
+                Err(query) if already_removed(found.as_ref(), &query) => return Ok(Found::Nothing),
+                Err(_) => return Ok(Found::Unknown),
                 Ok(_) => {}
             }
         }
-        let listed = target.children(Some(self.cancel)).unwrap_or_default();
+        let listed = match target.children(Some(self.cancel)) {
+            Ok(listed) => listed,
+            Err(_) if is_refused => return Err(name_taken(found.as_ref())),
+            Err(_) => return Ok(Found::Unknown),
+        };
         if !is_refused && listed.iter().any(|item| item.name() == *name) {
             return Err(error.clone());
         }
@@ -889,8 +916,10 @@ impl<'a> Copier<'a> {
         // it would be. A big file's name is asked about too, where its copy may
         // be the backend's, which can fail without a report: nothing else
         // writes here meanwhile, so what is at a free name afterwards is the
-        // entry's own.
-        if self.unstorable.names_can_meet() || (size > SMALL_FILE && !target.is_on_share()) {
+        // entry's own. A phone reports with the first bytes, and each
+        // question makes it list every folder down to this one.
+        let may_fail_silently = size > SMALL_FILE && !target.is_on_share() && !target.has_sibling_staging();
+        if self.unstorable.names_can_meet() || may_fail_silently {
             match child_target.info(Some(self.cancel)) {
                 Ok(_) => return Err(name_taken(child_target.as_ref())),
                 Err(error) => made.created = error.is_not_found(),
@@ -919,16 +948,6 @@ impl<'a> Copier<'a> {
         let refused = guard(&final_uri);
         self.stopped |= refused.is_err();
         refused
-    }
-
-    /// Removes `partial`, which a failed entry created in staging: a part
-    /// of a file, or a folder and what was copied into it.
-    fn discard_partial(&mut self, partial: &dyn Node) -> Result<(), TransferError> {
-        if !partial.exists(Some(self.cancel)) {
-            return Ok(());
-        }
-        self.modes.forget_below(&partial.uri());
-        clean_staging(partial)
     }
 
     /// Copies one file, or one link as a link, reporting its byte progress.
@@ -1037,13 +1056,16 @@ fn file_progress(name: &str, step: FileStep, file_started: bool, speed_limit_mib
     }
 }
 
-/// Removes the partial copy `target` an interrupted run left in staging
-/// the engine took over, before the item is copied again from its start;
+/// Removes `partial`, what a copy that failed or was interrupted left in
+/// staging: a part of a file, or a folder and what was copied into it;
 /// nothing to do when there is none.
-fn remove_partial(target: &dyn Node) -> Result<(), TransferError> {
-    match target.info(None) {
-        Ok(_) => clean_staging(target),
-        Err(error) if error.is_not_found() => Ok(()),
-        Err(error) => Err(error),
+///
+/// # Errors
+///
+/// It is still there, or the destination does not say.
+fn remove_partial(partial: &dyn Node) -> Result<(), TransferError> {
+    match clean_staging(partial) {
+        Err(error) if already_removed(partial, &error) => Ok(()),
+        removed => removed,
     }
 }
