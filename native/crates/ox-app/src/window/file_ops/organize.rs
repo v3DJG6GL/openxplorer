@@ -4,17 +4,17 @@
 //! the whole run, as for a paste (`ox_core::ops::organizer`).
 
 use ox_core::ops::organizer::{run_organizer, OrganizePreview};
-use ox_core::ops::starting_label;
+use ox_core::ops::{starting_label, TransferOutcome};
 use ox_core::transfer::TransferMode;
 
-use super::running::FinishedOperation;
 use crate::window::BrowserWindow;
 
 impl BrowserWindow {
     /// Moves and copies the files of `preview` that its rules organize,
     /// then lists the folder again; Undo reverses the run in one step.
     /// Every file that fails was asked about in the progress window while
-    /// it ran, as for any copy or move.
+    /// it ran, as for any copy or move, and those that got a number are
+    /// listed at its end.
     pub(in crate::window) async fn run_organizer_preview(&self, preview: &OrganizePreview) {
         if preview.runnable() == 0 {
             return;
@@ -42,12 +42,12 @@ impl BrowserWindow {
         );
         let changed = crate::search::changed_folders(written, std::iter::empty());
         self.context().search_cache().folders_written(changed);
-        let finished = outcome.map(|outcome| FinishedOperation {
-            undo: outcome.undo,
+        let finished = outcome.map(|outcome| TransferOutcome {
             // The files went to other folders: nothing here to select.
-            select_after: Vec::new(),
+            created: Vec::new(),
+            ..outcome
         });
-        self.conclude_operation(finished).await;
+        self.conclude_transfer(finished).await;
         self.show_organizer_suggestion();
     }
 }

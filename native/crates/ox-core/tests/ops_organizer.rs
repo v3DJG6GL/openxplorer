@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use ox_core::ops::organizer::{
-    preview_folder, run_organizer, ConflictChoice, OrganizerRule, RuleAction, RuleCondition,
+    preview_folder, run_organizer, ConflictChoice, OrganizePreview, OrganizerRule, RuleAction, RuleCondition,
 };
 use ox_core::ops::{reverse, OperationContext, UndoRecord};
 use ox_core::transfer::Cancellation;
@@ -190,6 +190,88 @@ fn keep_both_copies_beside_a_taken_name_and_never_replaces_it() {
     assert_eq!(names(&backup).len(), 2, "{:?}", names(&backup));
     assert_eq!(names(&downloads), ["plan.txt"], "a copy keeps its source");
     assert!(matches!(outcome.undo, Some(UndoRecord::Copy { .. })));
+}
+
+/// Two files whose names are one at the destination both arrive, the second
+/// with a number that is reported, and Undo brings both back. They come from
+/// two folders here, since a rule's own folder holds two such names only
+/// where the destination ignores case.
+///
+/// parity: ORG-001, XFER-002
+#[test]
+fn files_that_meet_at_the_destination_get_a_number() {
+    let root = tempfile::tempdir().expect("a temporary folder");
+    let folders = ["Downloads", "Scans"].map(|name| root.path().join(name));
+    let documents = root.path().join("Documents");
+    fs::create_dir(&documents).expect("made");
+    for moves in [true, false] {
+        let mut preview = OrganizePreview::default();
+        for source in &folders {
+            fs::create_dir_all(source).expect("made");
+            write(source, "plan.pdf", &source.display().to_string());
+            let folder = file_uri(&documents);
+            let action = if moves {
+                RuleAction::MoveTo { folder }
+            } else {
+                RuleAction::CopyTo { folder }
+            };
+            let rules = vec![rule("documents", source, "pdf", action, ConflictChoice::Skip)];
+            let of_folder =
+                block_on(preview_folder(&file_uri(source), rules, &Cancellation::new())).expect("a preview");
+            preview.actions.extend(of_folder.actions);
+        }
+
+        let outcome = block_on(run_organizer(&preview, &OperationContext::default(), |_| {})).expect("a run");
+
+        let result = &outcome.result;
+        assert!(
+            result.skipped.is_empty() && result.errors.is_empty(),
+            "{result:?}"
+        );
+        assert_eq!(result.numbered.len(), 1, "{result:?}");
+        assert_eq!(result.numbered[0].new_name, "plan (2).pdf");
+        assert_eq!(names(&documents), ["plan (2).pdf", "plan.pdf"]);
+        assert_eq!(names(&folders[1]).is_empty(), moves);
+        reverse_fully(&outcome.undo.expect("one undoable record"));
+        assert!(names(&documents).is_empty());
+        for source in &folders {
+            let contents = fs::read_to_string(source.join("plan.pdf")).expect("read");
+            assert_eq!(contents, source.display().to_string());
+        }
+    }
+}
+
+/// With Skip, a file whose name was taken after the preview is told, not
+/// left out without a word, and gets no number.
+///
+/// parity: ORG-001, XFER-006
+#[test]
+fn a_name_taken_after_the_preview_is_told() {
+    let root = tempfile::tempdir().expect("a temporary folder");
+    let [downloads, documents] = ["Downloads", "Documents"].map(|name| root.path().join(name));
+    fs::create_dir(&downloads).expect("made");
+    fs::create_dir(&documents).expect("made");
+    write(&downloads, "plan.pdf", "mine");
+    let folder = file_uri(&documents);
+    let action = RuleAction::MoveTo { folder };
+    let rules = vec![rule("documents", &downloads, "pdf", action, ConflictChoice::Skip)];
+    let preview =
+        block_on(preview_folder(&file_uri(&downloads), rules, &Cancellation::new())).expect("a preview");
+    write(&documents, "plan.pdf", "theirs");
+
+    let outcome = block_on(run_organizer(&preview, &OperationContext::default(), |_| {})).expect("a run");
+
+    assert_eq!(
+        outcome.result.errors,
+        ["plan.pdf: An item named “plan.pdf” already exists. Nothing was overwritten."]
+    );
+    assert!(outcome.undo.is_none());
+    assert_eq!(names(&downloads), ["plan.pdf"]);
+    assert_eq!(names(&documents), ["plan.pdf"]);
+    assert_eq!(
+        fs::read_to_string(documents.join("plan.pdf")).expect("read"),
+        "theirs"
+    );
 }
 
 /// parity: ORG-001

@@ -7,7 +7,9 @@
 use std::time::{Duration, SystemTime};
 
 use gtk::prelude::*;
-use ox_core::ops::organizer::{ConflictChoice, OrganizerRule, RuleAction, RuleCondition};
+use ox_core::ops::organizer::{
+    ConflictChoice, OrganizePreview, OrganizerRule, PlannedAction, RuleAction, RuleCondition,
+};
 use ox_core::settings::PreferencesUpdate;
 
 use super::command_bar::menu_of;
@@ -87,4 +89,47 @@ fn the_organizer_is_offered_and_suggested_only_where_asked_and_never_in_pure_win
     crate::test_support::harness::wait_for(Duration::from_millis(300));
     assert!(!bar.is_visible(), "dismissed for this folder");
     assert!(fixture.path("report.pdf").exists());
+}
+
+/// A run that numbered a file, as its name met that of another, lists it.
+///
+/// parity: ORG-001, XFER-002
+#[gtk::test]
+fn the_organizer_lists_what_got_a_number() {
+    let fixture = Fixture::empty();
+    let action = |folder: &str| {
+        std::fs::create_dir(fixture.path(folder)).expect("made");
+        let name = format!("{folder}/plan.pdf");
+        write_old(&fixture, &name);
+        let facts = std::fs::metadata(fixture.path(&name)).expect("read");
+        let modified = facts.modified().expect("dated");
+        let modified = modified.duration_since(SystemTime::UNIX_EPOCH).expect("a date");
+        PlannedAction {
+            source_uri: fixture.uri_of(&name),
+            name: "plan.pdf".into(),
+            rule_id: "documents".into(),
+            rule_name: "Documents".into(),
+            moves: true,
+            destination_folder: fixture.uri_of("Documents"),
+            new_folders: Vec::new(),
+            conflict: false,
+            conflict_choice: ConflictChoice::Skip,
+            size: facts.len(),
+            modified: i64::try_from(modified.as_secs()).ok(),
+        }
+    };
+    let preview = OrganizePreview {
+        folder: fixture.uri(),
+        actions: vec![action("Downloads"), action("Scans")],
+        ..OrganizePreview::default()
+    };
+    std::fs::create_dir(fixture.path("Documents")).expect("made");
+    let test = TestWindow::open(&fixture.uri());
+
+    let window = test.window.clone();
+    glib::spawn_future_local(async move { window.run_organizer_preview(&preview).await });
+
+    let dialog = test.wait_for_dialog("the list");
+    assert_eq!(dialog.title(), "Some items were renamed");
+    assert!(fixture.path("Documents/plan (2).pdf").exists());
 }

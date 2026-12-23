@@ -5,23 +5,29 @@
 //!
 //! Before anything changes, each file is checked again: one that is gone,
 //! no longer a regular file, or of another size or date than the preview
-//! showed is left alone. The year and month folders a date rule needs are
-//! made, never over an item. The files then go, folder by folder, with
-//! their rules' Skip or Keep both; the organizer has no Replace, so it
-//! never overwrites. Undo moves the moved files back, sends the copies to
-//! the Recycle Bin, then removes the folders it made while they are empty.
+//! showed is left alone, and so is one whose name was taken since when its
+//! rule says Skip; the user is asked about each. The year and month
+//! folders a date rule needs are made, never over an item. The files then
+//! go, folder by folder, with their rules' Skip or Keep both; the
+//! organizer has no Replace, so it never overwrites. Two of them whose
+//! names are one there, such as `README` and `readme` on a USB stick, both
+//! arrive, the second with a number (XFER-002). Undo moves the moved files
+//! back, sends the copies to the Recycle Bin, then removes the folders it
+//! made while they are empty.
 
 use gio::prelude::*;
 
-use super::plan::{OrganizePreview, PlannedAction};
+use super::plan::{child_uri, exists, OrganizePreview, PlannedAction};
+use super::rules::ConflictChoice;
+use crate::gio_node::GioNode;
 use crate::location::ItemKind;
 use crate::ops::context::{on_worker, OperationContext};
 use crate::ops::create::{create_item_blocking, existing_folder};
 use crate::ops::results::{merge_results, AskedItem, ItemQuestions};
-use crate::ops::run_transfer::{gio_transfer_engine, run_on_engine};
+use crate::ops::run_transfer::{gio_transfer_engine, merge_on_engine};
 use crate::ops::undo::{Operation, UndoRecord};
 use crate::ops::{OpsError, TransferOutcome, TransferRequest};
-use crate::transfer::{ConflictPolicy, Progress, TransferMode, TransferResult};
+use crate::transfer::{name_taken, ConflictPolicy, Progress, TransferMode, TransferResult};
 
 /// Carries out the actions of `preview` that run ([`PlannedAction::runs`]),
 /// sending throttled progress to `progress` on the worker thread. Cancel
@@ -89,13 +95,14 @@ fn run_blocking(
             total.cancelled = true;
             break;
         }
+        let destination = group.destination_folder;
         let request = TransferRequest {
             mode: group.mode,
             uris: group.uris,
-            destination_folder: Some(group.destination_folder),
+            destination_folder: Some(destination.clone()),
             policy: group.policy,
         };
-        match run_on_engine(&mut engine, &request, context) {
+        match merge_on_engine(&mut engine, &destination, &request, context) {
             Ok(outcome) => {
                 created.extend(outcome.created);
                 steps.extend(outcome.undo);
@@ -105,7 +112,6 @@ fn run_blocking(
                 // A refusal of the whole group, such as a protected
                 // destination or too little room in it, is about the
                 // destination folder, as a paste's "Operation stopped" is.
-                let destination = request.destination_folder.unwrap_or_default();
                 let name = gio::File::for_uri(&destination).basename().unwrap_or_default();
                 let item = AskedItem {
                     name: &name.to_string_lossy(),
@@ -149,7 +155,8 @@ fn remove_empty_folders(mut made: Vec<String>, context: &OperationContext) -> Ve
         .collect()
 }
 
-/// Checks that the file of `action` is still the one the preview showed.
+/// Checks that the file of `action` is still the one the preview showed,
+/// and with Skip that its name is still free.
 fn still_as_previewed(action: &PlannedAction) -> Result<(), OpsError> {
     let changed = || {
         OpsError::failed(crate::i18n::gettext(
@@ -165,6 +172,10 @@ fn still_as_previewed(action: &PlannedAction) -> Result<(), OpsError> {
     let modified = info.modification_date_time().map(|time| time.to_unix());
     if info.file_type() != gio::FileType::Regular || size != action.size || modified != action.modified {
         return Err(changed());
+    }
+    let destination = child_uri(&action.destination_folder, &action.name);
+    if action.conflict_choice == ConflictChoice::Skip && exists(&destination) {
+        return Err(name_taken(&GioNode::new(&destination)).into());
     }
     Ok(())
 }
