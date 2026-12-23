@@ -8,6 +8,7 @@
 //! | `operations` | Copy, move and delete on local files |
 //! | `containment` | Refusing to place a folder inside itself |
 //! | `case_twins` | Names the destination takes for the same, such as `A.txt` and `a.txt` |
+//! | `overwriting_twins` | The same where the destination replaces the first with the second |
 //! | `conflicts` | Skip, Keep both and moves into the item's own folder |
 //! | `replace` | Replace: overwriting files and merging folders |
 //! | `cross_moves` | Moves finished by a staged copy and removing what was copied |
@@ -67,6 +68,8 @@ mod modes;
 mod mtp_adapter;
 #[path = "transfer_cases/operations.rs"]
 mod operations;
+#[path = "transfer_cases/overwriting_twins.rs"]
+mod overwriting_twins;
 #[path = "transfer_cases/parallel.rs"]
 mod parallel;
 #[path = "transfer_cases/replace.rs"]

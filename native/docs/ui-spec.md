@@ -122,7 +122,12 @@ and does not "improve" them away.
      count (the owner's decision, 2026-12-23); without a number there is no
      message. It has no setting: a Windows folder holds no two such names,
      and without it the folder could not be copied at all
-     (`native/crates/ox-core/src/transfer/entry_names.rs`).
+     (`native/crates/ox-core/src/transfer/entry_names.rs`). A phone and some
+     FTP servers do not refuse the second name but replace the first item.
+     There a server is asked first, and one that keeps both names gets them
+     unchanged; on a phone the later one always gets the number. Of two such
+     items selected themselves, the second is treated as if its name were
+     taken (`native/crates/ox-core/src/transfer/alike_names.rs`).
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows
      forgets a copy or move that stopped with the app, but OpenXplorer keeps

@@ -67,6 +67,22 @@ fn node_kind(file_type: fs::FileType) -> NodeKind {
     }
 }
 
+/// `path` below `root` as a destination that ignores case finds it: each
+/// name on the way in the spelling it was created with.
+pub fn path_ignoring_case(root: &Path, path: &Path) -> PathBuf {
+    let Ok(below) = path.strip_prefix(root) else {
+        return path.to_path_buf();
+    };
+    let mut path = root.to_path_buf();
+    for name in below {
+        let wanted = name.to_string_lossy().to_lowercase();
+        let mut listed = fs::read_dir(&path).into_iter().flatten().flatten();
+        let found = listed.find(|entry| entry.file_name().to_string_lossy().to_lowercase() == wanted);
+        path.push(found.map_or_else(|| name.to_owned(), |entry| entry.file_name()));
+    }
+    path
+}
+
 /// One local file or folder, with behaviour from its [`Provider`].
 #[derive(Clone)]
 pub struct LocalNode {

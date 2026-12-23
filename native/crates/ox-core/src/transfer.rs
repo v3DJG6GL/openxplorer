@@ -70,6 +70,7 @@
 //! to its `tests/archive_*.rs`. Native backend limitations are documented
 //! in [`crate::gio_node`].
 
+mod alike_names;
 mod batch;
 mod cancellation;
 mod commit;

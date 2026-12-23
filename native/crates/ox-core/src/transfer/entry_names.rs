@@ -12,6 +12,9 @@
 //!   its name is refused as taken, so servers and file systems may compare
 //!   names as they like. Comparing them here ([`share_key`]) only saves
 //!   requests and keeps the better name for the right entry.
+//! - Where an entry would replace the other instead of being refused, the
+//!   destination is asked before anything is copied
+//!   ([`super::alike_names`]).
 //! - A name that needs no change goes to the entry that has it, wherever
 //!   the folder lists it: `a:b` becomes `a_b (2)` when there is an `a_b`,
 //!   and no number is given that another entry has in its own name.
@@ -34,8 +37,12 @@ pub(crate) struct EntryNames {
     /// names meet.
     own_keys: Option<HashSet<String>>,
     /// The keys of names known to be taken in the staging folder: those
-    /// refused, and those of entries stored under another than their own.
+    /// refused, and those of entries stored under another than their own or
+    /// under one of `met`.
     taken: HashSet<String>,
+    /// The keys of names of [`Self::alike`] that the destination takes for
+    /// one without refusing the second.
+    met: HashSet<String>,
     /// How many items this copy has in the staging folder.
     stored: usize,
     /// How many names were refused for the entry being copied.
@@ -49,6 +56,34 @@ impl EntryNames {
             own: own.collect(),
             ..Self::default()
         }
+    }
+
+    /// The entries' own names that are like another's, in the folder's order.
+    pub(crate) fn alike(&self) -> Vec<OsString> {
+        let keys: Vec<String> = self.own.iter().map(|name| key_of(name)).collect();
+        let mut entries: HashMap<&str, usize> = HashMap::new();
+        for key in &keys {
+            *entries.entry(key).or_default() += 1;
+        }
+        let alike = self.own.iter().zip(&keys);
+        let alike = alike.filter(|(_, key)| entries[key.as_str()] > 1);
+        alike.map(|(name, _)| name.clone()).collect()
+    }
+
+    /// Avoids names with the keys `met` once an entry is stored under one.
+    pub(crate) fn avoid(&mut self, met: HashSet<String>) {
+        self.met = met;
+    }
+
+    /// Whether the destination may replace another entry with the entry
+    /// `own` instead of refusing it.
+    pub(crate) fn may_replace(&self, own: &OsStr) -> bool {
+        !self.met.is_empty() && self.met.contains(&key_of(own))
+    }
+
+    /// [`Self::may_replace`], and that other entry is stored.
+    pub(crate) fn would_replace(&self, own: &OsStr) -> bool {
+        self.may_replace(own) && self.taken.contains(&key_of(own))
     }
 
     /// The name to store the entry `own` of kind `kind` under, which the
@@ -114,7 +149,7 @@ impl EntryNames {
     /// Counts the entry `own`, which is stored as `name`.
     pub(crate) fn store(&mut self, own: &OsStr, name: &OsStr) {
         self.stored += 1;
-        if own != name {
+        if own != name || self.may_replace(own) {
             self.taken.insert(key_of(name));
         }
     }
@@ -171,6 +206,23 @@ mod tests {
         assert_eq!(given(&mut names, "Readme", "Readme"), "Readme (4)");
         assert_eq!(given(&mut names, "ReadMe (2)", "ReadMe (2)"), "ReadMe (2)");
         assert_eq!(given(&mut names, "other", "other"), "other");
+    }
+
+    /// parity: XFER-002
+    #[test]
+    fn a_name_that_would_replace_another_gets_a_number_once_that_one_is_stored() {
+        let mut names = names(&["a", "README", "É", "readme", "b", "é"]);
+        assert_eq!(names.alike(), ["README", "É", "readme", "é"]);
+        names.avoid(HashSet::from([share_key("readme")]));
+        for name in ["É", "readme"] {
+            assert_eq!(given(&mut names, name, name), name);
+            assert!(!names.would_replace(name.as_ref()));
+        }
+        names.store("É".as_ref(), "É".as_ref());
+        names.store("README".as_ref(), "README".as_ref());
+        assert_eq!(given(&mut names, "é", "é"), "é");
+        assert!(names.would_replace("readme".as_ref()) && !names.would_replace("é".as_ref()));
+        assert_eq!(given(&mut names, "readme", "readme"), "readme (2)");
     }
 
     /// parity: XFER-028

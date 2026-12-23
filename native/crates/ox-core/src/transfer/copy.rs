@@ -47,6 +47,7 @@
 
 use std::ffi::{OsStr, OsString};
 
+use super::alike_names::{may_replace_unasked, taken_for_one};
 use super::cancellation::Cancellation;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
 use super::entry_names::EntryNames;
@@ -427,13 +428,28 @@ impl<'a> Copier<'a> {
                 .all(|entry| rules.name_problem(&entry.node.name()).is_none())
             {
                 self.names = EntryNames::new(entries.iter().map(|entry| entry.node.name()));
+                self.avoid_met_names(target)?;
                 return self.copy_children_in_parallel(entries, target, depth);
             }
         }
         let children = source.children(Some(self.cancel))?;
         self.names = EntryNames::new(children.iter().map(|child| child.name()));
+        self.avoid_met_names(target)?;
         for child in children {
             self.copy_one(child, target, depth)?;
+        }
+        Ok(())
+    }
+
+    /// Finds out which entries the folder `target` would replace another
+    /// with, where it may do so unasked.
+    fn avoid_met_names(&mut self, target: &dyn Node) -> Result<(), TransferError> {
+        if may_replace_unasked(target) {
+            let alike = self.names.alike();
+            if !alike.is_empty() {
+                let met = taken_for_one(target, &alike, true, self.cancel)?;
+                self.names.avoid(met);
+            }
         }
         Ok(())
     }
@@ -568,6 +584,10 @@ impl<'a> Copier<'a> {
             let child = entry.node;
             self.cancel.wait_while_paused();
             self.check_item(child.as_ref(), depth)?;
+            if self.names.may_replace(&child.name()) {
+                // Whether the entry it meets arrived decides its name.
+                self.settle(pool, &mut failed, target, depth)?;
+            }
             self.make_room(pool, &mut failed, target, depth)?;
             let mut made = Made::default();
             match self.place(child.as_ref(), NodeKind::File, 0, target, &mut made) {
@@ -969,6 +989,9 @@ impl<'a> Copier<'a> {
         let child_target = child_node(target, &name)?;
         self.check_guard(child_target.as_ref())?;
         made.name = Some(name);
+        if !self.numbers && self.names.would_replace(&child.name()) {
+            return Err(name_taken(child_target.as_ref()));
+        }
         // XFER-028: a name made storable, or one the drive folds to another's
         // case, may be an earlier entry's. It is refused here, as a copy onto
         // it would be. A big file's name is asked about too, where its copy may

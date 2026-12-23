@@ -7,6 +7,7 @@
 //! | `device` | A `GVfs` MTP destination built on `local` |
 //! | `faults` | Local files that fail at a chosen step of a copy or replacement |
 //! | `mtp_device` | A simulated phone behind real `mtp://` URIs for the production adapter |
+//! | `overwriting` | An FTP server or phone that writes over a name spelled in another case |
 //! | `versions` | The previous-version write guard |
 //! | `shared` | Helpers the `gio_node` test binary uses too |
 //! | `uri`, `fifo` | Test-file URIs and named pipes, shared with the `ops_*` tests (`tests/common/`) |
@@ -17,6 +18,7 @@ pub mod faults;
 mod fifo;
 pub mod local;
 pub mod mtp_device;
+pub mod overwriting;
 mod shared;
 #[path = "../common/uri.rs"]
 mod uri;

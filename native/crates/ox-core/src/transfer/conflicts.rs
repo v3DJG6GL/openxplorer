@@ -6,9 +6,10 @@
 
 use std::ffi::OsStr;
 
+use super::alike_names::GivenNames;
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::names::child_node;
+use super::names::{child_node, name_taken};
 use super::node::{Node, NodeKind};
 use super::share_listing::FreeNames;
 use super::types::{ConflictPolicy, TransferMode};
@@ -36,6 +37,8 @@ pub(crate) struct Placement<'a> {
     pub(crate) name: Option<&'a OsStr>,
     /// The names one listing of the folder, a share's, found free.
     pub(crate) free_names: Option<&'a FreeNames>,
+    /// The names this transfer already gave.
+    pub(crate) given_names: &'a GivenNames,
 }
 
 impl Placement<'_> {
@@ -80,7 +83,8 @@ impl Placement<'_> {
         if self.mode == TransferMode::Move && itself {
             return Ok(None);
         }
-        if free || !destination.exists(Some(cancel)) {
+        let given = self.is_given(destination.as_ref(), cancel)?;
+        if free || !(given || destination.exists(Some(cancel))) {
             return Ok(Some(destination));
         }
         // The user chose this name because the item's own was taken; it
@@ -100,8 +104,20 @@ impl Placement<'_> {
             // XFER-006: Skip never touches the existing item.
             ConflictPolicy::Skip => Ok(None),
             ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Some),
+            // The user agreed to replace the item that was there, not one
+            // that just arrived. No `Exists`, so it is asked about.
+            ConflictPolicy::Replace if given => Err(TransferError::failed(
+                name_taken(destination.as_ref()).to_string(),
+            )),
             ConflictPolicy::Replace => Ok(Some(destination)),
         }
+    }
+
+    /// Whether an item of this transfer has the name of `destination`,
+    /// spelled differently, which the destination may not say (XFER-002).
+    fn is_given(&self, destination: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
+        self.given_names
+            .hold(self.destination_folder, &destination.name(), cancel)
     }
 
     /// Whether `destination`, called `name`, is `source` itself, in the
@@ -146,7 +162,7 @@ impl Placement<'_> {
             cancel.check()?;
             let name = new_copy_name(source_name, number, item_kind)?;
             let candidate = child_node(self.destination_folder, &name)?;
-            if !candidate.exists(Some(cancel)) {
+            if !candidate.exists(Some(cancel)) && !self.is_given(candidate.as_ref(), cancel)? {
                 return Ok(candidate);
             }
         }

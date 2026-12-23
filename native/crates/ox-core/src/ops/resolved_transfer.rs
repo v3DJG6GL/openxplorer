@@ -324,7 +324,8 @@ impl<'a> Run<'a> {
         let engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
             lock(&step_job).place(&mut report, several_steps, all_items);
             deliver(report);
-        });
+        })
+        .with_landed(&earlier.landed);
         Self {
             scan,
             answers,

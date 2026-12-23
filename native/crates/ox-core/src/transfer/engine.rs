@@ -11,6 +11,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::alike_names::GivenNames;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
 use super::commit::commit_replace;
@@ -86,6 +87,9 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
+    /// The names the runs of this engine gave, where a later item may
+    /// replace an earlier one unasked.
+    given_names: Arc<GivenNames>,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -244,6 +248,7 @@ impl TransferEngine {
             copying: Copying::default(),
             journal: None,
             resume: None,
+            given_names: Arc::default(),
         }
     }
 
@@ -262,6 +267,20 @@ impl TransferEngine {
     #[must_use]
     pub fn with_resume(mut self, resume: Option<ResumePoint>) -> Self {
         self.resume = resume;
+        self
+    }
+
+    /// Goes on from runs of the same transfer that put `landed` at its
+    /// destination: no later item replaces one of them because the
+    /// destination takes two names for one (XFER-002).
+    #[must_use]
+    pub fn with_landed(self, landed: &[Landed]) -> Self {
+        for place in landed
+            .iter()
+            .filter_map(|item| (self.factory)(&item.destination).ok())
+        {
+            self.given_names.add(place.as_ref());
+        }
         self
     }
 
@@ -553,6 +572,7 @@ impl TransferEngine {
         if let Some(journal) = &self.journal {
             journal.run_planned(measured.map(|totals| totals.bytes));
         }
+        let given_names = Arc::clone(&self.given_names);
         let placement = Placement {
             mode,
             policy,
@@ -560,6 +580,7 @@ impl TransferEngine {
             requested_folder: folder.as_ref(),
             name,
             free_names: Some(&free_names),
+            given_names: &given_names,
         };
         Ok(self.run_items(ItemAction::Transfer(placement), uris, cancel))
     }
@@ -1098,6 +1119,7 @@ impl TransferEngine {
             return Ok(ItemOutcome::Skipped);
         };
         let destination = destination.as_ref();
+        self.given_names.add(destination);
         let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
         match outcome {
             // Taken since the folder was listed: skipped, as when it is
