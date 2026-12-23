@@ -3,9 +3,9 @@
 //! backslash, a colon, a dot or space at the end, a device name, names
 //! that differ only in case. On a folder known to be on one of Linux's
 //! own file systems they extract unchanged (ARC-014, ARC-015, ARC-016);
-//! anywhere else, and where the file system is unknown, they refuse the
-//! archive as before. Nothing else is relaxed: no name leaves the
-//! extracted folder and nothing is replaced or merged.
+//! anywhere else, and where the file system is unknown, the items get new
+//! names, which the result lists. Nothing else is relaxed: no name leaves
+//! the extracted folder and nothing is replaced or merged.
 //!
 //! The tests with [`ExtractionFixture::extract`] use the real temporary
 //! folder, which must be on such a file system (ext4, Btrfs, XFS, tmpfs).
@@ -24,12 +24,12 @@ use std::sync::Arc;
 
 use ox_core::archive::{
     lift_single_folder, private_extraction_name, ArchiveError, ExtractedFolder, ExtractionOutput,
-    LeftOutMember, LeftOutMemberReason, OutputFile, ZipExtractor,
+    LeftOutMember, LeftOutMemberReason, OutputFile, RenamedMember, ZipExtractor,
 };
 use ox_core::location::normalise;
 use ox_core::transfer::{Cancellation, FilesystemInfo, Node, TransferError};
 
-use archive_support::{left_out, write_tar, ExtractionFixture, LocalFileOutput, TestMember};
+use archive_support::{file_type, left_out, write_tar, ExtractionFixture, LocalFileOutput, TestMember};
 use transfer_support::local::{LocalNode, OnFilesystem, Provider};
 
 /// A fixture whose archive is a TAR of `entries` (see [`write_tar`]).
@@ -112,6 +112,7 @@ fn a_linux_disk_keeps_every_linux_name() {
 
     assert_eq!((summary.file_count, summary.left_out), (13, 0));
     assert_eq!(extracted.left_out, Vec::<LeftOutMember>::new());
+    assert_eq!(extracted.renamed, Vec::<RenamedMember>::new());
     let folder = fixture.destination.join("Unpacked");
     let mut expected: Vec<String> = LINUX_NAMES.iter().map(|name| format!("/{name}")).collect();
     expected.push("/profile/lock".to_owned());
@@ -126,59 +127,460 @@ fn a_linux_disk_keeps_every_linux_name() {
     assert_eq!(fixture.destination_names(), ["Unpacked"]);
 }
 
-/// The same names still refuse the archive with nothing written on every
-/// other destination: Windows' file systems, also through FUSE, shares
-/// and network mounts, and a file system whose type is unknown, cannot be
-/// read or is not reported at all. The link is left out there.
+/// The file systems, as GIO names them, that do not store every Linux
+/// name or are not known to: Windows' own, also through FUSE, network
+/// mounts, and a type that is unknown or cannot be read.
+const OTHER_FILESYSTEMS: [Option<&str>; 9] = [
+    Some("msdos"),
+    Some("exfat"),
+    Some("ntfs3"),
+    Some("fuseblk"),
+    Some("fuse"),
+    Some("cifs"),
+    Some("nfs"),
+    Some("somethingnew"),
+    None,
+];
+
+/// A fake destination and what to call it in a failure.
+type OtherDestination = (String, Box<dyn Provider>);
+
+/// Every destination that is not one of Linux's own file systems.
+fn other_destinations() -> Vec<OtherDestination> {
+    let mut others: Vec<OtherDestination> = OTHER_FILESYSTEMS
+        .iter()
+        .map(|kind| {
+            (
+                format!("{kind:?}"),
+                Box::new(OnFilesystem(*kind)) as Box<dyn Provider>,
+            )
+        })
+        .collect();
+    others.push(("no file system reported".to_owned(), Box::new(Unreported)));
+    others.push(("a share".to_owned(), Box::new(Share)));
+    others
+}
+
+/// Extracts the fixture's archive as `Unpacked` into a folder that behaves
+/// as `provider` says, returns the result and what was written, then
+/// clears it away.
+fn unpack_into(fixture: &ExtractionFixture, provider: impl Provider) -> (ExtractedFolder, Vec<String>) {
+    let extracted = fixture
+        .extract_with(&mut extractor_into(fixture, provider), "Unpacked")
+        .expect("the archive extracts");
+    let folder = fixture.destination.join("Unpacked");
+    let found = tree(&folder);
+    fs::remove_dir_all(folder).expect("cleared");
+    (extracted, found)
+}
+
+/// What a TAR of `entries`, whose files hold their expected new paths,
+/// gives in a folder on the file system `kind`: every file is where its
+/// text says. Returns the renamed items as `old > new`.
+fn renamed_on(kind: Option<&'static str>, entries: &[&str]) -> Vec<String> {
+    let fixture = tar_fixture(entries);
+    let extracted = fixture
+        .extract_with(&mut extractor_into(&fixture, OnFilesystem(kind)), "Unpacked")
+        .expect("the archive extracts");
+    let folder = fixture.destination.join("Unpacked");
+    let files: Vec<String> = tree(&folder).iter().map(|path| path[1..].to_owned()).collect();
+    for file in &files {
+        let text = fs::read_to_string(folder.join(file)).expect("a file");
+        assert_eq!(&text, file, "{entries:?} on {kind:?}");
+    }
+    let expected = entries.iter().filter(|entry| entry.starts_with('f')).count();
+    assert_eq!(files.len(), expected, "{entries:?} on {kind:?}: {files:?}");
+    let as_text = |item: &RenamedMember| format!("{} > {}", item.name, item.new_name);
+    extracted.renamed.iter().map(as_text).collect()
+}
+
+/// Every other destination gets the same archive complete, under names it
+/// stores, and the result lists each renamed item once: not what is below
+/// a renamed folder.
+///
+/// parity: ARC-014
+#[test]
+fn every_other_destination_gets_new_names_and_lists_them() {
+    let entries: Vec<String> = LINUX_NAMES.iter().map(|name| format!("f|{name}|text")).collect();
+    let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+    let fixture = tar_fixture(&entries);
+    let mut expected_paths = [
+        "/___",
+        "/.._.._outside.txt",
+        "/_AUX/_nul.txt",
+        "/C__Logs_debug.txt",
+        "/_CON",
+        "/__server_share.txt",
+        "/draft_",
+        "/notes_",
+        "/profile/tool/dir_.name/file.txt",
+        "/reports_2026/plan_a.txt",
+        "/ends in a space_/x.txt",
+        "/z_",
+    ];
+    expected_paths.sort_unstable();
+    let expected_renames = [
+        ("...", "___"),
+        ("..\\..\\outside.txt", ".._.._outside.txt"),
+        ("AUX", "_AUX"),
+        ("AUX/nul.txt", "_nul.txt"),
+        ("C:\\Logs\\debug.txt", "C__Logs_debug.txt"),
+        ("CON", "_CON"),
+        ("\\\\server\\share.txt", "__server_share.txt"),
+        ("draft ", "draft_"),
+        ("notes.", "notes_"),
+        ("profile/tool/dir\\.name", "dir_.name"),
+        ("reports:2026", "reports_2026"),
+        ("reports:2026/plan:a.txt", "plan_a.txt"),
+        ("ends in a space ", "ends in a space_"),
+        ("z:", "z_"),
+    ]
+    .map(|(name, new_name)| RenamedMember {
+        name: name.to_owned(),
+        new_name: new_name.to_owned(),
+    });
+
+    for (destination, provider) in other_destinations() {
+        let (extracted, mut found) = unpack_into(&fixture, Boxed(provider));
+
+        found.sort();
+        assert_eq!(found, expected_paths, "{destination}");
+        assert_eq!(extracted.renamed, expected_renames, "{destination}");
+        assert_eq!(extracted.summary.file_count, LINUX_NAMES.len(), "{destination}");
+    }
+}
+
+/// `*`, `?`, `"`, `<`, `>` and `|` are replaced only where they are known
+/// to be forbidden: on Windows' file systems and on shares. Elsewhere such
+/// names extract as they are.
+///
+/// parity: ARC-014
+#[test]
+fn other_forbidden_characters_change_only_on_windows_disks_and_shares() {
+    let fixture = ExtractionFixture::new();
+    fixture.write_zip(&[TestMember::file("why?/a*b\"c<d>e|f.txt", b"text")]);
+    for (destination, provider) in other_destinations() {
+        let is_windows = ["msdos", "exfat", "ntfs3", "fuseblk", "cifs", "a share"]
+            .iter()
+            .any(|name| destination.contains(name));
+
+        let (extracted, found) = unpack_into(&fixture, Boxed(provider));
+
+        if is_windows {
+            assert_eq!(found, ["/why_/a_b_c_d_e_f.txt"], "{destination}");
+            assert_eq!(extracted.renamed.len(), 2, "{destination}");
+        } else {
+            assert_eq!(found, ["/why?/a*b\"c<d>e|f.txt"], "{destination}");
+            assert_eq!(extracted.renamed, [], "{destination}");
+        }
+    }
+}
+
+/// Two names that would become one stay two items: the one that can keep
+/// its name keeps it, wherever the archive lists it, and the other gets
+/// the first number no member has. Names that differ only in case or in
+/// how a letter is composed are such names too.
+///
+/// parity: ARC-015
+#[test]
+fn a_new_name_never_takes_another_members_name() {
+    let stick = Some("msdos");
+    for kind in [stick, Some("nfs")] {
+        for entries in [["f|a:b|a_b (2)", "f|a_b|a_b"], ["f|a_b|a_b", "f|a:b|a_b (2)"]] {
+            assert_eq!(renamed_on(kind, &entries), ["a:b > a_b (2)"]);
+        }
+        assert_eq!(
+            renamed_on(kind, &["f|README|README", "f|readme|readme (2)"]),
+            ["readme > readme (2)"]
+        );
+        // The numbers other members have are left to them.
+        assert_eq!(
+            renamed_on(
+                kind,
+                &[
+                    "f|Note.txt|Note.txt",
+                    "f|note.txt|note (4).txt",
+                    "f|NOTE (2).txt|NOTE (2).txt",
+                    "f|note (3).txt|note (3).txt",
+                ]
+            ),
+            ["note.txt > note (4).txt"]
+        );
+        assert_eq!(
+            renamed_on(kind, &["f|Caf\u{e9}|Caf\u{e9}", "f|Cafe\u{301}|Cafe\u{301} (2)"]),
+            ["Cafe\u{301} > Cafe\u{301} (2)"]
+        );
+        // A file and a folder.
+        assert_eq!(
+            renamed_on(kind, &["f|a:b|a_b (2)", "f|A_b/c|A_b/c"]),
+            ["a:b > a_b (2)"]
+        );
+    }
+    assert_eq!(
+        renamed_on(stick, &["f|a:b|a_b", "f|a?b|a_b (2)", "f|a\\b|a_b (3)"]),
+        ["a:b > a_b", "a?b > a_b (2)", "a\\b > a_b (3)"]
+    );
+    assert_eq!(
+        renamed_on(Some("nfs"), &["f|a:b|a_b", "f|a?b|a?b"]),
+        ["a:b > a_b"]
+    );
+}
+
+/// A renamed folder keeps one name for everything in it, also when the
+/// archive only implies it or lists it after its contents, and two such
+/// folders are never merged.
+///
+/// parity: ARC-014, ARC-015
+#[test]
+fn a_renamed_folder_holds_everything_the_archive_has_in_it() {
+    for kind in [Some("msdos"), Some("nfs")] {
+        assert_eq!(
+            renamed_on(
+                kind,
+                &[
+                    "f|x:y/a|x_y (2)/a",
+                    "f|Docs/a|Docs/a",
+                    "f|docs/a|docs (2)/a",
+                    "f|x:y/sub./a|x_y (2)/sub_/a",
+                    "f|x_y/a|x_y/a",
+                    "d|x:y",
+                    "d|docs",
+                    "f|docs/b|docs (2)/b",
+                    "f|Docs/b|Docs/b",
+                    "f|x:y/c|x_y (2)/c",
+                ]
+            ),
+            ["x:y > x_y (2)", "docs > docs (2)", "x:y/sub. > sub_"]
+        );
+    }
+}
+
+/// A new name stays within 255 bytes: the part before the extension is
+/// shortened for a number or for the `_` before a device name, and an
+/// extension that leaves no room is cut too.
+///
+/// parity: ARC-014, ARC-015
+#[test]
+fn new_names_stay_within_255_bytes() {
+    let new_name = |entries: &[String]| {
+        let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+        let fixture = tar_fixture(&entries);
+        let (extracted, found) = unpack_into(&fixture, OnFilesystem(Some("msdos")));
+        assert_eq!((found.len(), extracted.renamed.len()), (entries.len(), 1));
+        let mut names = found.iter().flat_map(|path| path.split('/'));
+        assert!(names.all(|name| name.len() <= 255), "{found:?}");
+        found
+    };
+    let long = "é".repeat(125);
+    let numbered = new_name(&[format!("f|{long}:.txt|1"), format!("f|{long}_.txt|2")]);
+    assert_eq!(
+        numbered,
+        [format!("/{} (2).txt", "é".repeat(123)), format!("/{long}_.txt")]
+    );
+    let extension = "y".repeat(253);
+    let cut = new_name(&[format!("f|:.{extension}|1"), format!("f|_.{extension}|2")]);
+    assert_eq!(cut[0], format!("/_.{} (2)", "y".repeat(249)));
+    let device = new_name(&[format!("f|con.{}|1", "z".repeat(251))]);
+    assert_eq!(device, [format!("/co.{}", "z".repeat(251))]);
+    // The folder's cut name would end in a space.
+    let folder = new_name(&[format!("f|con.{} z/a|1", "z".repeat(249))]);
+    assert_eq!(folder, [format!("/_con.{}_/a", "z".repeat(249))]);
+}
+
+/// Thousands of names that become the same one each get their own, always
+/// the same ones.
+///
+/// parity: ARC-015
+#[test]
+fn many_equal_new_names_are_numbered_in_archive_order() {
+    let names: Vec<String> = (0..4096_u32)
+        .map(|bits| {
+            (0..12)
+                .map(|bit| if bits >> bit & 1 == 0 { ':' } else { '\\' })
+                .collect()
+        })
+        .collect();
+    let entries: Vec<String> = names.iter().map(|name| format!("f|{name}|x")).collect();
+    let fixture = tar_fixture(&entries.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let (extracted, found) = unpack_into(&fixture, OnFilesystem(Some("nfs")));
+
+    assert_eq!(found.len(), 4096);
+    assert_eq!(extracted.renamed[0].new_name, "____________");
+    assert_eq!(extracted.renamed[1].new_name, "____________ (2)");
+    assert_eq!(extracted.renamed[4095].new_name, "____________ (4096)");
+}
+
+/// A link may get a new name itself. One whose target leads to or through
+/// a renamed item is left out and says so, not pointed elsewhere, and one
+/// whose target the destination cannot store is left out as before. So is
+/// a link that leads out, whatever its target is called.
 ///
 /// parity: ARC-014, ARC-016
 #[test]
-fn every_other_destination_still_refuses_linux_names() {
-    let others = [
-        Some("msdos"),
-        Some("exfat"),
-        Some("ntfs3"),
-        Some("fuseblk"),
-        Some("fuse"),
-        Some("cifs"),
-        Some("nfs"),
-        Some("somethingnew"),
-        None,
+fn links_to_renamed_items_are_left_out() {
+    let links = [
+        ("in:side", "docs/a.txt"),
+        ("to-file", "docs/plan:a.txt"),
+        ("docs/up", "../x:y/deep"),
+        ("to-folder", "x:y"),
+        ("twin", "docs/A.txt"),
+        ("x:y/beside", "deep"),
+        ("alias", "docs"),
+        ("behind", "alias/A.txt"),
+        ("fine-behind", "alias/a.txt"),
+        ("missing", "no:such"),
+        ("out", "../x:y"),
     ];
-    let expect_refusal = |fixture: &ExtractionFixture, provider: Box<dyn Provider>, name: &str| {
-        let error = fixture
-            .extract_with(&mut extractor_into(fixture, Boxed(provider)), "Unpacked")
-            .expect_err(name);
-        assert!(
-            matches!(
-                error,
-                ArchiveError::UnsafeMemberPath
-                    | ArchiveError::PathUnsafeForShares
-                    | ArchiveError::ReservedDeviceName
-            ),
-            "{name}: {error:?}"
-        );
-        fixture.assert_no_output();
-    };
-    for name in LINUX_NAMES {
-        let fixture = tar_fixture(&[&format!("f|{name}|text")]);
-        for kind in others {
-            expect_refusal(&fixture, Box::new(OnFilesystem(kind)), name);
-        }
-        expect_refusal(&fixture, Box::new(Unreported), name);
-        expect_refusal(&fixture, Box::new(Share), name);
-    }
-    let fixture = tar_fixture(&["f|a.txt|a", "l|lock|127.0.0.1:+1234"]);
-    for kind in others {
-        let name = format!("On {kind:?}");
-        let extracted = fixture
-            .extract_with(&mut extractor_into(&fixture, OnFilesystem(kind)), &name)
-            .expect("the rest extracts");
+    let files = ["docs/a.txt", "docs/A.txt", "docs/plan:a.txt", "x:y/deep"];
+    let tar: Vec<String> = links
+        .iter()
+        .map(|(name, target)| format!("l|{name}|{target}"))
+        .chain(files.iter().map(|name| format!("f|{name}|text")))
+        .collect();
+    let from_tar = tar_fixture(&tar.iter().map(String::as_str).collect::<Vec<_>>());
+    // A ZIP's targets are only read while unpacking.
+    let zip: Vec<TestMember> = links
+        .iter()
+        .map(|(name, target)| TestMember::with_unix_mode(name, file_type::SYMLINK | 0o777, target.as_bytes()))
+        .chain(files.iter().map(|name| TestMember::file(name, b"text")))
+        .collect();
+    let from_zip = ExtractionFixture::new();
+    from_zip.write_zip(&zip);
+
+    for fixture in [from_tar, from_zip] {
+        let (extracted, found) = unpack_into(&fixture, OnFilesystem(Some("nfs")));
+
+        let renamed = LeftOutMemberReason::LinkToRenamedItem;
         assert_eq!(
             extracted.left_out,
-            [left_out("lock", LeftOutMemberReason::UnsafeLink)]
+            [
+                left_out("to-file", renamed),
+                left_out("docs/up", renamed),
+                left_out("to-folder", renamed),
+                left_out("twin", renamed),
+                left_out("behind", renamed),
+                left_out("missing", LeftOutMemberReason::UnsafeLink),
+                left_out("out", LeftOutMemberReason::UnsafeLink),
+            ]
+        );
+        assert_eq!(
+            found,
+            [
+                "/alias",
+                "/docs/A (2).txt",
+                "/docs/a.txt",
+                "/docs/plan_a.txt",
+                "/fine-behind",
+                "/in_side",
+                "/x_y/beside",
+                "/x_y/deep",
+            ]
+        );
+        let renamed: Vec<&str> = extracted.renamed.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(renamed, ["in:side", "x:y", "docs/A.txt", "docs/plan:a.txt"]);
+        let summary = extracted.summary;
+        assert_eq!(
+            (summary.file_count, summary.link_count, summary.left_out),
+            (8, 4, 7)
         );
     }
+}
+
+/// A link or special file that is left out is not listed as renamed, and
+/// takes no name from an item that is extracted.
+///
+/// parity: ARC-014, ARC-016
+#[test]
+fn an_item_left_out_is_not_renamed() {
+    let fixture = tar_fixture(&["p|Pipe|", "l|a:b|/etc/passwd", "l|c:d|n:o", "f|pipe|x", "f|a_b|x"]);
+
+    let (extracted, found) = unpack_into(&fixture, OnFilesystem(Some("cifs")));
+
+    assert_eq!(extracted.renamed, []);
+    assert_eq!(extracted.left_out.len(), 3);
+    assert_eq!(found, ["/a_b", "/pipe"]);
+}
+
+/// What no destination takes is refused on the others as well, with
+/// nothing written.
+///
+/// parity: ARC-014, ARC-015
+#[test]
+fn renaming_makes_no_unsafe_path_or_duplicate_acceptable() {
+    let long = format!("f|{}:|x", "x".repeat(255));
+    let cases: [(&[&str], ArchiveError); 11] = [
+        (&["f|/etc/x:y|x"], ArchiveError::UnsafeMemberPath),
+        (&["f|a:\u{1}b|x"], ArchiveError::UnsafeMemberPath),
+        (&["f|a:b/../../outside|x"], ArchiveError::PathUnsafeForShares),
+        (&["f|a\\b/..|x"], ArchiveError::PathUnsafeForShares),
+        (&["f|a:b/./c|x"], ArchiveError::PathUnsafeForShares),
+        (&["f|a:b//c|x"], ArchiveError::PathUnsafeForShares),
+        (&["f|C:/outside.txt|x"], ArchiveError::PathUnsafeForShares),
+        (&[&long], ArchiveError::PathUnsafeForShares),
+        (&["f|a:b|1", "f|a:b|2"], ArchiveError::DuplicateNames),
+        (&["f|a:b|1", "f|a:b/c|2"], ArchiveError::AmbiguousPaths),
+        (&["l|a:b|c", "f|a:b/c|2"], ArchiveError::AmbiguousPaths),
+    ];
+    for (entries, refusal) in cases {
+        let fixture = tar_fixture(entries);
+        for (destination, provider) in other_destinations() {
+            let error = fixture
+                .extract_with(&mut extractor_into(&fixture, Boxed(provider)), "Unpacked")
+                .expect_err("refused");
+            assert_eq!(error, refusal, "{entries:?}: {destination}");
+            fixture.assert_no_output();
+        }
+    }
+}
+
+/// The write guard is asked about the names that are really written.
+///
+/// parity: ARC-014, ARC-020
+#[test]
+fn the_write_guard_sees_the_new_names() {
+    let fixture = tar_fixture(&["f|a.txt|x", "f|key:ring/x|x"]);
+    let mut extractor = extractor_into(&fixture, OnFilesystem(Some("cifs"))).with_write_guard(|uri| {
+        if uri.ends_with("/key_ring") {
+            return Err(TransferError::failed("protected".to_owned()));
+        }
+        Ok(())
+    });
+
+    fixture
+        .extract_with(&mut extractor, "Unpacked")
+        .expect_err("the guard stops it");
+
+    fixture.assert_no_output();
+}
+
+/// Extracting into an existing folder unpacks under the new names, which
+/// are then moved in like any others, and a lone top folder is lifted
+/// under its new name.
+///
+/// parity: ARC-012, ARC-014, ARC-025
+#[test]
+fn new_names_move_in_and_lift_like_any_other() {
+    let fixture = tar_fixture(&["f|top:1/a|text", "l|top:1/b|a"]);
+    let private = private_extraction_name().expect("random");
+    let mut extractor = extractor_into(&fixture, OnFilesystem(Some("nfs"))).into_existing_folder();
+    fixture
+        .extract_with(&mut extractor, &private)
+        .expect("the archive extracts");
+    assert_eq!(tree(&fixture.destination.join(&private)), ["/top_1/a"]);
+    fs::remove_dir_all(fixture.destination.join(&private)).expect("cleared");
+
+    let extracted = fixture
+        .extract_with(
+            &mut extractor_into(&fixture, OnFilesystem(Some("nfs"))),
+            "Unpacked",
+        )
+        .expect("the archive extracts");
+    let lifted = lift_single_folder(extracted);
+
+    assert_eq!(lifted.name, "top_1");
+    assert_eq!(tree(&fixture.destination), ["/top_1/a", "/top_1/b"]);
+    assert_eq!(lifted.renamed.len(), 1);
 }
 
 /// A provider chosen at run time.

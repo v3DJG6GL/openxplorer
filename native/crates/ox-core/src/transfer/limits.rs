@@ -68,13 +68,24 @@ impl Default for StorageRules {
 /// share, which makes them only with server extensions or mount options a
 /// file manager cannot see.
 pub fn stores_symbolic_links(kind: Option<&str>) -> bool {
-    let is_smb_mount = kind.is_some_and(|kind| {
+    StorageRules::of(kind).stores_links && !is_smb_mount(kind)
+}
+
+/// True for a kernel mount of an SMB share.
+fn is_smb_mount(kind: Option<&str>) -> bool {
+    kind.is_some_and(|kind| {
         matches!(
             kind.to_ascii_lowercase().as_str(),
             "cifs" | "smb3" | "smbfs" | "smb2"
         )
-    });
-    StorageRules::of(kind).stores_links && !is_smb_mount
+    })
+}
+
+/// True when the file system GIO names `kind` is known to forbid
+/// [`FORBIDDEN_CHARACTERS`] in names: FAT, exFAT and NTFS, and a kernel
+/// mount of an SMB share.
+pub(crate) fn forbids_windows_characters(kind: Option<&str>) -> bool {
+    StorageRules::of(kind).restricts_names || is_smb_mount(kind)
 }
 
 /// True when the file system GIO names `kind` is known to be one of

@@ -71,7 +71,9 @@ fn refusal_with(fixture: &ExtractionFixture, limits: ExtractionLimits) -> Archiv
 /// Python checked only that each is refused; here each refusal is named.
 /// Differs: `a\evil` is no longer refused, because a backslash now
 /// separates folders as Windows tools write them (`archive_backslashes.rs`).
-/// A Linux disk takes some of these names (`archive_linux_names.rs`).
+/// `a:stream`, `a.`, `a `, `CON` and `a/NUL.txt` are no longer refused
+/// either: a Linux disk stores them, and elsewhere the item gets a new name
+/// (`archive_linux_names.rs`).
 ///
 /// parity: ARC-014
 #[test]
@@ -88,16 +90,9 @@ fn unsafe_member_paths_are_refused_with_nothing_written() {
                 "C:/file",
                 "a/./b",
                 "a//b",
-                "a:stream",
                 "a/..",
-                "a.",
-                "a ",
             ],
             expected: ArchiveError::PathUnsafeForShares,
-        },
-        UnsafePaths {
-            names: &["CON", "a/NUL.txt"],
-            expected: ArchiveError::ReservedDeviceName,
         },
     ];
     let fixture = ExtractionFixture::new();
@@ -161,51 +156,37 @@ fn duplicate_names_are_refused() {
     assert!(error.to_string().contains("duplicate"));
 }
 
-/// Two member paths and the refusal they meet together.
-struct AliasCase {
-    first: &'static str,
-    second: &'static str,
-    expected: ArchiveError,
-}
-
 /// Ported from `v2.0.0:desktop/tests/test_zip_extract.py::ZipExtractTests::test_case_and_unicode_aliases`.
-/// Differs: a Linux disk takes them as two names (`archive_linux_names.rs`).
+/// Differs: a Linux disk takes them as two names, and elsewhere the later
+/// one gets a number (`archive_linux_names.rs`).
 ///
 /// parity: ARC-015
 #[test]
-fn names_differing_only_in_case_or_unicode_form_are_refused() {
+fn names_differing_only_in_case_or_unicode_form_are_kept_apart() {
     let cases = [
-        AliasCase {
-            first: "Note.txt",
-            second: "note.txt",
-            expected: ArchiveError::DuplicateNames,
-        },
-        AliasCase {
-            first: "Docs/a",
-            second: "docs/b",
-            expected: ArchiveError::AmbiguousPaths,
-        },
-        AliasCase {
-            first: "Café/a",
-            second: "Cafe\u{301}/b",
-            expected: ArchiveError::AmbiguousPaths,
-        },
+        ("Note.txt", "note.txt", "note (2).txt"),
+        ("Docs/a", "docs/b", "docs (2)/b"),
+        ("Café/a", "Cafe\u{301}/b", "Cafe\u{301} (2)/b"),
     ];
-    let fixture = ExtractionFixture::new();
-    for case in cases {
-        fixture.write_zip(&[
-            TestMember::file(case.first, b"a"),
-            TestMember::file(case.second, b"b"),
-        ]);
-
+    for (first, second, second_renamed) in cases {
         for kind in OTHER_FILESYSTEMS {
-            assert_eq!(
-                refusal_on(&fixture, kind),
-                case.expected,
-                "{} and {} on {kind:?}",
-                case.first,
-                case.second
-            );
+            let fixture = ExtractionFixture::new();
+            fixture.write_zip(&[TestMember::file(first, b"a"), TestMember::file(second, b"b")]);
+            let factory = LocalNode::factory(Arc::new(OnFilesystem(kind)));
+            let mut extractor = fixture.extractor_with(factory, Arc::new(LocalFileOutput::owner_only()));
+
+            fixture
+                .extract_with(&mut extractor, "Unpacked")
+                .expect("both extract");
+
+            let folder = fixture.destination.join("Unpacked");
+            for (name, text) in [(first, "a"), (second_renamed, "b")] {
+                assert_eq!(
+                    std::fs::read_to_string(folder.join(name)).expect(name),
+                    text,
+                    "{name} on {kind:?}"
+                );
+            }
         }
     }
 }

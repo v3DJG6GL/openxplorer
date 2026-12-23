@@ -4,7 +4,8 @@
 //!
 //! With `OX_NATIVE_CAPTURE_DIR` set, these also save
 //! `native-archive-browser.png`, `native-extract-dialog.png`,
-//! `native-extract-conflict-{light,dark}.png` and
+//! `native-extract-conflict-{light,dark}.png`,
+//! `native-extract-renamed-{light,dark}.png` and
 //! `native-compress-to-submenu-{light,dark}.png`.
 
 use std::fs;
@@ -12,16 +13,19 @@ use std::path::Path;
 use std::time::Duration;
 
 use gtk::prelude::*;
-use ox_core::archive::{CompressionRequest, ZipCompressor};
+use ox_core::archive::{
+    CompressionRequest, ExtractedFolder, ExtractionSummary, LeftOutMember, LeftOutMemberReason,
+    RenamedMember, ZipCompressor,
+};
 use ox_core::location::file_uri;
 use ox_core::settings::{PreferencesUpdate, ZipOpening};
 use ox_core::transfer::Cancellation;
 
 use super::item_dialogs::{press, texts};
-use crate::archive_view::ArchiveBrowserView;
+use crate::archive_view::{extraction_changes, ArchiveBrowserView};
 use crate::test_support::harness::{
-    capture, capture_dialog, capture_popover, descendants, wait_for, wait_until, Fixture, TestWindow,
-    ThemeGuard,
+    capture, capture_dialog, capture_in_both_themes, capture_popover, descendants, wait_for, wait_until,
+    Fixture, TestWindow, ThemeGuard,
 };
 
 /// A standard fixture with `Bundle.zip`, which holds `Docs/a.txt` and
@@ -697,7 +701,10 @@ fn write_tar_gz(fixture: &Fixture, members: &[&str]) {
     let script = "import io, sys, tarfile\n\
                   with tarfile.open(sys.argv[1], 'w:gz') as archive:\n\
                   \x20   for name in sys.argv[2:]:\n\
+                  \x20       name, _, target = name.partition(' -> ')\n\
                   \x20       member = tarfile.TarInfo(name); member.size = 5\n\
+                  \x20       if target:\n\
+                  \x20           member.type, member.size, member.linkname = tarfile.SYMTYPE, 0, target\n\
                   \x20       archive.addfile(member, io.BytesIO(b'first'))\n";
     let status = std::process::Command::new("python3")
         .args(["-c", script])
@@ -752,6 +759,91 @@ fn names_only_linux_can_store_extract_and_undo() {
     test.activate("undo", None);
     wait_until("the lifted folder to go", || !fixture.path("dir\\.name").exists());
     assert!(fixture.path("dir").is_dir(), "the other folder stays");
+}
+
+/// Extract here and Extract all… both end with the message about items
+/// not extracted as the archive has them; here a link that leads out of
+/// the folder.
+///
+/// parity: ARC-016
+#[gtk::test]
+fn both_extract_commands_name_what_changed() {
+    let fixture = Fixture::standard();
+    write_tar_gz(&fixture, &["Docs/a.txt", "Docs/hosts -> /etc/hosts"]);
+    let test = TestWindow::open(&fixture.uri());
+    let check_message = |folder: &str, reason: &str| {
+        let message = test.wait_for_dialog("the message");
+        assert_eq!(message.title(), "Some items were not extracted");
+        let expected = format!("{folder} was extracted without these items:\n\nDocs/hosts ({reason})");
+        assert!(texts(&message).contains(&expected), "{:?}", texts(&message));
+        press(&message, "OK");
+        wait_until("the message to close", || test.shown_dialog().is_none());
+    };
+    test.select_named("Site.tar.gz");
+    test.activate("extract-here", None);
+    check_message("Docs", "a link to a place outside the extracted folder");
+
+    fs::create_dir(fixture.path("Harbor")).expect("an existing folder");
+    test.select_named("Site.tar.gz");
+    test.activate("extract-all", None);
+    let frame = test.wait_for_dialog("the Extract dialog");
+    wait_until("the check", || {
+        texts(&frame).iter().any(|text| text.contains(" unpacked"))
+    });
+    descendants::<gtk::Entry>(&frame)[0].set_text(&fixture.path("Harbor").display().to_string());
+    press(&frame, "Extract");
+    wait_until("the Extract dialog to close", || {
+        test.shown_dialog()
+            .is_none_or(|dialog| dialog.title() != "Extract Site.tar.gz")
+    });
+    check_message("Harbor", "a link, which is only extracted into a new folder");
+}
+
+/// The message about renamed items and items left out is one dialog, whose
+/// list scrolls when it is long while OK stays in reach.
+///
+/// parity: ARC-014, ARC-016
+#[gtk::test]
+fn renamed_items_and_items_left_out_share_one_message() {
+    let folder = ExtractedFolder {
+        uri: "smb://nas/media/Site".to_owned(),
+        name: "Site".to_owned(),
+        archive_uri: "smb://nas/media/Site.tar.gz".to_owned(),
+        destination_uri: "smb://nas/media".to_owned(),
+        summary: ExtractionSummary::default(),
+        left_out: (0..30)
+            .map(|number| LeftOutMember {
+                name: format!("logs/latest-{number}"),
+                reason: LeftOutMemberReason::LinkToRenamedItem,
+            })
+            .collect(),
+        renamed: (0..30)
+            .map(|number| RenamedMember {
+                name: format!("logs/10:{number}.txt"),
+                new_name: format!("10_{number}.txt"),
+            })
+            .collect(),
+    };
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let (title, text) = extraction_changes(&folder).expect("a message");
+
+    test.window.show_result_dialog(title, &text);
+
+    let message = test.wait_for_dialog("the message");
+    assert_eq!(message.title(), "Some items were renamed or not extracted");
+    assert!(texts(&message).contains(&text));
+    assert_eq!(message.button_labels(), ["OK"]);
+    let scrolling = message.scroller().vadjustment();
+    wait_until("the list to scroll", || scrolling.upper() > scrolling.page_size());
+    assert!(message.height() <= test.window.height(), "it fits the window");
+    let window = message
+        .root()
+        .and_downcast::<gtk::Window>()
+        .expect("the dialog's window");
+    capture_in_both_themes(&window, "native-extract-renamed");
+    press(&message, "OK");
+    wait_until("the message to close", || test.shown_dialog().is_none());
 }
 
 /// A .tar.gz opens in the archive browser window when archives open in

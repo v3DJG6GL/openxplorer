@@ -95,7 +95,7 @@ pub use error::ArchiveError;
 pub use extract::{
     lift_same_named_folder, lift_single_folder, private_extraction_name, ExtractedFolder, ExtractionLimits,
     ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput, LeftOutMember,
-    LeftOutMemberReason, OutputFile, ZipExtractor,
+    LeftOutMemberReason, OutputFile, RenamedMember, ZipExtractor,
 };
 pub use gio_reader::GioArchiveReader;
 pub use member_names::{

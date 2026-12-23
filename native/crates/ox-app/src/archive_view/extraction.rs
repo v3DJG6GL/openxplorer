@@ -10,19 +10,20 @@
 //! race with another program.
 //!
 //! Links that cannot be extracted safely and special files are left out
-//! rather than stopping the extraction (ARC-016); a message then names
-//! each one and why, as compressing names what it left out (ARC-023).
+//! rather than stopping the extraction (ARC-016), and items whose names
+//! the destination cannot store get new ones (ARC-014, ARC-015); one
+//! message then names them all, as compressing names what it left out
+//! (ARC-023).
 
 use ox_core::archive::{shown_member_name, ArchiveError, ExtractedFolder, LeftOutMemberReason};
+
+use super::compress::{items_message, name_and_reason};
 
 /// The title of the dialog of a failed extraction.
 pub(crate) const EXTRACTION_STOPPED: &str = crate::i18n::message_id("Extraction stopped");
 
 /// How many names Extract here tries before it gives up.
 const MAX_NAME_TRIES: u32 = 100;
-
-/// The title of the message after an extraction that left items out.
-pub(crate) const ITEMS_NOT_EXTRACTED: &str = crate::i18n::message_id("Some items were not extracted");
 
 /// The text of "Extraction stopped": the reason, then that the archive
 /// and existing files were not touched.
@@ -53,19 +54,50 @@ pub(crate) fn extraction_success_text(folder: &ExtractedFolder) -> String {
     )
 }
 
-/// The message after an extraction that left links or special files out
-/// (ARC-016): it names each one and why, then counts any past the first
-/// 20. `None` when nothing was left out. A name is shown as
+/// The title and text of the message after an extraction that gave items
+/// new names (ARC-014, ARC-015) or left links or special files out
+/// (ARC-016): it names each renamed item with its new name, then each one
+/// left out and why, and counts any past the first 20 of either. `None`
+/// when everything was extracted as it is. A name is shown as
 /// [`shown_member_name`] makes it: hidden characters replaced and a long
 /// one shortened in the middle, so no name breaks or reorders the list
 /// or pushes it off the screen.
-pub(crate) fn extraction_left_out_text(folder: &ExtractedFolder) -> Option<String> {
-    super::compress::left_out_list(
-        crate::i18n::message_id("{name} was extracted without these items:\n\n{items}"),
-        &shown_member_name(&folder.name),
-        &folder.left_out,
-        |item| (shown_member_name(&item.name), left_out_reason(item.reason)),
-    )
+pub(crate) fn extraction_changes(folder: &ExtractedFolder) -> Option<(&'static str, String)> {
+    let folder_name = shown_member_name(&folder.name);
+    let renamed = items_message(
+        crate::i18n::message_id(
+            "{name} was extracted. These names may not work in this location, so they were changed:\n\n{items}",
+        ),
+        &folder_name,
+        &folder.renamed,
+        |item| {
+            ox_core::i18n::format_message(
+                "{name} → {new_name}",
+                &[("name", &item.name), ("new_name", &item.new_name)],
+            )
+        },
+    );
+    let left_out_pattern = if renamed.is_some() {
+        crate::i18n::message_id("These items were not extracted:\n\n{items}")
+    } else {
+        crate::i18n::message_id("{name} was extracted without these items:\n\n{items}")
+    };
+    let left_out = items_message(left_out_pattern, &folder_name, &folder.left_out, |item| {
+        name_and_reason(&shown_member_name(&item.name), &left_out_reason(item.reason))
+    });
+    match (renamed, left_out) {
+        (Some(renamed), Some(left_out)) => Some((
+            ox_core::i18n::gettext_static("Some items were renamed or not extracted"),
+            format!("{renamed}\n\n{left_out}"),
+        )),
+        (Some(renamed), None) => Some((ox_core::i18n::gettext_static("Some items were renamed"), renamed)),
+        (None, left_out) => left_out.map(|text| {
+            (
+                ox_core::i18n::gettext_static("Some items were not extracted"),
+                text,
+            )
+        }),
+    }
 }
 
 /// Why an item was not extracted, in a few words.
@@ -79,6 +111,7 @@ fn left_out_reason(reason: LeftOutMemberReason) -> String {
         LeftOutMemberReason::LinkIntoExistingFolder => {
             ox_core::i18n::gettext("a link, which is only extracted into a new folder")
         }
+        LeftOutMemberReason::LinkToRenamedItem => ox_core::i18n::gettext("a link to a renamed item"),
         LeftOutMemberReason::LinkNotCreated => ox_core::i18n::gettext("a link this location cannot store"),
     }
 }
@@ -120,19 +153,23 @@ mod tests {
             destination_uri: "file:///home/demo/Downloads".to_owned(),
             summary: ExtractionSummary::default(),
             left_out: Vec::new(),
+            renamed: Vec::new(),
         };
-        assert_eq!(extraction_left_out_text(&folder), None);
+        assert_eq!(extraction_changes(&folder), None);
+        let message = |folder: &ExtractedFolder| extraction_changes(folder).expect("a message");
 
         folder.left_out = vec![
             item("maps/escape", LeftOutMemberReason::UnsafeLink),
             item("tools/pipe", LeftOutMemberReason::SpecialFile),
         ];
         assert_eq!(
-            extraction_left_out_text(&folder).as_deref(),
-            Some(
+            message(&folder),
+            (
+                "Some items were not extracted",
                 "tidewater was extracted without these items:\n\n\
                  maps/escape (a link to a place outside the extracted folder)\n\
                  tools/pipe (a special file, which holds no data)"
+                    .to_owned()
             )
         );
 
@@ -144,7 +181,7 @@ mod tests {
                 )
             })
             .collect();
-        let text = extraction_left_out_text(&folder).expect("a message");
+        let (_, text) = message(&folder);
         assert!(
             text.ends_with("icons/19.svg (a link this location cannot store)\n…and 3 more."),
             "{text}"
@@ -159,7 +196,7 @@ mod tests {
             item("maps/a\u{85}b", LeftOutMemberReason::UnsafeLink),
             item(&long, LeftOutMemberReason::UnsafeLink),
         ];
-        let text = extraction_left_out_text(&folder).expect("a message");
+        let (_, text) = message(&folder);
         let lines: Vec<&str> = text.lines().skip(2).collect();
         assert_eq!(lines.len(), 3, "no name breaks the list: {text}");
         assert!(
@@ -177,7 +214,7 @@ mod tests {
         // After lifting, the folder is the archive's own top folder, whose
         // name the archive chose.
         folder.name = "tide\u{202e}gpj.exe".to_owned();
-        let text = extraction_left_out_text(&folder).expect("a message");
+        let (_, text) = message(&folder);
         assert!(
             text.starts_with("tide\u{fffd}gpj.exe was extracted without these items:"),
             "{text}"
@@ -186,6 +223,58 @@ mod tests {
         assert_eq!(
             extraction_success_text(&folder),
             "Extracted 2 files into tide\u{fffd}gpj.exe."
+        );
+    }
+
+    /// Renamed items are listed with their old and new names, and with
+    /// items left out in one message; either list is counted past 20.
+    ///
+    /// parity: ARC-014, ARC-016
+    #[test]
+    fn renamed_items_are_listed_alone_or_with_those_left_out() {
+        use ox_core::archive::{ExtractionSummary, LeftOutMember, RenamedMember};
+        let renamed = |number: usize| RenamedMember {
+            name: format!("logs/day:{number}.txt"),
+            new_name: format!("day_{number}.txt"),
+        };
+        let mut folder = ExtractedFolder {
+            uri: "file:///home/demo/Harbor/tidewater".to_owned(),
+            name: "tidewater".to_owned(),
+            archive_uri: "file:///home/demo/Downloads/tidewater.zip".to_owned(),
+            destination_uri: "file:///home/demo/Harbor".to_owned(),
+            summary: ExtractionSummary::default(),
+            left_out: Vec::new(),
+            renamed: vec![renamed(1), renamed(2)],
+        };
+        let list = "tidewater was extracted. These names may not work in this location, \
+                    so they were changed:\n\n\
+                    logs/day:1.txt → day_1.txt\n\
+                    logs/day:2.txt → day_2.txt";
+        assert_eq!(
+            extraction_changes(&folder),
+            Some(("Some items were renamed", list.to_owned()))
+        );
+
+        folder.left_out.push(LeftOutMember {
+            name: "logs/latest".to_owned(),
+            reason: LeftOutMemberReason::LinkToRenamedItem,
+        });
+        assert_eq!(
+            extraction_changes(&folder),
+            Some((
+                "Some items were renamed or not extracted",
+                format!(
+                    "{list}\n\nThese items were not extracted:\n\nlogs/latest (a link to a renamed item)"
+                )
+            ))
+        );
+
+        folder.renamed = (0..23).map(renamed).collect();
+        folder.left_out.clear();
+        let (_, text) = extraction_changes(&folder).expect("a message");
+        assert!(
+            text.ends_with("logs/day:19.txt → day_19.txt\n…and 3 more."),
+            "{text}"
         );
     }
 

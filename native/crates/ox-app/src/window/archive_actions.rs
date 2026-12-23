@@ -32,9 +32,9 @@ use ox_core::versions::snapshot_location;
 
 use crate::archive_view::{
     archive_browser, archive_dialog, compressed_file_name, compression_failure_text, extract_dialog,
-    extraction_failure_text, extraction_left_out_text, extraction_success_text, unique_folder_names,
+    extraction_changes, extraction_failure_text, extraction_success_text, unique_folder_names,
     ArchiveDialogActions, ArchiveTarget, ExtractDialogSetup, COMPRESSION_STOPPED, EXTRACTION_STOPPED,
-    ITEMS_NOT_EXTRACTED, SEVEN_ZIP_ENDING, TAR_ENDING, ZIP_ENDING,
+    SEVEN_ZIP_ENDING, TAR_ENDING, ZIP_ENDING,
 };
 use crate::locations::Page;
 
@@ -337,7 +337,7 @@ impl BrowserWindow {
                 if extracted.as_ref().is_err_and(ArchiveError::is_cancelled) {
                     return;
                 }
-                let left_out = extracted.as_ref().ok().and_then(|(_, left_out)| left_out.clone());
+                let changes = extracted.as_ref().ok().and_then(|(_, changes)| changes.clone());
                 let outcome = extracted
                     .map(|(text, _)| text)
                     .map_err(|error| extraction_failure_text(&error));
@@ -346,9 +346,10 @@ impl BrowserWindow {
                     outcome,
                     ox_core::i18n::gettext_static(EXTRACTION_STOPPED),
                 );
-                // ARC-016: links and special files left out are named.
-                if let Some(text) = left_out {
-                    window.show_result_dialog(ox_core::i18n::gettext_static(ITEMS_NOT_EXTRACTED), &text);
+                // ARC-014, ARC-016: renamed items and those left out are
+                // named.
+                if let Some((title, text)) = changes {
+                    window.show_result_dialog(title, &text);
                 }
             }
         ));
@@ -356,8 +357,8 @@ impl BrowserWindow {
 
     /// Extracts `archive` into `folder` under the first free name based on
     /// `base_name`, decrypting with `password`; the extractor refuses a
-    /// taken name without writing. Returns what happened and the message
-    /// naming the items left out, if any.
+    /// taken name without writing. Returns what happened and the title and
+    /// text of the message about items renamed or left out, if any.
     async fn extract_into_free_name(
         &self,
         archive: &ArchiveTarget,
@@ -365,7 +366,7 @@ impl BrowserWindow {
         base_name: &str,
         cancel: &Cancellation,
         password: Option<ArchivePassword>,
-    ) -> Result<(String, Option<String>), ArchiveError> {
+    ) -> Result<(String, Option<(&'static str, String)>), ArchiveError> {
         for name in unique_folder_names(base_name) {
             let request = ExtractionRequest {
                 archive_uri: archive.uri.clone(),
@@ -384,10 +385,7 @@ impl BrowserWindow {
                     let lifted = gio::spawn_blocking(move || lift_single_folder(extracted)).await;
                     let lifted = lifted.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
                     self.remember_extraction(&lifted.uri);
-                    return Ok((
-                        extraction_success_text(&lifted),
-                        extraction_left_out_text(&lifted),
-                    ));
+                    return Ok((extraction_success_text(&lifted), extraction_changes(&lifted)));
                 }
                 Err(error) => return Err(error),
             }

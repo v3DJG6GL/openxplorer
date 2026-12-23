@@ -9,9 +9,10 @@
 //! - ARC-012: the output is always a new folder in a real destination
 //!   folder; an existing name, even a file or a dangling link, stops it.
 //! - ARC-014 to ARC-017: every member is checked before anything is
-//!   written (see `plan`), by the names the real destination can store:
-//!   every Linux name on one of Linux's own file systems on this computer,
-//!   and names every disk and share keeps anywhere else (`NameRules`).
+//!   written (see `plan`). An item whose name the real destination cannot
+//!   store gets a new one (see `rename`) and is named
+//!   ([`ExtractedFolder::renamed`]); one of Linux's own file systems on
+//!   this computer stores every name.
 //!   Links that cannot be extracted safely and special files are left out
 //!   and named ([`ExtractedFolder::left_out`]) instead of refusing the
 //!   archive.
@@ -27,6 +28,7 @@
 //! | Module | Responsibility |
 //! |---|---|
 //! | `plan` | Checking every member and summarising the archive |
+//! | `rename` | New names for what the destination cannot store as it is |
 //! | `limits` | [`ExtractionLimits`] and the byte checks while writing |
 //! | `staging` | The staging folder: creating, securing, publishing, removing |
 //! | `output` | [`ExtractionOutput`]: creating and writing the files |
@@ -38,6 +40,7 @@ mod limits;
 mod output;
 mod plan;
 pub(super) use plan::{check_link_target, is_readable_link, NameRules};
+mod rename;
 mod staging;
 mod unpack;
 
@@ -50,6 +53,7 @@ pub use lift::{lift_same_named_folder, lift_single_folder, private_extraction_na
 pub use limits::ExtractionLimits;
 pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
 pub use plan::{ExtractionSummary, LeftOutMember, LeftOutMemberReason};
+pub use rename::RenamedMember;
 
 use super::progress::JobProgress;
 use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
@@ -94,6 +98,11 @@ pub struct ExtractedFolder {
     /// The links and special files left out (ARC-016), in archive order,
     /// for the app to name.
     pub left_out: Vec<LeftOutMember>,
+    /// The items extracted under a new name, as the destination cannot
+    /// store their own (ARC-014, ARC-015), in the order the archive first
+    /// mentions them, for the app to name. What is below a renamed folder
+    /// is not listed for that.
+    pub renamed: Vec<RenamedMember>,
 }
 
 /// Checks and extracts ZIP archives.
@@ -230,9 +239,8 @@ impl ZipExtractor {
     /// extraction rules and summarises it. Nothing is written. Blocking;
     /// see [`Self::inspect_in_background`].
     ///
-    /// The destination is not chosen yet, so only what no destination
-    /// takes is refused here. [`Self::extract`] checks the names again by
-    /// the rules of the real one.
+    /// The destination is not chosen yet, so nothing is renamed here:
+    /// [`Self::extract`] finds the new names for the real one.
     ///
     /// # Errors
     ///
@@ -325,6 +333,10 @@ impl ZipExtractor {
         let links_left_out = unpacked.left_out.len();
         // Named in archive order, whether the plan or unpacking left
         // them out.
+        let mut renames = plan.renames;
+        for (index, _) in &unpacked.left_out {
+            renames.leave_out(&archive.members()[*index].name);
+        }
         let mut left_out = plan.left_out;
         left_out.extend(unpacked.left_out);
         left_out.sort_by_key(|(index, _)| *index);
@@ -352,6 +364,7 @@ impl ZipExtractor {
             destination_uri,
             summary,
             left_out,
+            renamed: renames.list(),
         })
     }
 

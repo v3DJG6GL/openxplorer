@@ -5,14 +5,14 @@
 //! All of these rules are checked before the staging folder exists, so a
 //! refused archive leaves nothing behind:
 //!
-//! - ARC-014: a member path is relative and every segment is a name the
-//!   destination stores as it is ([`NameRules`]): every Linux name on one
-//!   of Linux's own file systems on this computer, else only names that
-//!   local disks, SMB shares and Windows can all store.
+//! - ARC-014: a member path is relative and every segment is one plain
+//!   name a Linux file system stores. Where the destination may not store
+//!   it as it is ([`NameRules`]), the item gets a new name (see `rename`).
 //! - ARC-015: no two members share a path, and no path is used as both a
-//!   file and a folder. Except on Linux's own file systems, none is
-//!   spelled differently in case or Unicode normalisation either, so a
-//!   case-insensitive share ends up with exactly the archive's contents.
+//!   file and a folder. Names that differ only in case or Unicode
+//!   normalisation are told apart by a number, except on Linux's own file
+//!   systems, so a case-insensitive share ends up with exactly the
+//!   archive's contents.
 //! - ARC-016: encrypted members, exotic compression and folders carrying
 //!   data are refused. A symbolic link is extracted as a link when its
 //!   target is relative and stays inside the extracted folder
@@ -31,7 +31,8 @@
 //! left out then.
 //!
 //! Copying items out of a ZIP (ARC-026) checks only the members it
-//! copies, with the same rules ([`plan_selected`]): a link or a broken
+//! copies, and takes only names every destination stores
+//! ([`plan_selected`]): a link or a broken
 //! name elsewhere in the archive does not stop the copy, and one the
 //! archive browser hides inside a copied folder is left out and counted.
 
@@ -39,11 +40,13 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use super::limits::ExtractionLimits;
+use super::rename::Renames;
 use crate::archive::member_names::is_hidden_character;
 use crate::archive::source::{MemberLink, OpenedArchive};
 use crate::archive::zip::{MemberFileType, ZipMember};
 use crate::archive::ArchiveError;
-use crate::transfer::{stores_every_name, Cancellation, Node};
+use crate::location::is_smb_location;
+use crate::transfer::{forbids_windows_characters, stores_every_name, Cancellation, Node};
 
 /// The longest member name, in characters.
 const MAX_NAME_CHARS: usize = 4096;
@@ -106,6 +109,10 @@ pub enum LeftOutMemberReason {
     /// A link in an archive extracted into a folder that already exists,
     /// whose items could change where it leads (ARC-012).
     LinkIntoExistingFolder,
+    /// A link to or through an item extracted under a new name
+    /// ([`super::ExtractedFolder::renamed`]), which its target does not
+    /// have.
+    LinkToRenamedItem,
     /// A link the destination could not create, such as a share that
     /// cannot store links.
     LinkNotCreated,
@@ -141,6 +148,11 @@ pub(in crate::archive) enum NameRules {
     /// normalisation.
     #[default]
     Portable,
+    /// A destination known to be Windows' own: an SMB share, or a disk
+    /// with FAT, exFAT or NTFS. As [`Self::Portable`], and an item whose
+    /// name has another character Windows forbids (`*`, `?`, `"`, `<`,
+    /// `>`, `|`) is renamed too.
+    Windows,
     /// One of Linux's own file systems on this computer: a backslash, a
     /// colon, a dot or space at the end and Windows' device names are
     /// ordinary there, and names that differ in any byte are two names.
@@ -151,14 +163,21 @@ pub(in crate::archive) enum NameRules {
 }
 
 impl NameRules {
-    /// The rules of the file system `folder` is on. A share, a device and
-    /// a file system of another or an unknown type take
+    /// The rules of the file system `folder` is on. Another server, a
+    /// device and a file system of another or an unknown type take
     /// [`Self::Portable`].
     pub(super) fn of(folder: &dyn Node, cancel: &Cancellation) -> Self {
-        let is_local = folder.uri().starts_with("file:");
+        let uri = folder.uri();
+        if is_smb_location(&uri) {
+            return Self::Windows;
+        }
+        let is_local = uri.starts_with("file:");
         let filesystem = is_local.then(|| folder.filesystem(Some(cancel))).flatten();
-        if filesystem.is_some_and(|filesystem| stores_every_name(filesystem.kind.as_deref())) {
+        let kind = filesystem.and_then(|filesystem| filesystem.kind);
+        if stores_every_name(kind.as_deref()) {
             Self::Linux
+        } else if forbids_windows_characters(kind.as_deref()) {
+            Self::Windows
         } else {
             Self::Portable
         }
@@ -167,7 +186,7 @@ impl NameRules {
     /// `segment` as the destination compares names.
     fn key(self, segment: &str) -> String {
         match self {
-            Self::Portable => share_key(segment),
+            Self::Portable | Self::Windows => share_key(segment),
             Self::Linux => segment.to_owned(),
         }
     }
@@ -176,7 +195,8 @@ impl NameRules {
 /// Where a planned link's target comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PlannedLink {
-    /// A target the archive's headers record, already checked.
+    /// A target the archive's headers record, which stays inside the
+    /// extracted folder.
     Target(String),
     /// A ZIP's or a 7z's link, whose data is its target: read and
     /// checked while unpacking.
@@ -188,7 +208,7 @@ pub(super) enum PlannedLink {
 pub(super) struct PlannedMember {
     /// Its index in the archive's member list.
     pub(super) index: usize,
-    /// Its path segments; each is a safe name (ARC-014).
+    /// The path it is extracted to; each segment is a safe name (ARC-014).
     pub(super) segments: Vec<String>,
     /// A folder entry, a file or a link.
     pub(super) kind: PathKind,
@@ -198,14 +218,17 @@ pub(super) struct PlannedMember {
 
 /// An archive that may be extracted: its members in archive order, its
 /// summary, and the members left out with their indexes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) struct ExtractionPlan {
     pub(super) members: Vec<PlannedMember>,
     pub(super) summary: ExtractionSummary,
     pub(super) left_out: Vec<(usize, LeftOutMember)>,
-    /// The rules the names were checked by, for a link's target read
-    /// while unpacking.
+    /// The destination's rules, by which a link's target is checked while
+    /// unpacking.
     pub(super) names: NameRules,
+    /// The new names of the items the destination cannot store under
+    /// their own.
+    pub(super) renames: Renames,
 }
 
 /// What becomes of one member that passed the checks.
@@ -216,9 +239,8 @@ enum Disposition {
     LeftOut(LeftOutMemberReason),
 }
 
-/// Checks every member of `archive` for a destination that stores `names`
-/// and summarises it (`plan`). Links
-/// that cannot be extracted and special files are left out, and so is
+/// Checks every member of `archive`, names each for a destination that
+/// stores `names`, and summarises it (`plan`). Links that cannot be extracted and special files are left out, and so is
 /// every link when `into_existing` says the archive is extracted into a
 /// folder that already exists.
 ///
@@ -237,9 +259,10 @@ pub(super) fn plan(
     if members.len() > limits.max_entries {
         return Err(ArchiveError::TooManyEntries);
     }
-    let mut paths = ArchivePaths::new(names);
+    let mut paths = ArchivePaths::new(NameRules::Linux);
     let mut planned = Vec::with_capacity(members.len());
     let mut left_out = Vec::new();
+    let mut left_out_paths = HashSet::new();
     let mut summary = ExtractionSummary {
         entry_count: members.len(),
         ..ExtractionSummary::default()
@@ -249,12 +272,12 @@ pub(super) fn plan(
     for (index, member) in members.iter().enumerate() {
         cancel.check()?;
         let (segments, kind, disposition) =
-            member_plan(member, archive.link_of(index), names, into_existing, limits)?;
+            member_plan(member, archive.link_of(index), into_existing, limits)?;
         declared_bytes = declared_bytes.saturating_add(member.size);
         if declared_bytes > limits.max_total_bytes {
             return Err(ArchiveError::ArchiveTooLarge);
         }
-        paths.add(&segments, kind)?;
+        let path = paths.add(&segments, kind)?;
         if paths.count() > limits.max_paths {
             return Err(ArchiveError::TooManyPaths);
         }
@@ -276,6 +299,7 @@ pub(super) fn plan(
             Disposition::LeftOut(reason) => {
                 let name = member.name.trim_end_matches('/').to_owned();
                 left_out.push((index, LeftOutMember { name, reason }));
+                left_out_paths.extend(path);
                 // The folders it is in are still made, as the archive
                 // records them.
                 if let Some((_, folders)) = segments.split_last().filter(|(_, folders)| !folders.is_empty()) {
@@ -291,17 +315,23 @@ pub(super) fn plan(
     }
     summary.folder_count = paths.folder_count();
     summary.left_out = left_out.len();
+    let renames = Renames::new(paths, &left_out_paths, names, cancel)?;
+    for member in &mut planned {
+        renames.apply(&mut member.segments);
+    }
     Ok(ExtractionPlan {
         members: planned,
         summary,
         left_out,
         names,
+        renames,
     })
 }
 
-/// The checked path of `member`, what kind of path it takes, and whether
-/// it is extracted or left out. `link` says whether it is a link and
-/// where its target is.
+/// The checked path of `member` in the archive, what kind of path it
+/// takes, and whether it is extracted or left out. `link` says whether it
+/// is a link and where its target is. What only some destinations store is
+/// not refused here.
 ///
 /// # Errors
 ///
@@ -309,10 +339,10 @@ pub(super) fn plan(
 fn member_plan(
     member: &ZipMember,
     link: MemberLink<'_>,
-    names: NameRules,
     into_existing: bool,
     limits: &ExtractionLimits,
 ) -> Result<(Vec<String>, PathKind, Disposition), ArchiveError> {
+    let names = NameRules::Linux;
     let file_type = member.file_type();
     let is_link = link != MemberLink::None || file_type == MemberFileType::Symlink;
     if is_link {
@@ -414,6 +444,7 @@ pub(super) fn plan_selected(
         summary,
         left_out: Vec::new(),
         names,
+        renames: Renames::default(),
     })
 }
 
@@ -542,7 +573,7 @@ pub(in crate::archive) fn check_link_target(segments: &[String], target: &str, n
 /// read it as a folder separator. On Linux's own file systems it is a
 /// character like any other: paths are only ever split at `/`.
 fn has_foreign_separator(path: &str, names: NameRules) -> bool {
-    names == NameRules::Portable && path.contains('\\')
+    names != NameRules::Linux && path.contains('\\')
 }
 
 /// ARC-014: the member name as a whole.
@@ -568,13 +599,13 @@ fn check_name(member: &ZipMember, names: NameRules) -> Result<(), ArchiveError> 
 
 /// ARC-014: one path segment must be a plain name the destination stores
 /// unchanged by the rules `names`.
-fn check_segment(segment: &str, names: NameRules) -> Result<(), ArchiveError> {
+pub(super) fn check_segment(segment: &str, names: NameRules) -> Result<(), ArchiveError> {
     // `..` and `.` would leave or re-enter a folder; an empty segment means
     // `//`. SMB and Windows drop trailing spaces and dots and read a colon
     // as a stream name.
     let is_relative = matches!(segment, "" | "." | "..");
-    let is_portable = names == NameRules::Portable;
-    let is_altered_by_smb = is_portable && (segment.contains(':') || segment.ends_with([' ', '.']));
+    let is_portable = names != NameRules::Linux;
+    let is_altered_by_smb = is_portable && (segment.contains([':', '\\']) || segment.ends_with([' ', '.']));
     if is_relative || is_altered_by_smb || segment.len() > MAX_SEGMENT_BYTES {
         return Err(ArchiveError::PathUnsafeForShares);
     }
@@ -623,25 +654,37 @@ fn check_limits(member: &ZipMember, limits: &ExtractionLimits) -> Result<(), Arc
 }
 
 /// The position of a path in [`ArchivePaths::paths`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct PathId(usize);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct PathId(usize);
 
 /// How a path is found: the folder it is in, and its last segment keyed
 /// the way the destination compares names.
 #[derive(Debug, PartialEq, Eq, Hash)]
-struct PathKey {
+pub(super) struct PathKey {
     /// The folder the path is in; `None` at the top of the archive.
     folder: Option<PathId>,
     /// The [`NameRules::key`] of the path's last segment.
     segment_key: String,
 }
 
+impl PathKey {
+    /// The key of the item `name` in `folder` on a case-insensitive share.
+    pub(super) fn shared(folder: Option<PathId>, name: &str) -> Self {
+        Self {
+            folder,
+            segment_key: share_key(name),
+        }
+    }
+}
+
 /// What one path of the archive is, and how the archive spells its last
 /// segment. The segments above it are spelled by its folders.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct KnownPath {
-    kind: PathKind,
-    segment: String,
+pub(super) struct KnownPath {
+    pub(super) kind: PathKind,
+    /// The folder it is in; `None` at the top of the archive.
+    pub(super) folder: Option<PathId>,
+    pub(super) segment: String,
 }
 
 /// ARC-015: every path an extraction would create, keyed the way the
@@ -655,7 +698,7 @@ struct KnownPath {
 /// archive of deep, long names within every limit cost gigabytes just to
 /// be checked.
 #[derive(Debug, Default)]
-struct ArchivePaths {
+pub(super) struct ArchivePaths {
     /// How names are compared.
     names: NameRules,
     /// The member paths themselves: their segments' keys, joined by
@@ -676,14 +719,14 @@ impl ArchivePaths {
         }
     }
 
-    /// Adds the member of `kind` with path `segments`.
+    /// Adds the member of `kind` with path `segments` and returns its id.
     ///
     /// # Errors
     ///
     /// [`ArchiveError::DuplicateNames`] for a member path that is already
     /// taken, and [`ArchiveError::AmbiguousPaths`] for a path that another
     /// member uses as the other kind or spells differently.
-    fn add(&mut self, segments: &[String], kind: PathKind) -> Result<(), ArchiveError> {
+    fn add(&mut self, segments: &[String], kind: PathKind) -> Result<Option<PathId>, ArchiveError> {
         let keys: Vec<String> = segments.iter().map(|segment| self.names.key(segment)).collect();
         // The whole path is compared first, as Python does: a member
         // repeated in another case is a duplicate, not an ambiguous path.
@@ -696,12 +739,13 @@ impl ArchivePaths {
             let is_member_itself = depth + 1 == segments.len();
             let path = KnownPath {
                 kind: if is_member_itself { kind } else { PathKind::Folder },
+                folder,
                 segment: segment.clone(),
             };
             let key = PathKey { folder, segment_key };
             folder = Some(self.record(key, path)?);
         }
-        Ok(())
+        Ok(folder)
     }
 
     /// Records `path` under `key` and returns its id, refusing a different
@@ -724,6 +768,34 @@ impl ArchivePaths {
                 Ok(id)
             }
         }
+    }
+
+    /// The item `segment` in `folder`, if the archive has it.
+    pub(super) fn find(&self, folder: Option<PathId>, segment: &str) -> Option<PathId> {
+        let segment_key = self.names.key(segment);
+        self.ids.get(&PathKey { folder, segment_key }).copied()
+    }
+
+    /// The path `id`.
+    pub(super) fn path(&self, id: PathId) -> &KnownPath {
+        &self.paths[id.0]
+    }
+
+    /// Every path, in the order the archive first mentions them, so a
+    /// folder comes before what it holds.
+    pub(super) fn iter(&self) -> impl Iterator<Item = (PathId, &KnownPath)> {
+        self.paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| (PathId(index), path))
+    }
+
+    /// The path `id` as the archive writes it: `profile/dir\.name`.
+    pub(super) fn full_name(&self, id: PathId) -> String {
+        let folders = std::iter::successors(Some(self.path(id)), |path| path.folder.map(|id| self.path(id)));
+        let mut segments: Vec<&str> = folders.map(|path| path.segment.as_str()).collect();
+        segments.reverse();
+        segments.join("/")
     }
 
     /// The number of paths, implied folders included.

@@ -155,6 +155,7 @@ mod tests {
             destination_uri: file_uri(root),
             summary: ExtractionSummary::default(),
             left_out: Vec::new(),
+            renamed: Vec::new(),
         }
     }
 

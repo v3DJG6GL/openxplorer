@@ -57,44 +57,42 @@ pub(crate) fn compression_failure_text(error: &ArchiveError) -> String {
 /// The title of the message after a compression that left items out.
 pub(crate) const ITEMS_LEFT_OUT: &str = crate::i18n::message_id("Some items were not compressed");
 
-/// How many left-out items the message names before it counts the rest.
-const MAX_NAMED_LEFT_OUT: usize = 20;
+/// How many items a message names before it counts the rest.
+const MAX_NAMED_ITEMS: usize = 20;
 
 /// The message after compressing, when the archive lacks items the user
 /// selected: it names each one and why, as Windows' Compressed (zipped)
 /// Folder names a file it could not add, rather than leaving an
 /// incomplete archive without a word. `None` when nothing was left out.
 pub(crate) fn left_out_text(archive: &CreatedArchive) -> Option<String> {
-    left_out_list(
+    items_message(
         crate::i18n::message_id("{name} was created without these items:\n\n{items}"),
         &archive.name,
         &archive.left_out,
-        |item| (item.name.clone(), left_out_reason(item.reason)),
+        |item| name_and_reason(&item.name, &left_out_reason(item.reason)),
     )
 }
 
-/// The message naming what a compression or extraction left out: each
-/// item's name and reason from `name_and_reason`, then a count of any past
-/// the first [`MAX_NAMED_LEFT_OUT`], under `pattern` with `{name}` (the
-/// archive or folder) and `{items}`. `None` when `items` is empty.
-pub(crate) fn left_out_list<T>(
+/// An item left out and why, as a line of [`items_message`].
+pub(crate) fn name_and_reason(name: &str, reason: &str) -> String {
+    ox_core::i18n::format_message("{name} ({reason})", &[("name", name), ("reason", reason)])
+}
+
+/// The message naming what a compression or extraction did not store as it
+/// was: the `line` of each item, then a count of any past the first
+/// [`MAX_NAMED_ITEMS`], under `pattern` with `{name}` (the archive or
+/// folder) and `{items}`. `None` when `items` is empty.
+pub(crate) fn items_message<T>(
     pattern: &str,
     name: &str,
     items: &[T],
-    name_and_reason: impl Fn(&T) -> (String, String),
+    line: impl Fn(&T) -> String,
 ) -> Option<String> {
     if items.is_empty() {
         return None;
     }
-    let mut lines: Vec<String> = items
-        .iter()
-        .take(MAX_NAMED_LEFT_OUT)
-        .map(|item| {
-            let (name, reason) = name_and_reason(item);
-            ox_core::i18n::format_message("{name} ({reason})", &[("name", &name), ("reason", &reason)])
-        })
-        .collect();
-    let more = items.len().saturating_sub(MAX_NAMED_LEFT_OUT);
+    let mut lines: Vec<String> = items.iter().take(MAX_NAMED_ITEMS).map(line).collect();
+    let more = items.len().saturating_sub(MAX_NAMED_ITEMS);
     if more > 0 {
         lines.push(ox_core::i18n::format_message(
             "…and {count} more.",

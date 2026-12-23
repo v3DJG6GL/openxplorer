@@ -561,11 +561,28 @@ msgid "Some items were not extracted"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/extraction.rs
+msgid "Some items were renamed"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "Some items were renamed or not extracted"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "These items were not extracted:\n\n{items}"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
 msgid "a link this location cannot store"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "a link to a place outside the extracted folder"
+msgstr ""
+
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "a link to a renamed item"
 msgstr ""
 
 #: crates/ox-app/src/archive_view/extraction.rs
@@ -584,6 +601,16 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/archive_view/extraction.rs
 msgid "{name} was extracted without these items:\n\n{items}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "{name} was extracted. These names may not work in this location, so they were changed:\n\n{items}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "{name} → {new_name}"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

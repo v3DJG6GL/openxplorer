@@ -37,8 +37,9 @@ pub(super) type SourceArchive = OpenedArchive;
 #[derive(Debug, Default)]
 pub(super) struct Unpacked {
     /// The links left out while unpacking, with their indexes: a ZIP's
-    /// or a 7z's whose target is unsafe or not text, and those the
-    /// destination could not create.
+    /// or a 7z's whose target is unsafe or not text, those whose target
+    /// the destination cannot store or finds under a new name, and those
+    /// it could not create.
     pub(super) left_out: Vec<(usize, LeftOutMember)>,
     /// The links created.
     pub(super) links: usize,
@@ -180,6 +181,9 @@ impl<'a> Unpacking<'a> {
                     };
                     match target {
                         None => unpacked.leave_out(member.index, &name, LeftOutMemberReason::UnreadableLink),
+                        Some(target) if plan.renames.are_on_the_way(&name, &target) => {
+                            unpacked.leave_out(member.index, &name, LeftOutMemberReason::LinkToRenamedItem);
+                        }
                         Some(target) if !check_link_target(&member.segments, &target, plan.names) => {
                             unpacked.leave_out(member.index, &name, LeftOutMemberReason::UnsafeLink);
                         }
