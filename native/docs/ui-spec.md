@@ -119,14 +119,16 @@ and does not "improve" them away.
      merged into an existing one bring there, and for selected items that
      meet at the destination, such as two `plan.txt` from different folders
      in a search, where Windows asks; a name that was taken before is asked
-     about as in Windows. When the action ends, also by Cancel,
-     the message "Some items were renamed" says "These names were already
-     taken in this location, so they were changed:" and lists what arrived
-     with a number, as `Project/readme → readme (2)`, at most 20 and then a
-     count (the owner's decision, 2026-12-23); without a number there is no
-     message. It waits for any other message, dialog or quick preview in the
-     window, and "Cancel and close" waits for it. It has no setting: a Windows folder holds no two such names,
-     and without it the folder could not be copied at all
+     about as in Windows. An item whose name another program takes between
+     that check and its turn gets a number too. When the action ends, also by
+     Cancel, the message "Some items were renamed" says "These names were
+     already taken in this location, so they were changed:" and lists what
+     arrived with a number, as `Project/readme → readme (2)`, at most 20 and
+     then a count (the owner's decision, 2026-12-23); without a number there
+     is no message. It waits for any other message, dialog or quick preview
+     in the window, and "Cancel and close" waits for it. It has no setting: a
+     Windows folder holds no two such names, and without it the folder could
+     not be copied at all
      (`native/crates/ox-core/src/transfer/entry_names.rs`).
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows

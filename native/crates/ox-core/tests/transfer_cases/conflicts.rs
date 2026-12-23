@@ -3,7 +3,7 @@
 //! side, and moves into the item's own folder. Ports the conflict cases of
 //! `TransferTests` in `v2.0.0:desktop/tests/test_operations.py`.
 
-use ox_core::transfer::{ConflictPolicy, TransferMode};
+use ox_core::transfer::{ConflictPolicy, Operation, TransferMode};
 
 use crate::transfer_support::{local, *};
 
@@ -39,7 +39,7 @@ fn keep_both_skips_every_taken_copy_name() {
 /// Ported from `v2.0.0:desktop/tests/test_operations.py::TransferTests::test_move_same_directory_is_noop`, for every policy: moving an
 /// item into the folder it is already in is skipped (XFER-012). With Keep
 /// both it would otherwise be renamed to "- Copy"; with Replace it would
-/// be replaced by itself.
+/// be replaced by itself, and where taken names get numbers it would get one.
 ///
 /// parity: XFER-012
 #[test]
@@ -60,8 +60,19 @@ fn moving_an_item_into_its_own_folder_changes_nothing() {
             Request::MoveInto(&fixture.source_folder, policy),
         );
 
-        assert!(result.errors.is_empty(), "{policy:?}: {result:?}");
-        assert_eq!(result.skipped, [file_uri(&source)], "{policy:?}");
+        let folder = file_uri(&fixture.source_folder);
+        let operation = Operation::Move {
+            destination_folder: &folder,
+            policy,
+        };
+        let merged = engine
+            .run_merging(operation, &folder, &[file_uri(&source)], &fixture.cancel)
+            .unwrap();
+
+        for result in [result, merged] {
+            assert!(result.errors.is_empty(), "{policy:?}: {result:?}");
+            assert_eq!(result.skipped, [file_uri(&source)], "{policy:?}");
+        }
         assert_eq!(list(&fixture.source_folder), ["a"], "{policy:?}");
         assert_eq!(read(&source), "a");
     }

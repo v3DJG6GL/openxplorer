@@ -15,7 +15,7 @@ use std::time::Duration;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
 use super::commit::commit_replace;
-use super::conflicts::Placement;
+use super::conflicts::{Place, Placement};
 use super::containment::guard_destination;
 use super::deletion_progress::delete_counting;
 use super::entry_names::EntryNames;
@@ -492,10 +492,11 @@ impl TransferEngine {
     }
 
     /// [`run`](Self::run) for items that go into the folder at `folder_uri`
-    /// as they are: selected ones, or those of a folder merged into it. An
-    /// item whose name is taken by one this engine put there gets a number,
-    /// as in a new folder (XFER-002): the destination may take `readme` for
-    /// `README`, and items of different folders may have one name.
+    /// as they are: selected ones, or those of a folder merged into it,
+    /// whose names were free. With Skip, an item whose name is taken gets a
+    /// number, as in a new folder (XFER-002): the destination may take
+    /// `readme` for `README`, items of different folders may have one name,
+    /// and another program may have taken it since.
     ///
     /// # Errors
     ///
@@ -1145,18 +1146,15 @@ impl TransferEngine {
                 name = named.ok_or_else(|| name_taken(source))?;
             }
             may_ask = false;
-            // Only an item's own name is skipped when it is taken since.
             let free = name == storable && placement.takes_as_free(&name);
-            let placed = placement.destination_for(source, &name, selected.kind, free, batch.cancel)?;
-            if let Some(destination) = placed {
-                break (destination, free);
+            match placement.destination_for(source, &name, selected.kind, free, batch.cancel)? {
+                Place::At(destination) => break (destination, free),
+                Place::AlreadyThere => return Ok(ItemOutcome::Skipped),
+                Place::Taken => {}
             }
             let Some(names) = &mut self.names else {
                 return Ok(ItemOutcome::Skipped);
             };
-            if name == storable && !names.has_stored(&name) {
-                return Ok(ItemOutcome::Skipped);
-            }
             names.refuse(&name);
         };
         let destination = destination.as_ref();
@@ -1178,8 +1176,12 @@ impl TransferEngine {
         }
         match outcome {
             // Taken since the folder was listed: skipped, as when it is
-            // found taken right before. Nothing was overwritten.
-            Err(TransferError::Exists(_)) if free && destination.exists(Some(batch.cancel)) => {
+            // found taken right before. Nothing was overwritten. Where
+            // that gives a number, it is told instead: the item was
+            // already being written.
+            Err(TransferError::Exists(_))
+                if free && self.names.is_none() && destination.exists(Some(batch.cancel)) =>
+            {
                 Ok(ItemOutcome::Skipped)
             }
             outcome => outcome,

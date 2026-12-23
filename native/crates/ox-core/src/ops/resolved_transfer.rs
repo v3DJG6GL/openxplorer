@@ -7,8 +7,9 @@
 //! runs on the transfer engine with all of its safety rules:
 //!
 //! - Items without a conflict go in with Skip, so a name taken after the
-//!   check is still never overwritten (OPS-027); a copy into the item's
-//!   own folder becomes `name - Copy` (Keep both).
+//!   check is still never overwritten (OPS-027): the item gets a number
+//!   (XFER-002); a copy into the item's own folder becomes `name - Copy`
+//!   (Keep both).
 //! - Skip ("Skip this file") leaves both files as they are.
 //! - Both versions kept in the File Conflict window: the copied file gets
 //!   Windows' number, `report (2).png`, the first free one.

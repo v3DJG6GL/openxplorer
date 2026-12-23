@@ -1918,9 +1918,9 @@ fn numbered_in(result: &TransferResult) -> Vec<(&str, &str)> {
 
 /// The twins of a folder that is merged into an existing one arrive as in a
 /// new folder: the second gets a number that nothing there has, folders with
-/// everything in them. What was there stays, and an item that meets it is
-/// skipped as before, without a number. The folder is also one with so many
-/// items that a share lists it first.
+/// everything in them. What was there stays, and an item that meets it, as
+/// something took its name since it was checked, gets a number too. The
+/// folder is also one with so many items that a share lists it first.
 ///
 /// parity: XFER-002, XFER-006, OPS-026
 #[test]
@@ -1950,12 +1950,14 @@ fn twins_of_a_merged_folder_get_a_number_that_is_free_there() {
 
                 let result = merge(case, &fixture, &mut engine, &[("notes", "notes")]);
 
-                assert!(result.errors.is_empty(), "{case:?}: {result:?}");
-                let plan = fixture.source_folder.join("notes/Plan.txt");
-                assert_eq!(result.skipped, [file_uri(&plan)], "{case:?}");
+                assert!(
+                    result.errors.is_empty() && result.skipped.is_empty(),
+                    "{case:?}: {result:?}"
+                );
                 assert_eq!(
                     numbered_in(&result),
                     [
+                        ("Plan.txt", "Plan (2).txt"),
                         ("docs", "docs (2)"),
                         ("docs/a.txt", "a (2).txt"),
                         ("readme", "readme (3)")
@@ -1970,13 +1972,14 @@ fn twins_of_a_merged_folder_get_a_number_that_is_free_there() {
                     ("docs (2)/A.txt", "5"),
                     ("docs (2)/a (2).txt", "4"),
                     ("plan.txt", "theirs"),
+                    ("Plan (2).txt", "incoming"),
                 ];
                 for (path, contents) in expected {
                     assert_eq!(read(&into.join(path)), contents, "{case:?}: {path}");
                 }
-                assert_eq!(list(&into).len(), 6 + more, "{case:?}: {:?}", list(&into));
+                assert_eq!(list(&into).len(), 7 + more, "{case:?}: {:?}", list(&into));
                 let left = list(&fixture.source_folder.join("notes"));
-                assert!(!case.moves || left == ["Plan.txt"], "{case:?}: {left:?}");
+                assert!(!case.moves || left.is_empty(), "{case:?}: {left:?}");
                 fixture.assert_no_staging();
             }
         }
@@ -2067,51 +2070,85 @@ fn a_merged_folder_keeps_the_rules_of_a_new_one() {
     }
 }
 
-/// When something else takes a twin's number at the last moment, the user is
-/// told, as about any name taken meanwhile that was not listed as free: the
-/// twin is not skipped without a word, its original stays and nothing is
-/// overwritten. The share lists the folder first, as many items go there.
+/// When something else takes an item's name, or a twin's number, at the last
+/// moment, the user is told: the item is not skipped without a word, its
+/// original stays and nothing is overwritten. The share lists the folder
+/// first, as many items go there.
 ///
 /// parity: XFER-002, XFER-006
 #[test]
-fn a_number_taken_meanwhile_is_told() {
+fn a_name_or_number_taken_at_the_last_moment_is_told() {
+    let twin = ("readme", "readme (2)");
+    let troubles = [
+        (Trouble::NumberTaken, "readme", twin.1, vec![]),
+        (Trouble::Stranger("plan.txt"), "plan.txt", "PLAN.TXT", vec![twin]),
+    ];
     for case in Case::readable(Place::Share) {
-        if case.lower_first || case.workers > 1 {
-            continue;
-        }
-        let fixture = Fixture::new();
-        let folder = fixture.source_folder.join("notes");
-        fill(&folder, &[("README", "1"), ("readme", "2")]);
-        for number in 0..40 {
-            write(&folder.join(format!("{number}.txt")), "more");
-        }
-        let into = fixture.destination_folder.join("notes");
-        fs::create_dir(&into).unwrap();
-        let share = Arc::new(CaseShare {
-            trouble: Some(Trouble::NumberTaken),
-            ..case.share(&fixture)
-        });
-        let told = Arc::new(Mutex::new(Vec::new()));
-        let log = Arc::clone(&told);
-        let mut engine = fixture
-            .engine(share)
-            .with_move_by_copying_question(|_| true)
-            .with_failure_question(move |item: &FailedItem| {
-                log.lock().unwrap().push(item.name.clone());
-                FailureAnswer::Skip
+        for (trouble, name, taken, arrived) in &troubles {
+            if case.lower_first || case.workers > 1 {
+                continue;
+            }
+            let fixture = Fixture::new();
+            let folder = fixture.source_folder.join("notes");
+            fill(&folder, &[("README", "1"), ("readme", "2"), ("plan.txt", "2")]);
+            for number in 0..40 {
+                write(&folder.join(format!("{number}.txt")), "more");
+            }
+            let into = fixture.destination_folder.join("notes");
+            fs::create_dir(&into).unwrap();
+            let share = Arc::new(CaseShare {
+                trouble: Some(*trouble),
+                ..case.share(&fixture)
             });
+            let told = Arc::new(Mutex::new(Vec::new()));
+            let log = Arc::clone(&told);
+            let mut engine = fixture
+                .engine(share)
+                .with_move_by_copying_question(|_| true)
+                .with_failure_question(move |item: &FailedItem| {
+                    log.lock().unwrap().push(item.name.clone());
+                    FailureAnswer::Skip
+                });
 
-        let result = merge(case, &fixture, &mut engine, &[("notes", "notes")]);
+            let result = merge(case, &fixture, &mut engine, &[("notes", "notes")]);
 
-        assert_eq!(*told.lock().unwrap(), ["readme"], "{case:?}: {result:?}");
-        assert_eq!(result.errors.len(), 1, "{case:?}: {result:?}");
-        assert!(result.skipped.is_empty(), "{case:?}: {result:?}");
-        assert!(numbered_in(&result).is_empty(), "{case:?}: {result:?}");
-        assert_eq!(read(&into.join("README")), "1", "{case:?}");
-        assert_eq!(read(&into.join("readme (2)")), "theirs", "{case:?}");
-        assert_eq!(read(&folder.join("readme")), "2", "{case:?}");
-        fixture.assert_no_staging();
+            assert_eq!(*told.lock().unwrap(), [*name], "{case:?}: {result:?}");
+            assert_eq!(result.errors.len(), 1, "{case:?}: {result:?}");
+            assert!(result.skipped.is_empty(), "{case:?}: {result:?}");
+            assert_eq!(numbered_in(&result), *arrived, "{case:?}: {result:?}");
+            assert_eq!(read(&into.join("README")), "1", "{case:?}");
+            assert_eq!(read(&into.join(taken)), "theirs", "{case:?}");
+            assert_eq!(read(&folder.join(name)), "2", "{case:?}");
+            fixture.assert_no_staging();
+        }
     }
+}
+
+/// A run that gives no numbers, such as an Undo, skips an item whose name
+/// was taken since the share listed the folder, as one found taken before.
+///
+/// parity: XFER-006
+#[test]
+fn a_run_without_numbers_skips_a_name_taken_since_the_listing() {
+    let case = Case::readable(Place::Share)[0];
+    let fixture = Fixture::new();
+    let items: Vec<PathBuf> = (0..40)
+        .map(|number| fixture.source_folder.join(format!("{number}.txt")))
+        .collect();
+    for item in &items {
+        write(item, "mine");
+    }
+    let mut engine = fixture.engine(Arc::new(CaseShare {
+        trouble: Some(Trouble::Stranger("7.txt")),
+        ..case.share(&fixture)
+    }));
+
+    let selected: Vec<&Path> = items.iter().map(PathBuf::as_path).collect();
+    let result = fixture.run(&mut engine, &selected, Request::Copy(ConflictPolicy::Skip));
+
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(result.skipped, [file_uri(&items[7])]);
+    assert_eq!(read(&fixture.destination_folder.join("7.TXT")), "theirs");
 }
 
 /// Where names differ by case, only a name that is really taken gets a

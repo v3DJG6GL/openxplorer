@@ -11,7 +11,7 @@
 //! check looks inside each folder that meets a folder of its name, and
 //! the plan it returns says where every item goes: free items into their
 //! folder with the Skip policy, so a name that appears after the check is
-//! still never overwritten, a copy into the item's own folder as `name -
+//! still never overwritten (the item gets a number), a copy into the item's own folder as `name -
 //! Copy` without asking, and each conflict as the user answers it
 //! ([`super::resolved_transfer`]). A file meeting a folder's name, or a
 //! folder a file's, is a conflict, never a merge.
@@ -76,7 +76,8 @@ impl NameConflict {
 /// How one item of the plan goes in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlannedKind {
-    /// Its name is free: it goes in with Skip.
+    /// Its name is free: it goes in with Skip, and with a number should
+    /// the name be taken by then.
     Free,
     /// A copy into the folder it is in: `name - Copy`, without asking.
     OwnFolderCopy,

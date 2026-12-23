@@ -1340,37 +1340,49 @@ fn selected_items_of_one_name_are_asked_about_when_the_name_was_taken() {
     assert_eq!(fs::read(dst.join("plan (2).txt")).unwrap(), b"summer");
 }
 
-/// An item copied into its own folder is still kept as "name - Copy", and
-/// one whose name something else took since the check is still skipped.
+/// An item whose name something else took after the check gets a number too:
+/// it is not left out without a word, and nothing is overwritten. One copied
+/// into its own folder is still kept as "name - Copy".
 ///
-/// parity: OPS-026, OPS-027
+/// parity: OPS-026, OPS-027, XFER-002
 #[test]
-fn only_what_the_same_copy_brought_leads_to_a_number() {
-    let folders = Folders::new();
-    let (src, dst) = (folders.source(), folders.destination());
-    write(&src.join("Spring/plan.txt"), b"spring");
-    write(&src.join("notes.txt"), b"notes");
-    write(&dst.join("own.txt"), b"own");
-    let uris = [
-        file_uri(&src.join("Spring/plan.txt")),
-        file_uri(&dst.join("own.txt")),
-        file_uri(&src.join("notes.txt")),
-    ];
-    let into = file_uri(&dst);
-    let scan = block_on(scan_name_conflicts(
-        TransferMode::Copy,
-        &uris,
-        &into,
-        &Cancellation::new(),
-    ))
-    .unwrap();
-    write(&dst.join("plan.txt"), b"meanwhile");
+fn a_name_taken_after_the_check_leads_to_a_number() {
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        write(&src.join("plan.txt"), b"incoming");
+        write(&src.join("Photos/pier.jpg"), b"incoming");
+        write(&src.join("notes.txt"), b"incoming");
+        let own = dst.join("own.txt");
+        write(&own, b"own");
+        let mut names = vec!["plan.txt", "Photos", "notes.txt"];
+        let is_copy = mode == TransferMode::Copy;
+        if is_copy {
+            names.push(own.to_str().unwrap());
+        }
+        let scan = scan(mode, &src, &names, &dst);
+        for path in ["plan.txt", "Photos/pier.jpg"] {
+            write(&dst.join(path), b"meanwhile");
+        }
 
-    let outcome = run(&scan, &[]);
+        let outcome = run(&scan, &[]);
 
-    assert_eq!(numbered(&outcome), []);
-    assert_eq!(outcome.result.skipped, [uris[0].clone()]);
-    assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"meanwhile");
-    assert_eq!(fs::read(dst.join("own - Copy.txt")).unwrap(), b"own");
-    assert_eq!(fs::read(dst.join("notes.txt")).unwrap(), b"notes");
+        let result = &outcome.result;
+        assert_eq!(
+            numbered(&outcome),
+            [("plan.txt", "plan (2).txt"), ("Photos", "Photos (2)")]
+        );
+        assert!(
+            result.skipped.is_empty() && result.errors.is_empty(),
+            "{result:?}"
+        );
+        for path in ["plan.txt", "Photos/pier.jpg"] {
+            assert_eq!(fs::read(dst.join(path)).unwrap(), b"meanwhile");
+        }
+        for path in ["plan (2).txt", "Photos (2)/pier.jpg", "notes.txt"] {
+            assert_eq!(fs::read(dst.join(path)).unwrap(), b"incoming");
+        }
+        assert_eq!(src.join("plan.txt").exists(), is_copy);
+        assert_eq!(dst.join("own - Copy.txt").exists(), is_copy);
+    }
 }
