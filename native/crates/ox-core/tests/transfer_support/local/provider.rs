@@ -75,6 +75,18 @@ pub trait Provider: Send + Sync + 'static {
         }
     }
 
+    /// [`Node::children`]: [`LocalNode::local_children`] by default.
+    fn children(
+        &self,
+        node: &LocalNode,
+        cancel: Option<&Cancellation>,
+    ) -> Result<Vec<Box<dyn Node>>, TransferError> {
+        match self.base() {
+            Some(base) => base.children(node, cancel),
+            None => node.local_children(cancel),
+        }
+    }
+
     /// [`Node::create_directory`]: [`LocalNode::local_create_directory`] by
     /// default.
     fn create_directory(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<(), TransferError> {

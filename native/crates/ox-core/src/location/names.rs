@@ -74,9 +74,7 @@ pub fn validate_name(name: &str) -> Result<&str, LocationError> {
         )));
     }
     if name.contains(['/', '\\']) || has_control_character(name) {
-        return Err(LocationError::new(crate::i18n::gettext(
-            "A name cannot contain slashes or control characters.",
-        )));
+        return Err(separator_in_name());
     }
     if name.len() > NAME_MAX_BYTES {
         return Err(LocationError::new(crate::i18n::gettext(
@@ -84,6 +82,14 @@ pub fn validate_name(name: &str) -> Result<&str, LocationError> {
         )));
     }
     Ok(name)
+}
+
+/// The refusal of a name that a folder separator or a control character is
+/// part of.
+pub(crate) fn separator_in_name() -> LocationError {
+    LocationError::new(crate::i18n::gettext(
+        "A name cannot contain slashes or control characters.",
+    ))
 }
 
 /// The name for the `number`th duplicate when both copies are kept, as

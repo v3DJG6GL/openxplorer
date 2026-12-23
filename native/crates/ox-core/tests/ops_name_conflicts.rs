@@ -18,13 +18,14 @@ mod snapshots;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles, Resolution,
-    UndoRecord,
+    ConflictScan, OperationContext, OpsError, PlannedItem, PlannedKind, PreparedCopy, ReplacedFiles,
+    Resolution, UndoRecord, WriteProtection,
 };
 use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
 
@@ -617,6 +618,46 @@ fn a_merging_move_with_a_protected_folder_inside_moves_nothing() {
         "nothing moved"
     );
     assert!(!dst.join("project/a.txt").exists());
+}
+
+/// The write protection is asked about the place a name with a backslash
+/// really gets on a share, and the paste goes on to the question about the
+/// name: it is not refused whole, nor checked for the item the name would
+/// lead to.
+///
+/// parity: XFER-020, XFER-028
+#[test]
+fn a_backslash_in_a_name_is_checked_where_it_lands_on_a_share() {
+    let folders = Folders::new();
+    let budget = folders.source().join("..\\..\\Budget.xlsx");
+    write(&budget, b"mine");
+    let folder = "smb://nas.example/Projects/a/b";
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    let context = OperationContext::new(WriteProtection::new(move |uri: &str| {
+        seen.lock().unwrap().push(uri.to_lowercase());
+        Ok(())
+    }));
+    // As the scan plans it where the share is mounted.
+    let scan = ConflictScan {
+        mode: TransferMode::Copy,
+        destination_folder: folder.into(),
+        selection: vec![file_uri(&budget)],
+        items: vec![PlannedItem {
+            uri: file_uri(&budget),
+            destination_folder: folder.into(),
+            kind: PlannedKind::Free,
+        }],
+        conflicts: Vec::new(),
+        merged_folders: Vec::new(),
+    };
+
+    let ran = block_on(run_resolved_transfer(&scan, &[], &context, |_| {}));
+
+    let asked = asked.lock().unwrap();
+    let landing = "smb://nas.example/projects/a/b/.._.._budget.xlsx";
+    assert_eq!(asked.first().map(String::as_str), Some(landing), "{ran:?}");
+    assert!(!asked.iter().any(|uri| uri.contains("%5c")), "{asked:?}");
 }
 
 /// A conflict whose answer cannot be carried out after the free items

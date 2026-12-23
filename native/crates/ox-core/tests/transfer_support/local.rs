@@ -125,6 +125,16 @@ impl LocalNode {
         })
     }
 
+    /// The folder's items, in the order the file system lists them.
+    pub fn local_children(&self, cancel: Option<&Cancellation>) -> Result<Vec<Box<dyn Node>>, TransferError> {
+        let mut children: Vec<Box<dyn Node>> = Vec::new();
+        for entry in fs::read_dir(&self.path)? {
+            check_cancelled(cancel)?;
+            children.push(Box::new(self.at(entry?.path())));
+        }
+        Ok(children)
+    }
+
     /// Creates the folder exclusively: an existing item is never reused.
     pub fn local_create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         check_cancelled(cancel)?;
@@ -280,12 +290,7 @@ impl Node for LocalNode {
     }
 
     fn children(&self, cancel: Option<&Cancellation>) -> Result<Vec<Box<dyn Node>>, TransferError> {
-        let mut children: Vec<Box<dyn Node>> = Vec::new();
-        for entry in fs::read_dir(&self.path)? {
-            check_cancelled(cancel)?;
-            children.push(Box::new(self.at(entry?.path())));
-        }
-        Ok(children)
+        self.provider.children(self, cancel)
     }
 
     fn create_directory(&self, cancel: Option<&Cancellation>) -> Result<(), TransferError> {

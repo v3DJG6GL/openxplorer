@@ -23,6 +23,7 @@
 //!   that item.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -40,10 +41,11 @@ use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
-use crate::location::TRASH_URI;
+use crate::location::{separator_in_name, TRASH_URI};
 use crate::transfer::item_label;
 use crate::transfer::{
-    Cancellation, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode, TransferResult,
+    is_path_on_share, Cancellation, ItemCount, Node, Progress, ProgressScope, SourceChange, TransferMode,
+    TransferResult,
 };
 
 /// How often Undo of Move to Trash lists the Recycle Bin again when an
@@ -420,6 +422,18 @@ fn put_back(
     move_out(item, &target, context, taken, |target| {
         recreate_original_folder(target, context)
     })
+}
+
+/// Where a Recycle Bin item called `name` goes in `folder`.
+///
+/// # Errors
+///
+/// A name that a share would take for a path, which leads to another item.
+pub(super) fn target_in(folder: &gio::File, name: &str) -> Result<gio::File, OpsError> {
+    if is_path_on_share(&GioNode::from_file(folder.clone()), OsStr::new(name)) {
+        return Err(separator_in_name().into());
+    }
+    Ok(folder.child(name))
 }
 
 /// Moves the Recycle Bin item `item` to `target`, never overwriting, and

@@ -54,7 +54,8 @@ use super::conflicts::{facts, ConflictScan, NameConflict, PlannedItem, PlannedKi
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::recycle_bin::{
-    forget_removed_items, move_out, path_name, recreate_original_folder, restore_item, top_level_item,
+    forget_removed_items, move_out, path_name, recreate_original_folder, restore_item, target_in,
+    top_level_item,
 };
 use super::resolved_transfer::{
     check_answers, failed, replace_through_recycle_bin, Resolution, MAX_KEPT_NUMBER,
@@ -220,7 +221,7 @@ fn plan_item(
     let item = top_level_item(uri)?;
     let original_path = original_path(&item, cancel)?;
     let target = match into {
-        Some(folder) => gio::File::for_uri(folder).child(path_name(&original_path)),
+        Some(folder) => target_in(&gio::File::for_uri(folder), &path_name(&original_path))?,
         None => gio::File::for_path(&original_path),
     };
     let folder = target
@@ -571,7 +572,7 @@ fn restore_into(uri: &str, folder: &str, context: &OperationContext) -> Result<S
     )?;
     let entry = entry_from_info(&item, &info);
     let name = entry.trash_orig_path.as_deref().map_or(entry.name, path_name);
-    let target = gio::File::for_uri(folder).child(&name);
+    let target = target_in(&gio::File::for_uri(folder), &name)?;
     let taken = || {
         OpsError::Exists(crate::i18n::format_message(
             "An item named “{name}” already exists here. It was left in the Recycle Bin.",

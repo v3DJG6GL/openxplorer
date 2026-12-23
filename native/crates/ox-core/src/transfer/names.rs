@@ -17,6 +17,7 @@ use std::os::unix::ffi::OsStrExt;
 use super::error::TransferError;
 use super::limits::storable_name;
 use super::node::Node;
+use crate::location::separator_in_name;
 use crate::random::{random_hex, NAME_BYTES};
 
 /// Staging names are `.winspace-transfer-<32 hex>.part` (XFER-001).
@@ -123,9 +124,7 @@ pub(crate) fn child_node(folder: &dyn Node, name: impl AsRef<OsStr>) -> Result<B
         return Err(TransferError::failed(crate::i18n::gettext("Invalid child name.")));
     }
     if is_path_on_share(folder, name) {
-        return Err(TransferError::failed(crate::i18n::gettext(
-            "A name cannot contain slashes or control characters.",
-        )));
+        return Err(separator_in_name().into());
     }
     Ok(folder.child(name))
 }

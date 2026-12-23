@@ -15,7 +15,7 @@ use gio::prelude::*;
 
 use super::context::{on_worker, OperationContext};
 use super::error::OpsError;
-use super::recycle_bin::{forget_removed_items, move_out, top_level_item};
+use super::recycle_bin::{forget_removed_items, move_out, target_in, top_level_item};
 use super::results::{AskedItem, ItemQuestions};
 use super::run_transfer::TransferOutcome;
 use super::undo::UndoRecord;
@@ -89,7 +89,7 @@ fn move_item(uri: &str, folder: &gio::File, context: &OperationContext) -> Resul
         Some(context.cancellable()),
     )?;
     let name = entry_from_info(&item, &info).name;
-    let target = folder.child(&name);
+    let target = target_in(folder, &name)?;
     let taken = || {
         OpsError::Exists(crate::i18n::format_message(
             "An item named “{name}” already exists here. It was left in the Recycle Bin.",

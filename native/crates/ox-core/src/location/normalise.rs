@@ -22,6 +22,7 @@ use remote::normalise_remote_url;
 pub use remote::without_user;
 
 use super::device_uri::DeviceUriMatch;
+use super::names::separator_in_name;
 use super::parts::{split_location, split_scheme, split_url, LocationKind, LocationParts};
 use super::text::{
     contains_python_space, has_control_character, normalise_posix_path, python_strip, quote_component,
@@ -242,9 +243,7 @@ pub fn normalise_item(uri: &str) -> Result<String, LocationError> {
     }
     let is_smb = split_scheme(uri).is_some_and(|(scheme, _)| scheme == "smb");
     if is_smb && (uri.contains("%5C") || uri.contains("%5c")) {
-        return Err(LocationError::new(crate::i18n::gettext(
-            "A name cannot contain slashes or control characters.",
-        )));
+        return Err(separator_in_name());
     }
     normalise(uri).or_else(|refusal| listed_item_uri(uri).ok_or(refusal))
 }

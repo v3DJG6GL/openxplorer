@@ -7,10 +7,12 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, FailureAnswer, FilesystemInfo, Node, Operation, TransferError,
-    UnstorableAnswer, UnstorableReason, FAT_MAX_FILE_SIZE,
+    Cancellation, ConflictPolicy, FailureAnswer, FilesystemInfo, ItemIdentity, Node, Operation,
+    TransferError, UnstorableAnswer, UnstorableReason, FAT_MAX_FILE_SIZE,
 };
 
 use crate::transfer_support::{
@@ -357,6 +359,8 @@ struct Share {
     root: PathBuf,
     /// False when the share does not say what its file system is.
     named: bool,
+    /// The locations whose file system was asked for.
+    asked: Mutex<Vec<PathBuf>>,
 }
 
 impl Provider for Share {
@@ -366,6 +370,7 @@ impl Provider for Share {
 
     fn filesystem(&self, node: &LocalNode) -> Option<FilesystemInfo> {
         let kind = if self.is_on_share(node) { "cifs" } else { "ext4" };
+        self.asked.lock().unwrap().push(node.local_path().to_path_buf());
         self.named.then(|| FilesystemInfo {
             kind: Some(kind.into()),
             free: None,
@@ -373,8 +378,39 @@ impl Provider for Share {
         })
     }
 
+    /// Lists `a_b` before `a\b`.
+    fn children(
+        &self,
+        node: &LocalNode,
+        cancel: Option<&Cancellation>,
+    ) -> Result<Vec<Box<dyn Node>>, TransferError> {
+        let mut children = node.local_children(cancel)?;
+        children.sort_by_key(|child| std::cmp::Reverse(child.name()));
+        Ok(children)
+    }
+
+    /// Nothing is moved onto or off the share by a rename, so such a move is
+    /// finished by copying.
+    fn move_native(
+        &self,
+        node: &LocalNode,
+        target: &dyn Node,
+        cancel: Option<&Cancellation>,
+    ) -> Result<(), TransferError> {
+        if self.is_on_share(node) != target.is_on_share() {
+            return Err(TransferError::NotSupported("Operation not supported".into()));
+        }
+        node.local_move_native(target, cancel)
+    }
+
+    /// Items on a share have no identity to compare.
+    fn flush(&self, _node: &LocalNode, _published: &[ItemIdentity]) -> Result<(), TransferError> {
+        Ok(())
+    }
+
     /// A copy onto a taken name fails as one whose source cannot be read,
-    /// which is found out first: an error the user can skip.
+    /// which is found out first: an error the user can skip. `a_b` takes a
+    /// while, so workers would reach the entry after it meanwhile.
     fn copy_file(
         &self,
         node: &LocalNode,
@@ -382,6 +418,9 @@ impl Provider for Share {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError> {
+        if node.name() == "a_b" {
+            thread::sleep(Duration::from_millis(200));
+        }
         if target.exists(None) {
             return Err(TransferError::PermissionDenied("Permission denied".into()));
         }
@@ -417,7 +456,11 @@ impl ShareFixture {
     /// The share, telling its file system when `named`.
     fn share(&self, named: bool) -> Arc<Share> {
         let root = self.fixture.destination_folder.clone();
-        Arc::new(Share { root, named })
+        Arc::new(Share {
+            root,
+            named,
+            asked: Mutex::default(),
+        })
     }
 
     /// The other file on the share, which no run may touch.
@@ -566,4 +609,80 @@ fn backslashes_inside_a_folder_are_replaced_on_a_share_without_losing_an_entry()
     assert_eq!(result.errors.len(), 1, "{result:?}");
     assert!(result.errors[0].contains("already exists"), "{result:?}");
     assert!(list(&case.folder).is_empty(), "nothing half copied");
+}
+
+/// A move by copying goes through a folder one entry at a time once a name
+/// was made storable, so an unreadable `a\b` that is left out never takes
+/// the copy of `a_b` with it, whose original is then removed.
+///
+/// parity: XFER-028, OPS-047
+#[test]
+fn an_entry_left_out_never_takes_another_ones_copy_with_it_on_a_share() {
+    let case = ShareFixture::new();
+    let folder = case.fixture.source_folder.join("notes");
+    fs::create_dir(&folder).unwrap();
+    for number in 0..40 {
+        write(&folder.join(format!("{number}.txt")), "plain");
+    }
+    write(&folder.join("a_b"), "readable");
+    write(&folder.join("a\\b"), "unreadable");
+    set_mode(&folder.join("a\\b"), 0o000);
+    let mut engine = case
+        .fixture
+        .engine(case.share(true))
+        .with_copy_workers(4)
+        .with_move_by_copying_question(|_| true)
+        .with_unstorable_question(|_| UnstorableAnswer::ReplaceAll)
+        .with_failure_question(|_| FailureAnswer::Skip);
+
+    let request = Request::MoveInto(&case.folder, ConflictPolicy::Skip);
+    let result = case.fixture.run(&mut engine, &[&folder], request);
+
+    assert_eq!(result.errors.len(), 1, "{result:?}");
+    assert!(result.errors[0].contains("already exists"), "{result:?}");
+    assert_eq!(read(&folder.join("a_b")), "readable", "{result:?}");
+    assert_eq!(list(&folder).len(), 42, "the folder stays whole");
+    assert!(list(&case.folder).is_empty(), "nothing half copied");
+}
+
+/// A share the kernel mounted at `root`: its items have local paths, and it
+/// stores the names that are already on it.
+struct MountedShare(Share);
+
+impl Provider for MountedShare {
+    fn filesystem(&self, node: &LocalNode) -> Option<FilesystemInfo> {
+        self.0.filesystem(node)
+    }
+}
+
+/// Within one share nothing is asked: not on a kernel mount, which may
+/// store backslashes, nor on an `smb:` one, whose names have none, and
+/// where asking an item for its file system costs a round trip.
+///
+/// parity: XFER-028
+#[test]
+fn a_transfer_within_one_share_asks_nothing_about_names() {
+    let case = ShareFixture::new();
+    let share = |fixture: &ShareFixture| Share {
+        root: fixture.fixture.destination_folder.clone(),
+        named: true,
+        asked: Mutex::default(),
+    };
+    let item = case.fixture.destination_folder.join("a\\b");
+    write(&item, "mine");
+    let request = Request::MoveInto(&case.folder, ConflictPolicy::Skip);
+    let mut engine = case
+        .fixture
+        .engine(Arc::new(MountedShare(share(&case))))
+        .with_unstorable_question(|item| panic!("asked about {item:?}"));
+    let result = case.fixture.run(&mut engine, &[&item], request);
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(read(&case.folder.join("a\\b")), "mine");
+
+    let provider = case.share(true);
+    let item = case.fixture.destination_folder.join("Budget.xlsx");
+    let mut engine = case.fixture.engine(Arc::clone(&provider) as Arc<dyn Provider>);
+    let result = case.fixture.run(&mut engine, &[&item], request);
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert!(!provider.asked.lock().unwrap().contains(&item));
 }
