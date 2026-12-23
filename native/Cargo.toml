@@ -78,7 +78,7 @@ pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 sha1 = "0.11"
 sha2 = "0.11"
 # Zstandard decompression for .tar.zst archives (ARC-024), pure Rust like the
-# decoders above.
+# decoders above; a large one goes to the system's zstd where there is one.
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 # Bulk rename's find and replace (OPS-053) and the file organizer's name
 # patterns (ORG-001). Pure Rust, MIT or Apache-2.0, matching in linear time;

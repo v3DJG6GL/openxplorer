@@ -53,6 +53,7 @@
 //! | `zip` | The ZIP format, as Python's `zipfile` reads it | `zipfile` |
 //! | `seven_zip`, `tar` | The 7z and TAR formats, read into ZIP member records | new (Explorer) |
 //! | `rar` | RAR, read by the system's `bsdtar` or `unar` in a sandbox | new (Explorer) |
+//! | `program` | Running such a program in its sandbox, within limits | new |
 //! | `iso` | ISO 9660 disc images with Joliet and Rock Ridge | new (Explorer) |
 //! | `progress` | Progress reports in the terms of a copy | new (Explorer) |
 //! | `worker` | Running operations on a worker thread | `winspace.py` |
@@ -70,6 +71,7 @@ mod member_names;
 mod password;
 mod pool;
 mod preview;
+mod program;
 mod progress;
 mod rar;
 mod seven_zip;

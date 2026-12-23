@@ -20,6 +20,7 @@
 
 mod header;
 mod zstd;
+mod zstd_program;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -163,6 +164,8 @@ impl SharedStream {
 
 /// A Zstandard stream of one frame or more, as `pzstd` writes it or as
 /// `.zst` files joined together make it; skippable frames are passed over.
+/// A large one is unpacked by the system's `zstd` instead, which must
+/// accept exactly what this one does (`zstd_program`).
 struct ZstdFrames {
     source: SharedStream,
     frame: Option<ruzstd::decoding::StreamingDecoder<ZstdSource, ruzstd::decoding::FrameDecoder>>,
@@ -366,7 +369,7 @@ impl TarArchive {
     ) -> Self {
         let source = SharedStream::new(source, true);
         Self {
-            reader: decoder(&source, contents.compression),
+            reader: decoder(&source, contents.compression, contents.file_length, cancel),
             source,
             contents,
             kept: None,
@@ -395,7 +398,7 @@ impl TarArchive {
         // data between them is passed over.
         let passes_over = file_length.is_some() && compression == TarCompression::None;
         let source = SharedStream::new(source, !passes_over);
-        let mut reader = decoder(&source, compression);
+        let mut reader = decoder(&source, compression, file_length, cancel);
         // A plain TAR is read again from its file.
         let keeps = limit > 0 && compression != TarCompression::None;
         let kept = Rc::new(RefCell::new(keeps.then(Vec::new)));
@@ -526,7 +529,12 @@ impl TarArchive {
             return Ok(());
         }
         self.source.rewind()?;
-        self.reader = decoder(&self.source, self.contents.compression);
+        let TarContents {
+            compression,
+            file_length,
+            ..
+        } = self.contents;
+        self.reader = decoder(&self.source, compression, file_length, &self.cancel);
         self.position = 0;
         Ok(())
     }
@@ -798,7 +806,8 @@ impl TarMemberReader<'_> {
         while filled < wanted {
             self.archive.cancel.check()?;
             let piece = &mut buffer[filled..wanted];
-            let count = self.archive.reader.read(piece).map_err(damaged)?;
+            let count = self.archive.reader.read(piece);
+            let count = count.map_err(|error| damaged(error).unless_cancelled(&self.archive.cancel))?;
             if count == 0 {
                 return Err(ArchiveError::TruncatedMember);
             }
@@ -810,8 +819,14 @@ impl TarMemberReader<'_> {
     }
 }
 
-/// A decoder over the archive from its current position.
-fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> {
+/// A decoder over the archive from its current position, which is its
+/// start; `length` is that of the archive's file, when it is read from one.
+fn decoder(
+    source: &SharedStream,
+    compression: TarCompression,
+    length: Option<u64>,
+    cancel: &Cancellation,
+) -> Box<dyn Read> {
     let source = source.clone();
     match compression {
         TarCompression::None => Box::new(source),
@@ -822,7 +837,7 @@ fn decoder(source: &SharedStream, compression: TarCompression) -> Box<dyn Read> 
             true,
             super::MAX_DECODER_MEMORY_KIB,
         )),
-        TarCompression::Zstd => Box::new(ZstdFrames { source, frame: None }),
+        TarCompression::Zstd => zstd_program::decoder(source, length, cancel),
     }
 }
 

@@ -45,7 +45,7 @@ impl<R: Read + ?Sized> Read for RecordedHeader<'_, R> {
 
 /// The frame's history window. In a single-segment frame it is the
 /// content size; otherwise it is computed from the window descriptor.
-fn read_window(source: &mut (impl Read + ?Sized)) -> io::Result<u64> {
+pub(super) fn read_window(source: &mut (impl Read + ?Sized)) -> io::Result<u64> {
     let mut magic = [0; 4];
     source.read_exact(&mut magic)?;
     if magic != [0x28, 0xb5, 0x2f, 0xfd] {

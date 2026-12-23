@@ -19,19 +19,18 @@
 //!   when it writes there. They need a file they can seek, so they read
 //!   only archives with a local path.
 //!
-//! Each program runs in bubblewrap when it works here, with no network,
-//! no other process, none of the user's files and no writable folder,
-//! seeing the archive only through its standard input; and within
-//! `prlimit` and `nice` when this computer has them. Without either
+//! Each program runs in the sandbox of `program` when it works here,
+//! seeing the archive only through its standard input. Without either
 //! program, opening a RAR says which package to install.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
+use super::program::{command, Limits, Running};
 use super::source::ArchiveOpener;
 use super::tar::{TarArchive, TarMemberReader, TarRead};
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
@@ -44,26 +43,14 @@ pub(crate) const SIGNATURE: &[u8; 6] = b"Rar!\x1a\x07";
 
 /// The most bytes of `lsar`'s listing read.
 const MAX_LISTING_BYTES: u64 = 64 * 1024 * 1024;
-/// The most data memory each program may use: a RAR5 dictionary of the
-/// largest size `rar` writes by default many times over.
-const MEMORY_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
-/// How much lower the programs' priority is than the app's.
-const NICENESS: &str = "10";
+/// What each program may use: a RAR5 dictionary of the largest size `rar`
+/// writes by default many times over, at a lower priority than the app's.
+const LIMITS: Limits = Limits {
+    memory: 2 * 1024 * 1024 * 1024,
+    is_nice: true,
+};
 /// How much of the archive is fed to the program at a time.
 const FEED_CHUNK: usize = 64 * 1024;
-/// The system folders the sandbox shows read-only, as the thumbnailers'
-/// sandbox does: as links into `/usr` on a merged system.
-const SYSTEM_FOLDERS: [&str; 5] = ["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
-/// The system files and folders shown read-only when this computer has
-/// them: the linker's cache, Debian's alternatives and NixOS's store.
-const SYSTEM_EXTRAS: [&str; 4] = [
-    "/etc/ld.so.cache",
-    "/etc/alternatives",
-    "/nix/store",
-    "/run/current-system",
-];
-/// Where a program may live to be run in the sandbox as it is.
-const SYSTEM_PREFIXES: [&str; 3] = ["/usr/", "/nix/store/", "/run/current-system/"];
 /// The flags of a member the reader cannot decrypt.
 const ENCRYPTED_FLAGS: u16 = 1 | 1 << 6;
 /// The Unix file types, as a ZIP records them.
@@ -303,21 +290,6 @@ struct Converted {
     fed: Arc<AtomicU64>,
 }
 
-/// A running program and its output.
-struct Running {
-    child: Child,
-    stdout: ChildStdout,
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        // The sandbox ends with bubblewrap (`--die-with-parent`); the
-        // thread feeding it ends at its next write.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 impl Converted {
     fn new(
         bsdtar: PathBuf,
@@ -346,7 +318,7 @@ impl Converted {
         // hides and refuses unsafe ones by the rules of every archive
         // (ARC-004), rather than `bsdtar` rewriting them.
         let arguments = ["-c", "-P", "-f", "-", "--format", "pax", "@-"].map(OsStr::new);
-        let mut child = command(&self.bsdtar, &arguments)
+        let mut child = command(&self.bsdtar, &arguments, LIMITS)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -467,7 +439,7 @@ impl UnarArchive {
         let path = crate::network::local_path(uri).ok_or(ArchiveError::RarNotLocal)?;
         let archive = std::fs::File::open(&path)?;
         let arguments = ["-nr", "-j", "/dev/stdin"].map(OsStr::new);
-        let mut child = command(lsar, &arguments)
+        let mut child = command(lsar, &arguments, LIMITS)
             .stdin(archive)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -520,7 +492,7 @@ impl UnarArchive {
         let archive = std::fs::File::open(&self.path)?;
         let member = member.to_string();
         let arguments = ["-q", "-nr", "-D", "-o", "-", "-i", "/dev/stdin", &member].map(OsStr::new);
-        let mut child = command(&self.unar, &arguments)
+        let mut child = command(&self.unar, &arguments, LIMITS)
             .stdin(archive)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -664,136 +636,6 @@ fn lsar_members(
 fn lsar_time(text: &str) -> Option<u64> {
     let time = glib::DateTime::from_iso8601(&text.replacen(' ', "T", 1).replacen(' ', "", 1), None).ok()?;
     u64::try_from(time.to_unix()).ok()
-}
-
-/// The command that runs `program` with `arguments` in the sandbox,
-/// within the limits, with a clean environment.
-fn command(program: &Path, arguments: &[&OsStr]) -> Command {
-    let mut words: Vec<OsString> = limits();
-    match sandbox() {
-        Some(sandbox) => {
-            words.extend(sandbox.arguments(program));
-            words.push(program.as_os_str().to_owned());
-        }
-        None => words.push(program.as_os_str().to_owned()),
-    }
-    words.extend(arguments.iter().map(|word| (*word).to_owned()));
-    let mut command = Command::new(&words[0]);
-    command
-        .args(&words[1..])
-        .env_clear()
-        .env("LC_ALL", "C.UTF-8")
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir("/");
-    command
-}
-
-/// The words that start the next program within `prlimit`'s and
-/// `nice`'s limits, when this computer has them: [`MEMORY_LIMIT`] of
-/// data, no core dump and a lower priority.
-fn limits() -> Vec<OsString> {
-    static LIMITS: OnceLock<Vec<OsString>> = OnceLock::new();
-    LIMITS
-        .get_or_init(|| {
-            let mut words = Vec::new();
-            if let Some(prlimit) = glib::find_program_in_path("prlimit") {
-                let hard = rustix::process::getrlimit(rustix::process::Resource::Data).maximum;
-                let data = hard.map_or(MEMORY_LIMIT, |hard| hard.min(MEMORY_LIMIT));
-                words.extend([
-                    prlimit.into_os_string(),
-                    format!("--data={data}").into(),
-                    "--core=0".into(),
-                    "--".into(),
-                ]);
-            }
-            if let Some(nice) = glib::find_program_in_path("nice") {
-                words.extend([nice.into_os_string(), "-n".into(), NICENESS.into(), "--".into()]);
-            }
-            words
-        })
-        .clone()
-}
-
-/// bubblewrap, when it can make its sandbox here.
-#[derive(Debug, Clone)]
-struct Sandbox {
-    bwrap: PathBuf,
-}
-
-impl Sandbox {
-    /// bubblewrap's words before the program: the system read-only, a
-    /// `/proc` and `/dev` of its own, every namespace unshared, ending
-    /// with the app. The program is shown read-only where it is when it
-    /// is not in the system's folders.
-    fn arguments(&self, program: &Path) -> Vec<OsString> {
-        let mut words: Vec<OsString> = vec![self.bwrap.clone().into_os_string()];
-        let mut add = |items: &[&OsStr]| words.extend(items.iter().map(|item| (*item).to_owned()));
-        let word = OsStr::new;
-        add(&[word("--ro-bind"), word("/usr"), word("/usr")]);
-        for extra in SYSTEM_EXTRAS {
-            add(&[word("--ro-bind-try"), word(extra), word(extra)]);
-        }
-        for folder in SYSTEM_FOLDERS {
-            if let Ok(target) = std::fs::read_link(folder) {
-                add(&[word("--symlink"), target.as_os_str(), word(folder)]);
-            } else if Path::new(folder).is_dir() {
-                add(&[word("--ro-bind"), word(folder), word(folder)]);
-            }
-        }
-        let in_system = SYSTEM_PREFIXES.iter().any(|prefix| {
-            program
-                .as_os_str()
-                .as_encoded_bytes()
-                .starts_with(prefix.as_bytes())
-        });
-        if !in_system {
-            add(&[word("--ro-bind"), program.as_os_str(), program.as_os_str()]);
-        }
-        add(&[
-            word("--proc"),
-            word("/proc"),
-            word("--dev"),
-            word("/dev"),
-            word("--chdir"),
-            word("/"),
-            word("--unshare-all"),
-            word("--die-with-parent"),
-            word("--new-session"),
-            word("--"),
-        ]);
-        words
-    }
-}
-
-/// The sandbox of this computer, tried once with `true`, since a
-/// container or a strict kernel may refuse the namespaces bubblewrap
-/// needs; `None` runs the programs within their limits alone, as inside
-/// a Flatpak, which is a sandbox itself.
-fn sandbox() -> Option<Sandbox> {
-    static SANDBOX: OnceLock<Option<Sandbox>> = OnceLock::new();
-    SANDBOX
-        .get_or_init(|| {
-            let bwrap = glib::find_program_in_path("bwrap")?;
-            let probe = glib::find_program_in_path("true")?.canonicalize().ok()?;
-            let sandbox = Sandbox { bwrap };
-            let mut words = sandbox.arguments(&probe);
-            words.push(probe.into_os_string());
-            let works = Command::new(&words[0])
-                .args(&words[1..])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success());
-            if !works {
-                glib::g_warning!(
-                    crate::LOG_DOMAIN,
-                    "bubblewrap cannot make its sandbox here: RAR archives are read without it"
-                );
-            }
-            works.then_some(sandbox)
-        })
-        .clone()
 }
 
 #[cfg(test)]
