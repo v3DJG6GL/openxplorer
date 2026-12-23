@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Unpacking a large Zstandard stream with the system's `zstd`, which is
-//! about three times as fast as the decoder the app links, a pure Rust one.
+//! two to four times as fast as the decoder the app links, a pure Rust
+//! one, where the data is compressed. Data stored as it is and repeated
+//! bytes pass that decoder faster than two pipes, so the kinds of the
+//! blocks decide ([`Kinds`]).
 //!
 //! The program runs in the sandbox of `archive::program` and sees nothing
 //! but the stream on its standard input. The app's own decoder stays the
@@ -18,14 +21,19 @@
 //!   damaged, the app's decoder unpacks the stream from its start and goes
 //!   on where the program stopped, with its own verdict ([`Unpacked`]).
 //!
+//! Both decoders then agree on whole archives and nearly all damaged ones.
+//! A few damaged frames without a checksum unpack, to other data than was
+//! packed, in one of them and are refused by the other.
+//!
 //! Without the program or its sandbox, and for a small archive, which is
 //! unpacked before a program has started, that decoder does it all.
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
+use std::mem;
 use std::process::{ChildStdin, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
@@ -51,15 +59,27 @@ const PIECE: usize = 128 * 1024;
 const MAX_BLOCK: u32 = 128 * 1024;
 /// The kind of a block that is one byte, repeated.
 const REPEATED: u32 = 1;
+/// The kind of a compressed block.
+const COMPRESSED: u32 = 2;
 /// How often a cancellation is looked for while the program works.
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
+/// How long the program may take and give nothing while the app waits for
+/// it. It needs far less than a second for a block, even on a busy
+/// computer.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The decoder of the Zstandard stream `source`, at its start; `length` is
 /// that of the archive's file, when it is read from one.
 pub(super) fn decoder(source: SharedStream, length: Option<u64>, cancel: &Cancellation) -> Box<dyn Read> {
-    let is_worth_it = length.is_some_and(|length| length >= WORTH_A_PROGRAM);
-    match is_worth_it.then(zstd_command).flatten() {
-        Some(command) => Box::new(Unpacked::by(command, source, cancel)),
+    let length = length.filter(|length| *length >= WORTH_A_PROGRAM);
+    match length.zip(length.and_then(|_| zstd_command())) {
+        Some((length, command)) => Box::new(Unpacked {
+            source,
+            decoder: Decoder::Undecided(command, length),
+            count: 0,
+            checksum: crc32fast::Hasher::new(),
+            cancel: cancel.clone(),
+        }),
         None => Box::new(ZstdFrames { source, frame: None }),
     }
 }
@@ -82,43 +102,57 @@ struct Unpacked {
 }
 
 enum Decoder {
+    /// Nothing is read yet of the archive, which is as long as given, and
+    /// the command may be the faster way.
+    Undecided(Command, u64),
     Program(Program),
     Own(Box<ZstdFrames>),
+    /// Reading failed. What was unpacked may be lost, so nothing follows.
+    Failed,
 }
 
 impl Unpacked {
-    /// The stream `source`, at its start, unpacked by `command`.
-    fn by(command: Command, source: SharedStream, cancel: &Cancellation) -> Self {
-        let decoder = match Program::start(command, source.clone(), cancel) {
-            Ok(program) => Decoder::Program(program),
-            Err(_) => Decoder::Own(Box::new(ZstdFrames {
-                source: source.clone(),
-                frame: None,
-            })),
-        };
-        Self {
-            source,
-            decoder,
-            count: 0,
-            checksum: crc32fast::Hasher::new(),
-            cancel: cancel.clone(),
-        }
+    /// The faster decoder of an archive of `length` bytes: `command`, or
+    /// the app's.
+    fn faster(&self, command: Command, length: u64) -> io::Result<Decoder> {
+        self.source.rewind()?;
+        self.source.set_reads_ahead(false);
+        let kinds = Kinds::of(&self.source, length, Kinds::looking_for(length), &self.cancel);
+        self.source.set_reads_ahead(true);
+        self.source.rewind()?;
+        Ok(if kinds.suit_the_program() {
+            self.by(command)
+        } else {
+            self.own_decoder()
+        })
+    }
+
+    /// `command` at the start of the stream, or the app's decoder when it
+    /// does not start.
+    fn by(&self, command: Command) -> Decoder {
+        Program::start(command, self.source.clone(), &self.cancel)
+            .map_or_else(|_| self.own_decoder(), Decoder::Program)
+    }
+
+    /// The app's decoder, which reads on where the archive is.
+    fn own_decoder(&self) -> Decoder {
+        Decoder::Own(Box::new(ZstdFrames {
+            source: self.source.clone(),
+            frame: None,
+        }))
     }
 
     /// The app's decoder, after the bytes the program unpacked.
-    fn own_decoder(&self) -> io::Result<Box<ZstdFrames>> {
+    fn own_decoder_from_here(&self) -> io::Result<Decoder> {
         self.source.rewind()?;
-        let mut frames = Box::new(ZstdFrames {
-            source: self.source.clone(),
-            frame: None,
-        });
+        let mut decoder = self.own_decoder();
         let mut left = self.count;
         let mut checksum = crc32fast::Hasher::new();
         let mut piece = vec![0; PIECE];
         while left > 0 {
             not_cancelled(&self.cancel)?;
             let wanted = usize::try_from(left).map_or(PIECE, |left| left.min(PIECE));
-            let count = frames.read(&mut piece[..wanted])?;
+            let count = decoder.read(&mut piece[..wanted])?;
             if count == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
@@ -129,17 +163,32 @@ impl Unpacked {
         if checksum.finalize() != self.checksum.clone().finalize() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok(frames)
+        Ok(decoder)
+    }
+}
+
+impl Read for Decoder {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Decoder::Program(program) => program.read(buffer),
+            Decoder::Own(frames) => frames.read(buffer),
+            Decoder::Undecided(..) | Decoder::Failed => Err(io::ErrorKind::InvalidData.into()),
+        }
     }
 }
 
 impl Read for Unpacked {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let by_program = match &mut self.decoder {
-            Decoder::Program(program) => program.read(buffer),
-            Decoder::Own(frames) => return frames.read(buffer),
-        };
-        let error = match by_program {
+        if let Decoder::Undecided(..) = self.decoder {
+            if let Decoder::Undecided(command, length) = mem::replace(&mut self.decoder, Decoder::Failed) {
+                self.decoder = self.faster(command, length)?;
+            }
+        }
+        let read = self.decoder.read(buffer);
+        if !matches!(self.decoder, Decoder::Program(_)) {
+            return read;
+        }
+        let error = match read {
             Ok(count) => {
                 self.count += count as u64;
                 self.checksum.update(&buffer[..count]);
@@ -147,16 +196,72 @@ impl Read for Unpacked {
             }
             Err(error) => error,
         };
+        // The program and what it unpacked make room for the other decoder.
+        self.decoder = Decoder::Failed;
         not_cancelled(&self.cancel)?;
         glib::g_debug!(
             crate::LOG_DOMAIN,
             "zstd stopped after {} bytes, the app goes on: {error}",
             self.count
         );
-        let mut frames = self.own_decoder()?;
-        let count = frames.read(buffer);
-        self.decoder = Decoder::Own(frames);
-        count
+        self.decoder = self.own_decoder_from_here()?;
+        self.decoder.read(buffer)
+    }
+}
+
+/// How much of an archive is in blocks of each kind, in bytes, as their
+/// headers state it.
+#[derive(Debug, Default)]
+struct Kinds {
+    /// What compressed blocks are packed to, which takes time to unpack.
+    compressed: u64,
+    /// What stored blocks and repeated bytes unpack to, which is copied.
+    copied: u64,
+}
+
+impl Kinds {
+    /// How long looking through an archive of `length` bytes may take:
+    /// about a quarter of the time the app's decoder needs to copy it. In
+    /// that time all headers are read, unless the disk or share is slow.
+    fn looking_for(length: u64) -> Duration {
+        Duration::from_millis(20) + Duration::from_micros(length / 10_000)
+    }
+
+    /// Looks through the headers of the archive's blocks for a time, or
+    /// until one cannot be read, which its decoder will say.
+    fn of(source: &SharedStream, length: u64, time: Duration, cancel: &Cancellation) -> Self {
+        let begun = Instant::now();
+        let mut kinds = Self::default();
+        let mut frames = Frames::new(source.clone(), cancel);
+        while source.position() < length && begun.elapsed() < time && !cancel.is_cancelled() {
+            if kinds.add_next(&mut frames).is_err() {
+                break;
+            }
+        }
+        kinds
+    }
+
+    /// Adds the next block, or passes the start of a frame.
+    fn add_next(&mut self, frames: &mut Frames) -> io::Result<()> {
+        match frames.next {
+            Next::Frame => frames.start_frame(&mut Vec::new()),
+            Next::Block { has_checksum } => {
+                let block = frames.start_block(has_checksum)?;
+                match block.kind {
+                    COMPRESSED => self.compressed += u64::from(block.size),
+                    _ => self.copied += u64::from(block.size),
+                }
+                frames.source.pass_over(block.length.into())
+            }
+            Next::End | Next::Refused => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    /// Whether the program is the faster way. It saves 6 to 16 ms for each
+    /// MB that is compressed, and the pipes cost 0.7 ms for each MB that is
+    /// only copied.
+    fn suit_the_program(&self) -> bool {
+        self.compressed * 9 > self.copied
     }
 }
 
@@ -173,11 +278,16 @@ struct Program {
     /// rest of the stream.
     held: VecDeque<u8>,
     has_ended: bool,
+    /// How long it may do nothing, and has done so while the app waited.
+    patience: Duration,
+    idle: Duration,
     cancel: Cancellation,
 }
 
 impl Program {
     fn start(mut command: Command, source: SharedStream, cancel: &Cancellation) -> io::Result<Self> {
+        #[cfg(test)]
+        tests::STARTED.set(tests::STARTED.get() + 1);
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -195,23 +305,24 @@ impl Program {
         Ok(Self {
             running,
             stdin: Some(stdin),
-            frames: Frames {
-                source,
-                next: Next::Frame,
-                window: 0,
-                cancel: cancel.clone(),
-            },
+            frames: Frames::new(source, cancel),
             piece: Vec::new(),
             written: 0,
             held: VecDeque::new(),
             has_ended: false,
+            patience: PATIENCE,
+            idle: Duration::ZERO,
             cancel: cancel.clone(),
         })
     }
 
     /// Waits a moment for the program to take or to give something, and
     /// says which it does.
-    fn wait(&self) -> io::Result<(bool, bool)> {
+    ///
+    /// # Errors
+    ///
+    /// It did neither for too long.
+    fn wait(&mut self) -> io::Result<(bool, bool)> {
         let mut pipes = vec![PollFd::new(&self.running.stdout, PollFlags::IN)];
         pipes.extend(self.stdin.iter().map(|stdin| PollFd::new(stdin, PollFlags::OUT)));
         let timeout = Timespec::try_from(LOOK_AGAIN).map_err(io::Error::other)?;
@@ -220,7 +331,25 @@ impl Program {
             Err(error) => return Err(error.into()),
         }
         let is_ready = |pipe: &PollFd<'_>| !pipe.revents().is_empty();
-        Ok((pipes.get(1).is_some_and(is_ready), is_ready(&pipes[0])))
+        let ready = (pipes.get(1).is_some_and(is_ready), is_ready(&pipes[0]));
+        if ready == (false, false) {
+            self.has_idled(LOOK_AGAIN)?;
+        } else {
+            self.idle = Duration::ZERO;
+        }
+        Ok(ready)
+    }
+
+    /// Counts `time` the app waited for nothing.
+    fn has_idled(&mut self, time: Duration) -> io::Result<()> {
+        self.idle += time;
+        if self.idle > self.patience {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the program does nothing",
+            ));
+        }
+        Ok(())
     }
 
     /// Hands the program as much as it takes.
@@ -247,7 +376,9 @@ impl Program {
                 return Ok(status.success());
             }
             not_cancelled(&self.cancel)?;
-            std::thread::sleep(Duration::from_millis(1));
+            let moment = Duration::from_millis(1);
+            std::thread::sleep(moment);
+            self.has_idled(moment)?;
         }
     }
 
@@ -288,6 +419,9 @@ impl Read for Program {
         while !self.has_ended && self.held.len() <= self.frames.window {
             piece.resize(PIECE, 0);
             let count = self.unpack(&mut piece)?;
+            // Growing step by step would take up to twice the window.
+            let most = self.frames.window + PIECE;
+            self.held.reserve_exact(most.saturating_sub(self.held.len()));
             self.held.extend(&piece[..count]);
             self.has_ended = count == 0;
         }
@@ -322,7 +456,28 @@ enum Next {
     Refused,
 }
 
+/// A block of a frame, whose header is read.
+struct Block {
+    header: [u8; 3],
+    kind: u32,
+    /// The size its header states: of what follows, or for a repeated byte
+    /// of what it unpacks to.
+    size: u32,
+    /// How many bytes follow, with the frame's checksum after the last
+    /// block.
+    length: u32,
+}
+
 impl Frames {
+    fn new(source: SharedStream, cancel: &Cancellation) -> Self {
+        Self {
+            source,
+            next: Next::Frame,
+            window: 0,
+            cancel: cancel.clone(),
+        }
+    }
+
     /// Adds the next blocks of the stream to `piece`, [`PIECE`] and up to
     /// one more block; none when it ended.
     ///
@@ -337,25 +492,36 @@ impl Frames {
                 Next::Frame if self.source.is_at_end()? => self.next = Next::End,
                 Next::Frame => self.start_frame(piece)?,
                 Next::Block { has_checksum } => {
-                    let mut header = [0; 4];
-                    self.source.read_exact(&mut header[..3])?;
-                    let fields = u32::from_le_bytes(header);
-                    let (is_last, kind, size) = (fields & 1 == 1, fields >> 1 & 3, fields >> 3);
-                    if size > MAX_BLOCK {
-                        return Err(io::ErrorKind::InvalidData.into());
-                    }
-                    // A repeated byte is there once.
-                    let mut length = if kind == REPEATED { 1 } else { size };
-                    if is_last {
-                        length += if has_checksum { 4 } else { 0 };
-                        self.next = Next::Frame;
-                    }
-                    self.copy(&header[..3], length, piece)?;
+                    let block = self.start_block(has_checksum)?;
+                    self.copy(&block.header, block.length, piece)?;
                 }
                 Next::End | Next::Refused => break,
             }
         }
         Ok(())
+    }
+
+    /// Reads the header of the next block of a frame.
+    fn start_block(&mut self, has_checksum: bool) -> io::Result<Block> {
+        let mut header = [0; 3];
+        self.source.read_exact(&mut header)?;
+        let fields = u32::from_le_bytes([header[0], header[1], header[2], 0]);
+        let (is_last, kind, size) = (fields & 1 == 1, fields >> 1 & 3, fields >> 3);
+        if size > MAX_BLOCK {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        // A repeated byte is there once.
+        let mut length = if kind == REPEATED { 1 } else { size };
+        if is_last {
+            length += if has_checksum { 4 } else { 0 };
+            self.next = Next::Frame;
+        }
+        Ok(Block {
+            header,
+            kind,
+            size,
+            length,
+        })
     }
 
     /// Adds `start` and the next `length` bytes to `piece`, or nothing when
@@ -411,13 +577,20 @@ fn not_cancelled(cancel: &Cancellation) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::io::Cursor;
     use std::path::Path;
-    use std::time::Instant;
 
     use ruzstd::encoding::{compress_to_vec, CompressionLevel};
 
+    use super::super::tests::tar_of;
+    use super::super::{TarArchive, TarCompression};
     use super::*;
+
+    thread_local! {
+        /// How many programs were started.
+        pub(super) static STARTED: Cell<u32> = const { Cell::new(0) };
+    }
 
     fn source_of(stream: &[u8]) -> SharedStream {
         SharedStream::new(Box::new(Cursor::new(stream.to_vec())), true)
@@ -439,6 +612,36 @@ mod tests {
 
     fn frame(data: &[u8]) -> Vec<u8> {
         compress_to_vec(data, CompressionLevel::Fastest)
+    }
+
+    /// A frame of `blocks` (kind, size, what follows the header), with a
+    /// window of 1 KiB times two to the power of `window`.
+    fn frame_of(window: u8, blocks: &[(u32, u32, &[u8])]) -> Vec<u8> {
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0, window << 3];
+        for (index, (kind, size, data)) in blocks.iter().enumerate() {
+            let is_last = u32::from(index + 1 == blocks.len());
+            frame.extend_from_slice(&(size << 3 | kind << 1 | is_last).to_le_bytes()[..3]);
+            frame.extend_from_slice(data);
+        }
+        frame
+    }
+
+    /// A frame of 32 blocks of 128 KiB that are stored as they are.
+    fn stored_frame() -> Vec<u8> {
+        let block = vec![3; MAX_BLOCK as usize];
+        frame_of(10, &[(0, MAX_BLOCK, &block[..]); 32])
+    }
+
+    /// Whether [`decoder`] starts the program for `stream`, said to be
+    /// `length` bytes long. Tried again, as looking through it ends early
+    /// on a busy computer.
+    fn starts_program(stream: &[u8], length: Option<u64>) -> bool {
+        (0..20).any(|_| {
+            let before = STARTED.get();
+            let mut reader = decoder(source_of(stream), length, &Cancellation::new());
+            reader.read_exact(&mut [0]).expect("unpacks");
+            STARTED.get() > before
+        })
     }
 
     fn skippable_frame(length: u8) -> Vec<u8> {
@@ -488,18 +691,26 @@ mod tests {
         read_all(ZstdFrames { source, frame: None })
     }
 
+    /// The stream `source`, unpacked by `command` whatever it holds.
+    fn unpacked_by(command: Command, source: SharedStream, cancel: &Cancellation) -> Unpacked {
+        let mut unpacked = Unpacked {
+            source,
+            decoder: Decoder::Failed,
+            count: 0,
+            checksum: crc32fast::Hasher::new(),
+            cancel: cancel.clone(),
+        };
+        unpacked.decoder = unpacked.by(command);
+        unpacked
+    }
+
     fn by(command: Command, stream: &[u8]) -> (Vec<u8>, Result<(), io::ErrorKind>) {
-        read_all(Unpacked::by(command, source_of(stream), &Cancellation::new()))
+        read_all(unpacked_by(command, source_of(stream), &Cancellation::new()))
     }
 
     /// The whole stream as the program gets it, or how that ends.
     fn frames_of(stream: &[u8]) -> (Vec<u8>, Next, bool) {
-        let mut frames = Frames {
-            source: source_of(stream),
-            next: Next::Frame,
-            window: 0,
-            cancel: Cancellation::new(),
-        };
+        let mut frames = Frames::new(source_of(stream), &Cancellation::new());
         let mut all = Vec::new();
         loop {
             let mut piece = Vec::new();
@@ -530,6 +741,9 @@ mod tests {
         let large_window = [0x28, 0xb5, 0x2f, 0xfd, 0, 144, 1, 0, 0];
         let (fed, _, is_well) = frames_of(&[&first[..], &large_window].concat());
         assert_eq!((fed, is_well), (first.clone(), false));
+        let large_block = frame_of(10, &[(0, MAX_BLOCK + 1, &vec![0; MAX_BLOCK as usize + 1])]);
+        let (_, _, is_well) = frames_of(&large_block);
+        assert!(!is_well);
         for cut in [3, 5, 9, first.len() / 2, first.len() - 1] {
             let (_, _, is_well) = frames_of(&first[..cut]);
             assert!(!is_well, "cut at {cut}");
@@ -550,7 +764,16 @@ mod tests {
         let mut wrong_checksum = joined.clone();
         let last = wrong_checksum.len() - 12;
         wrong_checksum[last] ^= 1;
+        // 384 KiB that end in damage, held back for a window of 1 MiB also
+        // while the next frame, with a small one, is read ahead.
+        let repeated = (REPEATED, MAX_BLOCK, &[5][..]);
+        let damaged = (COMPRESSED, 10, &[0xff; 10][..]);
+        let large_then_small = [
+            frame_of(10, &[repeated, repeated, repeated, damaged]),
+            frame_of(0, &[(0, 3, b"end")]),
+        ];
         let mut streams = vec![
+            large_then_small.concat(),
             first.clone(),
             joined.clone(),
             wrong_checksum,
@@ -607,24 +830,33 @@ mod tests {
             assert_eq!(end, Ok(()), "{shown}");
             assert!(unpacked == content, "{shown}");
         }
+        // Closed before it got everything, whatever it says.
+        let stored = vec![9; 100_000];
+        let stream_of_one_piece = frame_of(10, &[(0, 100_000, &stored)]);
+        let (unpacked, end) = by(
+            script("exec <&-; head -c 1000 /dev/zero | tr '\\0' '\\11'"),
+            &stream_of_one_piece,
+        );
+        assert_eq!((unpacked.len(), end), (stored.len(), Ok(())));
         // Other data than the archive's is never mixed with it.
         let (_, end) = by(script("head -c 2500000 /dev/zero; exit 1"), &stream);
         assert_eq!(end, Err(io::ErrorKind::InvalidData));
     }
 
     /// Cancel ends a read at once although the program hangs, and the
-    /// program is gone with its reader.
+    /// program is gone with it.
     ///
     /// parity: ARC-011
     #[test]
     fn cancelling_stops_a_program_that_hangs() {
         let cancel = Cancellation::new();
         let stream = frame(&data(3_000_000, 6));
-        let mut unpacked = Unpacked::by(script("exec sleep 30"), source_of(&stream), &cancel);
+        let mut unpacked = unpacked_by(script("exec sleep 30"), source_of(&stream), &cancel);
         let Decoder::Program(program) = &unpacked.decoder else {
             panic!("the program starts");
         };
         let process = format!("/proc/{}", program.running.child.id());
+        assert!(Path::new(&process).exists());
         let begun = Instant::now();
         let canceller = cancel.clone();
         let cancelling = std::thread::spawn(move || {
@@ -637,8 +869,6 @@ mod tests {
         cancelling.join().expect("cancelled");
         assert!(error.is_err());
         assert!(begun.elapsed() < Duration::from_secs(10));
-        assert!(Path::new(&process).exists());
-        drop(unpacked);
         assert!(
             !Path::new(&process).exists(),
             "no process stays, not even a zombie"
@@ -654,7 +884,7 @@ mod tests {
         let Some(command) = real_program() else { return };
         let stream = frame(&data(40_000_000, 8));
         let source = source_of(&stream);
-        let mut unpacked = Unpacked::by(command, source.clone(), &Cancellation::new());
+        let mut unpacked = unpacked_by(command, source.clone(), &Cancellation::new());
 
         unpacked.read_exact(&mut [0; 1000]).expect("unpacks");
         std::thread::sleep(Duration::from_millis(300));
@@ -698,5 +928,144 @@ mod tests {
             .expect("starts");
         let _ = child.stdin.take().expect("its input").write_all(&frame);
         assert!(!child.wait().expect("ends").success());
+    }
+
+    /// The program unpacks what is compressed. Data stored as it is, or one
+    /// byte repeated, passes the app's decoder faster, and a mixed archive
+    /// goes by what takes longer.
+    ///
+    /// parity: ARC-024
+    #[test]
+    fn the_kinds_of_the_blocks_choose_the_decoder() {
+        let compressed = frame(&data(3_000_000, 9));
+        let stored = stored_frame();
+        let repeated = frame_of(10, &[(REPEATED, MAX_BLOCK, &[0][..]); 100]);
+        let suits = |stream: &[u8], time| {
+            let length = stream.len() as u64;
+            Kinds::of(&source_of(stream), length, time, &Cancellation::new()).suit_the_program()
+        };
+        assert!(suits(&compressed, Duration::MAX));
+        assert!(!suits(&stored, Duration::MAX));
+        assert!(!suits(&repeated, Duration::MAX));
+        assert!(!suits(&[], Duration::MAX));
+        for mixed in [
+            [&stored[..], &skippable_frame(9), &compressed],
+            [&compressed, &[], &stored],
+        ] {
+            assert!(suits(&mixed.concat(), Duration::MAX));
+        }
+        let little = [&stored[..], &stored, &stored, &stored, &stored, &compressed[..]].concat();
+        assert!(!suits(&little, Duration::MAX));
+        // What is seen in time counts, and nothing seen is no reason.
+        assert!(!suits(&compressed, Duration::ZERO));
+    }
+
+    /// A large archive is unpacked by the program, also when it is read a
+    /// second time, and a small one never.
+    ///
+    /// parity: ARC-024
+    #[test]
+    fn a_large_archive_is_unpacked_by_the_program() {
+        if zstd_command().is_none() {
+            eprintln!("zstd or its sandbox is missing: nothing is checked");
+            return;
+        }
+        let part = data(128 * 1024, 10);
+        let packed = frame(&part);
+        let count = usize::try_from(WORTH_A_PROGRAM).expect("small") / packed.len() + 1;
+        let tar = tar_of(&[("a", b'0', &part.repeat(count))]);
+        let (header, rest) = tar.split_at(512);
+        let end = frame(&rest[part.len() * count..]);
+        let archive = [frame(header), packed.repeat(count), end].concat();
+        let length = archive.len() as u64;
+        assert!(starts_program(&archive, Some(length)));
+        assert!(!starts_program(&archive, Some(WORTH_A_PROGRAM - 1)));
+        assert!(!starts_program(&archive, None));
+        assert!(!starts_program(&stored_frame().repeat(3), Some(length)));
+
+        let open = || Box::new(Cursor::new(archive.clone()));
+        let cancel = Cancellation::new();
+        let is_read_by_the_program = (0..20).any(|_| {
+            let opened = TarArchive::open_file(open(), TarCompression::Zstd, 10, (0, &mut |_| {}), &cancel);
+            let contents = opened.expect("opens").into_contents();
+            let before = STARTED.get();
+            let mut again = TarArchive::reopen(contents, open(), &cancel);
+            let mut start = [0; 512];
+            let mut member = again.open_member(0).expect("the member");
+            member.read_chunk(&mut start).expect("reads");
+            assert_eq!(start, part[..512]);
+            STARTED.get() > before
+        });
+        assert!(is_read_by_the_program);
+    }
+
+    /// A program that does nothing while the app waits is given up, before,
+    /// in and after its work, and the own decoder goes on. One that waits
+    /// for the app is not.
+    ///
+    /// parity: ARC-024
+    #[test]
+    fn a_program_that_hangs_is_replaced_by_the_own_decoder() {
+        let content = data(3_000_000, 11);
+        let stream = [frame(&content[..2_000_000]), frame(&content[2_000_000..])].concat();
+        let file = tempfile::NamedTempFile::new().expect("a file");
+        std::fs::write(file.path(), &content).expect("the content");
+        let path = file.path().display();
+        let begin = |command| {
+            let mut unpacked = unpacked_by(command, source_of(&stream), &Cancellation::new());
+            let Decoder::Program(program) = &mut unpacked.decoder else {
+                panic!("the program starts");
+            };
+            assert_eq!(program.patience, PATIENCE);
+            program.patience = Duration::from_secs(1);
+            unpacked
+        };
+        for command in [
+            script("exec sleep 60"),
+            script(&format!("head -c 1500000 {path}; exec sleep 60")),
+            script(&format!("cat {path}; cat > /dev/null; exec sleep 60 > /dev/null")),
+        ] {
+            let shown = format!("{command:?}");
+            let begun = Instant::now();
+            let (unpacked, end) = read_all(begin(command));
+            assert_eq!(end, Ok(()), "{shown}");
+            assert!(unpacked == content, "{shown}");
+            assert!(begun.elapsed() < Duration::from_secs(40), "{shown}");
+        }
+
+        let mut unpacked = begin(script(&format!("cat {path}; cat > /dev/null")));
+        unpacked.read_exact(&mut [0; 512]).expect("unpacks");
+        std::thread::sleep(Duration::from_millis(1300));
+        unpacked.read_exact(&mut [0; 512]).expect("unpacks");
+        assert!(matches!(unpacked.decoder, Decoder::Program(_)));
+        // Nor is a slow one that goes on in time, over and over.
+        let slow = script(&format!(
+            "for part in 0 1 2 3 4 5; do tail -c +$((part * 500000 + 1)) {path} | head -c 500000; sleep 0.3; done; \
+             cat > /dev/null"
+        ));
+        let mut unpacked = begin(slow);
+        unpacked.read_exact(&mut vec![0; content.len()]).expect("unpacks");
+        assert_eq!(unpacked.read(&mut [0]).expect("ends"), 0);
+        assert!(matches!(unpacked.decoder, Decoder::Program(_)));
+    }
+
+    /// Holding back a window takes no more memory than the window.
+    ///
+    /// parity: ARC-005
+    #[test]
+    fn holding_back_takes_no_more_than_the_window() {
+        let Some(command) = real_program() else { return };
+        let window = 1 << 23;
+        let stream = frame_of(13, &[(REPEATED, MAX_BLOCK, &[1][..]); 200]);
+        let mut unpacked = unpacked_by(command, source_of(&stream), &Cancellation::new());
+        for _ in 0..40 {
+            unpacked.read_exact(&mut vec![0; PIECE]).expect("unpacks");
+        }
+        let Decoder::Program(program) = &unpacked.decoder else {
+            panic!("the program unpacks it");
+        };
+        assert_eq!(program.frames.window, window);
+        assert!(program.held.len() >= window);
+        assert!(program.held.capacity() <= window + PIECE);
     }
 }

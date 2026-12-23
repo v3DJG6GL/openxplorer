@@ -91,8 +91,8 @@ impl TarCompression {
 struct Source {
     stream: BufReader<Box<dyn ArchiveStream>>,
     /// Whether the buffer is filled. It is not while only the headers of a
-    /// plain TAR are read, which would read far more than them from a
-    /// share.
+    /// plain TAR or of Zstandard blocks are read, which would read far more
+    /// than them from a share.
     reads_ahead: bool,
     /// How far it has been read.
     position: u64,
@@ -130,9 +130,10 @@ impl SharedStream {
         })))
     }
 
-    /// Reads through the buffer from here on.
-    fn read_ahead(&self) {
-        self.0.borrow_mut().reads_ahead = true;
+    /// Reads through the buffer from here on, or without it, when there is
+    /// nothing in it.
+    fn set_reads_ahead(&self, reads_ahead: bool) {
+        self.0.borrow_mut().reads_ahead = reads_ahead;
     }
 
     /// How far the archive has been read.
@@ -164,8 +165,8 @@ impl SharedStream {
 
 /// A Zstandard stream of one frame or more, as `pzstd` writes it or as
 /// `.zst` files joined together make it; skippable frames are passed over.
-/// A large one is unpacked by the system's `zstd` instead, which must
-/// accept exactly what this one does (`zstd_program`).
+/// A large one may be unpacked by the system's `zstd` instead, which this
+/// one takes over from where it does not succeed (`zstd_program`).
 struct ZstdFrames {
     source: SharedStream,
     frame: Option<ruzstd::decoding::StreamingDecoder<ZstdSource, ruzstd::decoding::FrameDecoder>>,
@@ -430,7 +431,7 @@ impl TarArchive {
         archive.read_headers(max_members, report)?;
         if limit > 0 {
             // Every member is read next.
-            archive.source.read_ahead();
+            archive.source.set_reads_ahead(true);
         }
         // ARC-017: a plain TAR's members cost what they hold.
         if let Some(length) = file_length.filter(|_| compression != TarCompression::None) {
@@ -564,7 +565,10 @@ impl TarArchive {
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             self.cancel.check()?;
-            let read = self.reader.read(&mut buffer).map_err(damaged)?;
+            let read = self
+                .reader
+                .read(&mut buffer)
+                .map_err(|error| damaged(error, &self.cancel))?;
             if read == 0 {
                 return Ok(());
             }
@@ -696,7 +700,10 @@ impl TarArchive {
     fn read_block(&mut self, block: &mut [u8; BLOCK]) -> Result<bool, ArchiveError> {
         let mut filled = 0;
         while filled < BLOCK {
-            let count = self.reader.read(&mut block[filled..]).map_err(damaged)?;
+            let count = self
+                .reader
+                .read(&mut block[filled..])
+                .map_err(|error| damaged(error, &self.cancel))?;
             if count == 0 {
                 return if filled == 0 {
                     Ok(false)
@@ -723,7 +730,9 @@ impl TarArchive {
             return Err(ArchiveError::DamagedArchive);
         }
         let mut data = vec![0u8; usize::try_from(padded).map_err(|_| ArchiveError::DamagedArchive)?];
-        self.reader.read_exact(&mut data).map_err(damaged)?;
+        self.reader
+            .read_exact(&mut data)
+            .map_err(|error| damaged(error, &self.cancel))?;
         self.position += padded;
         blocks.update(&data);
         data.truncate(usize::try_from(size).unwrap_or(data.len()));
@@ -773,7 +782,10 @@ impl TarArchive {
         while left > 0 {
             self.cancel.check()?;
             let wanted = usize::try_from(left.min(buffer.len() as u64)).unwrap_or(buffer.len());
-            let read = self.reader.read(&mut buffer[..wanted]).map_err(damaged)?;
+            let read = self
+                .reader
+                .read(&mut buffer[..wanted])
+                .map_err(|error| damaged(error, &self.cancel))?;
             if read == 0 {
                 return Err(ArchiveError::DamagedArchive);
             }
@@ -807,7 +819,7 @@ impl TarMemberReader<'_> {
             self.archive.cancel.check()?;
             let piece = &mut buffer[filled..wanted];
             let count = self.archive.reader.read(piece);
-            let count = count.map_err(|error| damaged(error).unless_cancelled(&self.archive.cancel))?;
+            let count = count.map_err(|error| damaged(error, &self.archive.cancel))?;
             if count == 0 {
                 return Err(ArchiveError::TruncatedMember);
             }
@@ -897,13 +909,15 @@ fn padded(size: u64) -> Result<u64, ArchiveError> {
         .ok_or(ArchiveError::DamagedArchive)
 }
 
-/// Distinguishes damaged data from a decoder's memory limit.
-fn damaged(error: io::Error) -> ArchiveError {
-    match error.kind() {
+/// Distinguishes damaged data from a decoder's memory limit; once `cancel`
+/// is cancelled, that is what went wrong.
+fn damaged(error: io::Error, cancel: &Cancellation) -> ArchiveError {
+    let error = match error.kind() {
         io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => ArchiveError::DamagedArchive,
         io::ErrorKind::OutOfMemory => ArchiveError::DecoderMemoryLimit,
         _ => error.into(),
-    }
+    };
+    error.unless_cancelled(cancel)
 }
 
 #[cfg(test)]
@@ -913,6 +927,77 @@ pub(super) mod tests {
 
     use super::header::ustar;
     use super::*;
+
+    /// An archive whose reading is cancelled, and then fails, once it was
+    /// read `reads_left` times.
+    struct Cancelling {
+        archive: Cursor<Vec<u8>>,
+        reads_left: usize,
+        cancel: Cancellation,
+    }
+
+    impl Read for Cancelling {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if self.reads_left == 0 {
+                self.cancel.cancel();
+                return Err(io::Error::other("the call was given up"));
+            }
+            self.reads_left -= 1;
+            self.archive.read(buffer)
+        }
+    }
+
+    impl Seek for Cancelling {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            self.archive.seek(position)
+        }
+    }
+
+    /// Whatever is read when the user cancels, a header, a long name, a
+    /// file's data or the rest of the stream, the error is that and not the
+    /// one of the read it ended.
+    ///
+    /// parity: ARC-011
+    #[test]
+    fn cancelling_any_read_is_no_other_error() {
+        let long_name = [b'n'; 600];
+        let archive = tar_of(&[
+            ("long", b'L', &long_name),
+            ("short", b'0', &[7; 3000]),
+            ("b", b'0', b"b"),
+        ]);
+        // As a file, and as the output of a program, read to its end.
+        for is_file in [true, false] {
+            let mut cancelled = 0;
+            for reads_left in 0.. {
+                let cancel = Cancellation::new();
+                let source = Box::new(Cancelling {
+                    archive: Cursor::new(archive.clone()),
+                    reads_left,
+                    cancel: cancel.clone(),
+                });
+                let opened = if is_file {
+                    TarArchive::open_file(source, TarCompression::None, 10, (0, &mut |_| {}), &cancel)
+                } else {
+                    TarArchive::open(source, 10, &mut |_| {}, &cancel)
+                };
+                let read = opened.and_then(|mut tar| {
+                    if !is_file {
+                        return tar.read_to_end();
+                    }
+                    let mut member = tar.open_member(0)?;
+                    while member.read_chunk(&mut [0; BLOCK])? > 0 {}
+                    Ok(())
+                });
+                match read {
+                    Ok(()) => break,
+                    Err(error) => assert_eq!(error, ArchiveError::Cancelled, "after {reads_left} reads"),
+                }
+                cancelled += 1;
+            }
+            assert!(cancelled > 0);
+        }
+    }
 
     /// A TAR of `entries` (name, kind, data), with the end blocks.
     pub(crate) fn tar_of(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {

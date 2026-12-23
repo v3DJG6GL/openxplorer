@@ -20,7 +20,11 @@ use archive_support::{
 /// `last.txt`, packed into two Zstandard frames and more than 8 MiB.
 fn large_archive() -> (ExtractionFixture, Vec<u8>) {
     let fixture = ExtractionFixture::new();
-    let data = incompressible_bytes(12_000_000);
+    // Seven bits a byte: the program is there for data that is packed.
+    let data: Vec<u8> = incompressible_bytes(12_000_000)
+        .iter()
+        .map(|byte| byte & 0x7f)
+        .collect();
     let source = fixture.root.join("coast.bin");
     fs::write(&source, &data).expect("the data");
     let tar = fixture.root.join("sample.tar");
@@ -39,7 +43,13 @@ fn large_archive() -> (ExtractionFixture, Vec<u8>) {
     let frame =
         |part: &[u8]| ruzstd::encoding::compress_to_vec(part, ruzstd::encoding::CompressionLevel::Fastest);
     let (first, second) = tar.split_at(tar.len() / 2);
-    fs::write(&fixture.archive, [frame(first), frame(second)].concat()).expect("the archive");
+    let archive = [frame(first), frame(second)].concat();
+    assert!(
+        (8 << 20..11_500_000).contains(&archive.len()),
+        "{}",
+        archive.len()
+    );
+    fs::write(&fixture.archive, archive).expect("the archive");
     (fixture, data)
 }
 

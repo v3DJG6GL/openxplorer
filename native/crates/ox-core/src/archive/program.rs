@@ -216,3 +216,61 @@ fn sandbox() -> Option<Sandbox> {
         })
         .clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the system's own folders count, not one whose name starts the
+    /// same and none of the user's.
+    ///
+    /// parity: ARC-024
+    #[test]
+    fn a_system_program_is_in_the_systems_folders() {
+        for program in ["/usr/bin/zstd", "/nix/store/abc-zstd/bin/zstd"] {
+            assert!(is_in_system(Path::new(program)), "{program}");
+        }
+        for program in [
+            "/home/demo/bin/zstd",
+            "/usrlocal/zstd",
+            "/tmp/usr/bin/zstd",
+            "zstd",
+        ] {
+            assert!(!is_in_system(Path::new(program)), "{program}");
+        }
+        assert_eq!(system_program("no-such-program"), None);
+        assert!(system_program("sh").is_some());
+    }
+
+    /// What a program sees in the sandbox: neither the user's folders nor
+    /// the network, and no other process.
+    ///
+    /// parity: ARC-005
+    #[test]
+    fn a_program_sees_no_user_files_and_no_network() {
+        let limits = Limits {
+            memory: 1 << 28,
+            is_nice: false,
+        };
+        let shell = system_program("sh").expect("a shell");
+        let script = OsStr::new("ls -A /; echo; readlink /proc/self/ns/net; echo /proc/[0-9]*");
+        let Some(mut command) = sandboxed_command(&shell, &[OsStr::new("-c"), script], limits) else {
+            eprintln!("there is no sandbox here: nothing is checked");
+            return;
+        };
+        let output = command.output().expect("runs");
+        let output = String::from_utf8(output.stdout).expect("text");
+        let (folders, rest) = output.split_once("\n\n").expect("the folders");
+
+        let seen: Vec<&str> = folders.lines().collect();
+        assert!(seen.contains(&"usr"), "{seen:?}");
+        for hidden in ["home", "root", "tmp", "var", "mnt", "media", "srv"] {
+            assert!(!seen.contains(&hidden), "{seen:?}");
+        }
+        let (network, processes) = rest.split_once('\n').expect("the network");
+        let own = std::fs::read_link("/proc/self/ns/net").expect("the app's network");
+        assert!(network.starts_with("net:"), "{network}");
+        assert_ne!(Path::new(network), own);
+        assert!(processes.split_whitespace().count() <= 3, "{processes}");
+    }
+}
