@@ -11,6 +11,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::arrivals::Arrivals;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
 use super::commit::commit_replace;
@@ -89,6 +90,9 @@ pub struct TransferEngine {
     resume: Option<ResumePoint>,
     /// The names of the items of the current [`Self::run_merging`].
     names: Option<EntryNames>,
+    /// What this engine's runs, the steps of one operation, put at the
+    /// destination: Replace leaves it alone (XFER-009).
+    arrivals: Arrivals,
 }
 
 impl fmt::Debug for TransferEngine {
@@ -248,14 +252,32 @@ impl TransferEngine {
             journal: None,
             resume: None,
             names: None,
+            arrivals: Arrivals::default(),
         }
+    }
+
+    /// Goes on with an operation whose earlier steps put `arrivals` at the
+    /// destination.
+    #[must_use]
+    pub(crate) fn with_arrivals(mut self, arrivals: Arrivals) -> Self {
+        self.arrivals = arrivals;
+        self
+    }
+
+    /// What this engine's runs put at the destination.
+    pub(crate) fn arrivals(&mut self) -> &mut Arrivals {
+        &mut self.arrivals
     }
 
     /// Records in `journal` which items of its copies and moves ended, the
     /// staging of the item being copied and a big file's checkpoints, so a
-    /// run the app never finished can be resumed.
+    /// run the app never finished can be resumed. Goes on with what the
+    /// interrupted attempts it records put at the destination.
     #[must_use]
     pub fn with_journal(mut self, journal: Option<TransferJournal>) -> Self {
+        if let Some(journal) = &journal {
+            self.arrivals = journal.arrivals();
+        }
         self.journal = journal;
         self
     }
@@ -394,13 +416,6 @@ impl TransferEngine {
     ) -> Self {
         self.elevated_merge_check = Some(Box::new(check));
         self
-    }
-
-    /// The check for folders a Replace into `placement` merges into: none
-    /// for an ordinary run, and for a run written as administrator the
-    /// installed check, or a refusal of every merge without one.
-    fn merge_check(&self, placement: &Placement) -> Option<&WriteGuard> {
-        merge_check(self.elevated_merge_check.as_deref(), placement)
     }
 
     /// Replaces the delay used between device cleanup retries (tests).
@@ -1142,6 +1157,14 @@ impl TransferEngine {
             names.refuse(&name);
         };
         let destination = destination.as_ref();
+        self.arrivals.start_item(&selected.uri, destination);
+        // XFER-009: refused before a big file is copied for nothing.
+        if placement.policy == ConflictPolicy::Replace
+            && selected.kind != NodeKind::Directory
+            && self.arrivals.holds(destination, batch.cancel)
+        {
+            return Err(Arrivals::refusal(destination));
+        }
         let outcome = self.transfer_to(batch, placement, selected, destination, state, staging);
         // Also when the copy is there but the original could not go.
         if let Some(names) = self
@@ -1224,13 +1247,7 @@ impl TransferEngine {
         let replaced;
         if placement.mode == TransferMode::Move {
             state.moved_from.remember(source);
-            let moved = self.move_item(
-                source,
-                destination,
-                placement.policy,
-                batch.cancel,
-                self.merge_check(placement),
-            );
+            let moved = self.move_item(placement, selected, destination, batch.cancel);
             match moved {
                 // XFER-013: the backend cannot move here (another filesystem,
                 // share or device). Once the user agreed, the item is copied
@@ -1273,18 +1290,27 @@ impl TransferEngine {
     /// cannot move, the engine copies through staging instead once the user
     /// agreed (XFER-013).
     fn move_item(
-        &self,
-        source: &dyn Node,
+        &mut self,
+        placement: &Placement,
+        selected: &SelectedItem,
         destination: &dyn Node,
-        policy: ConflictPolicy,
         cancel: &Cancellation,
-        merge_check: Option<&WriteGuard>,
     ) -> Result<bool, TransferError> {
-        if policy == ConflictPolicy::Replace {
-            commit_replace(source, destination, cancel, self.guard(), None, merge_check)
-        } else {
-            source.move_native(destination, Some(cancel)).map(|()| false)
+        let source = selected.node.as_ref();
+        if placement.policy == ConflictPolicy::Replace {
+            return commit_replace(
+                source,
+                destination,
+                cancel,
+                self.write_guard.as_deref(),
+                None,
+                merge_check(self.elevated_merge_check.as_deref(), placement),
+                &mut self.arrivals,
+            );
         }
+        source.move_native(destination, Some(cancel))?;
+        self.arrivals.add(destination, selected.info.identity);
+        Ok(false)
     }
 
     /// XFER-013: moves one item the backend cannot move natively by copying
@@ -1361,6 +1387,7 @@ impl TransferEngine {
             cancel,
             guard: self.write_guard.as_deref(),
             merge_check: merge_check(self.elevated_merge_check.as_deref(), placement),
+            arrivals: &mut self.arrivals,
             unstorable: &mut self.unstorable,
             failures: &mut self.failures,
             emit: &mut *self.emit,
@@ -1466,8 +1493,9 @@ impl TransferEngine {
     }
 }
 
-/// The check for folders a Replace into `placement` merges into, from the
-/// engine's `installed` check (see `TransferEngine::merge_check`).
+/// The check for folders a Replace into `placement` merges into: none for
+/// an ordinary run, and for a run written as administrator the engine's
+/// `installed` check, or a refusal of every merge without one.
 fn merge_check<'a>(installed: Option<&'a WriteGuard>, placement: &Placement) -> Option<&'a WriteGuard> {
     if placement.requested_folder.uri() == placement.destination_folder.uri() {
         return None;

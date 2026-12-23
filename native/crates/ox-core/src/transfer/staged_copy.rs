@@ -39,6 +39,7 @@
 
 use std::ffi::{OsStr, OsString};
 
+use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
 use super::commit::{commit_replace, publish_staged, verify_installation};
 use super::copy::Copier;
@@ -168,6 +169,8 @@ pub(crate) struct StagedCopy<'a> {
     /// Asked about every existing folder a Replace merges into, when the
     /// item is written as administrator (OPS-047).
     pub(crate) merge_check: Option<&'a WriteGuard>,
+    /// What the run put at its destination; receives the published copy.
+    pub(crate) arrivals: &'a mut Arrivals,
     /// What the destination cannot store, and the user's answers about it
     /// (XFER-028).
     pub(crate) unstorable: &'a mut Unstorable,
@@ -291,7 +294,7 @@ impl StagedCopy<'_> {
         })?;
         let published = self.identities_to_publish(stage);
         let replaced = self
-            .publish(stage, &mut modes)
+            .publish(stage, &mut modes, published.first().copied())
             .map_err(|error| explain_publish_error(error, layout))?;
         staging.published = published;
         if staging.place == StagingPlace::Device {
@@ -550,8 +553,13 @@ impl StagedCopy<'_> {
     /// no-overwrite race guard (XFER-007).
     ///
     /// Returns whether Replace overwrote or merged into an item that was
-    /// there ([`commit_replace`]).
-    fn publish(&self, stage: &Stage, modes: &mut DirectoryModes) -> Result<bool, TransferError> {
+    /// there ([`commit_replace`]). `identity` is who the staged item is.
+    fn publish(
+        &mut self,
+        stage: &Stage,
+        modes: &mut DirectoryModes,
+        identity: Option<ItemIdentity>,
+    ) -> Result<bool, TransferError> {
         if self.policy == ConflictPolicy::Replace {
             commit_replace(
                 stage.item(),
@@ -560,9 +568,12 @@ impl StagedCopy<'_> {
                 self.guard,
                 Some(modes),
                 self.merge_check,
+                self.arrivals,
             )
         } else {
-            publish_staged(stage.item(), self.destination, modes, self.cancel).map(|()| false)
+            publish_staged(stage.item(), self.destination, modes, self.cancel)?;
+            self.arrivals.add(self.destination, identity);
+            Ok(false)
         }
     }
 }
