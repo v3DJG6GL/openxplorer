@@ -7,7 +7,7 @@
 //! Keep both, with progress and Cancel in the transfer panel, so neither
 //! the live original nor the snapshot is replaced. As for every copy, a
 //! failure is asked about in the progress window (OPS-047) and nothing is
-//! said once it ends.
+//! said once it ends, except which entries got a number (XFER-002).
 //!
 //! With "Restore over the original (Windows)" on in Settings, Restore
 //! copies the version back into the item's own folder instead, as Windows
@@ -125,7 +125,7 @@ impl BrowserWindow {
                 window.finish_archive_operation();
                 window.reload_tabs_showing(&destination);
                 match outcome {
-                    Ok(_) => {}
+                    Ok(outcome) => window.tell_numbered(&outcome.result),
                     Err(error) if error.is_cancelled() => {}
                     Err(error) => window
                         .show_result_dialog(ox_core::i18n::gettext_static(STOPPED_TITLE), &error.to_string()),

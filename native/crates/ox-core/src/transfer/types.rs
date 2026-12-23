@@ -254,6 +254,19 @@ pub struct TransferResult {
     /// free by then, as when another program removed the item after the
     /// conflict was found, is not here.
     pub overwritten: Vec<String>,
+    /// The entries inside copied and moved folders that got a number
+    /// (XFER-002), in the folders' order. Only those that arrived.
+    pub numbered: Vec<NumberedEntry>,
+}
+
+/// An entry of a folder that arrived under another name, with a number,
+/// as the destination takes its own for that of another entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NumberedEntry {
+    /// The path it had, from the selected item's name on: `Project/readme`.
+    pub path: String,
+    /// The name it has now: `readme (2)`.
+    pub new_name: String,
 }
 
 /// One copied or moved item and where it is now.

@@ -9,7 +9,7 @@
 //! taken; the extraction itself refuses a taken name, so no check can
 //! race with another program.
 
-use ox_core::archive::{ArchiveError, ExtractedFolder};
+use ox_core::archive::{shown_member_name, ArchiveError, ExtractedFolder};
 
 /// The title of the dialog of a failed extraction.
 pub(crate) const EXTRACTION_STOPPED: &str = crate::i18n::message_id("Extraction stopped");
@@ -35,6 +35,18 @@ pub(crate) fn extraction_success_text(folder: &ExtractedFolder) -> String {
         count,
     );
     ox_core::i18n::format_message(&pattern, &[("count", &count.to_string()), ("name", &folder.name)])
+}
+
+/// `old → new`, with each name in a direction of its own (U+2068 to
+/// U+2069) and the line from left to right (U+200E), so a right-to-left
+/// name neither swaps the two nor moves the arrow.
+pub(crate) fn renamed_line(name: &str, new_name: &str) -> String {
+    let isolated = |name| format!("\u{2068}{}\u{2069}", shown_member_name(name));
+    let line = ox_core::i18n::format_message(
+        "{name} → {new_name}",
+        &[("name", &isolated(name)), ("new_name", &isolated(new_name))],
+    );
+    format!("\u{200e}{line}")
 }
 
 /// The folder names Extract here tries, in order: `name`, `name (2)`, …

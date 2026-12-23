@@ -11,19 +11,23 @@
 //! items the operation created selected (the Python app cleared the
 //! selection) and Undo remembers how to reverse it. As in Windows
 //! Explorer, nothing more is said: every item that failed was asked about
-//! in the progress window while it ran (OPS-047).
+//! in the progress window while it ran (OPS-047). Only the entries that
+//! got a number are listed then, which Windows has no case for (XFER-002).
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use gtk::glib;
+use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use ox_core::ops::{
     run_transfer, starting_label, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
     TransferRequest, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, CopyOptions, Progress};
+use ox_core::transfer::{Cancellation, CopyOptions, NumberedEntry, Progress, TransferResult};
 
 use crate::app_context::WriteHold;
+use crate::archive_view::{items_message, renamed_line};
 
 use super::unfinished::mark_unfinished;
 use crate::dialog;
@@ -66,6 +70,20 @@ impl FinishedOperation {
             select_after: outcome.created,
         }
     }
+}
+
+/// The message after a copy or move that numbered entries of its folders,
+/// as extracting names what it renamed (ARC-014): `old → new` for each,
+/// then a count of any past the first 20. `None` when none got a number.
+fn numbered_text(numbered: &[NumberedEntry]) -> Option<String> {
+    items_message(
+        crate::i18n::message_id(
+            "These names may not work in this location, so they were changed:\n\n{items}",
+        ),
+        "",
+        numbered,
+        |entry| renamed_line(&entry.path, &entry.new_name),
+    )
 }
 
 impl BrowserWindow {
@@ -398,6 +416,34 @@ impl BrowserWindow {
         }
     }
 
+    /// Names the entries that got a number in the ended copy or move of
+    /// `result`, if any (XFER-002), also after Cancel.
+    pub(in crate::window) fn tell_numbered(&self, result: &TransferResult) {
+        if let Some(text) = numbered_text(&result.numbered) {
+            self.show_numbered(text);
+        }
+    }
+
+    /// Shows `text` of [`Self::tell_numbered`] once the dialog shown now is
+    /// gone: another job's message, or one the user is filling in.
+    fn show_numbered(&self, text: String) {
+        let Some(shown) = self.dialog_layer().shown() else {
+            self.show_result_dialog(ox_core::i18n::gettext_static("Some items were renamed"), &text);
+            return;
+        };
+        let text = Cell::new(Some(text));
+        shown.connect_parent_notify(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                // Another dialog may take its place at once.
+                if let Some(text) = text.take() {
+                    glib::idle_add_local_once(move || window.show_numbered(text));
+                }
+            }
+        ));
+    }
+
     /// Lists the active folder again, then selects `uris` in it and
     /// scrolls to the first (the items an operation created or moved
     /// there, SEL-016; none clears the selection, as app.js does after
@@ -424,9 +470,39 @@ mod tests {
 
     use gtk::glib;
     use ox_core::ops::OpsError;
+    use ox_core::transfer::NumberedEntry;
 
+    use super::numbered_text;
     use crate::test_support::harness::{wait_for, Fixture, TestWindow};
     use crate::window::tests::file_ops_support::{dialog_over, open_dialog};
+
+    /// The entries that got a number are named as an extraction names what
+    /// it renamed, with the folder they are in; past 20 they are counted.
+    ///
+    /// parity: XFER-002
+    #[test]
+    fn numbered_entries_are_listed_with_their_paths_then_counted() {
+        let text = |paths: &[&str]| {
+            let numbered = paths.iter().map(|path| NumberedEntry {
+                path: (*path).to_owned(),
+                new_name: "readme (2)".to_owned(),
+            });
+            numbered_text(&numbered.collect::<Vec<_>>())
+        };
+
+        assert_eq!(text(&[]), None);
+        assert_eq!(
+            text(&["Project/readme", "Letters/2026/readme"]).as_deref(),
+            Some(
+                "These names may not work in this location, so they were changed:\n\n\
+                 \u{200e}\u{2068}Project/readme\u{2069} → \u{2068}readme (2)\u{2069}\n\
+                 \u{200e}\u{2068}Letters/2026/readme\u{2069} → \u{2068}readme (2)\u{2069}"
+            )
+        );
+        let many = text(&["Project/readme"; 23]).expect("a message");
+        assert_eq!(many.lines().count(), 2 + 20 + 1);
+        assert!(many.ends_with("\n…and 3 more."), "{many}");
+    }
 
     /// A request the user cancelled before any item ran, as during the
     /// free-space check of a large copy, ends without a word, as in

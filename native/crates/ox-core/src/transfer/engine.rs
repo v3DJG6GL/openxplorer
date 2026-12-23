@@ -795,6 +795,8 @@ impl TransferEngine {
             }
             result.errors.push(message);
         }
+        // Also when the copy is there but the original could not go.
+        result.numbered.append(&mut staging.numbered);
         match outcome {
             Ok(ItemOutcome::Skipped) => result.skipped.push(uri.to_owned()),
             Ok(ItemOutcome::Done) => {

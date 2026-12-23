@@ -390,6 +390,9 @@ impl BrowserWindow {
             finished
         });
         self.conclude_operation_in(finished, origin.as_deref()).await;
+        if let Ok(outcome) = &outcome {
+            self.tell_numbered(&outcome.result);
+        }
         if let Some(message) = not_removed {
             self.show_message(&message);
         }

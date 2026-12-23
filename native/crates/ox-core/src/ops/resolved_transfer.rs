@@ -49,6 +49,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use gio::prelude::*;
+
 use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
@@ -65,8 +67,8 @@ use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{planned_child, ListedFiles, SourceChange, Unreadable};
 use crate::transfer::{
-    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
-    Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
+    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, NumberedEntry,
+    Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
 };
 
 /// The most numbers tried for a kept-both name.
@@ -380,11 +382,13 @@ impl<'a> Run<'a> {
         Ok(self.finish())
     }
 
-    /// Runs one step, `run`, over the planned items `uris`, and adds
-    /// what it did to the outcome; true when the user cancelled. A step
-    /// that fails still ends, so the steps after it count on from it.
+    /// Runs one step, `run`, over the planned items `uris` that go into
+    /// `folder`, and adds what it did to the outcome; true when the user
+    /// cancelled. A step that fails still ends, so the steps after it count
+    /// on from it.
     fn step(
         &mut self,
+        folder: &str,
         uris: &[String],
         run: impl FnOnce(&mut Self) -> Result<TransferOutcome, OpsError>,
     ) -> Result<bool, OpsError> {
@@ -393,7 +397,9 @@ impl<'a> Run<'a> {
         self.before = self.before.saturating_add(items);
         let part = run(self);
         lock(&self.job).end_step();
-        Ok(self.add(part?))
+        let mut part = part?;
+        name_merged_folders(&self.scan.destination_folder, folder, &mut part.result.numbered);
+        Ok(self.add(part))
     }
 
     /// What the items without a conflict did, to go on with later.
@@ -427,7 +433,7 @@ impl<'a> Run<'a> {
                         policy,
                     };
                     let ran = |run: &mut Self| run_on_engine(&mut run.engine, &request, run.context);
-                    if self.step(chunk, ran)? {
+                    if self.step(&folder, chunk, ran)? {
                         return Ok(true);
                     }
                 }
@@ -465,7 +471,7 @@ impl<'a> Run<'a> {
                     Resolution::KeepBoth => run.keep_both(item, conflict),
                     _ => run.replace(item, conflict),
                 };
-                if self.step(std::slice::from_ref(&item.uri), ran)? {
+                if self.step(&item.destination_folder, std::slice::from_ref(&item.uri), ran)? {
                     return Ok(());
                 }
             }
@@ -885,6 +891,18 @@ impl JobProgress {
     }
 }
 
+/// Puts the path of `folder` below `destination` in front of the paths of
+/// `numbered`: the items of a merged folder are planned one by one, and
+/// their entries are named from the selected folder on all the same.
+fn name_merged_folders(destination: &str, folder: &str, numbered: &mut [NumberedEntry]) {
+    let destination = gio::File::for_uri(destination);
+    if let Some(merged) = destination.relative_path(&gio::File::for_uri(folder)) {
+        for entry in numbered {
+            entry.path = format!("{}/{}", merged.display(), entry.path);
+        }
+    }
+}
+
 /// Match the URI spelling the engine records, including when a caller
 /// supplied an address straight from GIO.
 fn canonical_item(uri: &str) -> String {
@@ -989,6 +1007,41 @@ pub(super) fn failed(name: &str, error: &OpsError) -> TransferOutcome {
 mod tests {
     use super::*;
     use crate::transfer::ByteProgress;
+
+    /// The items of merged folders are named from the selected folder on.
+    ///
+    /// parity: XFER-002, OPS-026
+    #[test]
+    fn numbered_entries_of_merged_folders_are_named_from_the_selected_folder_on() {
+        let share = "smb://nas/media/Backup";
+        for (folder, expected) in [
+            (share, "docs/readme"),
+            (
+                "smb://nas/media/Backup/My%20project/plans",
+                "My project/plans/docs/readme",
+            ),
+        ] {
+            let scan = ConflictScan {
+                mode: TransferMode::Copy,
+                destination_folder: share.to_owned(),
+                selection: Vec::new(),
+                items: Vec::new(),
+                conflicts: Vec::new(),
+                merged_folders: Vec::new(),
+            };
+            let context = OperationContext::default();
+            let mut run = Run::new(&scan, &[], &context, |_| {}, None);
+            let mut part = TransferOutcome::default();
+            part.result.numbered.push(NumberedEntry {
+                path: "docs/readme".to_owned(),
+                new_name: "readme (2)".to_owned(),
+            });
+
+            assert!(!run.step(folder, &[], |_| Ok(part)).unwrap());
+
+            assert_eq!(run.total.result.numbered[0].path, expected);
+        }
+    }
 
     /// A transfer measured to write `items`, each (URI, bytes, files).
     fn measured(items: &[(&str, u64, u64)]) -> JobProgress {

@@ -65,6 +65,9 @@ enum Trouble {
     Unlisted(&'static str),
     /// The app crashes when the file of this name is copied.
     Crash(&'static str),
+    /// The file of this name takes long, so those handed out after it end
+    /// before it.
+    Slow(&'static str),
 }
 
 /// A destination at `root` that ignores case in names. Nothing is moved
@@ -227,6 +230,9 @@ impl Provider for CaseShare {
         cancel: &Cancellation,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError> {
+        if matches!(self.trouble, Some(Trouble::Slow(name)) if node.name() == name) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let _step = self.creating.lock().unwrap();
         match self.trouble {
             Some(Trouble::AllTaken) => return Err(TransferError::Exists("File exists".into())),
@@ -494,14 +500,23 @@ impl Ran {
         files_in(&self.fixture.destination_folder.join("notes"))
     }
 
+    /// The entries listed as numbered, as (path, new name).
+    fn numbered(&self) -> Vec<(&str, &str)> {
+        let numbered = self.result.numbered.iter();
+        numbered
+            .map(|entry| (entry.path.as_str(), entry.new_name.as_str()))
+            .collect()
+    }
+
     fn left(&self) -> Vec<(String, String)> {
         files_in(&self.fixture.source_folder.join("notes"))
     }
 
     /// Asserts that both `twins` arrived whole, the later one under its
-    /// name in `numbered`, and that a move took both originals away.
+    /// name in `numbered` and the only one listed so, and that a move took
+    /// both originals away.
     /// Side by side, either may come first.
-    fn assert_both_arrived(&self, case: Case, twins: [(&str, &str); 2], numbered: [&str; 2]) {
+    fn assert_both_arrived(&self, case: Case, twins: [(&'static str, &str); 2], numbered: [&'static str; 2]) {
         let [upper, lower] = twins;
         let upper_first = listed(&[upper, (numbered[1], lower.1)]);
         let lower_first = listed(&[lower, (numbered[0], upper.1)]);
@@ -511,6 +526,16 @@ impl Ran {
             arrived == *expected[0] || case.workers > 1 && arrived == *expected[1],
             "{case:?}: {arrived:?}, {:?}",
             self.result
+        );
+        let later = usize::from(arrived == upper_first);
+        let top = |path: &'static str| path.split('/').next().unwrap();
+        assert_eq!(
+            self.numbered(),
+            [(
+                format!("notes/{}", top(twins[later].0)).as_str(),
+                top(numbered[later])
+            )],
+            "{case:?}"
         );
         assert!(self.result.errors.is_empty(), "{case:?}: {:?}", self.result);
         assert_eq!(self.result.done.len(), 1, "{case:?}");
@@ -531,7 +556,10 @@ impl Ran {
     /// Asserts what the answer about the failing one of `twins` promises:
     /// Retry copies it too, Skip leaves only it out, and stays where it
     /// is, and Cancel changes nothing.
-    fn assert_answered(&self, case: Case, twins: [(&str, &str); 2], numbered: [&str; 2]) {
+    fn assert_answered(&self, case: Case, twins: [(&'static str, &str); 2], numbered: [&'static str; 2]) {
+        if case.answer != FailureAnswer::Retry {
+            assert!(self.numbered().is_empty(), "{case:?}: {:?}", self.result);
+        }
         let failing = case.failing.unwrap();
         assert_eq!(self.asked, [format!("notes/{failing}")], "{case:?}");
         let is_failing = |twin: &(&str, &str)| twin.0.split('/').next() == Some(failing);
@@ -696,6 +724,10 @@ fn numbers_go_on_and_never_take_another_entrys_name() {
                 arrived.contains(&("readme (2)".into(), "4".into())),
                 "{arrived:?}"
             );
+            // Listed in the folder's order.
+            let paths: Vec<&str> = ran.numbered().iter().map(|(path, _)| *path).collect();
+            assert_eq!(paths.len(), 3, "{case:?}: {paths:?}");
+            assert!(paths.is_sorted(), "{case:?}: {paths:?}");
             if case.workers == 1 {
                 let short = format!("{} (2).txt", "n".repeat(247));
                 let expected = [
@@ -707,6 +739,12 @@ fn numbers_go_on_and_never_take_another_entrys_name() {
                     (short.as_str(), "6"),
                 ];
                 assert_eq!(arrived, listed(&expected), "{case:?}");
+                let numbered = [
+                    ("notes/ReadMe", "ReadMe (3)"),
+                    ("notes/Readme", "Readme (4)"),
+                    (&format!("notes/{long_lower}"), &short),
+                ];
+                assert_eq!(ran.numbered(), numbered, "{case:?}");
             }
         }
     }
@@ -714,23 +752,33 @@ fn numbers_go_on_and_never_take_another_entrys_name() {
 
 /// `a:b` stored as `a_b` beside an `a_b`, on a USB stick, and `a\b` on a
 /// share: the entry whose name needs no change keeps it, wherever the
-/// folder lists it, and the other one gets a number.
+/// folder lists it, and the other one gets a number. Only that one is
+/// listed: the user agreed to the other new names.
 ///
 /// parity: XFER-028
 #[test]
 fn an_entry_whose_name_can_stay_keeps_it_beside_one_made_storable() {
-    for (place, renamed) in [(Place::Stick, "a:b.txt"), (Place::Share, "a\\b.txt")] {
+    for (place, renamed, alone) in [
+        (Place::Stick, "a:b.txt", "c:d.txt"),
+        (Place::Share, "a\\b.txt", "c\\d.txt"),
+    ] {
         for case in Case::readable(place) {
             // `a_b.txt` sorts after both, so the order decides which is first.
-            let files = [(renamed, "renamed"), ("a_b.txt", "own")];
+            let files = [(renamed, "renamed"), ("a_b.txt", "own"), (alone, "alone")];
             let ran = case.run(|folder| fill(folder, &files));
 
             assert!(ran.result.errors.is_empty(), "{case:?}: {:?}", ran.result);
             assert_eq!(
                 ran.arrived(),
-                listed(&[("a_b (2).txt", "renamed"), ("a_b.txt", "own")]),
+                listed(&[
+                    ("a_b (2).txt", "renamed"),
+                    ("a_b.txt", "own"),
+                    ("c_d.txt", "alone")
+                ]),
                 "{case:?}"
             );
+            let path = format!("notes/{renamed}");
+            assert_eq!(ran.numbered(), [(path.as_str(), "a_b (2).txt")], "{case:?}");
             ran.assert_originals(case, &files);
         }
     }
@@ -807,6 +855,7 @@ fn a_name_no_entry_took_stops_the_folder() {
                 "{case:?}: {told}"
             );
             assert_eq!(ran.asked, ["notes"], "{case:?}");
+            assert!(ran.numbered().is_empty(), "{case:?}: {:?}", ran.result);
             assert!(list(&ran.fixture.destination_folder).is_empty(), "{case:?}");
             assert_eq!(ran.left(), listed(&files), "{case:?}");
         }
@@ -893,6 +942,7 @@ fn undo_reaches_the_numbered_twin() {
         };
 
         assert!(undone.errors.is_empty(), "{case:?}: {undone:?}");
+        assert!(undone.numbered.is_empty(), "{case:?}: {undone:?}");
         assert!(list(&fixture.destination_folder).is_empty(), "{case:?}");
         let expected = if case.moves { arrived } else { listed(&FILES) };
         assert_eq!(ran.left(), expected, "{case:?}");
@@ -968,7 +1018,103 @@ fn a_resumed_folder_numbers_its_case_twins_once() {
         let mut contents: Vec<&str> = arrived.iter().map(|(_, contents)| contents.as_str()).collect();
         contents.sort_unstable();
         assert_eq!(contents, ["last", "lower", "upper"], "{case:?}: {arrived:?}");
+        assert_eq!(result.numbered.len(), 1, "{case:?}: {result:?}");
     }
+}
+
+/// The numbered entries are listed in the folder's order with their paths,
+/// a folder before what is in it. A folder or a whole item that failed
+/// after some were copied lists them once after Retry, and none after Skip.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn numbered_entries_are_listed_once_with_their_folders() {
+    for place in [Place::Share, Place::Remote] {
+        for case in Case::readable(place) {
+            for (answer, last) in [
+                (FailureAnswer::Retry, "Docs/z.txt"),
+                (FailureAnswer::Skip, "Docs/z.txt"),
+                (FailureAnswer::Retry, "z.txt"),
+                (FailureAnswer::Skip, "z.txt"),
+            ] {
+                if case.lower_first {
+                    continue;
+                }
+                let case = Case {
+                    failing: Some("z.txt"),
+                    fails: Fails::MidwayUnsaid,
+                    answer,
+                    ..case
+                };
+                let ran = case.run(|folder| {
+                    fill(folder, &[("Docs/A.txt", "1"), ("Docs/a.txt", "2"), (last, "3")]);
+                    fill(folder, &[("docs/B.txt", "4"), ("docs/b.txt", "5")]);
+                });
+
+                let in_docs = ("notes/Docs/a.txt", "a (2).txt");
+                let docs = [("notes/docs", "docs (2)"), ("notes/docs/b.txt", "b (2).txt")];
+                let expected = match (answer, last) {
+                    (FailureAnswer::Retry, _) => vec![in_docs, docs[0], docs[1]],
+                    // Without `Docs`, `docs` keeps its name.
+                    (_, "Docs/z.txt") => vec![docs[1]],
+                    _ => Vec::new(),
+                };
+                assert_eq!(ran.numbered(), expected, "{case:?}: {:?}", ran.result);
+            }
+        }
+    }
+}
+
+/// A move that keeps the original, as the stick stores no links, still
+/// lists the numbered entry: its copy arrived.
+///
+/// parity: XFER-002, XFER-028
+#[test]
+fn a_copy_whose_original_is_kept_lists_its_numbered_twin() {
+    let case = Case {
+        moves: true,
+        ..Case::readable(Place::Stick)[0]
+    };
+    let ran = case.run(|folder| {
+        two_files(folder);
+        std::os::unix::fs::symlink("A.txt", folder.join("link")).unwrap();
+    });
+
+    assert!(ran.result.done.is_empty(), "{:?}", ran.result);
+    assert_eq!(ran.result.recovery.len(), 1, "{:?}", ran.result);
+    assert_eq!(ran.numbered(), [("notes/a.txt", "a (2).txt")]);
+}
+
+/// After Cancel, what arrived before is listed, and nothing of the item
+/// that was being copied.
+///
+/// parity: XFER-002, OPS-022
+#[test]
+fn a_cancelled_run_lists_the_twins_that_arrived() {
+    let fixture = Fixture::new();
+    let folders = ["Letters", "Project"].map(|name| fixture.source_folder.join(name));
+    for folder in &folders {
+        two_files(folder);
+    }
+    write(&folders[1].join("z.txt"), "last");
+    let case = Case {
+        failing: Some("z.txt"),
+        ..Case::readable(Place::Share)[0]
+    };
+    let mut engine = fixture
+        .engine(Arc::new(case.share(&fixture)))
+        .with_failure_question(|_| FailureAnswer::Cancel);
+
+    let result = fixture.run(
+        &mut engine,
+        &[&folders[0], &folders[1]],
+        Request::Copy(ConflictPolicy::Skip),
+    );
+
+    assert!(result.cancelled, "{result:?}");
+    assert_eq!(list(&fixture.destination_folder), ["Letters"]);
+    let numbered: Vec<&str> = result.numbered.iter().map(|entry| entry.path.as_str()).collect();
+    assert_eq!(numbered, ["Letters/a.txt"]);
 }
 
 /// An ordinary folder costs a share no request for this, nor a phone, which
@@ -1419,4 +1565,82 @@ fn the_second_of_two_selected_case_twins_stays_where_it_is() {
     assert_eq!(result.skipped, [file_uri(&lower)], "{result:?}");
     assert_eq!(list(&fixture.destination_folder), ["A.txt"]);
     assert_eq!(read(&lower), "lower");
+}
+
+/// Twins that get their number before a worker copies them, as the name is
+/// known to be taken by then, are listed in the folder's order too, whichever
+/// of them ends first.
+///
+/// parity: XFER-002
+#[test]
+fn twins_copied_side_by_side_are_listed_in_the_folders_order() {
+    // Enough that `Ab.txt` was refused before `aB.txt` is handed out.
+    let between: Vec<String> = (0..80).map(|number| format!("Ac{number:02}.txt")).collect();
+    for case in Case::readable(Place::Share) {
+        if case.workers == 1 || case.lower_first {
+            continue;
+        }
+        let slow = Some(Trouble::Slow("aB.txt"));
+        let ran = case.run_with(slow, CopyOptions::default(), |folder| {
+            fill(
+                folder,
+                &between
+                    .iter()
+                    .map(|name| (name.as_str(), "x"))
+                    .collect::<Vec<_>>(),
+            );
+            fill(
+                folder,
+                &[("AB.txt", "1"), ("Ab.txt", "2"), ("aB.txt", "3"), ("ab.txt", "4")],
+            );
+        });
+
+        let paths: Vec<&str> = ran.numbered().iter().map(|(path, _)| *path).collect();
+        // Whichever of `AB.txt` and `Ab.txt` was copied first has the name.
+        assert_eq!(paths.len(), 3, "{case:?}: {:?}", ran.result);
+        assert_eq!(
+            paths[1..],
+            ["notes/aB.txt", "notes/ab.txt"],
+            "{case:?}: {paths:?}"
+        );
+    }
+}
+
+/// Whatever is answered after a lost connection, the list names the twin
+/// that arrived with a number, once, and nothing that was left out or that
+/// stayed in a staging folder.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn a_lost_connection_lists_only_the_twin_that_arrived() {
+    for (answer, back_at) in [
+        (FailureAnswer::Retry, Some(1)),
+        (FailureAnswer::Skip, Some(1)),
+        (FailureAnswer::Skip, None),
+    ] {
+        for case in lost_connections(&[Fails::Unreadable, Fails::Midway], answer) {
+            for failing in ["7.txt", "a.txt"] {
+                if failing == "a.txt" && case.fails == Fails::Midway {
+                    continue;
+                }
+                let case = Case {
+                    failing: Some(failing),
+                    ..case
+                };
+                let ran = run_with_lost_connection(case, back_at);
+
+                let folder = ran.fixture.destination_folder.join("notes");
+                let expected: Vec<_> = [("notes/A.txt", "A (2).txt"), ("notes/a.txt", "a (2).txt")]
+                    .into_iter()
+                    .filter(|(_, new_name)| folder.join(new_name).exists())
+                    .collect();
+                assert_eq!(ran.numbered(), expected, "{case:?}: {:?}", ran.result);
+                if case.workers == 1 {
+                    let is_left_out =
+                        answer == FailureAnswer::Skip && (back_at.is_none() || failing == "a.txt");
+                    assert_eq!(expected.len(), usize::from(!is_left_out), "{case:?}");
+                }
+            }
+        }
+    }
 }

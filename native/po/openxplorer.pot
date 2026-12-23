@@ -555,6 +555,11 @@ msgid "{error}\n\nThe archive is unchanged. Existing files were not overwritten.
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/archive_view/extraction.rs
+msgid "{name} → {new_name}"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-app/src/devices.rs crates/ox-app/src/window/mounting.rs
 msgid "'{drive}' is currently in use."
 msgstr ""
@@ -8616,6 +8621,15 @@ msgstr ""
 
 #: crates/ox-app/src/window/file_ops/rename_conflict.rs
 msgid "with this one?"
+msgstr ""
+
+#: crates/ox-app/src/window/file_ops/running.rs
+msgid "Some items were renamed"
+msgstr ""
+
+#. Keep each {name} as it is: the app puts a value there.
+#: crates/ox-app/src/window/file_ops/running.rs
+msgid "These names may not work in this location, so they were changed:\n\n{items}"
 msgstr ""
 
 #: crates/ox-app/src/window/file_ops/transfer.rs

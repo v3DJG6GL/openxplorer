@@ -40,12 +40,12 @@ pub(crate) use browser::compressed_folder_title;
 pub(crate) use browser::ArchiveBrowserView;
 pub(crate) use browser::{archive_dialog, listing_notice, ArchiveDialogActions};
 pub(crate) use compress::{
-    compressed_file_name, compression_failure_text, left_out_text, COMPRESSION_STOPPED, ITEMS_LEFT_OUT,
-    SEVEN_ZIP_ENDING, TAR_ENDING, ZIP_ENDING,
+    compressed_file_name, compression_failure_text, items_message, left_out_text, COMPRESSION_STOPPED,
+    ITEMS_LEFT_OUT, SEVEN_ZIP_ENDING, TAR_ENDING, ZIP_ENDING,
 };
 pub(crate) use extract_dialog::{extract_dialog, ExtractDialogSetup, ExtractionChoice};
 pub(crate) use extraction::{
-    extraction_failure_text, extraction_success_text, unique_folder_names, EXTRACTION_STOPPED,
+    extraction_failure_text, extraction_success_text, renamed_line, unique_folder_names, EXTRACTION_STOPPED,
 };
 
 /// A ZIP archive the user acted on.

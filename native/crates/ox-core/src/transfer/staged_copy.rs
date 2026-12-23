@@ -54,7 +54,7 @@ use super::parallel::{copy_workers, Workers};
 use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::{clean_staging, StagingPlace};
-use super::types::{ConflictPolicy, Progress};
+use super::types::{ConflictPolicy, NumberedEntry, Progress};
 use super::unstorable::Unstorable;
 
 /// Staging the engine created for one item.
@@ -106,6 +106,9 @@ pub(crate) struct ItemStaging {
     /// the original ([`Node::flush`]). Empty where the backend reports no
     /// identity.
     pub(crate) published: Vec<ItemIdentity>,
+    /// The entries of the item that got a number; none unless the copy was
+    /// published.
+    pub(crate) numbered: Vec<NumberedEntry>,
 }
 
 impl ItemStaging {
@@ -218,8 +221,15 @@ impl StagedCopy<'_> {
             .flat_map(|inner| spellings(folder.as_ref(), inner))
             .collect();
         let name = StagedName::new(&stage_name, &inner, &self.destination.display_name());
-        self.build_and_publish(&name, staging, resumed)
-            .map_err(|error| name.apply(error))
+        let built = self.build_and_publish(&name, staging, resumed);
+        if built.is_err() {
+            staging.numbered.clear();
+        }
+        let item = self.source.display_name();
+        for entry in &mut staging.numbered {
+            entry.path = format!("{item}/{}", entry.path);
+        }
+        built.map_err(|error| name.apply(error))
     }
 
     /// The private folder an interrupted run left for this item, when
@@ -337,7 +347,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
-        .numbering(self.policy)
+        .numbering(self.policy, &mut staging.numbered)
         .guarded(self.guard, staged_item.as_ref(), self.destination);
         if self.source_kind == NodeKind::Directory {
             // XFER-002: a failed exclusive folder creation grants no right to
@@ -404,7 +414,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
-        .numbering(self.policy)
+        .numbering(self.policy, &mut staging.numbered)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal);
@@ -464,7 +474,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
-        .numbering(self.policy)
+        .numbering(self.policy, &mut staging.numbered)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal)

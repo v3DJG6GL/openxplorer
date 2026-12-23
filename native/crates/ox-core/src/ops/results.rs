@@ -227,6 +227,7 @@ pub(crate) fn merge_results(total: &mut TransferResult, part: TransferResult) {
     total.cancelled |= part.cancelled;
     total.landed.extend(part.landed);
     total.overwritten.extend(part.overwritten);
+    total.numbered.extend(part.numbered);
 }
 
 #[cfg(test)]
@@ -234,6 +235,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+    use crate::transfer::NumberedEntry;
 
     #[test]
     fn a_cancellation_stops_the_run_and_other_failures_are_listed_by_name() {
@@ -349,8 +351,13 @@ mod tests {
     #[test]
     fn results_of_several_runs_add_up() {
         let mut total = TransferResult::default();
+        let numbered = NumberedEntry {
+            path: "a/readme".into(),
+            new_name: "readme (2)".into(),
+        };
         let first = TransferResult {
             done: vec!["file:///a".into()],
+            numbered: vec![numbered.clone()],
             ..TransferResult::default()
         };
         let second = TransferResult {
@@ -365,6 +372,7 @@ mod tests {
         merge_results(&mut total, second);
 
         assert_eq!(total.done, ["file:///a"]);
+        assert_eq!(total.numbered, [numbered]);
         assert_eq!(total.skipped, ["file:///b"]);
         assert_eq!(total.errors, ["c: failed", "d: backup kept"]);
         assert_eq!(total.recovery, ["d: backup kept"]);

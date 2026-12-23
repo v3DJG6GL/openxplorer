@@ -18,7 +18,8 @@
 //! - Only the names of this copy's own entries lead to a number. An item
 //!   that something else put into the staging folder stops the folder.
 
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 
 use crate::location::{kept_both_name, share_key, ItemKind};
@@ -73,6 +74,13 @@ impl EntryNames {
             }
         }
         None
+    }
+
+    /// Where each entry is in the folder that is copied, by its own name as
+    /// messages show it.
+    pub(crate) fn places(&self) -> HashMap<Cow<'_, str>, usize> {
+        let shown = self.own.iter().map(|name| name.to_string_lossy());
+        shown.zip(0..).collect()
     }
 
     /// Whether `key` is that of an entry's own name.

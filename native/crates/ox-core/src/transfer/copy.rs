@@ -45,7 +45,7 @@
 //!   from its checkpoint where everything still matches
 //!   ([`copy_resumed`]); else it is copied again from its start.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 use super::cancellation::Cancellation;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
@@ -67,7 +67,7 @@ use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::{already_removed, clean_staging};
 use super::stream_copy::{copy_checked, copy_resumed, FileStep};
-use super::types::{progress_fraction, ByteProgress, ConflictPolicy, Progress, ProgressScope};
+use super::types::{progress_fraction, ByteProgress, ConflictPolicy, NumberedEntry, Progress, ProgressScope};
 use super::unstorable::{Fix, Unstorable};
 use crate::location::ItemKind;
 
@@ -76,6 +76,8 @@ use crate::location::ItemKind;
 struct Made {
     /// The name it is copied under; `None` until it has one.
     name: Option<OsString>,
+    /// Whether that name has a number because another entry has its own.
+    numbered: bool,
     /// Whether what is there under that name is known to be its own.
     created: bool,
 }
@@ -133,6 +135,9 @@ pub(crate) struct Copier<'a> {
     /// Whether an entry whose name another one has gets a number, instead
     /// of stopping the whole item.
     numbers: bool,
+    /// Receives each entry that got a number once it is copied, with its
+    /// path below the top item.
+    numbered: Option<&'a mut Vec<NumberedEntry>>,
     /// Set when a safety rule stopped the copy (the nesting limit, an
     /// alias of the destination inside the source): the whole item fails,
     /// whatever entry it was found in.
@@ -175,6 +180,7 @@ impl<'a> Copier<'a> {
             entry_path: Vec::new(),
             names: EntryNames::default(),
             numbers: false,
+            numbered: None,
             stopped: false,
             workers: Workers::Fixed(1),
             pool: None,
@@ -227,11 +233,13 @@ impl<'a> Copier<'a> {
         self
     }
 
-    /// Numbers an entry whose name another one of its folder has. Not with
+    /// Numbers an entry whose name another one of its folder has, and
+    /// records it in `numbered` once it is copied. Not with
     /// Replace: merged into a folder that exists, the numbered name could
     /// be that of an item there, which nobody agreed to overwrite.
-    pub(crate) fn numbering(mut self, policy: ConflictPolicy) -> Self {
+    pub(crate) fn numbering(mut self, policy: ConflictPolicy, numbered: &'a mut Vec<NumberedEntry>) -> Self {
         self.numbers = policy != ConflictPolicy::Replace;
+        self.numbered = Some(numbered);
         self
     }
 
@@ -506,11 +514,45 @@ impl<'a> Copier<'a> {
             return Ok(());
         };
         pool.start_run(self.workers, run.len());
+        let numbered_before = self.numbered_count();
         let copied = self.hand_out_files(&mut pool, run, target, depth);
         // Whatever happened, nothing writes into staging any more.
         pool.end_run();
         self.pool = Some(pool);
+        self.sort_numbered(numbered_before);
         copied
+    }
+
+    /// How many entries that got a number were copied so far.
+    fn numbered_count(&self) -> usize {
+        self.numbered.as_deref().map_or(0, Vec::len)
+    }
+
+    /// Records that the entry being copied is there as `new_name`, in
+    /// front of what is recorded from `place` on: a folder comes before
+    /// what is in it.
+    fn record_numbered(&mut self, place: usize, new_name: &OsStr) {
+        if let Some(numbered) = self.numbered.as_deref_mut() {
+            let entry = NumberedEntry {
+                path: self.entry_path.join("/"),
+                new_name: new_name.to_string_lossy().into_owned(),
+            };
+            numbered.insert(place, entry);
+        }
+    }
+
+    /// Puts what was recorded from `place` on into the order of the folder
+    /// being copied: files copied side by side end in any order.
+    fn sort_numbered(&mut self, place: usize) {
+        let depth = self.entry_path.len();
+        let new = self.numbered.as_deref_mut().and_then(|all| all.get_mut(place..));
+        if let Some(new) = new.filter(|new| new.len() > 1) {
+            let places = self.names.places();
+            new.sort_by_key(|entry| {
+                let name = entry.path.split('/').nth(depth);
+                name.and_then(|name| places.get(name)).copied()
+            });
+        }
     }
 
     /// Hands every file of `run` to `pool` and takes in what became of it.
@@ -596,7 +638,14 @@ impl<'a> Copier<'a> {
             return;
         };
         let FileJob { source, target, .. } = finished.job;
-        self.names.store(&source.name(), &target.name());
+        let (own, name) = (source.name(), target.name());
+        self.names.store(&own, &name);
+        if own != name {
+            // Nothing copied here has a name to be made storable.
+            self.entry_path.push(source.display_name());
+            self.record_numbered(self.numbered_count(), &name);
+            self.entry_path.pop();
+        }
         self.cancel.wait_while_paused();
         if !self.cancel.is_cancelled() {
             // Reported as a file copied in one block, so the run's bytes
@@ -659,6 +708,7 @@ impl<'a> Copier<'a> {
             let made = Made {
                 name: Some(job.target.name()),
                 created,
+                ..Made::default()
             };
             self.entry_path.push(job.source.display_name());
             let asked = self.ask_again(job.source, target, depth, error, made);
@@ -703,12 +753,16 @@ impl<'a> Copier<'a> {
         self.names.start_entry();
         loop {
             let copied_before = self.copied.as_deref().map_or(0, Vec::len);
+            let numbered_before = self.numbered_count();
             let checkpoint = self.accounting.map(Accounting::checkpoint);
             let mut made = Made::default();
             let error = match self.try_entry(child.as_ref(), target, depth, &mut made) {
                 Ok(Some(info)) => {
                     if let Some(name) = &made.name {
                         self.names.store(&child.name(), name);
+                        if made.numbered {
+                            self.record_numbered(numbered_before, name);
+                        }
                     }
                     if let Some(copied) = self.copied.as_deref_mut() {
                         copied.push(CopiedItem { node: child, info });
@@ -727,6 +781,9 @@ impl<'a> Copier<'a> {
             // those records may authorize deleting originals during a move.
             if let Some(copied) = self.copied.as_deref_mut() {
                 copied.truncate(copied_before);
+            }
+            if let Some(numbered) = self.numbered.as_deref_mut() {
+                numbered.truncate(numbered_before);
             }
             if !self.entry_failed(child.as_ref(), target, error, made, checkpoint)? {
                 return Ok(());
@@ -906,6 +963,7 @@ impl<'a> Copier<'a> {
             let Some(free) = self.names.name_for(&child.name(), name.clone(), item_kind) else {
                 return Err(name_taken(child_node(target, &name)?.as_ref()));
             };
+            made.numbered = free != name;
             name = free;
         }
         let child_target = child_node(target, &name)?;

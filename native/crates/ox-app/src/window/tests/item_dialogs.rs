@@ -10,11 +10,13 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
 use ox_core::settings::FolderTemplate;
+use ox_core::transfer::{NumberedEntry, TransferResult};
 
 use super::icons::{assert_same_colour, css_colour, painted_colour, TRANSITION_TIME};
 use crate::dialog::{Dialog, DialogFrame};
@@ -3444,4 +3446,41 @@ fn the_name_in_properties_refuses_forbidden_characters_and_trims_its_end() {
     );
     wait_until("the trimmed name in the box", || name.text() == "Papers");
     window.close();
+}
+
+/// The message about numbered entries comes only when there are any, and
+/// never takes the place of a dialog that is open: a second job's waits
+/// until the first is closed.
+///
+/// parity: XFER-002
+#[gtk::test]
+fn numbered_entries_are_told_one_job_after_the_other() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let numbering = |path: &str| TransferResult {
+        numbered: vec![NumberedEntry {
+            path: path.to_owned(),
+            new_name: "readme (2)".to_owned(),
+        }],
+        ..TransferResult::default()
+    };
+    let says = |path: &str| {
+        test.shown_dialog().is_some_and(|dialog| {
+            dialog.title() == "Some items were renamed"
+                && texts(&dialog).iter().any(|text| text.contains(path))
+        })
+    };
+
+    test.window.tell_numbered(&TransferResult::default());
+    assert!(test.shown_dialog().is_none(), "nothing was numbered");
+
+    test.window.tell_numbered(&numbering("Project/readme"));
+    test.window.tell_numbered(&numbering("Letters/readme"));
+    wait_for(Duration::from_millis(100));
+    assert!(says("Project/readme"));
+    press(&test.wait_for_dialog("the first message"), "OK");
+    wait_until("the second message", || says("Letters/readme"));
+    press(&test.wait_for_dialog("the second message"), "OK");
+    wait_for(Duration::from_millis(100));
+    assert!(test.shown_dialog().is_none(), "each is told once");
 }

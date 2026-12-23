@@ -39,10 +39,10 @@ impl BrowserWindow {
         self.describe_operation(&context.cancel, action);
         let outcome = duplicate_items(uris, &context, progress).await;
         self.end_operation();
-        let finished = outcome.map(|outcome| FinishedOperation {
-            undo: outcome.undo,
-            select_after: outcome.created,
-        });
+        let finished = outcome.clone().map(FinishedOperation::of_transfer);
         self.conclude_operation(finished).await;
+        if let Ok(outcome) = outcome {
+            self.tell_numbered(&outcome.result);
+        }
     }
 }
