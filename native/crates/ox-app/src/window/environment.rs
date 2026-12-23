@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
+use ox_core::location::RECENT_LOCATIONS_URI;
 use ox_core::places::{NetworkLocation, Place};
 
 use crate::locations::{self, Page};
@@ -159,7 +160,7 @@ impl BrowserWindow {
         );
         // And the window's frame (LOOK-035).
         self.follow_window_decorations();
-        if self.current_uri().as_deref() == Some(ox_core::location::RECENT_LOCATIONS_URI) {
+        if self.current_uri().as_deref() == Some(RECENT_LOCATIONS_URI) {
             self.refresh();
         }
     }
@@ -188,7 +189,14 @@ impl BrowserWindow {
     /// app's `environment()` does on every change, so pins the Python app
     /// saved meanwhile appear.
     pub(super) fn volumes_changed(&self) {
+        let mounted = |window: &Self| {
+            let volumes = window.imp().volumes.borrow();
+            let roots = volumes.iter().filter_map(|row| row.uri().map(str::to_owned));
+            roots.collect::<Vec<_>>()
+        };
+        let before = mounted(self);
         self.read_volumes();
+        let has_mounts_changed = mounted(self) != before;
         self.render_places();
         self.render_location();
         self.context().reload_settings();
@@ -198,6 +206,16 @@ impl BrowserWindow {
         self.recheck_read_only_drive(DriveMayHaveChanged::Yes);
         // So is a file dialog's local path of a share mounted meanwhile.
         self.picker_mounts_changed();
+        // Recent locations shows whether a folder's share is connected.
+        if has_mounts_changed {
+            let session = self.imp().session.borrow();
+            let recent = session.panes().filter(|tab| tab.uri() == RECENT_LOCATIONS_URI);
+            let ids: Vec<_> = recent.map(|tab| tab.id).collect();
+            drop(session);
+            for id in ids {
+                self.folder_changed(id);
+            }
+        }
     }
 
     /// The sidebar and landing sections for the current settings, volumes

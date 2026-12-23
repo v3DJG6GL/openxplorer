@@ -95,11 +95,12 @@ impl FileCell {
         let contents = self
             .start_folder_contents(entry, previews)
             .filter(|_| kind_picture.is_none());
-        if !uri.starts_with("file:") && !started.wanted && kind_picture.is_none() {
+        let reads_itself = uri.starts_with("file:") && !entry.is_unread();
+        if !reads_itself && !started.wanted && kind_picture.is_none() {
             return;
         }
         let is_folder = entry.is_dir;
-        let reads_directory_file = is_folder && super::directory_icon::enabled();
+        let reads_directory_file = is_folder && reads_itself && super::directory_icon::enabled();
         let on_the_folder = imp.is_tile.get() && imp.icon_size.get() >= SMALLEST_PICTURE_ICON;
         let cell = self.downgrade();
         let PreviewStart {
@@ -109,7 +110,11 @@ impl FileCell {
             ..
         } = started;
         let lookup = glib::spawn_future_local(async move {
-            let own = own_pictures(&uri).await;
+            let own = if reads_itself {
+                own_pictures(&uri).await
+            } else {
+                OwnPictures::default()
+            };
             let mut texture = own_icon(&uri, own.icon, reads_directory_file).await;
             // Only a custom icon that could be drawn takes the preview's
             // place; one missing or damaged leaves it.
@@ -268,7 +273,7 @@ impl FileCell {
         let imp = self.imp();
         let large_enough = (imp.is_tile.get() && imp.icon_size.get() >= SMALLEST_PICTURE_ICON)
             || (imp.shows_item_lines.get() && !imp.is_content_row.get());
-        if !large_enough || Art::for_entry(entry) != Art::Folder {
+        if !large_enough || entry.is_unread() || Art::for_entry(entry) != Art::Folder {
             return None;
         }
         let pixels = imp.icon_size.get() * self.scale_factor().max(1);
@@ -546,9 +551,6 @@ struct OwnPictures {
 /// The custom icon and folder picture of the local item at `uri`, read
 /// in one query.
 async fn own_pictures(uri: &str) -> OwnPictures {
-    if !uri.starts_with("file:") {
-        return OwnPictures::default();
-    }
     let file = gio::File::for_uri(uri);
     let Ok(info) = file
         .query_info_future(

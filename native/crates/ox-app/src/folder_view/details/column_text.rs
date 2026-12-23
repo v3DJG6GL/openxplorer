@@ -14,10 +14,9 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::format::{self, DateStyle};
 use ox_core::git::GitStatus;
-use ox_core::search::display_path;
 
 use crate::folder_view::cells::{CellOwners, CellTooltip};
-use crate::folder_view::item::FileItem;
+use crate::folder_view::item::{shown_location, FileItem};
 use crate::folder_view::sort_roles::accessed_date;
 use crate::folder_view::sorting::SortColumn;
 use crate::thumbnails::Slots;
@@ -129,7 +128,7 @@ pub(super) fn cell_tooltip(column: SortColumn) -> CellTooltip {
         SortColumn::FolderPath | SortColumn::FileLocation => |item| {
             let entry = item.entry();
             Some(entry.trash_orig_path.as_ref().map_or_else(
-                || display_path(entry.item_uri()),
+                || shown_location(entry.item_uri()),
                 |path| path.display().to_string(),
             ))
         },
@@ -207,6 +206,7 @@ pub(super) fn request_item_count(label: &gtk::Inscription, item: &FileItem, owne
     let wanted = owners.counts_items()
         && entry.is_dir
         && !entry.is_shortcut()
+        && !entry.is_unread()
         && entry.uri.starts_with("file:")
         && item.folder_size().is_none()
         && item.item_count().is_none();
@@ -265,6 +265,43 @@ pub(crate) fn count_items(uri: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// File location and its tooltip tell the file a row of Recent files
+    /// stands for, and name the server of one on SFTP.
+    ///
+    /// parity: SIDE-026
+    #[test]
+    fn a_file_location_names_the_file_s_own_place() {
+        let shown = |target: &str| {
+            let mut entry = crate::test_support::file_entry("plan.txt");
+            entry.uri = "recent:///4f2a".to_owned();
+            entry.meta.recent_target = Some(target.to_owned());
+            let item = FileItem::new(entry);
+            (
+                cell_text(SortColumn::FileLocation, &item, DateStyle::Absolute),
+                cell_tooltip(SortColumn::FileLocation)(&item).unwrap_or_default(),
+            )
+        };
+        let texts = |location: &str, tooltip: &str| (location.to_owned(), tooltip.to_owned());
+        assert_eq!(
+            shown("file:///home/ana/Plans/plan.txt"),
+            texts("/home/ana/Plans", "/home/ana/Plans/plan.txt")
+        );
+        assert_eq!(
+            shown("smb://harbornas.local/media/plan.txt"),
+            texts(
+                "\\\\harbornas.local\\media",
+                "\\\\harbornas.local\\media\\plan.txt"
+            )
+        );
+        assert_eq!(
+            shown("sftp://harbornas.local/srv/plan.txt"),
+            texts(
+                "sftp://harbornas.local/srv",
+                "sftp://harbornas.local/srv/plan.txt"
+            )
+        );
+    }
 
     /// A folder's Size says how many items it holds.
     ///

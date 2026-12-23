@@ -47,6 +47,7 @@ pub mod treemap;
 pub use error::SizeError;
 pub use gio_provider::GioSizeProvider;
 pub use local_provider::LocalSizeProvider;
+pub use mounts::read_mount_points;
 pub use provider::{FileIdentity, SizeEntry, SizeEntryKind, SizeProvider};
 pub use result::{FolderSize, PartialReason, ScanStatus};
 pub use run::{scan_folder_size, scan_folder_size_in_background};

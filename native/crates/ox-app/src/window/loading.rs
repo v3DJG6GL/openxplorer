@@ -39,6 +39,7 @@ mod network_error;
 mod removed_folder;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -547,6 +548,7 @@ impl BrowserWindow {
     /// Lists Recent locations, with what the window knows of the network
     /// now (SIDE-026).
     fn list_recent_locations_tab(&self, run: Rc<LoadRun>, batch_run: Rc<LoadRun>) -> loader::Listing {
+        let late_run = Rc::clone(&run);
         loader::list_recent_locations(
             NetworkPlaces {
                 locations: self.imp().locations.borrow().clone(),
@@ -562,6 +564,11 @@ impl BrowserWindow {
                 #[weak(rename_to = window)]
                 self,
                 move |result| window.finish_load(&run, result)
+            ),
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |late| window.receive_late_rows(&late_run, late)
             ),
         )
     }
@@ -684,6 +691,41 @@ impl BrowserWindow {
                     }
                 }
             }
+        }
+        self.redraw_pane(run.tab);
+    }
+
+    /// Fills in the rows of Recent locations whose folders answered after
+    /// the listing ended, or takes out those that are gone. The selection
+    /// stays.
+    fn receive_late_rows(&self, run: &LoadRun, late: Vec<(String, Option<Entry>)>) {
+        let is_active = {
+            let session = self.imp().session.borrow();
+            if !session.accepts(run.tab, run.generation) {
+                return;
+            }
+            session.is_active(run.tab)
+        };
+        let Some(store) = self.tab_store(run.tab) else {
+            return;
+        };
+        let mut late: HashMap<String, Option<Entry>> = late.into_iter().collect();
+        let entries = store
+            .iter::<FileItem>()
+            .flatten()
+            .filter_map(|item| {
+                let entry = item.entry();
+                late.remove(&entry.uri).unwrap_or_else(|| Some(entry.clone()))
+            })
+            .collect();
+        if is_active {
+            self.save_selection();
+        }
+        self.merge_rows(run.tab, entries);
+        if is_active {
+            self.restore_selection(run.tab);
+        } else {
+            self.finish_beside_listing(run.tab);
         }
         self.redraw_pane(run.tab);
     }

@@ -8,7 +8,7 @@
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use ox_core::location::{RECENT_LOCATIONS_URI, RECENT_URI};
+use ox_core::location::is_recent_list;
 use ox_core::search::SearchIn;
 use ox_core::settings::Preferences;
 
@@ -99,9 +99,7 @@ impl BrowserWindow {
         self.context().forget_typed_addresses();
         crate::folder_view::recent_locations::clear_recent_locations();
         for window in self.browser_windows() {
-            let shows_recent = window
-                .current_uri()
-                .is_some_and(|uri| [RECENT_URI, RECENT_LOCATIONS_URI].contains(&uri.as_str()));
+            let shows_recent = window.current_uri().is_some_and(|uri| is_recent_list(&uri));
             if shows_recent {
                 window.refresh();
             }

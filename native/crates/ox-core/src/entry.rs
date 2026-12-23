@@ -285,6 +285,13 @@ impl Entry {
         }
     }
 
+    /// Whether this is a folder Recent locations knows by its address alone
+    /// ([`Self::unread_folder`]): nothing more is asked about it, as its
+    /// mount may hang.
+    pub fn is_unread(&self) -> bool {
+        self.is_dir && self.meta.recent_used.is_some() && self.modified.is_none()
+    }
+
     /// A computer or server found on the network, as Network lists it
     /// (`network:///`, HOME-008): a shortcut to `uri`, the server's list
     /// of shared folders, called `name`, of the type "Computer", as

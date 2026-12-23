@@ -18,11 +18,10 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use ox_core::format;
 use ox_core::i18n::format_message;
-use ox_core::search::display_path;
 
 use super::folder_summary::{summary_or_read, FolderSummary};
 use super::CellOwners;
-use crate::folder_view::item::FileItem;
+use crate::folder_view::item::{shown_location, FileItem};
 
 /// What the tooltip of every item names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -50,7 +49,7 @@ impl RowTooltip {
     fn text_with(self, item: &FileItem, summary: Option<&FolderSummary>) -> Option<String> {
         match self {
             RowTooltip::Name => infotip(item, summary),
-            RowTooltip::FullPath => Some(display_path(&item.entry().uri)),
+            RowTooltip::FullPath => Some(shown_location(&item.entry().uri)),
             RowTooltip::NameOnly => None,
         }
     }

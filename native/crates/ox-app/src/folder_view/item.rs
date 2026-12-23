@@ -17,8 +17,8 @@ use gtk::glib;
 use gtk::subclass::prelude::*;
 use ox_core::entry::Entry;
 use ox_core::location::{
-    is_archive_location, is_cloud_location, is_smb_share_root, normalise_item, parent_location, scheme,
-    LocationContext,
+    is_archive_location, is_cloud_location, is_remote_location, is_smb_share_root, normalise_item,
+    parent_location, scheme, LocationContext,
 };
 use ox_core::search::display_path;
 
@@ -98,6 +98,17 @@ impl AddressFacts {
     }
 }
 
+/// The address `uri` as the columns and their tooltips show it: the path,
+/// with the server of one on SFTP, FTP, WebDAV or NFS, as the address bar
+/// names it.
+pub(crate) fn shown_location(uri: &str) -> String {
+    if is_remote_location(uri) {
+        LocationContext::default().display_location(uri)
+    } else {
+        display_path(uri)
+    }
+}
+
 /// Where an item is, as the Folder path column of a search shows it.
 #[derive(Debug)]
 pub(crate) struct FolderPath {
@@ -119,7 +130,7 @@ impl FolderPath {
         // A row of Recent files is where the file it stands for is.
         let uri = entry.item_uri();
         let folder = parent_location(uri).unwrap_or_else(|| uri.to_owned());
-        Self::shown_as(display_path(&folder))
+        Self::shown_as(shown_location(&folder))
     }
 
     /// The folder a Recycle Bin item was deleted from, or nothing for an

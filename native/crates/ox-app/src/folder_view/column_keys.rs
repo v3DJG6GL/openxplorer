@@ -280,5 +280,7 @@ mod tests {
         assert_eq!(by_size.direction, SortDirection::Ascending);
         let again = order_after_sort_key(SortColumn::Size, by_size);
         assert_eq!(again.direction, SortDirection::Descending);
+        let by_access = order_after_sort_key(SortColumn::Accessed, by_name);
+        assert_eq!(by_access.direction, SortDirection::Descending, "newest first");
     }
 }

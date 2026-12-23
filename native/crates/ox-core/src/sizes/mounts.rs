@@ -63,7 +63,7 @@ pub(crate) struct Mount {
 /// # Errors
 ///
 /// The error of reading the mount table.
-pub(crate) fn read_mount_points() -> io::Result<HashSet<PathBuf>> {
+pub fn read_mount_points() -> io::Result<HashSet<PathBuf>> {
     Ok(read_mounts()?.into_iter().map(|mount| mount.point).collect())
 }
 

@@ -95,18 +95,19 @@ pub(crate) fn list_folder_with_preload(
 }
 
 /// Lists Recent locations from the desktop's recently used list (SIDE-026),
-/// calling `on_batch` with rows as they arrive and `on_done` once at the
-/// end. Neither is called after the [`Listing`] is dropped.
+/// calling `on_batch` with rows as they arrive, `on_done` once at the end
+/// and `on_late` with the rows of folders that answer after it. None is
+/// called after the [`Listing`] is dropped.
 pub(crate) fn list_recent_locations(
     network: NetworkPlaces,
     on_batch: impl Fn(Vec<Entry>) + 'static,
     on_done: impl FnOnce(Result<(), EntryError>) + 'static,
+    on_late: impl Fn(Vec<(String, Option<Entry>)>) + 'static,
 ) -> Listing {
     Listing::spawn(async move {
         #[cfg(test)]
         crate::test_support::held::wait_while_held(ox_core::location::RECENT_LOCATIONS_URI).await;
-        recent_locations::list_recent_locations(network, on_batch).await;
-        on_done(Ok(()));
+        recent_locations::list_recent_locations(network, on_batch, || on_done(Ok(())), on_late).await;
     })
 }
 

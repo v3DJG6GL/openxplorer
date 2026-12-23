@@ -11,30 +11,44 @@
 //! maximum age are left out. "Clear recent locations" removes the folders
 //! from that list and leaves the recent files alone.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use async_channel::{Receiver, Sender};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use ox_core::entry::{self, Entry, EntryError};
 use ox_core::integration::FOLDER_CONTENT_TYPE;
-use ox_core::location::{is_server_location, is_smb_share_root, LocationContext};
+use ox_core::location::{is_server_location, is_smb_server, is_smb_share_root, LocationContext};
 use ox_core::places::{NetworkKind, NetworkLocation};
 
+use super::loader::Listing;
 use crate::places::{is_share_connected, network_row};
+use crate::thumbnails::Slots;
 use crate::volumes::VolumeRow;
 
 /// The most folders the list shows.
 const MAX_RECENT_LOCATIONS: usize = 500;
 
-/// How long a folder's place may take to describe it: the list shows
-/// without a server that is slower.
-#[cfg(not(test))]
+/// How long a mount may say nothing before the list shows its folders by
+/// their address alone. Their rows follow once it answers.
 const ANSWER_TIME: Duration = Duration::from_millis(500);
-/// Tests share the machine with many others.
-#[cfg(test)]
-const ANSWER_TIME: Duration = Duration::from_secs(10);
+
+/// How often the list shows the rows that arrived.
+const SHOWN_EVERY: Duration = Duration::from_millis(100);
+
+/// How many folders of one mount are asked about at once. One that hangs
+/// keeps this many of GIO's threads and no more, however often the list is
+/// opened, and holds up no folder elsewhere.
+const ASKED_AT_ONCE: usize = 4;
+
+thread_local! {
+    /// The slots of each mount, by [`mount_of`].
+    static ASKING: RefCell<HashMap<String, Rc<Slots>>> = RefCell::default();
+}
 
 /// The folders of the desktop's recently used list, newest visit first,
 /// within the desktop's privacy settings.
@@ -125,7 +139,8 @@ impl NetworkPlaces {
 
     /// The Network row whose icon the folder at `uri` shows: its own, else
     /// that of a share, as [`crate::icons::Art::for_smb_location`] gives a
-    /// folder inside one; `None` for a folder that is not on the network.
+    /// folder inside one, with the red cross while the share is not
+    /// connected; `None` for a folder that is not on the network.
     fn row_for(&self, uri: &str) -> Option<Box<NetworkLocation>> {
         self.locations.is_network_location(uri).then(|| {
             Box::new(
@@ -135,8 +150,12 @@ impl NetworkPlaces {
                         uri: uri.to_owned(),
                         label: String::new(),
                         is_saved: false,
-                        is_connected: true,
-                        kind: NetworkKind::Share,
+                        is_connected: is_smb_server(uri) || !self.is_unconnected(uri),
+                        kind: if is_smb_server(uri) {
+                            NetworkKind::Server
+                        } else {
+                            NetworkKind::Share
+                        },
                     }),
             )
         })
@@ -144,7 +163,7 @@ impl NetworkPlaces {
 
     /// The row of the folder at `uri`, visited at `visited`: as `answer`
     /// describes it, or by its address alone where nobody was asked or
-    /// answered in time, or a server could not say. `None` for a folder
+    /// answered yet, or a server could not say. `None` for a folder
     /// that is gone, and for one of this computer that cannot be read.
     fn row(&self, uri: &str, visited: i64, answer: Answer) -> Option<Entry> {
         let mut entry = match answer {
@@ -165,13 +184,17 @@ impl NetworkPlaces {
 }
 
 /// What a visited folder's place said about it; `None` where its server was
-/// not asked, or its place did not answer in time.
+/// not asked, or its place did not answer yet.
 type Answer = Option<Result<Entry, EntryError>>;
 
 #[cfg(test)]
 thread_local! {
     /// The folders asked about, for [`asked_about`].
-    static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// How long each answer takes, for [`answer_after`].
+    static DELAY: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    /// A mount point besides those of this computer, for [`pretend_mount_at`].
+    static PRETENDED: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
 /// The folders asked about since the last call, for tests.
@@ -180,79 +203,226 @@ pub(crate) fn asked_about() -> Vec<String> {
     ASKED.take()
 }
 
-/// Asks about the folder at `uri` for at most [`ANSWER_TIME`].
-async fn ask(uri: &str) -> Answer {
+/// Has every folder answer only after `delay`, as on a slow disk, for tests.
+#[cfg(test)]
+pub(crate) fn answer_after(delay: Duration) {
+    DELAY.set(delay);
+}
+
+/// Takes `path` for a mount point, for tests.
+#[cfg(test)]
+pub(crate) fn pretend_mount_at(path: Option<PathBuf>) {
+    PRETENDED.replace(path);
+}
+
+/// The mount points of this computer, from the kernel's table, which waits
+/// for no disk.
+fn mount_points() -> HashSet<PathBuf> {
+    let points = ox_core::sizes::read_mount_points().unwrap_or_default();
     #[cfg(test)]
-    ASKED.with_borrow_mut(|asked| asked.push(uri.to_owned()));
-    let file = gio::File::for_uri(uri);
-    let query = file.query_info_future(
-        entry::ATTRIBUTES,
-        gio::FileQueryInfoFlags::NONE,
-        glib::Priority::DEFAULT,
-    );
-    match glib::future_with_timeout(ANSWER_TIME, query).await {
-        Ok(Ok(info)) => Some(Ok(entry::entry_from_info(&file, &info))),
-        Ok(Err(error)) => Some(Err(EntryError::from(error))),
-        Err(_) => None,
-    }
-}
-
-/// The rows of `folders`, asking about all of them at once.
-async fn rows_of(folders: Vec<(String, i64)>, network: &Rc<NetworkPlaces>) -> Vec<Entry> {
-    let asked: Vec<_> = folders
+    let points = points
         .into_iter()
-        .map(|(uri, visited)| {
-            let network = Rc::clone(network);
-            glib::spawn_future_local(async move {
-                let answer = ask(&uri).await;
-                let mut entry = network.row(&uri, visited, answer)?;
-                // Its colour tags, read off the main thread, as a listing
-                // reads them.
-                if ox_core::tags::enabled() {
-                    entry.meta.colour_tags = gio::spawn_blocking(move || ox_core::tags::load(&uri))
-                        .await
-                        .ok()
-                        .flatten();
-                }
-                Some(entry)
-            })
-        })
+        .chain(PRETENDED.with_borrow(Clone::clone))
         .collect();
-    let mut rows = Vec::with_capacity(asked.len());
-    for row in asked {
-        rows.extend(row.await.ok().flatten());
-    }
-    rows
+    points
 }
 
-/// Lists the recent folders: those of this computer that still exist and
-/// those on servers that are not connected at once, then those on
-/// connected servers as soon as these answered, or did not in time.
-pub(crate) async fn list_recent_locations(network: NetworkPlaces, on_batch: impl Fn(Vec<Entry>)) {
-    let network = Rc::new(network);
-    let (unconnected, reachable): (Vec<_>, Vec<_>) = recent_folders_with_time()
-        .into_iter()
-        .partition(|(uri, _)| network.is_unconnected(uri));
-    let (connected, local): (Vec<_>, Vec<_>) = reachable
-        .into_iter()
-        .partition(|(uri, _)| network.locations.is_network_location(uri));
-    let unread = unconnected
-        .iter()
-        .filter_map(|(uri, visited)| network.row(uri, *visited, None));
-    let mut first: Vec<Entry> = unread.collect();
-    first.extend(rows_of(local, &network).await);
-    if !show_rows(first, &on_batch) {
-        return;
+/// The mount the folder at `uri` is on: the deepest of `points` above it,
+/// or its server. A link on the way is not followed, as that could wait.
+fn mount_of(uri: &str, points: &HashSet<PathBuf>) -> String {
+    if let Some(path) = gio::File::for_uri(uri)
+        .path()
+        .filter(|_| uri.starts_with("file:"))
+    {
+        let mount = path.ancestors().find(|above| points.contains(*above));
+        return mount.unwrap_or(Path::new("/")).to_string_lossy().into_owned();
     }
-    show_rows(rows_of(connected, &network).await, &on_batch);
+    uri.splitn(4, '/').take(3).collect::<Vec<_>>().join("/")
+}
+
+/// Asks the folder at `uri` what it is, with its colour tags, which are
+/// read off the main thread as a listing reads them.
+async fn ask(uri: &str) -> Result<Entry, EntryError> {
+    #[cfg(test)]
+    {
+        ASKED.with_borrow_mut(|asked| asked.push(uri.to_owned()));
+        glib::timeout_future(DELAY.get()).await;
+        crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(uri)).await;
+    }
+    let file = gio::File::for_uri(uri);
+    let info = file
+        .query_info_future(
+            entry::ATTRIBUTES,
+            gio::FileQueryInfoFlags::NONE,
+            glib::Priority::DEFAULT,
+        )
+        .await?;
+    let mut entry = entry::entry_from_info(&file, &info);
+    if ox_core::tags::enabled() {
+        let uri = uri.to_owned();
+        entry.meta.colour_tags = gio::spawn_blocking(move || ox_core::tags::load(&uri))
+            .await
+            .ok()
+            .flatten();
+    }
+    Ok(entry)
+}
+
+/// The folders of one mount that have not answered yet.
+struct Mount {
+    /// Each folder's visit, by its address.
+    waiting: HashMap<String, i64>,
+    /// When the mount last answered. A folder is asked as soon as another
+    /// answered, so this is also when the oldest question was asked.
+    heard: Instant,
+    /// Asks the folders in turn; dropping it stops that.
+    _asking: Listing,
+}
+
+impl Mount {
+    /// Asks `folders` in the order given, [`ASKED_AT_ONCE`] at a time, and
+    /// sends `answers` each with `key` and its address.
+    fn ask(key: &str, folders: Vec<(String, i64)>, answers: &Sender<Told>) -> Self {
+        let slots = ASKING.with_borrow_mut(|asking| {
+            let slots = asking.entry(key.to_owned());
+            Rc::clone(slots.or_insert_with(|| Rc::new(Slots::new(ASKED_AT_ONCE))))
+        });
+        let (key, answers) = (key.to_owned(), answers.clone());
+        let uris: Vec<String> = folders.iter().map(|(uri, _)| uri.clone()).collect();
+        let asking = Listing::spawn(async move {
+            for uri in uris {
+                let slot = slots.take().await;
+                let (key, answers) = (key.clone(), answers.clone());
+                // On its own: GIO's thread waits for a mount that hangs
+                // also after the list was left, so its slot stays taken.
+                glib::spawn_future_local(async move {
+                    let answer = ask(&uri).await;
+                    drop(slot);
+                    let _ = answers.try_send((key, uri, answer));
+                });
+            }
+        });
+        Self {
+            waiting: folders.into_iter().collect(),
+            heard: Instant::now(),
+            _asking: asking,
+        }
+    }
+}
+
+/// A folder's answer, with its mount and its address.
+type Told = (String, String, Result<Entry, EntryError>);
+
+/// The next answer, if one comes before `until`.
+async fn next_answer(answers: &Receiver<Told>, until: Instant) -> Option<Told> {
+    // One that is there already is not late, however busy the window was.
+    if let Ok(told) = answers.try_recv() {
+        return Some(told);
+    }
+    let left = until.saturating_duration_since(Instant::now());
+    glib::future_with_timeout(left, answers.recv()).await.ok()?.ok()
+}
+
+/// Lists the recent folders: those on servers that are not connected
+/// without asking, the others as they answer. The folders of a mount that
+/// says nothing for [`ANSWER_TIME`] are listed by their address, and
+/// `on_done` ends the listing without them. `on_late` then gets their rows
+/// as they answer, or `None` for a folder that is gone.
+pub(crate) async fn list_recent_locations(
+    network: NetworkPlaces,
+    on_batch: impl Fn(Vec<Entry>),
+    on_done: impl FnOnce(),
+    on_late: impl Fn(Vec<(String, Option<Entry>)>),
+) {
+    let points = mount_points();
+    let mut rows = Vec::new();
+    let mut folders: HashMap<String, Vec<(String, i64)>> = HashMap::new();
+    for (uri, visited) in recent_folders_with_time() {
+        if network.is_unconnected(&uri) {
+            rows.extend(network.row(&uri, visited, None));
+        } else {
+            folders
+                .entry(mount_of(&uri, &points))
+                .or_default()
+                .push((uri, visited));
+        }
+    }
+    let (sender, answers) = async_channel::unbounded();
+    let mut mounts: HashMap<String, Mount> = folders
+        .into_iter()
+        .map(|(key, folders)| (key.clone(), Mount::ask(&key, folders, &sender)))
+        .collect();
+    drop(sender);
+    let mut late: HashMap<String, i64> = HashMap::new();
+    // What late folders say before the listing ends.
+    let mut told: Vec<Told> = Vec::new();
+    let mut shown = Instant::now();
+    while let Some(oldest) = mounts
+        .values()
+        .filter(|mount| !mount.waiting.is_empty())
+        .map(|mount| mount.heard + ANSWER_TIME)
+        .min()
+    {
+        let until = if rows.is_empty() {
+            oldest
+        } else {
+            oldest.min(shown + SHOWN_EVERY)
+        };
+        if let Some((key, uri, answer)) = next_answer(&answers, until).await {
+            if let Some(mount) = mounts.get_mut(&key) {
+                mount.heard = Instant::now();
+                if let Some(visited) = mount.waiting.remove(&uri) {
+                    rows.extend(network.row(&uri, visited, Some(answer)));
+                } else {
+                    told.push((key, uri, answer));
+                }
+            }
+        } else {
+            for mount in mounts
+                .values_mut()
+                .filter(|mount| mount.heard.elapsed() >= ANSWER_TIME)
+            {
+                for (uri, visited) in mount.waiting.drain() {
+                    rows.extend(network.row(&uri, visited, None));
+                    late.insert(uri, visited);
+                }
+            }
+        }
+        if shown.elapsed() >= SHOWN_EVERY {
+            if !show_rows(&mut rows, &on_batch) {
+                return on_done();
+            }
+            shown = Instant::now();
+        }
+    }
+    show_rows(&mut rows, &on_batch);
+    on_done();
+    while !late.is_empty() {
+        if told.is_empty() {
+            let Ok(first) = answers.recv().await else { return };
+            told.push(first);
+            // Those that answer with it change the list once.
+            glib::timeout_future(SHOWN_EVERY).await;
+        }
+        told.extend(std::iter::from_fn(|| answers.try_recv().ok()));
+        if !crate::app_context::desktop_recent_policy().remember {
+            return;
+        }
+        let changed = told.drain(..).filter_map(|(_, uri, answer)| {
+            let visited = late.remove(&uri)?;
+            let row = network.row(&uri, visited, Some(answer));
+            Some((uri, row))
+        });
+        on_late(changed.collect());
+    }
 }
 
 /// Hands `rows` to `on_batch`, unless the desktop stopped remembering what
 /// was used while they were read; whether it still does.
-fn show_rows(rows: Vec<Entry>, on_batch: &impl Fn(Vec<Entry>)) -> bool {
+fn show_rows(rows: &mut Vec<Entry>, on_batch: &impl Fn(Vec<Entry>)) -> bool {
     let remembers = crate::app_context::desktop_recent_policy().remember;
     if remembers && !rows.is_empty() {
-        on_batch(rows);
+        on_batch(std::mem::take(rows));
     }
     remembers
 }
@@ -276,8 +446,9 @@ pub(crate) fn clear_recent_locations() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::icons::Art;
-    use crate::test_support::folder_entry;
+    use crate::icons::{Art, Connection};
+    use crate::test_support::{folder_entry, mounted_volume};
+    use crate::volumes::VolumeKind;
 
     /// Network places with `rows` in the Network list and nothing mounted.
     fn network(rows: Vec<NetworkLocation>) -> NetworkPlaces {
@@ -332,9 +503,39 @@ mod tests {
         };
         assert_eq!(art("smb://harbornas.local/media"), Art::for_network_row(&mapped));
         assert_ne!(Art::for_network_row(&mapped), Art::SHARE);
-        assert_eq!(art("smb://harbornas.local/media/Films"), Art::SHARE);
+        // Nothing is mounted: the red cross of the sidebar's share.
+        let unconnected = |kind| Art::for_network_location(kind, "", Connection::from_mounted(false));
+        assert_eq!(
+            art("smb://harbornas.local/media/Films"),
+            unconnected(NetworkKind::Share)
+        );
+        let volume = mounted_volume("media", "smb://harbornas.local/media", VolumeKind::Drive);
+        let connected = NetworkPlaces {
+            volumes: vec![volume],
+            ..NetworkPlaces::default()
+        };
+        let films = connected.row("smb://harbornas.local/media/Films", 1, None);
+        assert_eq!(Art::usual_for_entry(&films.expect("a row")), Art::SHARE);
         assert_eq!(art("file:///home/ana/Plans"), Art::Folder);
         assert_eq!(Art::usual_for_entry(&folder_entry("Plans")), Art::Folder);
+    }
+
+    /// A folder is on the deepest mount point above it, one on a server on
+    /// that server, so a mount that hangs holds up its own folders alone.
+    ///
+    /// parity: SIDE-026
+    #[test]
+    fn each_mount_and_server_is_asked_apart() {
+        let points = ["/", "/home", "/mnt/nas"].map(PathBuf::from).into();
+        let mount = |uri: &str| mount_of(uri, &points);
+        assert_eq!(mount("file:///home/ana/Plans"), "/home");
+        assert_eq!(mount("file:///mnt/nas/Holiday%20films"), "/mnt/nas");
+        assert_eq!(mount("file:///mnt/nas2"), "/");
+        assert_eq!(
+            mount("smb://harbornas.local/media/Films"),
+            "smb://harbornas.local"
+        );
+        assert_eq!(mount("sftp://harbornas.local/srv"), "sftp://harbornas.local");
     }
 
     /// Recent locations lists a share once however its case was spelled,

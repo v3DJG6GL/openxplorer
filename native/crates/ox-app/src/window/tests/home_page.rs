@@ -264,6 +264,33 @@ fn a_recent_file_opens_the_real_file_and_its_location() {
     assert_eq!(test.selected_names(), ["plan.txt"]);
 }
 
+/// A hidden file that was used is listed on Home, dimmed as in a folder.
+///
+/// parity: SIDE-026, VIEW-026
+#[gtk::test]
+fn a_hidden_recent_file_is_dimmed_on_home() {
+    super::file_ops_support::require_private_trash();
+    let fixture = Fixture::standard();
+    for name in ["plan.txt", ".draft.txt"] {
+        let relative = format!("Documents/{name}");
+        fs::write(fixture.path(&relative), b"Fictional plan\n").expect("fixture file");
+        add_to_desktop_history(&fixture.uri_of(&relative), "text/plain");
+    }
+    let test = home_window(&fixture);
+    wait_until("the recent files", || {
+        let names = home_page::list_names(body(&test));
+        ["plan", ".draft"]
+            .iter()
+            .all(|name| names.contains(&(*name).to_owned()))
+    });
+    let is_dimmed = |name: &str| {
+        std::iter::successors(Some(home_page::row_icon(body(&test), name)), WidgetExt::parent)
+            .any(|widget| widget.has_css_class(crate::folder_view::cells::HIDDEN_CSS_CLASS))
+    };
+    assert!(is_dimmed(".draft"));
+    assert!(!is_dimmed("plan"));
+}
+
 /// Recent and Favorites name files as the file list does: without the
 /// extension of a known type while extensions are hidden, as by default
 /// in Windows, and whole once View > Show > File name extensions is on.
