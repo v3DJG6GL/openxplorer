@@ -94,21 +94,27 @@ struct Beside {
 pub(super) struct Unpacking<'a> {
     extractor: &'a mut ZipExtractor,
     summary: ExtractionSummary,
+    /// The bytes read to check the archive, which the progress counts as
+    /// done.
+    checked_bytes: u64,
     cancel: &'a Cancellation,
     written: WrittenBytes,
     files_done: usize,
 }
 
 impl<'a> Unpacking<'a> {
-    /// An extraction of an archive `summary` describes, by `extractor`.
+    /// An extraction of an archive `summary` describes, by `extractor`,
+    /// which read `checked_bytes` to check it.
     pub(super) fn new(
         extractor: &'a mut ZipExtractor,
         summary: ExtractionSummary,
+        checked_bytes: u64,
         cancel: &'a Cancellation,
     ) -> Self {
         Self {
             extractor,
             summary,
+            checked_bytes,
             cancel,
             written: WrittenBytes::default(),
             files_done: 0,
@@ -447,8 +453,8 @@ impl<'a> Unpacking<'a> {
             ],
         );
         let job = JobProgress {
-            bytes_done: self.written.total,
-            bytes_total: self.summary.unpacked_bytes,
+            bytes_done: self.checked_bytes + self.written.total,
+            bytes_total: self.checked_bytes + self.summary.unpacked_bytes,
             files_done: count(self.files_done),
             files_total: count(file_count),
         };

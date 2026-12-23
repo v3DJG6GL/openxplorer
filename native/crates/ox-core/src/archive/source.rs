@@ -6,9 +6,10 @@
 //! `Archives.opened`, which every listing, preview, check and extraction
 //! goes through.
 
-use std::fs::OpenOptions;
+use std::fs::{Metadata, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
 use rustix::fs::OFlags;
@@ -20,7 +21,7 @@ use super::rar::{RarArchive, RarMemberReader, SIGNATURE as RAR_SIGNATURE};
 use super::seven_zip::{
     SevenZipArchive, SevenZipBlock, SevenZipMemberReader, SIGNATURE as SEVEN_ZIP_SIGNATURE,
 };
-use super::tar::{TarArchive, TarCompression, TarMemberReader};
+use super::tar::{TarArchive, TarCompression, TarContents, TarMemberReader, TarRead};
 use super::zip::{MemberFileType, MemberReader, ZipArchive, ZipMember};
 use super::{ArchiveError, ArchivePassword};
 use crate::location::normalise;
@@ -55,6 +56,62 @@ pub trait ArchiveOpener: Send + Sync {
     /// The backend's error, or [`ArchiveError::NotSeekable`] for a stream
     /// that cannot seek.
     fn open(&self, uri: &str, cancel: &Cancellation) -> Result<Box<dyn ArchiveStream>, ArchiveError>;
+
+    /// [`Self::open`], and which file the stream reads, asked of the open
+    /// file itself: an extraction goes on from an earlier check of the
+    /// archive only when both read the same, unchanged file. `None`, as
+    /// here, where that cannot be known.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`].
+    fn open_identified(
+        &self,
+        uri: &str,
+        cancel: &Cancellation,
+    ) -> Result<(Box<dyn ArchiveStream>, Option<ArchiveFingerprint>), ArchiveError> {
+        Ok((self.open(uri, cancel)?, None))
+    }
+}
+
+/// What identifies an archive's file on this computer and its contents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArchiveFingerprint {
+    device: u64,
+    inode: u64,
+    size: u64,
+    modified: (i64, i64),
+    /// When the file or anything about it was last changed, which no
+    /// program can set, unlike the modification time.
+    changed: (i64, i64),
+    /// Not compared: the permissions an edited archive gets.
+    pub(super) mode: u32,
+}
+
+impl ArchiveFingerprint {
+    /// The fingerprint of the file `metadata` describes.
+    pub fn of(metadata: &Metadata) -> Self {
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            size: metadata.len(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+            mode: metadata.mode() & 0o7777,
+        }
+    }
+
+    /// True when `other` is the same file with the same contents.
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        (self.device, self.inode, self.size, self.modified)
+            == (other.device, other.inode, other.size, other.modified)
+    }
+
+    /// [`Self::is_same`], and nothing about the file changed either, not
+    /// even its name.
+    fn is_untouched(&self, other: &Self) -> bool {
+        self.is_same(other) && self.changed == other.changed
+    }
 }
 
 impl<F> ArchiveOpener for F
@@ -77,11 +134,19 @@ pub struct GioArchiveOpener;
 
 impl ArchiveOpener for GioArchiveOpener {
     fn open(&self, uri: &str, cancel: &Cancellation) -> Result<Box<dyn ArchiveStream>, ArchiveError> {
+        Ok(self.open_identified(uri, cancel)?.0)
+    }
+
+    fn open_identified(
+        &self,
+        uri: &str,
+        cancel: &Cancellation,
+    ) -> Result<(Box<dyn ArchiveStream>, Option<ArchiveFingerprint>), ArchiveError> {
         cancel.check()?;
         let uri = normalise(uri)?;
         let Some(path) = local_path(&uri) else {
             let file = gio::File::for_uri(&uri);
-            return Ok(Box::new(GioArchiveReader::open(&file, cancel)?));
+            return Ok((Box::new(GioArchiveReader::open(&file, cancel)?), None));
         };
         // `O_NONBLOCK`: a FIFO named like an archive fails to read instead
         // of blocking the worker forever. Regular files ignore the flag.
@@ -89,7 +154,9 @@ impl ArchiveOpener for GioArchiveOpener {
             .read(true)
             .kernel_flags(OFlags::NONBLOCK)
             .open(path)?;
-        Ok(Box::new(local))
+        let metadata = local.metadata()?;
+        let fingerprint = metadata.is_file().then(|| ArchiveFingerprint::of(&metadata));
+        Ok((Box::new(local), fingerprint))
     }
 }
 
@@ -349,12 +416,14 @@ pub(super) fn open_archive(
     uri: &str,
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
-    open_archive_keeping(opener, uri, 0, cancel)
+    let stream = opener.open(uri, cancel)?;
+    open_stream(opener, uri, stream, (0, &mut |_| {}), cancel)
 }
 
 /// [`open_archive`] for a caller that goes on to read every member: a
 /// compressed TAR is kept in memory as it is unpacked for its headers,
-/// where it fits, rather than unpacked twice.
+/// where it fits, rather than unpacked twice. `report` is told how far a
+/// compressed TAR is read for them.
 ///
 /// # Errors
 ///
@@ -362,10 +431,78 @@ pub(super) fn open_archive(
 pub(super) fn open_archive_to_extract(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
+    report: &mut dyn FnMut(TarRead),
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
     let limit = MAX_KEPT_BYTES.min(available_memory() / 8);
-    open_archive_keeping(opener, uri, usize::try_from(limit).unwrap_or(0), cancel)
+    let limit = usize::try_from(limit).unwrap_or(0);
+    let stream = opener.open(uri, cancel)?;
+    open_stream(opener, uri, stream, (limit, report), cancel)
+}
+
+/// What a check read of a TAR, for an extraction to go on from: a TAR
+/// has no directory, so reading it again takes as long as the check did.
+#[derive(Debug)]
+pub(super) struct CheckedTar {
+    contents: TarContents,
+    /// The file as it was before its first byte was read.
+    fingerprint: ArchiveFingerprint,
+}
+
+/// [`open_archive`] for a check an extraction may go on from
+/// ([`reopen_checked`]): `report` is told how far a compressed TAR is
+/// read, when it is one the extraction can take over. Also returns the
+/// file's fingerprint, taken before its first byte was read.
+///
+/// # Errors
+///
+/// As [`open_archive`].
+pub(super) fn open_archive_to_check(
+    opener: &Arc<dyn ArchiveOpener>,
+    uri: &str,
+    report: &mut dyn FnMut(TarRead),
+    cancel: &Cancellation,
+) -> Result<(OpenedArchive, Option<ArchiveFingerprint>), ArchiveError> {
+    let (stream, fingerprint) = opener.open_identified(uri, cancel)?;
+    let mut report = |read| {
+        if fingerprint.is_some() {
+            report(read);
+        }
+    };
+    let archive = open_stream(opener, uri, stream, (0, &mut report), cancel)?;
+    Ok((archive, fingerprint))
+}
+
+impl OpenedArchive {
+    /// What an extraction needs to go on from here, when this is a TAR
+    /// read from the file `fingerprint` identifies.
+    pub(super) fn into_checked(self, fingerprint: Option<ArchiveFingerprint>) -> Option<CheckedTar> {
+        let Self::Tar(archive) = self else { return None };
+        Some(CheckedTar {
+            contents: archive.into_contents(),
+            fingerprint: fingerprint?,
+        })
+    }
+}
+
+/// Opens the archive at `uri` with the members `checked` recorded, without
+/// reading its headers again; `None` when it is another file by now or was
+/// changed since. Should it change later, each member's header is still
+/// compared with the checked one as the member is read
+/// ([`TarArchive::open_member`]).
+///
+/// # Errors
+///
+/// The opener's error.
+pub(super) fn reopen_checked(
+    opener: &Arc<dyn ArchiveOpener>,
+    uri: &str,
+    checked: CheckedTar,
+    cancel: &Cancellation,
+) -> Result<Option<OpenedArchive>, ArchiveError> {
+    let (stream, fingerprint) = opener.open_identified(uri, cancel)?;
+    let is_checked = fingerprint.is_some_and(|now| now.is_untouched(&checked.fingerprint));
+    Ok(is_checked.then(|| OpenedArchive::Tar(TarArchive::reopen(checked.contents, stream, cancel))))
 }
 
 /// The memory the system could give programs now, in bytes; 0 where it
@@ -379,14 +516,15 @@ pub(super) fn available_memory() -> u64 {
     read().unwrap_or(0).saturating_mul(1024)
 }
 
-/// [`open_archive`], keeping up to `limit` bytes of an unpacked TAR.
-fn open_archive_keeping(
+/// [`open_archive`] on its opened `stream`, keeping up to `limit` bytes of
+/// an unpacked TAR and telling `report` how far a compressed one is read.
+fn open_stream(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
-    limit: usize,
+    mut stream: Box<dyn ArchiveStream>,
+    (limit, report): (usize, &mut dyn FnMut(TarRead)),
     cancel: &Cancellation,
 ) -> Result<OpenedArchive, ArchiveError> {
-    let mut stream = opener.open(uri, cancel)?;
     let start = first_bytes(&mut stream)?;
     let name = uri.rsplit('/').next().unwrap_or_default();
     if start.starts_with(&SEVEN_ZIP_SIGNATURE) {
@@ -402,7 +540,7 @@ fn open_archive_keeping(
         return Ok(opened);
     }
     if let Some(compression) = TarCompression::detect(&start) {
-        let archive = TarArchive::open_keeping(stream, compression, MAX_MEMBERS, limit, cancel)
+        let archive = TarArchive::open_file(stream, compression, MAX_MEMBERS, (limit, report), cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         return Ok(OpenedArchive::Tar(archive));
     }

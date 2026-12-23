@@ -27,6 +27,7 @@
 //!
 //! | Module | Responsibility |
 //! |---|---|
+//! | `check` | [`ArchiveCheck`]: the dialog's check, which an extraction goes on from |
 //! | `plan` | Checking every member and summarising the archive |
 //! | `rename` | New names for what the destination cannot store as it is |
 //! | `limits` | [`ExtractionLimits`] and the byte checks while writing |
@@ -35,6 +36,7 @@
 //! | `unpack` | Writing the planned members into the staging folder |
 //! | `lift` | Extract here: a lone top-level folder becomes the output |
 
+mod check;
 mod lift;
 mod limits;
 mod links;
@@ -50,20 +52,19 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::sync::Arc;
 
+pub use check::ArchiveCheck;
 pub use lift::{lift_same_named_folder, lift_single_folder, private_extraction_name};
 pub use limits::ExtractionLimits;
 pub use output::{ExtractionOutput, GioExtractionOutput, OutputFile};
 pub use plan::{ExtractionSummary, LeftOutMember, LeftOutMemberReason};
 pub use rename::RenamedMember;
 
-use super::progress::JobProgress;
-use super::source::{open_archive, open_archive_to_extract, ArchiveOpener, OpenedArchive};
+use super::progress::{CheckProgress, JobProgress};
+use super::source::{open_archive_to_extract, reopen_checked, ArchiveOpener, OpenedArchive};
 use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::location::{is_smb_server, normalise, validate_name};
-use crate::transfer::{
-    Cancellation, Node, NodeFactory, NodeKind, Progress, ProgressScope, TransferError, WriteGuard,
-};
+use crate::transfer::{Cancellation, Node, NodeFactory, NodeKind, Progress, TransferError, WriteGuard};
 use plan::{plan, plan_selected, ExtractionPlan, PathKind};
 pub(super) use staging::is_staging_name;
 use staging::{ExtractionStaging, Output};
@@ -126,6 +127,8 @@ pub struct ZipExtractor {
     into_existing: bool,
     /// The password encrypted members are decrypted with.
     password: Option<ArchivePassword>,
+    /// A check of the archive the extraction goes on from.
+    check: Option<ArchiveCheck>,
 }
 
 impl fmt::Debug for ZipExtractor {
@@ -165,6 +168,7 @@ impl ZipExtractor {
             selection: None,
             into_existing: false,
             password: None,
+            check: None,
         }
     }
 
@@ -236,41 +240,6 @@ impl ZipExtractor {
         self
     }
 
-    /// ARC-008: checks the whole archive at `archive_uri` with the
-    /// extraction rules and summarises it. Nothing is written. Blocking;
-    /// see [`Self::inspect_in_background`].
-    ///
-    /// The destination is not chosen yet, so nothing is renamed here:
-    /// [`Self::extract`] finds the new names for the real one.
-    ///
-    /// # Errors
-    ///
-    /// The errors of reading the archive, the first refusal of the
-    /// extraction rules, or [`ArchiveError::Cancelled`].
-    pub fn inspect(
-        &self,
-        archive_uri: &str,
-        cancel: &Cancellation,
-    ) -> Result<ExtractionSummary, ArchiveError> {
-        let archive = open_archive(&self.opener, archive_uri, cancel)
-            .map_err(|error| error.unless_cancelled(cancel))?;
-        let plan = plan(&archive, NameRules::Linux, false, &self.limits, cancel)?;
-        Ok(plan.summary)
-    }
-
-    /// [`Self::inspect`] on a GIO worker thread, for the main loop to await.
-    ///
-    /// # Errors
-    ///
-    /// See [`Self::inspect`].
-    pub async fn inspect_in_background(
-        self,
-        archive_uri: String,
-        cancel: Cancellation,
-    ) -> Result<ExtractionSummary, ArchiveError> {
-        on_worker(move || self.inspect(&archive_uri, &cancel)).await
-    }
-
     /// Extracts the archive into a new folder, all or nothing. Blocking;
     /// see [`Self::extract_in_background`].
     ///
@@ -294,8 +263,8 @@ impl ZipExtractor {
             .prepare_destination(&destination_uri, &request.folder_name, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         let name = request.folder_name.clone();
-        self.report(crate::i18n::gettext("Checking the archive…"), 0.0);
-        let mut archive = open_archive_to_extract(&self.opener, &archive_uri, cancel)
+        let (mut archive, checked_bytes) = self
+            .open_checking(&archive_uri, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         // ARC-026: a copy out of the archive checks only what it copies.
         // The copies wait in a private folder on this computer, and where
@@ -324,7 +293,7 @@ impl ZipExtractor {
         };
         let mut staging = ExtractionStaging::create(destination.folder.as_ref(), output, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
-        let mut unpacking = Unpacking::new(self, plan.summary, cancel);
+        let mut unpacking = Unpacking::new(self, plan.summary, checked_bytes, cancel);
         let unpacked = match unpacking.run(&mut archive, &plan, &mut staging, destination.new_folder.as_ref())
         {
             Ok(unpacked) => unpacked,
@@ -380,6 +349,30 @@ impl ZipExtractor {
         cancel: Cancellation,
     ) -> Result<ExtractedFolder, ArchiveError> {
         on_worker(move || self.extract(&request, &cancel)).await
+    }
+
+    /// Opens the archive at `archive_uri` as the first step of the
+    /// extraction, going on from the check it was given when there is one,
+    /// and reports how far the archive is read. Also returns the bytes read
+    /// here, which count with those unpacked next.
+    fn open_checking(
+        &mut self,
+        archive_uri: &str,
+        cancel: &Cancellation,
+    ) -> Result<(OpenedArchive, u64), ArchiveError> {
+        let emit = &mut self.emit;
+        let mut checking = CheckProgress::of(archive_uri);
+        emit(checking.started());
+        let mut report = |read| emit(checking.report(read));
+        if let Some(check) = self.check.take() {
+            if let Some(checked) = check.finish(&mut report, cancel)? {
+                if let Some(archive) = reopen_checked(&self.opener, archive_uri, checked, cancel)? {
+                    return Ok((archive, checking.bytes()));
+                }
+            }
+        }
+        let archive = open_archive_to_extract(&self.opener, archive_uri, &mut report, cancel)?;
+        Ok((archive, checking.bytes()))
     }
 
     /// Checks the destination folder and the new folder's name before
@@ -472,18 +465,6 @@ impl ZipExtractor {
     /// Sends `progress` to the transfer panel.
     fn emit(&mut self, progress: Progress) {
         (self.emit)(progress);
-    }
-
-    /// Reports a step without bytes to the transfer panel.
-    fn report(&mut self, label: String, fraction: f64) {
-        (self.emit)(Progress {
-            label,
-            fraction,
-            scope: ProgressScope::Batch,
-            bytes: None,
-            items: None,
-            name: None,
-        });
     }
 }
 

@@ -36,7 +36,7 @@
     },
     "archiveInspect": {
       "status": "native-tested",
-      "note": "The Extract compressed folder dialog checks the archive on a worker and shows the summary before Extract is allowed.",
+      "note": "The Extract compressed folder dialog checks the archive on a worker and shows the summary. Extract does not wait for it: the extraction goes on from that check and repeats every rule before it writes anything.",
       "evidence": [
         "native/crates/ox-app/src/window/tests/archives.rs::extract_all_unpacks_into_a_new_folder_and_shows_it",
         "native/crates/ox-app/src/window/tests/archives.rs::extract_refuses_an_empty_folder_and_keeps_the_dialog_open",

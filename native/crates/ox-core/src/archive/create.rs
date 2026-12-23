@@ -1059,10 +1059,11 @@ mod tests {
         let copy = browser.preview_member(&tar.uri, "Photos/b.jpg", &cancel).unwrap();
         assert_eq!(fs::read(copy.path).unwrap(), b"second picture");
         // A TAR keeps each item's permissions, so a program stays runnable.
-        let archive = super::super::tar::TarArchive::open(
+        let archive = super::super::tar::TarArchive::open_file(
             Box::new(fs::File::open(root.path().join("Photos.tar.xz")).unwrap()),
             super::super::tar::TarCompression::Xz,
             100,
+            (0, &mut |_| {}),
             &cancel,
         )
         .unwrap();

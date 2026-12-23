@@ -533,11 +533,7 @@ fn background_variants_return_the_blocking_results() {
         ))
         .expect("opens");
     let summary = context
-        .block_on(
-            fixture
-                .extractor()
-                .inspect_in_background(fixture.archive_uri(), Cancellation::new()),
-        )
+        .block_on(fixture.extractor().start_check(fixture.archive_uri()).1)
         .expect("inspects");
 
     assert_eq!(listing.entries[0].name, "Guide.txt");

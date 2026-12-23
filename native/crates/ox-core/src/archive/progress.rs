@@ -6,6 +6,9 @@
 //! left, the items remaining and the name as it does for a copy, moving
 //! block by block through a single large file.
 
+use gio::prelude::*;
+
+use super::tar::TarRead;
 use crate::transfer::{progress_fraction, ByteProgress, ItemCount, Progress, ProgressScope};
 
 /// How far a job is: the bytes and files done and in all.
@@ -65,6 +68,79 @@ impl JobProgress {
             }),
             name: None,
         }
+    }
+}
+
+/// Progress of the first step of an extraction: checking the archive.
+///
+/// Reading a compressed TAR's headers unpacks all of it, and unpacking its
+/// files does so again, so the check is half of the job: its bytes, as
+/// they are unpacked, count with those written next, and the bar, the
+/// speed and the time left run through both. Other archives are checked in
+/// no time, without a report of how far.
+#[derive(Debug)]
+pub(super) struct CheckProgress {
+    label: String,
+    name: String,
+    /// The unpacked bytes before the first report, read before the
+    /// extraction began, by the check it goes on from.
+    before: Option<u64>,
+    /// The unpacked bytes read since then.
+    bytes: u64,
+}
+
+impl CheckProgress {
+    /// The check of the archive at `uri`.
+    pub(super) fn of(uri: &str) -> Self {
+        let name = gio::File::for_uri(uri).basename();
+        Self {
+            label: crate::i18n::gettext("Checking archive contents…"),
+            name: name.map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            before: None,
+            bytes: 0,
+        }
+    }
+
+    /// The report that the check begins.
+    pub(super) fn started(&self) -> Progress {
+        Progress {
+            label: self.label.clone(),
+            fraction: 0.0,
+            scope: ProgressScope::Check,
+            bytes: None,
+            items: None,
+            name: Some(self.name.clone()),
+        }
+    }
+
+    /// The report that the archive is read as far as `read`.
+    pub(super) fn report(&mut self, read: TarRead) -> Progress {
+        let before = *self.before.get_or_insert(read.unpacked);
+        // An archive that changed since its check is read from the start.
+        self.bytes = self.bytes.max(read.unpacked.saturating_sub(before));
+        // What the archive unpacks to, by what the part read did, counted
+        // twice: it is unpacked once more for its files.
+        let unpacked = u128::from(read.unpacked) * u128::from(read.length) / u128::from(read.packed.max(1));
+        let whole = u64::try_from(unpacked * 2).unwrap_or(u64::MAX);
+        let total = whole.saturating_sub(before).max(self.bytes);
+        Progress {
+            fraction: progress_fraction(self.bytes, total),
+            bytes: Some(ByteProgress {
+                file_written: read.packed,
+                file_size: read.length,
+                batch_written: self.bytes,
+                batch_size: Some(total),
+                file_started: false,
+                verifying: false,
+                speed_limit_mib: 0,
+            }),
+            ..self.started()
+        }
+    }
+
+    /// The bytes the check read, for the reports that follow it.
+    pub(super) fn bytes(&self) -> u64 {
+        self.bytes
     }
 }
 

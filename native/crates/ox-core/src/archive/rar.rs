@@ -32,7 +32,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::source::ArchiveOpener;
-use super::tar::{TarArchive, TarCompression, TarMemberReader};
+use super::tar::{TarArchive, TarMemberReader};
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
 use super::ArchiveError;
 use crate::transfer::Cancellation;
@@ -153,7 +153,7 @@ impl RarArchive {
                 // A RAR cut short or failing its checks still makes a
                 // well-formed TAR, and `bsdtar` says so only by how it
                 // ends, after the TAR's end blocks.
-                let mut tar = TarArchive::open(Box::new(stream), TarCompression::None, max_members, cancel)
+                let mut tar = TarArchive::open(Box::new(stream), max_members, cancel)
                     .and_then(|mut tar| tar.read_to_end().map(|()| tar))
                     .map_err(|error| failure.explain(error, cancel))?;
                 // ARC-017: each member costs its share of the RAR, so the

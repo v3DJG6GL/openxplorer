@@ -19,8 +19,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{
-    lift_single_folder, ArchiveError, ArchivePassword, CompressionRequest, CreatedArchive, ExtractionRequest,
-    GioArchiveOpener, GioExtractionOutput, ZipCompressor, ZipExtractor,
+    lift_single_folder, ArchiveError, ArchiveOpener, ArchivePassword, CompressionRequest, CreatedArchive,
+    ExtractionRequest, GioArchiveOpener, GioExtractionOutput, ZipCompressor, ZipExtractor,
 };
 use ox_core::entry::Entry;
 use ox_core::gio_node::GioNode;
@@ -273,7 +273,7 @@ impl BrowserWindow {
                 self,
                 #[strong]
                 archive,
-                move |choice| window.extract_archive(&archive, choice, origin)
+                move |choice, check| window.extract_archive(&archive, choice, check, origin)
             ),
             glib::clone!(
                 #[weak(rename_to = window)]
@@ -302,7 +302,7 @@ impl BrowserWindow {
     /// An extractor over GIO that the write guard protects (ARC-020).
     pub(super) fn zip_extractor(&self) -> ZipExtractor {
         let factory: NodeFactory = Arc::new(|uri: &str| Ok(Box::new(GioNode::new(uri)) as Box<dyn Node>));
-        ZipExtractor::new(Arc::new(GioArchiveOpener), factory, Arc::new(GioExtractionOutput))
+        ZipExtractor::new(archive_opener(), factory, Arc::new(GioExtractionOutput))
             .with_write_guard(self.context().write_guard())
     }
 
@@ -586,6 +586,28 @@ impl BrowserWindow {
         self.transfer_panel().finish();
         self.update_archive_actions();
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What tests read archives with instead of GIO.
+    static TEST_OPENER: std::cell::RefCell<Option<Arc<dyn ArchiveOpener>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Reads the archives to extract with `opener`, or with GIO again with
+/// `None`, for tests.
+#[cfg(test)]
+pub(crate) fn open_archives_with_for_tests(opener: Option<Arc<dyn ArchiveOpener>>) {
+    TEST_OPENER.with(|used| used.replace(opener));
+}
+
+/// What the archives to extract are read with.
+fn archive_opener() -> Arc<dyn ArchiveOpener> {
+    #[cfg(test)]
+    if let Some(opener) = TEST_OPENER.with(|used| used.borrow().clone()) {
+        return opener;
+    }
+    Arc::new(GioArchiveOpener)
 }
 
 /// `entry` as an archive to act on, when it is a ZIP (`isZipEntry`).

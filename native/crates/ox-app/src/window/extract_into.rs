@@ -13,6 +13,11 @@
 //!   both), so nothing is replaced without asking. The private folder is
 //!   removed afterwards, with whatever the user chose to skip.
 //!
+//! The extraction starts at once, as in Explorer. Checking the archive is
+//! its first step, which goes on from the dialog's check, finished or not
+//! ([`ArchiveCheck`]). A refusal or Cancel leaves nothing, not even the
+//! parents that were created.
+//!
 //! Either way Undo takes the extracted items away again, as Undo Copy
 //! (OPS-029). Links that cannot be extracted safely and special files
 //! are left out, and items whose names the folder cannot store get new
@@ -22,12 +27,14 @@
 //! in a new tab, or its folder is listed again. Cancel just stops, with
 //! no message, as in Windows Explorer.
 
+use std::cell::Cell;
+
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib};
 use ox_core::archive::{
-    lift_same_named_folder, private_extraction_name, ArchiveError, ExtractedFolder, ExtractionRequest,
-    ZipExtractor,
+    lift_same_named_folder, private_extraction_name, ArchiveCheck, ArchiveError, ExtractedFolder,
+    ExtractionRequest, ZipExtractor,
 };
 use ox_core::gio_node::GioNode;
 use ox_core::location::{parent_location, validate_name};
@@ -99,12 +106,46 @@ fn children_of(folder: &str) -> Result<Vec<String>, glib::Error> {
 /// message about items renamed or left out, if any.
 type ShownFolder = (String, Option<(&'static str, String)>);
 
-/// Creates `folder` and its missing parents; an existing one is fine.
-/// Blocking.
-fn make_folder(folder: &str) -> Result<(), glib::Error> {
-    match gio::File::for_uri(folder).make_directory_with_parents(gio::Cancellable::NONE) {
-        Err(error) if !error.matches(gio::IOErrorEnum::Exists) => Err(error),
-        _ => Ok(()),
+/// Creates `folder` and its missing parents, and returns those it created,
+/// each after its parent; an existing one is fine. Blocking.
+fn make_folder(folder: &str) -> Result<Vec<gio::File>, glib::Error> {
+    let mut missing = Vec::new();
+    let mut next = Some(gio::File::for_uri(folder));
+    while let Some(folder) = next.filter(|folder| !folder.query_exists(gio::Cancellable::NONE)) {
+        next = folder.parent();
+        missing.push(folder);
+    }
+    let mut made = Vec::new();
+    while let Some(folder) = missing.pop() {
+        match folder.make_directory(gio::Cancellable::NONE) {
+            Ok(()) => made.push(folder),
+            Err(error) if error.matches(gio::IOErrorEnum::Exists) => {}
+            Err(error) => {
+                remove_made_folders(made);
+                return Err(error);
+            }
+        }
+    }
+    Ok(made)
+}
+
+/// Takes away the folders [`make_folder`] made, when nothing was extracted
+/// into them; one that holds anything stays, with its parents. Blocking.
+fn remove_made_folders(made: Vec<gio::File>) {
+    for folder in made.into_iter().rev() {
+        let is_empty = children_of(&folder.uri()).is_ok_and(|children| children.is_empty());
+        if !is_empty || folder.delete(gio::Cancellable::NONE).is_err() {
+            return;
+        }
+    }
+}
+
+/// Lets the first extractor go on from `check`, the dialog's.
+fn going_on_from(check: Option<ArchiveCheck>) -> impl Fn(ZipExtractor) -> ZipExtractor {
+    let check = Cell::new(check);
+    move |extractor| match check.take() {
+        Some(check) => extractor.with_check(check),
+        None => extractor,
     }
 }
 
@@ -116,11 +157,13 @@ fn last_name(uri: &str) -> Option<String> {
 }
 
 impl BrowserWindow {
-    /// Extracts `archive` where the user chose (see the module).
+    /// Extracts `archive` where the user chose (see the module), going on
+    /// from `check`.
     pub(super) fn extract_archive(
         &self,
         archive: &ArchiveTarget,
         choice: ExtractionChoice,
+        check: Option<ArchiveCheck>,
         origin: Option<TabId>,
     ) {
         // The dialog may have stayed open while another write or an
@@ -139,8 +182,12 @@ impl BrowserWindow {
             async move {
                 let _writing = writing;
                 let result = match target_of(&choice.target_uri).await {
-                    Ok(Target::Missing) => window.extract_into_new_folder(&archive, &choice).await,
-                    Ok(Target::Folder) => window.extract_into_existing_folder(&archive, &choice).await,
+                    Ok(Target::Missing) => window.extract_into_new_folder(&archive, &choice, check).await,
+                    Ok(Target::Folder) => {
+                        window
+                            .extract_into_existing_folder(&archive, &choice, check)
+                            .await
+                    }
                     Ok(Target::Other) => Err(ox_core::i18n::gettext_static(NOT_A_FOLDER).to_owned()),
                     Err(message) => Err(message),
                 };
@@ -170,6 +217,7 @@ impl BrowserWindow {
         &self,
         archive: &ArchiveTarget,
         choice: &ExtractionChoice,
+        check: Option<ArchiveCheck>,
     ) -> Result<Option<ShownFolder>, String> {
         let target = &choice.target_uri;
         let parent =
@@ -179,7 +227,7 @@ impl BrowserWindow {
             .map_err(|error| error.to_string())?
             .to_owned();
         let missing_parent = parent.clone();
-        gio::spawn_blocking(move || make_folder(&missing_parent))
+        let made = gio::spawn_blocking(move || make_folder(&missing_parent))
             .await
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             .map_err(|error| ox_core::system_error::message_of(&error))?;
@@ -188,7 +236,13 @@ impl BrowserWindow {
             destination_uri: parent,
             folder_name: name,
         };
-        let extracted = match self.run_extraction(request, |extractor| extractor).await? {
+        let extracted = self.run_extraction(request, going_on_from(check)).await;
+        if !matches!(extracted, Ok(Ok(_))) {
+            gio::spawn_blocking(move || remove_made_folders(made))
+                .await
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        }
+        let extracted = match extracted? {
             Err(error) if error.is_cancelled() => return Ok(None),
             extracted => extracted.map_err(|error| extraction_failure_text(&error))?,
         };
@@ -208,6 +262,7 @@ impl BrowserWindow {
         &self,
         archive: &ArchiveTarget,
         choice: &ExtractionChoice,
+        check: Option<ArchiveCheck>,
     ) -> Result<Option<ShownFolder>, String> {
         let target = choice.target_uri.clone();
         let private = private_extraction_name().map_err(|error| error.to_string())?;
@@ -216,9 +271,10 @@ impl BrowserWindow {
             destination_uri: target.clone(),
             folder_name: private,
         };
+        let going_on = going_on_from(check);
         // Errors name the chosen folder, not the private one.
         let mut extracted = match self
-            .run_extraction(request, ZipExtractor::into_existing_folder)
+            .run_extraction(request, |extractor| going_on(extractor).into_existing_folder())
             .await?
         {
             Err(error) if error.is_cancelled() => return Ok(None),

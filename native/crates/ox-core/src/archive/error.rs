@@ -83,6 +83,16 @@ pub enum ArchiveError {
     )]
     SevenZipChanged,
 
+    /// A TAR archive changed between reading its headers and unpacking its
+    /// members: a member no longer follows the header that was checked.
+    #[error(
+        "{}",
+        crate::i18n::gettext(
+            "This archive changed while it was read. Nothing was extracted. Open it again."
+        )
+    )]
+    TarChanged,
+
     /// The compressed stream requests more decoder memory than the
     /// built-in reader allows, before any dictionary is allocated.
     #[error(

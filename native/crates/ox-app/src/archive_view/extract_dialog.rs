@@ -18,20 +18,20 @@
 //! Open in archive manager. A problem never hides there: a check that
 //! refuses the archive (a password, say) shows its reason under the field
 //! at once and brings Open in archive manager into the footer. Extract
-//! waits for the check, validates the folder, and keeps the dialog open
-//! with the reason when it refuses. Closing the dialog cancels the
-//! check.
+//! validates the folder, and keeps the dialog open with the reason when
+//! it refuses. As in Explorer it never waits for the check: an extraction
+//! checks the archive itself before it writes anything, going on from this
+//! check, finished or not. Closing the dialog otherwise cancels the check.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use ox_core::archive::{suggested_folder_name, ArchiveError, ExtractionSummary, ZipExtractor};
+use ox_core::archive::{suggested_folder_name, ArchiveCheck, ArchiveError, ExtractionSummary, ZipExtractor};
 use ox_core::format;
 use ox_core::location::normalise_location;
-use ox_core::transfer::Cancellation;
 
 use super::ArchiveTarget;
 use crate::dialog::{check_row, quiet_text, DialogFrame, DialogWidth};
@@ -54,8 +54,6 @@ const EXTRACT_HINT: &str = crate::i18n::message_id(
     "For SMB, open and sign in to the source and destination shares first. \
                             Password-protected ZIPs need an external archive manager.",
 );
-/// Extract before the check finished.
-const WAIT_FOR_CHECK: &str = crate::i18n::message_id("Still checking the archive. Try again in a moment.");
 /// The information button's name for screen readers and its tooltip.
 const INFO_LABEL: &str = crate::i18n::message_id("More about extracting");
 /// How many characters wide the information bubble's notes wrap.
@@ -82,19 +80,20 @@ pub(crate) struct ExtractDialogSetup {
     pub default_destination: String,
     /// The suggested folder as the field shows it.
     pub shown_destination: String,
-    /// Checks the members; its result shows before Extract is allowed.
+    /// Checks the members while the dialog is open.
     pub inspector: ZipExtractor,
     /// True for a folder the user may extract into: not a page, a server
     /// listing or a previous version (`writableLocation`).
     pub is_writable: Box<dyn Fn(&str) -> bool>,
 }
 
-/// The dialog for `archive`. `extract` runs with the user's choice;
+/// The dialog for `archive`. `extract` runs with the user's choice and
+/// the check of the archive, which the extraction goes on from;
 /// `open_externally` runs for Open in archive manager.
 pub(crate) fn extract_dialog(
     archive: &ArchiveTarget,
     setup: ExtractDialogSetup,
-    extract: impl Fn(ExtractionChoice) + 'static,
+    extract: impl Fn(ExtractionChoice, Option<ArchiveCheck>) + 'static,
     open_externally: impl Fn() + 'static,
 ) -> DialogFrame {
     let frame = DialogFrame::new(
@@ -122,7 +121,7 @@ pub(crate) fn extract_dialog(
     );
     // Only when the check refuses the archive: then it is the way on.
     fallback.set_visible(false);
-    let check = Rc::new(ArchiveCheck::default());
+    let check = Rc::new(DialogCheck::default());
     check.start(
         archive.uri.clone(),
         setup.inspector,
@@ -134,7 +133,7 @@ pub(crate) fn extract_dialog(
     );
     frame.connect_closed({
         let check = Rc::clone(&check);
-        move |_| check.cancel.cancel()
+        move |_| drop(check.running.take())
     });
     let form = ExtractForm {
         target,
@@ -274,15 +273,14 @@ fn pick_folder_into(button: &gtk::Button, entry: &gtk::Entry) {
     );
 }
 
-/// The check of every member, which Extract waits for.
+/// The check of every member while the dialog is open.
 #[derive(Debug, Default)]
-struct ArchiveCheck {
-    /// Set once the check passed.
-    is_ready: Cell<bool>,
+struct DialogCheck {
+    /// The check, running or finished, until the dialog closes, which
+    /// stops it, or Extract hands it to the extraction.
+    running: RefCell<Option<ArchiveCheck>>,
     /// Why the check refused the archive, once it did.
     refusal: RefCell<Option<String>>,
-    /// Stops the check when the dialog closes.
-    cancel: Cancellation,
 }
 
 /// Where the check's answer shows.
@@ -295,23 +293,21 @@ struct CheckShows {
     fallback: gtk::Button,
 }
 
-impl ArchiveCheck {
+impl DialogCheck {
     /// Checks the archive at `uri` with `inspector` and shows the summary
     /// in the bubble, or the refusal under the field. An answer after the
     /// dialog closed is dropped (SAFE-013).
     fn start(self: &Rc<Self>, uri: String, inspector: ZipExtractor, shows: CheckShows) {
+        let (running, inspection) = inspector.start_check(uri);
+        self.running.replace(Some(running));
         let check = Rc::clone(self);
-        let inspection = inspector.inspect_in_background(uri, self.cancel.clone());
         glib::spawn_future_local(async move {
             let inspected = inspection.await;
-            if check.cancel.is_cancelled() {
+            if check.running.borrow().is_none() {
                 return;
             }
             match inspected {
-                Ok(counts) => {
-                    check.is_ready.set(true);
-                    shows.summary.set_text(&summary_text(&counts));
-                }
+                Ok(counts) => shows.summary.set_text(&summary_text(&counts)),
                 Err(error) => {
                     let reason = refusal_text(&error);
                     shows.summary.set_text(&reason);
@@ -367,7 +363,7 @@ pub(super) fn summary_text(summary: &ExtractionSummary) -> String {
 struct ExtractForm {
     target: gtk::Entry,
     show: gtk::CheckButton,
-    check: Rc<ArchiveCheck>,
+    check: Rc<DialogCheck>,
     default_destination: String,
     is_writable: Box<dyn Fn(&str) -> bool>,
 }
@@ -377,9 +373,6 @@ impl ExtractForm {
     fn choice(&self) -> Result<ExtractionChoice, String> {
         if let Some(reason) = self.check.refusal.borrow().as_ref() {
             return Err(reason.clone());
-        }
-        if !self.check.is_ready.get() {
-            return Err(ox_core::i18n::gettext_static(WAIT_FOR_CHECK).to_owned());
         }
         let typed = self.target.text();
         if typed.trim().is_empty() {
@@ -400,7 +393,11 @@ impl ExtractForm {
 
 /// Cancel and Extract; Enter in the folder field extracts too, as in
 /// Explorer.
-fn add_buttons(frame: &DialogFrame, form: ExtractForm, extract: impl Fn(ExtractionChoice) + 'static) {
+fn add_buttons(
+    frame: &DialogFrame,
+    form: ExtractForm,
+    extract: impl Fn(ExtractionChoice, Option<ArchiveCheck>) + 'static,
+) {
     frame.add_closing_button(&ox_core::i18n::gettext("Cancel"), ButtonStyle::Bordered, || {});
     let confirm = frame.add_button(&ox_core::i18n::gettext("Extract"), ButtonStyle::Accent);
     form.target.connect_activate(glib::clone!(
@@ -413,8 +410,10 @@ fn add_buttons(frame: &DialogFrame, form: ExtractForm, extract: impl Fn(Extracti
         frame,
         move |_| match form.choice() {
             Ok(choice) => {
+                // Closing would stop the check.
+                let check = form.check.running.take();
                 frame.close();
-                extract(choice);
+                extract(choice, check);
             }
             Err(message) => frame.show_error(&message),
         }

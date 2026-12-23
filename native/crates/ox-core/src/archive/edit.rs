@@ -49,7 +49,9 @@ use super::create::tar_writer::TarWriter;
 use super::create::zip_writer::{DosTime, RawMember, ZipWriter};
 use super::create::{fraction, open_source, plan as plan_items, CompressionPlan, LeftOutItem, PlannedEntry};
 use super::progress::JobProgress;
-use super::source::{open_archive, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive};
+use super::source::{
+    open_archive, ArchiveFingerprint, ArchiveOpener, ArchiveStream, MemberData, OpenedArchive,
+};
 use super::tar::{TarCompression, TarOwner};
 use super::worker::on_worker;
 use super::zip::{CompressionMethod, Encryption, SevenZipCoding, ZipMember};
@@ -239,7 +241,7 @@ impl ArchiveEditor {
             .ok_or(ArchiveError::EditNotSupported)?;
         self.check_writable(&file_uri(&folder))?;
         self.check_writable(&uri)?;
-        let original = Fingerprint::at(&path)?;
+        let original = ArchiveFingerprint::at(&path)?;
         // A file the user made read-only is not replaced, though its
         // folder would let it be.
         if !is_writable(&path) {
@@ -416,29 +418,7 @@ impl ArchiveEditor {
     }
 }
 
-/// What identifies the archive's file and its contents: the edit goes
-/// ahead only while all of it stays the same.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Fingerprint {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-    /// Not compared: the permissions the rewritten archive gets.
-    mode: u32,
-}
-
-impl Fingerprint {
-    fn of(metadata: &std::fs::Metadata) -> Self {
-        Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-            size: metadata.len(),
-            modified: (metadata.mtime(), metadata.mtime_nsec()),
-            mode: metadata.mode() & 0o7777,
-        }
-    }
-
+impl ArchiveFingerprint {
     /// The fingerprint of the regular file at `path`, never following a
     /// link: an archive reached through a link is not replaced.
     fn at(path: &Path) -> Result<Self, ArchiveError> {
@@ -448,18 +428,12 @@ impl Fingerprint {
         }
         Ok(Self::of(&metadata))
     }
-
-    /// True when `other` is the same file with the same contents.
-    fn is_same(&self, other: &Self) -> bool {
-        (self.device, self.inode, self.size, self.modified)
-            == (other.device, other.inode, other.size, other.modified)
-    }
 }
 
 /// Opens the archive only while it is the file the edit started with.
 struct PinnedOpener {
     path: PathBuf,
-    fingerprint: Fingerprint,
+    fingerprint: ArchiveFingerprint,
 }
 
 impl ArchiveOpener for PinnedOpener {
@@ -470,7 +444,10 @@ impl ArchiveOpener for PinnedOpener {
             .read(true)
             .kernel_flags(OFlags::NOFOLLOW | OFlags::NONBLOCK)
             .open(&self.path)?;
-        if !self.fingerprint.is_same(&Fingerprint::of(&file.metadata()?)) {
+        if !self
+            .fingerprint
+            .is_same(&ArchiveFingerprint::of(&file.metadata()?))
+        {
             return Err(ArchiveError::ArchiveChangedDuringEdit);
         }
         Ok(Box::new(file))
@@ -1143,14 +1120,18 @@ impl Staging {
 /// Replaces the archive at `path` with the finished staging file, only
 /// while it is still the file `original` describes. Returns where the
 /// previous archive remains when it could not be removed.
-fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Option<String>, ArchiveError> {
+fn publish(
+    staging: &Staging,
+    path: &Path,
+    original: ArchiveFingerprint,
+) -> Result<Option<String>, ArchiveError> {
     match renameat_with(CWD, &staging.path, CWD, path, RenameFlags::EXCHANGE) {
         Ok(()) => {
             // The staging name now holds what was under the archive's name.
             let previous = std::fs::symlink_metadata(&staging.path)
                 .ok()
                 .filter(|metadata| metadata.file_type().is_file())
-                .map(|metadata| Fingerprint::of(&metadata));
+                .map(|metadata| ArchiveFingerprint::of(&metadata));
             let is_previous_original = previous.is_some_and(|previous| previous.is_same(&original));
             let is_new_archive = identity_at(path) == Some(staging.identity);
             if !is_previous_original || !is_new_archive {
@@ -1172,7 +1153,7 @@ fn publish(staging: &Staging, path: &Path, original: Fingerprint) -> Result<Opti
         // A file system that cannot exchange names: the archive is checked
         // just before the rename replaces it.
         Err(error) if is_unsupported(error) => {
-            let current = Fingerprint::at(path);
+            let current = ArchiveFingerprint::at(path);
             let is_ours = identity_at(&staging.path) == Some(staging.identity);
             if !is_ours || !current.is_ok_and(|current| current.is_same(&original)) {
                 return Err(staging.discard(ArchiveError::ArchiveChangedDuringEdit));

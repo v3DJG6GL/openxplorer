@@ -155,6 +155,9 @@ pub enum ProgressScope {
     /// How many bytes of the file being copied are written. A full file
     /// bar never means that the batch has finished.
     File,
+    /// How far the batch is while it still checks what it will handle, as
+    /// an extraction checks the whole archive before it writes anything.
+    Check,
 }
 
 /// Progress for the transfer panel.

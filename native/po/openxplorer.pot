@@ -470,7 +470,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: crates/ox-app/src/archive_view/extract_dialog.rs
+#: crates/ox-app/src/archive_view/extract_dialog.rs crates/ox-core/src/archive/progress.rs
 msgid "Checking archive contents…"
 msgstr ""
 
@@ -509,10 +509,6 @@ msgstr ""
 
 #: crates/ox-app/src/archive_view/extract_dialog.rs
 msgid "Show extracted files when complete"
-msgstr ""
-
-#: crates/ox-app/src/archive_view/extract_dialog.rs
-msgid "Still checking the archive. Try again in a moment."
 msgstr ""
 
 #: crates/ox-app/src/archive_view/extract_dialog.rs
@@ -11434,6 +11430,10 @@ msgid "This archive already holds an item named {name}. Nothing was changed."
 msgstr ""
 
 #: crates/ox-core/src/archive/error.rs
+msgid "This archive changed while it was read. Nothing was extracted. Open it again."
+msgstr ""
+
+#: crates/ox-core/src/archive/error.rs
 msgid "This archive holds items that OpenXplorer cannot keep when it changes the archive. Use an archive manager."
 msgstr ""
 
@@ -11501,10 +11501,6 @@ msgstr ""
 #. Keep each {name} as it is: the app puts a value there.
 #: crates/ox-core/src/archive/error.rs
 msgid "{cause}\nThe incomplete archive remains at {staging_uri}. Inspect it before removing it. {cleanup}"
-msgstr ""
-
-#: crates/ox-core/src/archive/extract.rs
-msgid "Checking the archive…"
 msgstr ""
 
 #. Keep each {name} as it is: the app puts a value there.

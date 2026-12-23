@@ -126,8 +126,9 @@ mod imp {
         /// it found ("The destination already has a file named …").
         #[template_child]
         pub(super) percent_label: TemplateChild<gtk::Label>,
-        /// "Verifying…" while a copy is read back to check it, and
-        /// "Limited to 10 MB/s" while copies keep to a speed limit.
+        /// "Verifying…" while a copy is read back to check it, "Limited
+        /// to 10 MB/s" while copies keep to a speed limit, and "Checking
+        /// archive contents…" before an extraction writes anything.
         #[template_child]
         pub(super) note_label: TemplateChild<gtk::Label>,
         /// "Replace or Skip Files": the three command rows.
@@ -211,6 +212,8 @@ mod imp {
         pub(super) by_bytes: Cell<bool>,
         /// Whether the last byte report reads a copy back to check it.
         pub(super) verifying: Cell<bool>,
+        /// Whether the last report checks what the action will handle.
+        pub(super) checking: Cell<bool>,
         /// The copy speed limit the action keeps to, in MiB per second;
         /// 0 for none.
         pub(super) speed_limit_mib: Cell<u32>,
@@ -324,6 +327,7 @@ impl TransferPanel {
         imp.fraction.set(0.0);
         imp.by_bytes.set(false);
         imp.verifying.set(false);
+        imp.checking.set(false);
         imp.speed_limit_mib.set(0);
         imp.note_label.set_visible(false);
         imp.graph.reset();
@@ -391,6 +395,7 @@ impl TransferPanel {
         // Only a file's bytes are read back; any other report ends that.
         imp.verifying
             .set(progress.bytes.is_some_and(|bytes| bytes.verifying));
+        imp.checking.set(progress.scope == ProgressScope::Check);
         if let Some(bytes) = progress.bytes {
             imp.speed_limit_mib.set(bytes.speed_limit_mib);
             let reading = imp.rate.borrow_mut().report(bytes);
@@ -411,7 +416,7 @@ impl TransferPanel {
         }
         // A file's own fraction moves nothing: a full file is never shown
         // as the action finishing (OPS-020).
-        let batch = progress.scope == ProgressScope::Batch;
+        let batch = progress.scope != ProgressScope::File;
         if batch && (!imp.by_bytes.get() || progress.fraction >= 1.0) {
             self.advance(progress.fraction.clamp(0.0, 1.0));
         }
@@ -426,12 +431,16 @@ impl TransferPanel {
         self.show_note();
     }
 
-    /// The note under the percentage: "Verifying…" while a copy is read
-    /// back, and the speed limit copies keep to. Hidden without either,
-    /// and while the action asks.
+    /// The note under the percentage: what is checked before anything is
+    /// written, "Verifying…" while a copy is read back, and the speed
+    /// limit copies keep to. Hidden without any, and while the action
+    /// asks.
     pub(super) fn show_note(&self) {
         let imp = self.imp();
         let mut parts = Vec::new();
+        if imp.checking.get() {
+            parts.push(imp.status.borrow().clone());
+        }
         if imp.verifying.get() {
             parts.push(ox_core::i18n::gettext("Verifying…"));
         }

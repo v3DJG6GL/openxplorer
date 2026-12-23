@@ -55,6 +55,7 @@ mod empty_space_double_click;
 mod environment;
 mod expand_arrows;
 mod explorer_keys;
+mod extracting_at_once;
 mod file_name_extensions;
 mod file_operations;
 mod file_ops_captures;

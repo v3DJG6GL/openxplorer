@@ -93,9 +93,9 @@ pub use create::{CompressionRequest, CreatedArchive, LeftOutItem, LeftOutReason,
 pub use edit::{can_edit_archive, ArchiveEdit, ArchiveEditor, EditedArchive};
 pub use error::ArchiveError;
 pub use extract::{
-    lift_same_named_folder, lift_single_folder, private_extraction_name, ExtractedFolder, ExtractionLimits,
-    ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput, LeftOutMember,
-    LeftOutMemberReason, OutputFile, RenamedMember, ZipExtractor,
+    lift_same_named_folder, lift_single_folder, private_extraction_name, ArchiveCheck, ExtractedFolder,
+    ExtractionLimits, ExtractionOutput, ExtractionRequest, ExtractionSummary, GioExtractionOutput,
+    LeftOutMember, LeftOutMemberReason, OutputFile, RenamedMember, ZipExtractor,
 };
 pub use gio_reader::GioArchiveReader;
 pub use member_names::{
@@ -104,5 +104,5 @@ pub use member_names::{
 };
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};
-pub use source::{ArchiveOpener, ArchiveStream, GioArchiveOpener};
+pub use source::{ArchiveFingerprint, ArchiveOpener, ArchiveStream, GioArchiveOpener};
 pub use zip::{Zip64Field, ZipFormatError};
