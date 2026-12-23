@@ -213,11 +213,13 @@ impl Replacement<'_> {
             let identity = source
                 .walks_by_path()
                 .and_then(|_| source.info(Some(self.cancel)).ok()?.identity);
+            // Recorded first: a server can move the item although its answer
+            // never comes, or the app is killed meanwhile.
+            self.arrivals.add(destination, identity);
             match modes {
                 Some(modes) => publish_staged(source, destination, modes, self.cancel)?,
                 None => source.move_native(destination, Some(self.cancel))?,
             }
-            self.arrivals.add(destination, identity);
             return Ok(false);
         };
         let incoming = source.info(Some(self.cancel))?;
@@ -246,7 +248,12 @@ impl Replacement<'_> {
                 {
                     return Err(Arrivals::refusal(destination));
                 } else {
-                    self.overwrite(source, destination)?
+                    let overwritten = self.overwrite(source, destination);
+                    // Any other error can hide that the new file is there.
+                    if !matches!(overwritten, Ok(_) | Err(TransferError::NotSupported(_))) {
+                        self.arrivals.add(destination, incoming.identity);
+                    }
+                    overwritten?
                 };
                 // The new file is there, also if the backup has to stay.
                 self.arrivals.add(destination, incoming.identity);
