@@ -562,6 +562,7 @@ impl TransferEngine {
             let incoming = Incoming {
                 mode,
                 policy,
+                numbers: self.names.is_some(),
                 folder: folder.as_ref(),
                 filesystem: &filesystem,
                 free_names: &free_names,

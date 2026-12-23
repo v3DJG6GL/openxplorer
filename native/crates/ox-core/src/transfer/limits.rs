@@ -216,6 +216,8 @@ pub(crate) struct Incoming<'a> {
     pub(crate) mode: TransferMode,
     /// What happens to taken names.
     pub(crate) policy: ConflictPolicy,
+    /// Whether an item whose name is taken gets a number instead.
+    pub(crate) numbers: bool,
     /// The folder the items go into.
     pub(crate) folder: &'a dyn Node,
     /// Its file system.
@@ -302,7 +304,7 @@ impl Incoming<'_> {
         // Checked under the source's own name. A name the destination
         // forbids is never taken there, so an item that will be renamed
         // always counts: the check is conservative.
-        if self.policy == ConflictPolicy::Skip && !self.free_names.is_free(&source.name()) {
+        if self.policy == ConflictPolicy::Skip && !self.numbers && !self.free_names.is_free(&source.name()) {
             let is_taken = child_node(self.folder, source.name())
                 .is_ok_and(|destination| destination.exists(Some(cancel)));
             return !is_taken;

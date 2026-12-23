@@ -127,6 +127,30 @@ fn a_copy_that_does_not_fit_is_refused_before_anything_is_written() {
     assert!(list(&fixture.destination_folder).is_empty());
 }
 
+/// An item whose name is taken needs its space where it gets a number, and
+/// none where it is skipped.
+///
+/// parity: XFER-028, XFER-002
+#[test]
+fn an_item_that_gets_a_number_needs_its_space() {
+    let fixture = Fixture::new();
+    let source = fixture.source_folder.join("video.mp4");
+    fs::write(&source, random_bytes(2048)).unwrap();
+    write(&fixture.destination_folder.join("video.mp4"), "other");
+    let mut engine = fixture.engine(Arc::new(FatStick { free: Some(1024) }));
+
+    let skipped = fixture.run(&mut engine, &[&source], Request::Copy(ConflictPolicy::Skip));
+    let operation = Operation::Copy {
+        destination_folder: &file_uri(&fixture.destination_folder),
+        policy: ConflictPolicy::Skip,
+    };
+    let refused = engine.run_merging(operation, &[file_uri(&source)], &fixture.cancel);
+
+    assert_eq!(skipped.skipped.len(), 1, "{skipped:?}");
+    assert!(matches!(refused, Err(TransferError::NoSpace(_))), "{refused:?}");
+    assert_eq!(list(&fixture.destination_folder), ["video.mp4"]);
+}
+
 /// A copy that does not fit asks first, as Windows does: "There is not
 /// enough space", with what it needs; Try Again reads the free space
 /// again, so it copies once the user made room, and Cancel stops before
