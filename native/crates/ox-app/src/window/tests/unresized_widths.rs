@@ -1008,10 +1008,26 @@ fn search_results_are_measured_once_found() {
     );
 }
 
+/// The width Fit window gives `column`, a column of paths: as wide as
+/// most of its paths, and up to its longest with the room left beside the
+/// other columns once every name shows whole.
+fn path_width(details: &DetailsView, column: SortColumn) -> i32 {
+    let need = details.measured_need(column).expect("measured");
+    let name = details.measured_need(SortColumn::Name).expect("Name measured");
+    let rest: i32 = others(details)
+        .iter()
+        .filter(|(other, _)| *other != column)
+        .map(|(_, width)| width)
+        .sum();
+    let left = details.column_view().width() - name.widest - rest;
+    left.clamp(need.wanted, need.widest)
+}
+
 /// A search whose results are all in one short folder but one, deep in
-/// a tree: the Folder column grows to the width most of the folders
-/// found fit in, not to that one long path, which stays cut short, and
-/// Name takes the rest.
+/// a tree: in a wide pane the Folder column grows towards that one long
+/// path with the room no name needs, and in a narrower one gives it back.
+/// Name shows every name whole both times, and the list does not scroll
+/// sideways.
 ///
 /// parity: VIEW-076, SRCH-001
 #[gtk::test]
@@ -1048,9 +1064,24 @@ fn one_long_path_among_search_results_does_not_take_names_room() {
         need.widest
     );
     settle(&test);
-    assert_eq!(folder.fixed_width(), need.wanted, "as wide as most paths");
+    let wide = folder.fixed_width();
+    assert_eq!(wide, path_width(&details, SortColumn::FolderPath));
+    assert!(wide > need.wanted, "the room no name needs: {wide}");
     let name = details.column(SortColumn::Name).expect("a Name column");
     assert!(name.expands(), "Name takes the rest");
+    assert!(!scrolls_sideways(&details));
+
+    let names = details.measured_need(SortColumn::Name).expect("measured").widest;
+    let taken: i32 = others(&details).iter().map(|(_, width)| width).sum();
+    let room = give_room(&test, &details, taken - wide + need.wanted + names + 40);
+    wait_until("the names to keep their room", || {
+        folder.fixed_width() == path_width(&details, SortColumn::FolderPath) && is_fitted_to_window(&details)
+    });
+    let narrow: i32 = others(&details).iter().map(|(_, width)| width).sum();
+    assert!(
+        folder.fixed_width() < wide && room - narrow >= names,
+        "{narrow} of {room}"
+    );
     assert!(!scrolls_sideways(&details));
 }
 
