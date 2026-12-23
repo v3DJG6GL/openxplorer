@@ -16,6 +16,7 @@ use percent_encoding::percent_decode_str;
 use super::error::TransferError;
 use super::names::{child_node, staging_name};
 use super::node::{ItemIdentity, Node};
+use crate::drive::drive_of;
 use crate::location::split_location;
 
 /// Rejects placing the folder `source` inside itself or one of its
@@ -62,13 +63,17 @@ pub(crate) fn is_same_folder(first: &dyn Node, second: &dyn Node) -> bool {
 /// True when the empty folder `source` is the folder `destination`, under
 /// an address that nothing else tells (a share mounted twice, an overlay
 /// and its upper folder): deleting it would delete the only one. A private
-/// folder made in it for a moment then shows in both.
+/// folder made in it for a moment then shows in both. On one disk nothing
+/// needs to be made: a folder there may be read-only and still go.
 ///
 /// # Errors
 ///
 /// `destination` cannot be listed, or the private folder cannot be made,
 /// looked up or removed, so nothing is known.
 pub(crate) fn are_one_empty_folder(source: &dyn Node, destination: &dyn Node) -> Result<bool, TransferError> {
+    if are_two_folders_of_a_disk(source, destination) {
+        return Ok(false);
+    }
     // As after most merges: the destination holds what `source` does not.
     if !destination.children(None)?.is_empty() {
         return Ok(false);
@@ -83,6 +88,20 @@ pub(crate) fn are_one_empty_folder(source: &dyn Node, destination: &dyn Node) ->
         Err(error) if error.is_not_found() => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// True when `first` and `second` are certainly two folders: both on one
+/// mount of a local disk, where each folder has one inode. A network place
+/// or a FUSE mount may make up another for every address of one folder.
+fn are_two_folders_of_a_disk(first: &dyn Node, second: &dyn Node) -> bool {
+    let drive = |folder: &dyn Node| drive_of(&folder.path()?, true);
+    let on_one_disk = drive(first)
+        .zip(drive(second))
+        .is_some_and(|(first, second)| first.is_on_same_mount(&second));
+    on_one_disk
+        && folder_identity(first)
+            .zip(folder_identity(second))
+            .is_some_and(|(first, second)| first != second)
 }
 
 /// Which local folder `folder`, or the link to one, leads to.
@@ -178,6 +197,8 @@ fn resolve_links(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gio_node::GioNode;
+    use crate::location::file_uri;
 
     /// parity: XFER-016
     #[test]
@@ -207,5 +228,20 @@ mod tests {
             resolve_links(&missing),
             resolved_root.join("ox-transfer-guard-missing").join("child")
         );
+    }
+
+    /// parity: XFER-009
+    #[test]
+    fn an_empty_folder_is_one_with_itself_only() {
+        let root = crate::test_support::temporary_folder();
+        let [empty, other] = ["Empty", "Other"].map(|name| {
+            let path = root.path().join(name);
+            std::fs::create_dir(&path).expect("the folder is created");
+            GioNode::new(&file_uri(&path))
+        });
+
+        assert_eq!(are_one_empty_folder(&empty, &empty), Ok(true));
+        assert_eq!(are_one_empty_folder(&other, &empty), Ok(false));
+        assert!(empty.children(None).expect("a listing").is_empty());
     }
 }

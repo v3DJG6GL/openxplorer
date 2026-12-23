@@ -16,7 +16,7 @@ mod private_trash;
 mod snapshots;
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
 
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
@@ -713,6 +713,46 @@ fn undo_makes_again_the_empty_folders_a_merging_move_removed() {
         dst.join("Empty/Inner").is_dir(),
         "the destination keeps its folders"
     );
+}
+
+/// A read-only empty folder merged into its namesake on the same disk goes
+/// as any other: nothing has to be written into it to tell the two apart.
+///
+/// parity: OPS-026, XFER-009
+#[test]
+fn a_read_only_empty_folder_goes_when_it_is_merged() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    for folder in [&src, &dst] {
+        fs::create_dir_all(folder.join("Empty/Inner")).unwrap();
+    }
+    fs::set_permissions(src.join("Empty/Inner"), fs::Permissions::from_mode(0o555)).unwrap();
+    let scan = scan(TransferMode::Move, &src, &["Empty"], &dst);
+
+    let outcome = run(&scan, &[]);
+
+    assert_eq!(outcome.result.done.len(), 1, "{:?}", outcome.result);
+    assert!(!src.join("Empty").exists(), "the merged folders went");
+    assert!(dst.join("Empty/Inner").is_dir());
+}
+
+/// An emptied folder whose namesake went away after the check stays: it
+/// cannot be told from the destination, and may be the only one left.
+///
+/// parity: OPS-026, XFER-009
+#[test]
+fn an_emptied_folder_stays_when_its_namesake_cannot_be_read() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    fs::create_dir(src.join("Empty")).unwrap();
+    fs::create_dir(dst.join("Empty")).unwrap();
+    let scan = scan(TransferMode::Move, &src, &["Empty"], &dst);
+    fs::remove_dir(dst.join("Empty")).unwrap();
+
+    let outcome = run(&scan, &[]);
+
+    assert!(outcome.result.done.is_empty(), "{:?}", outcome.result);
+    assert!(src.join("Empty").is_dir(), "it stays");
 }
 
 /// After Undo and Redo of a copy that replaced a file, editing the copy
