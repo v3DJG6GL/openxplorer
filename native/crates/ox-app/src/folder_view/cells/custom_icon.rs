@@ -273,7 +273,7 @@ impl FileCell {
         let imp = self.imp();
         let large_enough = (imp.is_tile.get() && imp.icon_size.get() >= SMALLEST_PICTURE_ICON)
             || (imp.shows_item_lines.get() && !imp.is_content_row.get());
-        if !large_enough || entry.is_unread() || Art::for_entry(entry) != Art::Folder {
+        if !large_enough || Art::for_entry(entry) != Art::Folder {
             return None;
         }
         let pixels = imp.icon_size.get() * self.scale_factor().max(1);
@@ -608,6 +608,36 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::folder_view::cells::CellLayout;
+
+    /// A folder Recent locations knows by its address alone is asked for
+    /// neither its own icon nor its contents, as its mount may hang.
+    ///
+    /// parity: SIDE-026
+    #[gtk::test]
+    fn a_folder_known_by_its_address_alone_is_not_read() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        std::fs::write(folder.path().join("Notes.txt"), "notes").expect("a file");
+        let mut entry = crate::test_support::folder_entry("Trip");
+        entry.uri = gio::File::for_path(folder.path()).uri().to_string();
+        entry.meta.recent_used = Some(1_700_000_000);
+        let looks_up = |modified| {
+            let entry = ox_core::entry::Entry {
+                modified,
+                ..entry.clone()
+            };
+            let previews = PreviewPolicy::for_folder(&ox_core::settings::ViewOptions::default(), false);
+            [(CellLayout::DetailsRow, 16), (CellLayout::IconTile, 96)].map(|(layout, size)| {
+                let cell = FileCell::new(layout, size);
+                cell.look_up_picture(&FileItem::new(entry.clone()), previews);
+                let looks_up = cell.imp().picture_lookup.borrow().is_some();
+                cell.cancel_picture_lookup();
+                looks_up
+            })
+        };
+        assert_eq!(looks_up(None), [false, false]);
+        assert_eq!(looks_up(Some(1_700_000_100)), [true, true]);
+    }
 
     /// A tile's lookup dropped while it waits for the preview being read,
     /// as when GTK binds the tile to another item, stops that reading too:

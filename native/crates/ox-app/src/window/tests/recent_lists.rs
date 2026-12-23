@@ -5,7 +5,7 @@
 //! more than 50 folders and folders on shares that are not connected are
 //! listed too. Every name below is fictional.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
@@ -13,6 +13,7 @@ use std::time::Duration;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use ox_core::entry::Entry;
 use ox_core::integration::FOLDER_CONTENT_TYPE;
 use ox_core::location::{RECENT_LOCATIONS_URI, RECENT_URI};
 use ox_core::places::NetworkKind;
@@ -448,6 +449,7 @@ fn a_drive_that_hangs_holds_up_no_folder_elsewhere() {
         asked.iter().filter(|uri| uri.contains("/Drive/")).count()
     };
     assert_eq!(asked_on_drive(), 4);
+    super::file_ops_support::select_names(&test, &["Reports"]);
     test.activate("refresh", None);
     wait_until("the list again", || !test.window.is_loading());
     assert_eq!(asked_on_drive(), 0, "none is asked again while it hangs");
@@ -458,6 +460,119 @@ fn a_drive_that_hangs_holds_up_no_folder_elsewhere() {
     wait_until("the rows to be filled in", || are_dated(&test, &hanging[..5]));
     wait_until("the folder that is gone to leave", || test.names().len() == 6);
     assert_eq!(test.selected_names(), ["Photos"]);
+    pretend_mount_at(None);
+}
+
+/// A folder behind a link to a drive that hangs is asked once, however
+/// often the list is opened: the other folders of the drive the link is
+/// on keep their dates. Its answer reaches the list open by then.
+///
+/// parity: SIDE-026
+#[gtk::test]
+fn a_folder_that_is_still_asked_is_not_asked_again() {
+    let (fixture, test) = window_without_history();
+    for name in ["Linked", "Plans", "Gone"] {
+        fs::create_dir(fixture.path(name)).expect("fixture subfolder");
+        add_to_desktop_history(&fixture.uri_of(name), FOLDER_CONTENT_TYPE);
+    }
+    fs::remove_dir(fixture.path("Gone")).expect("fixture subfolder");
+    let linked = fixture.uri_of("Linked");
+    let held = hold(&lookup_key(&linked));
+    asked_about();
+    let mut asked = Vec::new();
+    for _ in 0..5 {
+        show(&test, RECENT_LOCATIONS_URI);
+        asked.extend(asked_about());
+        assert!(!test.names().contains(&"Gone".to_owned()));
+        assert!(are_dated(&test, &["Plans"]));
+        assert!(!are_dated(&test, &["Linked"]));
+        show(&test, &fixture.uri());
+    }
+    assert_eq!(asked.iter().filter(|uri| **uri == linked).count(), 1);
+
+    show(&test, RECENT_LOCATIONS_URI);
+    drop(held);
+    wait_until("the answer", || are_dated(&test, &["Linked"]));
+}
+
+/// The items of a folder known by its address alone are not counted, as
+/// its mount may hang.
+///
+/// parity: SIDE-026, VIEW-037
+#[gtk::test]
+fn a_folder_that_does_not_answer_is_not_counted() {
+    let (fixture, test) = window_without_history();
+    super::views::save_item_counts(&test, true);
+    let reports = fixture.uri_of("Reports");
+    fs::create_dir(fixture.path("Reports")).expect("fixture subfolder");
+    for uri in [&reports, &fixture.uri_of("Documents")] {
+        add_to_desktop_history(uri, FOLDER_CONTENT_TYPE);
+    }
+    let held = hold(&lookup_key(&reports));
+    show(&test, RECENT_LOCATIONS_URI);
+    wait_until("the other folder to be counted", || {
+        item(&test, "Documents").item_count().is_some()
+    });
+    wait_for(Duration::from_millis(200));
+    assert_eq!(item(&test, "Reports").item_count(), None);
+    drop(held);
+    wait_until("the folder to be counted", || {
+        item(&test, "Reports").item_count().is_some()
+    });
+}
+
+/// A drive that answers again while another is still being listed has its
+/// rows filled in as well.
+///
+/// parity: SIDE-026
+#[gtk::test]
+fn an_answer_before_the_list_ends_is_not_lost() {
+    let (fixture, _test) = window_without_history();
+    for number in 0..40 {
+        let name = format!("Project {number}");
+        fs::create_dir(fixture.path(&name)).expect("fixture subfolder");
+        add_to_desktop_history(&fixture.uri_of(&name), FOLDER_CONTENT_TYPE);
+    }
+    fs::create_dir_all(fixture.path("Drive/Reports")).expect("fixture subfolder");
+    let reports = fixture.uri_of("Drive/Reports");
+    add_to_desktop_history(&reports, FOLDER_CONTENT_TYPE);
+    pretend_mount_at(Some(fixture.path("Drive")));
+    let held = hold(&lookup_key(&reports));
+    answer_after(Duration::from_millis(150));
+    // Whether the folder's row had a date, each time it was handed over.
+    let handed = Rc::new(RefCell::new(Vec::new()));
+    let note = |is_late: bool| {
+        let (handed, reports) = (Rc::clone(&handed), reports.clone());
+        move |row: &Entry| {
+            if row.uri == reports {
+                handed.borrow_mut().push((is_late, row.modified.is_some()));
+            }
+        }
+    };
+    let (note_row, note_late) = (note(false), note(true));
+    let ended = Rc::new(Cell::new(false));
+    let _listing = list_recent_locations(
+        NetworkPlaces::default(),
+        move |rows| rows.iter().for_each(&note_row),
+        glib::clone!(
+            #[strong]
+            ended,
+            move |_| ended.set(true)
+        ),
+        move |late| {
+            late.iter()
+                .filter_map(|(_, row)| row.as_ref())
+                .for_each(&note_late);
+        },
+    );
+    wait_until("the row by its address", || !handed.borrow().is_empty());
+    drop(held);
+    wait_for(Duration::from_millis(100));
+    assert!(!ended.get(), "the other folders are still asked");
+    wait_until("the listing to end", || ended.get());
+    wait_until("the answer", || handed.borrow().len() == 2);
+    assert_eq!(*handed.borrow(), [(false, false), (true, true)]);
+    answer_after(Duration::ZERO);
     pretend_mount_at(None);
 }
 
@@ -521,6 +636,22 @@ fn a_share_that_comes_or_goes_lists_the_folders_again() {
         test.names() == ["Plans"] && Art::for_entry(item(&test, "Plans").entry()) == unconnected
     });
     assert!(asked_about().is_empty(), "the server is not asked");
+}
+
+/// A drive signal that connects or disconnects nothing, as one about its
+/// name, does not ask the folders again.
+///
+/// parity: SIDE-026
+#[gtk::test]
+fn a_drive_signal_that_mounts_nothing_asks_no_folder() {
+    let (fixture, test) = window_without_history();
+    add_to_desktop_history(&fixture.uri_of("Documents"), FOLDER_CONTENT_TYPE);
+    test.window.volumes_changed();
+    show(&test, RECENT_LOCATIONS_URI);
+    assert_eq!(asked_about(), [fixture.uri_of("Documents")]);
+    test.window.volumes_changed();
+    wait_until("the page to be still", || !test.window.is_loading());
+    assert!(asked_about().is_empty());
 }
 
 /// The command bar's Sort menu offers Date accessed at its top in the

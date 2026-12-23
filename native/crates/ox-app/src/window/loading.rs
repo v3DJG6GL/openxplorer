@@ -718,9 +718,6 @@ impl BrowserWindow {
                 late.remove(&entry.uri).unwrap_or_else(|| Some(entry.clone()))
             })
             .collect();
-        if is_active {
-            self.save_selection();
-        }
         self.merge_rows(run.tab, entries);
         if is_active {
             self.restore_selection(run.tab);

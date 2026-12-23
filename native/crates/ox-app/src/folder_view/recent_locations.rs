@@ -48,6 +48,8 @@ const ASKED_AT_ONCE: usize = 4;
 thread_local! {
     /// The slots of each mount, by [`mount_of`].
     static ASKING: RefCell<HashMap<String, Rc<Slots>>> = RefCell::default();
+    /// The listings that wait for each folder being asked, by its address.
+    static ANSWERING: RefCell<HashMap<String, Vec<Asker>>> = RefCell::default();
 }
 
 /// The folders of the desktop's recently used list, newest visit first,
@@ -279,26 +281,54 @@ struct Mount {
     _asking: Listing,
 }
 
+/// Whether the folder at `uri` is being asked already, for a listing that
+/// may be left by now; its answer then goes to `answers` too. A link can
+/// lead to a mount that hangs, so asking again would take another of the
+/// slots of the mount the link is on.
+fn is_being_asked(uri: &str, key: &str, answers: &Sender<Told>) -> bool {
+    ANSWERING.with_borrow_mut(|answering| {
+        let Some(listings) = answering.get_mut(uri) else {
+            return false;
+        };
+        listings.retain(|(_, listing)| !listing.is_closed());
+        listings.push((key.to_owned(), answers.clone()));
+        true
+    })
+}
+
 impl Mount {
-    /// Asks `folders` in the order given, [`ASKED_AT_ONCE`] at a time, and
-    /// sends `answers` each with `key` and its address.
+    /// Asks `folders` in the order given, [`ASKED_AT_ONCE`] at a time and
+    /// none that is still being asked, and sends `answers` each with `key`
+    /// and its address.
     fn ask(key: &str, folders: Vec<(String, i64)>, answers: &Sender<Told>) -> Self {
         let slots = ASKING.with_borrow_mut(|asking| {
             let slots = asking.entry(key.to_owned());
             Rc::clone(slots.or_insert_with(|| Rc::new(Slots::new(ASKED_AT_ONCE))))
         });
         let (key, answers) = (key.to_owned(), answers.clone());
-        let uris: Vec<String> = folders.iter().map(|(uri, _)| uri.clone()).collect();
+        let uris: Vec<String> = folders
+            .iter()
+            .filter(|(uri, _)| !is_being_asked(uri, &key, &answers))
+            .map(|(uri, _)| uri.clone())
+            .collect();
         let asking = Listing::spawn(async move {
             for uri in uris {
                 let slot = slots.take().await;
-                let (key, answers) = (key.clone(), answers.clone());
+                // Another listing may have asked it meanwhile.
+                if is_being_asked(&uri, &key, &answers) {
+                    continue;
+                }
+                let listing = (key.clone(), answers.clone());
+                ANSWERING.with_borrow_mut(|answering| answering.insert(uri.clone(), vec![listing]));
                 // On its own: GIO's thread waits for a mount that hangs
                 // also after the list was left, so its slot stays taken.
                 glib::spawn_future_local(async move {
                     let answer = ask(&uri).await;
                     drop(slot);
-                    let _ = answers.try_send((key, uri, answer));
+                    let listings = ANSWERING.with_borrow_mut(|answering| answering.remove(&uri));
+                    for (key, answers) in listings.unwrap_or_default() {
+                        let _ = answers.try_send((key, uri.clone(), answer.clone()));
+                    }
                 });
             }
         });
@@ -312,6 +342,10 @@ impl Mount {
 
 /// A folder's answer, with its mount and its address.
 type Told = (String, String, Result<Entry, EntryError>);
+
+/// A listing that waits for a folder: the folder's mount as the listing
+/// knows it, and where the answer goes.
+type Asker = (String, Sender<Told>);
 
 /// The next answer, if one comes before `until`.
 async fn next_answer(answers: &Receiver<Told>, until: Instant) -> Option<Told> {
@@ -405,9 +439,6 @@ pub(crate) async fn list_recent_locations(
             glib::timeout_future(SHOWN_EVERY).await;
         }
         told.extend(std::iter::from_fn(|| answers.try_recv().ok()));
-        if !crate::app_context::desktop_recent_policy().remember {
-            return;
-        }
         let changed = told.drain(..).filter_map(|(_, uri, answer)| {
             let visited = late.remove(&uri)?;
             let row = network.row(&uri, visited, Some(answer));
@@ -508,6 +539,11 @@ mod tests {
         assert_eq!(
             art("smb://harbornas.local/media/Films"),
             unconnected(NetworkKind::Share)
+        );
+        // A server's own list of shares is no share to connect.
+        assert_eq!(
+            art("smb://harbornas.local/"),
+            Art::for_network_location(NetworkKind::Server, "", Connection::from_mounted(true))
         );
         let volume = mounted_volume("media", "smb://harbornas.local/media", VolumeKind::Drive);
         let connected = NetworkPlaces {

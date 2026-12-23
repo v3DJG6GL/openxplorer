@@ -366,7 +366,7 @@ fn shows_one_item(test: &TestWindow) -> bool {
 }
 
 /// Saves "Show the number of items in folders" as `on`, for every window.
-fn save_item_counts(test: &TestWindow, on: bool) {
+pub(super) fn save_item_counts(test: &TestWindow, on: bool) {
     let mut options = test.context.settings_data().preferences.view_options;
     options.count_folder_items = on;
     let update = ox_core::settings::PreferencesUpdate {
