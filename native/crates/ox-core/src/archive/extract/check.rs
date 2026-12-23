@@ -7,7 +7,7 @@
 //! ([`ZipExtractor::with_check`]) waits for the rest of it, reporting how
 //! far it is, and goes on with the members it read instead of reading them
 //! once more. Any other archive is opened again: its directory takes no
-//! time to read.
+//! time to read, or it is a RAR, which is converted once more anyway.
 //!
 //! Only what the headers say is handed over. The extraction makes its own
 //! plan of it, with every rule, and it goes on only from the file that was

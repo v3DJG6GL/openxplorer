@@ -271,6 +271,8 @@ impl crate::transfer::Node for RemoteStage {
     }
 
     fn delete(&self) -> Result<(), crate::transfer::TransferError> {
+        let holds_the_item = self.folder && self.listed;
+        assert!(!holds_the_item, "a folder that holds an item was deleted");
         Err(Self::not_found(&crate::transfer::Node::uri(self)))
     }
 

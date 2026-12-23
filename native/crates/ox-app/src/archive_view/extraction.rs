@@ -30,8 +30,12 @@ pub(crate) const EXTRACTION_STOPPED: &str = crate::i18n::message_id("Extraction 
 const MAX_NAME_TRIES: u32 = 100;
 
 /// The text of "Extraction stopped": the reason, then that the archive
-/// and existing files were not touched.
+/// and existing files were not touched, unless the reason is that the
+/// archive changed.
 pub(crate) fn extraction_failure_text(error: &ArchiveError) -> String {
+    if *error == ArchiveError::Changed {
+        return error.to_string();
+    }
     ox_core::i18n::format_message(
         "{error}\n\nThe archive is unchanged. Existing files were not overwritten.",
         &[("error", &error.to_string())],
@@ -321,6 +325,8 @@ mod tests {
     /// parity: ARC-011
     #[test]
     fn a_failure_says_the_zip_and_existing_files_are_untouched() {
+        let changed = extraction_failure_text(&ArchiveError::Changed);
+        assert_eq!(changed, "This archive changed while it was read. Open it again.");
         let text = extraction_failure_text(&ArchiveError::DestinationExists);
 
         assert!(

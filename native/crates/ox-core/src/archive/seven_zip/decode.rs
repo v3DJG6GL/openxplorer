@@ -381,7 +381,7 @@ impl Decoding {
         // The archive is opened again here: it must still be the one whose
         // headers were checked, or its data would be read under them.
         if !is_same_archive(stream.as_mut(), parsed)? {
-            return Err(ArchiveError::SevenZipChanged);
+            return Err(ArchiveError::Changed);
         }
         let mut source: Box<dyn ArchiveStream> = Box::new(WithPlainHeader::new(
             stream,

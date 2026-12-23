@@ -9,7 +9,7 @@ mod archive_support;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,7 +21,8 @@ use ox_core::archive::{
 use ox_core::transfer::{Cancellation, Progress, ProgressScope};
 
 use archive_support::{
-    file_uri, gio_factory, incompressible_bytes, zip_bytes, ExtractionFixture, LocalFileOutput, TestMember,
+    file_uri, gio_factory, incompressible_bytes, rar_bytes, zip_bytes, ExtractionFixture, LocalFileOutput,
+    RarEntry, TestMember, WriteBehaviour,
 };
 
 /// How long a test waits for another thread before it fails.
@@ -38,6 +39,8 @@ struct Gate {
     opened: Condvar,
     /// How many reads the gate held up.
     held: AtomicUsize,
+    /// A read that was held up panics once the gate opens.
+    panics: AtomicBool,
 }
 
 impl SlowOpener {
@@ -47,6 +50,7 @@ impl SlowOpener {
             is_open: Mutex::new(false),
             opened: Condvar::new(),
             held: AtomicUsize::new(0),
+            panics: AtomicBool::new(false),
         }))
     }
 
@@ -89,6 +93,9 @@ impl Read for SlowStream {
                 self.gate.held.fetch_add(1, Ordering::SeqCst);
                 is_open = self.gate.opened.wait(is_open).unwrap();
             }
+            drop(is_open);
+            let panics = self.gate.panics.load(Ordering::SeqCst);
+            assert!(!panics, "a parser met data it never foresaw");
         }
         self.stream.read(buffer)
     }
@@ -161,17 +168,26 @@ fn press_extract(
     opener: Arc<dyn ArchiveOpener>,
     check: ArchiveCheck,
 ) -> Extraction {
+    let extractor = extractor(opener).with_check(check);
+    start(fixture, extractor, &fixture.destination, fixture.cancel.clone())
+}
+
+/// Extracts the fixture's archive with `extractor` as `Unpacked` in
+/// `destination`, on a thread of its own.
+fn start(
+    fixture: &ExtractionFixture,
+    extractor: ZipExtractor,
+    destination: &Path,
+    cancel: Cancellation,
+) -> Extraction {
     let events: Arc<Mutex<Vec<Progress>>> = Arc::default();
     let collected = Arc::clone(&events);
-    let mut extractor = extractor(opener)
-        .with_check(check)
-        .with_progress(move |progress| collected.lock().unwrap().push(progress));
+    let mut extractor = extractor.with_progress(move |progress| collected.lock().unwrap().push(progress));
     let request = ExtractionRequest {
         archive_uri: fixture.archive_uri(),
-        destination_uri: fixture.destination_uri(),
+        destination_uri: file_uri(destination),
         folder_name: "Unpacked".to_owned(),
     };
-    let cancel = fixture.cancel.clone();
     let running = thread::spawn(move || extractor.extract(&request, &cancel).map(|_| ()));
     (running, events)
 }
@@ -243,6 +259,34 @@ fn extracting_during_the_check_goes_on_from_it() {
     });
     assert!(never_goes_back, "{done:?}");
     assert!(done.last().is_some_and(|(done, total)| done == total), "{done:?}");
+}
+
+/// The bytes read to check the archive count with those unpacked, so the
+/// bar goes on from the check.
+///
+/// parity: ARC-011
+#[test]
+fn the_bytes_checked_count_with_those_unpacked() {
+    let fixture = ExtractionFixture::new();
+    let data = incompressible_bytes(900_000);
+    write_tar(&fixture.archive, "gz", &[("first.bin", &data)]);
+
+    fixture.extract("Unpacked").expect("extracts");
+
+    let events = fixture.events();
+    let bytes_of = |checking: bool| {
+        let events = events.iter();
+        let events = events.filter(move |event| (event.scope == ProgressScope::Check) == checking);
+        events
+            .filter_map(|event| event.bytes)
+            .map(|bytes| (bytes.batch_written, bytes.batch_size))
+    };
+    let (checked, _) = bytes_of(true).next_back().expect("the check is reported");
+    assert!(checked > 700_000, "{checked}");
+    let (begun, _) = bytes_of(false).next().expect("the unpacking is reported");
+    assert!(begun >= checked, "{begun} after {checked}");
+    let all = checked + 900_000;
+    assert_eq!(bytes_of(false).next_back(), Some((all, Some(all))));
 }
 
 fn opener() -> Arc<dyn ArchiveOpener> {
@@ -412,7 +456,7 @@ fn another_header_than_the_checked_one_stops_the_extraction() {
             let (running, _) = press_extract(&fixture, Arc::new(forger), check);
 
             let error = running.join().unwrap().unwrap_err();
-            assert_eq!(error, ArchiveError::TarChanged, "{compression} {other:?}");
+            assert_eq!(error, ArchiveError::Changed, "{compression} {other:?}");
             fixture.assert_no_output();
         }
     }
@@ -440,7 +484,7 @@ fn a_tar_written_to_while_it_is_unpacked_stops_the_extraction() {
 
     let result = fixture.extract_with(&mut extractor, "Unpacked");
 
-    assert_eq!(result.unwrap_err(), ArchiveError::TarChanged);
+    assert_eq!(result.unwrap_err(), ArchiveError::Changed);
     fixture.assert_no_output();
 }
 
@@ -465,4 +509,207 @@ fn a_zip_is_extracted_without_waiting_for_its_check() {
     let unpacked = fixture.destination.join("Unpacked/a.bin");
     assert_eq!(fs::read(unpacked).unwrap(), data);
     slow.open_the_gate();
+}
+
+/// `bsdtar` converts all of a RAR to list it, but an extraction cannot take
+/// that over, so it never waits for a check of one either.
+///
+/// parity: ARC-008, ARC-022
+#[test]
+fn a_rar_is_extracted_without_waiting_for_its_check() {
+    if glib::find_program_in_path("bsdtar").is_none() {
+        eprintln!("bsdtar is not installed: the RAR is not read");
+        return;
+    }
+    let fixture = ExtractionFixture::new();
+    let data = incompressible_bytes(2_000_000);
+    fs::write(&fixture.archive, rar_bytes(&[RarEntry::file("a.bin", &data)])).unwrap();
+    let slow = SlowOpener::letting_through(1_500_000);
+    let (check, _inspection) = open_dialog(&fixture, Arc::new(slow.clone()));
+    slow.wait_until_held();
+
+    let (running, _) = press_extract(&fixture, opener(), check);
+    wait_until("the extraction to end", || running.is_finished());
+
+    running.join().unwrap().expect("extracts");
+    let unpacked = fixture.destination.join("Unpacked/a.bin");
+    assert_eq!(fs::read(unpacked).unwrap(), data);
+    slow.open_the_gate();
+}
+
+/// `git archive` starts a TAR with a pax header for the whole archive. It
+/// belongs to no member: the archive extracts, from a check or without.
+///
+/// parity: ARC-008, ARC-024
+#[test]
+fn a_tar_with_a_header_for_the_whole_archive_extracts() {
+    let script = "import io, sys, tarfile\n\
+                  with tarfile.open(sys.argv[1], 'w:' + sys.argv[2], format=tarfile.PAX_FORMAT,\n\
+                  \x20                 pax_headers={'comment': 'a' * 40}) as archive:\n\
+                  \x20   for name in ('tide.txt', 'n' * 150):\n\
+                  \x20       member = tarfile.TarInfo(name); member.size = 4\n\
+                  \x20       archive.addfile(member, io.BytesIO(b'high'))\n";
+    for compression in ["", "gz"] {
+        let fixture = ExtractionFixture::new();
+        let mut command = std::process::Command::new("python3");
+        command
+            .args(["-I", "-c", script])
+            .arg(&fixture.archive)
+            .arg(compression);
+        assert!(command.status().expect("Python 3 writes the archive").success());
+
+        let check = checked_in_dialog(&fixture);
+        let (running, events) = press_extract(&fixture, opener(), check);
+        running.join().unwrap().expect("extracts from the check");
+        fixture.extract("Again").expect("extracts without one");
+
+        assert!(!reads_the_archive_again(&events), "{compression}");
+        for folder in ["Unpacked", "Again"] {
+            let folder = fixture.destination.join(folder);
+            assert_eq!(fs::read(folder.join("tide.txt")).unwrap(), b"high");
+            assert_eq!(fs::read(folder.join("n".repeat(150))).unwrap(), b"high");
+        }
+    }
+}
+
+/// On a share nothing identifies the file, so an extraction neither waits
+/// for the check nor goes on from it: it reads the archive again.
+///
+/// parity: ARC-007, ARC-008
+#[test]
+fn an_archive_that_cannot_be_identified_is_read_again() {
+    let fixture = ExtractionFixture::new();
+    let data = incompressible_bytes(600_000);
+    write_tar(&fixture.archive, "gz", &[("a.bin", &data), ("b.txt", b"tide")]);
+    // As the opener of a share, it says nothing about the file.
+    let on_a_share = |opener: SlowOpener| -> Arc<dyn ArchiveOpener> {
+        Arc::new(move |uri: &str, cancel: &Cancellation| opener.open(uri, cancel))
+    };
+    for finishes in [false, true] {
+        let slow = SlowOpener::letting_through(300_000);
+        let (check, inspection) = open_dialog(&fixture, on_a_share(slow.clone()));
+        slow.wait_until_held();
+        if finishes {
+            slow.open_the_gate();
+            inspection.join().unwrap().expect("checked");
+        }
+
+        let (running, events) =
+            press_extract(&fixture, on_a_share(SlowOpener::letting_through(u64::MAX)), check);
+        wait_until("the extraction to end", || running.is_finished());
+
+        running.join().unwrap().expect("extracts");
+        assert!(reads_the_archive_again(&events), "{finishes}");
+        let unpacked = fixture.destination.join("Unpacked");
+        assert_eq!(fs::read(unpacked.join("a.bin")).unwrap(), data);
+        fs::remove_dir_all(unpacked).unwrap();
+        slow.open_the_gate();
+    }
+}
+
+/// A check whose reader panics ends as damaged, and so does the extraction
+/// that waits for it.
+///
+/// parity: ARC-008, ARC-013
+#[test]
+fn a_check_that_panics_ends_the_extraction_waiting_for_it() {
+    let fixture = ExtractionFixture::new();
+    write_tar(
+        &fixture.archive,
+        "gz",
+        &[("a.bin", &incompressible_bytes(600_000))],
+    );
+    let slow = SlowOpener::letting_through(300_000);
+    slow.0.panics.store(true, Ordering::SeqCst);
+    let (check, inspection) = open_dialog(&fixture, Arc::new(slow.clone()));
+    slow.wait_until_held();
+    let (running, events) = press_extract(&fixture, opener(), check);
+    wait_until("the first report", || reads_the_archive_again(&events));
+
+    slow.open_the_gate();
+    wait_until("the extraction to end", || running.is_finished());
+
+    assert_eq!(running.join().unwrap().unwrap_err(), ArchiveError::DamagedArchive);
+    let checked = inspection.join().unwrap();
+    assert_eq!(checked.unwrap_err(), ArchiveError::DamagedArchive);
+    fixture.assert_no_output();
+}
+
+/// Two extractions into one folder that was missing: the one that created
+/// it is cancelled and takes it away, while the other still checks its
+/// archive. The other creates it again before it asks which names the
+/// folder stores, and when it is cancelled too, nothing is left.
+///
+/// parity: ARC-011, ARC-013, ARC-014
+#[test]
+fn an_extraction_never_loses_the_folder_another_one_created() {
+    for also_cancelled in [false, true] {
+        let fixture = ExtractionFixture::new();
+        write_tar(
+            &fixture.archive,
+            "gz",
+            &[("high: tide.bin", &incompressible_bytes(600_000))],
+        );
+        let shared = fixture.destination.join("Charts/2026");
+        let start_slowly = |cancel: &Cancellation| {
+            let slow = SlowOpener::letting_through(300_000);
+            let extractor = extractor(Arc::new(slow.clone())).making_missing_parents();
+            let (running, _) = start(&fixture, extractor, &shared, cancel.clone());
+            slow.wait_until_held();
+            (slow, running)
+        };
+        let (first_cancel, second_cancel) = (Cancellation::new(), Cancellation::new());
+        let (first, first_running) = start_slowly(&first_cancel);
+        let was_created = shared.is_dir();
+        let (second, second_running) = start_slowly(&second_cancel);
+
+        first_cancel.cancel();
+        first.open_the_gate();
+        let cancelled = first_running.join().unwrap();
+        let is_gone = fixture.destination_names().is_empty();
+        if also_cancelled {
+            second_cancel.cancel();
+        }
+        second.open_the_gate();
+        let extracted = second_running.join().unwrap();
+
+        assert!(was_created);
+        assert_eq!(cancelled.unwrap_err(), ArchiveError::Cancelled);
+        assert!(is_gone, "nothing was extracted into it");
+        if also_cancelled {
+            assert_eq!(extracted.unwrap_err(), ArchiveError::Cancelled);
+            fixture.assert_no_output();
+        } else {
+            extracted.expect("extracts into the folder created again");
+            assert!(shared.join("Unpacked/high: tide.bin").is_file());
+        }
+    }
+}
+
+/// A failure tells whether the archive was refused, as its check in the
+/// dialog refuses it, or something else went wrong.
+///
+/// parity: ARC-008, ARC-010
+#[test]
+fn a_refusal_of_the_archive_is_told_from_other_failures() {
+    let was_refused_writing = |fixture: &ExtractionFixture, output| {
+        let refused = Arc::new(AtomicBool::new(false));
+        let extractor = fixture.extractor_with(gio_factory(), Arc::new(output));
+        let mut extractor = extractor.telling_refusal(Arc::clone(&refused));
+        let extracted = fixture.extract_with(&mut extractor, "Unpacked");
+        assert!(extracted.is_err());
+        refused.load(Ordering::SeqCst)
+    };
+    let was_refused = |fixture: &_| was_refused_writing(fixture, LocalFileOutput::owner_only());
+    let fixture = ExtractionFixture::new();
+
+    write_tar(&fixture.archive, "", &[("up/../../b.txt", b"x")]);
+    assert!(was_refused(&fixture), "an unsafe name");
+    fs::write(&fixture.archive, b"no archive").unwrap();
+    assert!(was_refused(&fixture), "no archive");
+    write_tar(&fixture.archive, "", &[("b.txt", b"tide")]);
+    let full = LocalFileOutput::failing(WriteBehaviour::DiskFull);
+    assert!(!was_refused_writing(&fixture, full), "the disk is full");
+    fs::create_dir(fixture.destination.join("Unpacked")).unwrap();
+    assert!(!was_refused(&fixture), "the name is taken");
 }

@@ -29,10 +29,11 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::source::ArchiveOpener;
-use super::tar::{TarArchive, TarMemberReader};
+use super::tar::{TarArchive, TarMemberReader, TarRead};
 use super::zip::{CompressionMethod, DosDateTime, ZipMember};
 use super::ArchiveError;
 use crate::transfer::Cancellation;
@@ -117,7 +118,8 @@ impl std::fmt::Debug for RarArchive {
 
 impl RarArchive {
     /// Lists the RAR at `uri`, which `opener` opens and is `packed`
-    /// bytes long.
+    /// bytes long. `report` is told how far `bsdtar` has read it, as
+    /// listing converts all of it; `lsar` lists without unpacking.
     ///
     /// # Errors
     ///
@@ -131,10 +133,10 @@ impl RarArchive {
         opener: Arc<dyn ArchiveOpener>,
         uri: &str,
         packed: u64,
-        max_members: usize,
+        (max_members, report): (usize, &mut dyn FnMut(TarRead)),
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
-        Self::open_with(Tool::find(), opener, uri, packed, max_members, cancel)
+        Self::open_with(Tool::find(), opener, uri, packed, (max_members, report), cancel)
     }
 
     /// [`Self::open`] with `tool`, the program found.
@@ -143,17 +145,26 @@ impl RarArchive {
         opener: Arc<dyn ArchiveOpener>,
         uri: &str,
         packed: u64,
-        max_members: usize,
+        (max_members, report): (usize, &mut dyn FnMut(TarRead)),
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         match tool.ok_or(ArchiveError::RarToolMissing)? {
             Tool::Bsdtar(bsdtar) => {
                 let failure = Failure::default();
                 let stream = Converted::new(bsdtar, opener, uri.to_owned(), cancel.clone(), failure.clone());
+                let fed = Arc::clone(&stream.fed);
+                let mut report = |unpacked| {
+                    report(TarRead {
+                        packed: fed.load(Ordering::Relaxed).min(packed),
+                        length: packed,
+                        unpacked,
+                        is_converted: true,
+                    });
+                };
                 // A RAR cut short or failing its checks still makes a
                 // well-formed TAR, and `bsdtar` says so only by how it
                 // ends, after the TAR's end blocks.
-                let mut tar = TarArchive::open(Box::new(stream), max_members, cancel)
+                let mut tar = TarArchive::open(Box::new(stream), max_members, &mut report, cancel)
                     .and_then(|mut tar| tar.read_to_end().map(|()| tar))
                     .map_err(|error| failure.explain(error, cancel))?;
                 // ARC-017: each member costs its share of the RAR, so the
@@ -288,6 +299,8 @@ struct Converted {
     failure: Failure,
     running: Option<Running>,
     position: u64,
+    /// How much of the RAR the program has been fed.
+    fed: Arc<AtomicU64>,
 }
 
 /// A running program and its output.
@@ -321,6 +334,7 @@ impl Converted {
             failure,
             running: None,
             position: 0,
+            fed: Arc::default(),
         }
     }
 
@@ -351,10 +365,11 @@ impl Converted {
             self.cancel.clone(),
             self.failure.clone(),
         );
+        let fed = Arc::clone(&self.fed);
         std::thread::Builder::new()
             .name("rar-feed".to_owned())
             .spawn(move || {
-                if let Err(error) = feed(opener.as_ref(), &uri, &cancel, stdin) {
+                if let Err(error) = feed(opener.as_ref(), &uri, &cancel, (stdin, &fed)) {
                     failure.set(error);
                 }
             })?;
@@ -363,12 +378,12 @@ impl Converted {
 }
 
 /// Copies the archive at `uri` into `stdin` until it ends, the program
-/// stops reading or `cancel` is cancelled.
+/// stops reading or `cancel` is cancelled, counting the bytes in `fed`.
 fn feed(
     opener: &dyn ArchiveOpener,
     uri: &str,
     cancel: &Cancellation,
-    mut stdin: std::process::ChildStdin,
+    (mut stdin, fed): (std::process::ChildStdin, &AtomicU64),
 ) -> Result<(), ArchiveError> {
     let mut source = opener.open(uri, cancel)?;
     let mut buffer = vec![0u8; FEED_CHUNK];
@@ -384,6 +399,7 @@ fn feed(
         if stdin.write_all(&buffer[..count]).is_err() {
             return Ok(());
         }
+        fed.fetch_add(count as u64, Ordering::Relaxed);
     }
 }
 
@@ -841,8 +857,14 @@ mod tests {
                 Ok(Box::new(std::io::Cursor::new(b"Rar!\x1a\x07\x00".to_vec())))
             },
         );
-        let opened =
-            RarArchive::open_with(None, opener, "file:///fixture/a.rar", 7, 10, &Cancellation::new());
+        let opened = RarArchive::open_with(
+            None,
+            opener,
+            "file:///fixture/a.rar",
+            7,
+            (10, &mut |_| {}),
+            &Cancellation::new(),
+        );
         assert_eq!(opened.map(|_| ()), Err(ArchiveError::RarToolMissing));
         assert_eq!(
             ArchiveError::RarToolMissing.to_string(),

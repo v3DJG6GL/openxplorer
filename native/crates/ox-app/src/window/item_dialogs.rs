@@ -502,10 +502,31 @@ impl BrowserWindow {
 
     /// A dialog titled `title` showing `text`, with OK (`showMessage`).
     pub(super) fn show_result_dialog(&self, title: &str, text: &str) {
+        self.present_result(&DialogFrame::new(title, DialogWidth::Standard), text);
+    }
+
+    /// [`Self::show_result_dialog`] for the archive at `uri` that the app
+    /// does not extract, with Open in archive manager, the way on.
+    pub(super) fn show_archive_refusal(&self, title: &str, text: &str, uri: &str) {
         let frame = DialogFrame::new(title, DialogWidth::Standard);
+        let uri = uri.to_owned();
+        frame.add_closing_button(
+            &ox_core::i18n::gettext("Open in archive manager"),
+            ButtonStyle::Bordered,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || window.open_externally(&uri)
+            ),
+        );
+        self.present_result(&frame, text);
+    }
+
+    /// Shows `text` in `frame`, with OK as its last button.
+    fn present_result(&self, frame: &DialogFrame, text: &str) {
         frame.body().append(&quiet_text(text));
         frame.add_closing_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent, || {});
-        self.present_window_dialog(&frame);
+        self.present_window_dialog(frame);
     }
 
     /// The template the folder at `uri` is optimized for, if it was

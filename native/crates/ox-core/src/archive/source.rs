@@ -423,7 +423,7 @@ pub(super) fn open_archive(
 /// [`open_archive`] for a caller that goes on to read every member: a
 /// compressed TAR is kept in memory as it is unpacked for its headers,
 /// where it fits, rather than unpacked twice. `report` is told how far a
-/// compressed TAR is read for them.
+/// compressed TAR or a RAR is read for them.
 ///
 /// # Errors
 ///
@@ -464,8 +464,8 @@ pub(super) fn open_archive_to_check(
     cancel: &Cancellation,
 ) -> Result<(OpenedArchive, Option<ArchiveFingerprint>), ArchiveError> {
     let (stream, fingerprint) = opener.open_identified(uri, cancel)?;
-    let mut report = |read| {
-        if fingerprint.is_some() {
+    let mut report = |read: TarRead| {
+        if fingerprint.is_some() && !read.is_converted {
             report(read);
         }
     };
@@ -517,7 +517,8 @@ pub(super) fn available_memory() -> u64 {
 }
 
 /// [`open_archive`] on its opened `stream`, keeping up to `limit` bytes of
-/// an unpacked TAR and telling `report` how far a compressed one is read.
+/// an unpacked TAR and telling `report` how far a compressed one or a RAR
+/// is read.
 fn open_stream(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
@@ -536,7 +537,7 @@ fn open_stream(
     if has_seven_zip_name(name) {
         return Err(ArchiveError::DamagedSevenZip);
     }
-    if let Some(opened) = open_rar_or_iso(opener, uri, name, &start, &mut stream, cancel)? {
+    if let Some(opened) = open_rar_or_iso(opener, uri, (name, &start), &mut stream, report, cancel)? {
         return Ok(opened);
     }
     if let Some(compression) = TarCompression::detect(&start) {
@@ -562,14 +563,14 @@ fn open_stream(
 fn open_rar_or_iso(
     opener: &Arc<dyn ArchiveOpener>,
     uri: &str,
-    name: &str,
-    start: &[u8],
+    (name, start): (&str, &[u8]),
     stream: &mut Box<dyn ArchiveStream>,
+    report: &mut dyn FnMut(TarRead),
     cancel: &Cancellation,
 ) -> Result<Option<OpenedArchive>, ArchiveError> {
     if start.starts_with(RAR_SIGNATURE) {
         let packed = stream.seek(SeekFrom::End(0))?;
-        let archive = RarArchive::open(Arc::clone(opener), uri, packed, MAX_MEMBERS, cancel)
+        let archive = RarArchive::open(Arc::clone(opener), uri, packed, (MAX_MEMBERS, report), cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         return Ok(Some(OpenedArchive::Rar(archive)));
     }

@@ -76,8 +76,9 @@ impl JobProgress {
 /// Reading a compressed TAR's headers unpacks all of it, and unpacking its
 /// files does so again, so the check is half of the job: its bytes, as
 /// they are unpacked, count with those written next, and the bar, the
-/// speed and the time left run through both. Other archives are checked in
-/// no time, without a report of how far.
+/// speed and the time left run through both. So it is with a RAR that
+/// `bsdtar` converts into a TAR. Any other archive lists its files without
+/// unpacking them and is checked in no time, without a report of how far.
 #[derive(Debug)]
 pub(super) struct CheckProgress {
     label: String,
@@ -153,6 +154,26 @@ fn last_segment(path: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An archive that changed since its check is read from the start; the
+    /// bar waits there until it is as far again.
+    ///
+    /// parity: ARC-008
+    #[test]
+    fn the_check_never_goes_back() {
+        let read = |unpacked| TarRead {
+            packed: unpacked / 2,
+            length: 500,
+            unpacked,
+            is_converted: false,
+        };
+        let mut check = CheckProgress::of("file:///fixture/Tidewater.tar.gz");
+        let reports = [100, 500, 50, 300, 900].map(|unpacked| check.report(read(unpacked)));
+
+        let done = reports.map(|report| report.bytes.expect("bytes").batch_written);
+        assert_eq!(done, [0, 400, 400, 400, 800]);
+        assert_eq!(check.bytes(), 800);
+    }
 
     #[test]
     fn a_report_names_the_file_and_counts_the_job() {

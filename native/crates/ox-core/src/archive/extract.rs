@@ -32,6 +32,7 @@
 //! | `rename` | New names for what the destination cannot store as it is |
 //! | `limits` | [`ExtractionLimits`] and the byte checks while writing |
 //! | `staging` | The staging folder: creating, securing, publishing, removing |
+//! | `parents` | The missing folders above the new one: creating, taking away |
 //! | `output` | [`ExtractionOutput`]: creating and writing the files |
 //! | `unpack` | Writing the planned members into the staging folder |
 //! | `lift` | Extract here: a lone top-level folder becomes the output |
@@ -41,6 +42,7 @@ mod lift;
 mod limits;
 mod links;
 mod output;
+mod parents;
 mod plan;
 pub(super) use plan::{check_link_target, is_readable_link, NameRules};
 mod rename;
@@ -50,6 +52,7 @@ mod unpack;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub use check::ArchiveCheck;
@@ -65,6 +68,7 @@ use super::worker::on_worker;
 use super::{ArchiveError, ArchivePassword};
 use crate::location::{is_smb_server, normalise, validate_name};
 use crate::transfer::{Cancellation, Node, NodeFactory, NodeKind, Progress, TransferError, WriteGuard};
+use parents::MadeParents;
 use plan::{plan, plan_selected, ExtractionPlan, PathKind};
 pub(super) use staging::is_staging_name;
 use staging::{ExtractionStaging, Output};
@@ -129,6 +133,10 @@ pub struct ZipExtractor {
     password: Option<ArchivePassword>,
     /// A check of the archive the extraction goes on from.
     check: Option<ArchiveCheck>,
+    /// The destination folder is created when it is missing.
+    makes_parents: bool,
+    /// Set when the check refuses the archive.
+    refused: Option<Arc<AtomicBool>>,
 }
 
 impl fmt::Debug for ZipExtractor {
@@ -169,6 +177,8 @@ impl ZipExtractor {
             into_existing: false,
             password: None,
             check: None,
+            makes_parents: false,
+            refused: None,
         }
     }
 
@@ -202,6 +212,24 @@ impl ZipExtractor {
     #[must_use]
     pub fn into_existing_folder(mut self) -> Self {
         self.into_existing = true;
+        self
+    }
+
+    /// Creates the destination folder and its parents where they are
+    /// missing. Those it created are taken away again when the extraction
+    /// fails, unless they hold anything by then.
+    #[must_use]
+    pub fn making_missing_parents(mut self) -> Self {
+        self.makes_parents = true;
+        self
+    }
+
+    /// Sets `refused` when the extraction fails because the check of the
+    /// archive, its first step, refuses it, for the reasons
+    /// [`Self::inspect`] does.
+    #[must_use]
+    pub fn telling_refusal(mut self, refused: Arc<AtomicBool>) -> Self {
+        self.refused = Some(refused);
         self
     }
 
@@ -247,11 +275,27 @@ impl ZipExtractor {
     ///
     /// A refusal of the rules in the module documentation, the errors of
     /// reading the archive or writing the destination, or
-    /// [`ArchiveError::Cancelled`]. Nothing is left behind, except a
+    /// [`ArchiveError::Cancelled`]. Nothing is left behind, not even a
+    /// parent that was created ([`Self::making_missing_parents`]), except a
     /// staging folder that could not be removed, which
     /// [`ArchiveError::StagingLeftBehind`] reports.
     pub fn extract(
         &mut self,
+        request: &ExtractionRequest,
+        cancel: &Cancellation,
+    ) -> Result<ExtractedFolder, ArchiveError> {
+        let mut parents = MadeParents::default();
+        let extracted = self.extract_below(&mut parents, request, cancel);
+        if extracted.is_err() {
+            parents.remove();
+        }
+        extracted
+    }
+
+    /// [`Self::extract`], leaving the parents it created in `parents`.
+    fn extract_below(
+        &mut self,
+        parents: &mut MadeParents,
         request: &ExtractionRequest,
         cancel: &Cancellation,
     ) -> Result<ExtractedFolder, ArchiveError> {
@@ -260,27 +304,17 @@ impl ZipExtractor {
         let archive_uri = normalise(&request.archive_uri)?;
         let destination_uri = normalise(&request.destination_uri)?;
         let destination = self
-            .prepare_destination(&destination_uri, &request.folder_name, cancel)
+            .prepare_destination(&destination_uri, &request.folder_name, parents, cancel)
             .map_err(|error| error.unless_cancelled(cancel))?;
         let name = request.folder_name.clone();
-        let (mut archive, checked_bytes) = self
-            .open_checking(&archive_uri, cancel)
-            .map_err(|error| error.unless_cancelled(cancel))?;
-        // ARC-026: a copy out of the archive checks only what it copies.
-        // The copies wait in a private folder on this computer, and where
-        // they are pasted or dropped is not known here, so `plan_selected`
-        // takes only names every destination keeps.
-        let plan = if let Some(selected) = &self.selection {
-            plan_selected(archive.members(), selected, &self.limits, cancel)?
-        } else {
-            // ARC-012, ARC-016: a link is checked against the folder the
-            // archive is unpacked in. Into an existing folder that is a
-            // private folder whose items are then moved in beside what the
-            // folder already holds, through which a link could lead
-            // anywhere, so every link is left out there.
-            let names = NameRules::of(destination.folder.as_ref(), cancel);
-            plan(&archive, names, self.into_existing, &self.limits, cancel)?
-        };
+        let opened = self.open_checking(&archive_uri, cancel);
+        let (mut archive, checked_bytes) = self.tell_refusal(opened, cancel)?;
+        // Another extraction that created the same parents may have taken
+        // them away during the check; and what names the folder keeps can
+        // only be asked of one that is there.
+        self.make_parents(&destination_uri, parents, cancel)?;
+        let plan = self.plan_members(&archive, destination.folder.as_ref(), cancel);
+        let plan = self.tell_refusal(plan, cancel)?;
         self.check_password(&mut archive, &plan)
             .map_err(|error| error.unless_cancelled(cancel))?;
         self.check_member_destinations(destination.new_folder.as_ref(), &plan, cancel)
@@ -375,12 +409,69 @@ impl ZipExtractor {
         Ok((archive, checking.bytes()))
     }
 
+    /// `checked`, a result of the check of the archive, the extraction's
+    /// first step, after telling whether it is a refusal
+    /// ([`Self::telling_refusal`]).
+    fn tell_refusal<T>(
+        &self,
+        checked: Result<T, ArchiveError>,
+        cancel: &Cancellation,
+    ) -> Result<T, ArchiveError> {
+        if let Some(refused) = &self.refused {
+            refused.store(checked.is_err(), Ordering::Release);
+        }
+        checked.map_err(|error| error.unless_cancelled(cancel))
+    }
+
+    /// Checks every member of `archive` and plans what becomes of it in
+    /// `folder`.
+    fn plan_members(
+        &self,
+        archive: &OpenedArchive,
+        folder: &dyn Node,
+        cancel: &Cancellation,
+    ) -> Result<ExtractionPlan, ArchiveError> {
+        // ARC-026: a copy out of the archive checks only what it copies.
+        // The copies wait in a private folder on this computer, and where
+        // they are pasted or dropped is not known here, so `plan_selected`
+        // takes only names every destination keeps.
+        if let Some(selected) = &self.selection {
+            plan_selected(archive.members(), selected, &self.limits, cancel)
+        } else {
+            // ARC-012, ARC-016: a link is checked against the folder the
+            // archive is unpacked in. Into an existing folder that is a
+            // private folder whose items are then moved in beside what the
+            // folder already holds, through which a link could lead
+            // anywhere, so every link is left out there.
+            let names = NameRules::of(folder, cancel);
+            plan(archive, names, self.into_existing, &self.limits, cancel)
+        }
+    }
+
+    /// Creates the destination folder at `destination_uri` where it is
+    /// missing and the extraction is to create it.
+    fn make_parents(
+        &self,
+        destination_uri: &str,
+        parents: &mut MadeParents,
+        cancel: &Cancellation,
+    ) -> Result<(), ArchiveError> {
+        if !self.makes_parents {
+            return Ok(());
+        }
+        let folder = (self.factory)(destination_uri)?;
+        let made = parents.make(folder, cancel);
+        made.map_err(|error| error.unless_cancelled(cancel))
+    }
+
     /// Checks the destination folder and the new folder's name before
-    /// anything is read or written, in the order of the Python app.
+    /// anything is read or written, in the order of the Python app, and
+    /// creates the folder where it is missing ([`Self::make_parents`]).
     fn prepare_destination(
         &self,
         destination_uri: &str,
         folder_name: &str,
+        parents: &mut MadeParents,
         cancel: &Cancellation,
     ) -> Result<Destination, ArchiveError> {
         self.check_writable(destination_uri)?;
@@ -390,6 +481,7 @@ impl ZipExtractor {
         }
         // ARC-012: the new folder's name is one plain path component.
         let folder_name = validate_name(folder_name)?;
+        self.make_parents(destination_uri, parents, cancel)?;
         let folder = (self.factory)(destination_uri)?;
         // ARC-012: `info` does not follow links, so a link to a folder is
         // refused too.

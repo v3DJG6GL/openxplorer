@@ -785,7 +785,7 @@ fn an_archive_replaced_between_reading_and_decoding_is_refused() {
         .extract_with(&mut extractor, "Unpacked")
         .expect_err("refused");
 
-    assert!(matches!(error, ArchiveError::SevenZipChanged), "{error:?}");
+    assert!(matches!(error, ArchiveError::Changed), "{error:?}");
     fixture.assert_no_output();
 }
 

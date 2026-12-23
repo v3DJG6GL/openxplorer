@@ -9,9 +9,9 @@ mod archive_support;
 use std::fs;
 
 use ox_core::archive::{is_supported_archive, ArchiveBrowser, ArchiveEntryKind, ArchiveError};
-use ox_core::transfer::Cancellation;
+use ox_core::transfer::{Cancellation, ProgressScope};
 
-use archive_support::{file_uri, opener, rar_bytes, ExtractionFixture, RarEntry};
+use archive_support::{file_uri, incompressible_bytes, opener, rar_bytes, ExtractionFixture, RarEntry};
 
 /// Whether this computer has a program that reads RAR.
 fn has_rar_program() -> bool {
@@ -109,6 +109,47 @@ fn a_rar_extracts_into_a_new_folder() {
         b"hello world"
     );
     assert_eq!(fs::read(folder.join("Docs/Deep/b.txt")).expect("b"), b"deep data");
+}
+
+/// Listing a RAR converts all of it, as unpacking does, so the check shows
+/// how far it is and is half of the bar.
+///
+/// parity: ARC-011, ARC-022
+#[test]
+fn checking_a_rar_shows_how_far_it_is() {
+    if glib::find_program_in_path("bsdtar").is_none() {
+        eprintln!("bsdtar is not installed: the RAR is not read");
+        return;
+    }
+    let data = incompressible_bytes(4_000_000);
+    let fixture = fixture_with(&rar_bytes(&[RarEntry::file("coast.bin", &data)]));
+
+    fixture.extract("Unpacked").expect("the RAR extracts");
+
+    let events = fixture.events();
+    // In thousandths.
+    let shares = |checking: bool| -> Vec<u64> {
+        events
+            .iter()
+            .filter(|event| (event.scope == ProgressScope::Check) == checking)
+            .filter_map(|event| event.bytes)
+            .map(|bytes| bytes.batch_written * 1000 / bytes.batch_size.expect("a total"))
+            .collect()
+    };
+    let (checking, unpacking) = (shares(true), shares(false));
+    assert!(
+        checking.iter().any(|share| (100..400).contains(share)),
+        "{checking:?}"
+    );
+    assert!(
+        checking.last().is_some_and(|share| (450..550).contains(share)),
+        "{checking:?}"
+    );
+    assert!(unpacking.iter().all(|share| *share > 450), "{unpacking:?}");
+    assert!(
+        unpacking.last().is_some_and(|share| *share == 1000),
+        "{unpacking:?}"
+    );
 }
 
 /// Names that would lead out of the archive are left out of the listing

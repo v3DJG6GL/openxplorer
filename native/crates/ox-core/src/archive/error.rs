@@ -73,25 +73,15 @@ pub enum ArchiveError {
     )]
     SevenZipMethod,
 
-    /// A 7z archive was replaced or changed between reading its headers
-    /// and decoding its data.
+    /// The archive was replaced or changed between reading its headers and
+    /// reading a member: another 7z, or a TAR with another header before
+    /// the member than the one that was checked. It may have been read for
+    /// an extraction, a preview or an edit.
     #[error(
         "{}",
-        crate::i18n::gettext(
-            "This 7z archive changed while it was read. Nothing was extracted. Open it again."
-        )
+        crate::i18n::gettext("This archive changed while it was read. Open it again.")
     )]
-    SevenZipChanged,
-
-    /// A TAR archive changed between reading its headers and unpacking its
-    /// members: a member no longer follows the header that was checked.
-    #[error(
-        "{}",
-        crate::i18n::gettext(
-            "This archive changed while it was read. Nothing was extracted. Open it again."
-        )
-    )]
-    TarChanged,
+    Changed,
 
     /// The compressed stream requests more decoder memory than the
     /// built-in reader allows, before any dictionary is allocated.

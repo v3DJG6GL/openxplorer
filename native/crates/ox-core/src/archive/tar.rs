@@ -52,8 +52,8 @@ const SPECIAL_FILE: u32 = 0o010_000;
 /// them, which no file type has, so extracting refuses it.
 const UNKNOWN_TYPE: u32 = 0o170_000;
 
-/// How much of the archive's file is read at once, for decoders that ask
-/// for a few bytes at a time.
+/// How much of the archive's file is read at once where it is read from
+/// one end to the other: a decoder asks for a few bytes at a time.
 const SOURCE_BUFFER: usize = 64 * 1024;
 
 /// How the TAR stream is compressed.
@@ -86,10 +86,13 @@ impl TarCompression {
     }
 }
 
-/// The archive's bytes, read through a buffer, as some decoders ask for a
-/// few bytes at a time.
+/// The archive's bytes.
 struct Source {
     stream: BufReader<Box<dyn ArchiveStream>>,
+    /// Whether the buffer is filled. It is not while only the headers of a
+    /// plain TAR are read, which would read far more than them from a
+    /// share.
+    reads_ahead: bool,
     /// How far it has been read.
     position: u64,
 }
@@ -100,7 +103,12 @@ struct SharedStream(Rc<RefCell<Source>>);
 
 impl Read for Source {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let count = self.stream.read(buffer)?;
+        let count = if self.reads_ahead {
+            self.stream.read(buffer)?
+        } else {
+            // Nothing is in the buffer yet that this could miss.
+            self.stream.get_mut().read(buffer)?
+        };
         self.position += count as u64;
         Ok(count)
     }
@@ -113,11 +121,17 @@ impl Read for SharedStream {
 }
 
 impl SharedStream {
-    fn new(stream: Box<dyn ArchiveStream>) -> Self {
+    fn new(stream: Box<dyn ArchiveStream>, reads_ahead: bool) -> Self {
         Self(Rc::new(RefCell::new(Source {
             stream: BufReader::with_capacity(SOURCE_BUFFER, stream),
+            reads_ahead,
             position: 0,
         })))
+    }
+
+    /// Reads through the buffer from here on.
+    fn read_ahead(&self) {
+        self.0.borrow_mut().reads_ahead = true;
     }
 
     /// How far the archive has been read.
@@ -191,7 +205,8 @@ impl Read for ZstdFrames {
     }
 }
 
-/// How far a compressed TAR has been read for its headers.
+/// How far a compressed TAR has been read for its headers, or a RAR that
+/// a program converts into a TAR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TarRead {
     /// Bytes of the archive's file read, of `length`.
@@ -199,6 +214,9 @@ pub(crate) struct TarRead {
     pub(crate) length: u64,
     /// The bytes they unpacked to.
     pub(crate) unpacked: u64,
+    /// A program converts the archive, a RAR, which an extraction cannot
+    /// take over from a check.
+    pub(crate) is_converted: bool,
 }
 
 /// The header blocks of a member: its own header and the long names and
@@ -297,7 +315,8 @@ impl std::fmt::Debug for TarArchive {
 }
 
 impl TarArchive {
-    /// Reads every header of the plain TAR a program writes to `source`.
+    /// Reads every header of the plain TAR a program writes to `source`,
+    /// telling `report` how many bytes of it are read.
     ///
     /// # Errors
     ///
@@ -308,10 +327,12 @@ impl TarArchive {
     pub(crate) fn open(
         source: Box<dyn ArchiveStream>,
         max_members: usize,
+        report: &mut dyn FnMut(u64),
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
         let compression = TarCompression::None;
-        Self::open_with(source, None, compression, max_members, (0, &mut |_| {}), cancel)
+        let mut report = |read: TarRead| report(read.unpacked);
+        Self::open_with(source, None, compression, max_members, (0, &mut report), cancel)
     }
 
     /// [`Self::open`] for an archive in a file, whose data is passed over
@@ -343,7 +364,7 @@ impl TarArchive {
         source: Box<dyn ArchiveStream>,
         cancel: &Cancellation,
     ) -> Self {
-        let source = SharedStream::new(source);
+        let source = SharedStream::new(source, true);
         Self {
             reader: decoder(&source, contents.compression),
             source,
@@ -370,7 +391,10 @@ impl TarArchive {
         (limit, report): (usize, &mut dyn FnMut(TarRead)),
         cancel: &Cancellation,
     ) -> Result<Self, ArchiveError> {
-        let source = SharedStream::new(source);
+        // The headers of a plain TAR in a file are read one by one, and the
+        // data between them is passed over.
+        let passes_over = file_length.is_some() && compression == TarCompression::None;
+        let source = SharedStream::new(source, !passes_over);
         let mut reader = decoder(&source, compression);
         // A plain TAR is read again from its file.
         let keeps = limit > 0 && compression != TarCompression::None;
@@ -401,6 +425,10 @@ impl TarArchive {
             cancel: cancel.clone(),
         };
         archive.read_headers(max_members, report)?;
+        if limit > 0 {
+            // Every member is read next.
+            archive.source.read_ahead();
+        }
         // ARC-017: a plain TAR's members cost what they hold.
         if let Some(length) = file_length.filter(|_| compression != TarCompression::None) {
             archive.share_packed_size(length);
@@ -451,7 +479,7 @@ impl TarArchive {
     ///
     /// # Errors
     ///
-    /// A damaged stream, [`ArchiveError::TarChanged`], the source's read
+    /// A damaged stream, [`ArchiveError::Changed`], the source's read
     /// error or [`ArchiveError::Cancelled`].
     pub(crate) fn open_member(&mut self, index: usize) -> Result<TarMemberReader<'_>, ArchiveError> {
         let start = self.contents.data_offsets[index];
@@ -464,9 +492,11 @@ impl TarArchive {
         self.skip(from - self.position, &mut |_| {})?;
         if let Some(header) = header {
             let mut hasher = blake3::Hasher::new();
-            self.read_into(start - from, &mut hasher)?;
+            self.read_over(start - from, |blocks| {
+                hasher.update(blocks);
+            })?;
             if hasher.finalize() != header.digest {
-                return Err(ArchiveError::TarChanged);
+                return Err(ArchiveError::Changed);
             }
         }
         let remaining = self.contents.members[index].size;
@@ -569,9 +599,6 @@ impl TarArchive {
             let metadata_blocks = padded(header.size)?;
             match header.kind {
                 HeaderKind::LongName | HeaderKind::Pax => {
-                    if header.size > MAX_METADATA_BYTES {
-                        return Err(ArchiveError::DamagedArchive);
-                    }
                     let data = self.read_data(metadata_blocks, header.size, &mut blocks)?;
                     if header.kind == HeaderKind::LongName {
                         long_name = Some(header::text(&data));
@@ -586,25 +613,28 @@ impl TarArchive {
                     continue;
                 }
                 HeaderKind::LongLink => {
-                    if header.size > MAX_METADATA_BYTES {
-                        return Err(ArchiveError::DamagedArchive);
-                    }
                     let data = self.read_data(metadata_blocks, header.size, &mut blocks)?;
                     long_link = Some(header::text(&data));
                     continue;
                 }
-                HeaderKind::GlobalPax => {
-                    self.read_into(metadata_blocks, &mut blocks)?;
+                // Between the records of a member it is one of its header
+                // blocks.
+                HeaderKind::GlobalPax if self.position - BLOCK as u64 > start => {
+                    self.read_data(metadata_blocks, header.size, &mut blocks)?;
                     continue;
                 }
-                // A volume label names the archive, not a member; the
-                // long name or pax records before it are its own.
-                HeaderKind::VolumeLabel => {
+                // Neither belongs to a member: a volume label names the
+                // archive, and the long name or pax records before it are
+                // its own. Their data is passed over, however much it says
+                // it is, and the next member's header blocks start after it.
+                HeaderKind::GlobalPax | HeaderKind::VolumeLabel => {
                     long_name = None;
                     long_link = None;
                     pax_size = None;
                     pax_owner = None;
-                    self.read_into(metadata_blocks, &mut blocks)?;
+                    self.skip(metadata_blocks, report)?;
+                    blocks.reset();
+                    start = self.position;
                     continue;
                 }
                 HeaderKind::File
@@ -673,13 +703,17 @@ impl TarArchive {
     }
 
     /// Reads `padded` bytes of metadata, which are among the header
-    /// `blocks`, and keeps the first `size`.
+    /// `blocks`, and keeps the first `size`; more than
+    /// [`MAX_METADATA_BYTES`] are damaged.
     fn read_data(
         &mut self,
         padded: u64,
         size: u64,
         blocks: &mut blake3::Hasher,
     ) -> Result<Vec<u8>, ArchiveError> {
+        if size > MAX_METADATA_BYTES {
+            return Err(ArchiveError::DamagedArchive);
+        }
         let mut data = vec![0u8; usize::try_from(padded).map_err(|_| ArchiveError::DamagedArchive)?];
         self.reader.read_exact(&mut data).map_err(damaged)?;
         self.position += padded;
@@ -689,12 +723,14 @@ impl TarArchive {
     }
 
     /// Skips `count` bytes of the decompressed stream, telling `report`
-    /// how far a compressed file is read.
+    /// how far it is read where they are not passed over.
     fn skip(&mut self, count: u64, report: &mut dyn FnMut(TarRead)) -> Result<(), ArchiveError> {
-        let Some(length) = self.contents.file_length.filter(|_| count > 0) else {
-            return self.read_over(count, |_| {});
-        };
-        if self.contents.compression == TarCompression::None {
+        if count == 0 {
+            return Ok(());
+        }
+        let file_length = self.contents.file_length;
+        let plain_file = file_length.filter(|_| self.contents.compression == TarCompression::None);
+        if let Some(length) = plain_file {
             self.cancel.check()?;
             let end = self.position.checked_add(count);
             // An archive that ends inside the data was cut short.
@@ -711,16 +747,11 @@ impl TarArchive {
             passed += bytes.len() as u64;
             report(TarRead {
                 packed: source.position(),
-                length,
+                // Of a stream without a known length, all that was read.
+                length: file_length.unwrap_or_else(|| source.position()),
                 unpacked: start + passed,
+                is_converted: false,
             });
-        })
-    }
-
-    /// Reads `count` bytes of header blocks into `blocks`.
-    fn read_into(&mut self, count: u64, blocks: &mut blake3::Hasher) -> Result<(), ArchiveError> {
-        self.read_over(count, |bytes| {
-            blocks.update(bytes);
         })
     }
 
@@ -862,6 +893,7 @@ fn damaged(error: io::Error) -> ArchiveError {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::cell::Cell;
     use std::io::{Cursor, Write};
 
     use super::header::ustar;
@@ -942,6 +974,150 @@ pub(super) mod tests {
         assert_eq!(read_all(&mut archive, 1), b"the plan", "going back starts again");
     }
 
+    /// A file of any length that holds nothing but zeros between `parts`,
+    /// and what is read of it: how many bytes, in how many reads. Reading
+    /// much more than the parts panics.
+    struct SparseFile {
+        parts: Vec<(u64, Vec<u8>)>,
+        length: u64,
+        position: u64,
+        read: Rc<Cell<(u64, u64)>>,
+    }
+
+    impl SparseFile {
+        /// A TAR of `entries` (name, kind, how many zeros it holds).
+        fn of(entries: &[(&str, u8, u64)]) -> Self {
+            let (mut parts, mut length) = (Vec::new(), 0);
+            for (name, kind, size) in entries {
+                parts.push((length, ustar(name, *kind, 0o644, *size).to_vec()));
+                length += BLOCK as u64 + padded(*size).unwrap();
+            }
+            Self {
+                parts,
+                length: length + 2 * BLOCK as u64,
+                position: 0,
+                read: Rc::default(),
+            }
+        }
+
+        /// The archive, and what is read of its file.
+        fn open(self, limit: usize) -> (TarArchive, Rc<Cell<(u64, u64)>>) {
+            let read = Rc::clone(&self.read);
+            let archive = TarArchive::open_file(
+                Box::new(self),
+                TarCompression::None,
+                10_000,
+                (limit, &mut |_| {}),
+                &Cancellation::new(),
+            );
+            (archive.expect("opens"), read)
+        }
+    }
+
+    impl Read for SparseFile {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = (self.length - self.position).min(buffer.len() as u64);
+            let count = usize::try_from(count).unwrap();
+            buffer[..count].fill(0);
+            for (start, part) in &self.parts {
+                for (index, byte) in part.iter().enumerate() {
+                    let at = (start + index as u64).checked_sub(self.position);
+                    if let Some(at) = at.filter(|at| *at < count as u64) {
+                        buffer[usize::try_from(at).unwrap()] = *byte;
+                    }
+                }
+            }
+            self.position += count as u64;
+            let (bytes, reads) = self.read.get();
+            self.read.set((bytes + count as u64, reads + 1));
+            assert!(bytes < 16 * 1024 * 1024, "reads the data it should pass over");
+            Ok(count)
+        }
+    }
+
+    impl Seek for SparseFile {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            let to = match position {
+                SeekFrom::Start(to) => Some(to),
+                SeekFrom::Current(by) => self.position.checked_add_signed(by),
+                SeekFrom::End(by) => self.length.checked_add_signed(by),
+            };
+            self.position = to.ok_or(io::ErrorKind::InvalidInput)?;
+            Ok(self.position)
+        }
+    }
+
+    /// What belongs to the whole archive is passed over like the data of a
+    /// member, however long it says it is: a tiny sparse file would keep
+    /// the check busy without end.
+    ///
+    /// parity: ARC-005, ARC-024
+    #[test]
+    fn the_data_of_archive_headers_is_passed_over() {
+        const HUGE: u64 = 7 * 1024 * 1024 * 1024;
+        let file = SparseFile::of(&[
+            ("label", b'V', HUGE),
+            ("global", b'g', HUGE),
+            ("tide.txt", b'0', 5),
+            ("global", b'g', HUGE),
+            ("last.txt", b'0', 5),
+        ]);
+
+        let (mut archive, read) = file.open(0);
+        assert_eq!(archive.members().len(), 2);
+        assert_eq!(read_all(&mut archive, 1), [0; 5]);
+        assert_eq!(read_all(&mut archive, 0), [0; 5]);
+        assert!(read.get().0 < 16 * 1024, "{:?}", read.get());
+    }
+
+    /// A header for the whole archive between the long name of a member and
+    /// the member is read with them, and no longer than they may be.
+    ///
+    /// parity: ARC-005, ARC-024
+    #[test]
+    fn an_archive_header_within_those_of_a_member_is_read_with_them() {
+        let long_name = "n".repeat(150);
+        let named = |global: &[u8]| {
+            tar_of(&[
+                ("a.txt", b'0', b"first"),
+                ("././@LongLink", b'L', long_name.as_bytes()),
+                ("global", b'g', global),
+                ("n", b'0', b"second"),
+            ])
+        };
+
+        let mut archive = open(named(b"13 comment=a\n"));
+        assert_eq!(archive.members()[1].name, long_name);
+        assert_eq!(read_all(&mut archive, 1), b"second");
+        assert_eq!(read_all(&mut archive, 0), b"first");
+
+        let too_long = vec![0u8; usize::try_from(MAX_METADATA_BYTES).unwrap() + 1];
+        let opened = try_open(named(&too_long));
+        assert!(matches!(opened, Err(ArchiveError::DamagedArchive)), "{opened:?}");
+    }
+
+    /// The check of a plain TAR reads its headers and nothing else, which
+    /// counts on a share. Reading every member next goes through a buffer,
+    /// so small ones take few reads.
+    ///
+    /// parity: ARC-007, ARC-024
+    #[test]
+    fn a_plain_tar_is_read_only_as_far_as_needed() {
+        let block = BLOCK as u64;
+        let big = SparseFile::of(&[("coast.bin", b'0', 200_000); 20]);
+        let (_, read) = big.open(0);
+        assert_eq!(read.get().0, 21 * block, "20 headers and the end");
+
+        let small = SparseFile::of(&[("note.txt", b'0', 100); 200]);
+        let (mut archive, read) = small.open(1);
+        let (_, headers) = read.get();
+        for index in 0..200 {
+            assert_eq!(read_all(&mut archive, index).len(), 100);
+        }
+        let reads = read.get().1 - headers;
+        assert!(reads < 10, "{reads} reads for 200 files of one block");
+    }
+
     /// A Zstandard TAR of several frames lists every member, and a TAR
     /// cut short between members is damaged rather than shorter.
     ///
@@ -954,9 +1130,22 @@ pub(super) mod tests {
             ruzstd::encoding::compress_to_vec(part, ruzstd::encoding::CompressionLevel::Fastest)
         };
         // A skippable frame between the two, as some writers add.
-        let skippable = [0x50, 0x2a, 0x4d, 0x18, 3, 0, 0, 0, 1, 2, 3];
-        let frames = [compress(head), skippable.to_vec(), compress(tail)].concat();
-        let mut archive = open(frames);
+        let skippable = [&[0x50, 0x2a, 0x4d, 0x18, 0, 1, 0, 0][..], &[7; 256]].concat();
+        let frames = [compress(head), skippable, compress(tail)].concat();
+        let length = frames.len() as u64;
+        let mut reports = Vec::new();
+        let mut archive = TarArchive::open_file(
+            Box::new(Cursor::new(frames)),
+            TarCompression::Zstd,
+            100,
+            (0, &mut |read| reports.push(read)),
+            &Cancellation::new(),
+        )
+        .expect("opens");
+        // The skippable frame counts as read.
+        let last = reports.last().expect("reports");
+        assert_eq!(last.length, length);
+        assert!(last.packed > length - 256 && last.packed <= length, "{last:?}");
         let names: Vec<&str> = archive
             .members()
             .iter()
