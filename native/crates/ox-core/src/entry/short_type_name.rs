@@ -29,7 +29,7 @@ const LONG: usize = 20;
 
 /// Short names by content type; two for a type that shared-mime-info has
 /// renamed.
-const COMMON_TYPES: [(&str, &str); 16] = [
+const COMMON_TYPES: [(&str, &str); 20] = [
     ("application/zip", message_id("ZIP Archive")),
     (
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -61,6 +61,23 @@ const COMMON_TYPES: [(&str, &str); 16] = [
         "application/vnd.oasis.opendocument.presentation",
         message_id("ODP Presentation"),
     ),
+    // The same as one XML file: told apart, as the brackets that say so go.
+    (
+        "application/vnd.oasis.opendocument.text-flat-xml",
+        message_id("FODT Document"),
+    ),
+    (
+        "application/vnd.oasis.opendocument.spreadsheet-flat-xml",
+        message_id("FODS Spreadsheet"),
+    ),
+    (
+        "application/vnd.oasis.opendocument.presentation-flat-xml",
+        message_id("FODP Presentation"),
+    ),
+    (
+        "application/vnd.oasis.opendocument.graphics-flat-xml",
+        message_id("FODG Drawing"),
+    ),
     ("application/vnd.appimage", message_id("AppImage")),
     ("application/x-iso9660-appimage", message_id("AppImage")),
     ("application/vnd.efi.iso", message_id("Disc Image")),
@@ -86,11 +103,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("OpenDocument Presentation Template", "ODP Template"),
     ("OpenDocument Drawing Template", "ODG Template"),
     ("OpenDocument Master Document Template", "ODM Template"),
-    ("OpenOffice.org 1.0 Drawing Template", "STD Template"),
-    ("OpenOffice.org 1.0 Master Document", "SXG Master Document"),
-    ("OpenOffice.org 1.0 Presentation Template", "STI Template"),
-    ("OpenOffice.org 1.0 Spreadsheet Template", "STC Template"),
-    ("OpenOffice.org 1.0 Text Document Template", "STW Template"),
     ("OLE2 Compound Document Storage", "OLE2 Document"),
     ("Spreadsheet Interchange Document", "SYLK Spreadsheet"),
     ("Lotus 1-2-3 Spreadsheet", "Lotus Spreadsheet"),
@@ -98,11 +110,11 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     // Text, books and contacts.
     ("Electronic Book Document", "EPUB E-book"),
     ("Electronic Business Card", "Business Card"),
-    ("Jupyter Notebook Document", "Jupyter Notebook"),
     ("Enriched Text Document", "Enriched Text"),
     ("ReStructuredText Document", "ReStructuredText"),
     ("Installation Instructions", "Install Instructions"),
     ("PostScript Printer Description", "Printer Description"),
+    ("Vocabulary Trainer Document", "Vocabulary Document"),
     ("PGN Chess Game Notation", "PGN Chess Game"),
     // Code and settings.
     ("DOS/Windows Batch File", "Windows Batch File"),
@@ -118,11 +130,13 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("GTK+ Builder Interface Document", "GTK Interface"),
     ("Qt Designer Interface Document", "Qt Interface"),
     ("Intel® Hexadecimal Object File", "Intel Hex File"),
-    ("Proxy Auto-Configuration File", "Proxy Configuration"),
+    ("Proxy Auto-Configuration File", "Proxy Auto-Config"),
     ("KConfigXT Configuration Options", "KConfigXT Options"),
     ("KConfigXT Code Generation Options", "KConfigXT Generator"),
     ("Kate File List Loader Plugin List", "Kate File List"),
     ("Cachegrind/Callgrind Profile Dump", "Valgrind Profile"),
+    ("Apple System Profiler", "Profiler Results"),
+    ("Umbrello UML Modeller File", "Umbrello UML Model"),
     ("Meld Comparison Description", "Meld Comparison"),
     ("AppStream Releases Information", "AppStream Releases"),
     ("AppStream Software Component", "AppStream Component"),
@@ -130,6 +144,7 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("Microsoft Media Format", "Windows Media"),
     ("AVC-encoded Image Encapsulated in HEIF", "HEIF Image"),
     ("JPEG 2000 Image Encapsulated in HEIF", "HEIF Image"),
+    ("KDE Raw Image Formats", "Raw Image"),
     ("PDF-compatible .ait Template", "Illustrator Template"),
     ("Macintosh Quickdraw/PICT Drawing", "PICT Drawing"),
     ("WordPerfect/Drawperfect Image", "WordPerfect Image"),
@@ -144,7 +159,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("WavPack Audio Correction File", "WavPack Correction"),
     // Apps, packages and downloads.
     ("Windows HTML Desktop Application", "HTML Application"),
-    ("Windows Update Package", "Windows Update"),
     ("Flatpak Application Bundle", "Flatpak Bundle"),
     ("Flatpak Repository Description", "Flatpak Repository"),
     ("Flatpak Repository Reference", "Flatpak Reference"),
@@ -160,16 +174,12 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("Archive Used for Storing and Transporting IPLD", "IPLD Archive"),
     // Keys and certificates.
     ("Certificate Revocation List", "Revocation List"),
-    ("Certificate Revocation List in PEM Format", "Revocation List"),
     ("PKCS#10 Certificate Request", "Certificate Request"),
-    ("PKCS#10 Certificate Request in PEM Format", "Certificate Request"),
     ("PKCS#10 Certification Request", "Certificate Request"),
-    ("PKCS#12 Personal Key and Certificates", "PKCS#12 Certificates"),
-    ("PKCS#12 Personal Key and Certificates in PEM Format", "PKCS#12 Certificates"),
+    ("PKCS#12 Certificate Bundle", "PKCS#12 Key Bundle"),
+    ("PKCS#12 Personal Key and Certificates", "PKCS#12 Key Bundle"),
     ("PKCS#7 Message and Certificates", "PKCS#7 Certificates"),
-    ("PKCS#7 Message and Certificates in PEM Format", "PKCS#7 Certificates"),
     ("SPKAC Certificate Request", "Certificate Request"),
-    ("SPKAC Certificate Request in OpenSSL Format", "Certificate Request"),
     ("PkiPath Certification Path", "Certification Path"),
     ("PGP/MIME-encrypted Message Header", "PGP/MIME Message"),
     // Disks, tapes and games of older computers.
@@ -192,7 +202,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("Calligra Plan Work Package Document", "Calligra Work Package"),
     ("KPlato Project Management Document", "KPlato Project"),
     ("KPlato Project Management Work Package", "KPlato Work Package"),
-    ("SolidCraft Drawing Template", "SolidCraft Template"),
 ];
 
 /// Words of a long English name and what stands for them, tried in order
@@ -210,22 +219,19 @@ const SHORTER_WORDS: &[(&str, &str)] = &[
     ("Compressed ", ""),
     (" Compressed ", " "),
     ("Detached ", ""),
-    // How a key or certificate is written down.
-    (" in PEM Format", ""),
     // The version of its app.
     (" 2007 ", " "),
     (" 3-4 ", " "),
     (" 4 ", " "),
     (" 5 ", " "),
     // What the last word says alone.
+    (" Text Document", " Document"),
     (" Document Template", " Template"),
     (" Worksheet Template", " Template"),
     (" Spreadsheet Template", " Template"),
     (" Presentation Template", " Template"),
-    (" Text Document", " Document"),
-    (" Master Document", " Master"),
+    (" Drawing Template", " Template"),
     (" Syndication Feed", " Feed"),
-    (" Certificate Bundle", " Certificates"),
     (" App Store ", " App "),
     // "Objective-C Source", "Commodore 1571 Disk", "Olympus ORF Raw".
     (" Source Code", " Source"),
@@ -238,6 +244,9 @@ const SHORTER_WORDS: &[(&str, &str)] = &[
     (" Image Format", " Image"),
     ("Windows ", ""),
 ];
+
+/// How a key or certificate is written down, said last.
+const WRITTEN_AS: [&str; 2] = [" in PEM Format", " in OpenSSL Format"];
 
 /// Last words a long English name of three words or more can do without.
 const NEEDLESS_ENDINGS: [&str; 2] = [" File", " Document"];
@@ -275,11 +284,15 @@ fn shorten<'a>(full: &'a str, common: &HashMap<String, &'static str>, desktop: D
     if !desktop.english {
         return name;
     }
-    if let Some((_, short)) = EXCEPTIONS.iter().find(|(long, _)| *long == name) {
+    let plain = WRITTEN_AS
+        .iter()
+        .find_map(|ending| name.strip_suffix(ending))
+        .unwrap_or(&name);
+    if let Some((_, short)) = EXCEPTIONS.iter().find(|(long, _)| *long == plain) {
         return Cow::Borrowed(short);
     }
     if is_long(&name) {
-        Cow::Owned(in_shorter_words(name.into_owned()))
+        Cow::Owned(in_shorter_words(plain.to_owned()))
     } else {
         name
     }
@@ -315,29 +328,43 @@ fn in_shorter_words(mut name: String) -> String {
 
 /// `name` without what it says in brackets, the full-width ones of East
 /// Asian text too, and without the space before them; `name` itself when
-/// nothing else would be left or a bracket has no partner.
+/// nothing else would be left or a bracket has no partner. An extension can
+/// hold brackets of its own ("PDF(1) File"), so a "(" opens one only behind
+/// a space or a direction mark, which right-to-left text sets there.
 fn without_brackets(name: &str) -> Cow<'_, str> {
     const OPEN: [char; 2] = ['(', '（'];
     const CLOSE: [char; 2] = [')', '）'];
+    let is_gap = |letter: char| letter.is_whitespace() || matches!(letter, '\u{200e}' | '\u{200f}');
     if !name.contains(OPEN) {
         return Cow::Borrowed(name);
     }
     let mut kept = String::with_capacity(name.len());
     let mut depth = 0_usize;
+    // Brackets that belong to a word and stay.
+    let mut in_word = 0_usize;
     for letter in name.chars() {
         if OPEN.contains(&letter) {
-            kept.truncate(kept.trim_end().len());
+            if depth == 0 && letter == '(' && !kept.ends_with(is_gap) {
+                in_word += 1;
+                kept.push(letter);
+                continue;
+            }
+            kept.truncate(kept.trim_end_matches(is_gap).len());
             depth += 1;
         } else if CLOSE.contains(&letter) {
-            let Some(outer) = depth.checked_sub(1) else {
+            if depth > 0 {
+                depth -= 1;
+            } else if in_word > 0 {
+                in_word -= 1;
+                kept.push(letter);
+            } else {
                 return Cow::Borrowed(name);
-            };
-            depth = outer;
+            }
         } else if depth == 0 {
             kept.push(letter);
         }
     }
-    kept.truncate(kept.trim_end().len());
+    kept.truncate(kept.trim_end_matches(is_gap).len());
     if depth > 0 || kept.is_empty() {
         return Cow::Borrowed(name);
     }
@@ -381,7 +408,10 @@ mod tests {
                 "PowerPoint Presentation",
             ),
             ("OpenDocument Text", "ODT Document"),
-            ("OpenDocument Text (Flat XML)", "ODT Document"),
+            ("OpenDocument Text (Flat XML)", "FODT Document"),
+            ("OpenDocument Spreadsheet (Flat XML)", "FODS Spreadsheet"),
+            ("OpenDocument Presentation (Flat XML)", "FODP Presentation"),
+            ("OpenDocument Drawing (Flat XML)", "FODG Drawing"),
             ("OpenDocument Spreadsheet", "ODS Spreadsheet"),
             ("OpenDocument Presentation", "ODP Presentation"),
         ] {
@@ -417,6 +447,16 @@ mod tests {
             ("Electronic Book Document", "EPUB E-book"),
             ("Differences Between Files", "Patch File"),
             ("X.509 Certificate in PEM Format", "X.509 Certificate"),
+            // A private key is inside, which the name must say.
+            ("PKCS#12 Certificate Bundle", "PKCS#12 Key Bundle"),
+            (
+                "PKCS#12 Personal Key and Certificates in PEM Format",
+                "PKCS#12 Key Bundle",
+            ),
+            ("OpenOffice.org 1.0 Text Document Template", "OpenOffice Template"),
+            ("OpenOffice.org 1.0 Master Document", "OpenOffice Master"),
+            // "Microsoft " and the like go only at the start.
+            ("Old Microsoft Access Database", "Old Microsoft Access Database"),
         ] {
             assert_eq!(english(full), short, "{full}");
         }
@@ -455,6 +495,12 @@ mod tests {
             ("(gzip)", "(gzip)"),
             ("Archiv (gzip", "Archiv (gzip"),
             ("Archiv) (gzip", "Archiv) (gzip"),
+            ("Archiv) (gzip)", "Archiv) (gzip)"),
+            ("PDF(1) File", "PDF(1) File"),
+            ("(1) File", "(1) File"),
+            ("Tar(1) Archive (gzip)", "Tar(1) Archive"),
+            ("Tar ארכיון\u{200f} (gzip)\u{200f}", "Tar ארכיון"),
+            ("Tar ארכיון\u{200e}(gzip)", "Tar ארכיון"),
         ] {
             assert_eq!(without_brackets(full), short, "{full}");
         }
@@ -496,7 +542,7 @@ mod tests {
             assert_eq!(shorten(&short, &common, ENGLISH), short, "{full}");
             let chosen = common.values().any(|name| *name == short)
                 || EXCEPTIONS.iter().any(|(_, name)| *name == short);
-            let words: Vec<&str> = full.split(' ').chain(["Certificates", "OpenOffice"]).collect();
+            let words: Vec<&str> = full.split(' ').chain(["OpenOffice"]).collect();
             assert!(
                 chosen || short.split(' ').all(|word| words.contains(&word)),
                 "{full}: {short}"

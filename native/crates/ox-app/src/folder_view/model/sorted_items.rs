@@ -380,4 +380,42 @@ mod tests {
         assert_eq!(shown.len(), 506);
         assert_eq!(shown[0], "a");
     }
+
+    /// A few files that arrive in a large folder sorted by Type take their
+    /// places by the short names the Type column shows, not the full ones.
+    ///
+    /// parity: VIEW-087, VIEW-015
+    #[gtk::test]
+    fn a_few_new_items_go_where_their_short_type_names_sort() {
+        let of_type = |name: &str, full: &str| {
+            let mut entry = file_entry(name);
+            entry.type_label = full.to_owned();
+            FileItem::new(entry)
+        };
+        let store = gio::ListStore::new::<FileItem>();
+        for number in 0..200 {
+            store.append(&of_type(
+                &format!("backup {number}.tar.gz"),
+                "Tar Archive (gzip-compressed)",
+            ));
+            store.append(&of_type(
+                &format!("letter {number}.docx"),
+                "Microsoft Word Document",
+            ));
+        }
+        let (model, copy) = followed(&store);
+        model.rules().columns.replace(vec![
+            (SortColumn::Type, SortDirection::Ascending),
+            (SortColumn::Name, SortDirection::Ascending),
+        ]);
+        model.sort();
+        store.append(&of_type("letter 7b.doc", "Microsoft Word 97 - 2003 Document"));
+        store.append(&of_type("backup 7b.tar.xz", "Tar Archive (XZ-compressed)"));
+        let shown = model.with_items(names);
+        assert_eq!(shown[8], "backup 7b.tar.xz");
+        assert_eq!(shown[201 + 8], "letter 7b.doc");
+        assert_eq!(names(&copy.borrow()), shown);
+        model.sort();
+        assert_eq!(model.with_items(names), shown);
+    }
 }

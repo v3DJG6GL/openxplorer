@@ -11652,6 +11652,22 @@ msgid "Excel Worksheet"
 msgstr ""
 
 #: crates/ox-core/src/entry/short_type_name.rs
+msgid "FODG Drawing"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "FODP Presentation"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "FODS Spreadsheet"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "FODT Document"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
 msgid "Installer Package"
 msgstr ""
 

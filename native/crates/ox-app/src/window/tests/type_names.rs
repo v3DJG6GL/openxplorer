@@ -7,7 +7,7 @@ use gtk::prelude::*;
 use ox_core::settings::{PreferencesUpdate, TypeNames};
 
 use super::view_styles::change_preferences;
-use crate::folder_view::cells::RowTooltip;
+use crate::folder_view::cells::{FileCell, RowTooltip};
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sorting::SortColumn;
 use crate::test_support::harness::{
@@ -159,6 +159,82 @@ fn tar_archives_are_one_group_by_their_short_name() {
     assert_eq!(items(&test).len(), listed);
 }
 
+/// Where every item keeps its place, as one alone does, the heading still
+/// gets the new name, in Details and in Tiles.
+///
+/// parity: VIEW-087, VIEW-022, VIEW-071
+#[gtk::test]
+fn a_heading_follows_when_no_item_moves() {
+    let fixture = Fixture::empty();
+    fixture.write("Letter.docx");
+    let test = TestWindow::open(&fixture.uri());
+    test.activate("group-by", Some("type"));
+    assert_eq!(groups(&test), ["Word Document"]);
+    name_types(&test, TypeNames::Windows);
+    wait_until("Windows' heading", || {
+        groups(&test) == ["Microsoft Word Document"]
+    });
+
+    test.activate("view", Some("tiles"));
+    let heading = || {
+        let cells = descendants::<FileCell>(&test.window.folder_pane().view_widget());
+        cells
+            .into_iter()
+            .filter(WidgetExt::is_mapped)
+            .find_map(|cell| cell.group_heading())
+    };
+    wait_until("the heading in Tiles", || {
+        heading().as_deref() == Some("Microsoft Word Document")
+    });
+    name_types(&test, TypeNames::Short);
+    wait_until("the short heading in Tiles", || {
+        heading().as_deref() == Some("Word Document")
+    });
+}
+
+/// Other type names are other groups, so none stays collapsed, not even
+/// one whose name is the same; the groups of another key stay as they are.
+///
+/// parity: VIEW-087, VIEW-022
+#[gtk::test]
+fn groups_by_type_open_when_their_names_change() {
+    let fixture = archives_and_documents();
+    let test = TestWindow::open(&fixture.uri());
+    let collapse = |title: &str| {
+        let grouped = test.window.folder_pane().details().grouped().expect("groups");
+        grouped.set_collapsed(title, true);
+    };
+    let collapsed = || {
+        test.window
+            .folder_pane()
+            .model()
+            .collapsed_groups()
+            .borrow()
+            .len()
+    };
+
+    test.activate("group-by", Some("type"));
+    collapse("Text Document");
+    assert_eq!(collapsed(), 1);
+    name_types(&test, TypeNames::Windows);
+    wait_until("the text documents to open", || collapsed() == 0);
+    wait_until("their row", || {
+        wait_for_frames(&test.window, 3);
+        shown_texts(test.window.folder_pane().details().column_view())
+            .iter()
+            .any(|(cell, text)| cell.is_mapped() && text == "Notes")
+    });
+
+    test.activate("group-by", Some("name"));
+    let first = groups(&test).remove(0);
+    collapse(&first);
+    name_types(&test, TypeNames::Short);
+    wait_until("the short names", || {
+        types(&test).contains(&"Word Document".to_owned())
+    });
+    assert_eq!(collapsed(), 1, "the groups by name are the same");
+}
+
 /// Sorted by Type, the archives are together and go by name; Windows'
 /// names sort the folder again at once.
 ///
@@ -192,8 +268,6 @@ fn sorting_by_type_uses_the_names_shown() {
 /// parity: VIEW-087, VIEW-071
 #[gtk::test]
 fn tiles_follow_the_type_names() {
-    use crate::folder_view::cells::FileCell;
-
     let fixture = archives_and_documents();
     let test = TestWindow::open(&fixture.uri());
     test.activate("view", Some("tiles"));
