@@ -10,13 +10,17 @@ use std::time::Duration;
 use gtk::glib::translate::IntoGlib;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
+use ox_core::network::NetworkError;
 use ox_core::typed_addresses::{TypedAddresses, TYPED_ADDRESSES_FILE};
 
-use crate::test_support::harness::{wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::harness::{application, wait_for, wait_until, Fixture, TestWindow};
+use crate::test_support::held;
 use crate::test_support::pointer::{screen_point, Button, Pointer};
 use crate::window::address_bar::AddressMode;
+use crate::window::session::Direction;
 use crate::window::tests::file_ops_support::{dialog_over, open_dialog, wait_for_no_dialog};
 use crate::window::tests::opening::{ask_to_run_scripts, write_programs};
+use crate::window::BrowserWindow;
 
 /// A fixture with a folder whose name has a space, as Copy as path quotes
 /// it.
@@ -277,6 +281,147 @@ fn a_typed_broken_shortcut_says_so() {
         test.window.address_bar().typed_history().is_empty(),
         "a refused address is not remembered"
     );
+}
+
+/// Puts `uri` on a share that is not mounted: `window` mounts it when it
+/// lists it.
+fn put_on_unmounted_share(window: &BrowserWindow, uri: &str) {
+    held::unmount(uri);
+    let uri = uri.to_owned();
+    window.network().answer_mounts_with(move || {
+        held::mount(&uri);
+        Ok(())
+    });
+}
+
+/// Waits until `window` shows `fixture`'s folder with only `name`
+/// selected, and checks that nothing opened, ran or asked.
+fn assert_only_shown(test: &TestWindow, window: &BrowserWindow, fixture: &Fixture, name: &str) {
+    wait_until("the file selected in its folder, or opened", || {
+        let is_shown = window.current_uri() == Some(fixture.uri())
+            && window.folder_pane().model().selected_uris() == [fixture.uri_of(name)];
+        is_shown || !test.context.recorded_launches().is_empty()
+    });
+    wait_for(Duration::from_millis(200));
+    assert!(!window.has_open_dialog(), "{name} asks nothing");
+    assert!(test.context.recorded_launches().is_empty(), "nothing opened");
+    assert!(test.context.recorded_runs().is_empty(), "nothing ran");
+}
+
+/// The typed address of a file on a share that is not mounted yet opens
+/// as a double-click on the file does, once the share is mounted: a
+/// program asks, an ordinary file opens.
+///
+/// parity: OPEN-008, NAV-033, NET-004
+#[gtk::test]
+fn a_typed_program_on_a_share_to_mount_asks_before_it_runs() {
+    let fixture = Fixture::standard();
+    write_programs(&fixture);
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    test.context.record_runs();
+
+    put_on_unmounted_share(&test.window, &fixture.uri_of("tool"));
+    type_path(&test, &fixture, "tool");
+    let dialog = open_dialog(&test);
+    assert_eq!(dialog.title_text(), "Run this program?");
+    assert_eq!(test.window.current_uri(), Some(fixture.uri()), "its folder shows");
+    dialog.press("Run");
+    wait_until("the program to run", || {
+        test.context.recorded_runs() == [fixture.uri_of("tool")]
+    });
+    assert!(
+        test.context.recorded_launches().is_empty(),
+        "Run does not open it"
+    );
+    wait_for_no_dialog(&test);
+
+    put_on_unmounted_share(&test.window, &fixture.uri_of("Notes 2.txt"));
+    type_path(&test, &fixture, "Notes 2.txt");
+    wait_until("the text file to open", || {
+        test.context.recorded_launches() == [fixture.uri_of("Notes 2.txt")]
+    });
+}
+
+/// A pasted file on a share that is not mounted yet is only shown in its
+/// folder, as any pasted file. It used to open once the share was mounted.
+///
+/// parity: NAV-032, NET-004
+#[gtk::test]
+fn a_pasted_file_on_a_share_to_mount_is_only_shown_in_its_folder() {
+    let fixture = Fixture::standard();
+    write_programs(&fixture);
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    test.context.record_runs();
+
+    for name in ["Notes 2.txt", "tool"] {
+        put_on_unmounted_share(&test.window, &fixture.uri_of(name));
+        test.window
+            .go_to_pasted_address(&fixture.path(name).display().to_string());
+        assert_only_shown(&test, &test.window, &fixture, name);
+    }
+}
+
+/// A file another program hands over from a share that is not mounted yet
+/// opens without a question, as one on this computer does: no other
+/// program can bring up "Run this program?".
+///
+/// parity: NAV-041, OPEN-008
+#[gtk::test]
+fn a_file_from_another_app_on_a_share_to_mount_opens_without_a_question() {
+    let fixture = Fixture::standard();
+    write_programs(&fixture);
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    ask_to_run_scripts(&test);
+
+    put_on_unmounted_share(&test.window, &fixture.uri_of("tidy.sh"));
+    test.window.open_locations(vec![fixture.uri_of("tidy.sh")]);
+
+    wait_until("the script to open", || {
+        test.context.recorded_launches() == [fixture.uri_of("tidy.sh")]
+    });
+    assert!(!test.window.has_open_dialog(), "nothing asked");
+}
+
+/// Only what the user just asked for opens a file: Try again after a share
+/// could not be mounted, Back to such an address, and a window restored
+/// with it show the file in its folder.
+///
+/// parity: NAV-040, NET-004, TAB-053
+#[gtk::test]
+fn trying_again_going_back_and_restoring_open_no_file() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+    test.context.record_runs();
+    let notes = fixture.uri_of("Notes 2.txt");
+    let fail_to_open = || {
+        held::unmount(&notes);
+        test.window
+            .network()
+            .answer_mounts_with(|| Err(NetworkError::NotAFolder));
+        type_path(&test, &fixture, "Notes 2.txt");
+        wait_until("the share's error", || test.window.load_error().is_some());
+    };
+
+    fail_to_open();
+    let saved = test.window.saved_session().expect("a tab to save");
+    put_on_unmounted_share(&test.window, &notes);
+    test.window.refresh();
+    assert_only_shown(&test, &test.window, &fixture, "Notes 2.txt");
+
+    fail_to_open();
+    test.window
+        .navigate(&fixture.uri_of("Documents"))
+        .expect("a folder");
+    test.wait_for_listing("Documents");
+    put_on_unmounted_share(&test.window, &notes);
+    test.window.go_history(Direction::Backward);
+    assert_only_shown(&test, &test.window, &fixture, "Notes 2.txt");
+
+    let restored = BrowserWindow::new(&application(), test.window.context());
+    put_on_unmounted_share(&restored, &notes);
+    restored.restore_session(&saved);
+    assert_only_shown(&test, &restored, &fixture, "Notes 2.txt");
+    restored.destroy();
 }
 
 /// Only a typed address that opens a folder marks the tab for its first

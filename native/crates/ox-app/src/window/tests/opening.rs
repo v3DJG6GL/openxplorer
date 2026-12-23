@@ -15,7 +15,7 @@ use ox_core::settings::{PreferencesUpdate, Settings};
 use crate::integration::Tool;
 use crate::locations::Page;
 use crate::test_support::harness::{application, wait_for, wait_until, Fixture, TestWindow, STANDARD_NAMES};
-use crate::window::session::{Tab, TabPlacement};
+use crate::window::session::{Tab, TabPlacement, WhenFile};
 use crate::window::tests::file_ops_support::{open_dialog, select_names};
 use crate::window::tests::support::install_test_application;
 
@@ -94,7 +94,7 @@ fn a_lookup_belongs_to_its_tab_and_a_tab_switch_drops_it() {
 
     test.window.submit_address(typed);
     test.window
-        .open_file_location(background, &fixture.uri_of("Notes 10.txt"));
+        .open_file_location(background, &fixture.uri_of("Notes 10.txt"), WhenFile::Open);
     wait_until("both lookups to answer", || {
         test.window.answered_activations() == 2
     });

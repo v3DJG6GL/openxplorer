@@ -110,6 +110,22 @@ pub(super) enum FirstItemFocus {
     Listing(u64),
 }
 
+/// What a tab does once its location turns out to be a file, as the
+/// address of a file on a share that is not mounted yet does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum WhenFile {
+    /// Show it selected in its folder: a pasted address (NAV-032), and any
+    /// listing the user did not just ask the file with, such as a reload,
+    /// Back, or a tab restored, reopened or moved here.
+    #[default]
+    Show,
+    /// Open it in its application, without a question: a request of another
+    /// app or the command line, or a link.
+    Open,
+    /// Open it as a double-click on it does: a typed address (OPEN-008).
+    Activate,
+}
+
 /// One tab: its history, its items and the state of its listing.
 #[derive(Debug)]
 #[expect(
@@ -148,6 +164,8 @@ pub(super) struct Tab {
     /// selecting it: another application opened the folder, or it was
     /// typed into the address bar (SEL-020).
     pub first_item_focus: FirstItemFocus,
+    /// What to do when the location turns out to be a file.
+    pub when_file: WhenFile,
     /// The vertical scroll position, restored when the tab is shown again.
     pub scroll: f64,
     /// The URI of the item with keyboard focus, which gets it back when
@@ -212,6 +230,7 @@ impl Tab {
             reveals_selection: false,
             renames_selection: false,
             first_item_focus: FirstItemFocus::default(),
+            when_file: WhenFile::default(),
             scroll: 0.0,
             focused: None,
             scroll_after_listing: None,
@@ -295,6 +314,7 @@ impl Tab {
         self.scroll_after_listing = None;
         self.expand_after_listing.clear();
         self.revealed_item = None;
+        self.when_file = WhenFile::default();
     }
 
     /// Stops the tab's listing and folder watch, as Sign out cancels the
@@ -358,7 +378,9 @@ impl Session {
             TabPosition::AfterActive => self.index_after_active(),
             TabPosition::End => self.tabs.len(),
         };
-        self.tabs.insert(index, Tab::new(id, uri));
+        let mut tab = Tab::new(id, uri);
+        tab.when_file = WhenFile::Open;
+        self.tabs.insert(index, tab);
         if position == TabPosition::AfterActive {
             self.last_opened = self.active.map(|opener| (opener, id));
         }

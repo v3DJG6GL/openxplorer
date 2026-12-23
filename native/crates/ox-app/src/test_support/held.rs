@@ -2,13 +2,15 @@
 //! Locations that answer only when a test lets them: a slow server
 //! without a server. While a location is held, looking it up, listing it
 //! and mounting it wait, on the main loop, as a slow share would keep
-//! GIO's reply. Dropping the [`Hold`] lets them answer.
+//! GIO's reply. Dropping the [`Hold`] lets them answer. A location can
+//! also be on a share that is not mounted yet ([`unmount`]).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use gtk::glib;
+use ox_core::entry::EntryError;
 
 /// How often a held lookup, listing or mount checks whether it may go on.
 const POLL: Duration = Duration::from_millis(5);
@@ -19,6 +21,31 @@ thread_local! {
     /// How many times something waited on each location, held or not
     /// any more.
     static WAITS: RefCell<HashMap<String, u32>> = RefCell::default();
+    /// The locations whose share is not mounted.
+    static UNMOUNTED: RefCell<HashSet<String>> = RefCell::default();
+}
+
+/// Makes every lookup and listing of `uri` say that its share is not
+/// mounted, until [`mount`].
+pub(crate) fn unmount(uri: &str) {
+    UNMOUNTED.with(|unmounted| unmounted.borrow_mut().insert(uri.to_owned()));
+}
+
+/// Mounts the share of `uri`, which [`unmount`] took away.
+pub(crate) fn mount(uri: &str) {
+    UNMOUNTED.with(|unmounted| unmounted.borrow_mut().remove(uri));
+}
+
+/// What a lookup or listing of `uri` says while its share is not mounted.
+///
+/// # Errors
+///
+/// [`EntryError::NotMounted`] between [`unmount`] and [`mount`].
+pub(crate) fn check_mounted(uri: &str) -> Result<(), EntryError> {
+    if UNMOUNTED.with(|unmounted| unmounted.borrow().contains(uri)) {
+        return Err(EntryError::NotMounted("The location is not mounted".into()));
+    }
+    Ok(())
 }
 
 /// Holds `uri` until dropped.

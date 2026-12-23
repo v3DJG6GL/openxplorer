@@ -60,7 +60,7 @@ use crate::locations::Page;
 
 use super::file_ops::DriveMayHaveChanged;
 use super::listing_state::{ListingEnd, ListingState, ReloadTiming};
-use super::session::TabId;
+use super::session::{TabId, WhenFile};
 use super::BrowserWindow;
 pub(super) use mount_retry::at_remote_home;
 use mount_retry::MountRetry;
@@ -159,7 +159,11 @@ impl BrowserWindow {
                 self.folder_pane().model().tree().refresh_expanded();
             }
         }
-        if mode == LoadMode::Navigate {
+        if mode == LoadMode::Reload {
+            if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
+                tab.when_file = WhenFile::Show;
+            }
+        } else {
             // The user took the tab elsewhere: what an application asked
             // to show no longer holds back a mount.
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
@@ -680,7 +684,7 @@ impl BrowserWindow {
             Ok(()) if run.mode == LoadMode::Reload => self.merge_rows(id, run.held_rows.take()),
             Ok(()) | Err(EntryError::Cancelled) => {}
             Err(EntryError::NotDirectory(_)) => {
-                self.open_folder_of_file(id, run.mode);
+                self.open_folder_of_file(id);
                 return;
             }
             Err(error @ EntryError::NotFound(_)) if run.mode == LoadMode::Reload && run.was_shown => {
@@ -1002,12 +1006,14 @@ impl BrowserWindow {
     }
 
     /// The tab's location is a file: show its folder (or home) in place of
-    /// the file, and open the file when the user navigated to it. A reload
-    /// never opens anything, so a folder replaced by a file cannot start an
-    /// application by itself (`load()` in app.js, `not-directory`).
-    fn open_folder_of_file(&self, id: TabId, mode: LoadMode) {
+    /// the file, and open the file or select it there, as the tab's
+    /// [`WhenFile`] says. A reload never opens anything, so a folder
+    /// replaced by a file cannot start an application by itself (`load()`
+    /// in app.js, `not-directory`).
+    fn open_folder_of_file(&self, id: TabId) {
         let home = self.imp().locations.borrow().home_uri();
-        let file = {
+        let is_active = self.imp().session.borrow().is_active(id);
+        let (file, when_file) = {
             let mut session = self.imp().session.borrow_mut();
             let Some(tab) = session.tab_mut(id) else { return };
             let file = tab.uri().to_owned();
@@ -1015,27 +1021,31 @@ impl BrowserWindow {
             tab.history.replace_current(&folder);
             tab.listing_state.stop();
             tab.watch = None;
-            file
+            (file, std::mem::take(&mut tab.when_file))
         };
-        if self.imp().session.borrow().is_active(id) {
+        if is_active {
             self.render_navigation();
         }
-        // A file inside a ZIP is selected in its folder, not opened
-        // (ARC-026).
-        if let Some(inside) = ArchiveLocation::from_uri(&file) {
-            // A path typed through the ZIP names the file like a folder
-            // (`Docs/a.txt/`); the row is the file's own location.
-            let item = inside.member(inside.member.trim_end_matches('/')).uri();
+        let shown = if let Some(inside) = ArchiveLocation::from_uri(&file) {
+            // A file inside a ZIP is selected in its folder, not opened
+            // (ARC-026). A path typed through the ZIP names the file like a
+            // folder (`Docs/a.txt/`); the row is the file's own location.
+            Some(inside.member(inside.member.trim_end_matches('/')).uri())
+        } else {
+            // A typed file asks nothing in a tab the user left (SAFE-013).
+            let shows = when_file == WhenFile::Show || (when_file == WhenFile::Activate && !is_active);
+            shows.then(|| file.clone())
+        };
+        let opens = shown.is_none();
+        if let Some(item) = shown {
             if let Some(tab) = self.imp().session.borrow_mut().tab_mut(id) {
                 tab.selected = vec![item];
                 tab.reveals_selection = true;
             }
-            self.load_tab(id, LoadMode::Navigate);
-            return;
         }
         self.load_tab(id, LoadMode::Navigate);
-        if mode == LoadMode::Navigate {
-            self.open_file_location(id, &file);
+        if opens {
+            self.open_file_location(id, &file, when_file);
         }
     }
 }

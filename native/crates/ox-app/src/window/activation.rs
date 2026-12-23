@@ -31,6 +31,7 @@ use super::folder_preload::OpenedFolder;
 use super::run_on_open::RunChoice;
 use super::session::TabId;
 use super::session::TabPlacement;
+use super::session::WhenFile;
 use super::slow_location::OpeningKind;
 use super::window_action::WindowAction;
 use super::{BrowserWindow, ButtonStyle};
@@ -174,6 +175,8 @@ pub(super) async fn query_entry(uri: &str) -> Result<Entry, EntryError> {
     crate::test_support::held::wait_while_held(uri).await;
     #[cfg(test)]
     crate::test_support::held::wait_while_held(&crate::test_support::held::lookup_key(uri)).await;
+    #[cfg(test)]
+    crate::test_support::held::check_mounted(uri)?;
     let file = gio::File::for_uri(uri);
     let info = file
         .query_info_future(
@@ -581,8 +584,10 @@ impl BrowserWindow {
         ));
     }
 
-    /// Opens the file at `uri`, which tab `id` tried to list as a folder.
-    pub(super) fn open_file_location(&self, id: TabId, uri: &str) {
+    /// Opens the file at `uri`, which tab `id` tried to list as a folder:
+    /// as a double-click does when its address was typed, else without a
+    /// question.
+    pub(super) fn open_file_location(&self, id: TabId, uri: &str, when_file: WhenFile) {
         let uri = uri.to_owned();
         let pending = self.begin_activation(id);
         glib::spawn_future_local(glib::clone!(
@@ -594,6 +599,7 @@ impl BrowserWindow {
                     return;
                 }
                 match result {
+                    Ok(entry) if when_file == WhenFile::Activate => window.activate_entry(&entry),
                     Ok(entry)
                         if window.is_picking()
                             && matches!(activation_for(&entry), Activation::File | Activation::Archive) =>
@@ -831,10 +837,19 @@ impl BrowserWindow {
     /// went to some other way took its first item as the typed folder's.
     fn go_to_typed_folder(&self, typed: &str, source: AddressSource, uri: &str) {
         self.accept_address(typed, source);
-        match self.navigate(uri) {
-            Ok(()) if source == AddressSource::Typed => self.focus_first_item_when_listed(),
-            Ok(()) => {}
-            Err(error) => self.show_message(&error.to_string()),
+        if let Err(error) = self.navigate(uri) {
+            self.show_message(&error.to_string());
+            return;
+        }
+        // On a share not mounted yet it may still be a file's address.
+        if let Some(tab) = self.imp().session.borrow_mut().active_mut() {
+            tab.when_file = match source {
+                AddressSource::Typed => WhenFile::Activate,
+                AddressSource::Pasted => WhenFile::Show,
+            };
+        }
+        if source == AddressSource::Typed {
+            self.focus_first_item_when_listed();
         }
     }
 

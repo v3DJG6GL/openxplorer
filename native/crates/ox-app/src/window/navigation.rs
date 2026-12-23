@@ -24,7 +24,7 @@ use crate::locations::{self, Page};
 
 use super::loading::LoadMode;
 use super::search_steps::ResultsView;
-use super::session::{Direction, PaneSide, Tab, TabId, TabPlacement, TabPosition};
+use super::session::{Direction, PaneSide, Tab, TabId, TabPlacement, TabPosition, WhenFile};
 use super::BrowserWindow;
 
 /// Where keyboard focus goes when a tab is shown.
@@ -374,6 +374,7 @@ impl BrowserWindow {
             }
         }
         tab.forget_location_state();
+        tab.when_file = WhenFile::Open;
         Some(tab.id)
     }
 

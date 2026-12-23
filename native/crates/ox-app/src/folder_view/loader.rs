@@ -87,6 +87,11 @@ pub(crate) fn list_folder_with_preload(
         crate::test_support::held::wait_while_held(&uri).await;
         #[cfg(test)]
         crate::test_support::held::wait_while_held(&crate::test_support::held::listing_key(&uri)).await;
+        #[cfg(test)]
+        if let Err(error) = crate::test_support::held::check_mounted(&uri) {
+            on_done(Err(error));
+            return;
+        }
         let result = if uri == RECENT_LOCATIONS_URI {
             list_recent_locations(on_batch).await
         } else if let Some(reader) = preload {
