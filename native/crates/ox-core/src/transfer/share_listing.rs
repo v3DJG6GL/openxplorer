@@ -84,10 +84,12 @@ fn plain_name(name: &OsStr) -> Option<String> {
 /// foldings, as the dotless `ı` is an `I` in upper case only.
 fn foldings(name: &OsStr) -> [String; 2] {
     let name = name.to_string_lossy();
-    [
-        glib::casefold(&name).to_string(),
-        glib::casefold(name.to_uppercase()).to_string(),
-    ]
+    [glib::casefold(&name).to_string(), upper_folded(&name)]
+}
+
+/// `name` without case, folded from its upper case.
+pub(super) fn upper_folded(name: &str) -> String {
+    glib::casefold(name.to_uppercase()).to_string()
 }
 
 /// The selected items on shares that a listing of their folders calls

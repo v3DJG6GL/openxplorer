@@ -15,7 +15,8 @@
 //!   keeping destination-only items, and overwrites files only through the
 //!   backend's explicit overwrite move. A file/folder type mismatch is left
 //!   untouched rather than deleting a tree as a side effect of a batch
-//!   choice.
+//!   choice. An item the same run put there is never replaced
+//!   ([`Arrivals`]).
 //! - XFER-010: where one-step overwrite is unsupported (MTP), the old file
 //!   is renamed aside to an unguessable backup name, the new one installed,
 //!   and the old name restored if installing fails. These renames are not
@@ -24,6 +25,7 @@
 
 use std::fs::File;
 
+use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
@@ -143,14 +145,16 @@ fn move_with_owner_access(
 /// published) and `None` for moves of the user's own items. `guard` is
 /// asked about every destination before it changes. `merge_check`, given
 /// when the item is written as administrator (OPS-047), is asked about
-/// every existing folder before anything is written into it.
+/// every existing folder before anything is written into it. `arrivals` are
+/// the items the run put at its destination, and receives the new ones.
 ///
 /// # Errors
 ///
-/// The guard's refusal, a file/folder type mismatch, the nesting limit,
-/// [`TransferError::Cancelled`] before the uninterruptible steps, or a
-/// failure to install; [`TransferError::RecoveryRequired`] names the backup
-/// that holds the old file when it could not be put back or removed.
+/// The guard's refusal, a file/folder type mismatch, a file that is one of
+/// `arrivals`, the nesting limit, [`TransferError::Cancelled`] before the
+/// uninterruptible steps, or a failure to install;
+/// [`TransferError::RecoveryRequired`] names the backup that holds the old
+/// file when it could not be put back or removed.
 ///
 /// Returns whether an item of that name was there when the commit ran,
 /// and was overwritten or merged into; `false` when the name was free,
@@ -163,11 +167,13 @@ pub(crate) fn commit_replace(
     guard: Option<&WriteGuard>,
     modes: Option<&mut DirectoryModes>,
     merge_check: Option<&WriteGuard>,
+    arrivals: &mut Arrivals,
 ) -> Result<bool, TransferError> {
     Replacement {
         cancel,
         guard,
         merge_check,
+        arrivals,
     }
     .replace(source, destination, modes, 0)
 }
@@ -180,13 +186,15 @@ struct Replacement<'a> {
     /// Asked about every existing folder before a merge writes into it,
     /// when the item is written as administrator (OPS-047).
     merge_check: Option<&'a WriteGuard>,
+    /// What the run put at its destination, this commit's items too.
+    arrivals: &'a mut Arrivals,
 }
 
 impl Replacement<'_> {
     /// Commits `source` over `destination`, at nesting `depth`; true when
     /// `destination` was there and was overwritten or merged into.
     fn replace(
-        &self,
+        &mut self,
         source: &dyn Node,
         destination: &dyn Node,
         modes: Option<&mut DirectoryModes>,
@@ -201,11 +209,16 @@ impl Replacement<'_> {
         }
         // Asked once: what is there says that the name is taken too.
         let Ok(existing) = destination.info(Some(self.cancel)) else {
-            return match modes {
-                Some(modes) => publish_staged(source, destination, modes, self.cancel),
-                None => source.move_native(destination, Some(self.cancel)),
+            // Only a local item says who it is, and asking it costs nothing.
+            let identity = source
+                .walks_by_path()
+                .and_then(|_| source.info(Some(self.cancel)).ok()?.identity);
+            match modes {
+                Some(modes) => publish_staged(source, destination, modes, self.cancel)?,
+                None => source.move_native(destination, Some(self.cancel))?,
             }
-            .map(|()| false);
+            self.arrivals.add(destination, identity);
+            return Ok(false);
         };
         let incoming = source.info(Some(self.cancel))?;
         match (incoming.kind, existing.kind) {
@@ -224,10 +237,20 @@ impl Replacement<'_> {
                 // leave the source in place. The destination already holds
                 // the file, so only the source name goes, as the move asked.
                 let same_file = incoming.identity.is_some() && incoming.identity == existing.identity;
-                if same_file {
-                    return source.delete().map(|()| true);
-                }
-                self.overwrite(source, destination).map(|()| true)
+                let backup = if same_file {
+                    source.delete()?;
+                    None
+                } else if self
+                    .arrivals
+                    .holds_known(destination, existing.identity, self.cancel)
+                {
+                    return Err(Arrivals::refusal(destination));
+                } else {
+                    self.overwrite(source, destination)?
+                };
+                // The new file is there, also if the backup has to stay.
+                self.arrivals.add(destination, incoming.identity);
+                backup.map_or(Ok(true), |backup| discard_backup(backup.as_ref()).map(|()| true))
             }
             _ => Err(TransferError::failed(crate::i18n::gettext(
                 "This item type cannot be replaced automatically.",
@@ -240,7 +263,7 @@ impl Replacement<'_> {
     /// empty incoming folder is removed (a plain delete cannot remove a
     /// folder that still has contents).
     fn merge(
-        &self,
+        &mut self,
         source: &dyn Node,
         destination: &dyn Node,
         mut modes: Option<&mut DirectoryModes>,
@@ -264,11 +287,18 @@ impl Replacement<'_> {
 
     /// Overwrites one file or link through the backend's explicit overwrite
     /// move, or reversibly (XFER-010) where the backend cannot do it in one
-    /// step.
-    fn overwrite(&self, source: &dyn Node, destination: &dyn Node) -> Result<(), TransferError> {
+    /// step; the old file's backup is then returned, for
+    /// [`discard_backup`].
+    fn overwrite(
+        &self,
+        source: &dyn Node,
+        destination: &dyn Node,
+    ) -> Result<Option<Box<dyn Node>>, TransferError> {
         match source.replace_native(destination, Some(self.cancel)) {
-            Err(TransferError::ReplaceUnsupported(_)) => replace_via_backup(source, destination, self.cancel),
-            other => other,
+            Err(TransferError::ReplaceUnsupported(_)) => {
+                replace_via_backup(source, destination, self.cancel).map(Some)
+            }
+            other => other.map(|()| None),
         }
     }
 }
@@ -296,17 +326,18 @@ pub(crate) fn is_same_file(
 ///
 /// The old destination is kept under an unguessable sibling name until the
 /// completed incoming file is installed. If installing fails, the old name
-/// is restored. No copy/delete fallback is used.
+/// is restored. No copy/delete fallback is used. Returns the old file under
+/// its backup name.
 fn replace_via_backup(
     source: &dyn Node,
     destination: &dyn Node,
     cancel: &Cancellation,
-) -> Result<(), TransferError> {
+) -> Result<Box<dyn Node>, TransferError> {
     let parent = destination
         .parent()
         .ok_or_else(|| TransferError::failed(crate::i18n::gettext("Filesystem roots cannot be replaced.")))?;
-    let backup = reserve_backup_name(parent.as_ref(), cancel)?;
-    let backup = backup.as_ref();
+    let reserved = reserve_backup_name(parent.as_ref(), cancel)?;
+    let backup = reserved.as_ref();
     // Last chance to stop: from here on, the renames run to completion.
     cancel.check()?;
     move_aside(destination, backup)?;
@@ -319,8 +350,13 @@ fn replace_via_backup(
         restore_backup(backup, destination)?;
         return Err(install_error);
     }
-    // Only now, with the new file installed, is the old one discarded, as the
-    // user's Replace asked. A failure leaves it, and the message says where.
+    Ok(reserved)
+}
+
+/// Discards the old file `backup`, only now that the new one is installed,
+/// as the user's Replace asked. A failure leaves it, and the message says
+/// where.
+fn discard_backup(backup: &dyn Node) -> Result<(), TransferError> {
     backup.delete().map_err(|cleanup_error| {
         TransferError::RecoveryRequired(crate::i18n::format_message("Replacement completed, but the prior file remains at {uri}. Remove that backup after checking the new file. {cleanup_error}", &[("uri", &backup.uri()), ("cleanup_error", &(cleanup_error).to_string())]))
     })

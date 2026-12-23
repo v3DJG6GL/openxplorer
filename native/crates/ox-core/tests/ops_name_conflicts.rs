@@ -24,10 +24,10 @@ use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, OperationContext, OpsError, PlannedItem, PlannedKind, PreparedCopy, ReplacedFiles,
-    Resolution, UndoRecord, WriteProtection,
+    ConflictScan, FailureAsker, OperationContext, OpsError, PlannedItem, PlannedKind, PreparedCopy,
+    ReplacedFiles, Resolution, UndoRecord, WriteProtection,
 };
-use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
+use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, TransferMode, MAX_ITEMS};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -1056,6 +1056,105 @@ fn an_overwriting_move_onto_a_hard_link_of_itself_removes_the_source_name() {
     );
     assert_eq!(fs::read(dst.join("report.png")).unwrap(), b"one file, two names");
     assert_eq!(recycled_now(&dst.join("report.png")), 0, "nothing was recycled");
+}
+
+/// Two selected items of one name from two folders, as from search
+/// results, or two merged folders that hold one, meet the same file and
+/// are both answered Replace: the first replaces the file that was there,
+/// and the second never replaces the first. It is asked about and stays
+/// where it was, and Undo puts everything back but a file that was
+/// overwritten.
+///
+/// parity: OPS-028, OPS-029, XFER-009
+#[test]
+fn replace_all_never_replaces_an_item_the_same_paste_brought() {
+    require_private_trash();
+    let overwrites = [ReplacedFiles::RecycleBin, ReplacedFiles::Overwrite];
+    for (mode, replaced_files) in [TransferMode::Move, TransferMode::Copy]
+        .into_iter()
+        .flat_map(|mode| overwrites.map(|replaced| (mode, replaced)))
+    {
+        for (names, file) in [
+            (["one/plan.txt", "two/plan.txt"], "plan.txt"),
+            (["one/Docs", "two/Docs"], "Docs/plan.txt"),
+        ] {
+            let folders = Folders::new();
+            let (src, dst) = (folders.source(), folders.destination());
+            let [first, second] = ["one", "two"].map(|folder| {
+                write(&src.join(folder).join(file), folder.as_bytes());
+                src.join(folder).join(file)
+            });
+            write(&dst.join(file), b"old");
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let log = Arc::clone(&asked);
+            let context = OperationContext {
+                replaced_files,
+                item_failure: Some(FailureAsker::new(move |item: &FailedItem| {
+                    log.lock().unwrap().push(item.name.clone());
+                    FailureAnswer::Skip
+                })),
+                ..OperationContext::default()
+            };
+            let scan = scan(mode, &src, &names, &dst);
+
+            let outcome = block_on(run_resolved_transfer(
+                &scan,
+                &[Resolution::Replace; 2],
+                &context,
+                |_| {},
+            ))
+            .expect("an accepted transfer");
+
+            let case = format!("{mode:?}, {replaced_files:?}, {file}: {:?}", outcome.result);
+            let message = "plan.txt: An item named “plan.txt” already exists. Nothing was overwritten.";
+            assert_eq!(outcome.result.errors, [message], "{case}");
+            assert_eq!(outcome.result.presented, [message], "{case}");
+            assert_eq!(*asked.lock().unwrap(), ["plan.txt"], "{case}");
+            assert_eq!(fs::read(dst.join(file)).unwrap(), b"one", "{case}");
+            assert_eq!(fs::read(&second).unwrap(), b"two", "{case}");
+            assert_eq!(first.exists(), mode == TransferMode::Copy, "{case}");
+
+            let undone = block_on(reverse(&outcome.undo.expect("undoable"), &context, |_| {}));
+            let undone = undone.expect("an undo").result;
+            assert!(undone.errors.is_empty(), "{case}: {undone:?}");
+            assert_eq!(fs::read(&first).unwrap(), b"one", "{case}");
+            assert_eq!(fs::read(&second).unwrap(), b"two", "{case}");
+            if replaced_files == ReplacedFiles::RecycleBin {
+                assert_eq!(fs::read(dst.join(file)).unwrap(), b"old", "{case}");
+            }
+        }
+    }
+}
+
+/// The answers know what the items without a conflict brought before the
+/// question: here the file to replace is gone by then, and an item planned
+/// as free has its name.
+///
+/// parity: OPS-028, XFER-009
+#[test]
+fn replace_never_replaces_an_item_brought_before_the_question() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    write(&src.join("one/plan.txt"), b"one");
+    write(&src.join("two/plan.txt"), b"two");
+    write(&dst.join("plan.txt"), b"old");
+    let mut scan = scan(TransferMode::Move, &src, &["one/plan.txt", "two/plan.txt"], &dst);
+    scan.items[0].kind = PlannedKind::Free;
+    fs::remove_file(dst.join("plan.txt")).unwrap();
+
+    let done = block_on(run_free_items(&scan, &overwriting(), |_| {})).expect("the free items");
+    let outcome = block_on(run_answered_items(
+        &scan,
+        &[Resolution::Replace; 2],
+        done,
+        &overwriting(),
+        |_| {},
+    ))
+    .expect("the answered items");
+
+    assert_eq!(outcome.result.errors.len(), 1, "{:?}", outcome.result);
+    assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"one");
+    assert_eq!(fs::read(src.join("two/plan.txt")).unwrap(), b"two");
 }
 
 /// 从路径包含 URI 子分隔符（如模拟 Windows SFTP `/C:/` 的 `:`，以及 `(1)+`）的

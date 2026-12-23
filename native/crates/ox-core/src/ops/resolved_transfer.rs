@@ -27,6 +27,11 @@
 //!   (XFER-009, XFER-010). A cancelled or failed copy leaves the
 //!   old file as it was. That replaced file is gone, so Undo says it
 //!   can't bring it back and leaves its replacement in place.
+//! - Two items that meet one existing item, from two folders or merged
+//!   ones, or `A.txt` and `a.txt` where the destination takes them for one:
+//!   Replace is about the item that was there, so the first one replaces
+//!   it, and the second, which would replace the first, fails and stays
+//!   where it is (XFER-009).
 //!
 //! The items without a conflict go first, before the user answers
 //! ([`run_free_items`]), as Windows queues the conflicts "to the end of
@@ -65,7 +70,7 @@ use super::run_transfer::{
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
-use crate::transfer::{planned_child, ListedFiles, SourceChange, Unreadable};
+use crate::transfer::{planned_child, Arrivals, ListedFiles, SourceChange, TransferJournal, Unreadable};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, NumberedEntry,
     Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
@@ -105,6 +110,8 @@ pub struct FreeItemsDone {
     /// How far the whole transfer is, which the answered items go on
     /// from.
     job: JobProgress,
+    /// What the steps so far put at the destination.
+    arrivals: Arrivals,
 }
 
 impl FreeItemsDone {
@@ -306,12 +313,15 @@ impl<'a> Run<'a> {
         answers: &'a [Resolution],
         context: &'a OperationContext,
         progress: impl FnMut(Progress) + Send + 'static,
-        earlier: Option<FreeItemsDone>,
+        mut earlier: Option<FreeItemsDone>,
     ) -> Self {
         let all_items = u64::try_from(scan.items.len()).unwrap_or(u64::MAX).max(1);
         // One step's sizes and item counts are the transfer's; several
         // steps' are not, and the measure of the whole replaces them.
         let several_steps = planned_steps(scan) > 1;
+        let arrivals = earlier
+            .as_mut()
+            .map(|earlier| std::mem::take(&mut earlier.arrivals));
         let earlier = earlier.unwrap_or_else(|| FreeItemsDone {
             started: unix_seconds_now(),
             ..FreeItemsDone::default()
@@ -321,11 +331,14 @@ impl<'a> Run<'a> {
         // Every report is counted, a file's first one too, before the
         // throttle leaves some out.
         let mut deliver = throttled(progress);
-        let engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
+        let mut engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
             lock(&step_job).place(&mut report, several_steps, all_items);
             deliver(report);
         })
         .with_landed(&earlier.landed);
+        if let Some(arrivals) = arrivals {
+            engine = engine.with_arrivals(arrivals);
+        }
         Self {
             scan,
             answers,
@@ -404,7 +417,7 @@ impl<'a> Run<'a> {
     }
 
     /// What the items without a conflict did, to go on with later.
-    fn into_free_items_done(self) -> FreeItemsDone {
+    fn into_free_items_done(mut self) -> FreeItemsDone {
         let job = lock(&self.job).clone();
         FreeItemsDone {
             total: self.total,
@@ -413,6 +426,7 @@ impl<'a> Run<'a> {
             before: self.before,
             removed_folders: self.removed_folders,
             job,
+            arrivals: std::mem::take(self.engine.arrivals()),
         }
     }
 
@@ -563,9 +577,21 @@ impl<'a> Run<'a> {
             && !conflict.existing.is_folder
             && is_file(&existing)
             && is_file(&GioNode::new(&item.uri));
-        let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin;
-        let keepable =
-            recycles && both_files && path.is_some() && existing.can_trash(Some(cancel)).unwrap_or(false);
+        // A resumed transfer may not know the last items that arrived
+        // before it was interrupted, so it deletes no file for good where it
+        // need not.
+        let is_resumed = |journal: &TransferJournal| journal.is_resumed();
+        let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin
+            || self.context.journal.as_ref().is_some_and(is_resumed);
+        // An item this transfer put there is not the one to replace: the
+        // engine refuses it, and asks about the incoming one.
+        let arrivals = self.engine.arrivals();
+        arrivals.start_item(&canonical_item(&item.uri), &existing);
+        let keepable = recycles
+            && both_files
+            && path.is_some()
+            && !arrivals.holds(&existing, cancel)
+            && existing.can_trash(Some(cancel)).unwrap_or(false);
         let (true, Some(path)) = (keepable, path) else {
             let part = run_on_engine(&mut self.engine, &request(ConflictPolicy::Replace), self.context)?;
             // Only what the engine really overwrote: a name found free by

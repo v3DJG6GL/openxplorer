@@ -18,6 +18,13 @@
 //!   puts the second in the first one's place, and the first goes back to
 //!   the Recycle Bin; of several answered Replace for one name, the last
 //!   one is restored.
+//! - Two items answered Replace whose places only turn out to be one, as
+//!   `A.txt` and `a.txt` where case does not count: the first replaces the
+//!   item that was there, and the second stays in the Recycle Bin rather
+//!   than replace the first ([`Arrivals`]).
+//! - A folder is not replaced once an item was restored into it: the
+//!   deleted folder stays in the Recycle Bin rather than take that item
+//!   there again.
 //! - Skip leaves the item in the Recycle Bin and says nothing more, as
 //!   in Windows.
 //! - With [`ReplacedFiles::RecycleBin`] (the default, the owner's
@@ -46,6 +53,7 @@
 //! the restored items back in the Recycle Bin, then restores the replaced
 //! ones that went there.
 
+use std::fs;
 use std::path::PathBuf;
 
 use gio::prelude::*;
@@ -66,7 +74,7 @@ use super::undo::{Operation, UndoRecord};
 use crate::entry::{entry_from_info, ATTRIBUTES};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, ItemKind};
-use crate::transfer::{is_same_file, Cancellation, Node, SourceChange, TransferMode};
+use crate::transfer::{is_same_file, Arrivals, Cancellation, Node, SourceChange, TransferMode};
 
 /// The plan of restoring the Recycle Bin items `uris`: each item goes
 /// into the folder it was deleted from, and each one whose original name
@@ -446,11 +454,7 @@ pub async fn tell_taken_items(
                 uri: &uri,
                 more_items: false,
             };
-            let taken = OpsError::Exists(crate::i18n::format_message(
-                "An item named “{name}” already exists here. It was left in the Recycle Bin.",
-                &[("name", &name)],
-            ));
-            questions.tell(&mut so_far.outcome.result, asked, &taken);
+            questions.tell(&mut so_far.outcome.result, asked, &taken_here(&name));
         }
         Ok(so_far)
     })
@@ -482,6 +486,9 @@ pub async fn restore_answered_items(
             return Ok(so_far);
         }
         let mut questions = ItemQuestions::new(&context, TransferMode::Move).skipping_all(so_far.skip_all);
+        // What these answers put in place. The user saw none of it when
+        // they answered, unlike the items restored before the question.
+        let mut arrivals = Arrivals::default();
         'answers: for resolution in [Resolution::KeepBoth, Resolution::Replace] {
             for item in &scan.items {
                 let PlannedKind::Conflict(index) = item.kind else {
@@ -504,7 +511,15 @@ pub async fn restore_answered_items(
                     uri: &item.uri,
                     more_items: true,
                 };
+                let existing = GioNode::new(&conflict.existing_uri);
+                arrivals.start_item(&item.uri, &existing);
                 match resolution {
+                    Resolution::Replace
+                        if arrivals.holds(&existing, &context.cancel)
+                            || holds_restored(&so_far, conflict, &existing) =>
+                    {
+                        questions.tell(&mut so_far.outcome.result, asked, &taken_here(&name));
+                    }
                     Resolution::KeepBoth => {
                         let restored = questions.run(&mut so_far.outcome.result, asked, || {
                             keep_both(item, conflict, &context)
@@ -512,6 +527,11 @@ pub async fn restore_answered_items(
                         so_far.add(&item.uri, restored);
                     }
                     _ => replace(item, conflict, &context, &mut so_far, &mut questions),
+                }
+                if let Some((_, restored)) = so_far.placed.last().filter(|(uri, _)| *uri == item.uri) {
+                    let restored = GioNode::new(restored);
+                    let identity = restored.info(None).ok().and_then(|info| info.identity);
+                    arrivals.add(&restored, identity);
                 }
                 if so_far.cancelled() {
                     break 'answers;
@@ -522,6 +542,24 @@ pub async fn restore_answered_items(
         Ok(so_far)
     })
     .await
+}
+
+/// True when `existing`, the folder in the way of `conflict`, holds an item
+/// this restore put there: Replace would send that one back to the Recycle
+/// Bin inside the folder, where neither the user nor Undo finds it.
+fn holds_restored(so_far: &RestoreSoFar, conflict: &NameConflict, existing: &GioNode) -> bool {
+    // The folders on the way may be links, the item itself stays one.
+    let place = |path: PathBuf| Some(fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?));
+    if !conflict.existing.is_folder {
+        return false;
+    }
+    let Some(folder) = existing.path().and_then(place) else {
+        return false;
+    };
+    so_far.placed.iter().any(|(_, restored)| {
+        let restored = GioNode::new(restored).path().and_then(place);
+        restored.is_some_and(|restored| restored != folder && restored.starts_with(&folder))
+    })
 }
 
 /// True when the conflict `index` of `scan`, answered Replace, meets the
@@ -573,15 +611,13 @@ fn restore_into(uri: &str, folder: &str, context: &OperationContext) -> Result<S
     let entry = entry_from_info(&item, &info);
     let name = entry.trash_orig_path.as_deref().map_or(entry.name, path_name);
     let target = target_in(&gio::File::for_uri(folder), &name)?;
-    let taken = || {
-        OpsError::Exists(crate::i18n::format_message(
-            "An item named “{name}” already exists here. It was left in the Recycle Bin.",
-            &[("name", &name)],
-        ))
-    };
-    move_out(&item, &target, context, taken, |target| {
-        recreate_original_folder(target, context)
-    })
+    move_out(
+        &item,
+        &target,
+        context,
+        || taken_here(&name),
+        |target| recreate_original_folder(target, context),
+    )
 }
 
 /// Restores the item of `conflict` under the first free "name (N)" name
@@ -837,6 +873,14 @@ impl KeptFile {
             ))),
         }
     }
+}
+
+/// The refusal to restore an item onto the taken name `name`.
+fn taken_here(name: &str) -> OpsError {
+    OpsError::Exists(crate::i18n::format_message(
+        "An item named “{name}” already exists here. It was left in the Recycle Bin.",
+        &[("name", name)],
+    ))
 }
 
 /// The refusal when the kept-both name `name` was taken after it was

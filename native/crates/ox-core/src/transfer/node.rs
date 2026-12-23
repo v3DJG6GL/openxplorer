@@ -84,7 +84,7 @@ fn agree<T: PartialEq>(earlier: Option<T>, later: Option<T>) -> bool {
 /// engine records it for a staging folder right after creating it, so
 /// cleanup can refuse a different folder that was moved in under the same
 /// name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ItemIdentity {
     /// The device holding the item.
     pub device: u64,
