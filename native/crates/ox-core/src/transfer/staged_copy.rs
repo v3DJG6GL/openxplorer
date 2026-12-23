@@ -78,7 +78,7 @@ impl Stage {
     }
 
     /// The completed item that gets published.
-    fn item(&self) -> &dyn Node {
+    pub(crate) fn item(&self) -> &dyn Node {
         match self {
             Stage::Sibling(item) | Stage::Folder { item, .. } => item.as_ref(),
         }
@@ -102,6 +102,9 @@ pub(crate) struct ItemStaging {
     /// the original ([`Node::flush`]). Empty where the backend reports no
     /// identity.
     pub(crate) published: Vec<ItemIdentity>,
+    /// Whether the copy is complete at its final name; `None` until that
+    /// is known.
+    pub(crate) arrived: Option<bool>,
 }
 
 impl ItemStaging {
@@ -270,6 +273,7 @@ impl StagedCopy<'_> {
             .publish(stage, &mut modes)
             .map_err(|error| explain_publish_error(error, layout))?;
         staging.published = published;
+        staging.arrived = Some(true);
         if staging.place == StagingPlace::Device {
             // XFER-021: a device's success report is not proof.
             verify_device_publication(stage, self.destination)?;

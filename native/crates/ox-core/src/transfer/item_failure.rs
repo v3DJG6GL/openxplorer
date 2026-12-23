@@ -162,9 +162,8 @@ pub(crate) struct ItemFailures {
     /// The top-level item running, for questions about the entries
     /// inside it.
     current: Option<RunningItem>,
-    /// The entries of the running item left out, "Folder/inner/name: why",
-    /// each with whether the user saw it in the question.
-    left_out: Vec<(String, bool)>,
+    /// The entries of the running item left out.
+    left_out: Vec<LeftOutEntry>,
     /// The source URIs of those entries.
     left_out_sources: HashSet<String>,
     /// The answer about an entry inside the running item that asked for
@@ -174,6 +173,18 @@ pub(crate) struct ItemFailures {
     destination: DestinationDrive,
     /// The user skipped an item that failed because that drive went away.
     skipped_gone_drive: bool,
+}
+
+/// An entry inside the running item that was left out.
+pub(crate) struct LeftOutEntry {
+    /// Its source.
+    pub(crate) uri: String,
+    /// "Folder/inner/name: why", as the result lists it.
+    pub(crate) message: String,
+    /// Why alone.
+    pub(crate) reason: String,
+    /// Whether the user saw it in the question.
+    pub(crate) answered: bool,
 }
 
 /// The top-level item of a run that is running.
@@ -334,14 +345,18 @@ impl ItemFailures {
                 None => {}
             }
         }
-        self.left_out.push((format!("{name}: {error}"), answered));
+        self.left_out.push(LeftOutEntry {
+            uri: source_uri.to_owned(),
+            message: format!("{name}: {error}"),
+            reason: error.to_string(),
+            answered,
+        });
         self.left_out_sources.insert(source_uri.to_owned());
         EntryDecision::Skip
     }
 
-    /// The entries of the running item left out, for the report, each with
-    /// whether the user saw it in the question.
-    pub(crate) fn take_left_out(&mut self) -> Vec<(String, bool)> {
+    /// The entries of the running item left out, for the report.
+    pub(crate) fn take_left_out(&mut self) -> Vec<LeftOutEntry> {
         std::mem::take(&mut self.left_out)
     }
 

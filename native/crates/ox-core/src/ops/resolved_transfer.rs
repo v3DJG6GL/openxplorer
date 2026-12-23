@@ -6,9 +6,10 @@
 //! folder, the destination or a folder merged into one there. Every step
 //! runs on the transfer engine with all of its safety rules:
 //!
-//! - Items without a conflict go in with Skip, so a name taken after the
-//!   check is still never overwritten (OPS-027); a copy into the item's
-//!   own folder becomes `name - Copy` (Keep both).
+//! - Items without a conflict go in with Refuse, so a name taken after the
+//!   check is still never overwritten (OPS-027) and the user is asked
+//!   about that item; a copy into the item's own folder becomes `name -
+//!   Copy` (Keep both).
 //! - Skip ("Skip this file") leaves both files as they are.
 //! - Both versions kept in the File Conflict window: the copied file gets
 //!   Windows' number, `report (2).png`, the first free one.
@@ -65,7 +66,8 @@ use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
-    Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
+    Progress, ProgressScope, TransferEngine, TransferFailure, TransferMode, TransferResult, TreeTotals,
+    MAX_ITEMS,
 };
 use crate::transfer::{SourceChange, Unreadable};
 
@@ -361,11 +363,37 @@ impl<'a> Run<'a> {
         if error.is_cancelled() {
             self.total.result.cancelled = true;
         } else {
+            self.fail_the_rest(&error);
             let folder = GioNode::new(&self.scan.destination_folder).display_name();
             super::results::record_failure(&mut self.total.result, &folder, &error);
             self.questions.tell_unseen(&mut self.total.result);
         }
         Ok(())
+    }
+
+    /// Records every item planned so far that has no outcome yet as failed
+    /// with `error`, which stopped the steps: none of them arrived.
+    fn fail_the_rest(&mut self, error: &OpsError) {
+        let result = &mut self.total.result;
+        let failed = result.failures.iter().map(|failure| failure.uri.as_str());
+        let ended: HashSet<&str> = result
+            .done
+            .iter()
+            .chain(&result.skipped)
+            .map(String::as_str)
+            .chain(failed)
+            .collect();
+        let rest: Vec<TransferFailure> = self
+            .scan
+            .items
+            .iter()
+            // A conflict nobody answered yet still gets its turn.
+            .filter(|item| !matches!(item.kind, PlannedKind::Conflict(index) if index >= self.answers.len()))
+            .map(|item| canonical_item(&item.uri))
+            .filter(|uri| !ended.contains(uri.as_str()))
+            .map(|uri| not_arrived(uri, error))
+            .collect();
+        result.failures.extend(rest);
     }
 
     /// The outcome once the steps ended with `ran`.
@@ -490,8 +518,8 @@ impl<'a> Run<'a> {
         let source = GioNode::new(&item.uri);
         let folder = GioNode::new(&item.destination_folder);
         let Some(name) = source.name().to_str().map(str::to_owned) else {
-            return Ok(failed(
-                &source.display_name(),
+            return Ok(failed_item(
+                &source,
                 &OpsError::failed(crate::i18n::gettext(
                     "This item's name is not valid UTF-8, so no number can be added to it. \
                      Rename it before keeping both.",
@@ -507,7 +535,7 @@ impl<'a> Run<'a> {
             self.context.cancel.check()?;
             let candidate = match kept_both_name(&name, number, kind) {
                 Ok(candidate) => candidate,
-                Err(error) => return Ok(failed(&source.display_name(), &error.into())),
+                Err(error) => return Ok(failed_item(&source, &error.into())),
             };
             if folder
                 .child(OsStr::new(&candidate))
@@ -524,8 +552,8 @@ impl<'a> Run<'a> {
                 self.context,
             );
         }
-        Ok(failed(
-            &source.display_name(),
+        Ok(failed_item(
+            &source,
             &OpsError::failed(crate::i18n::gettext(
                 "Too many numbered names. Rename the item before keeping both.",
             )),
@@ -566,7 +594,7 @@ impl<'a> Run<'a> {
         let skip = request(ConflictPolicy::Skip);
         let engine = &mut self.engine;
         let expected = canonical_item(&item.uri);
-        let (part, kept) = replace_through_recycle_bin(
+        let (mut part, kept) = replace_through_recycle_bin(
             &existing,
             &path,
             context,
@@ -575,6 +603,14 @@ impl<'a> Run<'a> {
         )?;
         if kept {
             self.kept.push(path);
+        } else if part.result.failures.is_empty() && part.result.skipped.is_empty() && !part.result.cancelled
+        {
+            // The replaced file could not make room.
+            let reason = part.result.errors.first().map(String::as_str).unwrap_or_default();
+            let reason = reason.split_once(": ").map_or(reason, |(_, reason)| reason);
+            part.result
+                .failures
+                .push(not_arrived(expected, &OpsError::failed(reason)));
         }
         Ok(part)
     }
@@ -978,6 +1014,26 @@ pub(super) fn failed(name: &str, error: &OpsError) -> TransferOutcome {
     TransferOutcome {
         result,
         ..TransferOutcome::default()
+    }
+}
+
+/// An outcome in which `item`, one of the plan's, failed with `error`.
+fn failed_item(item: &GioNode, error: &OpsError) -> TransferOutcome {
+    let mut outcome = failed(&item.display_name(), error);
+    outcome
+        .result
+        .failures
+        .push(not_arrived(canonical_item(&item.uri()), error));
+    outcome
+}
+
+/// The failure of the planned item at `uri` with `error`, which left it
+/// where it was.
+fn not_arrived(uri: String, error: &OpsError) -> TransferFailure {
+    TransferFailure {
+        uri,
+        reason: error.to_string(),
+        arrived: false,
     }
 }
 

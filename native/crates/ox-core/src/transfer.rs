@@ -134,7 +134,7 @@ pub(crate) use staging::{already_removed, clean_staging, STAGING_LEVELS};
 pub use stream_copy::{ReadStream, WriteStream, CHUNK_SIZE};
 pub(crate) use types::progress_fraction;
 pub use types::{
-    ByteProgress, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferMode,
-    TransferResult,
+    ByteProgress, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferFailure,
+    TransferMode, TransferResult,
 };
 pub use unstorable::{UnstorableAnswer, UnstorableItem, UnstorableQuestion, UnstorableReason};

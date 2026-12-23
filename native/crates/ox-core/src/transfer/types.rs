@@ -249,6 +249,9 @@ pub struct TransferResult {
     /// cancellation leaves only these failures unsaid; every other one is
     /// still reported.
     pub presented: Vec<String>,
+    /// The items of a copy or move that `errors` names, and the entries
+    /// left out inside one, each by its URI.
+    pub failures: Vec<TransferFailure>,
     /// Where each copied or moved item of `done` is now, in the same
     /// order, under the name the engine gave it (a Keep both `- Copy`
     /// name or a name with unstorable characters replaced). Undo and the
@@ -259,6 +262,19 @@ pub struct TransferResult {
     /// free by then, as when another program removed the item after the
     /// conflict was found, is not here.
     pub overwritten: Vec<String>,
+}
+
+/// An item of a copy or move, or an entry inside one, that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferFailure {
+    /// The source.
+    pub uri: String,
+    /// Why, for a message that names the item itself.
+    pub reason: String,
+    /// It is at the destination all the same, whole but for its own
+    /// entries listed here: what failed came afterwards, such as removing
+    /// the original of a move.
+    pub arrived: bool,
 }
 
 /// One copied or moved item and where it is now.

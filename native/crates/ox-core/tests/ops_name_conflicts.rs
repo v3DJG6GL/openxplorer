@@ -18,15 +18,16 @@ mod snapshots;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles, Resolution,
-    UndoRecord,
+    ConflictScan, FailureAsker, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles,
+    Resolution, UndoRecord,
 };
-use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
+use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, FailureCause, TransferMode, MAX_ITEMS};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -599,6 +600,105 @@ fn a_free_name_taken_since_the_check_is_reported() {
         }
         assert_eq!(fs::read(dst.join("route.txt")).unwrap(), b"route");
     }
+}
+
+/// Copies five files called plan.txt, "0" to "4", from as many folders
+/// into an empty folder, as from search results; `answer` answers each
+/// question about a failed item, given its number from 0. Returns the
+/// questions, the outcome and the folders.
+fn copy_five_namesakes(
+    answer: impl Fn(usize, &Path) -> FailureAnswer + Send + Sync + 'static,
+) -> (Vec<FailedItem>, ox_core::ops::TransferOutcome, Folders) {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    let names: Vec<String> = (0..5).map(|number| format!("{number}/plan.txt")).collect();
+    for name in &names {
+        write(&src.join(name), name[..1].as_bytes());
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let scan = scan(TransferMode::Copy, &src, &names, &dst);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let questions = Arc::clone(&asked);
+    let into = dst.clone();
+    let context = OperationContext {
+        item_failure: Some(FailureAsker::new(move |item: &FailedItem| {
+            let mut asked = questions.lock().unwrap();
+            asked.push(item.clone());
+            answer(asked.len() - 1, &into)
+        })),
+        ..OperationContext::default()
+    };
+    let outcome = block_on(run_resolved_transfer(&scan, &[], &context, |_| {})).expect("runs");
+    let asked = asked.lock().unwrap().clone();
+    (asked, outcome, folders)
+}
+
+/// The question about an item whose name is taken by the time it comes
+/// offers Try Again, Skip, Cancel and "Do this for all current items",
+/// which answers every later one; Try Again never overwrites, and copies
+/// the item once the name is free.
+///
+/// parity: XFER-007, OPS-047
+#[test]
+fn a_name_taken_since_the_check_is_asked_about_once_for_all() {
+    let (asked, outcome, folders) = copy_five_namesakes(|question, _| match question {
+        0 => FailureAnswer::Retry,
+        _ => FailureAnswer::SkipAll,
+    });
+    let item = |item: &FailedItem| (item.name.clone(), item.cause, item.more_items);
+    let expected = ("plan.txt".to_owned(), FailureCause::Other, true);
+    assert_eq!(
+        asked.iter().map(item).collect::<Vec<_>>(),
+        [expected.clone(), expected]
+    );
+    let plan = folders.destination().join("plan.txt");
+    assert_eq!(fs::read(&plan).unwrap(), b"0", "Try Again overwrote nothing");
+    assert_eq!(outcome.result.errors.len(), 4);
+    assert_eq!(outcome.result.presented.len(), 4, "nothing is left to tell");
+    assert_eq!(outcome.result.failures.len(), 4);
+    let first = &outcome.result.failures[0];
+    assert_eq!(first.uri, file_uri(&folders.source().join("1/plan.txt")));
+    assert_eq!(first.reason, "An item with this name already exists.");
+    assert!(!first.arrived && outcome.result.skipped.is_empty());
+
+    let (asked, outcome, folders) = copy_five_namesakes(|_, _| FailureAnswer::Cancel);
+    assert_eq!(asked.len(), 1);
+    assert!(outcome.result.cancelled);
+    assert_eq!(fs::read_dir(folders.destination()).unwrap().count(), 1);
+
+    let (asked, outcome, folders) = copy_five_namesakes(|_, into| {
+        fs::remove_file(into.join("plan.txt")).unwrap();
+        FailureAnswer::Retry
+    });
+    assert_eq!((asked.len(), outcome.result.done.len()), (4, 5));
+    assert!(outcome.result.failures.is_empty(), "{:?}", outcome.result);
+    assert_eq!(fs::read(folders.destination().join("plan.txt")).unwrap(), b"4");
+}
+
+/// When an error stops the steps, every planned item that got no turn is
+/// among the failures: none of them arrived.
+///
+/// parity: OPS-047
+#[test]
+fn items_an_error_leaves_without_a_turn_count_as_failed() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    write(&src.join("plan.txt"), b"plan");
+    write(&src.join("Photos/new.png"), b"incoming");
+    fs::create_dir_all(dst.join("Photos")).unwrap();
+    let scan = scan(TransferMode::Move, &src, &["plan.txt", "Photos"], &dst);
+    fs::remove_dir(dst.join("Photos")).unwrap();
+
+    let result = run(&scan, &[]).result;
+
+    assert_eq!(result.done, [file_uri(&src.join("plan.txt"))]);
+    let failed: Vec<&str> = result
+        .failures
+        .iter()
+        .map(|failure| failure.uri.as_str())
+        .collect();
+    assert_eq!(failed, [file_uri(&src.join("Photos/new.png"))]);
+    assert!(!result.failures[0].arrived && !result.failures[0].reason.is_empty());
 }
 
 /// Stopping at the question keeps what was copied before it, undoably,

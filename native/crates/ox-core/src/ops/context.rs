@@ -248,6 +248,9 @@ pub struct OperationContext {
     /// Asks whether moves the backend cannot do natively are finished by
     /// copying; without it they are refused and the source kept.
     pub move_by_copying: Option<MoveByCopyingAsker>,
+    /// The sources of a move are temporary copies the caller deletes
+    /// afterwards, so nothing is asked or said about originals.
+    pub temporary_sources: bool,
     /// Asks what to do about an item that failed; without it the error is
     /// recorded and the next item runs.
     pub item_failure: Option<FailureAsker>,
@@ -272,6 +275,7 @@ impl OperationContext {
             protection,
             unstorable: None,
             move_by_copying: None,
+            temporary_sources: false,
             item_failure: None,
             replaced_files: ReplacedFiles::default(),
             copy_options: CopyOptions::default(),
@@ -287,6 +291,7 @@ impl OperationContext {
             .protection
             .install(engine)
             .with_copy_options(self.copy_options)
+            .with_temporary_sources(self.temporary_sources)
             .with_journal(self.journal.clone())
             .with_resume(self.resume.clone());
         if let Some(asker) = self.unstorable.clone() {

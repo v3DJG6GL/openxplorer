@@ -25,7 +25,7 @@ use super::journal::{ResumePoint, TransferJournal};
 use super::labels::{completed_label, item_label, CHECKING_SPACE_LABEL};
 use super::limits::{FreeSpace, Incoming, StorageRules, TreeTotals};
 use super::move_by_copying::{MoveByCopying, MoveByCopyingItem};
-use super::names::child_node;
+use super::names::{child_node, name_taken};
 use super::node::{Node, NodeFactory, NodeInfo, NodeKind, WriteGuard};
 use super::options::{CopyOptions, Copying};
 use super::relisting::SourceFolders;
@@ -34,8 +34,8 @@ use super::source_removal::{remove_copied_source, CopiedItem};
 use super::staged_copy::{ItemStaging, StagedCopy};
 use super::staging::{discard_stage, leftover_report};
 use super::types::{
-    progress_fraction, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope, TransferMode,
-    TransferResult,
+    progress_fraction, ConflictPolicy, ItemCount, Landed, Operation, Progress, ProgressScope,
+    TransferFailure, TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
 
@@ -62,6 +62,8 @@ pub struct TransferEngine {
     unstorable: Unstorable,
     /// Whether moves the backend cannot do are finished by copying.
     move_by_copying: MoveByCopying,
+    /// The caller deletes what is left of a move's sources.
+    sources_are_temporary: bool,
     /// What to do when an item fails (OPS-047).
     failures: ItemFailures,
     /// Where Continue writes a destination folder as administrator; without
@@ -233,6 +235,7 @@ impl TransferEngine {
             sleep: Box::new(std::thread::sleep),
             unstorable: Unstorable::default(),
             move_by_copying: MoveByCopying::default(),
+            sources_are_temporary: false,
             failures: ItemFailures::default(),
             elevation: None,
             elevated_merge_check: None,
@@ -332,6 +335,16 @@ impl TransferEngine {
         question: impl FnMut(&MoveByCopyingItem) -> bool + Send + 'static,
     ) -> Self {
         self.move_by_copying = MoveByCopying::with_question(Box::new(question));
+        self
+    }
+
+    /// The sources of a move are temporary copies the caller deletes
+    /// afterwards, such as the items of an unpacked archive: a move the
+    /// backend cannot do natively is finished by copying without asking
+    /// (XFER-013), and no original is kept, removed or spoken of.
+    #[must_use]
+    pub fn with_temporary_sources(mut self, are_temporary: bool) -> Self {
+        self.sources_are_temporary = are_temporary;
         self
     }
 
@@ -767,11 +780,16 @@ impl TransferEngine {
         mut staging: ItemStaging,
         result: &mut TransferResult,
     ) {
-        for (message, seen) in self.failures.take_left_out() {
-            if seen {
-                result.presented.push(message.clone());
+        for entry in self.failures.take_left_out() {
+            if entry.answered {
+                result.presented.push(entry.message.clone());
             }
-            result.errors.push(message);
+            result.errors.push(entry.message);
+            result.failures.push(TransferFailure {
+                uri: entry.uri,
+                reason: entry.reason,
+                arrived: false,
+            });
         }
         match outcome {
             Ok(ItemOutcome::Skipped) => result.skipped.push(uri.to_owned()),
@@ -795,6 +813,13 @@ impl TransferEngine {
                 let answered = answered
                     || self.failures.skips_for_all(&error)
                     || (matches!(error, TransferError::NotSupported(_)) && self.move_by_copying.declined());
+                if matches!(batch.action, ItemAction::Transfer(_)) && !batch.cancel.is_cancelled() {
+                    result.failures.push(TransferFailure {
+                        uri: uri.to_owned(),
+                        reason: self.reason_without_name(uri, &error),
+                        arrived: self.arrived_after_all(uri, &error, &staging),
+                    });
+                }
                 self.record_failure(batch, uri, &error, answered, result);
             }
         }
@@ -1113,10 +1138,11 @@ impl TransferEngine {
                 // through staging and the source is removed only once its
                 // copy is published; otherwise it is kept (XFER-011).
                 Err(TransferError::NotSupported(_))
-                    if self.move_by_copying.allowed(|| MoveByCopyingItem {
-                        name: source.display_name(),
-                        destination: placement.destination_folder.display_name(),
-                    }) =>
+                    if self.sources_are_temporary
+                        || self.move_by_copying.allowed(|| MoveByCopyingItem {
+                            name: source.display_name(),
+                            destination: placement.destination_folder.display_name(),
+                        }) =>
                 {
                     let (kept, over) =
                         self.move_by_copying(placement, selected, destination, batch.cancel, staging)?;
@@ -1170,7 +1196,8 @@ impl TransferEngine {
     /// the end, so the item is either moved or kept, never half removed by
     /// a late cancellation. Items that appeared in the source during the
     /// copy, or changed after the copy read them, are kept; the answer then
-    /// says where.
+    /// says where. Temporary sources are left for the caller to delete
+    /// ([`Self::with_temporary_sources`]).
     fn move_by_copying(
         &mut self,
         placement: &Placement,
@@ -1188,6 +1215,13 @@ impl TransferEngine {
             staging,
             Some(&mut copied),
         )?;
+        if self.sources_are_temporary {
+            destination.flush(&staging.published).map_err(|error| {
+                staging.arrived = Some(false);
+                TransferError::RecoveryRequired(error.to_string())
+            })?;
+            return Ok((None, replaced));
+        }
         if self.unstorable.take_skipped() > 0 {
             return Err(TransferError::RecoveryRequired(crate::i18n::format_message(
                 "The copy at {uri} leaves out items the destination cannot store, so the original was kept.",
@@ -1246,6 +1280,33 @@ impl TransferEngine {
             resume: self.resume.as_ref(),
         };
         copy.run(staging)
+    }
+
+    /// `error`, why the item at `uri` failed, for a message that names the
+    /// item itself: a taken name is not said again.
+    fn reason_without_name(&self, uri: &str, error: &TransferError) -> String {
+        let reason = error.to_string();
+        let is_own_name =
+            (self.factory)(uri).is_ok_and(|node| name_taken(node.as_ref()).to_string() == reason);
+        if is_own_name {
+            return crate::i18n::gettext("An item with this name already exists.");
+        }
+        reason
+    }
+
+    /// Whether the item at `uri`, which failed with `error`, is at the
+    /// destination all the same. Only a problem to sort out by hand can
+    /// come that late; its copy was then published, or whatever was to be
+    /// renamed into place is gone from where it was.
+    fn arrived_after_all(&self, uri: &str, error: &TransferError, staging: &ItemStaging) -> bool {
+        if !matches!(error, TransferError::RecoveryRequired(_)) {
+            return false;
+        }
+        let is_gone = |item: &dyn Node| item.info(None).is_err_and(|error| error.is_not_found());
+        staging.arrived.unwrap_or_else(|| match &staging.stage {
+            Some(stage) => is_gone(stage.item()),
+            None => (self.factory)(uri).is_ok_and(|source| is_gone(source.as_ref())),
+        })
     }
 
     /// Adds a failed item to `result`, unless the user's cancellation

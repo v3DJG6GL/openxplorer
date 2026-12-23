@@ -222,6 +222,7 @@ pub(crate) fn merge_results(total: &mut TransferResult, part: TransferResult) {
     total.done.extend(part.done);
     total.skipped.extend(part.skipped);
     total.errors.extend(part.errors);
+    total.failures.extend(part.failures);
     total.recovery.extend(part.recovery);
     total.presented.extend(part.presented);
     total.cancelled |= part.cancelled;

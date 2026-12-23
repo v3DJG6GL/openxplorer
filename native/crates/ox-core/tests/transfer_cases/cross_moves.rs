@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use ox_core::transfer::{
     Cancellation, ConflictPolicy, FilesystemInfo, ItemIdentity, Node, TransferEngine, TransferError,
-    UnstorableAnswer,
+    TransferFailure, TransferResult, UnstorableAnswer,
 };
 
 use crate::transfer_support::{
@@ -333,6 +333,84 @@ fn a_move_keeps_the_entries_it_could_not_copy() {
         "{result:?}"
     );
     fixture.assert_no_staging();
+}
+
+/// Moves the album of temporary items that `prepare` completes, whose
+/// destination behaves as `event` and `fat` say, without a question about
+/// copying them.
+fn move_temporary_album(
+    event: Event,
+    fat: bool,
+    prepare: impl FnOnce(&std::path::Path),
+) -> (Fixture, TransferResult) {
+    let fixture = Fixture::new();
+    let source = album(&fixture);
+    prepare(&source);
+    let provider = OtherFilesystem {
+        fat,
+        ..OtherFilesystem::new(&fixture, event)
+    };
+    let mut engine = fixture
+        .engine(Arc::new(provider))
+        .with_temporary_sources(true)
+        .with_unstorable_question(|_| UnstorableAnswer::Skip);
+    let result = fixture.run(&mut engine, &[&source], Request::Move(ConflictPolicy::Refuse));
+    fixture.assert_no_staging();
+    (fixture, result)
+}
+
+/// The items of an unpacked archive are deleted with their private folder:
+/// a move of them to another drive is copied without asking, and no
+/// message claims that an original was kept. The result names exactly what
+/// did not arrive.
+///
+/// parity: XFER-013, ARC-016
+#[test]
+fn temporary_sources_are_copied_and_never_called_kept() {
+    let (fixture, result) = move_temporary_album(Event::None, true, |album| {
+        symlink("one.jpg", album.join("cover")).unwrap();
+        make_fifo(&album.join("pipe"));
+    });
+    assert_eq!(result.done.len(), 1, "{result:?}");
+    let copy = fixture.destination_folder.join("album");
+    assert_eq!(list(&copy), ["one.jpg", "two.jpg"]);
+    let pipe = file_uri(&fixture.source_folder.join("album/pipe"));
+    let failed: Vec<(&str, bool)> = result
+        .failures
+        .iter()
+        .map(|failure| (failure.uri.as_str(), failure.arrived))
+        .collect();
+    assert_eq!(failed, [(pipe.as_str(), false)], "the link was the user's Skip");
+    assert_eq!(result.errors.len(), 1, "{result:?}");
+    assert!(result.errors[0].starts_with("album/pipe: "), "{result:?}");
+
+    let (fixture, result) = move_temporary_album(Event::FlushFails, false, |_| {});
+    let source = file_uri(&fixture.source_folder.join("album"));
+    let failure = TransferFailure {
+        uri: source,
+        reason: "Input/output error.".to_owned(),
+        arrived: false,
+    };
+    assert_eq!(result.failures, [failure]);
+    assert_eq!(result.errors, ["album: Input/output error."]);
+}
+
+/// An item whose copy is complete and whose original could not be removed
+/// failed, but arrived.
+///
+/// parity: XFER-013
+#[test]
+fn an_item_whose_original_stays_arrived_all_the_same() {
+    let fixture = Fixture::new();
+    let source = album(&fixture);
+    let provider = OtherFilesystem::new(&fixture, Event::RemovalFails);
+    let mut engine = consenting(&fixture, Arc::new(provider));
+
+    let result = fixture.run(&mut engine, &[&source], Request::Move(ConflictPolicy::Skip));
+
+    assert!(result.done.is_empty(), "{result:?}");
+    let failed = &result.failures[0];
+    assert!(failed.uri == file_uri(&source) && failed.arrived, "{result:?}");
 }
 
 /// The copy of a move is written out to its drive before any original is

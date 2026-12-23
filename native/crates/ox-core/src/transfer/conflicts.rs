@@ -82,7 +82,12 @@ impl Placement<'_> {
         match self.policy {
             // XFER-006: Skip never touches the existing item.
             ConflictPolicy::Skip => Ok(None),
-            ConflictPolicy::Refuse => Err(name_taken(destination.as_ref())),
+            // Not `Exists`, which is told and never asked about: this one
+            // is asked about like any failed item, and trying again finds
+            // the name free or refuses again.
+            ConflictPolicy::Refuse => Err(TransferError::failed(
+                name_taken(destination.as_ref()).to_string(),
+            )),
             ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Some),
             ConflictPolicy::Replace => Ok(Some(destination)),
         }
