@@ -557,7 +557,7 @@ fn a_backslash_in_a_name_is_refused_on_a_share_when_nothing_asks_about_it() {
 }
 
 /// Inside a folder too, and an entry that already has the name another one
-/// gets stops the folder instead of taking its place.
+/// gets keeps it: the other one gets a number.
 ///
 /// parity: XFER-028
 #[test]
@@ -599,16 +599,16 @@ fn backslashes_inside_a_folder_are_replaced_on_a_share_without_losing_an_entry()
         "the write protection is asked about the items written: {guarded:?}"
     );
 
-    // Two entries for one name: the folder stops, and skipping the second
-    // never removes the first one's copy.
+    // Two entries for one name: the one that has it keeps it, and the
+    // other one gets a number.
     write(&folder.join(".._.._Budget.xlsx"), "another");
     fs::remove_dir_all(&copied).unwrap();
-    let mut engine = engine.with_failure_question(|_| FailureAnswer::Skip);
     let result = case.fixture.run(&mut engine, &[&folder], request);
 
-    assert_eq!(result.errors.len(), 1, "{result:?}");
-    assert!(result.errors[0].contains("already exists"), "{result:?}");
-    assert!(list(&case.folder).is_empty(), "nothing half copied");
+    assert!(result.errors.is_empty(), "{result:?}");
+    assert_eq!(list(&copied).len(), 42);
+    assert_eq!(read(&copied.join(".._.._Budget.xlsx")), "another");
+    assert_eq!(read(&copied.join(".._.._Budget (2).xlsx")), "mine");
 }
 
 /// A move by copying goes through a folder one entry at a time once a name
@@ -638,11 +638,14 @@ fn an_entry_left_out_never_takes_another_ones_copy_with_it_on_a_share() {
     let request = Request::MoveInto(&case.folder, ConflictPolicy::Skip);
     let result = case.fixture.run(&mut engine, &[&folder], request);
 
-    assert_eq!(result.errors.len(), 1, "{result:?}");
-    assert!(result.errors[0].contains("already exists"), "{result:?}");
-    assert_eq!(read(&folder.join("a_b")), "readable", "{result:?}");
-    assert_eq!(list(&folder).len(), 42, "the folder stays whole");
-    assert!(list(&case.folder).is_empty(), "nothing half copied");
+    assert!(
+        result.errors[1].contains("notes/a\\b: Access is denied."),
+        "{result:?}"
+    );
+    assert_eq!(list(&folder), ["a\\b"], "only what was left out stays");
+    let copied = case.folder.join("notes");
+    assert_eq!(read(&copied.join("a_b")), "readable");
+    assert_eq!(list(&copied).len(), 41);
 }
 
 /// A share the kernel mounted at `root`: its items have local paths, and it

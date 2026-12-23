@@ -207,6 +207,14 @@ pub fn safe_label(label: &str, fallback: &str) -> Result<String, LocationError> 
     Ok(label.to_string())
 }
 
+/// `name` as a case-insensitive share compares it: composed Unicode
+/// (NFC), then case-folded, as `v2.0.0:desktop/zip_extraction.py` does.
+pub(crate) fn share_key(name: &str) -> String {
+    // `DefaultCompose` is NFC.
+    let composed = glib::normalize(name, glib::NormalizeMode::DefaultCompose);
+    glib::casefold(composed).to_string()
+}
+
 /// Splits `report.final.pdf` into `report.final` and `.pdf`. Folders and
 /// names without a dot after their leading dots (`.env`, `..x`) have no
 /// extension.
@@ -228,6 +236,21 @@ fn without_last_char(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The share keys of `names`.
+    fn keys(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| share_key(name)).collect()
+    }
+
+    #[test]
+    fn share_keys_ignore_case_and_unicode_composition() {
+        assert_eq!(keys(&["Café", "NOTE.txt"]), keys(&["cafe\u{301}", "note.TXT"]));
+        // Full case folding, like Python's `str.casefold`.
+        assert_eq!(keys(&["Straße", "ﬁle"]), keys(&["STRASSE", "FILE"]));
+        // Compatibility forms stay distinct: the normalisation is NFC.
+        assert_ne!(keys(&["x²"]), keys(&["x2"]));
+        assert_ne!(keys(&["a"]), keys(&["b"]));
+    }
 
     /// parity: ARC-014, XFER-028
     #[test]

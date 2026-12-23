@@ -25,6 +25,10 @@
 //! - XFER-028: a file larger than the destination file system stores is
 //!   refused with a message that says so, and names and links it cannot
 //!   store are renamed or left out as the user answers.
+//! - XFER-002: entries whose names the destination takes for one, such as
+//!   `README` and `readme`, are all copied: the later one gets a number
+//!   ([`super::entry_names`]). Where the item is merged into a folder that
+//!   exists, they stop it instead.
 //! - XFER-013: for a move finished by copying, every copied source item is
 //!   recorded with what it was before its copy, so only those are removed
 //!   afterwards, and only while they are unchanged.
@@ -45,6 +49,7 @@ use std::ffi::OsString;
 
 use super::cancellation::Cancellation;
 use super::engine::{Accounting, Checkpoint, SharedAccounting};
+use super::entry_names::EntryNames;
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::item_failure::{is_about_entry, EntryDecision, ItemFailures};
@@ -62,8 +67,9 @@ use super::source_removal::CopiedItem;
 use super::staged_name::StagedName;
 use super::staging::clean_staging;
 use super::stream_copy::{copy_checked, copy_resumed, FileStep};
-use super::types::{progress_fraction, ByteProgress, Progress, ProgressScope};
+use super::types::{progress_fraction, ByteProgress, ConflictPolicy, Progress, ProgressScope};
 use super::unstorable::{Fix, Unstorable};
+use crate::location::ItemKind;
 
 /// What an entry's copy made in the staging folder it goes into.
 #[derive(Debug, Default)]
@@ -72,6 +78,24 @@ struct Made {
     name: Option<OsString>,
     /// Whether what is there under that name is known to be its own.
     created: bool,
+}
+
+impl Made {
+    /// Whether `error` says that the name is taken by something the entry
+    /// did not create.
+    fn is_refused(&self, error: &TransferError) -> bool {
+        matches!(error, TransferError::Exists(_)) && self.name.is_some() && !self.created
+    }
+}
+
+/// What is in the staging folder under the name of an entry that failed.
+enum Found {
+    /// Nothing.
+    Nothing,
+    /// What the entry itself created.
+    Part(Box<dyn Node>),
+    /// Another entry's copy, whose name the destination takes for the same.
+    Twin,
 }
 
 /// Copies one source tree into staging, reporting byte progress.
@@ -102,6 +126,11 @@ pub(crate) struct Copier<'a> {
     guard: Option<(&'a WriteGuard, String, String)>,
     /// The names from the top item down to the entry being copied.
     entry_path: Vec<String>,
+    /// The names in the folder being copied.
+    names: EntryNames,
+    /// Whether an entry whose name another one has gets a number, instead
+    /// of stopping the whole item.
+    numbers: bool,
     /// Set when a safety rule stopped the copy (the nesting limit, an
     /// alias of the destination inside the source): the whole item fails,
     /// whatever entry it was found in.
@@ -142,6 +171,8 @@ impl<'a> Copier<'a> {
             accounting: None,
             guard: None,
             entry_path: Vec::new(),
+            names: EntryNames::default(),
+            numbers: false,
             stopped: false,
             workers: Workers::Fixed(1),
             pool: None,
@@ -191,6 +222,14 @@ impl<'a> Copier<'a> {
         published: &dyn Node,
     ) -> Self {
         self.guard = guard.map(|guard| (guard, staged.uri(), published.uri()));
+        self
+    }
+
+    /// Numbers an entry whose name another one of its folder has. Not with
+    /// Replace: merged into a folder that exists, the numbered name could
+    /// be that of an item there, which nobody agreed to overwrite.
+    pub(crate) fn numbering(mut self, policy: ConflictPolicy) -> Self {
+        self.numbers = policy != ConflictPolicy::Replace;
         self
     }
 
@@ -352,9 +391,23 @@ impl<'a> Copier<'a> {
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
+        let outer = std::mem::take(&mut self.names);
+        let copied = self.copy_listed_children(source, target, depth);
+        self.names = outer;
+        copied
+    }
+
+    /// [`Self::copy_children`], once the names of the folder around it are
+    /// put aside.
+    fn copy_listed_children(
+        &mut self,
+        source: &dyn Node,
+        target: &dyn Node,
+        depth: usize,
+    ) -> Result<(), TransferError> {
         // XFER-028: on a drive that renames names it cannot store, or
         // folds case, two entries can take one name; one at a time, the
-        // second finds it taken and stops the item. On a share only a
+        // second finds it taken before it is copied. On a share only a
         // folder with a name to be made storable needs that.
         let rules = self.unstorable.rules;
         if self.workers.maximum() > 1 && !rules.restricts_names {
@@ -363,10 +416,13 @@ impl<'a> Copier<'a> {
                 .iter()
                 .all(|entry| rules.name_problem(&entry.node.name()).is_none())
             {
+                self.names = EntryNames::new(entries.iter().map(|entry| entry.node.name()));
                 return self.copy_children_in_parallel(entries, target, depth);
             }
         }
-        for child in source.children(Some(self.cancel))? {
+        let children = source.children(Some(self.cancel))?;
+        self.names = EntryNames::new(children.iter().map(|child| child.name()));
+        for child in children {
             self.copy_one(child, target, depth)?;
         }
         Ok(())
@@ -531,10 +587,14 @@ impl<'a> Copier<'a> {
     /// a regular file to be copied one at a time.
     fn finish_small_file(&mut self, finished: Finished, failed: &mut Vec<Finished>) {
         let Ok(Handled::Copied(info)) = finished.result else {
+            if finished.created {
+                self.names.store_part();
+            }
             failed.push(finished);
             return;
         };
-        let source = finished.job.source;
+        let FileJob { source, target, .. } = finished.job;
+        self.names.store(&source.name(), &target.name());
         self.cancel.wait_while_paused();
         if !self.cancel.is_cancelled() {
             // Reported as a file copied in one block, so the run's bytes
@@ -577,7 +637,12 @@ impl<'a> Copier<'a> {
         while let Some(finished) = pool.wait_finished() {
             self.finish_small_file(finished, failed);
         }
-        failed.sort_by_key(|finished| finished.job.index);
+        // A file whose name was taken comes last: the name is free again
+        // where the one that had it failed.
+        failed.sort_by_key(|finished| {
+            let is_refused = !finished.created && matches!(finished.result, Err(TransferError::Exists(_)));
+            (is_refused, finished.job.index)
+        });
         for Finished { job, created, result } in failed.drain(..) {
             let error = match result {
                 Ok(Handled::Copied(_)) => continue,
@@ -613,7 +678,9 @@ impl<'a> Copier<'a> {
         error: TransferError,
         made: Made,
     ) -> Result<(), TransferError> {
-        if self.entry_failed(child.as_ref(), target, error, made, None)? {
+        // A name that was taken may be free again: it is asked for once more
+        // before the entry gets a number.
+        if made.is_refused(&error) || self.entry_failed(child.as_ref(), target, error, made, None)? {
             self.copy_entry(child, target, depth)
         } else {
             Ok(())
@@ -631,12 +698,16 @@ impl<'a> Copier<'a> {
         target: &dyn Node,
         depth: usize,
     ) -> Result<(), TransferError> {
+        self.names.start_entry();
         loop {
             let copied_before = self.copied.as_deref().map_or(0, Vec::len);
             let checkpoint = self.accounting.map(Accounting::checkpoint);
             let mut made = Made::default();
             let error = match self.try_entry(child.as_ref(), target, depth, &mut made) {
                 Ok(Some(info)) => {
+                    if let Some(name) = &made.name {
+                        self.names.store(&child.name(), name);
+                    }
                     if let Some(copied) = self.copied.as_deref_mut() {
                         copied.push(CopiedItem { node: child, info });
                     }
@@ -646,6 +717,9 @@ impl<'a> Copier<'a> {
                 // The question and the report name the entry's real path.
                 Err(error) => self.name.apply(error),
             };
+            if made.created {
+                self.names.store_part();
+            }
             // A failed directory attempt may have recorded completed
             // descendants. Its staging can now be discarded, so none of
             // those records may authorize deleting originals during a move.
@@ -661,7 +735,8 @@ impl<'a> Copier<'a> {
     /// Asks about the entry `child` that failed with `error`, and removes
     /// what it left in staging, which `made` tells. Returns whether to copy
     /// it again, taking back the bytes it wrote since `checkpoint`, or an
-    /// error when the whole item stops.
+    /// error when the whole item stops. An entry whose name another one has
+    /// is copied again under a number, without a question.
     fn entry_failed(
         &mut self,
         child: &dyn Node,
@@ -670,17 +745,22 @@ impl<'a> Copier<'a> {
         made: Made,
         checkpoint: Option<Checkpoint>,
     ) -> Result<bool, TransferError> {
-        // Another entry has the name: say which, as the backend does not.
-        if let (TransferError::Exists(_), Some(name), false) = (&error, &made.name, made.created) {
-            return Err(name_taken(child_node(target, name)?.as_ref()));
-        }
         // The user's cancellation explains any error, and a safety stop is
         // never one entry's problem.
-        if self.cancel.is_cancelled() || self.stopped || !is_about_entry(&error) {
+        let concerns_entry = made.is_refused(&error) || is_about_entry(&error);
+        if self.cancel.is_cancelled() || self.stopped || !concerns_entry {
             return Err(error);
         }
         // Before the question, whose answers could not be carried out.
-        let partial = self.partial_of(target, made, &error)?;
+        let partial = match self.found_under_name(target, &made, &error)? {
+            Found::Nothing => None,
+            Found::Part(partial) => Some(partial),
+            Found::Twin => {
+                self.names.refuse(&made.name.unwrap_or_default());
+                self.take_back(checkpoint);
+                return Ok(true);
+            }
+        };
         let decision = match self.failures.as_deref_mut() {
             Some(failures) => failures.entry_failed(&self.entry_path.join("/"), &child.uri(), &error),
             None => EntryDecision::Fail,
@@ -691,20 +771,26 @@ impl<'a> Copier<'a> {
             EntryDecision::Retry | EntryDecision::Skip => {
                 if let Some(partial) = partial {
                     self.discard_partial(partial.as_ref())?;
+                    self.names.remove_part();
                 }
             }
         }
-        // The retry writes the discarded attempt's bytes again.
-        if let (EntryDecision::Retry, Some(accounting), Some(checkpoint)) =
-            (decision, self.accounting, checkpoint)
-        {
-            Accounting::roll_back(accounting, checkpoint);
+        if decision == EntryDecision::Retry {
+            self.take_back(checkpoint);
         }
         Ok(decision == EntryDecision::Retry)
     }
 
-    /// The item that an entry which failed with `error` left in the folder
-    /// `target`, as `made` tells; `None` when it left nothing.
+    /// Takes back what an entry that is copied again reported since
+    /// `checkpoint`: the next attempt reports it again.
+    fn take_back(&self, checkpoint: Option<Checkpoint>) {
+        if let (Some(accounting), Some(checkpoint)) = (self.accounting, checkpoint) {
+            Accounting::roll_back(accounting, checkpoint);
+        }
+    }
+
+    /// What is in the folder `target` under the name of an entry that
+    /// failed with `error`, as `made` tells.
     ///
     /// XFER-002: only what the entry itself created is ever its to remove.
     /// The destination may take its name for another entry's (a share takes
@@ -713,33 +799,40 @@ impl<'a> Copier<'a> {
     ///
     /// # Errors
     ///
-    /// The folder is not copied when something is there that the entry is
-    /// not known to have created: the name is taken, or, when the folder
-    /// lists it in the entry's own spelling, it may be a part of its copy,
-    /// and `error` says why that failed.
-    fn partial_of(
+    /// The folder is not copied when something is there that no entry is
+    /// known to have created: the name is taken, or, when the folder lists
+    /// it in the entry's own spelling, it may be a part of its copy, and
+    /// `error` says why that failed. Nor is it when a twin's name is taken
+    /// and the copy does not number ([`Self::numbering`]).
+    fn found_under_name(
         &self,
         target: &dyn Node,
-        made: Made,
+        made: &Made,
         error: &TransferError,
-    ) -> Result<Option<Box<dyn Node>>, TransferError> {
-        let Some(name) = made.name else {
-            return Ok(None);
+    ) -> Result<Found, TransferError> {
+        let Some(name) = &made.name else {
+            return Ok(Found::Nothing);
         };
-        let partial = child_node(target, &name)?;
+        let found = child_node(target, name)?;
         if made.created {
-            return Ok(Some(partial));
+            return Ok(Found::Part(found));
         }
-        match partial.info(Some(self.cancel)) {
-            Err(query) if query.is_not_found() => return Ok(None),
-            Err(_) => return Err(error.clone()),
-            Ok(_) => {}
+        let is_refused = made.is_refused(error);
+        if !is_refused {
+            match found.info(Some(self.cancel)) {
+                Err(query) if query.is_not_found() => return Ok(Found::Nothing),
+                Err(_) => return Err(error.clone()),
+                Ok(_) => {}
+            }
         }
         let listed = target.children(Some(self.cancel)).unwrap_or_default();
-        if listed.iter().any(|item| item.name() == name) {
+        if !is_refused && listed.iter().any(|item| item.name() == *name) {
             return Err(error.clone());
         }
-        Err(name_taken(partial.as_ref()))
+        if self.numbers && self.names.is_taken_by_an_entry(listed.len()) {
+            return Ok(Found::Twin);
+        }
+        Err(name_taken(found.as_ref()))
     }
 
     /// Copies the entry `child` into the folder `target` once; `made`
@@ -775,14 +868,25 @@ impl<'a> Copier<'a> {
         made: &mut Made,
     ) -> Result<Option<Box<dyn Node>>, TransferError> {
         // XFER-028: a name or link the destination cannot store.
-        let Fix::Name(name) = self.unstorable.fix(child, Some(kind), self.cancel)? else {
+        let Fix::Name(mut name) = self.unstorable.fix(child, Some(kind), self.cancel)? else {
             return Ok(None);
         };
+        if self.numbers {
+            let item_kind = match kind {
+                NodeKind::Directory => ItemKind::Folder,
+                _ => ItemKind::File,
+            };
+            let Some(free) = self.names.name_for(&child.name(), name.clone(), item_kind) else {
+                return Err(name_taken(child_node(target, &name)?.as_ref()));
+            };
+            name = free;
+        }
         let child_target = child_node(target, &name)?;
         self.check_guard(child_target.as_ref())?;
+        made.name = Some(name);
         // XFER-028: a name made storable, or one the drive folds to another's
-        // case, may be an earlier entry's. It stops the item, as a copy onto
-        // it would. A big file's name is asked about too, where its copy may
+        // case, may be an earlier entry's. It is refused here, as a copy onto
+        // it would be. A big file's name is asked about too, where its copy may
         // be the backend's, which can fail without a report: nothing else
         // writes here meanwhile, so what is at a free name afterwards is the
         // entry's own.
@@ -792,7 +896,6 @@ impl<'a> Copier<'a> {
                 Err(error) => made.created = error.is_not_found(),
             }
         }
-        made.name = Some(name);
         Ok(Some(child_target))
     }
 

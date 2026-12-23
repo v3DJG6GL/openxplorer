@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use super::limits::ExtractionLimits;
 use crate::archive::zip::{MemberFileType, ZipMember};
 use crate::archive::ArchiveError;
+use crate::location::share_key;
 use crate::transfer::Cancellation;
 
 /// The longest member name, in characters.
@@ -506,32 +507,9 @@ impl ArchivePaths {
     }
 }
 
-/// `segment` as a case-insensitive share compares it: composed Unicode
-/// (NFC), then case-folded, as `v2.0.0:desktop/zip_extraction.py` does.
-fn share_key(segment: &str) -> String {
-    // `DefaultCompose` is NFC.
-    let composed = glib::normalize(segment, glib::NormalizeMode::DefaultCompose);
-    glib::casefold(composed).to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The path keys of `segments`.
-    fn keys(segments: &[&str]) -> Vec<String> {
-        segments.iter().map(|segment| share_key(segment)).collect()
-    }
-
-    #[test]
-    fn share_keys_ignore_case_and_unicode_composition() {
-        assert_eq!(keys(&["Café", "NOTE.txt"]), keys(&["cafe\u{301}", "note.TXT"]));
-        // Full case folding, like Python's `str.casefold`.
-        assert_eq!(keys(&["Straße", "ﬁle"]), keys(&["STRASSE", "FILE"]));
-        // Compatibility forms stay distinct: the normalisation is NFC.
-        assert_ne!(keys(&["x²"]), keys(&["x2"]));
-        assert_ne!(keys(&["a"]), keys(&["b"]));
-    }
 
     /// parity: ARC-014
     #[test]

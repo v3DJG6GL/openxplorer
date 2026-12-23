@@ -111,6 +111,13 @@ and does not "improve" them away.
      copy one file at a time as before. The copy, its questions, its
      progress and its result are those of a copy made one file at a time
      (`native/crates/ox-core/src/transfer/parallel.rs`).
+   - Two entries of a copied or moved folder whose names the destination
+     takes for one, such as `README` and `readme` on a share, both arrive,
+     the later one with a number as "Keep both" gives it (`readme (2)`); so
+     do `a:b`, stored as `a_b`, and an `a_b` beside it, which keeps its name
+     (the owner's decision, 2026-12-23). It has no setting: a Windows folder
+     holds no two such names, and without it the folder could not be copied
+     at all (`native/crates/ox-core/src/transfer/entry_names.rs`).
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
      setting (the owner's decision, 2026-12-08, quality of life): Windows
      forgets a copy or move that stopped with the app, but OpenXplorer keeps

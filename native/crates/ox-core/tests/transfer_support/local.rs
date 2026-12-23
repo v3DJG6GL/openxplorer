@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use gio::prelude::*;
 use ox_core::transfer::{
-    Cancellation, FilesystemInfo, ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, TransferError,
-    WriteGuard,
+    Cancellation, FilesystemInfo, ItemIdentity, Node, NodeFactory, NodeInfo, NodeKind, ReadStream,
+    TransferError, WriteGuard, WriteStream,
 };
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 
@@ -189,6 +189,11 @@ impl LocalNode {
         Ok(())
     }
 
+    /// Creates this file to write a copy into (`open('xb')`).
+    pub fn local_create_stream(&self) -> Result<Box<dyn WriteStream>, TransferError> {
+        Ok(Box::new(NewFile(fs::File::create_new(&self.path)?)))
+    }
+
     /// A rename that never overwrites: `renameat2(RENAME_NOREPLACE)`, like
     /// the Python double. The kernel refuses a taken name atomically, so
     /// even a racing writer is never overwritten.
@@ -237,6 +242,25 @@ impl LocalNode {
         } else {
             fs::remove_file(&self.path)?;
         }
+        Ok(())
+    }
+}
+
+/// A file a streamed copy is written into.
+struct NewFile(fs::File);
+
+impl Write for NewFile {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.0.write(buffer)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl WriteStream for NewFile {
+    fn finish(self: Box<Self>) -> Result<(), TransferError> {
         Ok(())
     }
 }
@@ -305,6 +329,14 @@ impl Node for LocalNode {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), TransferError> {
         self.provider.copy_file(self, target, cancel, progress)
+    }
+
+    fn read_stream(&self, _cancel: &Cancellation) -> Result<ReadStream, TransferError> {
+        Ok(Box::new(fs::File::open(&self.path)?))
+    }
+
+    fn create_stream(&self, _cancel: &Cancellation) -> Result<Box<dyn WriteStream>, TransferError> {
+        self.provider.create_stream(self)
     }
 
     fn move_native(&self, target: &dyn Node, cancel: Option<&Cancellation>) -> Result<(), TransferError> {

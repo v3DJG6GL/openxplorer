@@ -337,6 +337,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .numbering(self.policy)
         .guarded(self.guard, staged_item.as_ref(), self.destination);
         if self.source_kind == NodeKind::Directory {
             // XFER-002: a failed exclusive folder creation grants no right to
@@ -403,6 +404,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .numbering(self.policy)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal);
@@ -462,6 +464,7 @@ impl StagedCopy<'_> {
         .accounting(self.accounting)
         .recording(self.copied.as_deref_mut())
         .asking(&mut *self.failures)
+        .numbering(self.policy)
         .guarded(self.guard, stage.item(), self.destination)
         .parallel(workers)
         .journaled(self.journal)

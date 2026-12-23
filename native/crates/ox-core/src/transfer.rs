@@ -33,6 +33,7 @@
 //! | `share_listing` | One listing in place of a question per item on an SMB share |
 //! | `staged_copy` | Staging, publishing and device checks for one copy |
 //! | `copy` | The recursive copy into staging (`_copy`) |
+//! | `entry_names` | Numbering the entries of a folder whose names the destination takes for one |
 //! | `options` | [`CopyOptions`]: verifying copies and the copy speed limit |
 //! | `stream_copy` | Copying a file through the engine's own streams, and checking the copy |
 //! | `throttle` | The copy speed limit's token bucket |
@@ -77,6 +78,7 @@ mod containment;
 mod copy;
 mod deletion_progress;
 mod engine;
+mod entry_names;
 mod error;
 mod gone_drive;
 mod guard;

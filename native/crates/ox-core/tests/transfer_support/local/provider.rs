@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ox_core::transfer::{Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo, TransferError};
+use ox_core::transfer::{
+    Cancellation, FilesystemInfo, ItemIdentity, Node, NodeInfo, TransferError, WriteStream,
+};
 
 use super::LocalNode;
 use crate::transfer_support::file_uri;
@@ -107,6 +109,15 @@ pub trait Provider: Send + Sync + 'static {
         match self.base() {
             Some(base) => base.copy_file(node, target, cancel, progress),
             None => node.local_copy_file(target, cancel, progress),
+        }
+    }
+
+    /// [`Node::create_stream`]: not offered by default, so the engine has
+    /// [`Self::copy_file`] copy every file.
+    fn create_stream(&self, node: &LocalNode) -> Result<Box<dyn WriteStream>, TransferError> {
+        match self.base() {
+            Some(base) => base.create_stream(node),
+            None => Err(TransferError::NotSupported("Operation not supported".into())),
         }
     }
 
