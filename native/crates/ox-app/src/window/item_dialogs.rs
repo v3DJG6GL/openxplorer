@@ -90,6 +90,7 @@ impl BrowserWindow {
         let dialogs = self.item_dialogs();
         dialogs.banner.set(banner).expect("installed once");
         let layer = DialogLayer::install_over(self);
+        self.show_numbered_after(&layer);
         dialogs.layer.set(layer).expect("installed once");
         self.add_action_entries([
             plain_action(WindowAction::Properties, |window| {
@@ -501,11 +502,12 @@ impl BrowserWindow {
     }
 
     /// A dialog titled `title` showing `text`, with OK (`showMessage`).
-    pub(super) fn show_result_dialog(&self, title: &str, text: &str) {
+    pub(super) fn show_result_dialog(&self, title: &str, text: &str) -> DialogFrame {
         let frame = DialogFrame::new(title, DialogWidth::Standard);
         frame.body().append(&quiet_text(text));
         frame.add_closing_button(&ox_core::i18n::gettext("OK"), ButtonStyle::Accent, || {});
         self.present_window_dialog(&frame);
+        frame
     }
 
     /// The template the folder at `uri` is optimized for, if it was

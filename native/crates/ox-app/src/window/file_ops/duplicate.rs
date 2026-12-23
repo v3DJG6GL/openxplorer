@@ -11,7 +11,6 @@
 use ox_core::ops::{duplicate_items, starting_label};
 use ox_core::transfer::TransferMode;
 
-use super::running::FinishedOperation;
 use super::FileCommand;
 use crate::window::BrowserWindow;
 
@@ -39,10 +38,35 @@ impl BrowserWindow {
         self.describe_operation(&context.cancel, action);
         let outcome = duplicate_items(uris, &context, progress).await;
         self.end_operation();
-        let finished = outcome.clone().map(FinishedOperation::of_transfer);
-        self.conclude_operation(finished).await;
-        if let Ok(outcome) = outcome {
-            self.tell_numbered(&outcome.result);
-        }
+        self.conclude_transfer(outcome).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gtk::glib;
+    use ox_core::ops::TransferOutcome;
+    use ox_core::transfer::NumberedEntry;
+
+    use crate::test_support::harness::{wait_until, Fixture, TestWindow};
+
+    /// parity: XFER-002
+    #[gtk::test]
+    fn a_duplicate_names_the_entries_that_got_a_number() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let mut outcome = TransferOutcome::default();
+        outcome.result.numbered.push(NumberedEntry {
+            path: "Project/readme".to_owned(),
+            new_name: "readme (2)".to_owned(),
+        });
+
+        let window = test.window.clone();
+        glib::spawn_future_local(async move { window.conclude_transfer(Ok(outcome)).await });
+
+        wait_until("the list", || {
+            test.shown_dialog()
+                .is_some_and(|shown| shown.title() == "Some items were renamed")
+        });
     }
 }

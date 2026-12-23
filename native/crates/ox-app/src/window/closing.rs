@@ -285,13 +285,18 @@ impl BrowserWindow {
 
     /// One look of a window that should close: cancels whatever write
     /// runs, and closes once none does and no dialog, such as the
-    /// operation's result, is open over it.
+    /// operation's result, is open over it or on its layer.
     fn close_once_idle(&self) -> glib::ControlFlow {
         if self.is_writing_files() {
             self.cancel_every_write();
             return glib::ControlFlow::Continue;
         }
-        if self.has_open_dialog() {
+        let has_list = !self.imp().numbered_lists.borrow().is_empty();
+        if has_list {
+            // A list never shows under the quick preview.
+            self.close_quick_preview();
+        }
+        if has_list || self.dialog_layer().shown().is_some() || self.has_open_dialog() {
             return glib::ControlFlow::Continue;
         }
         self.imp().closing.set(ClosingState::Open);

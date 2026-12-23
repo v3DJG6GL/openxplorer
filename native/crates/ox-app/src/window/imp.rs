@@ -452,6 +452,9 @@ pub(crate) struct BrowserWindow {
     pub(super) item_dialogs: super::item_dialogs::ItemDialogs,
     /// The quick preview Space opens; set by `install_quick_preview`.
     pub(super) quick_preview: std::cell::OnceCell<super::quick_preview::QuickPreview>,
+    /// The lists of entries that got a number the user has not closed yet;
+    /// the first may be shown ([`super::BrowserWindow::show_numbered`]).
+    pub(super) numbered_lists: RefCell<std::collections::VecDeque<String>>,
     /// The computers under Network in the navigation pane.
     pub(super) network_pane: super::network_pane::NetworkPane,
     /// The folder trees of the navigation pane's drives and shares.

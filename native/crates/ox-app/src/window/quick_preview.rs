@@ -370,6 +370,7 @@ impl BrowserWindow {
         };
         let preview = QuickPreview::new(&overlay);
         self.connect_quick_preview(&preview);
+        self.show_numbered_after(&preview.layer);
         self.imp()
             .quick_preview
             .set(preview)

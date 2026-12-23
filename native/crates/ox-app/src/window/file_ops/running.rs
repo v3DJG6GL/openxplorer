@@ -14,7 +14,6 @@
 //! in the progress window while it ran (OPS-047). Only the entries that
 //! got a number are listed then, which Windows has no case for (XFER-002).
 
-use std::cell::Cell;
 use std::time::Duration;
 
 use gtk::glib;
@@ -24,7 +23,7 @@ use ox_core::ops::{
     run_transfer, starting_label, OperationContext, OpsError, ReplacedFiles, TransferOutcome,
     TransferRequest, UndoRecord, STOPPED_TITLE,
 };
-use ox_core::transfer::{Cancellation, CopyOptions, NumberedEntry, Progress, TransferResult};
+use ox_core::transfer::{Cancellation, CopyOptions, NumberedEntry, Progress};
 
 use crate::app_context::WriteHold;
 use crate::archive_view::{items_message, renamed_line};
@@ -381,6 +380,18 @@ impl BrowserWindow {
         self.conclude_operation_in(outcome, origin.as_deref()).await;
     }
 
+    /// [`Self::conclude_operation`] for a copy or move, which also names the
+    /// entries that got a number.
+    pub(super) async fn conclude_transfer(&self, mut outcome: Result<TransferOutcome, OpsError>) {
+        let numbered = outcome.as_mut().map_or_else(
+            |_| Vec::new(),
+            |outcome| std::mem::take(&mut outcome.result.numbered),
+        );
+        self.conclude_operation(outcome.map(FinishedOperation::of_transfer))
+            .await;
+        self.tell_numbered(&numbered);
+    }
+
     /// Completion must not replace a selection made while browsing another folder.
     pub(super) async fn conclude_operation_in(
         &self,
@@ -416,30 +427,48 @@ impl BrowserWindow {
         }
     }
 
-    /// Names the entries that got a number in the ended copy or move of
-    /// `result`, if any (XFER-002), also after Cancel.
-    pub(in crate::window) fn tell_numbered(&self, result: &TransferResult) {
-        if let Some(text) = numbered_text(&result.numbered) {
-            self.show_numbered(text);
+    /// Names the entries that got a number in an ended copy or move, if any
+    /// (XFER-002), also after Cancel.
+    pub(in crate::window) fn tell_numbered(&self, numbered: &[NumberedEntry]) {
+        if let Some(text) = numbered_text(numbered) {
+            self.imp().numbered_lists.borrow_mut().push_back(text);
+            self.show_numbered();
         }
     }
 
-    /// Shows `text` of [`Self::tell_numbered`] once the dialog shown now is
-    /// gone: another job's message, or one the user is filling in.
-    fn show_numbered(&self, text: String) {
-        let Some(shown) = self.dialog_layer().shown() else {
-            self.show_result_dialog(ox_core::i18n::gettext_static("Some items were renamed"), &text);
+    /// Shows the first list of [`Self::tell_numbered`] nobody has closed
+    /// yet, once no other message, dialog or quick preview is in front. The
+    /// window calls this whenever one of those goes. A list that another
+    /// message replaces comes back after it.
+    pub(in crate::window) fn show_numbered(&self) {
+        if self.dialog_layer().shown().is_some() || self.shows_quick_preview() {
+            return;
+        }
+        let Some(text) = self.imp().numbered_lists.borrow().front().cloned() else {
             return;
         };
-        let text = Cell::new(Some(text));
-        shown.connect_parent_notify(glib::clone!(
+        let title = ox_core::i18n::gettext_static("Some items were renamed");
+        self.show_result_dialog(title, &text).connect_closed(glib::clone!(
             #[weak(rename_to = window)]
             self,
             move |_| {
-                // Another dialog may take its place at once.
-                if let Some(text) = text.take() {
-                    glib::idle_add_local_once(move || window.show_numbered(text));
-                }
+                window.imp().numbered_lists.borrow_mut().pop_front();
+            }
+        ));
+    }
+
+    /// Shows a list that waits once `layer`, which was in front of the
+    /// window's content, is gone; another dialog may take its place at once.
+    pub(in crate::window) fn show_numbered_after(&self, layer: &impl IsA<gtk::Widget>) {
+        layer.connect_visible_notify(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak]
+                    window,
+                    move || window.show_numbered()
+                ));
             }
         ));
     }

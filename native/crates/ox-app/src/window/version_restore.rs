@@ -18,7 +18,9 @@
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use ox_core::location::parent_location;
-use ox_core::ops::{run_transfer, starting_label, OperationContext, TransferRequest, STOPPED_TITLE};
+use ox_core::ops::{
+    run_transfer, starting_label, OperationContext, OpsError, TransferOutcome, TransferRequest, STOPPED_TITLE,
+};
 use ox_core::transfer::{ConflictPolicy, TransferMode};
 
 use crate::properties::RestoreRequest;
@@ -124,20 +126,29 @@ impl BrowserWindow {
                 let outcome = run_transfer(&request, &operation, progress).await;
                 window.finish_archive_operation();
                 window.reload_tabs_showing(&destination);
-                match outcome {
-                    Ok(outcome) => window.tell_numbered(&outcome.result),
-                    Err(error) if error.is_cancelled() => {}
-                    Err(error) => window
-                        .show_result_dialog(ox_core::i18n::gettext_static(STOPPED_TITLE), &error.to_string()),
-                }
+                window.report_restored_copy(outcome);
             }
         ));
+    }
+
+    /// Says how the copy of a version ended with `outcome`, where there is
+    /// something to say.
+    fn report_restored_copy(&self, outcome: Result<TransferOutcome, OpsError>) {
+        match outcome {
+            Ok(outcome) => self.tell_numbered(&outcome.result.numbered),
+            Err(error) if error.is_cancelled() => {}
+            Err(error) => {
+                self.show_result_dialog(ox_core::i18n::gettext_static(STOPPED_TITLE), &error.to_string());
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    use ox_core::transfer::NumberedEntry;
 
     use super::*;
     use crate::test_support::harness::{wait_for, Fixture, TestWindow};
@@ -157,5 +168,22 @@ mod tests {
         assert_eq!(test.window.shown_message_text(), OPERATION_RUNNING);
         assert!(!fixture.path("Documents/Notes 2.txt").exists());
         test.window.end_operation();
+    }
+
+    /// parity: XFER-002
+    #[gtk::test]
+    fn a_restored_copy_names_the_entries_that_got_a_number() {
+        let fixture = Fixture::standard();
+        let test = TestWindow::open(&fixture.uri());
+        let mut outcome = TransferOutcome::default();
+        outcome.result.numbered.push(NumberedEntry {
+            path: "Project/readme".to_owned(),
+            new_name: "readme (2)".to_owned(),
+        });
+
+        test.window.report_restored_copy(Ok(outcome));
+
+        let shown = test.shown_dialog().expect("the list");
+        assert_eq!(shown.title(), "Some items were renamed");
     }
 }

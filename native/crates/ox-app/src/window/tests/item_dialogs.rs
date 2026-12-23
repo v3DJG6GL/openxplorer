@@ -16,7 +16,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
 use ox_core::settings::FolderTemplate;
-use ox_core::transfer::{NumberedEntry, TransferResult};
+use ox_core::transfer::{NumberedEntry, TransferMode};
 
 use super::icons::{assert_same_colour, css_colour, painted_colour, TRANSITION_TIME};
 use crate::dialog::{Dialog, DialogFrame};
@@ -26,6 +26,7 @@ use crate::test_support::harness::{
     capture, capture_dialog, descendants, settle, shown_texts, wait_for, wait_for_frames, wait_until,
     Fixture, TestWindow, ThemeGuard,
 };
+use crate::window::file_ops::IncomingItems;
 use crate::window::tests::file_ops_support::open_dialog;
 use crate::window::widget_tree::children;
 use crate::window::WindowAction;
@@ -46,7 +47,7 @@ impl TestWindow {
     }
 
     /// The dialog shown on the window's dialog layer.
-    pub(super) fn shown_dialog(&self) -> Option<DialogFrame> {
+    pub(in crate::window) fn shown_dialog(&self) -> Option<DialogFrame> {
         self.window.dialog_layer().shown()
     }
 
@@ -3448,6 +3449,21 @@ fn the_name_in_properties_refuses_forbidden_characters_and_trims_its_end() {
     window.close();
 }
 
+/// An entry at `path` that got a number.
+fn numbered(path: &str) -> NumberedEntry {
+    NumberedEntry {
+        path: path.to_owned(),
+        new_name: "readme (2)".to_owned(),
+    }
+}
+
+/// Whether the list of numbered entries that names `path` is shown.
+fn lists_numbered(test: &TestWindow, path: &str) -> bool {
+    test.shown_dialog().is_some_and(|dialog| {
+        dialog.title() == "Some items were renamed" && texts(&dialog).iter().any(|text| text.contains(path))
+    })
+}
+
 /// The message about numbered entries comes only when there are any, and
 /// never takes the place of a dialog that is open: a second job's waits
 /// until the first is closed.
@@ -3457,30 +3473,141 @@ fn the_name_in_properties_refuses_forbidden_characters_and_trims_its_end() {
 fn numbered_entries_are_told_one_job_after_the_other() {
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let numbering = |path: &str| TransferResult {
-        numbered: vec![NumberedEntry {
-            path: path.to_owned(),
-            new_name: "readme (2)".to_owned(),
-        }],
-        ..TransferResult::default()
-    };
-    let says = |path: &str| {
-        test.shown_dialog().is_some_and(|dialog| {
-            dialog.title() == "Some items were renamed"
-                && texts(&dialog).iter().any(|text| text.contains(path))
-        })
-    };
 
-    test.window.tell_numbered(&TransferResult::default());
+    test.window.tell_numbered(&[]);
     assert!(test.shown_dialog().is_none(), "nothing was numbered");
 
-    test.window.tell_numbered(&numbering("Project/readme"));
-    test.window.tell_numbered(&numbering("Letters/readme"));
+    test.window.tell_numbered(&[numbered("Project/readme")]);
+    test.window.tell_numbered(&[numbered("Letters/readme")]);
     wait_for(Duration::from_millis(100));
-    assert!(says("Project/readme"));
+    assert!(lists_numbered(&test, "Project/readme"));
     press(&test.wait_for_dialog("the first message"), "OK");
-    wait_until("the second message", || says("Letters/readme"));
+    wait_until("the second message", || lists_numbered(&test, "Letters/readme"));
     press(&test.wait_for_dialog("the second message"), "OK");
     wait_for(Duration::from_millis(100));
     assert!(test.shown_dialog().is_none(), "each is told once");
+}
+
+/// A copy that numbered an entry of a merged folder names it once it ends:
+/// two folders `Photos` with the same file go into the one that is there.
+///
+/// parity: XFER-002, OPS-026
+#[gtk::test]
+fn a_copy_that_numbered_an_entry_lists_it() {
+    let fixture = Fixture::standard();
+    for folder in ["Spring/Photos", "Summer/Photos", "Documents/Photos"] {
+        fs::create_dir_all(fixture.path(folder)).expect("a folder");
+    }
+    for folder in ["Spring", "Summer"] {
+        fs::write(fixture.path(&format!("{folder}/Photos/pier.jpg")), folder).expect("a file");
+    }
+    let test = TestWindow::open(&fixture.uri());
+
+    let window = test.window.clone();
+    let incoming = IncomingItems {
+        mode: TransferMode::Copy,
+        uris: vec![fixture.uri_of("Spring/Photos"), fixture.uri_of("Summer/Photos")],
+        destination_folder: fixture.uri_of("Documents"),
+    };
+    glib::spawn_future_local(async move { window.transfer_with_conflicts(incoming).await });
+
+    wait_until("the list", || lists_numbered(&test, "Photos/pier.jpg"));
+    let second = fixture.path("Documents/Photos/pier (2).jpg");
+    assert_eq!(fs::read_to_string(second).expect("the second copy"), "Summer");
+}
+
+/// Another message that takes the place of the list does not end it: it
+/// comes back until the user closes it.
+///
+/// parity: XFER-002
+#[gtk::test]
+fn a_list_of_numbered_entries_comes_back_after_another_message() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+
+    test.window.tell_numbered(&[numbered("Project/readme")]);
+    assert!(lists_numbered(&test, "Project/readme"));
+    test.window
+        .show_result_dialog("Extraction stopped", "The archive is damaged.");
+    wait_for(Duration::from_millis(100));
+    let other = test.shown_dialog().expect("the other message");
+    assert_eq!(other.title(), "Extraction stopped");
+    press(&other, "OK");
+
+    wait_until("the list again", || lists_numbered(&test, "Project/readme"));
+    press(&test.wait_for_dialog("the list"), "OK");
+    wait_for(Duration::from_millis(100));
+    assert!(test.shown_dialog().is_none(), "closed for good");
+}
+
+/// The list never opens under the quick preview, which would leave the
+/// keyboard in a message nobody sees.
+///
+/// parity: XFER-002
+#[gtk::test]
+fn numbered_entries_are_told_once_the_quick_preview_is_closed() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the files", || test.names().len() > 1);
+    assert!(test.window.open_quick_preview(0));
+
+    test.window.tell_numbered(&[numbered("Project/readme")]);
+    wait_for(Duration::from_millis(100));
+    assert!(test.shown_dialog().is_none(), "nothing under the preview");
+    assert!(test.window.shows_quick_preview());
+
+    test.window.close_quick_preview();
+    wait_until("the list", || lists_numbered(&test, "Project/readme"));
+}
+
+/// "Cancel and close" closes the window only once every list was read, also
+/// one that waits for the quick preview.
+///
+/// parity: XFER-002, TAB-049
+#[gtk::test]
+fn a_window_closes_only_after_its_lists_of_numbered_entries_were_read() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    wait_until("the files", || test.names().len() > 1);
+    let running = test.window.begin_operation("Preparing copy…");
+    test.window.close();
+    open_dialog(&test).press("Cancel and close");
+    let cancel = running.expect("the operation starts").cancel;
+    wait_until("the operation to be cancelled", || cancel.is_cancelled());
+    assert!(test.window.open_quick_preview(0));
+
+    test.window.end_operation();
+    test.window.tell_numbered(&[numbered("Project/readme")]);
+    test.window.tell_numbered(&[numbered("Letters/readme")]);
+
+    for path in ["Project/readme", "Letters/readme"] {
+        wait_until("a list", || lists_numbered(&test, path));
+        wait_for(Duration::from_millis(300));
+        assert!(test.window.is_visible() && lists_numbered(&test, path), "{path}");
+        press(&test.wait_for_dialog("the list"), "OK");
+    }
+    wait_until("the window to close", || !test.window.is_visible());
+}
+
+/// "Cancel and close" also waits while any other message is open in the
+/// window.
+///
+/// parity: TAB-049
+#[gtk::test]
+fn a_window_closes_only_after_the_message_in_it_was_read() {
+    let fixture = Fixture::standard();
+    let test = TestWindow::open(&fixture.uri());
+    let running = test.window.begin_operation("Preparing copy…");
+    test.window.close();
+    open_dialog(&test).press("Cancel and close");
+    let cancel = running.expect("the operation starts").cancel;
+    wait_until("the operation to be cancelled", || cancel.is_cancelled());
+
+    test.window
+        .show_result_dialog("Extraction stopped", "The archive is damaged.");
+    test.window.end_operation();
+    wait_for(Duration::from_millis(300));
+    assert!(test.window.is_visible(), "the message is still open");
+    press(&test.wait_for_dialog("the message"), "OK");
+    wait_until("the window to close", || !test.window.is_visible());
 }

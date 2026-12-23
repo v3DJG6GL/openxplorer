@@ -121,7 +121,8 @@ and does not "improve" them away.
      taken in this location, so they were changed:" and lists what arrived
      with a number, as `Project/readme → readme (2)`, at most 20 and then a
      count (the owner's decision, 2026-12-23); without a number there is no
-     message. It has no setting: a Windows folder holds no two such names,
+     message. It waits for any other message, dialog or quick preview in the
+     window, and "Cancel and close" waits for it. It has no setting: a Windows folder holds no two such names,
      and without it the folder could not be copied at all
      (`native/crates/ox-core/src/transfer/entry_names.rs`).
    - Resuming an interrupted copy stays on in Pure Windows mode, with no
