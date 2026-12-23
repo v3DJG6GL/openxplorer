@@ -7,12 +7,16 @@
 //! the old path would delete the moved file. Every source folder is
 //! relisted once at the end of a run.
 
+use std::collections::HashSet;
+
 use super::node::Node;
 
 /// The folders moves took items from, each once, in first-use order.
 #[derive(Default)]
 pub(crate) struct SourceFolders {
     folders: Vec<Box<dyn Node>>,
+    /// Their addresses: a selection may come from thousands of folders.
+    known: HashSet<String>,
 }
 
 impl SourceFolders {
@@ -22,8 +26,7 @@ impl SourceFolders {
         let Some(parent) = source.parent() else {
             return;
         };
-        let uri = parent.uri();
-        if !self.folders.iter().any(|folder| folder.uri() == uri) {
+        if self.known.insert(parent.uri()) {
             self.folders.push(parent);
         }
     }

@@ -49,7 +49,7 @@ pub const MAX_LABEL_CHARS: usize = 120;
 /// Whether a name belongs to a file or a folder. Only file names have an
 /// extension, so a folder `Folder.v1` keeps its whole name as the stem of
 /// a duplicate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemKind {
     /// A file: the copy marker goes before the last extension.
     File,

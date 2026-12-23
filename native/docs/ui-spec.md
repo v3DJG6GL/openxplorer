@@ -116,7 +116,10 @@ and does not "improve" them away.
      the later one with a number as "Keep both" gives it (`readme (2)`); so
      do `a:b`, stored as `a_b`, and an `a_b` beside it, which keeps its name
      (the owner's decision, 2026-12-23). The same holds for what folders
-     merged into an existing one bring there. When the action ends, also by Cancel,
+     merged into an existing one bring there, and for selected items that
+     meet at the destination, such as two `plan.txt` from different folders
+     in a search, where Windows asks; a name that was taken before is asked
+     about as in Windows. When the action ends, also by Cancel,
      the message "Some items were renamed" says "These names were already
      taken in this location, so they were changed:" and lists what arrived
      with a number, as `Project/readme → readme (2)`, at most 20 and then a

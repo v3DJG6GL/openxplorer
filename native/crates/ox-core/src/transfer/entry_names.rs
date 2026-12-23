@@ -36,6 +36,9 @@ pub(crate) struct EntryNames {
     /// The keys of names known to be taken in the staging folder: those
     /// refused, and those of entries stored under another than their own.
     taken: HashSet<String>,
+    /// The last number given to each name, by its key: all lower ones are
+    /// taken, so thousands of items of one name need not try them again.
+    numbers: HashMap<(String, ItemKind), u32>,
     /// How many items this copy has in the staging folder.
     stored: usize,
     /// The names of the entries there, whose keys join `stored_keys` once
@@ -84,11 +87,13 @@ impl EntryNames {
             return Some(storable);
         }
         let name = storable.to_str()?;
+        let first = self.numbers.get(&(key.clone(), kind)).copied().unwrap_or(2);
         // Ends: there are more numbers than names to avoid.
-        for number in 2.. {
+        for number in first.. {
             let candidate = numbered(name, number, kind)?;
-            let key = share_key(&candidate);
-            if !self.taken.contains(&key) && !self.is_own(&key) {
+            let candidate_key = share_key(&candidate);
+            if !self.taken.contains(&candidate_key) && !self.is_own(&candidate_key) {
+                self.numbers.insert((key, kind), number);
                 return Some(candidate.into());
             }
         }
@@ -211,6 +216,28 @@ mod tests {
         assert_eq!(given(&mut names, "a:b", "a_b"), "a_b");
         names.add(["a?c", "A_C"].map(OsString::from).into_iter());
         assert_eq!(given(&mut names, "a?c", "a_c"), "a_c (2)");
+    }
+
+    /// Thousands of selected items may have one name, such as `cover.jpg`:
+    /// each gets the next number without trying all the lower ones, and one
+    /// whose copy failed leaves its number to the next.
+    ///
+    /// parity: XFER-002
+    #[test]
+    fn thousands_of_items_of_one_name_get_the_next_number_at_once() {
+        let mut names = names(&["a.txt"]);
+        names.refuse("a.txt".as_ref());
+        let start = std::time::Instant::now();
+        for number in 2..10_000 {
+            let name = format!("a ({number}).txt");
+            assert_eq!(given(&mut names, "a.txt", "a.txt"), name);
+            assert_eq!(given(&mut names, "a.txt", "a.txt"), name, "not stored yet");
+            names.store("a.txt".as_ref(), name.as_ref());
+        }
+        // Trying each lower number again takes minutes.
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        let folder = names.name_for("a.txt".as_ref(), "a.txt".into(), ItemKind::Folder);
+        assert_eq!(folder, Some("a.txt (2)".into()));
     }
 
     /// parity: XFER-002

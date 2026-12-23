@@ -441,13 +441,10 @@ impl<'a> Run<'a> {
                         destination_folder: Some(folder.clone()),
                         policy,
                     };
-                    let ran = |run: &mut Self| {
-                        if folder == scan.destination_folder {
-                            run_on_engine(&mut run.engine, &request, run.context)
-                        } else {
-                            merge_on_engine(&mut run.engine, &folder, &request, run.context)
-                        }
-                    };
+                    // Two free items may have one name: from different
+                    // folders, or where the destination ignores case.
+                    let ran =
+                        |run: &mut Self| merge_on_engine(&mut run.engine, &folder, &request, run.context);
                     if self.step(&folder, chunk, ran)? {
                         return Ok(true);
                     }

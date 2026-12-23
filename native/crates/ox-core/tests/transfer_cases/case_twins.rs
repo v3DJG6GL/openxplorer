@@ -1070,6 +1070,51 @@ fn a_resumed_folder_numbers_its_case_twins_once() {
     }
 }
 
+/// Two selected twins of which the first was being copied when the app
+/// crashed: Resume brings both, the second with a number.
+///
+/// parity: XFER-002, OPS-038
+#[test]
+fn a_resumed_selection_numbers_its_case_twins() {
+    let case = Case::readable(Place::Share)[0];
+    let fixture = Fixture::new();
+    two_files(&fixture.source_folder);
+    let uris = FILES.map(|(name, _)| file_uri(&fixture.source_folder.join(name)));
+    let journals = JournalFolder::new(fixture.root.join("journal")).saving_every(Duration::ZERO);
+    let destination = file_uri(&fixture.destination_folder);
+    let operation = Operation::Copy {
+        destination_folder: &destination,
+        policy: ConflictPolicy::Skip,
+    };
+    let crashing = Arc::new(CaseShare {
+        trouble: Some(Trouble::Crash(FILES[0].0)),
+        ..case.share(&fixture)
+    });
+    let crashed = catch_unwind(AssertUnwindSafe(|| {
+        let run = journals.start(TransferMode::Copy, &destination, &uris).unwrap();
+        let mut engine = fixture.engine(crashing).with_journal(Some(run.journal()));
+        let _ = engine.run_merging(operation, &destination, &uris, &fixture.cancel);
+    }));
+    assert!(crashed.is_err(), "the copy crashed");
+
+    let unfinished = journals.collect().remove(0);
+    let mut engine = fixture
+        .engine(Arc::new(case.share(&fixture)))
+        .with_resume(unfinished.resume_point());
+    let result = engine
+        .run_merging(operation, &destination, &unfinished.remaining(), &fixture.cancel)
+        .unwrap();
+
+    let [upper, lower] = FILES;
+    assert_eq!(numbered_in(&result), [(lower.0, "a (2).txt")], "{result:?}");
+    assert!(
+        result.skipped.is_empty() && result.errors.is_empty(),
+        "{result:?}"
+    );
+    assert_eq!(read(&fixture.destination_folder.join(upper.0)), upper.1);
+    assert_eq!(read(&fixture.destination_folder.join("a (2).txt")), lower.1);
+}
+
 /// The numbered entries are listed in the folder's order with their paths,
 /// a folder before what is in it. A folder or a whole item that failed
 /// after some were copied lists them once after Retry, and none after Skip.
@@ -1590,12 +1635,12 @@ fn a_part_nobody_vouches_for_is_found_once_the_connection_is_back() {
     }
 }
 
-/// Two selected twins: the second finds its name taken by the first and is
-/// skipped, so it stays where it is.
+/// A run that is to number nothing, such as one of Undo, skips the second
+/// of two twins, which stays where it is.
 ///
 /// parity: XFER-006, XFER-013
 #[test]
-fn the_second_of_two_selected_case_twins_stays_where_it_is() {
+fn a_plain_run_skips_the_second_of_two_case_twins() {
     let fixture = Fixture::new();
     two_files(&fixture.source_folder);
     let mut engine = fixture

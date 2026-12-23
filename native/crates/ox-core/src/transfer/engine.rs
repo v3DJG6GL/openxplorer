@@ -89,10 +89,10 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
-    /// The names in each folder that folders were merged into
-    /// ([`Self::run_merging`]), by the folder's address.
+    /// The names in each folder that items went into with
+    /// [`Self::run_merging`], by the folder's address.
     merged_names: HashMap<String, EntryNames>,
-    /// Those in the folder the current run merges into.
+    /// Those in the folder of the current run of it.
     names: Option<EntryNames>,
 }
 
@@ -491,10 +491,11 @@ impl TransferEngine {
         )
     }
 
-    /// [`run`](Self::run) for the items of a folder that is merged into the
-    /// folder of its name at `folder_uri`. An item whose name is taken by
-    /// one this engine put there gets a number, as in a new folder
-    /// (XFER-002): the destination may take `readme` for `README`.
+    /// [`run`](Self::run) for items that go into the folder at `folder_uri`
+    /// as they are: selected ones, or those of a folder merged into it. An
+    /// item whose name is taken by one this engine put there gets a number,
+    /// as in a new folder (XFER-002): the destination may take `readme` for
+    /// `README`, and items of different folders may have one name.
     ///
     /// # Errors
     ///

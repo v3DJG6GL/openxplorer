@@ -25,7 +25,7 @@ use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
     ConflictScan, OperationContext, OpsError, PlannedItem, PlannedKind, PreparedCopy, ReplacedFiles,
-    Resolution, UndoRecord, WriteProtection,
+    Resolution, TransferOutcome, UndoRecord, WriteProtection,
 };
 use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
 
@@ -67,7 +67,7 @@ fn write(path: &Path, contents: &[u8]) {
 }
 
 /// Runs `scan` with `answers`, one per conflict.
-fn run(scan: &ConflictScan, answers: &[Resolution]) -> ox_core::ops::TransferOutcome {
+fn run(scan: &ConflictScan, answers: &[Resolution]) -> TransferOutcome {
     block_on(run_resolved_transfer(
         scan,
         answers,
@@ -1210,12 +1210,7 @@ fn what_two_merged_folders_both_hold_arrives_with_a_number() {
             result.skipped.is_empty() && result.errors.is_empty(),
             "{result:?}"
         );
-        let numbered: Vec<_> = result
-            .numbered
-            .iter()
-            .map(|entry| (entry.path.as_str(), entry.new_name.as_str()))
-            .collect();
-        assert_eq!(numbered, [("Photos/2026/pier.jpg", "pier (2).jpg")]);
+        assert_eq!(numbered(&outcome), [("Photos/2026/pier.jpg", "pier (2).jpg")]);
         let there = dst.join("Photos/2026");
         assert_eq!(fs::read(there.join("pier.jpg")).unwrap(), b"spring");
         assert_eq!(fs::read(there.join("pier (2).jpg")).unwrap(), b"summer");
@@ -1232,4 +1227,150 @@ fn what_two_merged_folders_both_hold_arrives_with_a_number() {
             assert_eq!(fs::read_dir(&there).unwrap().count(), 1);
         }
     }
+}
+
+/// The entries of `outcome` that got a number, as (path, new name).
+fn numbered(outcome: &TransferOutcome) -> Vec<(&str, &str)> {
+    let numbered = outcome.result.numbered.iter();
+    numbered
+        .map(|entry| (entry.path.as_str(), entry.new_name.as_str()))
+        .collect()
+}
+
+/// Selected items of one name, as search results from different folders,
+/// all arrive: each after the first gets a number that nothing there has,
+/// also a folder, with everything in it. Undo and Redo of a move keep them
+/// apart, and Undo of a copy takes both back.
+///
+/// parity: XFER-002, OPS-026
+#[test]
+fn selected_items_of_one_name_arrive_with_a_number() {
+    require_private_trash();
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        for (folder, text) in [("Spring", b"1"), ("Summer", b"2"), ("Winter", b"3")] {
+            write(&src.join(folder).join("plan.txt"), text);
+        }
+        write(&src.join("Spring/Photos/pier.jpg"), b"4");
+        write(&src.join("Summer/Photos/pier.jpg"), b"5");
+        write(&dst.join("plan (2).txt"), b"there");
+        let names = [
+            "Spring/plan.txt",
+            "Summer/plan.txt",
+            "Winter/plan.txt",
+            "Spring/Photos",
+            "Summer/Photos",
+        ];
+        let arrived = || {
+            let paths = [
+                "plan.txt",
+                "plan (2).txt",
+                "plan (3).txt",
+                "plan (4).txt",
+                "Photos/pier.jpg",
+                "Photos (2)/pier.jpg",
+            ];
+            paths.map(|path| fs::read_to_string(dst.join(path)).unwrap_or_default())
+        };
+
+        let scan = scan(mode, &src, &names, &dst);
+        assert!(!scan.has_conflicts(), "{scan:?}");
+        let outcome = run(&scan, &[]);
+
+        let result = &outcome.result;
+        assert!(
+            result.skipped.is_empty() && result.errors.is_empty(),
+            "{result:?}"
+        );
+        assert_eq!(
+            numbered(&outcome),
+            [
+                ("plan.txt", "plan (3).txt"),
+                ("plan.txt", "plan (4).txt"),
+                ("Photos", "Photos (2)")
+            ]
+        );
+        assert_eq!(arrived(), ["1", "there", "2", "3", "4", "5"]);
+        assert_eq!(
+            outcome.created.len(),
+            5,
+            "all are selected: {:?}",
+            outcome.created
+        );
+        let is_move = mode == TransferMode::Move;
+        assert!(names.iter().all(|name| src.join(name).exists() != is_move));
+
+        let undo = outcome.undo.expect("it can be undone");
+        let undone = block_on(reverse(&undo, &OperationContext::default(), |_| {})).expect("an Undo");
+        assert_eq!(fs::read_dir(&dst).unwrap().count(), 1, "{undone:?}");
+        assert!(names.iter().all(|name| src.join(name).exists()));
+        assert_eq!(fs::read(src.join("Winter/plan.txt")).unwrap(), b"3");
+
+        let redo = undone.inverse.expect("it can be done again");
+        block_on(reverse(&redo, &OperationContext::default(), |_| {})).expect("a Redo");
+        assert_eq!(arrived(), ["1", "there", "2", "3", "4", "5"]);
+    }
+}
+
+/// With an item of that name there, every selected one is asked about as
+/// before, and nothing gets a number nobody chose.
+///
+/// parity: OPS-026, OPS-028
+#[test]
+fn selected_items_of_one_name_are_asked_about_when_the_name_was_taken() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    write(&src.join("Spring/plan.txt"), b"spring");
+    write(&src.join("Summer/plan.txt"), b"summer");
+    write(&dst.join("plan.txt"), b"there");
+
+    let scan = scan(
+        TransferMode::Copy,
+        &src,
+        &["Spring/plan.txt", "Summer/plan.txt"],
+        &dst,
+    );
+    assert_eq!(scan.conflicts.len(), 2);
+    let outcome = run(&scan, &[Resolution::Skip, Resolution::KeepBoth]);
+
+    assert_eq!(numbered(&outcome), []);
+    assert_eq!(outcome.result.skipped, [file_uri(&src.join("Spring/plan.txt"))]);
+    assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"there");
+    assert_eq!(fs::read(dst.join("plan (2).txt")).unwrap(), b"summer");
+}
+
+/// An item copied into its own folder is still kept as "name - Copy", and
+/// one whose name something else took since the check is still skipped.
+///
+/// parity: OPS-026, OPS-027
+#[test]
+fn only_what_the_same_copy_brought_leads_to_a_number() {
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    write(&src.join("Spring/plan.txt"), b"spring");
+    write(&src.join("notes.txt"), b"notes");
+    write(&dst.join("own.txt"), b"own");
+    let uris = [
+        file_uri(&src.join("Spring/plan.txt")),
+        file_uri(&dst.join("own.txt")),
+        file_uri(&src.join("notes.txt")),
+    ];
+    let into = file_uri(&dst);
+    let scan = block_on(scan_name_conflicts(
+        TransferMode::Copy,
+        &uris,
+        &into,
+        &Cancellation::new(),
+    ))
+    .unwrap();
+    write(&dst.join("plan.txt"), b"meanwhile");
+
+    let outcome = run(&scan, &[]);
+
+    assert_eq!(numbered(&outcome), []);
+    assert_eq!(outcome.result.skipped, [uris[0].clone()]);
+    assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"meanwhile");
+    assert_eq!(fs::read(dst.join("own - Copy.txt")).unwrap(), b"own");
+    assert_eq!(fs::read(dst.join("notes.txt")).unwrap(), b"notes");
 }

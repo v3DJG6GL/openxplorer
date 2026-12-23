@@ -3516,6 +3516,39 @@ fn a_copy_that_numbered_an_entry_lists_it() {
     assert_eq!(fs::read_to_string(second).expect("the second copy"), "Summer");
 }
 
+/// Two items of one name, selected in different folders, both arrive: the
+/// list names the one that got a number, and both are selected.
+///
+/// parity: XFER-002, OPS-026
+#[gtk::test]
+fn two_selected_items_of_one_name_are_both_copied_and_listed() {
+    let fixture = Fixture::standard();
+    for folder in ["Spring", "Summer"] {
+        fs::create_dir_all(fixture.path(folder)).expect("a folder");
+        fs::write(fixture.path(&format!("{folder}/pier.txt")), folder).expect("a file");
+    }
+    let test = TestWindow::open(&fixture.uri_of("Documents"));
+
+    let window = test.window.clone();
+    let incoming = IncomingItems {
+        mode: TransferMode::Copy,
+        uris: vec![
+            fixture.uri_of("Spring/pier.txt"),
+            fixture.uri_of("Summer/pier.txt"),
+        ],
+        destination_folder: fixture.uri_of("Documents"),
+    };
+    glib::spawn_future_local(async move { window.transfer_with_conflicts(incoming).await });
+
+    wait_until("the list", || lists_numbered(&test, "pier.txt"));
+    press(&test.wait_for_dialog("the list"), "OK");
+    wait_until("both to be selected", || {
+        let mut selected = test.selected_names();
+        selected.sort();
+        selected == ["pier (2).txt", "pier.txt"]
+    });
+}
+
 /// Another message that takes the place of the list does not end it: it
 /// comes back until the user closes it.
 ///

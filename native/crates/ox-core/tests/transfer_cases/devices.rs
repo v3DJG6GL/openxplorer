@@ -291,19 +291,24 @@ fn device_moves_relist_the_old_folder_once_per_batch() {
     let second = fixture.source_folder.join("second");
     write(&first, "first");
     write(&second, "second");
+    // The only item of its folder.
+    let album = fixture.source_folder.join("album");
+    let third = album.join("third");
+    fs::create_dir(&album).unwrap();
+    write(&third, "third");
     let device = Arc::new(Device::default());
     let mut engine = fixture.engine(device.clone());
 
     let result = fixture.run(
         &mut engine,
-        &[&first, &second],
+        &[&first, &second, &third],
         Request::Move(ConflictPolicy::Skip),
     );
 
-    assert_eq!(result.done.len(), 2);
+    assert_eq!(result.done.len(), 3);
     assert_eq!(
         device.refreshes().as_slice(),
-        std::slice::from_ref(&fixture.source_folder)
+        [fixture.source_folder.clone(), album]
     );
     assert_eq!(read(&fixture.destination_folder.join("first")), "first");
     assert_eq!(read(&fixture.destination_folder.join("second")), "second");

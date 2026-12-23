@@ -95,8 +95,8 @@ pub(super) fn run_on_engine(
     })
 }
 
-/// [`run_on_engine`] for the items of a folder that is merged into the
-/// folder of its name, `folder` ([`TransferEngine::run_merging`]).
+/// [`run_on_engine`] for items that may meet each other in `folder`, the
+/// request's own ([`TransferEngine::run_merging`]).
 pub(super) fn merge_on_engine(
     engine: &mut TransferEngine,
     folder: &str,
