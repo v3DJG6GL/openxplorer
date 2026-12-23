@@ -1093,7 +1093,7 @@ fn a_resumed_selection_numbers_its_case_twins() {
     let crashed = catch_unwind(AssertUnwindSafe(|| {
         let run = journals.start(TransferMode::Copy, &destination, &uris).unwrap();
         let mut engine = fixture.engine(crashing).with_journal(Some(run.journal()));
-        let _ = engine.run_merging(operation, &destination, &uris, &fixture.cancel);
+        let _ = engine.run_merging(operation, &uris, &fixture.cancel);
     }));
     assert!(crashed.is_err(), "the copy crashed");
 
@@ -1102,7 +1102,7 @@ fn a_resumed_selection_numbers_its_case_twins() {
         .engine(Arc::new(case.share(&fixture)))
         .with_resume(unfinished.resume_point());
     let result = engine
-        .run_merging(operation, &destination, &unfinished.remaining(), &fixture.cancel)
+        .run_merging(operation, &unfinished.remaining(), &fixture.cancel)
         .unwrap();
 
     let [upper, lower] = FILES;
@@ -1887,9 +1887,7 @@ fn merge(
                 policy,
             }
         };
-        let part = engine
-            .run_merging(operation, &into, &uris, &fixture.cancel)
-            .unwrap();
+        let part = engine.run_merging(operation, &uris, &fixture.cancel).unwrap();
         total.errors.extend(part.errors);
         total.recovery.extend(part.recovery);
         total.skipped.extend(part.skipped);
@@ -1987,17 +1985,23 @@ fn twins_of_a_merged_folder_get_a_number_that_is_free_there() {
 }
 
 /// `Docs` and `docs` are both merged into the one folder of that name there:
-/// what the second holds under a name of the first gets a number.
+/// what the second holds under a name of the first gets a number, also when
+/// the first took that name as a number or to store another one.
 ///
 /// parity: XFER-002, OPS-026
 #[test]
 fn what_two_folder_twins_hold_arrives_in_the_one_folder_there() {
-    for case in Case::readable(Place::Share) {
+    for case in Case::readable(Place::Stick) {
         let fixture = Fixture::new();
         let files = [
             ("\u{c9}t\u{e9}/a.txt", "1"),
             ("\u{e9}t\u{e9}/a.txt", "2"),
             ("\u{e9}t\u{e9}/b.txt", "3"),
+            ("\u{c9}t\u{e9}/C", "4"),
+            ("\u{c9}t\u{e9}/c", "5"),
+            ("\u{e9}t\u{e9}/c (2)", "6"),
+            ("\u{c9}t\u{e9}/d:e", "7"),
+            ("\u{e9}t\u{e9}/d_e", "8"),
         ];
         fill(&fixture.source_folder, &files);
         let into = fixture.destination_folder.join("\u{c9}t\u{e9}");
@@ -2012,12 +2016,26 @@ fn what_two_folder_twins_hold_arrives_in_the_one_folder_there() {
 
         assert_eq!(
             numbered_in(&result),
-            [("a.txt", "a (2).txt")],
+            [
+                ("c", "c (2)"),
+                ("a.txt", "a (2).txt"),
+                ("c (2)", "c (2) (2)"),
+                ("d_e", "d_e (2)")
+            ],
             "{case:?}: {result:?}"
         );
         assert!(result.skipped.is_empty(), "{case:?}: {result:?}");
-        assert_eq!(list(&into), ["a (2).txt", "a.txt", "b.txt"], "{case:?}");
-        assert_eq!(read(&into.join("a (2).txt")), "2", "{case:?}");
+        assert_eq!(list(&into).len(), files.len(), "{case:?}");
+        for (name, contents) in [
+            ("a.txt", "1"),
+            ("a (2).txt", "2"),
+            ("c (2)", "5"),
+            ("c (2) (2)", "6"),
+            ("d_e", "7"),
+            ("d_e (2)", "8"),
+        ] {
+            assert_eq!(read(&into.join(name)), contents, "{case:?}: {name}");
+        }
     }
 }
 

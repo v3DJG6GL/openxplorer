@@ -58,13 +58,6 @@ impl EntryNames {
         }
     }
 
-    /// Adds the entries called `own` of a folder that is merged into the
-    /// same one.
-    pub(crate) fn add(&mut self, own: impl Iterator<Item = OsString>) {
-        self.own.extend(own);
-        self.own_keys = None;
-    }
-
     /// Whether `name` is that of an entry this copy stored, as a
     /// destination that ignores case compares it.
     pub(crate) fn has_stored(&mut self, name: &OsStr) -> bool {
@@ -207,15 +200,6 @@ mod tests {
         assert_eq!(given(&mut names, "a?b.txt", "a_b.txt"), "a_b (3).txt");
         assert_eq!(given(&mut names, "A_B.txt", "A_B.txt"), "A_B.txt");
         assert_eq!(given(&mut names, "c:d", "c_d"), "c_d");
-    }
-
-    /// parity: XFER-028, OPS-026
-    #[test]
-    fn the_names_of_a_second_merged_folder_count_too() {
-        let mut names = names(&["a:b"]);
-        assert_eq!(given(&mut names, "a:b", "a_b"), "a_b");
-        names.add(["a?c", "A_C"].map(OsString::from).into_iter());
-        assert_eq!(given(&mut names, "a?c", "a_c"), "a_c (2)");
     }
 
     /// Thousands of selected items may have one name, such as `cover.jpg`:

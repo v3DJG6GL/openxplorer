@@ -6,7 +6,6 @@
 //! and the copy of one item (staging, publishing, device checks) is in
 //! `staged_copy.rs`.
 
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -41,7 +40,6 @@ use super::types::{
     TransferMode, TransferResult,
 };
 use super::unstorable::{Fix, Unstorable, UnstorableAnswer, UnstorableItem};
-use crate::location::share_key;
 
 /// Receives the progress of a run for the transfer panel.
 type ProgressCallback = Box<dyn FnMut(Progress) + Send>;
@@ -89,10 +87,7 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
-    /// The names in each folder that items went into with
-    /// [`Self::run_merging`], by the folder's address.
-    merged_names: HashMap<String, EntryNames>,
-    /// Those in the folder of the current run of it.
+    /// The names of the items of the current [`Self::run_merging`].
     names: Option<EntryNames>,
 }
 
@@ -252,7 +247,6 @@ impl TransferEngine {
             copying: Copying::default(),
             journal: None,
             resume: None,
-            merged_names: HashMap::new(),
             names: None,
         }
     }
@@ -491,8 +485,8 @@ impl TransferEngine {
         )
     }
 
-    /// [`run`](Self::run) for items that go into the folder at `folder_uri`
-    /// as they are: selected ones, or those of a folder merged into it,
+    /// [`run`](Self::run) for items that go into the destination
+    /// folder as they are: selected ones, or those of a folder merged into it,
     /// whose names were free. With Skip, an item whose name is taken gets a
     /// number, as in a new folder (XFER-002): the destination may take
     /// `readme` for `README`, items of different folders may have one name,
@@ -504,23 +498,13 @@ impl TransferEngine {
     pub fn run_merging(
         &mut self,
         operation: Operation<'_>,
-        folder_uri: &str,
         uris: &[String],
         cancel: &Cancellation,
     ) -> Result<TransferResult, TransferError> {
-        // Two merged folders may be one there too, such as `Docs` and `docs`.
-        let address = glib::Uri::unescape_string(folder_uri, None);
-        let key = share_key(address.as_deref().unwrap_or(folder_uri));
-        let mut names = self.merged_names.remove(&key).unwrap_or_default();
-        names.add(
-            uris.iter()
-                .filter_map(|uri| (self.factory)(uri).ok())
-                .map(|item| item.name()),
-        );
-        self.names = Some(names);
+        let items = uris.iter().filter_map(|uri| (self.factory)(uri).ok());
+        self.names = Some(EntryNames::new(items.map(|item| item.name())));
         let result = self.run(operation, uris, cancel);
-        self.merged_names
-            .extend(self.names.take().map(|names| (key, names)));
+        self.names = None;
         result
     }
 

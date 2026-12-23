@@ -444,8 +444,7 @@ impl<'a> Run<'a> {
                     };
                     // Two free items may have one name: from different
                     // folders, or where the destination ignores case.
-                    let ran =
-                        |run: &mut Self| merge_on_engine(&mut run.engine, &folder, &request, run.context);
+                    let ran = |run: &mut Self| merge_on_engine(&mut run.engine, &request, run.context);
                     if self.step(&folder, chunk, ran)? {
                         return Ok(true);
                     }

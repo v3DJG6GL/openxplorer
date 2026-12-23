@@ -95,16 +95,15 @@ pub(super) fn run_on_engine(
     })
 }
 
-/// [`run_on_engine`] for items that may meet each other in `folder`, the
-/// request's own ([`TransferEngine::run_merging`]).
+/// [`run_on_engine`] for items whose names were free, and which may meet
+/// each other ([`TransferEngine::run_merging`]).
 pub(super) fn merge_on_engine(
     engine: &mut TransferEngine,
-    folder: &str,
     request: &TransferRequest,
     context: &OperationContext,
 ) -> Result<TransferOutcome, OpsError> {
     run_checked(request, context, |operation, items| {
-        engine.run_merging(operation, folder, items, &context.cancel)
+        engine.run_merging(operation, items, &context.cancel)
     })
 }
 

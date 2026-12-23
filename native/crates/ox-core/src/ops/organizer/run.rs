@@ -95,14 +95,13 @@ fn run_blocking(
             total.cancelled = true;
             break;
         }
-        let destination = group.destination_folder;
         let request = TransferRequest {
             mode: group.mode,
             uris: group.uris,
-            destination_folder: Some(destination.clone()),
+            destination_folder: Some(group.destination_folder),
             policy: group.policy,
         };
-        match merge_on_engine(&mut engine, &destination, &request, context) {
+        match merge_on_engine(&mut engine, &request, context) {
             Ok(outcome) => {
                 created.extend(outcome.created);
                 steps.extend(outcome.undo);
@@ -112,6 +111,7 @@ fn run_blocking(
                 // A refusal of the whole group, such as a protected
                 // destination or too little room in it, is about the
                 // destination folder, as a paste's "Operation stopped" is.
+                let destination = request.destination_folder.unwrap_or_default();
                 let name = gio::File::for_uri(&destination).basename().unwrap_or_default();
                 let item = AskedItem {
                     name: &name.to_string_lossy(),

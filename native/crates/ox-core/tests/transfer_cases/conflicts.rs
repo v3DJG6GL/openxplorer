@@ -66,7 +66,7 @@ fn moving_an_item_into_its_own_folder_changes_nothing() {
             policy,
         };
         let merged = engine
-            .run_merging(operation, &folder, &[file_uri(&source)], &fixture.cancel)
+            .run_merging(operation, &[file_uri(&source)], &fixture.cancel)
             .unwrap();
 
         for result in [result, merged] {
