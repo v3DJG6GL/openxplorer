@@ -557,6 +557,47 @@ fn an_item_back_as_a_folder_never_recycles_the_file_it_would_replace() {
     assert_eq!(fs::read(dst.join("B")).unwrap(), b"existing");
 }
 
+/// When the file to be replaced cannot go to the Recycle Bin, nothing is
+/// replaced: both files stay, and the incoming one is among the failures,
+/// with the reason, as one that did not arrive.
+///
+/// parity: OPS-028, OPS-047
+#[test]
+fn an_item_whose_replaced_file_cannot_be_recycled_did_not_arrive() {
+    require_private_trash();
+    let folders = Folders::new();
+    let (src, dst) = (folders.source(), folders.destination());
+    write(&src.join("plan.txt"), b"incoming");
+    write(&dst.join("plan.txt"), b"existing");
+    let scan = scan_of(TransferMode::Move, &src, &["plan.txt"], &dst);
+    let context = OperationContext {
+        replaced_files: ReplacedFiles::RecycleBin,
+        ..OperationContext::new(snapshot_protection())
+    };
+    let recycle_bin = Locked::new(&glib::user_data_dir().join("Trash"));
+    if !recycle_bin.holds() {
+        return;
+    }
+
+    let outcome = block_on(run_resolved_transfer(
+        &scan,
+        &[Resolution::Replace],
+        &context,
+        |_| {},
+    ));
+    drop(recycle_bin);
+
+    let result = outcome.expect("an accepted move").result;
+    assert_eq!(fs::read(src.join("plan.txt")).unwrap(), b"incoming");
+    assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"existing");
+    assert!(result.done.is_empty() && result.skipped.is_empty(), "{result:?}");
+    assert_eq!((result.errors.len(), result.failures.len()), (1, 1), "{result:?}");
+    let failure = &result.failures[0];
+    assert_eq!(failure.uri, file_uri(&src.join("plan.txt")));
+    assert!(!failure.arrived && !failure.reason.is_empty(), "{result:?}");
+    assert_eq!(result.errors, [format!("plan.txt: {}", failure.reason)]);
+}
+
 /// The plan of pasting `names` of `from` into `into` as `mode`.
 fn scan_of(mode: TransferMode, from: &Path, names: &[&str], into: &Path) -> ox_core::ops::ConflictScan {
     let uris: Vec<String> = names.iter().map(|name| file_uri(&from.join(name))).collect();

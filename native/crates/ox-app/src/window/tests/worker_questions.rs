@@ -109,6 +109,75 @@ fn move_by_copying_asks_in_front_of_the_progress_window() {
     assert!(worker.join().expect("the worker finishes"), "the user agreed");
 }
 
+/// The user's own move to another file system asks "Move by copying?",
+/// and Cancel keeps the original. The items of an unpacked archive are
+/// temporary, so they are copied there without the question. `/tmp` and
+/// `/dev/shm` are separate file systems on most Linux systems; where they
+/// are not, the check is skipped.
+///
+/// parity: XFER-011, XFER-013, ARC-012
+#[gtk::test]
+fn only_a_users_own_move_asks_about_copying_to_another_drive() {
+    use std::os::unix::fs::MetadataExt;
+    use std::{cell::Cell, fs, rc::Rc};
+
+    use crate::dialog::Dialog;
+    use crate::window::file_ops::IncomingItems;
+
+    let device_of = |path: &std::path::Path| fs::metadata(path).expect("a folder").dev();
+    let fixture = Fixture::standard();
+    let other_drive = match tempfile::tempdir_in("/dev/shm") {
+        Ok(folder) if device_of(folder.path()) != device_of(fixture.root()) => folder,
+        _ => {
+            eprintln!("skipped: /dev/shm is missing, read-only or on the same file system as TMPDIR");
+            return;
+        }
+    };
+    let test = TestWindow::open(&fixture.uri());
+    // Moves a new file `name`, and returns whether the question came,
+    // which is answered Cancel.
+    let move_asks = |name: &str, archive: Option<&str>| {
+        fs::write(fixture.path(name), b"plan").expect("a file");
+        let incoming = IncomingItems {
+            mode: TransferMode::Move,
+            uris: vec![gtk::gio::File::for_path(fixture.path(name)).uri().to_string()],
+            destination_folder: gtk::gio::File::for_path(other_drive.path()).uri().to_string(),
+        };
+        let has_ended = Rc::new(Cell::new(false));
+        let (window, ended, archive) = (test.window.clone(), has_ended.clone(), archive.map(str::to_owned));
+        gtk::glib::spawn_future_local(async move {
+            match archive {
+                Some(archive) => window.move_extracted_items(incoming, &archive).await,
+                None => window.transfer_with_conflicts(incoming).await,
+            };
+            ended.set(true);
+        });
+        let question = || {
+            gtk::Window::list_toplevels()
+                .into_iter()
+                .filter_map(|window| window.downcast::<Dialog>().ok())
+                .find(|dialog| dialog.is_visible() && dialog.title().as_deref() == Some("Move by copying?"))
+        };
+        wait_until("the question or the end", || {
+            has_ended.get() || question().is_some()
+        });
+        let asked = question();
+        if let Some(dialog) = &asked {
+            dialog.press("Cancel");
+        }
+        wait_until("the end of the move", || has_ended.get());
+        asked.is_some()
+    };
+
+    assert!(move_asks("own.txt", None), "the user's own file");
+    assert!(fixture.path("own.txt").is_file(), "Cancel keeps the original");
+    assert!(!other_drive.path().join("own.txt").exists());
+
+    let archive = format!("{}/Site.zip", fixture.uri());
+    assert!(!move_asks("unpacked.txt", Some(&archive)), "an unpacked file");
+    assert!(other_drive.path().join("unpacked.txt").is_file());
+}
+
 /// Asks `item` on a worker thread, as the engine does, in the action of
 /// the operation `cancel` stops, and returns the worker and that action
 /// once the question shows there.
