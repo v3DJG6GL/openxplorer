@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Replace in a transfer resumed after a crash: what arrived before the
-//! crash is not replaced either (OPS-038, XFER-009).
+//! A transfer resumed after a crash and what arrived before the crash:
+//! Replace does not take it away, and an item that meets it gets a number
+//! (OPS-038, XFER-002, XFER-009).
 
 #[path = "ops_support/folders.rs"]
 mod folders;
@@ -13,10 +14,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ox_core::ops::{
-    items_to_resume, run_resolved_transfer, scan_name_conflicts, FailureAsker, OperationContext,
-    ReplacedFiles, Resolution, TransferOutcome,
+    items_to_resume, run_resolved_transfer, scan_name_conflicts, scan_resumed_conflicts, ConflictScan,
+    FailureAsker, OperationContext, ReplacedFiles, Resolution, TransferOutcome,
 };
-use ox_core::transfer::{Cancellation, FailedItem, FailureAnswer, JournalFolder, JournalRun, TransferMode};
+use ox_core::transfer::{
+    Cancellation, FailedItem, FailureAnswer, JournalFolder, JournalRun, TransferMode, UnfinishedTransfer,
+};
 
 use folders::Folders;
 use ops_support::{block_on, file_uri};
@@ -242,5 +245,178 @@ fn a_resumed_transfer_deletes_no_replaced_file_for_good() {
         assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
         assert_eq!(fs::read(dst.join("plan.txt")).unwrap(), b"two");
         assert!(is_recycled(&first), "left {left:?}");
+    }
+}
+
+/// The run of the items `names` of `folders`, stopped as the app is killed
+/// after the first `arrived` of them.
+fn stopped_after(
+    folders: &Folders,
+    mode: TransferMode,
+    names: &[&str],
+    arrived: usize,
+) -> UnfinishedTransfer {
+    let (src, dst) = (folders.source(), folders.destination());
+    let journals = Journals::new();
+    let uris: Vec<String> = names.iter().map(|name| file_uri(&src.join(name))).collect();
+    let run = journals.start(mode, &uris, &dst);
+    let context = OperationContext {
+        journal: Some(run.journal()),
+        ..OperationContext::default()
+    };
+    if arrived > 0 {
+        let (into, cancel) = (file_uri(&dst), Cancellation::new());
+        let scan = block_on(scan_name_conflicts(mode, &uris[..arrived], &into, &cancel));
+        let scan = scan.expect("a plan");
+        let outcome = block_on(run_resolved_transfer(&scan, &[], &context, |_| {}));
+        assert!(outcome.expect("a transfer").result.errors.is_empty());
+    }
+    let crashed = src.join("crashed");
+    Journals::crash(&journals.running(), &crashed);
+    JournalFolder::new(crashed).collect().pop().expect("the journal")
+}
+
+/// Goes on with `transfer` and `items`: the plan, and what became of it
+/// once every conflict was skipped.
+fn resume(transfer: UnfinishedTransfer, items: &[String]) -> (ConflictScan, TransferOutcome) {
+    let (mode, destination) = (transfer.mode(), transfer.destination().to_owned());
+    let run = transfer.resume(items);
+    let context = OperationContext {
+        journal: Some(run.journal()),
+        ..OperationContext::default()
+    };
+    let scan = block_on(scan_resumed_conflicts(
+        mode,
+        items,
+        &destination,
+        &run.journal(),
+        &Cancellation::new(),
+    ))
+    .expect("a plan");
+    let answers = vec![Resolution::Skip; scan.conflicts.len()];
+    let outcome = block_on(run_resolved_transfer(&scan, &answers, &context, |_| {}));
+    (scan, outcome.expect("a transfer"))
+}
+
+/// The items of one name go on as they would have without the crash: the
+/// second gets a number, and is not asked about, and a second folder is not
+/// merged into the first. Two folders that merge into one that was there
+/// before number what they hold. A file that was there is still asked about.
+///
+/// parity: OPS-038, XFER-002, OPS-026
+#[test]
+fn a_resumed_transfer_numbers_what_meets_an_item_it_brought() {
+    for mode in [TransferMode::Move, TransferMode::Copy] {
+        for (names, file, before, numbered) in [
+            (["one/plan.txt", "two/plan.txt"], "", None, "plan (2).txt"),
+            (["one/Docs", "two/Docs"], "plan.txt", None, "Docs (2)/plan.txt"),
+            (
+                ["one/Docs", "two/Docs"],
+                "plan.txt",
+                Some("Docs/old.txt"),
+                "Docs/plan (2).txt",
+            ),
+            (
+                ["one/Docs", "two/Docs"],
+                "sub/plan.txt",
+                Some("Docs/old.txt"),
+                "Docs/sub (2)/plan.txt",
+            ),
+        ] {
+            let folders = Folders::new();
+            let (src, dst) = (folders.source(), folders.destination());
+            let [first, second] = names.map(|name| {
+                let path = if file.is_empty() {
+                    src.join(name)
+                } else {
+                    src.join(name).join(file)
+                };
+                write(&path, name.as_bytes());
+                path
+            });
+            if let Some(before) = before {
+                write(&dst.join(before), b"old");
+            }
+            write(&dst.join("notes.txt"), b"old");
+            write(&src.join("notes.txt"), b"new");
+
+            let items = [names[0], names[1], "notes.txt"];
+            let transfer = stopped_after(&folders, mode, &items, 1);
+            let remaining: Vec<String> = items[1..].iter().map(|name| file_uri(&src.join(name))).collect();
+            assert_eq!(first.exists(), mode == TransferMode::Copy, "it arrived");
+            let (scan, outcome) = resume(transfer, &remaining);
+
+            let case = format!("{mode:?} {numbered}: {:?}", outcome.result);
+            let asked: Vec<&str> = scan.conflicts.iter().map(|it| it.incoming_uri.as_str()).collect();
+            assert_eq!(asked, [&remaining[1]], "{case}");
+            assert_eq!(outcome.result.numbered.len(), 1, "{case}");
+            assert_eq!(
+                fs::read(dst.join(numbered)).unwrap(),
+                names[1].as_bytes(),
+                "{case}"
+            );
+            let kept = dst.join(first.strip_prefix(src.join("one")).unwrap());
+            assert_eq!(fs::read(kept).unwrap(), names[0].as_bytes(), "{case}");
+            assert_eq!(second.exists(), mode == TransferMode::Copy, "{case}");
+        }
+    }
+}
+
+/// An item that had arrived when the app was killed, but whose end the
+/// journal missed, is no second one: it is asked about, and not brought a
+/// second time under a number, nor is a folder merged into the first one. A
+/// copy knows its twin, which has the number, and a move the original it
+/// could not remove.
+///
+/// parity: OPS-038, XFER-002
+#[test]
+fn a_resumed_transfer_never_numbers_an_item_that_had_arrived() {
+    let (plans, docs) = (["one/plan.txt", "two/plan.txt"], ["one/Docs", "two/Docs"]);
+    for (mode, names, file, asked) in [
+        (TransferMode::Copy, plans, "", plans),
+        // The first one meets its own copy.
+        (
+            TransferMode::Copy,
+            docs,
+            "plan.txt",
+            ["one/Docs/plan.txt", "two/Docs"],
+        ),
+        (TransferMode::Move, plans, "", plans),
+        (TransferMode::Move, docs, "plan.txt", docs),
+    ] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        let paths: Vec<PathBuf> = names
+            .iter()
+            .map(|name| src.join(name).join(file).components().collect())
+            .collect();
+        for path in &paths {
+            write(path, b"new");
+        }
+        // Would go beside the other one's if the folders were merged.
+        if !file.is_empty() {
+            write(&src.join("two/Docs/more.txt"), b"new");
+        }
+        let transfer = stopped_after(&folders, mode, &names, names.len());
+        for path in paths.iter().filter(|_| mode == TransferMode::Move) {
+            write(path, b"new");
+        }
+        let files = || {
+            let folder = dst.join("Docs");
+            let entries = [dst.as_path(), &folder].map(|folder| fs::read_dir(folder).into_iter().flatten());
+            let entries = entries.into_iter().flatten().flatten();
+            let mut names: Vec<_> = entries.map(|entry| entry.path()).collect();
+            names.sort();
+            names
+        };
+        let arrived = files();
+
+        let items: Vec<String> = names.iter().map(|name| file_uri(&src.join(name))).collect();
+        let (scan, outcome) = resume(transfer, &items);
+
+        let case = format!("{mode:?} {names:?}: {:?}", outcome.result);
+        let incoming: Vec<&str> = scan.conflicts.iter().map(|it| it.incoming_uri.as_str()).collect();
+        assert_eq!(incoming, asked.map(|name| file_uri(&src.join(name))), "{case}");
+        assert_eq!(files(), arrived, "{case}");
     }
 }

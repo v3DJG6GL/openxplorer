@@ -142,7 +142,9 @@ and does not "improve" them away.
      where it is. Resume leaves out the items that ended and
      continues a local file of 16 MiB or more from its last checkpoint only
      while the original and the partial copy still match; elsewhere it copies
-     the interrupted file again whole. Replace in the resumed run refuses
+     the interrupted file again whole. An item that meets one the
+     interrupted run put there gets a number, as without the crash; one that
+     had arrived itself is asked about. Replace in the resumed run refuses
      an item the interrupted one put there, as far as the journal knows
      them: the last ones before a kill or a power cut may be missing. So a
      file the resumed run replaces goes to the Recycle Bin, also with

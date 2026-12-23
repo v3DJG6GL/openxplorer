@@ -26,7 +26,8 @@ use crate::clipboard::{ClipboardFiles, ClipboardMode};
 use crate::gio_node::GioNode;
 use crate::location::{normalise, normalise_item, parent_location, require_item_uri, same_location};
 use crate::transfer::{
-    is_path_on_share, Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferMode, MAX_DEPTH, MAX_ITEMS,
+    is_path_on_share, Arrivals, Cancellation, FreeNames, Node, NodeInfo, NodeKind, TransferJournal,
+    TransferMode, MAX_DEPTH, MAX_ITEMS,
 };
 
 /// What the File Conflict window shows of one side of a conflict.
@@ -178,6 +179,7 @@ impl PreparedCopy {
                 self.files.uris().to_vec(),
                 self.parents.get().map(Vec::as_slice),
                 &destination,
+                Arrivals::default(),
                 &cancel,
             )
         })
@@ -204,6 +206,37 @@ pub async fn scan_name_conflicts(
     destination_folder: &str,
     cancel: &Cancellation,
 ) -> Result<ConflictScan, OpsError> {
+    scan(mode, uris, destination_folder, Arrivals::default(), cancel).await
+}
+
+/// [`scan_name_conflicts`] for a run that goes on with the interrupted one
+/// of `journal`: an item whose name was taken by another one of that run
+/// counts as free, as it did without the interruption, and gets a number
+/// (XFER-002). One that had arrived itself is asked about, and a folder
+/// never merged into the other one.
+///
+/// # Errors
+///
+/// As [`scan_name_conflicts`].
+pub async fn scan_resumed_conflicts(
+    mode: TransferMode,
+    uris: &[String],
+    destination_folder: &str,
+    journal: &TransferJournal,
+    cancel: &Cancellation,
+) -> Result<ConflictScan, OpsError> {
+    scan(mode, uris, destination_folder, journal.arrivals(), cancel).await
+}
+
+/// Validates `uris` and scans them on a worker; `arrivals` are what an
+/// interrupted run brought.
+async fn scan(
+    mode: TransferMode,
+    uris: &[String],
+    destination_folder: &str,
+    arrivals: Arrivals,
+    cancel: &Cancellation,
+) -> Result<ConflictScan, OpsError> {
     let uris = uris.to_vec();
     let destination_folder = destination_folder.to_owned();
     let cancel = cancel.clone();
@@ -217,7 +250,7 @@ pub async fn scan_name_conflicts(
             .iter()
             .map(|uri| require_item_uri(uri))
             .collect::<Result<Vec<String>, _>>()?;
-        scan_blocking(mode, items, None, &destination_folder, &cancel)
+        scan_blocking(mode, items, None, &destination_folder, arrivals, &cancel)
     })
     .await
 }
@@ -228,6 +261,7 @@ fn scan_blocking(
     items: Vec<String>,
     parents: Option<&[Option<String>]>,
     destination_folder: &str,
+    mut arrivals: Arrivals,
     cancel: &Cancellation,
 ) -> Result<ConflictScan, OpsError> {
     let destination = normalise(destination_folder)?;
@@ -284,6 +318,7 @@ fn scan_blocking(
         let source = GioNode::new(&uri);
         Scanner {
             scan: &mut scan,
+            arrivals: &mut arrivals,
             cancel,
         }
         .place(&source, uri, &folder, destination.clone(), &free_names, 0)?;
@@ -330,6 +365,8 @@ fn canonical_uri(node: &GioNode) -> String {
 /// Walks the incoming items and the folders they merge into.
 struct Scanner<'a> {
     scan: &'a mut ConflictScan,
+    /// What the interrupted run brought that this one goes on with.
+    arrivals: &'a mut Arrivals,
     cancel: &'a Cancellation,
 }
 
@@ -363,6 +400,13 @@ impl Scanner<'_> {
             self.free(source_uri, folder_uri);
             return Ok(());
         };
+        self.arrivals.start_item(&source_uri, &existing);
+        let arrived = self.arrivals.holds_known(&existing, present.identity, cancel);
+        unless_cancelled(cancel, || ())?;
+        if arrived && !self.arrivals.brought(&source_uri) {
+            self.free(source_uri, folder_uri);
+            return Ok(());
+        }
         let present = facts_of(&present);
         let existing_uri = canonical_uri(&existing);
         // An incoming item that is gone or cannot be read does not stop
@@ -388,7 +432,8 @@ impl Scanner<'_> {
         // The folder copied into itself or a folder inside it is left to
         // the engine, which refuses it with its own message.
         let inside_itself = existing.uri() == source.uri() || is_inside(&existing.uri(), &source.uri());
-        if incoming.is_folder && present.is_folder && depth < MAX_DEPTH && !inside_itself {
+        let merges = incoming.is_folder && present.is_folder && !arrived;
+        if merges && depth < MAX_DEPTH && !inside_itself {
             let mut children = unless_cancelled(cancel, || source.children(Some(cancel)))??;
             children.sort_by_cached_key(|child| child.display_name().to_lowercase());
             let free_names = FreeNames::of(&existing, children.len(), cancel);

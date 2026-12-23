@@ -21,7 +21,7 @@
 //! before it. A line names nothing: it holds digests of the addresses,
 //! which are enough for that.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::sync::Arc;
@@ -80,6 +80,9 @@ pub(crate) struct Arrivals {
     by_address: Arc<HashMap<u64, Vec<Arc<Arrival>>>>,
     /// They, by who they are, where the backend says.
     by_identity: Arc<HashMap<ItemIdentity, Vec<Arc<Arrival>>>>,
+    /// The digests of the addresses of the items an interrupted run brought,
+    /// also of those a move removed.
+    brought: Arc<HashSet<u64>>,
     /// The address of the selected item on its way now, and the one it
     /// goes to.
     source: String,
@@ -93,9 +96,12 @@ impl Arrivals {
     /// say nothing sensible.
     pub(crate) fn read(lines: &str) -> Self {
         let mut arrivals = Self::default();
-        for (folded, identity, arrival) in lines.lines().filter_map(parse_line) {
-            arrivals.insert(folded, identity, arrival);
+        let mut brought = HashSet::new();
+        for line in lines.lines().filter_map(parse_line) {
+            brought.insert(line.source);
+            arrivals.insert(line.folded, line.identity, line.arrival);
         }
+        arrivals.brought = Arc::new(brought);
         arrivals
     }
 
@@ -128,12 +134,7 @@ impl Arrivals {
         let folded = digest(&folded(&address));
         let source = self.source_of(&address);
         if let Some(journal) = &self.journal {
-            journal.arrived(|mode| {
-                // The original of a move is gone: another item at its
-                // address later is not the one that arrived.
-                let source = (mode == TransferMode::Copy).then(|| digest(&source));
-                line(digest(&address), folded, source, identity)
-            });
+            journal.arrived(|mode| line(digest(&address), folded, digest(&source), mode, identity));
         }
         let arrival = Arrival {
             address: Address::Known(address),
@@ -201,6 +202,13 @@ impl Arrivals {
             source = source.rsplit_once('/').map_or(source, |(folder, _)| folder);
             above = Some(parent);
         }
+    }
+
+    /// Whether an interrupted run brought the item at the address `source`,
+    /// which is still there after a copy, or where a move was stopped before
+    /// it removed the original.
+    pub(crate) fn brought(&self, source: &str) -> bool {
+        self.brought.contains(&digest(source))
     }
 
     /// The refusal to replace the item at `place`, one of these. It is no
@@ -330,26 +338,41 @@ fn digest(address: &str) -> u64 {
 
 /// The journal's line of an arrival: the digests of its address, of the
 /// folded one and of its original's, and its device and inode, all in hex;
-/// `-` for what is not known.
-fn line(address: u64, folded: u64, source: Option<u64>, identity: Option<ItemIdentity>) -> String {
-    let source = source.map_or_else(|| "-".to_owned(), |source| format!("{source:016x}"));
+/// `-` for an unknown identity, and before the digest of an original that
+/// is gone after a move.
+fn line(
+    address: u64,
+    folded: u64,
+    source: u64,
+    mode: TransferMode,
+    identity: Option<ItemIdentity>,
+) -> String {
+    let gone = if mode == TransferMode::Move { "-" } else { "" };
     let identity = identity.map_or_else(
         || "-".to_owned(),
         |identity| format!("{:x}:{:x}", identity.device, identity.inode),
     );
-    format!("{address:016x} {folded:016x} {source} {identity}\n")
+    format!("{address:016x} {folded:016x} {gone}{source:016x} {identity}\n")
 }
 
-/// What a [`line`] says: the digest of the folded address, the identity
-/// and the arrival. `None` for anything else.
-fn parse_line(line: &str) -> Option<(u64, Option<ItemIdentity>, Arrival)> {
+/// What a [`line`] says.
+struct Line {
+    /// The digest of the folded address.
+    folded: u64,
+    /// The digest of the original's address.
+    source: u64,
+    identity: Option<ItemIdentity>,
+    arrival: Arrival,
+}
+
+/// What `line` says; `None` when it is no [`line`].
+fn parse_line(line: &str) -> Option<Line> {
     let hex = |digits: &str| u64::from_str_radix(digits, 16).ok();
     let mut fields = line.split(' ');
     let (address, folded) = (hex(fields.next()?)?, hex(fields.next()?)?);
-    let source = match fields.next()? {
-        "-" => None,
-        source => Some(Address::Digest(hex(source)?)),
-    };
+    let source = fields.next()?;
+    let gone = source.strip_prefix('-');
+    let source = hex(gone.unwrap_or(source))?;
     let identity = match fields.next()? {
         "-" => None,
         identity => {
@@ -360,11 +383,18 @@ fn parse_line(line: &str) -> Option<(u64, Option<ItemIdentity>, Arrival)> {
             })
         }
     };
-    let address = Address::Digest(address);
-    fields
-        .next()
-        .is_none()
-        .then_some((folded, identity, Arrival { address, source }))
+    let arrival = Arrival {
+        address: Address::Digest(address),
+        // Another item at the address of one that is gone is not the one
+        // that arrived.
+        source: gone.is_none().then_some(Address::Digest(source)),
+    };
+    fields.next().is_none().then_some(Line {
+        folded,
+        source,
+        identity,
+        arrival,
+    })
 }
 
 #[cfg(test)]

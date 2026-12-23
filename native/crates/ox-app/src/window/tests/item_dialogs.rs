@@ -9,14 +9,16 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
 use ox_core::integration::{FileManagerMethod, FileManagerRequest};
+use ox_core::ops::{run_resolved_transfer, scan_name_conflicts, OperationContext};
 use ox_core::settings::FolderTemplate;
-use ox_core::transfer::{NumberedEntry, TransferMode};
+use ox_core::transfer::{Cancellation, JournalFolder, NumberedEntry, TransferMode};
 
 use super::icons::{assert_same_colour, css_colour, painted_colour, TRANSITION_TIME};
 use crate::dialog::{Dialog, DialogFrame};
@@ -3547,6 +3549,68 @@ fn two_selected_items_of_one_name_are_both_copied_and_listed() {
         selected.sort();
         selected == ["pier (2).txt", "pier.txt"]
     });
+}
+
+/// Resume goes on as without the crash: the second of two files and of two
+/// folders of one name gets a number and is listed. Nothing is asked, and
+/// the folders are not merged.
+///
+/// parity: OPS-038, XFER-002, OPS-026
+#[gtk::test]
+fn a_resumed_copy_numbers_what_meets_an_item_it_brought() {
+    let fixture = Fixture::standard();
+    for folder in ["Spring", "Summer"] {
+        fs::create_dir_all(fixture.path(&format!("{folder}/Photos"))).expect("a folder");
+        for file in ["pier.txt", "Photos/pier.jpg"] {
+            fs::write(fixture.path(&format!("{folder}/{file}")), folder).expect("a file");
+        }
+    }
+    let items = [
+        "Spring/pier.txt",
+        "Spring/Photos",
+        "Summer/pier.txt",
+        "Summer/Photos",
+    ];
+    let items = items.map(|item| fixture.uri_of(item));
+    let documents = fixture.uri_of("Documents");
+    let crashed = catch_unwind(AssertUnwindSafe(|| {
+        let journals = JournalFolder::in_cache_directory().saving_every(Duration::ZERO);
+        let run = journals.start(TransferMode::Copy, &documents, &items);
+        let run = run.expect("a journal");
+        let context = OperationContext {
+            journal: Some(run.journal()),
+            ..OperationContext::default()
+        };
+        glib::MainContext::default().block_on(async {
+            let cancel = Cancellation::new();
+            let scan = scan_name_conflicts(TransferMode::Copy, &items[..2], &documents, &cancel).await;
+            let scan = scan.expect("a plan");
+            let copied = run_resolved_transfer(&scan, &[], &context, |_| {}).await;
+            assert_eq!(copied.expect("the first two").result.done, items[..2]);
+        });
+        panic!("simulated crash");
+    }));
+    assert!(crashed.is_err());
+    let test = TestWindow::open(&documents);
+
+    let window = test.window.clone();
+    glib::spawn_future_local(async move { window.report_unfinished_operations().await });
+    press(&open_dialog(&test), "Resume");
+
+    wait_until("the list", || {
+        lists_numbered(&test, "pier.txt") && lists_numbered(&test, "Photos")
+    });
+    for (path, folder) in [
+        ("pier.txt", "Spring"),
+        ("pier (2).txt", "Summer"),
+        ("Photos/pier.jpg", "Spring"),
+        ("Photos (2)/pier.jpg", "Summer"),
+    ] {
+        let copied = fs::read_to_string(fixture.path(&format!("Documents/{path}")));
+        assert_eq!(copied.expect("a copy"), folder, "{path}");
+    }
+    let photos = fs::read_dir(fixture.path("Documents/Photos")).expect("the folder");
+    assert_eq!(photos.count(), 1, "nothing was merged into it");
 }
 
 /// Another message that takes the place of the list does not end it: it

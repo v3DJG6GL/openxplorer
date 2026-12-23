@@ -1495,6 +1495,11 @@ mod tests {
             // Its own original is still there after a copy; after a move it
             // is another item.
             assert_eq!(knows(&run, temp, "from", "Plan.txt"), mode == TransferMode::Move);
+            // Either way it is known to be the one that arrived.
+            for (name, brought) in [("from/Plan.txt", true), ("other/Plan.txt", false)] {
+                let brought_now = run.journal().arrivals().brought(&uri(&temp.join(name)));
+                assert_eq!(brought_now, brought, "{mode:?}: {name}");
+            }
             assert!(!knows(&run, temp, "other", "Budget.txt"));
             run.journal().remove();
             let left = fs::read_dir(temp.join("journal")).expect("the folder").count();

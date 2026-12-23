@@ -32,10 +32,10 @@ use gtk::subclass::prelude::*;
 use ox_core::clipboard::{ClipboardFiles, ClipboardMode, TOO_LARGE_TO_PASTE};
 use ox_core::location::{parent_location, same_location};
 use ox_core::ops::{
-    run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts, starting_label,
-    ConflictScan, Operation, OperationContext, OpsError, TransferOutcome, UndoRecord,
+    run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts, scan_resumed_conflicts,
+    starting_label, ConflictScan, Operation, OperationContext, OpsError, TransferOutcome, UndoRecord,
 };
-use ox_core::transfer::{Cancellation, JournalRun, ResumePoint, TransferMode};
+use ox_core::transfer::{Cancellation, JournalRun, ResumePoint, TransferJournal, TransferMode};
 
 use super::running::FinishedOperation;
 use super::unfinished::{mark_unfinished, start_journal};
@@ -325,7 +325,8 @@ impl BrowserWindow {
             None => Action::of(Verb::of_mode(mode), &incoming.uris, Some(&destination)),
         };
         self.describe_operation(&context.cancel, action);
-        let Some(scan) = self.check(&incoming, &context.cancel).await else {
+        let interrupted = resumed.as_ref().map(|resumed| resumed.run.journal());
+        let Some(scan) = self.check(&incoming, interrupted.as_ref(), &context.cancel).await else {
             self.end_transfer(&context.cancel);
             return None;
         };
@@ -437,11 +438,26 @@ impl BrowserWindow {
 
     /// Finds the name conflicts of `incoming`, inside merged folders too:
     /// the plan, or `None` when the user cancelled or the check failed,
-    /// which opens "Could not check destination".
-    async fn check(&self, incoming: &IncomingItems, cancel: &Cancellation) -> Option<ConflictScan> {
+    /// which opens "Could not check destination". `interrupted` is the
+    /// journal of the run it resumes.
+    async fn check(
+        &self,
+        incoming: &IncomingItems,
+        interrupted: Option<&TransferJournal>,
+        cancel: &Cancellation,
+    ) -> Option<ConflictScan> {
         let prepared = super::clipboard::prepared_copy(&self.clipboard())
             .filter(|copy| incoming.mode == TransferMode::Copy && copy.files().uris() == incoming.uris);
-        let checked = if let Some(copy) = prepared {
+        let checked = if let Some(journal) = interrupted {
+            scan_resumed_conflicts(
+                incoming.mode,
+                &incoming.uris,
+                &incoming.destination_folder,
+                journal,
+                cancel,
+            )
+            .await
+        } else if let Some(copy) = prepared {
             copy.scan(&incoming.destination_folder, cancel).await
         } else {
             scan_name_conflicts(
