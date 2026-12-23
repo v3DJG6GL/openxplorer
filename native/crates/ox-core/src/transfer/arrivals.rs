@@ -16,6 +16,10 @@
 //! stopped half way replaces what the first attempt put there, whose
 //! original is still in place.
 //!
+//! A move whose answer never came may have been made all the same, so its
+//! item is recorded too. If it did not arrive, the worst is that Replace
+//! refuses an item it could have replaced.
+//!
 //! The transfer journal keeps the same record (OPS-038), one [`line`] for
 //! each arrival, so a run resumed after a crash recognises what arrived
 //! before it. A line names nothing: it holds digests of the addresses,

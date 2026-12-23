@@ -1241,8 +1241,10 @@ impl TransferEngine {
                 &mut self.arrivals,
             );
         }
-        source.move_native(destination, Some(cancel))?;
+        // Recorded first: a server can move the item although its answer
+        // never comes, or the app is killed meanwhile.
         self.arrivals.add(destination, selected.info.identity);
+        source.move_native(destination, Some(cancel))?;
         Ok(false)
     }
 
