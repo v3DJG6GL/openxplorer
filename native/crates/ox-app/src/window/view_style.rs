@@ -30,6 +30,7 @@ use crate::folder_view::details::GroupTitle;
 use crate::folder_view::groups::Grouping;
 use crate::folder_view::sort_roles::{SortBy, SortState};
 use crate::folder_view::sorting::{SortColumn, SortDirection, SortOrder};
+use crate::folder_view::type_names;
 use crate::locations::Page;
 
 /// The date style the preferences ask for.
@@ -446,11 +447,11 @@ impl BrowserWindow {
     }
 
     /// Follows the preferences of how items are shown: the date style
-    /// (VIEW-004), redrawn if it changed, item check boxes (SEL-014), whether
-    /// they wait for Ctrl, expandable folders (VIEW-035), hidden files
-    /// (VIEW-023) and Folder Options' own choices (VIEW-021); and the
-    /// navigation pane's folder tree and icon size, which Pure Windows
-    /// mode sets too.
+    /// (VIEW-004) and type names (VIEW-087), redrawn if they changed, item
+    /// check boxes (SEL-014), whether they wait for Ctrl, expandable folders
+    /// (VIEW-035), hidden files (VIEW-023) and Folder Options' own choices
+    /// (VIEW-021); and the navigation pane's folder tree and icon size,
+    /// which Pure Windows mode sets too.
     pub(super) fn follow_item_preferences(&self) {
         let preferences = self.context().settings_data().preferences;
         self.follow_folder_tree_preference(preferences.folder_tree);
@@ -464,6 +465,7 @@ impl BrowserWindow {
         crate::icons::file_icons::follow(&preferences.file_icons);
         crate::folder_view::directory_icon::follow(preferences.directory_file_icons);
         crate::icons::follow_lock_emblems(preferences.lock_emblems);
+        type_names::follow(preferences.type_names);
         self.follow_git_status_preference();
         self.follow_colour_tags(preferences.colour_tags);
         for pane in self.folder_panes() {
@@ -501,10 +503,17 @@ impl BrowserWindow {
         self.apply_view_options();
     }
 
-    /// Shows dates, expandable folders and icons in `pane` as
+    /// Shows dates, type names, expandable folders and icons in `pane` as
     /// `preferences` ask.
     pub(super) fn follow_item_look_in(&self, pane: &FolderPane, preferences: &Preferences) {
         pane.details().set_date_style(date_style(preferences));
+        if pane.model().follow_type_names() {
+            pane.details().redraw_column(SortColumn::Type);
+            pane.owners().show_types_again();
+            if pane.model().grouping().is_some() {
+                head_groups(pane, true);
+            }
+        }
         self.update_expandability_for(pane);
         pane.owners().follow_file_icons();
     }
@@ -548,8 +557,15 @@ pub(super) fn group_pane(pane: &FolderPane, grouping: Option<Grouping>) {
         return;
     }
     model.set_grouping(grouping);
-    if grouping.is_some() {
-        let titles: GroupTitle = model.group_titles();
+    head_groups(pane, grouping.is_some());
+}
+
+/// Heads the groups of `pane` with their titles as they are now, or shows
+/// no headings.
+fn head_groups(pane: &FolderPane, grouped: bool) {
+    let details = pane.details();
+    if grouped {
+        let titles: GroupTitle = pane.model().group_titles();
         details.set_group_titles(Some(Rc::clone(&titles)));
         pane.icon_view().set_group_titles(Some(titles));
     } else {

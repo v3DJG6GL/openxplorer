@@ -52,7 +52,7 @@ pub(crate) fn cell_text(column: SortColumn, item: &FileItem, dates: DateStyle) -
         SortColumn::FolderPath => item.folder_path().text.clone(),
         SortColumn::OriginalLocation => item.original_location().text.clone(),
         SortColumn::Deleted => date_text(entry.trash_deletion_date),
-        SortColumn::Type => entry.type_label.clone(),
+        SortColumn::Type => item.type_name().to_owned(),
         // A shortcut's own size, a folder's shortcut too, as Windows shows
         // a `.lnk`'s (VIEW-074).
         SortColumn::Size if entry.is_shortcut() => format::column_size_text(item.file_size()),

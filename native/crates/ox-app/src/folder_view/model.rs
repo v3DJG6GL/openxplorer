@@ -23,6 +23,7 @@ use crate::folder_view::item::FileItem;
 use crate::folder_view::sort_roles::SortRole;
 use crate::folder_view::sorting::{SortColumn, SortDirection};
 use crate::folder_view::tree::FolderTree;
+use crate::folder_view::type_names;
 
 mod sorted_items;
 mod sorters;
@@ -441,6 +442,27 @@ impl FolderModel {
             Some(tree) if self.grouping().is_none() => tree.upcast(),
             _ => self.sort_model.clone().upcast(),
         }
+    }
+
+    /// Sorts and groups by the names types have now (Settings > "Type
+    /// names", VIEW-087), without listing the folder again. Returns whether
+    /// they had others before.
+    pub(crate) fn follow_type_names(&self) -> bool {
+        let names = type_names::shown();
+        if self.rules.options.get().type_names == names {
+            return false;
+        }
+        if self.grouping().is_some_and(Grouping::is_by_type) {
+            // Other groups: none of them is collapsed.
+            self.collapsed.borrow_mut().clear();
+        }
+        self.change_item_sort_options(|options| {
+            options.type_names = names;
+            if let Some((_, clocks)) = &mut options.grouping {
+                clocks.type_names = names;
+            }
+        });
+        true
     }
 
     /// Whether the items are grouped and the day has changed since they

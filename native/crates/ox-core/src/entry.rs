@@ -19,7 +19,8 @@
 //!   with `sniff` finding the types that a name does not settle.
 //! - `info`: `GFileInfo` to [`Entry`], with `attributes` reading the
 //!   optional attributes and `classify` and `type_label` deciding what the
-//!   row is and what its Type column says.
+//!   row is and what its type is called.
+//! - `short_type_name`: that name as short as the lists show it.
 //! - `inspect`: one item on its own, and Quick access pins.
 //! - `thumbnail`: the lazy thumbnail lookup.
 //! - `error`: why a folder could not be listed, or an item inspected or
@@ -34,6 +35,7 @@ mod info;
 mod inspect;
 mod local_rows;
 mod meta;
+mod short_type_name;
 mod sniff;
 #[cfg(test)]
 mod test_support;
@@ -48,6 +50,7 @@ pub use info::entry_from_info;
 pub(crate) use info::read_colour_tags;
 pub use inspect::{inspect, pin_target, verify_pin, PinTarget};
 pub use meta::EntryMeta;
+pub use short_type_name::short_type_name;
 pub use thumbnail::{
     cached_thumbnail, cached_thumbnail_for, thumbnail_file, thumbnail_path, CachedThumbnail, ThumbnailFlavor,
     THUMBNAIL_ATTRIBUTES,

@@ -382,6 +382,8 @@ fn every_setting_of_the_earlier_layout_is_on_one_of_the_new_pages() {
         // The app stays loaded after its last window, as Windows
         // Explorer always runs (PERF-009).
         "Keep OpenXplorer ready",
+        // Short names of file types, Windows' in Pure Windows mode.
+        "Type names",
     ];
     for title in added_since {
         settings.row(title);

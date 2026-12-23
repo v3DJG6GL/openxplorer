@@ -222,6 +222,46 @@ impl ColumnHeaderStyle {
     }
 }
 
+/// How the lists name the types of files (`preferences.typeNames`,
+/// VIEW-087).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TypeNames {
+    /// "Tar Archive", "Word Document" ([`crate::entry::short_type_name`]).
+    #[default]
+    Short,
+    /// As Windows 11 File Explorer writes them: "Tar Archive
+    /// (gzip-compressed)", "Microsoft Word Document".
+    Windows,
+}
+
+impl TypeNames {
+    /// Every way to name types, the default first.
+    pub const ALL: [TypeNames; 2] = [TypeNames::Short, TypeNames::Windows];
+
+    /// The value stored in `settings.json`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TypeNames::Short => "short",
+            TypeNames::Windows => "windows",
+        }
+    }
+
+    /// The names stored as `key`, or `None` for anything else.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|names| names.as_str() == key)
+    }
+
+    /// True for short names, the default, which is not stored.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(super) fn is_short(&self) -> bool {
+        *self == TypeNames::Short
+    }
+}
+
 /// How a ZIP opens when the app opens archives itself
 /// (`preferences.zipOpening`, ARC-026).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]

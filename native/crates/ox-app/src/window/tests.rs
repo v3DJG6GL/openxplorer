@@ -148,6 +148,7 @@ mod text_field_tab_keys;
 mod tiles_and_content;
 mod tooltip_hiding;
 mod tooltips;
+mod type_names;
 mod typed_addresses;
 mod undo_without_recycle_bin;
 pub(super) mod view_styles;

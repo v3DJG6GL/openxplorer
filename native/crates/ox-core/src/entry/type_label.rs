@@ -45,16 +45,16 @@ pub(super) const EMPTY_FILE_TYPE: &str = "application/x-zerosize";
 
 /// What decides a type's name besides the item itself.
 #[derive(Debug, Clone, Copy)]
-struct Desktop {
+pub(super) struct Desktop {
     /// The desktop's language is English, so GIO's descriptions are too.
-    english: bool,
+    pub(super) english: bool,
     /// An app opens PDFs.
-    has_pdf_reader: bool,
+    pub(super) has_pdf_reader: bool,
 }
 
 impl Desktop {
     /// This computer's.
-    fn current() -> Self {
+    pub(super) fn current() -> Self {
         Self {
             english: crate::i18n::desktop_language_is_english(),
             has_pdf_reader: has_pdf_reader(),
@@ -88,24 +88,29 @@ fn file_type_label(content_type: Option<&str>, name: &str, desktop: Desktop) -> 
     let guessed =
         (content_type == Some(EMPTY_FILE_TYPE)).then(|| gio::content_type_guess(Some(name), None).0);
     let content_type = guessed.as_deref().or(content_type);
-    if let Some(content_type) = content_type {
-        if let Some(label) = windows_name(content_type, desktop) {
-            return label;
-        }
-        if desktop.english && names_by_extension(content_type) {
-            return extension_label(name).unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TYPE));
-        }
-        let description = gio::content_type_get_description(content_type);
-        if !is_generic(content_type, &description) {
-            return if desktop.english {
-                title_case(&description)
-            } else {
-                description.into()
-            };
-        }
+    let by_type = content_type
+        .filter(|content_type| !(desktop.english && names_by_extension(content_type)))
+        .and_then(|content_type| registered_name(content_type, desktop));
+    by_type
+        .or_else(|| desktop.english.then(|| extension_label(name)).flatten())
+        .unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TYPE))
+}
+
+/// The name of `content_type` that no file name decides: Windows' own, else
+/// GIO's description; `None` for a type GIO cannot describe.
+pub(super) fn registered_name(content_type: &str, desktop: Desktop) -> Option<String> {
+    if let Some(label) = windows_name(content_type, desktop) {
+        return Some(label);
     }
-    let by_extension = desktop.english.then(|| extension_label(name)).flatten();
-    by_extension.unwrap_or_else(|| crate::i18n::gettext(UNKNOWN_TYPE))
+    let description = gio::content_type_get_description(content_type);
+    if is_generic(content_type, &description) {
+        return None;
+    }
+    Some(if desktop.english {
+        title_case(&description)
+    } else {
+        description.into()
+    })
 }
 
 /// Windows' registered name for `content_type`, for the types it names

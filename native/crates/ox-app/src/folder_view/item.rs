@@ -21,10 +21,12 @@ use ox_core::location::{
     LocationContext,
 };
 use ox_core::search::display_path;
+use ox_core::settings::TypeNames;
 
 use crate::folder_view::filter::Visibility;
-use crate::folder_view::groups::{Group, GroupClocks, Grouping};
+use crate::folder_view::groups::{Group, GroupClocks, Grouping, KnownTitle};
 use crate::folder_view::sorting::{SortKey, SortName};
+use crate::folder_view::type_names;
 use crate::icons::{Art, Emblems};
 use crate::properties::FolderSizeState;
 
@@ -34,6 +36,9 @@ use crate::properties::FolderSizeState;
 struct PreparedEntry {
     name_sort_key: SortKey,
     type_sort_key: OnceCell<SortKey>,
+    /// The short name of the type and its key, worked out the first time a
+    /// list with short type names asks.
+    short_type: OnceCell<KnownTitle>,
     /// Worked out the first time a search or a group reads it.
     lowercase_name: OnceCell<Box<str>>,
     /// The art with no icon chosen in File icons, and the emblems over it,
@@ -142,6 +147,7 @@ impl PreparedEntry {
         Self {
             name_sort_key: SortKey::new(&entry.name),
             type_sort_key: OnceCell::new(),
+            short_type: OnceCell::new(),
             lowercase_name: OnceCell::new(),
             looks: OnceCell::new(),
             entry,
@@ -244,12 +250,31 @@ impl FileItem {
         }
     }
 
-    /// Natural-order key of the type label.
+    /// The name of the item's type as the lists show it: short, or in full
+    /// as Settings' "Type names" says.
+    pub(crate) fn type_name(&self) -> &str {
+        match type_names::shown() {
+            TypeNames::Short => self.short_type().title(),
+            TypeNames::Windows => &self.entry().type_label,
+        }
+    }
+
+    /// Natural-order key of [`Self::type_name`].
     pub(crate) fn type_sort_key(&self) -> &SortKey {
         let prepared = self.prepared();
+        match type_names::shown() {
+            TypeNames::Short => self.short_type().key(),
+            TypeNames::Windows => prepared
+                .type_sort_key
+                .get_or_init(|| SortKey::new(&prepared.entry.type_label)),
+        }
+    }
+
+    fn short_type(&self) -> &KnownTitle {
+        let prepared = self.prepared();
         prepared
-            .type_sort_key
-            .get_or_init(|| SortKey::new(&prepared.entry.type_label))
+            .short_type
+            .get_or_init(|| KnownTitle::of_short_type(&prepared.entry.type_label))
     }
 
     /// Lower-cased name for the search filter.

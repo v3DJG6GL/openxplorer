@@ -3,7 +3,7 @@
 //! and appearance.
 
 use gtk::prelude::*;
-use ox_core::settings::{Appearance, Theme, View};
+use ox_core::settings::{Appearance, PreferencesUpdate, Theme, TypeNames, View};
 
 use crate::folder_view::cells::FileCell;
 use crate::folder_view::column_titles;
@@ -317,7 +317,8 @@ fn listed_links_and_read_only_files_carry_their_emblems() {
 /// GIO's "Word 2007 document", "Excel 2007 spreadsheet" and "Plain text
 /// document"; it shows the names Windows 11 gives these types. The files
 /// are real, so GIO names their types, the app's loader lists them and
-/// the details view draws the cells read here.
+/// the details view draws the cells read here, with Settings' "Type names"
+/// at Windows.
 ///
 /// parity: VIEW-002
 #[gtk::test]
@@ -333,6 +334,13 @@ fn the_type_column_shows_the_windows_names_for_documents() {
         fixture.write(name);
     }
     let test = TestWindow::open(&fixture.uri());
+    super::view_styles::change_preferences(
+        &test,
+        &PreferencesUpdate {
+            type_names: Some(TypeNames::Windows),
+            ..PreferencesUpdate::default()
+        },
+    );
     test.activate("view", Some("details"));
     let column_view = test.window.folder_pane().details().column_view().clone();
     let shown_texts = || -> Vec<String> {

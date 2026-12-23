@@ -141,10 +141,7 @@ fn photo_tooltip(owners: &CellOwners, item: &FileItem) -> String {
         &[("name", &name), ("folder", &folder)],
     )];
     if !entry.type_label.is_empty() {
-        lines.push(format_message(
-            "Item type: {type}",
-            &[("type", &entry.type_label)],
-        ));
+        lines.push(format_message("Item type: {type}", &[("type", item.type_name())]));
     }
     if let Some(date) = photo_date(entry) {
         let date = format::date_short_time_text(Some(date));

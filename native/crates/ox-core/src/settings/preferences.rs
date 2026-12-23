@@ -12,8 +12,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, View,
-    ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, TypeNames,
+    View, ZipOpening,
 };
 use super::file_icons::{canonical_file_icons, read_file_icons, FileIcons};
 use super::pane_options::DetailsPaneOptions;
@@ -889,6 +889,10 @@ pub struct Preferences {
     /// choice of absolute dates keeps it.
     #[serde(skip_serializing_if = "is_true")]
     pub absolute_dates: bool,
+    /// How the Type column and the groups name file types; stored only when
+    /// not short.
+    #[serde(skip_serializing_if = "TypeNames::is_short")]
+    pub type_names: TypeNames,
     /// Each folder remembers its own display style: Windows' "Remember
     /// each folder's view settings" (Dolphin's `GlobalViewProps`,
     /// inverted). On by default, as in Windows 11; stored only when off.
@@ -1266,6 +1270,7 @@ impl Default for Preferences {
             tab_switches_split_panes: false,
             folder_tree: FolderTreeOptions::default(),
             absolute_dates: true,
+            type_names: TypeNames::Short,
             per_folder_views: true,
             selection_marker: false,
             item_checks_on_ctrl: true,
@@ -1696,6 +1701,7 @@ impl Preferences {
         }
         replace_if_some(&mut self.folder_tree, update.folder_tree);
         replace_if_some(&mut self.absolute_dates, update.absolute_dates);
+        replace_if_some(&mut self.type_names, update.type_names);
         replace_if_some(&mut self.per_folder_views, update.per_folder_views);
         replace_if_some(&mut self.selection_marker, update.selection_marker);
         replace_if_some(&mut self.item_checks_on_ctrl, update.item_checks_on_ctrl);
@@ -2128,6 +2134,8 @@ pub struct PreferencesUpdate {
     pub folder_tree: Option<FolderTreeOptions>,
     /// Show absolute dates instead of relative ones.
     pub absolute_dates: Option<bool>,
+    /// How the lists name file types.
+    pub type_names: Option<TypeNames>,
     /// Remember a display style for each folder.
     pub per_folder_views: Option<bool>,
     /// Show the hover selection marker.
@@ -2385,6 +2393,7 @@ impl PreferencesUpdate {
             tab_switches_split_panes: flag("tabSwitchesSplitPanes"),
             folder_tree: values.get("folderTree").and_then(FolderTreeOptions::from_json),
             absolute_dates: flag("absoluteDates"),
+            type_names: text("typeNames").and_then(TypeNames::from_key),
             per_folder_views: flag("perFolderViews"),
             selection_marker: flag("selectionMarker"),
             item_checks_on_ctrl: flag("itemChecksOnCtrl"),

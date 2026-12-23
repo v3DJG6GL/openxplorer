@@ -73,7 +73,7 @@ fn infotip(item: &FileItem, summary: Option<&FolderSummary>) -> Option<String> {
         }
     } else {
         if !entry.type_label.is_empty() {
-            lines.push(format_message("Type: {type}", &[("type", &entry.type_label)]));
+            lines.push(format_message("Type: {type}", &[("type", item.type_name())]));
         }
         if let Some(size) = item.file_size() {
             let size = format::short_size(size);
@@ -94,7 +94,7 @@ pub(crate) fn spoken_infotip(item: &FileItem) -> String {
     let entry = item.entry();
     let mut parts = Vec::new();
     if entry.is_dir && !entry.type_label.is_empty() {
-        parts.push(format_message("Type: {type}", &[("type", &entry.type_label)]));
+        parts.push(format_message("Type: {type}", &[("type", item.type_name())]));
     }
     parts.extend(
         infotip(item, None)

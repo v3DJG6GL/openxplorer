@@ -10,11 +10,13 @@ use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
+use ox_core::settings::TypeNames;
 
 use crate::folder_view::groups::{self, Group, GroupClocks, Grouping};
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sort_roles::{accessed_date, extension, photo_date, SortBy, SortRole};
 use crate::folder_view::sorting::{self, SortColumn, SortDirection, SortKey};
+use crate::folder_view::type_names;
 
 /// The item a folder model hands to its filter or sorters.
 pub(super) fn as_item(object: &glib::Object) -> &FileItem {
@@ -78,6 +80,8 @@ pub(super) struct SortOptions {
     pub(super) column_direction: SortDirection,
     pub(super) role: Option<(SortRole, SortDirection)>,
     pub(super) grouping: Option<(Grouping, GroupClocks)>,
+    /// The names the Type column sorts by.
+    pub(super) type_names: TypeNames,
 }
 
 impl Default for SortOptions {
@@ -88,6 +92,7 @@ impl Default for SortOptions {
             column_direction: SortDirection::Ascending,
             role: None,
             grouping: None,
+            type_names: type_names::shown(),
         }
     }
 }
@@ -346,7 +351,7 @@ fn sort_key(items: &[FileItem], by: SortBy, direction: SortDirection) -> Key {
         SortBy::Column(SortColumn::Modified) => numbers(&|item| known(item.entry().modified)),
         SortBy::Column(SortColumn::Size) => numbers(&|item| item.sort_size().into()),
         SortBy::Column(SortColumn::Deleted) => numbers(&|item| known(item.entry().trash_deletion_date)),
-        SortBy::Column(SortColumn::Type) => by_text(&|item| Some(&item.entry().type_label)),
+        SortBy::Column(SortColumn::Type) => by_text(&|item| Some(item.type_name())),
         SortBy::Column(SortColumn::FolderPath) => by_key(&|item| item.folder_path().key.clone()),
         SortBy::Column(SortColumn::OriginalLocation) => by_key(&|item| item.original_location().key.clone()),
         SortBy::Column(SortColumn::GitStatus) => {

@@ -41,6 +41,7 @@ pub(crate) mod shown_name;
 pub(crate) mod sort_roles;
 pub(crate) mod sorting;
 pub(crate) mod tree;
+pub(crate) mod type_names;
 pub(crate) mod watch;
 
 pub(crate) use cells::{directory_icon, icon_texture, FolderPicture, CUSTOM_ICON, FOLDER_PICTURE};

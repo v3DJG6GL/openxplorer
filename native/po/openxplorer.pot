@@ -3793,7 +3793,7 @@ msgstr ""
 msgid "Window and layout"
 msgstr ""
 
-#: crates/ox-app/src/settings_page/appearance.rs
+#: crates/ox-app/src/settings_page/appearance.rs crates/ox-app/src/settings_page/files_folders.rs
 msgid "Windows"
 msgstr ""
 
@@ -4876,6 +4876,10 @@ msgid "How Calculate folder size counts a folder, and what it leaves out."
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "How lists name file types when they show, sort or group them: Short writes “Tar Archive”, Windows writes “Tar Archive (gzip-compressed)”. Properties and the Details pane always show the full name."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "How sizes are counted"
 msgstr ""
 
@@ -5016,6 +5020,10 @@ msgid "Scans include hidden files, but skip links, nested filesystem mounts and 
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Short"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
 msgid "Shortcuts made by dragging, Create shortcut or Send to are named “Report - Shortcut”, as in Windows. Off: they keep the item's own name and add (2) only when that name is taken."
 msgstr ""
 
@@ -5077,6 +5085,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "The rest of File Explorer's folder options: browsing folders in one window or several, privacy, the status bar, pop-up descriptions, typing into the search box, and Apply to Folders. Also in … > Options."
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "Type names"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -5241,6 +5253,10 @@ msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
 msgid "thumbnails thumbnail image photo preview icons cache"
+msgstr ""
+
+#: crates/ox-app/src/settings_page/files_folders.rs
+msgid "type names column file types kind short long full description archive group by type sort windows"
 msgstr ""
 
 #: crates/ox-app/src/settings_page/files_folders.rs
@@ -11621,6 +11637,50 @@ msgstr ""
 
 #: crates/ox-core/src/entry/error.rs
 msgid "Only folders and network shares can be pinned to Quick access."
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "AppImage"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "Disc Image"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "Excel Worksheet"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "Installer Package"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "ODP Presentation"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "ODS Spreadsheet"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "ODT Document"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "PowerPoint Presentation"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "Torrent File"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "Word Document"
+msgstr ""
+
+#: crates/ox-core/src/entry/short_type_name.rs
+msgid "ZIP Archive"
 msgstr ""
 
 #: crates/ox-core/src/entry/type_label.rs

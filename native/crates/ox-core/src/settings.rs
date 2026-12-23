@@ -57,7 +57,7 @@ pub use crate::private_storage::{StorageError, StorageRefusal};
 pub use crate::transfer::{CopyVerify, COPY_SPEED_LIMITS};
 pub use choices::{
     Appearance, ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme,
-    View, ZipOpening,
+    TypeNames, View, ZipOpening,
 };
 pub use error::SettingsError;
 pub use file_icons::{

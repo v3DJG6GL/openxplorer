@@ -17,7 +17,7 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use ox_core::settings::{CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, ViewOptions};
+use ox_core::settings::{CopyVerify, EmptySpaceDoubleClick, PreferencesUpdate, TypeNames, ViewOptions};
 
 use super::bindings::{Choice, PreferenceBinding};
 use super::group::SettingsGroup;
@@ -35,6 +35,27 @@ const RELATIVE_DATES: RowText = RowText {
     description: "Show “Today” and “Yesterday” with the time; off, every date is shown in full.",
     keywords: "relative dates date modified time today yesterday absolute short format column",
 };
+
+const TYPE_NAMES: RowText = RowText {
+    title: "Type names",
+    description: "How lists name file types when they show, sort or group them: Short writes “Tar \
+                  Archive”, Windows writes “Tar Archive (gzip-compressed)”. Properties and the \
+                  Details pane always show the full name.",
+    keywords: "type names column file types kind short long full description archive group by type \
+               sort windows",
+};
+
+/// The ways to name file types, the default first.
+const TYPE_NAME_CHOICES: [Choice<TypeNames>; 2] = [
+    Choice {
+        value: TypeNames::Short,
+        label: crate::i18n::message_id("Short"),
+    },
+    Choice {
+        value: TypeNames::Windows,
+        label: crate::i18n::message_id("Windows"),
+    },
+];
 
 const FOLDER_STYLES: RowText = RowText {
     title: "Remember each folder's view settings",
@@ -543,6 +564,19 @@ fn details_group(page: &SettingsPage) -> SettingsGroup {
     };
     relative_dates.add_control(&page.preference_switch(binding), ControlName::RowTitle);
     group.add_row(&relative_dates);
+    let type_names = SettingRow::new(TYPE_NAMES);
+    let binding = PreferenceBinding {
+        read: |preferences| preferences.type_names,
+        write: |names| PreferencesUpdate {
+            type_names: Some(names),
+            ..PreferencesUpdate::default()
+        },
+    };
+    type_names.add_control(
+        &page.preference_choice(&TYPE_NAME_CHOICES, binding),
+        ControlName::RowTitle,
+    );
+    group.add_row(&type_names);
     let item_counts = SettingRow::new(ITEM_COUNTS);
     let binding = ViewOptionBinding {
         read: |options| options.count_folder_items,

@@ -409,7 +409,7 @@ impl ItemLines {
             String::new()
         };
         Self {
-            kind: entry.type_label.clone(),
+            kind: item.type_name().to_owned(),
             size,
             modified,
         }
@@ -1194,6 +1194,13 @@ impl FileCell {
         self.show_art(item);
         imp.label.set_text(&item.entry().name);
         self.show_tag_dots(item.entry().meta.colour_tags);
+        self.show_item_facts(item);
+    }
+
+    /// Shows the type, size and date modified of `item` in Tiles and
+    /// Content, as Windows 11 does.
+    pub(crate) fn show_item_facts(&self, item: &FileItem) {
+        let imp = self.imp();
         if imp.shows_item_lines.get() {
             let mut lines = ItemLines::of(item);
             let folder_like = opens_as_folder(item);

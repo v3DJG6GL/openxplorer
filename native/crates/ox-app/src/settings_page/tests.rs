@@ -30,6 +30,7 @@ mod indexing;
 mod moved_from_more;
 mod passwordless;
 mod redesign;
+mod type_names;
 mod window_decorations;
 mod windows_mode;
 

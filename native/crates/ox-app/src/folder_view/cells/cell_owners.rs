@@ -819,25 +819,33 @@ impl CellOwners {
                 row.set_accessible_label(&self.shown_name(&item));
             }
         }
-        let bound: Vec<(gtk::ListItem, gtk::Widget, FileItem)> = self
-            .owners
-            .borrow()
-            .iter()
-            .filter_map(|owner| {
-                let (cell, item) = owner.bound_cell()?;
-                Some((owner.gtk_list_item()?, cell, item))
-            })
-            .collect();
         let words = self.marked_words();
-        for (list_item, cell, item) in bound {
-            if let Some(cell) = cell.downcast_ref::<FileCell>() {
-                // The name a screen reader reads follows the one shown,
-                // as binding set them together.
-                let name = self.shown_name(&item);
-                list_item.set_accessible_label(&name);
-                cell.show_name(&name, &words);
-            }
+        for (list_item, cell, item) in self.bound_file_cells() {
+            // The name a screen reader reads follows the one shown,
+            // as binding set them together.
+            let name = self.shown_name(&item);
+            list_item.set_accessible_label(&name);
+            cell.show_name(&name, &words);
         }
+    }
+
+    /// Shows the types of the bound cells again, and tells a screen reader,
+    /// after Settings changed how types are named (VIEW-087).
+    pub(crate) fn show_types_again(&self) {
+        for (list_item, cell, item) in self.bound_file_cells() {
+            list_item.set_accessible_description(&super::row_tooltip::spoken_infotip(&item));
+            cell.show_item_facts(&item);
+        }
+    }
+
+    /// The cells that show an item's name now, with their list items.
+    fn bound_file_cells(&self) -> Vec<(gtk::ListItem, FileCell, FileItem)> {
+        let owners = self.owners.borrow();
+        let bound = owners.iter().filter_map(|owner| {
+            let (cell, item) = owner.bound_cell()?;
+            Some((owner.gtk_list_item()?, cell.downcast().ok()?, item))
+        });
+        bound.collect()
     }
 
     /// The accessible labels of the list items bound now, each once and

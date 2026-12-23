@@ -29,7 +29,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::choices::{
-    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, ZipOpening,
+    ColumnHeaderStyle, ContextMenu, EmptySpaceDoubleClick, IconSpacing, StripPosition, Theme, TypeNames,
+    ZipOpening,
 };
 use super::preferences::{Preferences, PreferencesUpdate};
 use crate::transfer::CopyVerify;
@@ -161,6 +162,7 @@ pub const WINDOWS_SETTINGS: &[WindowsSetting] = &[
     like_windows!("showGitStatus", show_git_status, false, "Show Git status and branch in repositories"),
     like_windows!("systemWindowDecorations", system_window_decorations, false, "Use system window decorations"),
     like_windows!("absoluteDates", absolute_dates, true, "Relative dates (Today, Yesterday)"),
+    like_windows!("typeNames", type_names, TypeNames::Windows, "Type names"),
     like_windows!("allowLinuxNameCharacters", allow_linux_name_characters, false, "Allow Linux file name characters when renaming"),
     like_windows!("shortcutSuffix", shortcut_suffix, true, "Add “ - Shortcut” to new shortcuts"),
     like_windows!("advancedBulkRename", advanced_bulk_rename, false, "Offer Bulk Rename for multiple selected items"),

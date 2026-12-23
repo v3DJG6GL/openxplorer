@@ -26,10 +26,12 @@ use gtk::glib;
 use ox_core::i18n::{gettext, gettext_static};
 
 use ox_core::grouping::{Calendar, DateRanges, GroupBy, NameGroup};
+use ox_core::settings::TypeNames;
 
 use crate::folder_view::item::FileItem;
 use crate::folder_view::sort_roles::{accessed_date, extension, photo_date, SortBy, SortRole, SortState};
 use crate::folder_view::sorting::{SortColumn, SortKey};
+use crate::folder_view::type_names;
 use crate::i18n::message_id;
 
 /// Seconds in a day for the fixed-offset test dates.
@@ -129,20 +131,31 @@ pub(crate) struct Grouping {
 }
 
 impl Grouping {
+    /// Whether the groups are the types of the items.
+    pub(crate) fn is_by_type(self) -> bool {
+        match self.by {
+            GroupBy::SortKey => self.sort.by == SortBy::Column(SortColumn::Type),
+            by => by == GroupBy::Type,
+        }
+    }
+
     /// The grouping by `by` within `sort`; `None` for no groups.
     pub(crate) fn of(by: GroupBy, sort: SortState) -> Option<Self> {
         by.is_grouped().then_some(Self { by, sort })
     }
 }
 
-/// Everything grouping by date depends on, worked out once when the
-/// listing is grouped: the sort key's periods and Explorer's.
+/// Everything grouping depends on besides the items, worked out once when
+/// the listing is grouped: the sort key's periods and Explorer's, and how
+/// types are named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct GroupClocks {
     /// The periods of [`GroupBy::SortKey`].
     pub clock: GroupClock,
     /// Explorer's periods of [`GroupBy::Modified`] and [`GroupBy::Created`].
     pub dates: DateRanges,
+    /// The names the groups by type have.
+    pub type_names: TypeNames,
 }
 
 impl GroupClocks {
@@ -161,6 +174,7 @@ impl GroupClocks {
         Some(Self {
             clock: GroupClock::at(&now)?,
             dates: calendar.date_ranges(),
+            type_names: type_names::shown(),
         })
     }
 }
@@ -213,7 +227,7 @@ fn work_out_group(grouping: Grouping, item: &FileItem, clocks: &GroupClocks) -> 
         }
         GroupBy::Modified => period(entry.modified),
         GroupBy::Created => period(entry.meta.created),
-        GroupBy::Type => Group::texted(&entry.type_label, 1),
+        GroupBy::Type => Group::texted(item.type_name(), 1),
         GroupBy::Size => size_group(item),
     }
 }
@@ -233,30 +247,61 @@ pub(crate) fn compare_groups(grouping: Grouping, a: &Group, b: &Group) -> Orderi
 /// A group's title and its natural-order key, shared by every item of the
 /// group: a folder has few groups and many items.
 #[derive(Debug, Clone)]
-struct KnownTitle(Rc<str>, Rc<SortKey>);
+pub(crate) struct KnownTitle(Rc<str>, Rc<SortKey>);
 
 /// How many titles are kept to be shared.
 const MOST_TITLES: usize = 1024;
 
+type KnownTitles = RefCell<HashMap<Rc<str>, KnownTitle>>;
+
 thread_local! {
-    static TITLES: RefCell<HashMap<Rc<str>, KnownTitle>> = RefCell::default();
+    static TITLES: KnownTitles = RefCell::default();
+    /// The short names of types, by their full names.
+    static SHORT_TYPES: KnownTitles = RefCell::default();
 }
 
 impl KnownTitle {
     /// The one kept for `title`, worked out the first time.
     fn of(title: &str) -> Self {
-        TITLES.with_borrow_mut(|titles| {
-            if let Some(known) = titles.get(title) {
-                return known.clone();
-            }
+        Self::kept(&TITLES, title, || {
+            Self(title.into(), Rc::new(SortKey::new(title)))
+        })
+    }
+
+    /// The short name of the type whose full name is `full`.
+    pub(crate) fn of_short_type(full: &str) -> Self {
+        Self::kept(&SHORT_TYPES, full, || {
+            Self::of(&ox_core::entry::short_type_name(full))
+        })
+    }
+
+    /// What `titles` keeps for `text`, `work_out` the first time.
+    fn kept(
+        titles: &'static std::thread::LocalKey<KnownTitles>,
+        text: &str,
+        work_out: impl FnOnce() -> Self,
+    ) -> Self {
+        if let Some(known) = titles.with_borrow(|titles| titles.get(text).cloned()) {
+            return known;
+        }
+        let known = work_out();
+        titles.with_borrow_mut(|titles| {
             if titles.len() >= MOST_TITLES {
                 titles.clear();
             }
-            let shared: Rc<str> = title.into();
-            let known = Self(Rc::clone(&shared), Rc::new(SortKey::new(title)));
-            titles.insert(shared, known.clone());
-            known
-        })
+            titles.insert(text.into(), known.clone());
+        });
+        known
+    }
+
+    /// The title itself.
+    pub(crate) fn title(&self) -> &str {
+        &self.0
+    }
+
+    /// Its natural-order key.
+    pub(crate) fn key(&self) -> &SortKey {
+        &self.1
     }
 }
 
@@ -314,7 +359,7 @@ pub(crate) fn group_of(by: SortBy, item: &FileItem, clock: &GroupClock) -> Group
         ) => name_group(item),
         SortBy::Column(SortColumn::Size) => size_group(item),
         SortBy::Column(SortColumn::Modified) => clock.period(entry.modified),
-        SortBy::Column(SortColumn::Type) => Group::texted(&entry.type_label, 1),
+        SortBy::Column(SortColumn::Type) => Group::texted(item.type_name(), 1),
         SortBy::Column(SortColumn::FolderPath) => Group::texted(&item.folder_path().text, 1),
         SortBy::Column(SortColumn::OriginalLocation) => Group::texted(&item.original_location().text, 1),
         SortBy::Column(SortColumn::Deleted) => clock.period(entry.trash_deletion_date),
