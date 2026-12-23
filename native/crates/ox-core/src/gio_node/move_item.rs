@@ -28,7 +28,7 @@ use rustix::fs::{renameat_with, RenameFlags, CWD};
 use rustix::io::Errno;
 
 use super::{gio_cancellable, local, local_path_of, GioNode};
-use crate::transfer::{check_cancelled, verify_installation, Cancellation, Node, TransferError};
+use crate::transfer::{check_cancelled, name_taken, verify_installation, Cancellation, Node, TransferError};
 
 /// Whether a move may overwrite an existing item at the target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,14 +201,6 @@ impl GioNode {
         }
         Err(error.into())
     }
-}
-
-/// The refusal of a move or publication onto a name that is taken.
-fn name_taken(target: &dyn Node) -> TransferError {
-    TransferError::Exists(crate::i18n::format_message(
-        "An item named “{name}” already exists. Nothing was overwritten.",
-        &[("name", &target.display_name())],
-    ))
 }
 
 /// Maps a failed native move. With Replace, "cannot overwrite here" asks the

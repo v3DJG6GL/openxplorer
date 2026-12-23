@@ -480,10 +480,10 @@ fn a_gone_or_held_file_asks_in_windows_words() {
 
 /// Takes write permission from a folder, and gives it back when dropped,
 /// also when the test fails, so the fixture can be removed.
-struct Locked(std::path::PathBuf);
+pub(super) struct Locked(std::path::PathBuf);
 
 impl Locked {
-    fn new(folder: std::path::PathBuf) -> Self {
+    pub(super) fn new(folder: std::path::PathBuf) -> Self {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).expect("lock the folder");
         Self(folder)

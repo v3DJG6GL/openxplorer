@@ -237,6 +237,40 @@ fn names_and_links_fat_cannot_store_are_renamed_or_left_out_as_answered() {
     fixture.assert_no_staging();
 }
 
+/// With Refuse, an item whose new name is taken fails by its own name,
+/// and one the user left out is still skipped, as the user answered.
+///
+/// parity: XFER-028, XFER-007
+#[test]
+fn a_new_name_that_is_taken_is_reported_and_an_answered_skip_is_not() {
+    let fixture = Fixture::new();
+    let renamed = fixture.source_folder.join("a:b.txt");
+    let left_out = fixture.source_folder.join("aux.log");
+    write(&renamed, "a");
+    write(&left_out, "aux");
+    write(&fixture.destination_folder.join("a_b.txt"), "mine");
+    let mut engine = fixture
+        .engine(Arc::new(FatStick { free: None }))
+        .with_unstorable_question(|item| match item.reason {
+            UnstorableReason::InvalidCharacters => UnstorableAnswer::Replace,
+            UnstorableReason::WindowsName | UnstorableReason::SymbolicLink => UnstorableAnswer::Skip,
+        });
+
+    let result = fixture.run(
+        &mut engine,
+        &[&renamed, &left_out],
+        Request::Copy(ConflictPolicy::Refuse),
+    );
+
+    assert_eq!(
+        result.errors,
+        ["a:b.txt: An item named “a_b.txt” already exists. Nothing was overwritten."]
+    );
+    assert_eq!(result.skipped, [file_uri(&left_out)]);
+    assert_eq!(read(&fixture.destination_folder.join("a_b.txt")), "mine");
+    fixture.assert_no_staging();
+}
+
 /// "Do this for all such items" covers the whole operation: a paste whose
 /// conflict answers split it into one run per policy is asked once.
 ///

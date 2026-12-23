@@ -99,7 +99,8 @@ pub use extract::{
 };
 pub use gio_reader::GioArchiveReader;
 pub use member_names::{
-    is_safe_member as is_safe_member_name, is_supported_archive, shown_member_name, suggested_folder_name,
+    is_hidden_character, is_safe_member as is_safe_member_name, is_supported_archive, shown_member_name,
+    suggested_folder_name,
 };
 pub use password::ArchivePassword;
 pub use preview::{remove_old_previews, remove_preview_copy, PreviewCopy, PREVIEW_LIFETIME, PREVIEW_NOTICE};

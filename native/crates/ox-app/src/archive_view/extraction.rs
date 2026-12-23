@@ -15,7 +15,9 @@
 //! message then names them all, as compressing names what it left out
 //! (ARC-023).
 
-use ox_core::archive::{shown_member_name, ArchiveError, ExtractedFolder, LeftOutMemberReason};
+use ox_core::archive::{
+    is_hidden_character, shown_member_name, ArchiveError, ExtractedFolder, LeftOutMemberReason,
+};
 
 use super::compress::{items_message, name_and_reason};
 
@@ -61,8 +63,14 @@ pub(crate) fn extraction_success_text(folder: &ExtractedFolder) -> String {
 /// when everything was extracted as it is. A name is shown as
 /// [`shown_member_name`] makes it: hidden characters replaced and a long
 /// one shortened in the middle, so no name breaks or reorders the list
-/// or pushes it off the screen.
-pub(crate) fn extraction_changes(folder: &ExtractedFolder) -> Option<(&'static str, String)> {
+/// or pushes it off the screen. `not_moved` lists the items that were
+/// unpacked but could not be moved into the chosen folder, each as the
+/// transfer reports it (`name: reason`): their unpacked copies are
+/// deleted, so they are not extracted either.
+pub(crate) fn extraction_changes(
+    folder: &ExtractedFolder,
+    not_moved: &[String],
+) -> Option<(&'static str, String)> {
     let folder_name = shown_member_name(&folder.name);
     let renamed = items_message(
         crate::i18n::message_id(
@@ -82,9 +90,17 @@ pub(crate) fn extraction_changes(folder: &ExtractedFolder) -> Option<(&'static s
     } else {
         crate::i18n::message_id("{name} was extracted without these items:\n\n{items}")
     };
-    let left_out = items_message(left_out_pattern, &folder_name, &folder.left_out, |item| {
-        name_and_reason(&shown_member_name(&item.name), &left_out_reason(item.reason))
-    });
+    let left_out: Vec<String> = folder
+        .left_out
+        .iter()
+        .map(|item| name_and_reason(&shown_member_name(&item.name), &left_out_reason(item.reason)))
+        .chain(
+            not_moved
+                .iter()
+                .map(|failure| failure.replace(is_hidden_character, "\u{fffd}")),
+        )
+        .collect();
+    let left_out = items_message(left_out_pattern, &folder_name, &left_out, String::clone);
     match (renamed, left_out) {
         (Some(renamed), Some(left_out)) => Some((
             ox_core::i18n::gettext_static("Some items were renamed or not extracted"),
@@ -155,8 +171,8 @@ mod tests {
             left_out: Vec::new(),
             renamed: Vec::new(),
         };
-        assert_eq!(extraction_changes(&folder), None);
-        let message = |folder: &ExtractedFolder| extraction_changes(folder).expect("a message");
+        assert_eq!(extraction_changes(&folder, &[]), None);
+        let message = |folder: &ExtractedFolder| extraction_changes(folder, &[]).expect("a message");
 
         folder.left_out = vec![
             item("maps/escape", LeftOutMemberReason::UnsafeLink),
@@ -251,7 +267,7 @@ mod tests {
                     logs/day:1.txt → day_1.txt\n\
                     logs/day:2.txt → day_2.txt";
         assert_eq!(
-            extraction_changes(&folder),
+            extraction_changes(&folder, &[]),
             Some(("Some items were renamed", list.to_owned()))
         );
 
@@ -260,7 +276,7 @@ mod tests {
             reason: LeftOutMemberReason::LinkToRenamedItem,
         });
         assert_eq!(
-            extraction_changes(&folder),
+            extraction_changes(&folder, &[]),
             Some((
                 "Some items were renamed or not extracted",
                 format!(
@@ -271,7 +287,7 @@ mod tests {
 
         folder.renamed = (0..23).map(renamed).collect();
         folder.left_out.clear();
-        let (_, text) = extraction_changes(&folder).expect("a message");
+        let (_, text) = extraction_changes(&folder, &[]).expect("a message");
         assert!(
             text.ends_with("logs/day:19.txt → day_19.txt\n…and 3 more."),
             "{text}"

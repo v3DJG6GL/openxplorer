@@ -32,7 +32,7 @@ use ox_core::archive::{
 use ox_core::gio_node::GioNode;
 use ox_core::location::{parent_location, validate_name};
 use ox_core::ops::UndoRecord;
-use ox_core::transfer::{Cancellation, Node, TransferMode};
+use ox_core::transfer::{Cancellation, Node, TransferMode, TransferResult};
 
 use crate::archive_view::{
     extraction_changes, extraction_failure_text, ArchiveTarget, ExtractionChoice, EXTRACTION_STOPPED,
@@ -195,7 +195,7 @@ impl BrowserWindow {
             .await
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         self.remember_extraction(&lifted.uri);
-        let changes = extraction_changes(&lifted);
+        let changes = extraction_changes(&lifted, &[]);
         Ok(Some((lifted.uri, changes)))
     }
 
@@ -224,12 +224,6 @@ impl BrowserWindow {
             extracted => extracted.map_err(|error| extraction_failure_text(&error))?,
         };
         let staging = extracted.uri.clone();
-        // The private folder's name means nothing to the user: the
-        // message names the chosen folder.
-        let changes = extraction_changes(&ExtractedFolder {
-            name: last_name(&target).unwrap_or_default(),
-            ..extracted
-        });
         let listed = staging.clone();
         let items = gio::spawn_blocking(move || children_of(&listed))
             .await
@@ -241,20 +235,31 @@ impl BrowserWindow {
                 return Err(ox_core::system_error::message_of(&error));
             }
         };
-        let moved = uris.is_empty()
-            || self
-                .move_extracted_items(
-                    IncomingItems {
-                        mode: TransferMode::Move,
-                        uris,
-                        destination_folder: target.clone(),
-                    },
-                    &archive.uri,
-                )
+        let moved = if uris.is_empty() {
+            Some(TransferResult::default())
+        } else {
+            let incoming = IncomingItems {
+                mode: TransferMode::Move,
+                uris,
+                destination_folder: target.clone(),
+            };
+            self.move_extracted_items(incoming, &archive.uri)
                 .await
-                .is_some_and(|outcome| !outcome.result.cancelled);
+                .map(|outcome| outcome.result)
+                .filter(|result| !result.cancelled)
+        };
         self.discard_private_folder(staging).await;
-        Ok(moved.then_some((target, changes)))
+        Ok(moved.map(|result| {
+            // The private folder's name means nothing to the user: the
+            // message names the chosen folder. What could not be moved out
+            // went with that folder, so it is named as not extracted.
+            let shown = ExtractedFolder {
+                name: last_name(&target).unwrap_or_default(),
+                ..extracted
+            };
+            let changes = extraction_changes(&shown, &result.errors);
+            (target, changes)
+        }))
     }
 
     /// Remembers the extraction that made the folder at `uri` for Undo, as

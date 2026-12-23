@@ -61,6 +61,9 @@ impl FromStr for TransferMode {
 pub enum ConflictPolicy {
     /// Leave the existing item untouched and report the source as skipped.
     Skip,
+    /// Leave the existing item untouched and report the source as failed:
+    /// its name was free when the user was asked about taken ones.
+    Refuse,
     /// Replace existing files and merge same-name folders (Windows-style).
     Replace,
     /// Use the next free `name - Copy (N)` name.
@@ -70,16 +73,18 @@ pub enum ConflictPolicy {
 impl ConflictPolicy {
     /// Every policy, so a protocol name is read back through
     /// [`as_str`](Self::as_str) and each name is spelt once.
-    pub const ALL: [ConflictPolicy; 3] = [
+    pub const ALL: [ConflictPolicy; 4] = [
         ConflictPolicy::Skip,
+        ConflictPolicy::Refuse,
         ConflictPolicy::Replace,
         ConflictPolicy::KeepBoth,
     ];
 
-    /// The protocol name (`skip`, `replace`, `keep-both`).
+    /// The protocol name (`skip`, `refuse`, `replace`, `keep-both`).
     pub fn as_str(self) -> &'static str {
         match self {
             ConflictPolicy::Skip => "skip",
+            ConflictPolicy::Refuse => "refuse",
             ConflictPolicy::Replace => "replace",
             ConflictPolicy::KeepBoth => "keep-both",
         }
@@ -285,11 +290,7 @@ mod tests {
         ] {
             assert_eq!(mode.as_str().parse::<TransferMode>(), Ok(mode));
         }
-        for policy in [
-            ConflictPolicy::Skip,
-            ConflictPolicy::Replace,
-            ConflictPolicy::KeepBoth,
-        ] {
+        for policy in ConflictPolicy::ALL {
             assert_eq!(policy.as_str().parse::<ConflictPolicy>(), Ok(policy));
         }
         assert_eq!(

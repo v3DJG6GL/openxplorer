@@ -563,6 +563,44 @@ fn the_items_without_a_conflict_go_before_the_answers() {
     assert!(matches!(steps.as_slice(), [UndoRecord::Copy { copies }] if copies.len() == 2));
 }
 
+/// An item whose name was free when the check ran, and is taken by the
+/// time it is copied or moved, is reported by name and not skipped
+/// silently, as nobody was asked about it; it stays where it was, the
+/// item that took its name too, and the others still go.
+///
+/// parity: XFER-007, OPS-026
+#[test]
+fn a_free_name_taken_since_the_check_is_reported() {
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let folders = Folders::new();
+        let (src, dst) = (folders.source(), folders.destination());
+        write(&src.join("plan.txt"), b"incoming");
+        write(&src.join("route.txt"), b"route");
+        write(&src.join("Photos/new.png"), b"incoming");
+        fs::create_dir_all(dst.join("Photos")).unwrap();
+        let scan = scan(mode, &src, &["plan.txt", "route.txt", "Photos"], &dst);
+        assert!(!scan.has_conflicts());
+        write(&dst.join("plan.txt"), b"another program's");
+        write(&dst.join("Photos/new.png"), b"another program's");
+
+        let result = run(&scan, &[]).result;
+
+        assert_eq!(
+            result.errors,
+            ["plan.txt", "new.png"].map(|name| format!(
+                "{name}: An item named “{name}” already exists. Nothing was overwritten."
+            )),
+            "{mode:?}"
+        );
+        assert!(result.skipped.is_empty(), "{:?}", result.skipped);
+        for name in ["plan.txt", "Photos/new.png"] {
+            assert_eq!(fs::read(src.join(name)).unwrap(), b"incoming", "{mode:?}");
+            assert_eq!(fs::read(dst.join(name)).unwrap(), b"another program's");
+        }
+        assert_eq!(fs::read(dst.join("route.txt")).unwrap(), b"route");
+    }
+}
+
 /// Stopping at the question keeps what was copied before it, undoably,
 /// and changes none of the files it asked about.
 ///

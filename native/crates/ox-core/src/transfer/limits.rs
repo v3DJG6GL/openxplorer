@@ -284,7 +284,7 @@ impl Incoming<'_> {
         // Checked under the source's own name. A name the destination
         // forbids is never taken there, so an item that will be renamed
         // always counts: the check is conservative.
-        if self.policy == ConflictPolicy::Skip {
+        if matches!(self.policy, ConflictPolicy::Skip | ConflictPolicy::Refuse) {
             let is_taken = child_node(self.folder, source.name())
                 .is_ok_and(|destination| destination.exists(Some(cancel)));
             return !is_taken;

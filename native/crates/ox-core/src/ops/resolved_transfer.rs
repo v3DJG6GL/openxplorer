@@ -408,7 +408,9 @@ impl<'a> Run<'a> {
     fn free_items(&mut self) -> Result<bool, OpsError> {
         let scan = self.scan;
         let groups = [
-            (PlannedKind::Free, ConflictPolicy::Skip),
+            // Nobody was asked about these: a name that is taken after all
+            // is reported, never skipped silently.
+            (PlannedKind::Free, ConflictPolicy::Refuse),
             (PlannedKind::OwnFolderCopy, ConflictPolicy::KeepBoth),
         ];
         for (kind, policy) in groups {

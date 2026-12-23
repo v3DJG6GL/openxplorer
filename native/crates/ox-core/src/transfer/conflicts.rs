@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::names::child_node;
+use super::names::{child_node, name_taken};
 use super::node::{Node, NodeKind};
 use super::types::{ConflictPolicy, TransferMode};
 use crate::location::{new_copy_name, ItemKind};
@@ -46,7 +46,7 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// An invalid name, a failed Keep-both search, or
+    /// An invalid name, a taken name with Refuse, a failed Keep-both search, or
     /// [`TransferError::Cancelled`].
     pub(crate) fn destination_for(
         &self,
@@ -82,6 +82,7 @@ impl Placement<'_> {
         match self.policy {
             // XFER-006: Skip never touches the existing item.
             ConflictPolicy::Skip => Ok(None),
+            ConflictPolicy::Refuse => Err(name_taken(destination.as_ref())),
             ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Some),
             ConflictPolicy::Replace => Ok(Some(destination)),
         }

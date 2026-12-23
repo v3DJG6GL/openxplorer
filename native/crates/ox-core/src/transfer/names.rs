@@ -123,6 +123,14 @@ pub(crate) fn child_node(folder: &dyn Node, name: impl AsRef<OsStr>) -> Result<B
     Ok(folder.child(name))
 }
 
+/// The refusal to write `target`, whose name is taken.
+pub(crate) fn name_taken(target: &dyn Node) -> TransferError {
+    TransferError::Exists(crate::i18n::format_message(
+        "An item named “{name}” already exists. Nothing was overwritten.",
+        &[("name", &target.display_name())],
+    ))
+}
+
 /// True for a non-empty name that is not `.` or `..` and contains no `/` or
 /// NUL byte.
 fn is_single_component(name: &OsStr) -> bool {

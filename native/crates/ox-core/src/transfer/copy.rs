@@ -55,7 +55,7 @@ use super::modes::{
     is_admin, path_for_unix_modes, secure_local_staging, DirectoryModes, ModeTarget, ADMIN_MODE_MASK,
     PRIVATE_DIRECTORY_MODE,
 };
-use super::names::child_node;
+use super::names::{child_node, name_taken};
 use super::node::{ListedChild, Node, NodeInfo, NodeKind, WriteGuard};
 use super::options::Copying;
 use super::parallel::{FileJob, FilePool, Finished, Handled, Workers, MIN_SMALL_FILES, SMALL_FILE};
@@ -693,10 +693,7 @@ impl<'a> Copier<'a> {
         // case, may be an earlier entry's. It stops the item, as a copy onto
         // it would, and is never taken for this entry's to remove.
         if self.unstorable.rules != StorageRules::default() && child_target.exists(Some(self.cancel)) {
-            return Err(TransferError::Exists(crate::i18n::format_message(
-                "An item named “{name}” already exists. Nothing was overwritten.",
-                &[("name", &child_target.display_name())],
-            )));
+            return Err(name_taken(child_target.as_ref()));
         }
         *made = Some(name);
         Ok(Some(child_target))

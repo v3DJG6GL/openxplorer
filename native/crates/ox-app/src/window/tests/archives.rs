@@ -22,6 +22,7 @@ use ox_core::settings::{PreferencesUpdate, ZipOpening};
 use ox_core::transfer::Cancellation;
 
 use super::item_dialogs::{press, texts};
+use super::worker_questions::Locked;
 use crate::archive_view::{extraction_changes, ArchiveBrowserView};
 use crate::test_support::harness::{
     capture, capture_dialog, capture_in_both_themes, capture_popover, descendants, wait_for, wait_until,
@@ -810,6 +811,48 @@ fn both_extract_commands_name_what_changed() {
     check_message("Harbor", "a link, which is only extracted into a new folder");
 }
 
+/// An unpacked item that cannot be moved into the chosen folder is deleted
+/// with the private folder, so after its question the message names it as
+/// not extracted; the archive still has it.
+///
+/// parity: ARC-016, OPS-047
+#[gtk::test]
+fn an_item_that_cannot_be_moved_in_is_named_as_not_extracted() {
+    let fixture = fixture_with_zip();
+    fs::create_dir_all(fixture.path("Harbor/Docs")).expect("an existing folder");
+    let locked = Locked::new(fixture.path("Harbor/Docs"));
+    let test = TestWindow::open(&fixture.uri());
+    test.select_named("Bundle.zip");
+    test.activate("extract-all", None);
+    let frame = test.wait_for_dialog("the Extract dialog");
+    wait_until("the check", || {
+        texts(&frame).iter().any(|text| text.ends_with("unpacked"))
+    });
+    descendants::<gtk::Entry>(&frame)[0].set_text(&fixture.path("Harbor").display().to_string());
+    press(&frame, "Extract");
+
+    let panel = test.window.transfer_panel().clone();
+    wait_until("the action to ask", || panel.asks_about_failure());
+    panel.press_failure("Skip");
+
+    wait_until("the message", || {
+        test.shown_dialog()
+            .is_some_and(|dialog| dialog.title() == "Some items were not extracted")
+    });
+    let message = test.shown_dialog().expect("the message");
+    let shown = texts(&message);
+    assert!(
+        shown
+            .iter()
+            .any(|text| text.starts_with("Harbor was extracted without these items:\n\na.txt: ")),
+        "{shown:?}"
+    );
+    press(&message, "OK");
+    assert!(fixture.path("Harbor/readme.txt").is_file(), "the rest is there");
+    assert!(!fixture.path("Harbor/Docs/a.txt").exists());
+    drop(locked);
+}
+
 /// The message about renamed items and items left out is one dialog, whose
 /// list scrolls when it is long while OK stays in reach.
 ///
@@ -837,7 +880,7 @@ fn renamed_items_and_items_left_out_share_one_message() {
     };
     let fixture = Fixture::standard();
     let test = TestWindow::open(&fixture.uri());
-    let (title, text) = extraction_changes(&folder).expect("a message");
+    let (title, text) = extraction_changes(&folder, &[]).expect("a message");
 
     test.window.show_result_dialog(title, &text);
 
