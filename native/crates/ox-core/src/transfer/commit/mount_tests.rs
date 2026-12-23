@@ -13,8 +13,8 @@ use crate::gio_node::GioNode;
 use crate::location::file_uri;
 use crate::test_support::{in_private_mount_namespace, temporary_folder, BindMount};
 use crate::transfer::{
-    are_hard_links, Cancellation, ConflictPolicy, Node, Operation, TransferEngine, TransferError,
-    TransferResult,
+    are_hard_links, Cancellation, ConflictPolicy, Node, NodeInfo, NodeKind, Operation, TransferEngine,
+    TransferError, TransferResult,
 };
 
 /// The name of a test here, for its mount namespace.
@@ -117,15 +117,20 @@ fn a_folder_is_never_merged_into_itself() {
         return;
     }
     let root = temporary_folder();
+    // Where a folder has several links, as most file systems count them.
+    let _tmpfs = BindMount::with(["-t", "tmpfs", "tmpfs"], root.path()).expect("a tmpfs");
     let trip = folder(root.path(), "real/Trip");
     fs::write(trip.join("map.txt"), "the only map").expect("the file is written");
+    let empty = folder(root.path(), "real/Empty");
+    let shown_empty = folder(root.path(), "source/Empty");
+    let _empty = BindMount::new(&empty, &shown_empty);
     let outer = folder(root.path(), "source/All");
     fs::create_dir(outer.join("Trip")).expect("the mount point is created");
     let _mounted = BindMount::new(&trip, &outer.join("Trip"));
     let real = folder(root.path(), "into/All");
     let _shown_there = BindMount::new(&folder(root.path(), "real"), &real);
 
-    for item in [outer.join("Trip"), outer] {
+    for item in [shown_empty, outer.join("Trip"), outer] {
         let into = if item.ends_with("All") {
             root.path().join("into")
         } else {
@@ -139,6 +144,7 @@ fn a_folder_is_never_merged_into_itself() {
             fs::read(trip.join("map.txt")).expect("still there"),
             b"the only map"
         );
+        assert!(empty.is_dir());
     }
 }
 
@@ -175,22 +181,34 @@ fn one_entry_of_a_folder_is_never_taken_for_two_names() {
     fs::write(real.join("c.txt"), "one file").expect("the file is written");
     assert_eq!(judged(&real.join("a.txt"), &real.join("c.txt")), Ok(false));
 
+    // The same two names, were the item a folder: it can have only one.
+    let [first, second] = ["a.txt", "b.txt"].map(|name| GioNode::new(&file_uri(&real.join(name))));
+    let folder_info = NodeInfo {
+        kind: NodeKind::Directory,
+        ..first.info(None).expect("it is there")
+    };
+    assert_eq!(
+        are_hard_links(&first, &folder_info, &second, &folder_info),
+        refused
+    );
+
     // A file mounted on a name in another folder has one name of its own.
     let shown = folder(root.path(), "shown").join("c.txt");
     fs::write(&shown, "").expect("the mount point is created");
-    let _file = BindMount::new(&real.join("c.txt"), &shown);
+    let file = BindMount::new(&real.join("c.txt"), &shown);
     assert_eq!(judged(&real.join("c.txt"), &shown), refused);
+    drop(file);
+    // Several names elsewhere do not make the mount one of them.
+    let _file = BindMount::new(&real.join("a.txt"), &shown);
+    assert_eq!(judged(&real.join("a.txt"), &shown), refused);
+    assert_eq!(judged(&shown, &real.join("a.txt")), refused);
 
     // A folder that ignores case, where the kernel has them for tmpfs.
     let mount = folder(root.path(), "folding");
-    let mounted = Command::new("mount")
-        .args(["-t", "tmpfs", "-o", "casefold", "tmpfs"])
-        .arg(&mount)
-        .output();
-    if !mounted.is_ok_and(|mounted| mounted.status.success()) {
+    let Some(_mounted) = BindMount::with(["-t", "tmpfs", "-o", "casefold", "tmpfs"], &mount) else {
         eprintln!("no folder that ignores case here");
         return;
-    }
+    };
     let folding = folder(&mount, "Papers");
     let set = Command::new("chattr").arg("+F").arg(&folding).status();
     assert!(set.is_ok_and(|status| status.success()), "chattr +F");
@@ -199,7 +217,6 @@ fn one_entry_of_a_folder_is_never_taken_for_two_names() {
     fs::hard_link(folding.join("Plan.txt"), folding.join("other.txt")).expect("a second name");
     let with_two_names = judged(&folding.join("Plan.txt"), &folding.join("plan.txt"));
     let two_names = judged(&folding.join("Plan.txt"), &folding.join("other.txt"));
-    let _ = Command::new("umount").arg(&mount).status();
 
     assert_eq!(result, refused);
     assert_eq!(with_two_names, refused);

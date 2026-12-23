@@ -49,7 +49,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::conflicts::{ConflictScan, NameConflict, PlannedItem, PlannedKind};
+use super::conflicts::{ConflictScan, MergedFolder, NameConflict, PlannedItem, PlannedKind};
 use super::context::{on_worker, OperationContext, ReplacedFiles};
 use super::error::OpsError;
 use super::folder_groups::FolderGroups;
@@ -64,8 +64,9 @@ use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
 use crate::transfer::{
-    written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
-    Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
+    are_one_empty_folder, written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed,
+    Node, Operation, Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals,
+    MAX_ITEMS,
 };
 use crate::transfer::{ListedFiles, SourceChange, Unreadable};
 
@@ -231,7 +232,7 @@ fn preflight(scan: &ConflictScan, context: &OperationContext) -> Result<(), OpsE
         SourceChange::Kept
     };
     let destination = GioNode::new(&scan.destination_folder);
-    let merged_folders = folder_keys(&scan.merged_folders);
+    let merged_folders = folder_keys(scan.merged_folders.iter().map(|folder| &folder.uri));
     let sources: Vec<GioNode> = scan.selection.iter().map(|uri| GioNode::new(uri)).collect();
     let listed = if context.protection.is_restricted() {
         ListedFiles::of(sources.iter().map(|source| source as &dyn Node), &context.cancel)
@@ -584,13 +585,17 @@ impl<'a> Run<'a> {
     }
 
     /// Removes the merged folders a move emptied, the deepest first; one
-    /// that still holds an item stays.
+    /// that still holds an item stays, and so does one not known to be
+    /// another folder than the one it was merged into.
     fn remove_emptied_folders(&mut self) {
-        for uri in &self.scan.merged_folders {
+        for MergedFolder { uri, into } in &self.scan.merged_folders {
             let folder = GioNode::new(uri);
             let empty = folder.children(None).is_ok_and(|children| children.is_empty());
+            let may_go = empty
+                && self.context.protection.check(uri).is_ok()
+                && are_one_empty_folder(&folder, &GioNode::new(into)) == Ok(false);
             // A folder that cannot go stays; its items moved.
-            if empty && self.context.protection.check(uri).is_ok() && folder.delete().is_ok() {
+            if may_go && folder.delete().is_ok() {
                 self.removed_folders.push(uri.clone());
             }
         }
@@ -606,7 +611,7 @@ impl<'a> Run<'a> {
         for item in &self.landed {
             landed.entry(item.source.as_str()).or_insert(&item.destination);
         }
-        let merged = folder_keys(&self.scan.merged_folders);
+        let merged = folder_keys(self.scan.merged_folders.iter().map(|folder| &folder.uri));
         let mut removed = folder_keys(&self.removed_folders);
         if !removed.is_empty() {
             for uri in &self.total.result.done {
@@ -892,8 +897,8 @@ fn canonical_item(uri: &str) -> String {
 }
 
 /// Index folder membership once per pass over the selection.
-fn folder_keys(folders: &[String]) -> HashSet<String> {
-    folders.iter().map(|uri| canonical_item(uri)).collect()
+fn folder_keys<'a>(folders: impl IntoIterator<Item = &'a String>) -> HashSet<String> {
+    folders.into_iter().map(|uri| canonical_item(uri)).collect()
 }
 
 /// The progress of the whole transfer, whichever thread holds it.

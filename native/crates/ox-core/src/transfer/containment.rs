@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use percent_encoding::percent_decode_str;
 
 use super::error::TransferError;
+use super::names::{child_node, staging_name};
 use super::node::{ItemIdentity, Node};
 use crate::location::split_location;
 
@@ -55,9 +56,33 @@ fn resolved_paths_nest(source: &dyn Node, destination_folder: &dyn Node) -> bool
 /// True when `first` and `second` have local paths and are one folder: a
 /// folder, its symbolic links and its bind mounts are.
 pub(crate) fn is_same_folder(first: &dyn Node, second: &dyn Node) -> bool {
-    let resolved = |folder: &dyn Node| std::fs::canonicalize(folder.path()?).ok();
-    let is_same_path = resolved(first).is_some_and(|path| resolved(second) == Some(path));
-    is_same_path || folder_identity(first).is_some_and(|identity| folder_identity(second) == Some(identity))
+    folder_identity(first).is_some_and(|identity| folder_identity(second) == Some(identity))
+}
+
+/// True when the empty folder `source` is the folder `destination`, under
+/// an address that nothing else tells (a share mounted twice, an overlay
+/// and its upper folder): deleting it would delete the only one. A private
+/// folder made in it for a moment then shows in both.
+///
+/// # Errors
+///
+/// `destination` cannot be listed, or the private folder cannot be made,
+/// looked up or removed, so nothing is known.
+pub(crate) fn are_one_empty_folder(source: &dyn Node, destination: &dyn Node) -> Result<bool, TransferError> {
+    // As after most merges: the destination holds what `source` does not.
+    if !destination.children(None)?.is_empty() {
+        return Ok(false);
+    }
+    let probe = child_node(source, staging_name()?)?;
+    let counterpart = child_node(destination, probe.name())?;
+    probe.create_directory(None)?;
+    let seen = counterpart.info(None);
+    probe.delete()?;
+    match seen {
+        Ok(_) => Ok(true),
+        Err(error) if error.is_not_found() => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Which local folder `folder`, or the link to one, leads to.

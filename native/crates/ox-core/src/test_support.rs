@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Fixtures shared by the unit tests of several modules.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -90,22 +91,26 @@ pub(crate) fn in_private_mount_namespace(test: &str) -> bool {
     false
 }
 
-/// A bind mount of `source` on `target` in the test's own mount namespace,
-/// undone when dropped so the temporary folder can be removed.
+/// A mount in the test's own mount namespace, undone when dropped so the
+/// temporary folder can be removed.
 pub(crate) struct BindMount(std::path::PathBuf);
 
 impl BindMount {
     /// Binds `source` on `target`; call only where
     /// [`in_private_mount_namespace`] returned `true`.
     pub(crate) fn new(source: &Path, target: &Path) -> Self {
+        Self::with([OsStr::new("--bind"), source.as_os_str()], target).expect("the bind mount works")
+    }
+
+    /// Mounts what the arguments `what` of `mount` say on `target`; `None`
+    /// where the kernel does not have it.
+    pub(crate) fn with<S: AsRef<OsStr>>(what: impl IntoIterator<Item = S>, target: &Path) -> Option<Self> {
         let status = Command::new("mount")
-            .arg("--bind")
-            .arg(source)
+            .args(what)
             .arg(target)
             .status()
             .expect("mount (util-linux) is required for the mount tests");
-        assert!(status.success(), "the bind mount failed: {status}");
-        Self(target.to_path_buf())
+        status.success().then(|| Self(target.to_path_buf()))
     }
 }
 

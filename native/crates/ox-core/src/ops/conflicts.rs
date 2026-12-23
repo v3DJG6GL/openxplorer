@@ -111,7 +111,16 @@ pub struct ConflictScan {
     pub conflicts: Vec<NameConflict>,
     /// The incoming folders merged into a folder of their name, the
     /// deepest first. A move removes each once it is empty.
-    pub merged_folders: Vec<String>,
+    pub merged_folders: Vec<MergedFolder>,
+}
+
+/// An incoming folder merged into a folder of its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergedFolder {
+    /// The incoming folder.
+    pub uri: String,
+    /// The folder its contents go into.
+    pub into: String,
 }
 
 impl ConflictScan {
@@ -396,7 +405,10 @@ impl Scanner<'_> {
                     depth + 1,
                 )?;
             }
-            self.scan.merged_folders.push(source_uri);
+            self.scan.merged_folders.push(MergedFolder {
+                uri: source_uri,
+                into: existing_uri,
+            });
             return Ok(());
         }
         if inside_itself {
@@ -471,7 +483,7 @@ fn facts_of(info: &NodeInfo) -> ItemFacts {
 mod tests {
     use super::*;
     use crate::location::file_uri;
-    use crate::ops::{run_resolved_transfer, OperationContext};
+    use crate::ops::{run_resolved_transfer, OperationContext, Resolution};
     use crate::test_support::{in_private_mount_namespace, temporary_folder, BindMount};
 
     fn file(size: u64, modified: u64) -> ItemFacts {
@@ -551,6 +563,69 @@ mod tests {
         assert_eq!(outcome.result.skipped.len(), 1, "{:?}", outcome.result);
         assert!(real.join("Trip/Empty").is_dir());
         assert!(real.join("Trip/map.txt").is_file());
+    }
+
+    /// An overlay and its upper folder are one folder with two device
+    /// numbers. A move from one to the other whose files are skipped keeps
+    /// the empty folders, which would be the only ones, and leaves nothing
+    /// behind in them. Another empty folder goes, as merged.
+    ///
+    /// parity: OPS-026, XFER-009
+    #[test]
+    fn an_empty_folder_merged_into_itself_under_an_unknown_address_stays() {
+        if !in_private_mount_namespace(concat!(
+            module_path!(),
+            "::an_empty_folder_merged_into_itself_under_an_unknown_address_stays"
+        )) {
+            return;
+        }
+        let root = temporary_folder();
+        let _tmpfs = BindMount::with(["-t", "tmpfs", "tmpfs"], root.path()).expect("a tmpfs");
+        let [lower, upper, work, shown, other] =
+            ["lower", "upper", "work", "shown", "other"].map(|name| root.path().join(name));
+        for folder in [
+            &lower,
+            &work,
+            &shown,
+            &upper.join("Trip/Empty"),
+            &other.join("Trip/Empty"),
+        ] {
+            std::fs::create_dir_all(folder).expect("the folder is created");
+        }
+        std::fs::write(upper.join("Trip/map.txt"), "the only map").expect("the file is written");
+        let options = format!(
+            "lowerdir={},upperdir={},workdir={},userxattr",
+            lower.display(),
+            upper.display(),
+            work.display()
+        );
+        let Some(_overlay) = BindMount::with(["-t", "overlay", "-o", &options, "overlay"], &shown) else {
+            eprintln!("no overlay here");
+            return;
+        };
+        let move_trip = |from: &Path, into: &Path| {
+            let uris = vec![file_uri(&from.join("Trip"))];
+            let (mode, cancel) = (TransferMode::Move, Cancellation::new());
+            let scan = scan_blocking(mode, uris, None, &file_uri(into), &cancel).expect("a scan");
+            let answers = vec![Resolution::Skip; scan.conflicts.len()];
+            let context = OperationContext::default();
+            glib::MainContext::new()
+                .block_on(run_resolved_transfer(&scan, &answers, &context, |_| {}))
+                .expect("the run starts")
+        };
+
+        for (from, into) in [(&shown, &upper), (&upper, &shown)] {
+            let outcome = move_trip(from, into);
+
+            assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
+            assert!(outcome.result.done.is_empty(), "{:?}", outcome.result);
+            let empty = upper.join("Trip/Empty");
+            assert_eq!(std::fs::read_dir(empty).expect("it is there").count(), 0);
+            assert!(upper.join("Trip/map.txt").is_file());
+        }
+        move_trip(&other, &upper);
+        assert!(!other.join("Trip").exists());
+        assert!(upper.join("Trip/Empty").is_dir());
     }
 
     /// parity: OPS-028

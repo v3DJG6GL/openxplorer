@@ -23,8 +23,8 @@ use ox_core::clipboard::{ClipboardFiles, ClipboardMode};
 use ox_core::location::LocationContext;
 use ox_core::ops::{
     changed_copies, reverse, run_answered_items, run_free_items, run_resolved_transfer, scan_name_conflicts,
-    ConflictScan, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles, Resolution,
-    UndoRecord,
+    ConflictScan, MergedFolder, OperationContext, OpsError, PlannedKind, PreparedCopy, ReplacedFiles,
+    Resolution, UndoRecord,
 };
 use ox_core::transfer::{Cancellation, TransferMode, MAX_ITEMS};
 
@@ -153,10 +153,10 @@ fn the_check_looks_inside_a_folder_that_merges_into_its_namesake() {
     );
     assert_eq!(
         scan.merged_folders,
-        [
-            file_uri(&src.join("Projects/Drafts")),
-            file_uri(&src.join("Projects"))
-        ],
+        ["Projects/Drafts", "Projects"].map(|name| MergedFolder {
+            uri: file_uri(&src.join(name)),
+            into: file_uri(&dst.join(name)),
+        }),
         "the deepest merged folder first"
     );
 }
@@ -1089,7 +1089,8 @@ fn moving_and_replacing_a_merged_folder_with_uri_subdelimiters() {
         &Cancellation::new(),
     ))
     .expect("a scan");
-    assert_eq!(scan.merged_folders, std::slice::from_ref(&src_root_uri));
+    assert_eq!(scan.merged_folders.len(), 1);
+    assert_eq!(scan.merged_folders[0].uri, src_root_uri);
 
     let outcome = run(&scan, &[Resolution::Replace]);
     assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);

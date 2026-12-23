@@ -25,9 +25,12 @@
 
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+
+use rustix::fs::{AtFlags, CWD};
 
 use super::cancellation::Cancellation;
-use super::containment::folder_identity;
+use super::containment::{are_one_empty_folder, folder_identity};
 use super::error::TransferError;
 use super::guard::{nesting_error, MAX_DEPTH};
 use super::modes::{
@@ -36,6 +39,7 @@ use super::modes::{
 };
 use super::names::{backup_name, child_node};
 use super::node::{Node, NodeInfo, NodeKind, WriteGuard};
+use crate::safe_walk::mount_of;
 
 /// Attempts to find a free backup name before giving up.
 const BACKUP_NAME_ATTEMPTS: usize = 100;
@@ -233,8 +237,9 @@ impl Replacement<'_> {
                 // A backend that does not say who an item is (a share): two
                 // items it describes alike may be one, under two addresses.
                 // Replacing it in one step could delete it; moved aside, it
-                // is missing as the source, and is put back.
-                if incoming.identity.is_none() && incoming == existing {
+                // is missing as the source, and is put back. The staging of a
+                // copy (`modes`) is never what it replaces.
+                if modes.is_none() && incoming.identity.is_none() && incoming == existing {
                     return replace_via_backup(source, destination, self.cancel).map(|()| true);
                 }
                 self.overwrite(source, destination).map(|()| true)
@@ -264,6 +269,10 @@ impl Replacement<'_> {
         for child in source.children(Some(self.cancel))? {
             let target = child_node(destination, child.name())?;
             self.replace(child.as_ref(), target.as_ref(), modes.as_deref_mut(), depth + 1)?;
+        }
+        // The staging of a copy (`modes`) is never the destination.
+        if modes.is_none() && are_one_empty_folder(source, destination)? {
+            return Err(replaces_itself());
         }
         source.delete()?;
         if let Some(modes) = modes {
@@ -307,6 +316,8 @@ pub(crate) fn are_hard_links(
     if incoming.identity.is_none() || incoming.identity != existing.identity {
         return Ok(false);
     }
+    // A folder never has two names, whatever its links and mounts look like
+    // (a kernel before 5.8 does not tell a bind mount from its folder).
     if incoming.kind != NodeKind::Directory && are_two_entries(source, destination) {
         return Ok(true);
     }
@@ -314,13 +325,16 @@ pub(crate) fn are_hard_links(
 }
 
 /// Whether the names `source` and `destination` of one file are certainly
-/// two: the file has several, and they are in two folders, or their folder
-/// lists both.
+/// two: the file has several, neither is a mount of the other, and they are
+/// in two folders, or their folder lists both.
 fn are_two_entries(source: &dyn Node, destination: &dyn Node) -> bool {
-    let links = source
-        .path()
-        .and_then(|path| fs::symlink_metadata(path).ok())
-        .map_or(0, |metadata| metadata.nlink());
+    let (Some(path), Some(other_path)) = (source.path(), destination.path()) else {
+        return false;
+    };
+    if !is_on_its_folders_mount(&path) || !is_on_its_folders_mount(&other_path) {
+        return false;
+    }
+    let links = fs::symlink_metadata(path).map_or(0, |metadata| metadata.nlink());
     let (Some(folder), Some(other)) = (source.parent(), destination.parent()) else {
         return false;
     };
@@ -336,6 +350,16 @@ fn are_two_entries(source: &dyn Node, destination: &dyn Node) -> bool {
                     .iter()
                     .all(|name| children.iter().any(|child| child.name() == *name))
             })
+}
+
+/// Whether the item at `path` is certainly an entry of its folder, not
+/// something mounted on its name.
+fn is_on_its_folders_mount(path: &Path) -> bool {
+    let own = mount_of(CWD, path, AtFlags::SYMLINK_NOFOLLOW);
+    let folder = path
+        .parent()
+        .map(|folder| mount_of(CWD, folder, AtFlags::empty()));
+    matches!((own, folder), (Ok(own), Some(Ok(folder))) if own.is_same_as(folder))
 }
 
 /// XFER-010: replaces a file on backends such as MTP using reversible

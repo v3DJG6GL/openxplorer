@@ -120,7 +120,8 @@ pub use bulk_rename::{
 };
 pub use changed_copies::{changed_copies, changed_copies_except};
 pub use conflicts::{
-    scan_name_conflicts, ConflictScan, ItemFacts, NameConflict, PlannedItem, PlannedKind, PreparedCopy,
+    scan_name_conflicts, ConflictScan, ItemFacts, MergedFolder, NameConflict, PlannedItem, PlannedKind,
+    PreparedCopy,
 };
 pub use context::{
     FailureAsker, MoveByCopyingAsker, OperationContext, ReplacedFiles, UnstorableAsker, WriteProtection,

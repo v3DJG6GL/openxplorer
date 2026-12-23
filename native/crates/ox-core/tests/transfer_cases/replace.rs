@@ -6,9 +6,12 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use ox_core::transfer::{Cancellation, ConflictPolicy, Node, NodeInfo, NodeKind, TransferError, MAX_DEPTH};
+use ox_core::transfer::{
+    Cancellation, ConflictPolicy, Node, NodeInfo, NodeKind, TransferEngine, TransferError, MAX_DEPTH,
+};
 
 use crate::transfer_support::{
     local::{self, LocalNode, Provider},
@@ -169,6 +172,8 @@ struct TwoAddresses {
     /// gone. Otherwise a rename onto a taken name removes what has the
     /// name first, as libsmbclient does.
     own_mount: bool,
+    /// How many items were renamed to a backup name.
+    set_aside: AtomicUsize,
 }
 
 impl Provider for TwoAddresses {
@@ -206,6 +211,9 @@ impl Provider for TwoAddresses {
         target: &dyn Node,
         cancel: Option<&Cancellation>,
     ) -> Result<(), TransferError> {
+        if is_backup(target) {
+            self.set_aside.fetch_add(1, Ordering::Relaxed);
+        }
         if self.own_mount && node.local_path().starts_with(&self.other) {
             return Err(TransferError::NotSupported("Native move unsupported.".into()));
         }
@@ -231,6 +239,24 @@ impl Provider for TwoAddresses {
     }
 }
 
+/// Such a share, whose second address leads to `fixture`'s destination.
+fn two_addresses(fixture: &Fixture, own_mount: bool) -> Arc<TwoAddresses> {
+    let provider = TwoAddresses {
+        other: fixture.root.join("other"),
+        own_mount,
+        set_aside: AtomicUsize::new(0),
+    };
+    symlink(&fixture.destination_folder, &provider.other).unwrap();
+    Arc::new(provider)
+}
+
+/// An engine over `provider` whose user agrees to finish moves by copying.
+fn consenting(fixture: &Fixture, provider: &Arc<TwoAddresses>) -> TransferEngine {
+    fixture
+        .engine(Arc::clone(provider) as Arc<dyn Provider>)
+        .with_move_by_copying_question(|_| true)
+}
+
 /// A file moved onto itself on a share that shows its folder under two
 /// addresses is still there afterwards, and the user is told; so it is
 /// where the move is finished by copying. Two files alike in size and date
@@ -243,14 +269,8 @@ fn a_file_of_a_share_never_replaces_itself_under_another_address() {
         let fixture = Fixture::new();
         let file = fixture.destination_folder.join("plan.txt");
         write(&file, "the only copy");
-        let provider = Arc::new(TwoAddresses {
-            other: fixture.root.join("other"),
-            own_mount,
-        });
-        symlink(&fixture.destination_folder, &provider.other).unwrap();
-        let mut engine = fixture
-            .engine(Arc::clone(&provider) as Arc<dyn Provider>)
-            .with_move_by_copying_question(|_| true);
+        let provider = two_addresses(&fixture, own_mount);
+        let mut engine = consenting(&fixture, &provider);
         let replace = Request::Move(ConflictPolicy::Replace);
 
         let itself = fixture.run(&mut engine, &[&provider.other.join("plan.txt")], replace);
@@ -272,4 +292,54 @@ fn a_file_of_a_share_never_replaces_itself_under_another_address() {
         assert_eq!(read(&file), "another one!!");
         assert!(list(&fixture.source_folder).is_empty());
     }
+}
+
+/// An empty folder of such a share stays when it is merged into itself,
+/// and another one goes.
+///
+/// parity: XFER-009, XFER-013
+#[test]
+fn an_empty_folder_of_a_share_is_never_merged_into_itself() {
+    for own_mount in [false, true] {
+        let fixture = Fixture::new();
+        let empty = fixture.destination_folder.join("Empty");
+        fs::create_dir(&empty).unwrap();
+        let provider = two_addresses(&fixture, own_mount);
+        let mut engine = consenting(&fixture, &provider);
+        let replace = Request::Move(ConflictPolicy::Replace);
+
+        let itself = fixture.run(&mut engine, &[&provider.other.join("Empty")], replace);
+
+        assert_eq!(itself.errors.len(), 1, "{own_mount}: {itself:?}");
+        assert!(itself.done.is_empty(), "{own_mount}: {itself:?}");
+        assert!(list(&empty).is_empty(), "{own_mount}");
+
+        let another = fixture.source_folder.join("Empty");
+        fs::create_dir(&another).unwrap();
+        let moved = fixture.run(&mut engine, &[&another], replace);
+
+        assert!(moved.errors.is_empty(), "{own_mount}: {moved:?}");
+        assert!(empty.is_dir() && !another.exists(), "{own_mount}");
+    }
+}
+
+/// A copy over a file it matches is swapped in at once there: its staging
+/// is never what it replaces, so nothing is set aside first.
+///
+/// parity: XFER-009
+#[test]
+fn a_copy_over_a_file_alike_on_a_share_sets_nothing_aside() {
+    let fixture = Fixture::new();
+    let source = fixture.source_folder.join("plan.txt");
+    write(&source, "unchanged");
+    let provider = two_addresses(&fixture, false);
+    let mut engine = consenting(&fixture, &provider);
+
+    for _ in 0..2 {
+        let copied = fixture.run(&mut engine, &[&source], Request::Copy(ConflictPolicy::Replace));
+        assert!(copied.errors.is_empty(), "{copied:?}");
+    }
+
+    assert_eq!(read(&fixture.destination_folder.join("plan.txt")), "unchanged");
+    assert_eq!(provider.set_aside.load(Ordering::Relaxed), 0);
 }
