@@ -184,14 +184,34 @@ impl Arrivals {
         if same.any(|arrival| !arrival.came_from(&source) && !are_hard_links(place, arrival, cancel)) {
             return true;
         }
+        self.any_alike(place, |item, arrival| {
+            is_same_item(item, &arrival.address, cancel)
+        })
+    }
+
+    /// Whether an item from elsewhere than the one on its way went to a name
+    /// that some file system may take for that of `place`, or for that of a
+    /// folder above it. Asks nobody, so not whether the two are one item.
+    pub(crate) fn has_alike(&self, place: &dyn Node) -> bool {
+        self.any_alike(place, |_, _| true)
+    }
+
+    /// Whether `is_it` says so of `place`, or of a folder above it, and an
+    /// arrival from another item than the one on its way whose folded
+    /// address is the same.
+    fn any_alike(&self, place: &dyn Node, is_it: impl Fn(&dyn Node, &Arrival) -> bool) -> bool {
+        if self.by_address.is_empty() {
+            return false;
+        }
+        let address = as_file_uri(&place.uri());
+        let source = self.source_of(&address);
         let folded = folded(&address);
         let (mut address, mut source) = (folded.as_str(), source.as_str());
         let mut above = None;
         loop {
             let item = above.as_deref().unwrap_or(place);
             let mut alike = self.by_address.get(&digest(address)).into_iter().flatten();
-            if alike.any(|arrival| !arrival.came_from(source) && is_same_item(item, &arrival.address, cancel))
-            {
+            if alike.any(|arrival| !arrival.came_from(source) && is_it(item, arrival)) {
                 return true;
             }
             let (Some((folder, _)), Some(parent)) = (address.rsplit_once('/'), item.parent()) else {

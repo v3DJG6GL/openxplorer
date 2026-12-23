@@ -3,13 +3,14 @@
 //! second instead of refusing it: neither is lost, one that keeps both
 //! names gets them unchanged, and other names cost nothing.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use ox_core::transfer::{
-    is_own_staging_name, Cancellation, ConflictPolicy, FailureAnswer, Landed, TransferEngine, TransferError,
-    TransferResult,
+    is_own_staging_name, Cancellation, ConflictPolicy, FailureAnswer, JournalFolder, JournalRun,
+    TransferEngine, TransferError, TransferMode, TransferResult,
 };
 
 use crate::transfer_support::{
@@ -19,6 +20,13 @@ use crate::transfer_support::{
 };
 
 const KINDS: [Kind; 3] = [Kind::Server, Kind::LinuxServer, Kind::Phone];
+const ALL_KINDS: [Kind; 5] = [
+    Kind::Server,
+    Kind::LinuxServer,
+    Kind::ShoutingServer,
+    Kind::AgreeingServer,
+    Kind::Phone,
+];
 const TWINS: [&str; 2] = ["README.txt", "readme.txt"];
 
 /// What the ordinary files of [`Setup::notes`] hold.
@@ -57,6 +65,45 @@ fn cases(kind: Kind) -> Vec<Case> {
     cases
 }
 
+/// The journals of a run, and what is left of them when the app is killed.
+struct Journals {
+    root: PathBuf,
+    /// Held while the run lives.
+    _run: JournalRun,
+}
+
+impl Journals {
+    /// Records the runs of `setup` over `items` from now on.
+    fn new(setup: &mut Setup, case: Case, items: &[PathBuf]) -> Self {
+        let root = setup.fixture.source_folder.parent().unwrap().join("journals");
+        let uris: Vec<String> = items.iter().map(|item| file_uri(item)).collect();
+        let destination = file_uri(&setup.fixture.destination_folder);
+        let run = JournalFolder::new(root.join("running")).start(case.mode(), &destination, &uris);
+        let run = run.unwrap();
+        setup.engine = case.engine(setup).with_journal(Some(run.journal()));
+        Self { root, _run: run }
+    }
+
+    /// Kills the app, and gives `setup` the engine of the run that goes on
+    /// with `items`, which lasts as long as what is returned.
+    fn resume(self, setup: &mut Setup, case: Case, items: &[PathBuf]) -> JournalRun {
+        let crashed = self.root.join("crashed");
+        std::fs::create_dir(&crashed).unwrap();
+        for file in std::fs::read_dir(self.root.join("running")).unwrap().flatten() {
+            std::fs::copy(file.path(), crashed.join(file.file_name())).unwrap();
+        }
+        let left = JournalFolder::new(&crashed).collect().remove(0);
+        let point = left.resume_point();
+        let uris: Vec<String> = items.iter().map(|item| file_uri(item)).collect();
+        let run = left.resume(&uris);
+        setup.engine = case
+            .engine(setup)
+            .with_journal(Some(run.journal()))
+            .with_resume(point);
+        run
+    }
+}
+
 /// A run and what it goes to.
 struct Setup {
     fixture: Fixture,
@@ -69,14 +116,30 @@ impl Case {
         let fixture = Fixture::new();
         let root = &fixture.destination_folder;
         let destination = Arc::new(Overwriting::new(root, self.kind, self.lower_first, trouble));
-        let engine = fixture
-            .engine(Arc::clone(&destination) as Arc<dyn Provider>)
-            .with_copy_workers(self.workers)
-            .with_move_by_copying_question(|_| true);
-        Setup {
+        let engine = fixture.engine(Arc::clone(&destination) as Arc<dyn Provider>);
+        let mut setup = Setup {
             fixture,
             destination,
             engine,
+        };
+        setup.engine = self.engine(&setup);
+        setup
+    }
+
+    /// A new engine for `setup`.
+    fn engine(self, setup: &Setup) -> TransferEngine {
+        setup
+            .fixture
+            .engine(Arc::clone(&setup.destination) as Arc<dyn Provider>)
+            .with_copy_workers(self.workers)
+            .with_move_by_copying_question(|_| true)
+    }
+
+    fn mode(self) -> TransferMode {
+        if self.moves {
+            TransferMode::Move
+        } else {
+            TransferMode::Copy
         }
     }
 
@@ -401,28 +464,253 @@ fn a_selected_twin_never_replaces_the_one_before_it() {
     }
 }
 
-/// The items of an earlier run count too, also of an earlier engine, as when
-/// the conflicts are answered after the other items were moved. One that
-/// failed does not.
+/// A server can list the first item in another spelling than it was given:
+/// that of the file it replaced, or in capitals. It is there all the same.
 ///
-/// parity: XFER-002, XFER-009
+/// parity: XFER-002, XFER-006, XFER-009
+#[test]
+fn an_item_listed_in_another_spelling_is_not_replaced() {
+    let servers = [Kind::Server, Kind::ShoutingServer, Kind::AgreeingServer];
+    for kind in servers {
+        for case in cases(kind) {
+            for (paths, old, policy) in [
+                (
+                    ["a/README.txt", "b/readme.txt"],
+                    Some("readme.txt"),
+                    ConflictPolicy::Replace,
+                ),
+                (
+                    ["a/README.txt", "b/README.txt"],
+                    Some("readme.txt"),
+                    ConflictPolicy::Replace,
+                ),
+                (["a/README.txt", "b/readme.txt"], None, ConflictPolicy::Replace),
+                (["a/README.txt", "b/readme.txt"], None, ConflictPolicy::Skip),
+                (["a/readme.txt", "b/readme.txt"], None, ConflictPolicy::Skip),
+            ] {
+                let mut setup = case.setup(none());
+                if let Some(old) = old {
+                    create(&setup.fixture.destination_folder, old);
+                }
+                let items = paths.map(|path| {
+                    create(&setup.fixture.source_folder, path);
+                    setup.fixture.source_folder.join(path)
+                });
+
+                let result = setup.run(&items, case.request(policy));
+
+                let context = format!("{case:?}, {paths:?}, {old:?}, {policy:?}: {result:?}");
+                let contents: Vec<_> = setup.arrived().into_iter().map(|(_, text)| text).collect();
+                assert_eq!(contents, [paths[0]], "{context}");
+                assert_eq!(read(&items[1]), paths[1], "{context}");
+                let refused = (result.skipped.len(), result.errors.len());
+                let is_skip = policy == ConflictPolicy::Skip;
+                assert_eq!(refused, if is_skip { (1, 0) } else { (0, 1) }, "{context}");
+            }
+        }
+    }
+}
+
+/// One found by exactly its name is a name conflict like any other, and is
+/// not replaced either.
+///
+/// parity: XFER-009
+#[test]
+fn an_item_of_the_same_name_that_just_arrived_is_not_replaced() {
+    for kind in ALL_KINDS {
+        for case in cases(kind) {
+            let mut setup = case.setup(none());
+            let items = ["a/x", "b/x"].map(|path| {
+                create(&setup.fixture.source_folder, path);
+                setup.fixture.source_folder.join(path)
+            });
+            let result = setup.run(&items, case.request(ConflictPolicy::Replace));
+            let contents: Vec<_> = setup.arrived().into_iter().map(|(_, text)| text).collect();
+            assert_eq!(contents, ["a/x"], "{case:?}: {result:?}");
+            assert_eq!(result.errors.len(), 1, "{case:?}: {result:?}");
+            assert_eq!(read(&items[1]), "b/x", "{case:?}");
+        }
+    }
+}
+
+/// Whatever was there, however many come, and whether the app is killed after
+/// one of them or while a server is asked: every selected item is at the
+/// destination or still where it was.
+///
+/// parity: XFER-002, XFER-009, OPS-038
+#[test]
+fn no_selected_item_is_ever_lost() {
+    let selections: [&[&str]; 6] = [
+        &["one/README", "two/readme"],
+        &["one/readme", "two/README"],
+        &["one/readme", "two/Readme"],
+        &["one/readme", "two/readme"],
+        &["one/Readme", "two/readme", "three/README"],
+        &["one/notes/readme", "two/notes/Readme"],
+    ];
+    let policies = [
+        ConflictPolicy::Skip,
+        ConflictPolicy::KeepBoth,
+        ConflictPolicy::Replace,
+    ];
+    let kills = [None, Some(Kill::AfterTheFirst), Some(Kill::WhileAsked)];
+    let killed = Arc::new(AtomicUsize::new(0));
+    let cases = ALL_KINDS.into_iter().flat_map(cases);
+    for case in cases.filter(|case| case.workers == 1) {
+        for paths in selections {
+            for (policy, kill) in policies
+                .into_iter()
+                .flat_map(|policy| kills.map(|kill| (policy, kill)))
+            {
+                let is_armed = AtomicBool::new(kill == Some(Kill::WhileAsked));
+                let count = Arc::clone(&killed);
+                let mut setup = case.setup(Box::new(move |request, path| {
+                    if request == "children" && is_private(path) && is_armed.swap(false, Ordering::SeqCst) {
+                        count.fetch_add(1, Ordering::SeqCst);
+                        panic!("killed");
+                    }
+                    None
+                }));
+                let is_folder = paths[0].matches('/').count() == 2;
+                let old = if is_folder { "notes/README" } else { "README" };
+                create(&setup.fixture.destination_folder, old);
+                let items: Vec<PathBuf> = paths
+                    .iter()
+                    .map(|path| {
+                        create(&setup.fixture.source_folder, path);
+                        let item = setup.fixture.source_folder.join(path);
+                        if is_folder {
+                            item.parent().unwrap().to_path_buf()
+                        } else {
+                            item
+                        }
+                    })
+                    .collect();
+                let journals = Journals::new(&mut setup, case, &items);
+                let uris: Vec<&Path> = items.iter().map(PathBuf::as_path).collect();
+                let request = case.request(policy);
+                let mut results = Vec::new();
+                let first = if kill == Some(Kill::AfterTheFirst) {
+                    1
+                } else {
+                    uris.len()
+                };
+                let mut done = 0;
+                let _resumed;
+                let ran = catch_unwind(AssertUnwindSafe(|| {
+                    setup.fixture.run(&mut setup.engine, &uris[..first], request)
+                }));
+                if let Ok(result) = ran {
+                    results.push(result);
+                    done = first;
+                }
+                if done < uris.len() {
+                    let left: Vec<PathBuf> = items[done..]
+                        .iter()
+                        .filter(|item| item.exists())
+                        .cloned()
+                        .collect();
+                    _resumed = journals.resume(&mut setup, case, &left);
+                    let left: Vec<&Path> = left.iter().map(PathBuf::as_path).collect();
+                    results.push(setup.fixture.run(&mut setup.engine, &left, request));
+                }
+
+                let arrived = setup.arrived();
+                for path in paths {
+                    let is_there = arrived.iter().any(|(_, text)| text == path);
+                    assert!(
+                        is_there || setup.fixture.source_folder.join(path).exists(),
+                        "{path} of {paths:?} is lost: {case:?}, {policy:?}, {kill:?}: {arrived:?}, {results:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(killed.load(Ordering::SeqCst) > 100, "{killed:?}");
+}
+
+/// When the app is killed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kill {
+    AfterTheFirst,
+    /// As the private folder is listed that a server is asked with.
+    WhileAsked,
+}
+
+/// Whether `path` is a private folder of this app.
+fn is_private(path: &Path) -> bool {
+    is_own_staging_name(&path.file_name().unwrap_or_default().to_string_lossy())
+}
+
+/// Neither a server that stores capitals nor one that says yes to every
+/// folder keeps both names, so both items get their own.
+///
+/// parity: XFER-002, XFER-008
+#[test]
+fn both_twins_arrive_at_a_server_with_answers_of_its_own() {
+    for kind in [Kind::ShoutingServer, Kind::AgreeingServer] {
+        for case in cases(kind) {
+            let mut setup = case.setup(none());
+            let mut items = setup.selected(&TWINS);
+            items.push(setup.notes(&["Docs/a", "docs/a", "Plan", "plan"]));
+
+            let result = setup.run(&items, case.request(ConflictPolicy::KeepBoth));
+
+            let mut contents: Vec<_> = setup.arrived().into_iter().map(|(_, text)| text).collect();
+            contents.sort();
+            let mut all = [TWINS[0], TWINS[1], "Docs/a", "docs/a", "Plan", "plan"];
+            all.sort_unstable();
+            assert_eq!(contents, all, "{case:?}: {result:?}");
+            assert!(result.errors.is_empty(), "{case:?}: {result:?}");
+        }
+    }
+}
+
+/// An item that failed takes no name from itself when it is tried again.
+///
+/// parity: XFER-002, OPS-047
+#[test]
+fn an_item_tried_again_meets_no_name_of_its_own() {
+    for kind in [Kind::Server, Kind::ShoutingServer, Kind::Phone] {
+        for case in cases(kind) {
+            let calls = AtomicUsize::new(0);
+            let mut is_first = true;
+            let mut setup = case.setup(Box::new(move |request, _| {
+                let is_first = request == "copy_file" && calls.fetch_add(1, Ordering::SeqCst) == 0;
+                is_first.then(|| TransferError::failed("Connection timed out"))
+            }));
+            setup.engine = setup.engine.with_failure_question(move |_| {
+                if std::mem::replace(&mut is_first, false) {
+                    FailureAnswer::Retry
+                } else {
+                    FailureAnswer::Skip
+                }
+            });
+            create(&setup.fixture.destination_folder, "readme.txt");
+            let items = setup.selected(&["README.txt"]);
+
+            let result = setup.run(&items, case.request(ConflictPolicy::Replace));
+
+            assert!(result.errors.is_empty(), "{case:?}: {result:?}");
+            assert_eq!(result.done.len(), 1, "{case:?}: {result:?}");
+        }
+    }
+}
+
+/// The items of an earlier run count too, also of one that was killed. One
+/// that failed does not.
+///
+/// parity: XFER-002, XFER-009, OPS-038
 #[test]
 fn an_item_of_an_earlier_run_is_not_replaced_and_a_failed_one_not_missed() {
     for kind in [Kind::Server, Kind::Phone] {
         for case in cases(kind) {
-            for is_handed_on in [false, true] {
+            for is_killed in [false, true] {
                 let mut setup = case.setup(none());
                 let items = setup.selected(&TWINS);
+                let journals = is_killed.then(|| Journals::new(&mut setup, case, &items));
                 setup.run(&items[..1], case.request(ConflictPolicy::Skip));
-                if is_handed_on {
-                    let landed = [Landed {
-                        source: file_uri(&items[0]),
-                        destination: file_uri(&setup.fixture.destination_folder.join(TWINS[0])),
-                    }];
-                    let destination = Arc::clone(&setup.destination);
-                    let engine = setup.fixture.engine(destination).with_landed(&landed);
-                    setup.engine = engine.with_move_by_copying_question(|_| true);
-                }
+                let _resumed = journals.map(|journals| journals.resume(&mut setup, case, &items[1..]));
                 let result = setup.run(&items[1..], case.request(ConflictPolicy::Replace));
                 assert_eq!(setup.arrived(), expected(&[(TWINS[0], TWINS[0])]), "{case:?}");
                 assert_eq!(result.errors.len(), 1, "{case:?}: {result:?}");
@@ -445,18 +733,25 @@ fn an_item_of_an_earlier_run_is_not_replaced_and_a_failed_one_not_missed() {
     }
 }
 
-/// A connection that drops when the first twin is looked up does not make
-/// its name free.
+/// A connection that drops when the first twin is looked up, or the folder
+/// is listed, does not make its name free.
 ///
 /// parity: XFER-002, XFER-022
 #[test]
 fn no_answer_about_the_first_twin_does_not_free_its_name() {
     for kind in [Kind::Server, Kind::Phone] {
-        for case in cases(kind) {
+        for (case, asks) in cases(kind)
+            .into_iter()
+            .flat_map(|case| [(case, false), (case, true)])
+        {
             let is_down = Arc::new(AtomicBool::new(false));
             let drops = Arc::clone(&is_down);
             let mut setup = case.setup(Box::new(move |request, path| {
-                let is_it = matches!(request, "info" | "exists") && path.ends_with("destination/README.txt");
+                let is_it = if asks {
+                    matches!(request, "info" | "exists") && path.ends_with("destination/README.txt")
+                } else {
+                    request == "children" && path.ends_with("destination")
+                };
                 (is_it && drops.load(Ordering::SeqCst)).then(|| TransferError::failed("Connection timed out"))
             }));
             let items = setup.selected(&TWINS);
@@ -489,7 +784,8 @@ fn trouble_while_a_server_is_asked_loses_nothing() {
         };
         path.ancestors().filter(is_private).count() == 2
     }
-    for case in cases(Kind::Server) {
+    let servers = [Kind::Server, Kind::AgreeingServer];
+    for case in servers.into_iter().flat_map(cases) {
         for (request, at) in [
             ("create_directory", 0),
             ("create_directory", 1),
@@ -567,8 +863,8 @@ fn a_cancellation_while_a_selected_twin_is_asked_about_is_no_answer() {
     }
 }
 
-/// A private folder left in the user's own folder is named (XFER-003), and
-/// the item stays where it is.
+/// A private folder left in the user's own folder is named (XFER-003), also
+/// when the user cancels meanwhile, and the item stays where it is.
 ///
 /// parity: XFER-002, XFER-003
 #[test]
@@ -579,21 +875,32 @@ fn a_question_that_leaves_its_folder_behind_says_where() {
         moves: true,
         lower_first: false,
     };
-    let mut setup = case.setup(Box::new(|request, path| {
-        let is_it = request == "delete" && path.ends_with(TWINS[1]);
-        is_it.then(|| TransferError::PermissionDenied("Permission denied".into()))
-    }));
-    let items = setup.selected(&TWINS);
-    let paths: Vec<&Path> = items.iter().map(PathBuf::as_path).collect();
-    let result = setup
-        .fixture
-        .run(&mut setup.engine, &paths, Request::Move(ConflictPolicy::Skip));
+    for cancels in [false, true] {
+        let cancel = Cancellation::new();
+        let from = cancel.clone();
+        let mut setup = case.setup(Box::new(move |request, path| {
+            let is_it = request == "delete" && path.ends_with(TWINS[1]);
+            is_it.then(|| {
+                if cancels {
+                    from.cancel();
+                }
+                TransferError::PermissionDenied("Permission denied".into())
+            })
+        }));
+        setup.fixture.cancel = cancel;
+        let items = setup.selected(&TWINS);
+        let paths: Vec<&Path> = items.iter().map(PathBuf::as_path).collect();
+        let result = setup
+            .fixture
+            .run(&mut setup.engine, &paths, Request::Move(ConflictPolicy::Skip));
 
-    let left = setup.fixture.leftovers();
-    assert_eq!(left.len(), 1, "{result:?}");
-    assert!(
-        result.errors[0].contains(&left[0]) && result.errors[0].contains("Inspect it"),
-        "{result:?}"
-    );
-    assert_eq!(read(&items[1]), TWINS[1]);
+        let left = setup.fixture.leftovers();
+        assert_eq!(left.len(), 1, "{result:?}");
+        assert!(
+            result.errors[0].contains(&left[0]) && result.errors[0].contains("Inspect it"),
+            "{result:?}"
+        );
+        assert_eq!(result.cancelled, cancels, "{result:?}");
+        assert_eq!(read(&items[1]), TWINS[1]);
+    }
 }

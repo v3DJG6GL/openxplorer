@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::alike_names::GivenNames;
+use super::alike_names::is_taken;
 use super::arrivals::Arrivals;
 use super::batch::{Batch, ItemAction, Removal};
 use super::cancellation::Cancellation;
@@ -88,9 +88,6 @@ pub struct TransferEngine {
     /// The item an interrupted run was copying, which this engine's runs
     /// continue.
     resume: Option<ResumePoint>,
-    /// The names the runs of this engine gave, where a later item may
-    /// replace an earlier one unasked.
-    given_names: Arc<GivenNames>,
     /// What this engine's runs, the steps of one operation, put at the
     /// destination: Replace leaves it alone (XFER-009).
     arrivals: Arrivals,
@@ -252,7 +249,6 @@ impl TransferEngine {
             copying: Copying::default(),
             journal: None,
             resume: None,
-            given_names: Arc::default(),
             arrivals: Arrivals::default(),
         }
     }
@@ -292,18 +288,21 @@ impl TransferEngine {
         self
     }
 
-    /// Goes on from runs of the same transfer that put `landed` at its
-    /// destination: no later item replaces one of them because the
-    /// destination takes two names for one (XFER-002).
-    #[must_use]
-    pub fn with_landed(self, landed: &[Landed]) -> Self {
-        for place in landed
-            .iter()
-            .filter_map(|item| (self.factory)(&item.destination).ok())
-        {
-            self.given_names.add(place.as_ref());
-        }
-        self
+    /// Whether the item `source` cannot go to `place`: something is there,
+    /// or an earlier item of this operation that the destination does not
+    /// say (XFER-002).
+    ///
+    /// # Errors
+    ///
+    /// The folder of `place` cannot be listed or tried, or the user
+    /// cancelled.
+    pub(crate) fn is_taken(
+        &mut self,
+        source: &dyn Node,
+        place: &dyn Node,
+        cancel: &Cancellation,
+    ) -> Result<bool, TransferError> {
+        is_taken(source, place, &mut self.arrivals, cancel)
     }
 
     /// Checks each copied file before it is published, and holds copies
@@ -587,7 +586,6 @@ impl TransferEngine {
         if let Some(journal) = &self.journal {
             journal.run_planned(measured.map(|totals| totals.bytes));
         }
-        let given_names = Arc::clone(&self.given_names);
         let placement = Placement {
             mode,
             policy,
@@ -595,7 +593,6 @@ impl TransferEngine {
             requested_folder: folder.as_ref(),
             name,
             free_names: Some(&free_names),
-            given_names: &given_names,
         };
         Ok(self.run_items(ItemAction::Transfer(placement), uris, cancel))
     }
@@ -1129,12 +1126,12 @@ impl TransferEngine {
             return Ok(ItemOutcome::Skipped);
         };
         let free = placement.takes_as_free(&name);
-        let placed = placement.destination_for(source, &name, selected.kind, free, batch.cancel)?;
+        let arrivals = &mut self.arrivals;
+        let placed = placement.destination_for(source, &name, selected.kind, free, arrivals, batch.cancel)?;
         let Some(destination) = placed else {
             return Ok(ItemOutcome::Skipped);
         };
         let destination = destination.as_ref();
-        self.given_names.add(destination);
         self.arrivals.start_item(&selected.uri, destination);
         // XFER-009: refused before a big file is copied for nothing.
         if placement.policy == ConflictPolicy::Replace

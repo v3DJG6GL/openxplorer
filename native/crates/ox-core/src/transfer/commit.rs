@@ -25,6 +25,7 @@
 
 use std::fs::File;
 
+use super::alike_names::is_arrival_unasked;
 use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
 use super::error::TransferError;
@@ -209,6 +210,10 @@ impl Replacement<'_> {
         }
         // Asked once: what is there says that the name is taken too.
         let Ok(existing) = destination.info(Some(self.cancel)) else {
+            // The selected item's own place was asked about before.
+            if depth > 0 && is_arrival_unasked(destination, self.arrivals, self.cancel)? {
+                return Err(Arrivals::refusal(destination));
+            }
             // Only a local item says who it is, and asking it costs nothing.
             let identity = source
                 .walks_by_path()

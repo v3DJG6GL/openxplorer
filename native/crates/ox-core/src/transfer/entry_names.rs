@@ -166,7 +166,7 @@ impl EntryNames {
 }
 
 /// `name` as a destination may compare it ([`share_key`]).
-fn key_of(name: &OsStr) -> String {
+pub(crate) fn key_of(name: &OsStr) -> String {
     share_key(&name.to_string_lossy())
 }
 

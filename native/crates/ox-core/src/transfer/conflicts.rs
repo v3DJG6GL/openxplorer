@@ -6,10 +6,11 @@
 
 use std::ffi::OsStr;
 
-use super::alike_names::GivenNames;
+use super::alike_names::{is_arrival_unasked, is_taken};
+use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
 use super::error::TransferError;
-use super::names::{child_node, name_taken};
+use super::names::child_node;
 use super::node::{Node, NodeKind};
 use super::share_listing::FreeNames;
 use super::types::{ConflictPolicy, TransferMode};
@@ -37,8 +38,6 @@ pub(crate) struct Placement<'a> {
     pub(crate) name: Option<&'a OsStr>,
     /// The names one listing of the folder, a share's, found free.
     pub(crate) free_names: Option<&'a FreeNames>,
-    /// The names this transfer already gave.
-    pub(crate) given_names: &'a GivenNames,
 }
 
 impl Placement<'_> {
@@ -57,7 +56,8 @@ impl Placement<'_> {
     /// the folder it is already in, or a taken name with Skip.
     ///
     /// `free` skips the question whether the name is taken
-    /// ([`Self::takes_as_free`]).
+    /// ([`Self::takes_as_free`]). `arrivals` is what this transfer put there
+    /// before.
     ///
     /// The existence checks and the Keep-both search stop when the user
     /// cancels through `cancel`, the run's [`Batch`](super::batch::Batch)
@@ -73,6 +73,7 @@ impl Placement<'_> {
         name: &OsStr,
         kind: NodeKind,
         free: bool,
+        arrivals: &mut Arrivals,
         cancel: &Cancellation,
     ) -> Result<Option<Box<dyn Node>>, TransferError> {
         let destination = child_node(self.destination_folder, self.name.unwrap_or(name))?;
@@ -83,7 +84,10 @@ impl Placement<'_> {
         if self.mode == TransferMode::Move && itself {
             return Ok(None);
         }
-        let given = self.is_given(destination.as_ref(), cancel)?;
+        // An item of this transfer, which the destination may not say
+        // (XFER-002).
+        arrivals.start_item(&source.uri(), destination.as_ref());
+        let given = is_arrival_unasked(destination.as_ref(), arrivals, cancel)?;
         if free || !(given || destination.exists(Some(cancel))) {
             return Ok(Some(destination));
         }
@@ -103,21 +107,14 @@ impl Placement<'_> {
         match self.policy {
             // XFER-006: Skip never touches the existing item.
             ConflictPolicy::Skip => Ok(None),
-            ConflictPolicy::KeepBoth => self.free_copy_name(name, kind, cancel).map(Some),
+            ConflictPolicy::KeepBoth => self
+                .free_copy_name(source, name, kind, arrivals, cancel)
+                .map(Some),
             // The user agreed to replace the item that was there, not one
             // that just arrived. No `Exists`, so it is asked about.
-            ConflictPolicy::Replace if given => Err(TransferError::failed(
-                name_taken(destination.as_ref()).to_string(),
-            )),
+            ConflictPolicy::Replace if given => Err(Arrivals::refusal(destination.as_ref())),
             ConflictPolicy::Replace => Ok(Some(destination)),
         }
-    }
-
-    /// Whether an item of this transfer has the name of `destination`,
-    /// spelled differently, which the destination may not say (XFER-002).
-    fn is_given(&self, destination: &dyn Node, cancel: &Cancellation) -> Result<bool, TransferError> {
-        self.given_names
-            .hold(self.destination_folder, &destination.name(), cancel)
     }
 
     /// Whether `destination`, called `name`, is `source` itself, in the
@@ -141,8 +138,10 @@ impl Placement<'_> {
     /// `name - Copy`.
     fn free_copy_name(
         &self,
+        source: &dyn Node,
         source_name: &OsStr,
         kind: NodeKind,
+        arrivals: &mut Arrivals,
         cancel: &Cancellation,
     ) -> Result<Box<dyn Node>, TransferError> {
         // Duplicate names are text. A name that is not UTF-8 is refused
@@ -162,7 +161,7 @@ impl Placement<'_> {
             cancel.check()?;
             let name = new_copy_name(source_name, number, item_kind)?;
             let candidate = child_node(self.destination_folder, &name)?;
-            if !candidate.exists(Some(cancel)) && !self.is_given(candidate.as_ref(), cancel)? {
+            if !is_taken(source, candidate.as_ref(), arrivals, cancel)? {
                 return Ok(candidate);
             }
         }

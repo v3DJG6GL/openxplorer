@@ -334,8 +334,7 @@ impl<'a> Run<'a> {
         let mut engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
             lock(&step_job).place(&mut report, several_steps, all_items);
             deliver(report);
-        })
-        .with_landed(&earlier.landed);
+        });
         if let Some(arrivals) = arrivals {
             engine = engine.with_arrivals(arrivals);
         }
@@ -534,11 +533,14 @@ impl<'a> Run<'a> {
                 Ok(candidate) => candidate,
                 Err(error) => return Ok(failed(&source.display_name(), &error.into())),
             };
-            if folder
-                .child(OsStr::new(&candidate))
-                .exists(Some(&self.context.cancel))
+            let place = folder.child(OsStr::new(&candidate));
+            match self
+                .engine
+                .is_taken(&source, place.as_ref(), &self.context.cancel)
             {
-                continue;
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => return Ok(failed(&source.display_name(), &error.into())),
             }
             return run_renamed_on_engine(
                 &mut self.engine,

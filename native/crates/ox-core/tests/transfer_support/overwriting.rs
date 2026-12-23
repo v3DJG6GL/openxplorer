@@ -21,6 +21,10 @@ pub enum Kind {
     Server,
     /// An FTP server that keeps both names, as on Linux.
     LinuxServer,
+    /// [`Kind::Server`], which stores every name in capitals.
+    ShoutingServer,
+    /// [`Kind::Server`], which says yes to making a folder it has.
+    AgreeingServer,
     /// A phone, which ignores case.
     Phone,
 }
@@ -86,7 +90,12 @@ impl Overwriting {
         if self.kind == Kind::LinuxServer || !self.is_inside(node.local_path()) {
             return node.clone();
         }
-        node.at(local::path_ignoring_case(&self.root, node.local_path()))
+        let found = node.at(local::path_ignoring_case(&self.root, node.local_path()));
+        if self.kind == Kind::ShoutingServer && !found.local_exists() {
+            let name = found.name().to_string_lossy().to_uppercase();
+            return found.at(found.local_path().with_file_name(name));
+        }
+        found
     }
 
     /// `node` under its folder as the storage spells it.
@@ -96,9 +105,13 @@ impl Overwriting {
         folder.local_path().join(path.file_name().unwrap())
     }
 
-    /// Whether the name is listed in exactly this spelling.
+    /// Whether the name is found: listed in exactly this spelling, or on a
+    /// server a folder, which it is asked to go into.
     fn is_listed(&self, node: &LocalNode) -> bool {
         let place = self.place(node);
+        if self.kind != Kind::Phone && self.stored(node).local_path().is_dir() {
+            return true;
+        }
         node.at(&place).local_exists() || self.ghosts.lock().unwrap().contains(&place)
     }
 
@@ -135,8 +148,8 @@ impl Provider for Overwriting {
     fn filesystem(&self, node: &LocalNode) -> Option<FilesystemInfo> {
         let kind = match self.kind {
             _ if !self.is_inside(node.local_path()) => "ext4",
-            Kind::Server | Kind::LinuxServer => "ftp",
             Kind::Phone => "mtpfs",
+            _ => "ftp",
         };
         Some(FilesystemInfo {
             kind: Some(kind.into()),
@@ -203,6 +216,9 @@ impl Provider for Overwriting {
     /// one all the same.
     fn create_directory(&self, node: &LocalNode, cancel: Option<&Cancellation>) -> Result<(), TransferError> {
         self.ask("create_directory", node)?;
+        if self.kind == Kind::AgreeingServer && self.stored(node).local_exists() {
+            return Ok(());
+        }
         if self.is_listed(node) {
             return Err(TransferError::Exists("Target file already exists".into()));
         }

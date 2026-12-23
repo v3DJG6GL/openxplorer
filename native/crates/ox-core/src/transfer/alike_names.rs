@@ -11,21 +11,23 @@
 //!
 //! - A server is asked: a private folder is made, and folders with the
 //!   names inside it. Making a folder never replaces anything, so a name
-//!   that is refused there is another's.
+//!   that is refused there is another's, and so is one when fewer folders
+//!   are listed than were made.
 //! - A phone is not asked. Android ignores case in its shared storage, but
 //!   keeps listing the folder it refused, and deleting that one deletes the
 //!   other. Names that are alike count as one there.
 
-use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
-use std::sync::{Mutex, PoisonError};
+use std::collections::HashSet;
+use std::ffi::OsString;
 
+use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
+use super::entry_names::key_of;
 use super::error::TransferError;
 use super::modes::{is_admin, path_for_unix_modes};
 use super::names::{child_node, staging_name};
 use super::node::Node;
-use super::staging::{already_removed, leftover_report, StagingPlace};
+use super::staging::{leftover_report, StagingPlace};
 use crate::location::share_key;
 
 /// Whether an item written into `folder` may replace one whose name only
@@ -62,73 +64,79 @@ pub(crate) fn taken_for_one(
         let item = child_node(private.as_ref(), name);
         item.and_then(|item| item.create_directory(Some(cancel))).is_err()
     };
-    let refused = names.iter().filter(is_refused);
-    let keys = refused.map(|name| share_key(&name.to_string_lossy())).collect();
+    let mut keys: HashSet<String> = names.iter().filter(is_refused).map(|name| key_of(name)).collect();
+    // A server can also say yes to a folder it has. Then, or where it does
+    // not say what it has, every name counts as taken.
+    let is_each_there = |made: Vec<Box<dyn Node>>| made.len() >= names.len();
+    if keys.is_empty() && !private.children(Some(cancel)).is_ok_and(is_each_there) {
+        keys = names.iter().map(|name| key_of(name)).collect();
+    }
     // Fails too where the connection broke, which refused no name.
     private.delete_staging(None).map_err(|problem| {
         if in_staging {
             return problem;
         }
-        let place = StagingPlace::LocalOrNetwork;
-        TransferError::failed(leftover_report(private.as_ref(), place, &problem))
+        let report = leftover_report(private.as_ref(), StagingPlace::LocalOrNetwork, &problem);
+        // Said also when the user cancelled meanwhile.
+        if cancel.is_cancelled() {
+            TransferError::RecoveryRequired(report)
+        } else {
+            TransferError::failed(report)
+        }
     })?;
     cancel.check()?;
     Ok(keys)
 }
 
-/// The names a transfer gave the items it put into folders where a later
-/// one may replace them ([`may_replace_unasked`]).
-#[derive(Debug, Default)]
-pub(crate) struct GivenNames(Mutex<HashMap<(String, String), Vec<OsString>>>);
-
-impl GivenNames {
-    /// Remembers that an item goes to `place`.
-    pub(crate) fn add(&self, place: &dyn Node) {
-        if let Some(folder) = place
-            .parent()
-            .filter(|folder| may_replace_unasked(folder.as_ref()))
-        {
-            let name = place.name();
-            let mut given = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            given.entry(key(folder.as_ref(), &name)).or_default().push(name);
-        }
+/// Whether an item of this transfer would be replaced at `place` without a
+/// word: one of `arrivals` has a name like that of `place`, and the folder
+/// lists an item it takes for the same. The first item can be listed in
+/// another spelling than it was given, that of a file it replaced or the
+/// server's own, so the listing says what is there. One that is listed as
+/// `place` is found by its name, and is a name conflict like any other.
+///
+/// The selected item on its way, as [`Arrivals::start_item`] was told, does
+/// not stand in its own way.
+///
+/// # Errors
+///
+/// The folder cannot be listed, or as [`taken_for_one`].
+pub(crate) fn is_arrival_unasked(
+    place: &dyn Node,
+    arrivals: &Arrivals,
+    cancel: &Cancellation,
+) -> Result<bool, TransferError> {
+    let Some(folder) = place
+        .parent()
+        .filter(|folder| may_replace_unasked(folder.as_ref()) && arrivals.has_alike(place))
+    else {
+        return Ok(false);
+    };
+    let (name, key) = (place.name(), key_of(&place.name()));
+    let listed = folder.children(Some(cancel))?;
+    let mut names: Vec<OsString> = listed.iter().map(|item| item.name()).collect();
+    names.retain(|other| *other != name && key_of(other) == key);
+    if names.is_empty() {
+        return Ok(false);
     }
-
-    /// Whether `folder` takes `name` for that of an item this transfer put
-    /// there, spelled differently.
-    ///
-    /// # Errors
-    ///
-    /// As [`taken_for_one`].
-    pub(crate) fn hold(
-        &self,
-        folder: &dyn Node,
-        name: &OsStr,
-        cancel: &Cancellation,
-    ) -> Result<bool, TransferError> {
-        if !may_replace_unasked(folder) {
-            return Ok(false);
-        }
-        let given = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut names = given.get(&key(folder, name)).cloned().unwrap_or_default();
-        drop(given);
-        // One that failed is not there, but no answer does not say so.
-        names.retain(|other| {
-            let item = folder.child(other);
-            let is_gone = |error| already_removed(item.as_ref(), &error);
-            other != name && !item.info(Some(cancel)).is_err_and(is_gone)
-        });
-        if names.is_empty() {
-            return Ok(false);
-        }
-        names.push(name.to_owned());
-        Ok(!taken_for_one(folder, &names, false, cancel)?.is_empty())
-    }
+    names.push(name);
+    Ok(!taken_for_one(folder.as_ref(), &names, false, cancel)?.is_empty())
 }
 
-/// What the names alike to `name` in `folder` have in common.
-fn key(folder: &dyn Node, name: &OsStr) -> (String, String) {
-    (folder.uri(), share_key(&name.to_string_lossy()))
+/// Whether the item `source` cannot go to `place`, as something is there or
+/// [`is_arrival_unasked`].
+///
+/// # Errors
+///
+/// As [`is_arrival_unasked`].
+pub(crate) fn is_taken(
+    source: &dyn Node,
+    place: &dyn Node,
+    arrivals: &mut Arrivals,
+    cancel: &Cancellation,
+) -> Result<bool, TransferError> {
+    arrivals.start_item(&source.uri(), place);
+    Ok(place.exists(Some(cancel)) || is_arrival_unasked(place, arrivals, cancel)?)
 }
 
 #[cfg(test)]
