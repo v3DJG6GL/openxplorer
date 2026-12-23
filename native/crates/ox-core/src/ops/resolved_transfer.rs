@@ -68,7 +68,7 @@ use super::run_transfer::{
 use super::undo::{MovedItem, UndoRecord};
 use crate::gio_node::GioNode;
 use crate::location::{kept_both_name, require_item_uri, ItemKind};
-use crate::transfer::{planned_child, Arrivals, ListedFiles, SourceChange, Unreadable};
+use crate::transfer::{planned_child, Arrivals, ListedFiles, SourceChange, TransferJournal, Unreadable};
 use crate::transfer::{
     written_totals, Cancellation, ConflictPolicy, FilesystemInfo, ItemCount, Landed, Node, Operation,
     Progress, ProgressScope, TransferEngine, TransferMode, TransferResult, TreeTotals, MAX_ITEMS,
@@ -311,12 +311,15 @@ impl<'a> Run<'a> {
         answers: &'a [Resolution],
         context: &'a OperationContext,
         progress: impl FnMut(Progress) + Send + 'static,
-        earlier: Option<FreeItemsDone>,
+        mut earlier: Option<FreeItemsDone>,
     ) -> Self {
         let all_items = u64::try_from(scan.items.len()).unwrap_or(u64::MAX).max(1);
         // One step's sizes and item counts are the transfer's; several
         // steps' are not, and the measure of the whole replaces them.
         let several_steps = planned_steps(scan) > 1;
+        let arrivals = earlier
+            .as_mut()
+            .map(|earlier| std::mem::take(&mut earlier.arrivals));
         let earlier = earlier.unwrap_or_else(|| FreeItemsDone {
             started: unix_seconds_now(),
             ..FreeItemsDone::default()
@@ -326,11 +329,13 @@ impl<'a> Run<'a> {
         // Every report is counted, a file's first one too, before the
         // throttle leaves some out.
         let mut deliver = throttled(progress);
-        let engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
+        let mut engine = gio_transfer_engine_reporting_all(context, move |mut report: Progress| {
             lock(&step_job).place(&mut report, several_steps, all_items);
             deliver(report);
-        })
-        .with_arrivals(earlier.arrivals);
+        });
+        if let Some(arrivals) = arrivals {
+            engine = engine.with_arrivals(arrivals);
+        }
         Self {
             scan,
             answers,
@@ -565,7 +570,11 @@ impl<'a> Run<'a> {
             && !conflict.existing.is_folder
             && is_file(&existing)
             && is_file(&GioNode::new(&item.uri));
-        let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin;
+        // A resumed transfer that does not know what arrived before it was
+        // interrupted never deletes a file for good where it need not.
+        let misses_arrivals = |journal: &TransferJournal| journal.misses_arrivals();
+        let recycles = self.context.replaced_files == ReplacedFiles::RecycleBin
+            || self.context.journal.as_ref().is_some_and(misses_arrivals);
         // An item this transfer put there is not the one to replace: the
         // engine refuses it, and asks about the incoming one.
         let arrivals = self.engine.arrivals();

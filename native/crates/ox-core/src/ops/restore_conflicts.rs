@@ -22,6 +22,9 @@
 //!   `A.txt` and `a.txt` where case does not count: the first replaces the
 //!   item that was there, and the second stays in the Recycle Bin rather
 //!   than replace the first ([`Arrivals`]).
+//! - A folder is not replaced once an item was restored into it: the
+//!   deleted folder stays in the Recycle Bin rather than take that item
+//!   there again.
 //! - Skip leaves the item in the Recycle Bin and says nothing more, as
 //!   in Windows.
 //! - With [`ReplacedFiles::RecycleBin`] (the default, the owner's
@@ -50,6 +53,7 @@
 //! the restored items back in the Recycle Bin, then restores the replaced
 //! ones that went there.
 
+use std::fs;
 use std::path::PathBuf;
 
 use gio::prelude::*;
@@ -510,7 +514,10 @@ pub async fn restore_answered_items(
                 let existing = GioNode::new(&conflict.existing_uri);
                 arrivals.start_item(&item.uri, &existing);
                 match resolution {
-                    Resolution::Replace if arrivals.holds(&existing, &context.cancel) => {
+                    Resolution::Replace
+                        if arrivals.holds(&existing, &context.cancel)
+                            || holds_restored(&so_far, conflict, &existing) =>
+                    {
                         questions.tell(&mut so_far.outcome.result, asked, &taken_here(&name));
                     }
                     Resolution::KeepBoth => {
@@ -535,6 +542,24 @@ pub async fn restore_answered_items(
         Ok(so_far)
     })
     .await
+}
+
+/// True when `existing`, the folder in the way of `conflict`, holds an item
+/// this restore put there: Replace would send that one back to the Recycle
+/// Bin inside the folder, where neither the user nor Undo finds it.
+fn holds_restored(so_far: &RestoreSoFar, conflict: &NameConflict, existing: &GioNode) -> bool {
+    // The folders on the way may be links, the item itself stays one.
+    let place = |path: PathBuf| Some(fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?));
+    if !conflict.existing.is_folder {
+        return false;
+    }
+    let Some(folder) = existing.path().and_then(place) else {
+        return false;
+    };
+    so_far.placed.iter().any(|(_, restored)| {
+        let restored = GioNode::new(restored).path().and_then(place);
+        restored.is_some_and(|restored| restored != folder && restored.starts_with(&folder))
+    })
 }
 
 /// True when the conflict `index` of `scan`, answered Replace, meets the

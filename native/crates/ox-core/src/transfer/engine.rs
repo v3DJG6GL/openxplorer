@@ -267,9 +267,13 @@ impl TransferEngine {
 
     /// Records in `journal` which items of its copies and moves ended, the
     /// staging of the item being copied and a big file's checkpoints, so a
-    /// run the app never finished can be resumed.
+    /// run the app never finished can be resumed. Goes on with what the
+    /// interrupted attempts it records put at the destination.
     #[must_use]
     pub fn with_journal(mut self, journal: Option<TransferJournal>) -> Self {
+        if let Some(journal) = &journal {
+            self.arrivals = journal.arrivals();
+        }
         self.journal = journal;
         self
     }

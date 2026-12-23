@@ -821,6 +821,82 @@ fn a_file_is_restored_into_a_folder_restored_before_it() {
     }
 }
 
+/// A file is restored into a newer folder first, over a newer file or
+/// onto a free name; then that folder's own deleted version. It does not
+/// take the restored file to the Recycle Bin again: it stays there, which
+/// is told, and Undo brings everything back.
+///
+/// parity: OPS-041, XFER-009
+#[test]
+fn a_folder_that_holds_a_restored_item_is_not_replaced() {
+    let _recycle_bin = use_recycle_bin();
+    for taken in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let docs = temp.path().join("Docs");
+        let plan = docs.join("plan.txt");
+        fs::create_dir(&docs).unwrap();
+        fs::write(&plan, b"trashed").unwrap();
+        trash(&[&plan]);
+        let plan_uri = recycled_from(&plan, 1)[0].uri.clone();
+        trash(&[&docs]);
+        let docs_uri = recycled_from(&docs, 1)[0].uri.clone();
+        fs::create_dir(&docs).unwrap();
+        if taken {
+            fs::write(&plan, b"newer").unwrap();
+        }
+        let context = OperationContext::default();
+        let plan_scan = scan(&[plan_uri.clone(), docs_uri]);
+        let answers = vec![Resolution::Replace; plan_scan.conflicts.len()];
+
+        let outcome = restore(&plan_scan, &answers, &context);
+
+        assert_eq!(outcome.result.done, [plan_uri], "taken {taken}");
+        assert_eq!(
+            outcome.result.errors,
+            ["Docs: An item named “Docs” already exists here. It was left in the Recycle Bin."]
+        );
+        assert_eq!(fs::read(&plan).unwrap(), b"trashed");
+        assert_eq!(recycled_from(&docs, 1).len(), 1);
+        let undone = block_on(reverse(&outcome.undo.unwrap(), &context, |_| {})).expect("an undo");
+        assert!(undone.result.errors.is_empty(), "{:?}", undone.result.errors);
+        assert_eq!(fs::read(&plan).ok(), taken.then(|| b"newer".to_vec()));
+    }
+}
+
+/// Of two folders deleted from one place the second is restored over the
+/// first, which goes back to the Recycle Bin as itself, not inside another
+/// folder.
+///
+/// parity: OPS-041
+#[test]
+fn the_second_of_two_folders_from_one_place_is_restored_over_the_first() {
+    let _recycle_bin = use_recycle_bin();
+    let temp = tempfile::tempdir().unwrap();
+    let docs = temp.path().join("Docs");
+    for name in ["first.txt", "second.txt"] {
+        fs::create_dir(&docs).unwrap();
+        fs::write(docs.join(name), b"trashed").unwrap();
+        trash(&[&docs]);
+    }
+    let uris: Vec<String> = recycled_from(&docs, 2)
+        .iter()
+        .map(|item| item.uri.clone())
+        .collect();
+    let plan = scan(&uris);
+
+    let outcome = restore(
+        &plan,
+        &vec![Resolution::Replace; plan.conflicts.len()],
+        &OperationContext::default(),
+    );
+
+    // Only the one that is there in the end counts as restored.
+    assert!(outcome.result.errors.is_empty(), "{:?}", outcome.result);
+    assert_eq!(outcome.result.done, uris[1..], "{:?}", outcome.result);
+    assert_eq!(fs::read_dir(&docs).unwrap().count(), 1);
+    assert_eq!(recycled_from(&docs, 1).len(), 1);
+}
+
 /// With the switch off, a restore cancelled before the swap leaves the
 /// newer file as it was and the item in the Recycle Bin.
 ///

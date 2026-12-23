@@ -15,6 +15,11 @@
 //! An item never stands in its own way: Try Again after a copy that
 //! stopped half way replaces what the first attempt put there, whose
 //! original is still in place.
+//!
+//! The transfer journal keeps the same record (OPS-038), one [`line`] for
+//! each arrival, so a run resumed after a crash knows what arrived before
+//! it. A line names nothing: it holds digests of the addresses, which are
+//! enough to recognise one of them.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -25,35 +30,85 @@ use percent_encoding::percent_decode_str;
 
 use super::cancellation::Cancellation;
 use super::error::TransferError;
+use super::journal::TransferJournal;
 use super::names::name_taken;
 use super::node::{ItemIdentity, Node};
 use super::share_listing::upper_folded;
+use super::types::TransferMode;
 use crate::admin_copy::as_file_uri;
+
+/// An address the run knows, or the digest of one an interrupted run knew.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Address {
+    Known(String),
+    Digest(u64),
+}
+
+impl Address {
+    /// Whether this is `address`.
+    fn is(&self, address: &str) -> bool {
+        match self {
+            Address::Known(known) => known == address,
+            Address::Digest(known) => *known == digest(address),
+        }
+    }
+}
 
 /// An item a run put at its destination.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Arrival {
     /// Its address there.
-    address: String,
-    /// The address of the item it was copied or moved from.
-    source: String,
+    address: Address,
+    /// The address of the item it was copied or moved from; `None` for one
+    /// an interrupted move brought, whose original is gone.
+    source: Option<Address>,
+}
+
+impl Arrival {
+    /// Whether the item came from the one at the address `source`.
+    fn came_from(&self, source: &str) -> bool {
+        self.source.as_ref().is_some_and(|known| known.is(source))
+    }
 }
 
 /// The items a run put at its destination: files, links, and folders that
 /// were not merged into one that was there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Arrivals {
-    /// They, by [`folded`] address.
-    by_address: HashMap<String, Vec<Arc<Arrival>>>,
+    /// They, by the digest of the [`folded`] address.
+    by_address: HashMap<u64, Vec<Arc<Arrival>>>,
     /// They, by who they are, where the backend says.
     by_identity: HashMap<ItemIdentity, Vec<Arc<Arrival>>>,
     /// The address of the selected item on its way now, and the one it
     /// goes to.
     source: String,
     place: String,
+    /// Keeps the record for a resumed run.
+    journal: Option<TransferJournal>,
 }
 
 impl Arrivals {
+    /// The arrivals an interrupted run left in `lines`, and whether they
+    /// are all: a line that says nothing sensible is left out.
+    pub(crate) fn read(lines: &str) -> (Self, bool) {
+        let mut arrivals = Self::default();
+        let mut complete = true;
+        for line in lines.lines() {
+            match parse_line(line) {
+                Some((folded, identity, arrival)) => arrivals.insert(folded, identity, arrival),
+                None => complete = false,
+            }
+        }
+        (arrivals, complete)
+    }
+
+    /// Records every further arrival in `journal` too.
+    #[must_use]
+    pub(crate) fn recorded_in(mut self, journal: TransferJournal) -> Self {
+        self.journal = Some(journal);
+        self
+    }
+
     /// The selected item at the address `source` goes to `place` next.
     pub(crate) fn start_item(&mut self, source: &str, place: &dyn Node) {
         source.clone_into(&mut self.source);
@@ -73,9 +128,26 @@ impl Arrivals {
     /// Remembers that the run put an item at `place`, and who it is.
     pub(crate) fn add(&mut self, place: &dyn Node, identity: Option<ItemIdentity>) {
         let address = as_file_uri(&place.uri());
-        let folded = folded(&address);
+        let folded = digest(&folded(&address));
         let source = self.source_of(&address);
-        let arrival = Arc::new(Arrival { address, source });
+        if let Some(journal) = &self.journal {
+            journal.arrived(|mode| {
+                // The original of a move is gone: another item at its
+                // address later is not the one that arrived.
+                let source = (mode == TransferMode::Copy).then(|| digest(&source));
+                line(digest(&address), folded, source, identity)
+            });
+        }
+        let arrival = Arrival {
+            address: Address::Known(address),
+            source: Some(Address::Known(source)),
+        };
+        self.insert(folded, identity, arrival);
+    }
+
+    /// Adds `arrival`, by the digest of its folded address and by who it is.
+    fn insert(&mut self, folded: u64, identity: Option<ItemIdentity>, arrival: Arrival) {
+        let arrival = Arc::new(arrival);
         if let Some(identity) = identity {
             let same = self.by_identity.entry(identity).or_default();
             same.push(Arc::clone(&arrival));
@@ -109,7 +181,7 @@ impl Arrivals {
         let source = self.source_of(&address);
         let same = identity.and_then(|identity| self.by_identity.get(&identity));
         let mut same = same.into_iter().flatten();
-        if same.any(|arrival| arrival.source != source && !are_hard_links(place, arrival, cancel)) {
+        if same.any(|arrival| !arrival.came_from(&source) && !are_hard_links(place, arrival, cancel)) {
             return true;
         }
         let folded = folded(&address);
@@ -117,8 +189,9 @@ impl Arrivals {
         let mut above = None;
         loop {
             let item = above.as_deref().unwrap_or(place);
-            let mut alike = self.by_address.get(address).into_iter().flatten();
-            if alike.any(|arrival| arrival.source != source && is_same_item(item, &arrival.address, cancel)) {
+            let mut alike = self.by_address.get(&digest(address)).into_iter().flatten();
+            if alike.any(|arrival| !arrival.came_from(source) && is_same_item(item, &arrival.address, cancel))
+            {
                 return true;
             }
             let (Some((folder, _)), Some(parent)) = (address.rsplit_once('/'), item.parent()) else {
@@ -144,20 +217,42 @@ impl Arrivals {
 /// as one.
 fn are_hard_links(place: &dyn Node, arrival: &Arrival, cancel: &Cancellation) -> bool {
     let address = as_file_uri(&place.uri());
-    folded(last_name(&address)) != folded(last_name(&arrival.address))
+    if arrival.address.is(&address) {
+        return false;
+    }
+    let Some(arrived) = spelled(place, &arrival.address, cancel) else {
+        return false;
+    };
+    folded(last_name(&address)) != folded(last_name(&arrived))
         && is_listed(place, cancel)
-        && node_at(place, &arrival.address).is_some_and(|arrived| is_listed(arrived.as_ref(), cancel))
+        && node_at(place, &arrived).is_some_and(|arrived| is_listed(arrived.as_ref(), cancel))
+}
+
+/// The address `known`; of a digest, the one in the folder of `item` that
+/// has it. `None` where the folder lists none, which proves nothing.
+fn spelled(item: &dyn Node, known: &Address, cancel: &Cancellation) -> Option<String> {
+    match known {
+        Address::Known(address) => Some(address.clone()),
+        Address::Digest(_) => {
+            let children = item.parent()?.children(Some(cancel)).ok()?;
+            let mut addresses = children.iter().map(|child| as_file_uri(&child.uri()));
+            addresses.find(|address| known.is(address))
+        }
+    }
 }
 
 /// Whether the item at `item` is the one at the address `arrived`, which
 /// folds to the same. Where a name on the way is spelled differently, a
 /// local item says who it is under either; elsewhere the two are one item
 /// unless their folder lists both names.
-fn is_same_item(item: &dyn Node, arrived: &str, cancel: &Cancellation) -> bool {
-    if as_file_uri(&item.uri()) == arrived {
+fn is_same_item(item: &dyn Node, arrived: &Address, cancel: &Cancellation) -> bool {
+    if arrived.is(&as_file_uri(&item.uri())) {
         return true;
     }
-    let Some(other) = node_at(item, arrived) else {
+    let Some(arrived) = spelled(item, arrived, cancel) else {
+        return true;
+    };
+    let Some(other) = node_at(item, &arrived) else {
         return true;
     };
     if let Some(identity) = item.info(Some(cancel)).ok().and_then(|info| info.identity) {
@@ -172,7 +267,11 @@ fn is_same_item(item: &dyn Node, arrived: &str, cancel: &Cancellation) -> bool {
         return false;
     }
     match (item.parent(), arrived.rsplit_once('/')) {
-        (Some(folder), Some((arrived_folder, _))) => is_same_item(folder.as_ref(), arrived_folder, cancel),
+        (Some(folder), Some((arrived_folder, _))) => is_same_item(
+            folder.as_ref(),
+            &Address::Known(arrived_folder.to_owned()),
+            cancel,
+        ),
         _ => true,
     }
 }
@@ -217,6 +316,55 @@ fn folded(address: &str) -> String {
         .map(|name| name.trim_end_matches(['.', ' ']))
         .collect();
     names.join("/")
+}
+
+/// The first eight bytes of the BLAKE3 digest of `address`.
+fn digest(address: &str) -> u64 {
+    let digest = blake3::hash(address.as_bytes());
+    digest
+        .as_bytes()
+        .iter()
+        .take(8)
+        .fold(0, |value, byte| value << 8 | u64::from(*byte))
+}
+
+/// The journal's line of an arrival: the digests of its address, of the
+/// folded one and of its original's, and its device and inode, all in hex;
+/// `-` for what is not known.
+fn line(address: u64, folded: u64, source: Option<u64>, identity: Option<ItemIdentity>) -> String {
+    let source = source.map_or_else(|| "-".to_owned(), |source| format!("{source:016x}"));
+    let identity = identity.map_or_else(
+        || "-".to_owned(),
+        |identity| format!("{:x}:{:x}", identity.device, identity.inode),
+    );
+    format!("{address:016x} {folded:016x} {source} {identity}\n")
+}
+
+/// What a [`line`] says: the digest of the folded address, the identity
+/// and the arrival. `None` for anything else.
+fn parse_line(line: &str) -> Option<(u64, Option<ItemIdentity>, Arrival)> {
+    let hex = |digits: &str| u64::from_str_radix(digits, 16).ok();
+    let mut fields = line.split(' ');
+    let (address, folded) = (hex(fields.next()?)?, hex(fields.next()?)?);
+    let source = match fields.next()? {
+        "-" => None,
+        source => Some(Address::Digest(hex(source)?)),
+    };
+    let identity = match fields.next()? {
+        "-" => None,
+        identity => {
+            let (device, inode) = identity.split_once(':')?;
+            Some(ItemIdentity {
+                device: hex(device)?,
+                inode: hex(inode)?,
+            })
+        }
+    };
+    let address = Address::Digest(address);
+    fields
+        .next()
+        .is_none()
+        .then_some((folded, identity, Arrival { address, source }))
 }
 
 #[cfg(test)]

@@ -43,6 +43,15 @@
 //! local destinations append in place; on shares and devices a resumed
 //! run copies whole files again, and leaves out the ones that ended.
 //!
+//! What the run put at the destination is kept beside it, in
+//! `<id>.arrived`, so that Replace never takes it away in the resumed run
+//! either (XFER-009). Each item adds a line the moment it arrived, also one
+//! inside a merged folder, so a crash loses none; a power cut may lose those
+//! of the last interval. A line is at most some 90 bytes and holds digests,
+//! no name. Without that file, as with a journal of an earlier version, or
+//! where it is damaged, what arrived is not known, and a resumed run moves
+//! every file it replaces to the Recycle Bin where it can.
+//!
 //! "Discard staging" removes only the staging folder the journal names,
 //! inside its destination, under the engine's own staging name, and,
 //! locally, only while it is still the folder the engine created. It is
@@ -50,7 +59,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -59,6 +68,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use gio::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::arrivals::Arrivals;
 use super::cancellation::Cancellation;
 use super::error::TransferError;
 use super::names::is_own_staging_name;
@@ -107,6 +117,9 @@ const VERSION: u32 = 1;
 
 /// The suffix of a journal's JSON file.
 const JSON_SUFFIX: &str = ".json";
+
+/// The suffix of the file beside it that says what arrived.
+const ARRIVED_SUFFIX: &str = ".arrived";
 
 /// The suffix of a journal's lock file.
 const LOCK_SUFFIX: &str = ".lock";
@@ -361,6 +374,11 @@ impl Paths {
         self.folder.join(format!("{}{JSON_SUFFIX}", self.id))
     }
 
+    /// The file that says what arrived.
+    fn arrived(&self) -> PathBuf {
+        self.folder.join(format!("{}{ARRIVED_SUFFIX}", self.id))
+    }
+
     /// The lock file.
     fn lock(&self) -> PathBuf {
         self.folder.join(format!("{}{LOCK_SUFFIX}", self.id))
@@ -377,10 +395,11 @@ impl Paths {
         replace_file_atomically(&self.json(), &self.temporary_prefix(), &bytes).map_err(io::Error::other)
     }
 
-    /// Removes the journal, its lock file and any temporary file a save
+    /// Removes the journal, its other files and any temporary file a save
     /// left; the lock itself is released when its file is closed.
     fn remove(&self) {
         let _ = fs::remove_file(self.json());
+        let _ = fs::remove_file(self.arrived());
         remove_temporaries(&self.folder, &self.temporary_prefix());
         let _ = fs::remove_file(self.lock());
     }
@@ -402,15 +421,17 @@ fn remove_temporaries(folder: &Path, prefix: &str) {
     }
 }
 
+/// How a run opens its lock file and the file that says what arrived.
+const WRITABLE: PrivateFileOptions = PrivateFileOptions {
+    create: true,
+    writable: true,
+    allow_unlinked: false,
+};
+
 /// Opens and locks the lock file at `path` without waiting; `None` while
 /// a run holds it.
 fn take_lock(path: &Path) -> Option<File> {
-    let options = PrivateFileOptions {
-        create: true,
-        writable: true,
-        allow_unlinked: false,
-    };
-    let file = private_file(path, options).ok()?;
+    let file = private_file(path, WRITABLE).ok()?;
     file.try_lock().ok()?;
     Some(file)
 }
@@ -484,13 +505,17 @@ impl JournalFolder {
             paths.remove();
             return Err(error);
         }
-        Ok(JournalRun::new(paths, lock, record, 0, self.interval))
+        let arrived = Arrived {
+            file: private_file(&paths.arrived(), WRITABLE).ok(),
+            ..Arrived::default()
+        };
+        Ok(JournalRun::new(paths, lock, record, arrived, 0, self.interval))
     }
 
     /// The journals of runs that never finished, each claimed by its lock
     /// until it is dropped. A journal that is damaged, or breaks the rules
-    /// a journal keeps, is removed; so is the lock file of a journal that
-    /// is gone.
+    /// a journal keeps, is removed; so are the other files of a journal
+    /// that is gone.
     pub fn collect(&self) -> Vec<UnfinishedTransfer> {
         let Ok(entries) = fs::read_dir(&self.folder) else {
             return Vec::new();
@@ -499,12 +524,12 @@ impl JournalFolder {
             .flatten()
             .filter_map(|entry| {
                 let name = entry.file_name().into_string().ok()?;
-                let (id, is_json) = match (name.strip_suffix(JSON_SUFFIX), name.strip_suffix(LOCK_SUFFIX)) {
-                    (Some(id), _) => (id.to_owned(), true),
-                    (None, Some(id)) => (id.to_owned(), false),
-                    (None, None) => return None,
+                let others = [LOCK_SUFFIX, ARRIVED_SUFFIX];
+                let (id, is_json) = match name.strip_suffix(JSON_SUFFIX) {
+                    Some(id) => (id, true),
+                    None => (others.iter().find_map(|suffix| name.strip_suffix(suffix))?, false),
                 };
-                is_journal_id(&id).then_some((id, is_json))
+                is_journal_id(id).then(|| (id.to_owned(), is_json))
             })
             .collect();
         // A journal before its own lock file, so the lock is only cleared
@@ -549,10 +574,62 @@ fn read_record(path: &Path) -> Option<Record> {
     record.is_valid().then_some(record)
 }
 
+/// What arrived so far, as a journal keeps it.
+#[derive(Debug, Default)]
+struct Arrived {
+    /// The file it is kept in, open at its end; `None` when it could not
+    /// be written or was not there.
+    file: Option<File>,
+    /// When it was last written out to its drive.
+    synced_at: Option<Instant>,
+    /// What earlier attempts put at the destination.
+    earlier: Arrivals,
+    /// The earlier attempts brought more than that, or may have.
+    incomplete: bool,
+}
+
+impl Arrived {
+    /// What the file at `path` says. A last line cut short by a crash is
+    /// removed: its item is not known, as if the crash had come before it.
+    fn read(path: &Path) -> Self {
+        let unknown = Self {
+            incomplete: true,
+            ..Self::default()
+        };
+        let existing = PrivateFileOptions {
+            create: false,
+            ..WRITABLE
+        };
+        let Ok(mut file) = private_file(path, existing) else {
+            return unknown;
+        };
+        let mut bytes = Vec::new();
+        if (&file).take(MAX_JOURNAL_BYTES).read_to_end(&mut bytes).is_err() {
+            return unknown;
+        }
+        let is_whole = file
+            .metadata()
+            .is_ok_and(|metadata| metadata.len() == bytes.len() as u64);
+        let end = bytes
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |last| last + 1);
+        let (earlier, all) = Arrivals::read(&String::from_utf8_lossy(&bytes[..end]));
+        let ready = (!is_whole || file.set_len(end as u64).is_ok()) && file.seek(SeekFrom::End(0)).is_ok();
+        Self {
+            file: ready.then_some(file),
+            synced_at: None,
+            earlier,
+            incomplete: !(all && is_whole && ready),
+        }
+    }
+}
+
 /// What a running journal keeps besides its record.
 #[derive(Debug)]
 struct State {
     paths: Paths,
+    arrived: Arrived,
     /// Held while the run lives.
     _lock: File,
     record: Record,
@@ -618,6 +695,15 @@ impl State {
 pub struct TransferJournal {
     state: Arc<Mutex<State>>,
 }
+
+/// Two are the same when they share one journal.
+impl PartialEq for TransferJournal {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.state, &other.state)
+    }
+}
+
+impl Eq for TransferJournal {}
 
 impl std::fmt::Debug for TransferJournal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -811,6 +897,40 @@ impl TransferJournal {
         state.save(false);
     }
 
+    /// What the interrupted attempts of this run put at the destination;
+    /// what arrives from now on is recorded in this journal too.
+    pub(crate) fn arrivals(&self) -> Arrivals {
+        let earlier = self.lock().arrived.earlier.clone();
+        earlier.recorded_in(self.clone())
+    }
+
+    /// Whether the interrupted attempts may have put more at the
+    /// destination than [`Self::arrivals`] knows.
+    pub(crate) fn misses_arrivals(&self) -> bool {
+        self.lock().arrived.incomplete
+    }
+
+    /// An item arrived at the destination, which `line` says for a run of
+    /// the given mode. Written at once, so a crash right after it finds it.
+    pub(crate) fn arrived(&self, line: impl FnOnce(TransferMode) -> String) {
+        let mut state = self.lock();
+        let state = &mut *state;
+        let interval = state.interval();
+        let Some(file) = state.arrived.file.as_mut().filter(|_| !state.finished) else {
+            return;
+        };
+        if file.write_all(line(state.record.mode.mode()).as_bytes()).is_err() {
+            // Without the file a resumed run knows that it misses some.
+            let _ = fs::remove_file(state.paths.arrived());
+            state.arrived.file = None;
+            return;
+        }
+        if state.arrived.synced_at.is_none_or(|at| at.elapsed() >= interval) {
+            let _ = file.sync_data();
+            state.arrived.synced_at = Some(Instant::now());
+        }
+    }
+
     /// Removes the journal: the run finished.
     fn remove(&self) {
         let mut state = self.lock();
@@ -857,8 +977,16 @@ pub struct JournalRun {
 
 impl JournalRun {
     /// A journal of `record` at `paths`, locked by `lock`, whose earlier
-    /// attempts wrote `carried` bytes for the items that ended.
-    fn new(paths: Paths, lock: File, record: Record, carried: u64, interval: Duration) -> Self {
+    /// attempts wrote `carried` bytes for the items that ended and put
+    /// `arrived` at the destination.
+    fn new(
+        paths: Paths,
+        lock: File,
+        record: Record,
+        arrived: Arrived,
+        carried: u64,
+        interval: Duration,
+    ) -> Self {
         let mut settled = vec![false; record.items.len()];
         for index in &record.settled {
             if let Some(slot) = usize::try_from(*index)
@@ -876,6 +1004,7 @@ impl JournalRun {
             .collect();
         let state = State {
             paths,
+            arrived,
             _lock: lock,
             record,
             index,
@@ -1169,7 +1298,15 @@ impl UnfinishedTransfer {
             self.record.active = None;
         }
         let carried = self.record.settled_bytes;
-        let mut run = JournalRun::new(self.paths, self.lock, self.record, carried, self.interval);
+        let arrived = Arrived::read(&self.paths.arrived());
+        let mut run = JournalRun::new(
+            self.paths,
+            self.lock,
+            self.record,
+            arrived,
+            carried,
+            self.interval,
+        );
         run.keep = true;
         run
     }
@@ -1230,6 +1367,14 @@ mod tests {
             .expect("the folder")
             .count();
         assert_eq!(left, 0, "a finished run leaves nothing");
+
+        // An earlier version removes the journal, but not what it does not
+        // know.
+        let id = "0123456789abcdef0123456789abcdef";
+        let orphan = temp.path().join("journal").join(format!("{id}{ARRIVED_SUFFIX}"));
+        fs::write(&orphan, "").expect("an orphan");
+        assert!(folder.collect().is_empty());
+        assert!(!orphan.exists());
     }
 
     /// Starts a journal of `items` into `destination`, runs `steps` on it,
@@ -1321,6 +1466,102 @@ mod tests {
             Some(uri(&b_staging).as_str()),
             "b records its own staging"
         );
+    }
+
+    /// The journal of a `mode` run that put `names` into `temp` and crashed.
+    fn crashed_after_arrivals(temp: &Path, mode: TransferMode, names: &[&str]) -> UnfinishedTransfer {
+        let folder = JournalFolder::new(temp.join("journal"));
+        let items = [uri(&temp.join("item"))];
+        crashed(&folder, mode, &uri(temp), &items, |journal| {
+            for name in names {
+                let mut arrivals = journal.arrivals();
+                let place = GioNode::new(&uri(&temp.join(name)));
+                arrivals.start_item(&uri(&temp.join("from").join(name)), &place);
+                arrivals.add(&place, None);
+            }
+        })
+    }
+
+    /// Whether the arrivals `transfer` goes on with hold the item `name`
+    /// in `temp`, met by the one of that name in `temp`'s folder `from`.
+    fn knows(run: &JournalRun, temp: &Path, from: &str, name: &str) -> bool {
+        let mut arrivals = run.journal().arrivals();
+        let place = GioNode::new(&uri(&temp.join(name)));
+        arrivals.start_item(&uri(&temp.join(from).join(name)), &place);
+        arrivals.holds_known(&place, None, &Cancellation::new())
+    }
+
+    /// parity: OPS-038, XFER-009
+    #[test]
+    fn a_resumed_run_knows_what_arrived_and_the_journal_names_none_of_it() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let temp = temp.path();
+        for mode in [TransferMode::Copy, TransferMode::Move] {
+            let transfer = crashed_after_arrivals(temp, mode, &["Salary.txt", "Plan.txt"]);
+            for file in fs::read_dir(temp.join("journal")).expect("the folder").flatten() {
+                let text = fs::read_to_string(file.path()).expect("text").to_lowercase();
+                assert!(!text.contains("salary"), "{}: {text}", file.path().display());
+            }
+
+            let run = transfer.resume(&[]);
+
+            assert!(!run.journal().misses_arrivals());
+            assert!(knows(&run, temp, "other", "Salary.txt") && knows(&run, temp, "other", "Plan.txt"));
+            // Its own original is still there after a copy; after a move it
+            // is another item.
+            assert_eq!(knows(&run, temp, "from", "Plan.txt"), mode == TransferMode::Move);
+            assert!(!knows(&run, temp, "other", "Budget.txt"));
+            run.journal().remove();
+            let left = fs::read_dir(temp.join("journal")).expect("the folder").count();
+            assert_eq!(left, 0, "nothing is left of it");
+        }
+    }
+
+    /// A last line the crash cut short is taken off, so the resumed run's
+    /// own lines can be read after a second crash.
+    ///
+    /// parity: OPS-038, XFER-009
+    #[test]
+    fn a_line_cut_short_is_taken_off() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let temp = temp.path();
+        let transfer = crashed_after_arrivals(temp, TransferMode::Move, &["a.txt", "b.txt"]);
+        let path = transfer.paths.arrived();
+        let whole = fs::read_to_string(&path).expect("the lines");
+        fs::write(&path, &whole[..whole.len() - 5]).expect("cut short");
+
+        let arrived = Arrived::read(&path);
+
+        assert!(!arrived.incomplete);
+        assert_eq!(
+            fs::read_to_string(&path).expect("the lines"),
+            whole.lines().next().expect("a.txt").to_owned() + "\n"
+        );
+        let run = transfer.resume(&[]);
+        assert!(knows(&run, temp, "other", "a.txt") && !knows(&run, temp, "other", "b.txt"));
+    }
+
+    /// parity: OPS-038, XFER-009
+    #[test]
+    fn a_journal_that_cannot_say_what_arrived_admits_it() {
+        let temp = tempfile::tempdir().expect("a temporary folder");
+        let path = temp.path().join("arrived");
+        assert!(
+            Arrived::read(&path).incomplete,
+            "an earlier version's has no such file"
+        );
+        for damaged in [
+            "no line\n",
+            "0 0 - - more\n",
+            "0 0 -\n",
+            "0 0 - 1\n",
+            "0 0 - -\n\n",
+        ] {
+            fs::write(&path, damaged).expect("a damaged file");
+            assert!(Arrived::read(&path).incomplete, "{damaged:?}");
+        }
+        fs::write(&path, "").expect("nothing arrived");
+        assert!(!Arrived::read(&path).incomplete);
     }
 
     #[test]

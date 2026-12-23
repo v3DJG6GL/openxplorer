@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ox_core::transfer::{
-    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FilesystemInfo, ItemIdentity, Node, NodeInfo,
-    TransferError, TransferResult,
+    Cancellation, ConflictPolicy, FailedItem, FailureAnswer, FilesystemInfo, ItemIdentity, JournalFolder,
+    JournalRun, Node, NodeInfo, TransferError, TransferMode, TransferResult,
 };
 
 use crate::transfer_support::{
@@ -774,6 +774,66 @@ fn a_share_tells_twins_apart_by_its_listing() {
         assert!(left
             .into_iter()
             .any(|path| path.exists() && read(path) == "lower"));
+    }
+}
+
+/// A run resumed after a crash knows the twin that arrived before it, on a
+/// share that says nothing of who an item is: its journal has only digests,
+/// so the listing says how the twin is spelled.
+///
+/// parity: OPS-038, XFER-009
+#[test]
+fn a_resumed_run_knows_a_twin_that_arrived_before_the_crash() {
+    for (names, replaced) in [
+        (Names::Listed, false),
+        (Names::Unlistable, false),
+        (Names::ListedWithCase, true),
+    ] {
+        let fixture = Fixture::new();
+        two_files(&fixture.source_folder);
+        for (name, _) in FILES {
+            write(&fixture.destination_folder.join(name), "old");
+            if names != Names::ListedWithCase {
+                break;
+            }
+        }
+        let mut share = Arc::into_inner(CaseShare::new(&fixture, false)).unwrap();
+        share.names = names;
+        let share: Arc<dyn Provider> = Arc::new(share);
+        let twins = FILES.map(|(name, _)| fixture.source_folder.join(name));
+        let [running, crashed] = ["running", "crashed"].map(|name| fixture.source_folder.join(name));
+        fs::create_dir(&crashed).unwrap();
+        let replace = |twin: &Path, run: &JournalRun| {
+            let mut engine = fixture
+                .engine(Arc::clone(&share))
+                .with_move_by_copying_question(|_| true)
+                .with_journal(Some(run.journal()));
+            fixture.run(&mut engine, &[twin], Request::Move(ConflictPolicy::Replace))
+        };
+        let uris = twins.clone().map(|twin| file_uri(&twin));
+        let run = JournalFolder::new(&running)
+            .start(TransferMode::Move, "file:///fictional", &uris)
+            .unwrap();
+        let first = replace(&twins[0], &run);
+        // What the disk holds as the app stops here.
+        for file in fs::read_dir(&running).unwrap().flatten() {
+            fs::copy(file.path(), crashed.join(file.file_name())).unwrap();
+        }
+        let resumed = JournalFolder::new(&crashed)
+            .collect()
+            .remove(0)
+            .resume(&uris[1..]);
+        let second = replace(&twins[1], &resumed);
+        let results = [first, second];
+
+        assert_eq!(results[0].done.len(), 1, "{names:?}: {results:?}");
+        assert_eq!(
+            results[1].done.len(),
+            usize::from(replaced),
+            "{names:?}: {results:?}"
+        );
+        assert_eq!(read(&fixture.destination_folder.join("A.txt")), "upper");
+        assert_eq!(twins[1].exists(), !replaced);
     }
 }
 
